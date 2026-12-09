@@ -4,7 +4,7 @@
 
 APIKit HTTP motoru veya ORM değildir. Axum, Tower ve Tokio üzerinde uygulamanın ihtiyaç duyduğu ortak API davranışlarını tanımlar, kaynakları yönetir ve CLI üzerinden doğrular. İş mantığı ve veri modeli uygulamaya aittir.
 
-> Durum: 0.2.0 genişletilmiş kaynak kodu (pre-alpha). Cargo derlemesi ve testleri 9 Aralık 2026'da yerel olarak geçti (ayrıntı: VERIFICATION.md); uzak CI bu revizyonda henüz çalışmadı. İlk uzak CI sonucu doğrulanmadan production-ready kabul edilmemelidir. Paket adı geçicidir; crates.io isim uygunluğu ve yayın lisansı kararlaştırılmamıştır. Tüm paketler `publish = false`.
+> Durum: 0.2.0 genişletilmiş kaynak kodu (pre-alpha). Cargo derlemesi ve testleri 9 Aralık 2026'da yerel olarak geçti (ayrıntı: VERIFICATION.md); uzak CI bu revizyonda henüz çalışmadı. İlk uzak CI sonucu doğrulanmadan production-ready kabul edilmemelidir. Paket adı geçicidir; crates.io isim uygunluğu kararlaştırılmamıştır. Tüm paketler `publish = false`.
 
 ## İlk uygulanan özellikler
 
@@ -101,4 +101,4 @@ In-process test HTTP handler/middleware ve gerçek seçili bağımlılıkları �
 
 ## İlk GitHub commit
 
-Arşivi aç, `apikit` klasörünü depo kökü yap. `cargo fmt --all`, `cargo check --workspace --all-targets`, `cargo test --workspace --all-targets` çalıştır. Cargo.lock eklendi (9 Aralık 2026); CI sonucunu incele. Lisans ve yayımlama kararı ürün sahibine aittir; şimdilik kaynak kodu otomatik yayımlanmaz.
+Arşivi aç, `apikit` klasörünü depo kökü yap. `cargo fmt --all`, `cargo check --workspace --all-targets`, `cargo test --workspace --all-targets` çalıştır. Cargo.lock eklendi (9 Aralık 2026); CI sonucunu incele. Lisans: MIT OR Apache-2.0 (LICENSE-MIT, LICENSE-APACHE).

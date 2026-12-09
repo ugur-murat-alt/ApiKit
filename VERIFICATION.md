@@ -25,7 +25,7 @@ Test declarations are not passing tests. The PostgreSQL smoke is ignored by defa
 
 - Windows (the `windows-latest` job of `ci.yml`), MSRV, and a remote CI run on this revision.
 - Performance and memory benchmarks.
-- Independent security audit. No crates.io publishing. License and public package name remain undecided.
+- Independent security audit. No crates.io publishing. Public package name remains undecided. License: MIT OR Apache-2.0.
 
 ## Known boundaries
 
