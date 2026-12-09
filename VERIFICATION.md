@@ -55,7 +55,7 @@ Environment: Linux, the stable toolchain pinned in `rust-toolchain.toml` (cargo 
 
 | Check | Result |
 |-|-|
-| `cargo fmt --all` | 20 files changed, formatting only |
+| `cargo fmt --all` | 20 files changed by formatting; `apikit-cli/src/lib.rs` also carries the fix below |
 | `cargo check --workspace --all-targets` | First run failed: `apikit-cli` called `axum::serve` with no `axum` name in scope. Fixed by calling `apikit::axum::serve` (no new dependency); then passed with no warnings |
 | `cargo check -p apikit --no-default-features` | Passed |
 | `cargo check --workspace --all-targets --all-features` | Passed, no warnings |
@@ -63,7 +63,7 @@ Environment: Linux, the stable toolchain pinned in `rust-toolchain.toml` (cargo 
 | `cargo test --workspace --all-targets --all-features` | 26 passed, 0 failed, 1 ignored (the PostgreSQL smoke, next row) |
 | `postgres_service_smoke` (`--features postgres`, `-- --ignored`) | Passed against a disposable `postgres:16` container started with the CI settings |
 | `cargo clippy --workspace --all-targets --all-features` | No warnings |
-| The 8 quickstart commands from `ci.yml` | All `ok: true` with `exit_code` 0; `test --all --allow-write` passed 3 of 3 |
+| The 8 quickstart commands from `ci.yml` | All returned `ok: true`; the `test` reports show `exit_code` 0; `test --all --allow-write` passed 3 of 3 |
 | `cargo tree -e features -p apikit --no-default-features` | No `sqlx`, `moka` or `reqwest` in the minimal graph |
 
 `Cargo.lock` came from the first resolution (260 packages) and is committed on its own.
