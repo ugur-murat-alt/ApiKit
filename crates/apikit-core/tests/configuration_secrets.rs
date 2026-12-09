@@ -30,7 +30,10 @@ fn explicit_precedence_and_profile_defaults() {
         prod.max_concurrent_requests,
         Settings::defaults(Profile::Prod).max_concurrent_requests
     );
-    assert_eq!(Profile::parse("production"), Err(ConfigError::InvalidProfile));
+    assert_eq!(
+        Profile::parse("production"),
+        Err(ConfigError::InvalidProfile)
+    );
 }
 
 #[test]
@@ -97,7 +100,10 @@ fn references_and_values_are_redacted_and_plaintext_not_accepted_as_reference() 
         "vault:/path",
         "vault://host/key",
     ] {
-        assert_eq!(SecretRef::parse(invalid), Err(SecretError::InvalidReference));
+        assert_eq!(
+            SecretRef::parse(invalid),
+            Err(SecretError::InvalidReference)
+        );
     }
     let value = SecretValue::new("very-secret".to_string()).unwrap();
     let short = SecretValue::new("very".to_string()).unwrap();

@@ -219,7 +219,9 @@ enum Outcome {
 impl Dependency {
     fn state(&self) -> MutexGuard<'_, CircuitState> {
         // The critical sections contain no user code, awaits or fallible I/O.
-        self.circuit.lock().unwrap_or_else(|error| error.into_inner())
+        self.circuit
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
     }
 
     fn admit(&self) -> Result<CircuitLease<'_>, ResilienceError> {

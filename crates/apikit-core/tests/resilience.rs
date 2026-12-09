@@ -354,7 +354,9 @@ async fn resource_stop_cancels_active_work_and_drains_leases() {
     assert_eq!(snapshot.available_permits, 3);
     assert_eq!(
         manager
-            .execute("db", &context(1_000), OperationMode::Once, || async { Ok(()) })
+            .execute("db", &context(1_000), OperationMode::Once, || async {
+                Ok(())
+            })
             .await,
         Err(ResilienceError::Closed)
     );

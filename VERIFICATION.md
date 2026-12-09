@@ -74,3 +74,5 @@ This is retained historical evidence from [that main report](https://github.com/
 ## Subsequent configuration/resilience source increment (ADR 0008)
 
 This change is based on the merged integration commit `f2a9be87e19bfea76768e1636e1e5b45ac4b858b`. The preceding CI evidence applies to the integration revision only. New regression sources are present for the bounded configuration, secret and resilience contracts; this revision requires its own source-format/lock, core/strict-Clippy, facade, workspace and PostgreSQL CI results. No local Cargo build/check/test/clippy execution is claimed. Existing locked package versions are reused; the added direct dependency edges must pass Cargo's locked source gate. The broader P0/P1 and release gates remain open.
+
+Initial source gate [run 48424943221](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48424943221) passed locked dependency resolution (0 packages changed), failed formatting only, and skipped dependent jobs. Applied exactly the rustfmt diff printed by that job; no CI gate or assertion was relaxed. Follow-up CI is separate evidence.

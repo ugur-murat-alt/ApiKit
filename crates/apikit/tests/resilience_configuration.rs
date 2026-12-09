@@ -27,7 +27,10 @@ async fn request_context_preserves_parent_deadline_and_cancellation() {
     let operation = request.operation_context(&cancellation);
     assert_eq!(operation.deadline().into_std(), request.deadline);
     cancellation.cancel();
-    assert_eq!(operation.run(async { 1 }).await, Err(OperationError::Cancelled));
+    assert_eq!(
+        operation.run(async { 1 }).await,
+        Err(OperationError::Cancelled)
+    );
 }
 
 #[test]
@@ -35,7 +38,10 @@ fn safe_dependency_errors_map_to_existing_problem_statuses() {
     use apikit::axum::{http::StatusCode, response::IntoResponse};
     for (error, status) in [
         (ResilienceError::Capacity, StatusCode::SERVICE_UNAVAILABLE),
-        (ResilienceError::CircuitOpen, StatusCode::SERVICE_UNAVAILABLE),
+        (
+            ResilienceError::CircuitOpen,
+            StatusCode::SERVICE_UNAVAILABLE,
+        ),
         (ResilienceError::AttemptTimeout, StatusCode::GATEWAY_TIMEOUT),
         (ResilienceError::Transient, StatusCode::BAD_GATEWAY),
         (
