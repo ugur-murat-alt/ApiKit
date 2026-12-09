@@ -70,3 +70,7 @@ This is retained historical evidence from [that main report](https://github.com/
 - Recovery is explicit/in-place and probes the whole graph; it cannot recover a failed-start handle, replace registry handles, retry writes or create a monitor/backoff policy. TaskSupervisor does not discover arbitrary detached tasks or establish a process-memory limit.
 - Factories must choose disposable dependencies; shared external stores are not reset automatically. Remote live/TLS/proxy tests, automatic property/fault generation, shared typed secret provider and complete contract generation/compatibility remain pending.
 - MIT OR Apache-2.0 is inherited from main. Publication/package-name decisions and a stable release remain outside this integration; all packages remain unpublished.
+
+## Endpoint macro branch verification
+
+Source changes target integrated main `f2a9be87e19bfea76768e1636e1e5b45ac4b858b`. No local Cargo build/check/test/clippy was run for this slice. Rust/Cargo/rustfmt are unavailable in the authoring environment. The existing blocking CI source gate must regenerate and commit the lockfile/format corrections before the test jobs can pass. Prior green integration results do not verify these new files.

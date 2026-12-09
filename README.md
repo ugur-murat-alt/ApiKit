@@ -101,3 +101,7 @@ Fixture örneği aynı ürün ID'sini iki ayrı vakada oluşturur; her vakada ye
 ## Katkı ve yayımlama
 
 Önce [AGENTS.md](AGENTS.md), yol haritası ve ilgili ADR'yi oku. Değişen sözleşmenin regresyonunu ekle; geniş doğrulamayı CI'da izle ve başarısız kontrolü atlayarak başarı gösterme. Tekrarlanan testler için doğrudan derlenmiş uygulama binary'sini kullan. Lisans, mevcut `main` kararından devralınan MIT OR Apache-2.0'dır; registry yayını ve dağıtım ürün sahibi kararı gerektirir.
+
+## Endpoint macros (opt-in)
+
+The `macros` facade feature adds `#[endpoint]`, `ApiModel` and `routes!` without a second runtime. The quickstart uses these macros while preserving the existing CLI and fixture contracts. See [usage and limitations](docs/ENDPOINT-MACROS.md). This slice is source-implemented and awaits its own CI verification.

@@ -50,3 +50,9 @@ Custom non-problem 4xx/5xx bodies now become generic safe problems; use controll
 - Workspace, resource graph/registry, managed HTTP runtime, validation, policy hook and request budgets.
 - CLI launcher/in-process smoke runner, example, initial regressions, roadmap and architectural records.
 - No registry publication; roadmap scope has never implied a stable or production-ready release.
+
+## Unreleased: endpoint macros and typed contracts
+
+- Optional `apikit-macros` crate and facade `macros` feature: attribute endpoints, typed route registration and explicit model validation adapter.
+- Schemars Draft 2020-12 schemas, OpenAPI 3.1 status/media and explicit security declarations; CLI selection from the same registered contracts.
+- Quickstart converted to macro registration; trybuild and router/contract regressions added. Verification pending.

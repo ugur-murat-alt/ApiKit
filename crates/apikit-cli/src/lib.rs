@@ -273,7 +273,7 @@ async fn execute(
                     "success": endpoint.success, "policy": endpoint.policy,
                     "contract": endpoint.contract,
                     "operation_id": endpoint.contract.operation_id,
-                    "has_response_schema": endpoint.contract.response_schema.is_some(), "fixtures": fixtures,
+                    "has_response_schema": endpoint.contract.response_schema.is_some() || !endpoint.contract.responses.is_empty(), "fixtures": fixtures,
                 })
             }).collect::<Vec<_>>();
             let human = endpoints
@@ -305,16 +305,12 @@ async fn execute(
                 return fail(machine, "check", error.message, error.exit_code);
             }
             for endpoint in api.endpoints() {
-                if validation::PreparedChecks::new(
-                    &ResponseChecks::default(),
-                    endpoint.contract.response_schema.as_ref(),
-                )
-                .is_err()
+                if validation::check_endpoint_schemas(&endpoint).is_err()
                 {
                     return fail(
                         machine,
                         "check",
-                        "invalid or unsupported registered response schema",
+                        "invalid or unsupported registered route schema",
                         2,
                     );
                 }

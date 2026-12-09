@@ -1,0 +1,5 @@
+error: missing endpoint metadata: summary
+ --> tests/ui/fail/missing_summary.rs:2:10
+  |
+2 | async fn missing() {}
+  |          ^^^^^^^

@@ -1,0 +1,5 @@
+error: duplicate endpoint in routes!
+ --> tests/ui/fail/duplicate_route.rs:2:63
+  |
+2 |     let _ = apikit::routes!(apikit::Api::new("x"), duplicate, duplicate);
+  |                                                               ^^^^^^^^^

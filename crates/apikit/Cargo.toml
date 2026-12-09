@@ -21,10 +21,22 @@ uuid.workspace = true
 
 [features]
 default = []
+macros = ["dep:apikit-macros", "dep:schemars"]
 postgres = ["dep:sqlx", "sqlx/postgres", "sqlx/tls-rustls"]
 sqlite = ["dep:sqlx", "sqlx/sqlite"]
 cache-memory = ["dep:moka"]
 http-client = ["dep:reqwest"]
+
+[dependencies.apikit-macros]
+path = "../apikit-macros"
+optional = true
+
+[dependencies.schemars]
+workspace = true
+optional = true
+
+[dev-dependencies]
+trybuild = "1"
 
 [dependencies.sqlx]
 workspace = true
