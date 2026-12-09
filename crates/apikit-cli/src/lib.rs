@@ -305,8 +305,7 @@ async fn execute(
                 return fail(machine, "check", error.message, error.exit_code);
             }
             for endpoint in api.endpoints() {
-                if validation::check_endpoint_schemas(&endpoint).is_err()
-                {
+                if validation::check_endpoint_schemas(&endpoint).is_err() {
                     return fail(
                         machine,
                         "check",

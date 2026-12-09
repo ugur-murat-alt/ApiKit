@@ -8,8 +8,8 @@ use syn::{
     parse::{Parse, ParseStream, Parser},
     parse_macro_input, parse_quote,
     punctuated::Punctuated,
-    DeriveInput, Error, Expr, FnArg, GenericArgument, Ident, ItemFn, LitInt, LitStr,
-    Path, PathArguments, ReturnType, Token, Type,
+    DeriveInput, Error, Expr, FnArg, GenericArgument, Ident, ItemFn, LitInt, LitStr, Path,
+    PathArguments, ReturnType, Token, Type,
 };
 
 #[derive(Default)]
@@ -75,7 +75,8 @@ fn captures(path: &LitStr) -> syn::Result<Vec<String>> {
         return Ok(Vec::new());
     }
     let invalid = || Error::new_spanned(path, "unsupported managed route path");
-    if !value.starts_with('/') || value.ends_with('/')
+    if !value.starts_with('/')
+        || value.ends_with('/')
         || matches!(value.as_str(), "/health/live" | "/health/ready")
     {
         return Err(invalid());
@@ -90,8 +91,11 @@ fn captures(path: &LitStr) -> syn::Result<Vec<String>> {
                 return Err(invalid());
             }
             names.push(name.to_owned());
-        } else if segment.is_empty() || matches!(segment, "." | "..")
-            || !segment.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b'~'))
+        } else if segment.is_empty()
+            || matches!(segment, "." | "..")
+            || !segment
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b'~'))
         {
             return Err(invalid());
         }
@@ -107,13 +111,22 @@ fn type_name(ty: &Type) -> Option<String> {
 }
 
 fn type_args(ty: &Type) -> Vec<&Type> {
-    let Type::Path(path) = ty else { return Vec::new(); };
-    let Some(segment) = path.path.segments.last() else { return Vec::new(); };
-    let PathArguments::AngleBracketed(args) = &segment.arguments else { return Vec::new(); };
-    args.args.iter().filter_map(|arg| match arg {
-        GenericArgument::Type(ty) => Some(ty),
-        _ => None,
-    }).collect()
+    let Type::Path(path) = ty else {
+        return Vec::new();
+    };
+    let Some(segment) = path.path.segments.last() else {
+        return Vec::new();
+    };
+    let PathArguments::AngleBracketed(args) = &segment.arguments else {
+        return Vec::new();
+    };
+    args.args
+        .iter()
+        .filter_map(|arg| match arg {
+            GenericArgument::Type(ty) => Some(ty),
+            _ => None,
+        })
+        .collect()
 }
 
 fn one_arg(ty: &Type) -> syn::Result<&Type> {
@@ -125,13 +138,18 @@ fn one_arg(ty: &Type) -> syn::Result<&Type> {
 }
 
 fn response_type(output: &ReturnType) -> syn::Result<Option<&Type>> {
-    let ReturnType::Type(_, ty) = output else { return Ok(None); };
+    let ReturnType::Type(_, ty) = output else {
+        return Ok(None);
+    };
     match type_name(ty).as_deref() {
         Some("ApiResult") => Ok(Some(one_arg(ty)?)),
         Some("Result") => {
             let args = type_args(ty);
             if args.len() != 2 || type_name(args[1]).as_deref() != Some("ApiError") {
-                return Err(Error::new_spanned(ty, "use ApiResult<T> or Result<T, ApiError>"));
+                return Err(Error::new_spanned(
+                    ty,
+                    "use ApiResult<T> or Result<T, ApiError>",
+                ));
             }
             Ok(Some(args[0]))
         }
@@ -143,9 +161,7 @@ fn response_steps(output: &ReturnType, status: u16, span: &Ident) -> syn::Result
     let mut ty = response_type(output)?;
     let mut dynamic = false;
     if let Some(Type::Tuple(tuple)) = ty {
-        if tuple.elems.len() == 2
-            && type_name(&tuple.elems[0]).as_deref() == Some("StatusCode")
-        {
+        if tuple.elems.len() == 2 && type_name(&tuple.elems[0]).as_deref() == Some("StatusCode") {
             dynamic = true;
             ty = Some(&tuple.elems[1]);
         }
@@ -192,15 +208,25 @@ fn expand_endpoint(options: Options, func: ItemFn) -> syn::Result<Tokens> {
     let path = options.path.ok_or_else(|| missing("path"))?;
     let access = options.access.ok_or_else(|| missing("access"))?;
     let status = options.status.ok_or_else(|| missing("status"))?;
-    let operation = options.operation_id.ok_or_else(|| missing("operation_id"))?;
+    let operation = options
+        .operation_id
+        .ok_or_else(|| missing("operation_id"))?;
     let summary = options.summary.ok_or_else(|| missing("summary"))?;
     if operation.value().trim().is_empty() || summary.value().trim().is_empty() {
-        return Err(Error::new_spanned(name, "operation_id and summary must be nonempty"));
+        return Err(Error::new_spanned(
+            name,
+            "operation_id and summary must be nonempty",
+        ));
     }
-    if func.sig.asyncness.is_none() || !func.sig.generics.params.is_empty()
-        || func.sig.unsafety.is_some() || func.sig.abi.is_some()
+    if func.sig.asyncness.is_none()
+        || !func.sig.generics.params.is_empty()
+        || func.sig.unsafety.is_some()
+        || func.sig.abi.is_some()
     {
-        return Err(Error::new_spanned(name, "endpoint must be a safe, non-generic async function"));
+        return Err(Error::new_spanned(
+            name,
+            "endpoint must be a safe, non-generic async function",
+        ));
     }
     let method_variant = match method.to_string().as_str() {
         "GET" => quote!(Get),
@@ -208,11 +234,19 @@ fn expand_endpoint(options: Options, func: ItemFn) -> syn::Result<Tokens> {
         "PUT" => quote!(Put),
         "PATCH" => quote!(Patch),
         "DELETE" => quote!(Delete),
-        _ => return Err(Error::new_spanned(method, "unsupported managed HTTP method")),
+        _ => {
+            return Err(Error::new_spanned(
+                method,
+                "unsupported managed HTTP method",
+            ))
+        }
     };
     let status_value = status.base10_parse::<u16>()?;
     if !(200..300).contains(&status_value) {
-        return Err(Error::new_spanned(status, "endpoint success status must be 2xx"));
+        return Err(Error::new_spanned(
+            status,
+            "endpoint success status must be 2xx",
+        ));
     }
     let access_name = access.to_string();
     let access_value = match (access_name.as_str(), options.permission) {
@@ -225,14 +259,30 @@ fn expand_endpoint(options: Options, func: ItemFn) -> syn::Result<Tokens> {
     };
     let security = match (access_name.as_str(), options.security, options.api_key) {
         ("public", None, None) => quote!(),
-        ("public", _, _) => return Err(Error::new_spanned(name, "public endpoint cannot declare a security scheme")),
+        ("public", _, _) => {
+            return Err(Error::new_spanned(
+                name,
+                "public endpoint cannot declare a security scheme",
+            ))
+        }
         (_, Some(scheme), None) if scheme == "bearer" => {
             quote!(let contract = contract.security(::apikit::SecurityScheme::Bearer);)
         }
-        (_, None, Some(header)) if !header.value().is_empty() && header.value().bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') => {
+        (_, None, Some(header))
+            if !header.value().is_empty()
+                && header
+                    .value()
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') =>
+        {
             quote!(let contract = contract.security(::apikit::SecurityScheme::ApiKeyHeader { name: #header.into() });)
         }
-        _ => return Err(Error::new_spanned(name, "protected endpoint requires security = bearer or api_key = \"Header-Name\"")),
+        _ => {
+            return Err(Error::new_spanned(
+                name,
+                "protected endpoint requires security = bearer or api_key = \"Header-Name\"",
+            ))
+        }
     };
 
     let names = captures(&path)?;
@@ -247,10 +297,16 @@ fn expand_endpoint(options: Options, func: ItemFn) -> syn::Result<Tokens> {
         match type_name(ty).as_deref() {
             Some("Json" | "ValidatedJson") => {
                 if request.is_some() || index + 1 != func.sig.inputs.len() {
-                    return Err(Error::new_spanned(ty, "JSON body extractor must be unique and last"));
+                    return Err(Error::new_spanned(
+                        ty,
+                        "JSON body extractor must be unique and last",
+                    ));
                 }
                 if method == "GET" {
-                    return Err(Error::new_spanned(ty, "GET endpoint cannot declare a JSON request body"));
+                    return Err(Error::new_spanned(
+                        ty,
+                        "GET endpoint cannot declare a JSON request body",
+                    ));
                 }
                 request = Some(one_arg(ty)?);
             }
@@ -265,26 +321,55 @@ fn expand_endpoint(options: Options, func: ItemFn) -> syn::Result<Tokens> {
                 }
             }
             Some("State" | "Extension") => {}
-            _ => return Err(Error::new_spanned(ty, "unsupported extractor; use the explicit Api builder for custom extractors")),
+            _ => {
+                return Err(Error::new_spanned(
+                    ty,
+                    "unsupported extractor; use the explicit Api builder for custom extractors",
+                ))
+            }
         }
     }
     let mut steps = Vec::new();
     if let Some(model) = request {
-        steps.push(quote!(let contract = contract.request_json(::apikit::request_schema::<#model>());));
+        steps.push(
+            quote!(let contract = contract.request_json(::apikit::request_schema::<#model>());),
+        );
     }
     if let Some(model) = query {
         steps.push(quote!(let contract = contract.query(::apikit::request_schema::<#model>());));
     }
     match (names.len(), path_type) {
         (0, None) => {}
-        (0, Some(ty)) => return Err(Error::new_spanned(ty, "path extractor requires a named capture")),
-        (_, None) => return Err(Error::new_spanned(path, "named route captures require a Path or ValidatedPath extractor")),
+        (0, Some(ty)) => {
+            return Err(Error::new_spanned(
+                ty,
+                "path extractor requires a named capture",
+            ))
+        }
+        (_, None) => {
+            return Err(Error::new_spanned(
+                path,
+                "named route captures require a Path or ValidatedPath extractor",
+            ))
+        }
         (count, Some(ty)) => {
             let types = match ty {
-                Type::Tuple(tuple) if tuple.elems.len() == count => tuple.elems.iter().collect::<Vec<_>>(),
-                Type::Tuple(_) => return Err(Error::new_spanned(ty, "path tuple arity must match route captures")),
+                Type::Tuple(tuple) if tuple.elems.len() == count => {
+                    tuple.elems.iter().collect::<Vec<_>>()
+                }
+                Type::Tuple(_) => {
+                    return Err(Error::new_spanned(
+                        ty,
+                        "path tuple arity must match route captures",
+                    ))
+                }
                 _ if count == 1 => vec![ty],
-                _ => return Err(Error::new_spanned(ty, "multiple captures require a path tuple in route order")),
+                _ => {
+                    return Err(Error::new_spanned(
+                        ty,
+                        "multiple captures require a path tuple in route order",
+                    ))
+                }
             };
             for (capture, model) in names.iter().zip(types) {
                 steps.push(quote!(let contract = contract.path_parameter(#capture, ::apikit::request_schema::<#model>());));
@@ -296,19 +381,30 @@ fn expand_endpoint(options: Options, func: ItemFn) -> syn::Result<Tokens> {
     for code in options.errors {
         let value = code.base10_parse::<u16>()?;
         if !(400..600).contains(&value) || !error_codes.insert(value) {
-            return Err(Error::new_spanned(code, "error status must be unique and 4xx or 5xx"));
+            return Err(Error::new_spanned(
+                code,
+                "error status must be unique and 4xx or 5xx",
+            ));
         }
         steps.push(quote!(let contract = contract.problem(#value);));
     }
     if options.deprecated {
         steps.push(quote!(let contract = contract.deprecated();));
     }
-    let policy = options.policy.map(|policy| quote!(let metadata = metadata.policy(#policy);));
-    let smoke = options.smoke.map(|smoke| quote!(let metadata = metadata.smoke(#smoke);));
+    let policy = options
+        .policy
+        .map(|policy| quote!(let metadata = metadata.policy(#policy);));
+    let smoke = options
+        .smoke
+        .map(|smoke| quote!(let metadata = metadata.smoke(#smoke);));
     let visibility = &func.vis;
     // A function and module can share a name (value and type namespaces).
     // Mirror conditional availability and visibility for cross-module registration.
-    let cfgs: Vec<_> = func.attrs.iter().filter(|attr| attr.path().is_ident("cfg")).collect();
+    let cfgs: Vec<_> = func
+        .attrs
+        .iter()
+        .filter(|attr| attr.path().is_ident("cfg"))
+        .collect();
     Ok(quote! {
         #func
         #(#cfgs)*
@@ -360,13 +456,17 @@ impl Parse for Routes {
 pub fn routes(input: TokenStream) -> TokenStream {
     let Routes { api, paths } = parse_macro_input!(input as Routes);
     if paths.is_empty() {
-        return Error::new_spanned(api, "routes! requires at least one endpoint").into_compile_error().into();
+        return Error::new_spanned(api, "routes! requires at least one endpoint")
+            .into_compile_error()
+            .into();
     }
     let mut seen = BTreeSet::new();
     let mut registrations = Vec::new();
     for path in paths {
         if !seen.insert(path.to_token_stream().to_string()) {
-            return Error::new_spanned(path, "duplicate endpoint in routes!").into_compile_error().into();
+            return Error::new_spanned(path, "duplicate endpoint in routes!")
+                .into_compile_error()
+                .into();
         }
         registrations.push(quote!(let api = #path::register(api);));
     }
@@ -377,7 +477,11 @@ fn expand_model(input: DeriveInput) -> syn::Result<Tokens> {
     let name = input.ident;
     let mut generics = input.generics;
     let mut validator: Option<Path> = None;
-    for attr in input.attrs.iter().filter(|a| a.path().is_ident("api_model")) {
+    for attr in input
+        .attrs
+        .iter()
+        .filter(|a| a.path().is_ident("api_model"))
+    {
         attr.parse_nested_meta(|meta| {
             if !meta.path.is_ident("validate") || validator.is_some() {
                 return Err(meta.error("expected one validate = path adapter"));
@@ -388,12 +492,17 @@ fn expand_model(input: DeriveInput) -> syn::Result<Tokens> {
     }
     // Delegate the actual Serde-aware schema derive to Schemars. There is no
     // second interpretation of fields or Serde attributes.
-    generics.make_where_clause().predicates.push(parse_quote!(Self: ::apikit::JsonSchema));
+    generics
+        .make_where_clause()
+        .predicates
+        .push(parse_quote!(Self: ::apikit::JsonSchema));
     let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
-    let validate = validator.map(|path| quote! {
-        impl #impl_generics ::apikit::Validate for #name #ty_generics #where_clause {
-            fn validate(&self) -> ::apikit::ApiResult<()> {
-                #path(self)
+    let validate = validator.map(|path| {
+        quote! {
+            impl #impl_generics ::apikit::Validate for #name #ty_generics #where_clause {
+                fn validate(&self) -> ::apikit::ApiResult<()> {
+                    #path(self)
+                }
             }
         }
     });

@@ -118,7 +118,10 @@ fn application() -> Api {
     routes!(
         Api::new("Product demo")
             .version("1.0.0")
-            .policy("read", PolicyProfile::new(Access::Public, std::time::Duration::from_secs(2), 32))
+            .policy(
+                "read",
+                PolicyProfile::new(Access::Public, std::time::Duration::from_secs(2), 32)
+            )
             .isolated_test_environment(true)
             .resource(ResourceSpec::new("products", ProductResource)),
         list,

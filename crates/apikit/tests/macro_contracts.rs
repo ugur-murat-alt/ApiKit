@@ -57,7 +57,13 @@ async fn create(
     ValidatedJson(input): ValidatedJson<Input>,
 ) -> ApiResult<(StatusCode, Json<Output>)> {
     let _ = filters.limit;
-    Ok((StatusCode::CREATED, Json(Output { id, child: input.child })))
+    Ok((
+        StatusCode::CREATED,
+        Json(Output {
+            id,
+            child: input.child,
+        }),
+    ))
 }
 
 #[endpoint(method = GET, path = "/private", access = authenticated, security = bearer,
@@ -70,7 +76,11 @@ struct Deny;
 #[async_trait]
 impl Authorizer for Deny {
     async fn authorize(&self, _: &HeaderMap, _: &Access) -> ApiResult<()> {
-        Err(ApiError::new(StatusCode::UNAUTHORIZED, "unauthorized", "Authentication required."))
+        Err(ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "unauthorized",
+            "Authentication required.",
+        ))
     }
 }
 
@@ -95,22 +105,38 @@ async fn macro_contract_registry_and_real_router_share_metadata() {
     let reference = schema["properties"]["child"]["$ref"].as_str().unwrap();
     let target = spec.pointer(reference.strip_prefix('#').unwrap()).unwrap();
     assert_eq!(target["properties"]["displayName"]["type"], "string");
-    assert_eq!(op["responses"]["422"]["content"]["application/problem+json"]["schema"]["properties"]["status"]["const"], 422);
-    assert_eq!(spec["components"]["securitySchemes"]["bearerAuth"]["scheme"], "bearer");
-    assert_eq!(spec["paths"]["/private"]["get"]["security"], json!([{"bearerAuth":[]}]));
+    assert_eq!(
+        op["responses"]["422"]["content"]["application/problem+json"]["schema"]["properties"]
+            ["status"]["const"],
+        422
+    );
+    assert_eq!(
+        spec["components"]["securitySchemes"]["bearerAuth"]["scheme"],
+        "bearer"
+    );
+    assert_eq!(
+        spec["paths"]["/private"]["get"]["security"],
+        json!([{"bearerAuth":[]}])
+    );
     assert!(routes!(Api::new("no provider"), private).check().is_err());
 
     let running = api.build().await.unwrap();
-    for (id, expected) in [(1, StatusCode::CREATED), (0, StatusCode::UNPROCESSABLE_ENTITY)] {
+    for (id, expected) in [
+        (1, StatusCode::CREATED),
+        (0, StatusCode::UNPROCESSABLE_ENTITY),
+    ] {
         let req = Request::builder()
             .method("POST")
             .uri("/widgets/5?limit=2")
             .header("content-type", "application/json")
-            .body(Body::from(json!({"id":id,"child":{"displayName":"demo"}}).to_string()))
+            .body(Body::from(
+                json!({"id":id,"child":{"displayName":"demo"}}).to_string(),
+            ))
             .unwrap();
         let response = running.router().oneshot(req).await.unwrap();
         assert_eq!(response.status(), expected);
-        let body: Value = serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap();
+        let body: Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap();
         if id == 1 {
             assert_eq!(body["id"], 5);
             assert_eq!(body["child"]["displayName"], "demo");
@@ -118,7 +144,16 @@ async fn macro_contract_registry_and_real_router_share_metadata() {
             assert_eq!(body["code"], "validation_failed");
         }
     }
-    let response = running.router().oneshot(Request::builder().uri("/private").body(Body::empty()).unwrap()).await.unwrap();
+    let response = running
+        .router()
+        .oneshot(
+            Request::builder()
+                .uri("/private")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     running.shutdown().await.unwrap();
 }
@@ -126,23 +161,33 @@ async fn macro_contract_registry_and_real_router_share_metadata() {
 #[test]
 fn duplicate_contracts_and_invalid_security_fail_before_io() {
     let endpoint = || Endpoint::new(HttpMethod::Get, "/x", Access::Public, 200);
-    let api = Api::new("test").route(endpoint().contract(
-        Contract::default().response_json(json!({})).response(200, "application/json", json!({}))
-    ), || async { Json(json!({})) });
+    let api = Api::new("test").route(
+        endpoint().contract(Contract::default().response_json(json!({})).response(
+            200,
+            "application/json",
+            json!({}),
+        )),
+        || async { Json(json!({})) },
+    );
     assert!(api.check().is_err());
 
-    let api = Api::new("test").route(endpoint().contract(
-        Contract::default().security(SecurityScheme::Bearer)
-    ), || async { Json(json!({})) });
+    let api = Api::new("test").route(
+        endpoint().contract(Contract::default().security(SecurityScheme::Bearer)),
+        || async { Json(json!({})) },
+    );
     assert!(api.check().is_err());
 
-    let api = Api::new("test").route(endpoint().contract(
-        Contract::default().response(204, "application/json", json!({}))
-    ), || async { Json(json!({})) });
+    let api = Api::new("test").route(
+        endpoint().contract(Contract::default().response(204, "application/json", json!({}))),
+        || async { Json(json!({})) },
+    );
     assert!(api.check().is_err());
 
-    let api = Api::new("test").route(endpoint().contract(
-        Contract::default().response_json(json!({"$ref":"https://example.invalid/schema"}))
-    ), || async { Json(json!({})) });
+    let api = Api::new("test").route(
+        endpoint().contract(
+            Contract::default().response_json(json!({"$ref":"https://example.invalid/schema"})),
+        ),
+        || async { Json(json!({})) },
+    );
     assert!(api.check().is_err());
 }

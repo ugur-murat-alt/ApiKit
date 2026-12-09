@@ -22,7 +22,10 @@ pub fn response_schema<T: JsonSchema + ?Sized>() -> Value {
 }
 
 fn generated<T: JsonSchema + ?Sized>(settings: SchemaSettings) -> Value {
-    let mut schema = settings.into_generator().into_root_schema_for::<T>().to_value();
+    let mut schema = settings
+        .into_generator()
+        .into_root_schema_for::<T>()
+        .to_value();
     crate::contract::map_schema(&mut schema, &mut |object| {
         // Schemars' Rust numeric format names are not standard Draft 2020-12
         // formats. Preserve representable width constraints instead of disabling

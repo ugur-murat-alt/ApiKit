@@ -29,8 +29,12 @@ impl SecurityScheme {
     fn valid(&self) -> bool {
         match self {
             Self::Bearer => true,
-            Self::ApiKeyHeader { name } => !name.is_empty()
-                && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'),
+            Self::ApiKeyHeader { name } => {
+                !name.is_empty()
+                    && name
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+            }
         }
     }
 }
@@ -148,14 +152,34 @@ fn valid_media(media: &str) -> bool {
     };
     [kind, subtype].into_iter().all(|part| {
         !part.is_empty()
-            && part.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"!#$&^_.+-".contains(&b))
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"!#$&^_.+-".contains(&b))
     })
 }
 
 // Only walk schema-bearing positions, never instance data such as examples or const.
-const MAP_KEYS: &[&str] = &["properties", "patternProperties", "$defs", "definitions", "dependentSchemas"];
+const MAP_KEYS: &[&str] = &[
+    "properties",
+    "patternProperties",
+    "$defs",
+    "definitions",
+    "dependentSchemas",
+];
 const ARRAY_KEYS: &[&str] = &["allOf", "anyOf", "oneOf", "prefixItems"];
-const SINGLE_KEYS: &[&str] = &["items", "additionalProperties", "unevaluatedProperties", "unevaluatedItems", "contains", "not", "if", "then", "else", "propertyNames", "contentSchema"];
+const SINGLE_KEYS: &[&str] = &[
+    "items",
+    "additionalProperties",
+    "unevaluatedProperties",
+    "unevaluatedItems",
+    "contains",
+    "not",
+    "if",
+    "then",
+    "else",
+    "propertyNames",
+    "contentSchema",
+];
 
 fn walk_schema(schema: &Value, visit: &mut impl FnMut(&Value) -> bool) -> bool {
     if !visit(schema) {
@@ -166,7 +190,9 @@ fn walk_schema(schema: &Value, visit: &mut impl FnMut(&Value) -> bool) -> bool {
     };
     for key in MAP_KEYS {
         if let Some(children) = obj.get(*key) {
-            let Some(children) = children.as_object() else { return false; };
+            let Some(children) = children.as_object() else {
+                return false;
+            };
             if !children.values().all(|child| walk_schema(child, visit)) {
                 return false;
             }
@@ -174,13 +200,17 @@ fn walk_schema(schema: &Value, visit: &mut impl FnMut(&Value) -> bool) -> bool {
     }
     for key in ARRAY_KEYS {
         if let Some(children) = obj.get(*key) {
-            let Some(children) = children.as_array() else { return false; };
+            let Some(children) = children.as_array() else {
+                return false;
+            };
             if !children.iter().all(|child| walk_schema(child, visit)) {
                 return false;
             }
         }
     }
-    SINGLE_KEYS.iter().all(|key| obj.get(*key).is_none_or(|child| walk_schema(child, visit)))
+    SINGLE_KEYS
+        .iter()
+        .all(|key| obj.get(*key).is_none_or(|child| walk_schema(child, visit)))
 }
 
 fn schema_shape(schema: &Value) -> bool {
@@ -188,18 +218,34 @@ fn schema_shape(schema: &Value) -> bool {
         let Some(obj) = node.as_object() else {
             return node.is_boolean();
         };
-        if ["$id", "$anchor", "$dynamicAnchor", "$dynamicRef", "$recursiveRef", "$vocabulary"]
-            .iter().any(|key| obj.contains_key(*key))
+        if [
+            "$id",
+            "$anchor",
+            "$dynamicAnchor",
+            "$dynamicRef",
+            "$recursiveRef",
+            "$vocabulary",
+        ]
+        .iter()
+        .any(|key| obj.contains_key(*key))
         {
             return false;
         }
         if obj.get("$schema").is_some_and(|dialect| {
-            !matches!(dialect.as_str(), Some("https://json-schema.org/draft/2020-12/schema" | "https://json-schema.org/draft/2020-12/schema#"))
+            !matches!(
+                dialect.as_str(),
+                Some(
+                    "https://json-schema.org/draft/2020-12/schema"
+                        | "https://json-schema.org/draft/2020-12/schema#"
+                )
+            )
         }) {
             return false;
         }
         if let Some(reference) = obj.get("$ref") {
-            let Some(pointer) = reference.as_str().and_then(|r| r.strip_prefix('#')) else { return false; };
+            let Some(pointer) = reference.as_str().and_then(|r| r.strip_prefix('#')) else {
+                return false;
+            };
             if pointer.contains('%') || (!pointer.is_empty() && !pointer.starts_with('/')) {
                 return false;
             }
@@ -211,10 +257,15 @@ fn schema_shape(schema: &Value) -> bool {
             }
             // Restrict references to the root or top-level definitions, which
             // are schema positions rather than arbitrary annotations.
-            if !pointer.is_empty() && !pointer.starts_with("/$defs/") && !pointer.starts_with("/definitions/") {
+            if !pointer.is_empty()
+                && !pointer.starts_with("/$defs/")
+                && !pointer.starts_with("/definitions/")
+            {
                 return false;
             }
-            return schema.pointer(pointer).is_some_and(|target| target.is_object() || target.is_boolean());
+            return schema
+                .pointer(pointer)
+                .is_some_and(|target| target.is_object() || target.is_boolean());
         }
         true
     })
@@ -227,7 +278,9 @@ fn pointer_token(value: &str) -> String {
 /// The inventory stores standalone Draft 2020-12 schemas. When embedding them
 /// in OpenAPI, rebase local refs against the actual document location.
 pub(crate) fn map_schema(schema: &mut Value, visit: &mut impl FnMut(&mut Map<String, Value>)) {
-    let Some(obj) = schema.as_object_mut() else { return; };
+    let Some(obj) = schema.as_object_mut() else {
+        return;
+    };
     visit(obj);
     for key in MAP_KEYS {
         if let Some(children) = obj.get_mut(*key).and_then(Value::as_object_mut) {
@@ -262,34 +315,48 @@ fn embedded(schema: &Value, pointer: &str) -> Value {
     schema
 }
 
-pub(crate) fn check_contracts(endpoints: impl IntoIterator<Item = Endpoint>) -> Result<(), AppError> {
+pub(crate) fn check_contracts(
+    endpoints: impl IntoIterator<Item = Endpoint>,
+) -> Result<(), AppError> {
     let mut ids = BTreeSet::new();
     for endpoint in endpoints {
         let contract = &endpoint.contract;
-        let invalid = || AppError::Invalid(format!("invalid contract schema for {}", endpoint.path));
+        let invalid =
+            || AppError::Invalid(format!("invalid contract schema for {}", endpoint.path));
         if let Some(id) = &contract.operation_id {
             if id.trim().is_empty() || !ids.insert(id.clone()) {
                 return Err(AppError::Invalid("empty or duplicate operation ID".into()));
             }
         }
         let names: BTreeSet<_> = captures(&endpoint.path).collect();
-        if contract.path_parameters.iter().any(|(name, schema)| {
-            !names.contains(name.as_str()) || !schema_shape(schema)
-        }) || contract.request_schema.as_ref().is_some_and(|v| !schema_shape(v))
-            || contract.response_schema.as_ref().is_some_and(|v| !schema_shape(v))
+        if contract
+            .path_parameters
+            .iter()
+            .any(|(name, schema)| !names.contains(name.as_str()) || !schema_shape(schema))
+            || contract
+                .request_schema
+                .as_ref()
+                .is_some_and(|v| !schema_shape(v))
+            || contract
+                .response_schema
+                .as_ref()
+                .is_some_and(|v| !schema_shape(v))
         {
             return Err(invalid());
         }
         if let Some(query) = &contract.query_schema {
-            if !schema_shape(query) || query.get("type") != Some(&json!("object"))
+            if !schema_shape(query)
+                || query.get("type") != Some(&json!("object"))
                 || !query.get("properties").is_some_and(Value::is_object)
             {
                 return Err(invalid());
             }
         }
-        if contract.security.as_ref().is_some_and(|scheme| {
-            endpoint.access == Access::Public || !scheme.valid()
-        }) {
+        if contract
+            .security
+            .as_ref()
+            .is_some_and(|scheme| endpoint.access == Access::Public || !scheme.valid())
+        {
             return Err(AppError::Invalid("invalid security declaration".into()));
         }
         let mut pairs = BTreeSet::new();
@@ -351,12 +418,17 @@ impl Api {
                     operation.insert("x-apikit-security-unspecified".into(), json!(true));
                 }
             }
-            let mut params: Vec<_> = captures(&endpoint.path).enumerate().map(|(i, name)| {
-                let schema = contract.path_parameters.get(name).map(|s| {
-                    embedded(s, &format!("{base}/parameters/{i}/schema"))
-                }).unwrap_or_else(|| json!({}));
-                json!({"name": name, "in": "path", "required": true, "schema": schema})
-            }).collect();
+            let mut params: Vec<_> = captures(&endpoint.path)
+                .enumerate()
+                .map(|(i, name)| {
+                    let schema = contract
+                        .path_parameters
+                        .get(name)
+                        .map(|s| embedded(s, &format!("{base}/parameters/{i}/schema")))
+                        .unwrap_or_else(|| json!({}));
+                    json!({"name": name, "in": "path", "required": true, "schema": schema})
+                })
+                .collect();
             if let Some(query) = &contract.query_schema {
                 let name = format!("Query_{index}");
                 let prefix = format!("/components/schemas/{name}");
@@ -364,7 +436,9 @@ impl Api {
                 let required = query.get("required").and_then(Value::as_array);
                 if let Some(properties) = query.get("properties").and_then(Value::as_object) {
                     for key in properties.keys() {
-                        let mandatory = required.is_some_and(|items| items.iter().any(|v| v.as_str() == Some(key.as_str())));
+                        let mandatory = required.is_some_and(|items| {
+                            items.iter().any(|v| v.as_str() == Some(key.as_str()))
+                        });
                         params.push(json!({"name":key, "in":"query", "required":mandatory,
                             "schema":{"$ref":format!("#{prefix}/properties/{}", pointer_token(key))}}));
                     }
@@ -374,12 +448,26 @@ impl Api {
                 operation.insert("parameters".into(), json!(params));
             }
             if let Some(schema) = &contract.request_schema {
-                let schema = embedded(schema, &format!("{base}/requestBody/content/application~1json/schema"));
-                operation.insert("requestBody".into(), json!({"required":true,"content":{"application/json":{"schema":schema}}}));
+                let schema = embedded(
+                    schema,
+                    &format!("{base}/requestBody/content/application~1json/schema"),
+                );
+                operation.insert(
+                    "requestBody".into(),
+                    json!({"required":true,"content":{"application/json":{"schema":schema}}}),
+                );
             }
             let mut responses = Map::new();
-            responses.insert(endpoint.success.to_string(), json!({"description":"Declared success response"}));
-            let statuses: BTreeSet<_> = contract.responses.iter().map(|r| r.status).chain([endpoint.success]).collect();
+            responses.insert(
+                endpoint.success.to_string(),
+                json!({"description":"Declared success response"}),
+            );
+            let statuses: BTreeSet<_> = contract
+                .responses
+                .iter()
+                .map(|r| r.status)
+                .chain([endpoint.success])
+                .collect();
             for status in statuses {
                 let code = status.to_string();
                 let response = responses.entry(code.clone()).or_insert_with(|| {
@@ -387,23 +475,35 @@ impl Api {
                 });
                 let mut content = Map::new();
                 for (media, schema) in contract.response_schemas(status, endpoint.success) {
-                    let prefix = format!("{base}/responses/{code}/content/{}/schema", pointer_token(media));
+                    let prefix = format!(
+                        "{base}/responses/{code}/content/{}/schema",
+                        pointer_token(media)
+                    );
                     content.insert(media.into(), json!({"schema":embedded(schema, &prefix)}));
                 }
                 if !content.is_empty() {
                     response["content"] = Value::Object(content);
                 }
             }
-            responses.insert("default".into(), json!({
-                "description":"Other responses; managed errors use application/problem+json",
-                "content":{"application/problem+json":{"schema":problem_schema()}}
-            }));
+            responses.insert(
+                "default".into(),
+                json!({
+                    "description":"Other responses; managed errors use application/problem+json",
+                    "content":{"application/problem+json":{"schema":problem_schema()}}
+                }),
+            );
             operation.insert("responses".into(), Value::Object(responses));
-            paths.entry(endpoint.path).or_insert_with(|| json!({}))
-                .as_object_mut().expect("path object").insert(method, Value::Object(operation));
+            paths
+                .entry(endpoint.path)
+                .or_insert_with(|| json!({}))
+                .as_object_mut()
+                .expect("path object")
+                .insert(method, Value::Object(operation));
         }
-        Ok(json!({"openapi":"3.1.0", "info":{"title":self.name(),"version":self.api_version()},
+        Ok(
+            json!({"openapi":"3.1.0", "info":{"title":self.name(),"version":self.api_version()},
             "paths":paths, "components":{"schemas":components,"securitySchemes":schemes},
-            "x-apikit-contract-status":"registered_metadata_only"}))
+            "x-apikit-contract-status":"registered_metadata_only"}),
+        )
     }
 }

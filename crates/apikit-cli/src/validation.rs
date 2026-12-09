@@ -114,17 +114,30 @@ impl PreparedChecks {
         expected: u16,
     ) -> Result<Self, String> {
         if let Some(endpoint) = endpoint {
-            if expected == endpoint.success && endpoint.contract.responses.iter().all(|r| r.status != expected) {
+            if expected == endpoint.success
+                && endpoint
+                    .contract
+                    .responses
+                    .iter()
+                    .all(|r| r.status != expected)
+            {
                 return Self::new(checks, endpoint.contract.response_schema.as_ref());
             }
         }
         let mut prepared = Self::new(checks, None)?;
         if let Some(endpoint) = endpoint {
-            for (media, schema) in endpoint.contract.response_schemas(expected, endpoint.success) {
+            for (media, schema) in endpoint
+                .contract
+                .response_schemas(expected, endpoint.success)
+            {
                 let validator = compile_schema(schema)?;
                 prepared.registered.insert(
                     media.to_owned(),
-                    if checks.schema.is_none() { Some(validator) } else { None },
+                    if checks.schema.is_none() {
+                        Some(validator)
+                    } else {
+                        None
+                    },
                 );
             }
         }
@@ -179,17 +192,23 @@ impl PreparedChecks {
         }
         if !self.registered.is_empty() {
             match response_media(headers).and_then(|media| {
-                self.registered.get(&media).map(|validator| (media, validator))
+                self.registered
+                    .get(&media)
+                    .map(|validator| (media, validator))
             }) {
-                None => failures.push("response Content-Type is not declared for the expected status".into()),
+                None => failures
+                    .push("response Content-Type is not declared for the expected status".into()),
                 Some((_, None)) => {}
                 Some((media, Some(validator))) => {
                     let value = if is_json_media(&media) {
                         serde_json::from_slice::<Value>(body).ok()
                     } else if media == "text/plain" {
-                        std::str::from_utf8(body).ok().map(|s| Value::String(s.to_owned()))
+                        std::str::from_utf8(body)
+                            .ok()
+                            .map(|s| Value::String(s.to_owned()))
                     } else {
-                        failures.push("registered response media has no supported body decoder".into());
+                        failures
+                            .push("registered response media has no supported body decoder".into());
                         None
                     };
                     if let Some(value) = value {
@@ -197,7 +216,8 @@ impl PreparedChecks {
                             failures.push("response does not match JSON schema".into());
                         }
                     } else if is_json_media(&media) || media == "text/plain" {
-                        failures.push("response body could not be decoded for registered media".into());
+                        failures
+                            .push("response body could not be decoded for registered media".into());
                     }
                 }
             }
@@ -225,7 +245,9 @@ fn compile_schema(schema: &Value) -> Result<jsonschema::Validator, String> {
 
 pub(crate) fn check_endpoint_schemas(endpoint: &apikit::Endpoint) -> Result<(), String> {
     let contract = &endpoint.contract;
-    for schema in contract.request_schema.iter()
+    for schema in contract
+        .request_schema
+        .iter()
         .chain(contract.response_schema.iter())
         .chain(contract.query_schema.iter())
         .chain(contract.path_parameters.values())
@@ -310,7 +332,10 @@ fn response_media(headers: &HeaderMap) -> Option<String> {
     let media = value.split(';').next()?.trim().to_ascii_lowercase();
     let (kind, subtype) = media.split_once('/')?;
     if [kind, subtype].into_iter().any(|part| {
-        part.is_empty() || !part.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"!#$&^_.+-".contains(&byte))
+        part.is_empty()
+            || !part
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"!#$&^_.+-".contains(&byte))
     }) {
         return None;
     }
@@ -319,9 +344,9 @@ fn response_media(headers: &HeaderMap) -> Option<String> {
 
 fn is_json_media(media: &str) -> bool {
     media == "application/json"
-        || media.strip_prefix("application/").is_some_and(|subtype| {
-            subtype.len() > 5 && subtype.ends_with("+json")
-        })
+        || media
+            .strip_prefix("application/")
+            .is_some_and(|subtype| subtype.len() > 5 && subtype.ends_with("+json"))
 }
 
 fn json_content_type(headers: &HeaderMap) -> bool {
@@ -586,27 +611,54 @@ mod tests {
 
     #[test]
     fn registered_status_media_selection_and_legacy_schema() {
-        let endpoint = apikit::Endpoint::new(apikit::HttpMethod::Get, "/items", apikit::Access::Public, 200)
-            .contract(apikit::Contract::default()
+        let endpoint = apikit::Endpoint::new(
+            apikit::HttpMethod::Get,
+            "/items",
+            apikit::Access::Public,
+            200,
+        )
+        .contract(
+            apikit::Contract::default()
                 .response_json(json!({"type":"integer"}))
                 .response(200, "text/plain", json!({"const":"ready"}))
-                .problem(404));
-        let plain = HeaderMap::from_iter([(header::CONTENT_TYPE, HeaderValue::from_static("text/plain; charset=utf-8"))]);
-        let problem = HeaderMap::from_iter([(header::CONTENT_TYPE, HeaderValue::from_static("application/problem+json"))]);
-        let success = PreparedChecks::for_endpoint(&ResponseChecks::default(), Some(&endpoint), 200).unwrap();
-        assert!(success.failures(200, 200, &json_headers(), b"1", 1.0).is_empty());
+                .problem(404),
+        );
+        let plain = HeaderMap::from_iter([(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("text/plain; charset=utf-8"),
+        )]);
+        let problem = HeaderMap::from_iter([(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/problem+json"),
+        )]);
+        let success =
+            PreparedChecks::for_endpoint(&ResponseChecks::default(), Some(&endpoint), 200).unwrap();
+        assert!(success
+            .failures(200, 200, &json_headers(), b"1", 1.0)
+            .is_empty());
         assert!(success.failures(200, 200, &plain, b"ready", 1.0).is_empty());
         assert!(!success.failures(200, 200, &plain, b"wrong", 1.0).is_empty());
         assert!(!success.failures(200, 200, &problem, b"1", 1.0).is_empty());
-        let negative = PreparedChecks::for_endpoint(&ResponseChecks::default(), Some(&endpoint), 404).unwrap();
+        let negative =
+            PreparedChecks::for_endpoint(&ResponseChecks::default(), Some(&endpoint), 404).unwrap();
         let body = br#"{"type":"about:blank","title":"Not Found","status":404,"code":"missing","detail":"Not found"}"#;
         assert!(negative.failures(404, 404, &problem, body, 1.0).is_empty());
-        assert!(!negative.failures(404, 404, &json_headers(), body, 1.0).is_empty());
+        assert!(!negative
+            .failures(404, 404, &json_headers(), body, 1.0)
+            .is_empty());
         assert!(!negative.failures(404, 404, &problem, b"1", 1.0).is_empty());
-        let override_checks = ResponseChecks { schema: Some(json!({"type":"string"})), ..Default::default() };
-        let overridden = PreparedChecks::for_endpoint(&override_checks, Some(&endpoint), 200).unwrap();
-        assert!(overridden.failures(200, 200, &json_headers(), br#""explicit""#, 1.0).is_empty());
-        assert!(!overridden.failures(200, 200, &problem, br#""explicit""#, 1.0).is_empty());
+        let override_checks = ResponseChecks {
+            schema: Some(json!({"type":"string"})),
+            ..Default::default()
+        };
+        let overridden =
+            PreparedChecks::for_endpoint(&override_checks, Some(&endpoint), 200).unwrap();
+        assert!(overridden
+            .failures(200, 200, &json_headers(), br#""explicit""#, 1.0)
+            .is_empty());
+        assert!(!overridden
+            .failures(200, 200, &problem, br#""explicit""#, 1.0)
+            .is_empty());
     }
 
     #[test]
