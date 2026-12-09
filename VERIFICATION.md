@@ -70,3 +70,7 @@ This is retained historical evidence from [that main report](https://github.com/
 - Recovery is explicit/in-place and probes the whole graph; it cannot recover a failed-start handle, replace registry handles, retry writes or create a monitor/backoff policy. TaskSupervisor does not discover arbitrary detached tasks or establish a process-memory limit.
 - Factories must choose disposable dependencies; shared external stores are not reset automatically. Remote live/TLS/proxy tests, automatic property/fault generation, shared typed secret provider and complete contract generation/compatibility remain pending.
 - MIT OR Apache-2.0 is inherited from main. Publication/package-name decisions and a stable release remain outside this integration; all packages remain unpublished.
+
+## Subsequent configuration/resilience source increment (ADR 0008)
+
+This change is based on the merged integration commit `f2a9be87e19bfea76768e1636e1e5b45ac4b858b`. The preceding CI evidence applies to the integration revision only. New regression sources are present for the bounded configuration, secret and resilience contracts; this revision requires its own source-format/lock, core/strict-Clippy, facade, workspace and PostgreSQL CI results. No local Cargo build/check/test/clippy execution is claimed. Existing locked package versions are reused; the added direct dependency edges must pass Cargo's locked source gate. The broader P0/P1 and release gates remain open.

@@ -2,6 +2,7 @@
 //! Opinionated, explicit API infrastructure over Axum; no mandatory storage.
 
 mod app;
+pub mod configuration;
 mod contract;
 mod endpoint;
 mod error;
@@ -9,6 +10,8 @@ pub mod integrations;
 mod pagination;
 mod policy;
 mod request;
+pub mod resilience;
+pub mod secrets;
 mod trace;
 mod validation;
 

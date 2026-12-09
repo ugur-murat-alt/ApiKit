@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — configuration, secrets and dependency resilience
+
+- Add transport-independent typed settings with explicit JSON/base/profile/environment precedence; adapt to existing HTTP Config without changing its fields.
+- Add validated provider:key references, async secret provider contract and environment provider, zeroizing secret values, bounded resolution and opt-in exact-value redaction.
+- Add explicit bounded repeatable retry with exponential equal jitter, per-dependency fail-fast bulkheads and generation-safe circuit breaker with one half-open probe. No automatic adapter replay.
+- Preserve absolute request and supervisor deadlines/cancellation; optional resource graph ownership closes and drains managed operations. Add safe facade problem mapping and regression sources. CI evidence is tracked separately; no phase is declared complete.
+
 ## Unreleased — integration of PRs #1, #2 and #3
 
 ### Core lifecycle and task supervision
