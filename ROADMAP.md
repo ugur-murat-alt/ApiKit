@@ -12,9 +12,15 @@ This checkpoint supersedes old seed descriptions where they conflict. The origin
 | Policy & request | Named policy access/limits, stricter deadline, shared capacity, bounded trace, query/path validation | Prove concurrent policy behavior, cancellation, normalized protocol errors and streaming |
 | Task supervision | Owned JoinSet/cancellation/reap/drain/abort | App integration, failure reporting hooks and supervised resource shutdown |
 | Contract | OpenAPI 3.1 inventory + explicit schemas/operation IDs | Derive macros, full request/response schema conformance, auth schemes, breaking-change gate |
-| CLI | Inferred status, JSON pointer assertions, loopback HTTP, duration limit, trace, health, openapi, report_version | Fixture auth/isolation, watch/changed, external live with explicit opt-in, generator and benchmarks |
+| CLI | Registered fixtures; per-case factory; env auth/headers; offline response schema; v1 reports; owned HTTP/1 loopback; conservative changed selection; supervised watch foundation | CI verification, automatic dependency analysis, lifecycle cancellation contract, external live opt-in, generator and benchmarks |
 | Integration | Optional PostgreSQL, SQLite, Moka and reqwest | Verify real adapter CI, SQL migration/transaction helpers, Redis/Valkey + HTTP cache, resilience and egress policies |
 | CI | Base and all-feature compilation/tests, loopback smoke, isolated PostgreSQL service smoke | First green run; lockfile, rustfmt, clippy, individual feature matrix and performance baseline |
+
+## CLI/test runner scoped increment (2026-12-09)
+
+Implementation stays in `crates/apikit-cli`, with a disposable quickstart demonstration. Existing core and HTTP public APIs are consumed without modification. `run_with_factory` owns a fresh lifecycle per case; legacy `run(Api)` remains explicitly shared. Missing coverage and disabled/write-gated cases remain non-green. Expected negative statuses use the actual router and middleware.
+
+Response schemas use an offline Draft 2020-12 validator. The changed selector narrows only an explicitly complete map; watch rebuilds serially and uses full-suite fallback. This does not complete all P0 tooling or establish a performance result. Usage, report semantics, limitations and requested upstream contracts are in [docs/CLI-RUNNER.md](docs/CLI-RUNNER.md). Local Rust tools were unavailable; verification evidence belongs to the PR's CI results.
 
 ## Product principles
 

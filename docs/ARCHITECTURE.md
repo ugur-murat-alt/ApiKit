@@ -70,7 +70,7 @@ The seed stores method, path, access, success status and optional smoke fixture.
 
 ## Known seed limitations
 
-No compiler verification in delivery environment; no Cargo.lock. Sequential lifecycle, no continuous readiness, limited route pattern grammar, no schema/macros/cache/SQL/OIDC, no full request cancellation supervision or streaming budget. Graceful shutdown awaits Axum drain; a hard upper bound for server drain is not implemented. Async cleanup requires callers to use `serve` or `shutdown`; abrupt process termination or dropping an in-progress build is not covered. Some built-in HTTP rejections are not problem JSON. No automatic response body schema validation. Route-level authorization is not a substitute for business-object access checks. Test cases in a suite share one app instance; truly independent test-case fixtures are future work.
+No compiler verification in delivery environment; no Cargo.lock. Sequential lifecycle, no continuous readiness, limited route pattern grammar, no schema/macros/cache/SQL/OIDC, no full request cancellation supervision or streaming budget. Graceful shutdown awaits Axum drain; a hard upper bound for server drain is not implemented. Async cleanup requires callers to use `serve` or `shutdown`; abrupt process termination or dropping an in-progress build is not covered. Some built-in HTTP rejections are not problem JSON. The CLI increment below adds explicit offline response schema validation. Route-level authorization is not a substitute for business-object access checks. Legacy run(Api) smoke suites share one app instance; run_with_factory creates independent per-case lifecycles.
 
 ## 0.2 implementation amendment
 
@@ -79,3 +79,13 @@ The initial sequential startup/startup-only readiness design is superseded by bo
 Policy profiles tighten global handler budgets and retain explicit access declarations. `TraceCapture` is an opt-in in-process extension: no public diagnostic HTTP header or fake database trace. CLI `--local` uses an ephemeral loopback socket; it is not a remote network scan.
 
 SQLx, Moka and reqwest are opt-in adapters within `apikit::integrations`; native driver types are retained. CLI owns its own HTTP client for loopback tests. TaskSupervisor is an independently owned cooperative async task group, not an implicit global runtime. See [V0.2-GUIDE.md](V0.2-GUIDE.md).
+
+## CLI/test runner ownership amendment
+
+The CLI crate contains inputs, offline response validation, fixture planning, reports, conservative selection and transport modules. It consumes existing public APIs from the facade; no core/runtime fields or traits are changed. `run_with_factory(factory, suite)` constructs an inventory-only app, preflights selected fixtures, then creates a fresh `Api` for each executable case. Every successful build is followed by explicit shutdown, including request/assertion failures. Startup, request and cleanup failures retain the case inventory and prior assertion outcomes.
+
+Fixtures are sequential, and application-selected resources must be disposable. A factory that captures a shared external database does not provide isolation. Legacy `run(Api)` remains supported with a visibly shared lifecycle; external fixture files require the factory entry point. The runner does not prevalidate request JSON against success schemas, so intentionally invalid requests reach the real extractor/middleware.
+
+In-process dispatch owns the request/body future. Loopback dispatch owns one HTTP/1 connection through Hyper and drops/joins it before resource shutdown; it does not detach Axum accept-loop connection tasks. Only 127.0.0.1 ephemeral ports are used. Response validation never retrieves schema references over network or filesystem.
+
+Watch belongs to the launcher because changed Rust code requires recompilation. It owns bounded serial build/app processes, suppresses stale run reports after observed changes, and falls back to full-suite execution. Application factories alone cannot reload compiled handlers. See [CLI-RUNNER.md](CLI-RUNNER.md) for JSON contracts, migration notes and future upstream API requests.

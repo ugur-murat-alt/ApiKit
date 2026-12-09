@@ -1,15 +1,23 @@
 #![forbid(unsafe_code)]
-//! Embedded application CLI. The application owns its router and test configuration.
+//! Embedded CLI and fixture runner using the application's real router.
+//! Use run_with_factory to rebuild managed test resources for every case.
 
-use apikit::{axum::{body::{to_bytes, Body}, http::{header, Method, Request}, Router}, origin_uri, Access, Api, Endpoint};
-use clap::{Parser, Subcommand};
-use serde::Serialize;
+pub mod inputs;
+pub mod report;
+pub mod runner;
+pub mod selection;
+pub mod validation;
+mod transport;
+
+pub use inputs::{HeaderSource, RequestSpec};
+pub use report::{CaseReport, CaseResult, TestReport, REPORT_VERSION};
+pub use runner::{run_suite, RunOptions, RunnerError, TestFixture, TestSuite, FIXTURE_VERSION};
+pub use validation::ResponseChecks;
+
+use apikit::Api;
+use clap::{Args, Parser, Subcommand};
 use serde_json::{json, Value};
-use std::{net::SocketAddr, path::PathBuf, time::{Duration, Instant}};
-use tower::ServiceExt;
-
-const MAX_RESPONSE: usize = 1024 * 1024;
-const MAX_INPUT: u64 = 2 * 1024 * 1024;
+use std::{ffi::OsString, net::SocketAddr, path::PathBuf, time::Duration};
 
 #[derive(Parser, Debug)]
 #[command(name = "apikit-app", about = "APIKit embedded development CLI")]
@@ -21,370 +29,415 @@ struct Cli {
 #[derive(Subcommand, Debug)]
 enum Command {
     Serve { #[arg(long, default_value = "127.0.0.1:8080")] addr: SocketAddr },
-    /// List managed endpoints without starting resources.
+    /// Inspect managed endpoints and fixture coverage without starting resources.
     Routes { #[arg(long)] json: bool },
-    /// Validate the resource graph, limits and endpoint contracts.
+    /// Validate static resource, route and response contracts without resource I/O.
     Check { #[arg(long)] json: bool },
-    /// Start resources, perform one health probe and stop resources.
+    /// Start resources, probe once, and stop; unprobed resources are incomplete.
     Doctor { #[arg(long)] json: bool },
-    /// Probe registered resources on demand, without exposing their secrets.
     Health { #[arg(long)] json: bool },
-    /// Export the registered OpenAPI contract subset without starting resources.
+    /// Export the registered OpenAPI document (not a CLI report).
     Openapi { #[arg(long)] pretty: bool },
-    /// Execute a single in-process request; response bodies are printed.
-    Call {
-        method: String,
-        path: String,
-        #[arg(long)] body: Option<PathBuf>,
-        #[arg(long)] allow_write: bool,
-        #[arg(long)] local: bool,
-        #[arg(long)] json: bool,
-    },
-    /// Capture in-process stages, without printing the response payload.
-    Trace {
-        method: String,
-        path: String,
-        #[arg(long)] body: Option<PathBuf>,
-        #[arg(long)] allow_write: bool,
-        #[arg(long)] json: bool,
-    },
-    /// Execute one request with an expected status, or every declared smoke case.
-    Test {
-        method: Option<String>,
-        path: Option<String>,
-        #[arg(long)] all: bool,
-        #[arg(long)] body: Option<PathBuf>,
-        #[arg(long)] expect: Option<u16>,
-        /// Repeatable assertion: JSON_POINTER=JSON_VALUE, e.g. /id=1.
-        #[arg(long = "assert-json", value_name = "POINTER=JSON")]
-        assertions: Vec<String>,
-        #[arg(long)] max_ms: Option<u64>,
-        #[arg(long)] local: bool,
-        #[arg(long)] allow_write: bool,
-        #[arg(long)] json: bool,
-    },
+    /// Execute a real router request and print a bounded, redacted response.
+    Call(CallArgs),
+    /// Capture actual in-process middleware stages without response payloads.
+    Trace(CallArgs),
+    /// Validate one request or a registry of positive and negative fixtures.
+    Test(TestArgs),
 }
 
-/// Exit codes: 0 success; 1 failed check/assertion; 2 incomplete or invalid usage;
-/// 3 runtime/startup/shutdown failure. JSON mode writes exactly one report to stdout.
-/// App construction must not perform I/O. Use managed resources for startup.
-pub async fn run(api: Api) -> u8 {
-    let cli = Cli::parse();
-    let _ = tracing_subscriber::fmt()
-        .with_writer(std::io::stderr)
-        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn".into()))
-        .try_init();
-    execute(api, cli.command).await
+#[derive(Args, Debug, Default)]
+struct RequestArgs {
+    #[arg(long, conflicts_with = "raw_body")]
+    body: Option<PathBuf>,
+    /// Raw body file, including intentionally malformed JSON for negative tests.
+    #[arg(long, conflicts_with = "body")]
+    raw_body: Option<PathBuf>,
+    #[arg(short = 'H', long = "header", value_name = "NAME=VALUE")]
+    headers: Vec<String>,
+    #[arg(long = "header-env", value_name = "NAME=ENV")]
+    header_env: Vec<String>,
+    #[arg(long, value_name = "ENV")]
+    bearer_env: Option<String>,
 }
 
-fn emit(machine: bool, mut value: Value, human: impl AsRef<str>) {
-    if machine { if let Some(object) = value.as_object_mut() { object.insert("report_version".into(), json!(1)); } println!("{value}"); } else { println!("{}", human.as_ref()); }
-}
-
-fn fail(machine: bool, message: impl ToString, exit: u8) -> u8 {
-    let message = message.to_string();
-    if machine { println!("{}", json!({"report_version": 1, "ok": false, "exit_code": exit, "error": message})); }
-    else { eprintln!("error: {message}"); }
-    exit
-}
-
-async fn execute(api: Api, command: Command) -> u8 {
-    match command {
-        Command::Serve { addr } => match api.build().await {
-            Ok(running) => match running.serve(addr).await { Ok(()) => 0, Err(e) => fail(false, e, 3) },
-            Err(e) => fail(false, e, 3),
-        },
-        Command::Routes { json: machine } => {
-            if let Err(e) = api.check() { return fail(machine, e, 1); }
-            let routes = api.endpoints();
-            let human = routes.iter().map(|e| format!("{:<6} {:<32} {:?} -> {}", e.method.as_str(), e.path, e.access, e.success)).collect::<Vec<_>>().join("\n");
-            emit(machine, json!({"api": api.name(), "routes": routes}), human);
-            0
-        }
-        Command::Check { json: machine } => match api.check() {
-            Ok(()) => { emit(machine, json!({"ok": true, "endpoints": api.endpoints().len()}), "OK: static configuration and route contracts"); 0 }
-            Err(e) => fail(machine, e, 1),
-        },
-        Command::Openapi { pretty } => {
-            match api.openapi() {
-                Ok(value) => {
-                    if pretty { match serde_json::to_string_pretty(&value) { Ok(s) => println!("{s}"), Err(e) => return fail(false, e, 3) } } else { println!("{value}"); }
-                    0
-                }
-                Err(e) => fail(false, e, 1),
-            }
-        }
-        Command::Doctor { json: machine } | Command::Health { json: machine } => {
-            let running = match api.build().await { Ok(running) => running, Err(e) => return fail(machine, e, 3) };
-            let reports = running.probe_resources().await;
-            if let Err(e) = running.shutdown().await { return fail(machine, e, 3); }
-            let Some(reports) = reports else { return fail(machine, "health probe unavailable", 3); };
-            let human = reports.iter().map(|r| format!("{}: {:?}", r.name, r.status)).collect::<Vec<_>>().join("\n");
-            let degraded = reports.iter().any(|r| !r.available());
-            let unprobed = reports.iter().filter(|r| r.status == apikit::core::ProbeStatus::Unprobed).count();
-            emit(machine, json!({"ok": !degraded, "basis": "on_demand", "unprobed": unprobed, "resources": reports}), format!("{} ({} unprobed)\n{}", if degraded { "DEGRADED" } else { "READY" }, unprobed, human));
-            if degraded { 1 } else { 0 }
-        }
-        Command::Call { method, path, body, allow_write, local, json: machine } => {
-            let request = match prepare(&api, &method, &path, body, allow_write) {
-                Ok(request) => request, Err(e) => return fail(machine, e, 2),
-            };
-            let running = match api.build().await { Ok(running) => running, Err(e) => return fail(machine, e, 3) };
-            let result = dispatch(running.router(), request, local).await;
-            if let Err(e) = running.shutdown().await { return fail(machine, e, 3); }
-            match result {
-                Ok(response) => {
-                    let body = serde_json::from_slice::<Value>(&response.body).unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&response.body).into_owned()));
-                    let human = format!("HTTP {} · {:.2} ms\nrequest-id: {}\n{}", response.status, response.ms, response.id.as_deref().unwrap_or("-"), String::from_utf8_lossy(&response.body));
-                    let ok = (200..300).contains(&response.status);
-                    emit(machine, json!({"ok": ok, "status": response.status, "duration_ms": response.ms, "request_id": response.id, "body": body, "mode": mode(local)}), human);
-                    if ok { 0 } else { 1 }
-                }
-                Err(e) => fail(machine, e, 3),
-            }
-        }
-        Command::Trace { method, path, body, allow_write, json: machine } => {
-            let request = match prepare(&api, &method, &path, body, allow_write) { Ok(request) => request, Err(e) => return fail(machine, e, 2) };
-            let running = match api.build().await { Ok(running) => running, Err(e) => return fail(machine, e, 3) };
-            let result = dispatch(running.router(), request, false).await;
-            if let Err(e) = running.shutdown().await { return fail(machine, e, 3); }
-            match result {
-                Ok(response) => {
-                    let human = response.trace.iter().map(|event| format!("{:>9.3} ms  {:<24} {}", event.elapsed_ms, event.stage, event.outcome)).collect::<Vec<_>>().join("\n");
-                    let ok = (200..300).contains(&response.status);
-                    emit(machine, json!({"ok": ok, "status": response.status, "request_id": response.id, "duration_ms": response.ms, "stages": response.trace}), format!("HTTP {}\n{human}", response.status));
-                    if ok { 0 } else { 1 }
-                }
-                Err(e) => fail(machine, e, 3),
-            }
-        }
-        Command::Test { method, path, all, body, expect, assertions, max_ms, local, allow_write, json: machine } => {
-            if max_ms == Some(0) { return fail(machine, "--max-ms must be positive", 2); }
-            let assertions = match parse_assertions(assertions) { Ok(v) => v, Err(e) => return fail(machine, e, 2) };
-            if all {
-                if method.is_some() || path.is_some() || body.is_some() || expect.is_some() || !assertions.is_empty() { return fail(machine, "--all cannot be combined with an explicit request/assertion", 2); }
-                test_all(api, allow_write, machine, local, max_ms).await
-            } else {
-                let (Some(method), Some(path)) = (method, path) else { return fail(machine, "use test METHOD PATH [--expect STATUS], or test --all", 2); };
-                if let Err(e) = api.check() { return fail(machine, e, 1); }
-                let expect = match expect.or_else(|| infer_status(&api, &method, &path)) {
-                    Some(status) if (100..=599).contains(&status) => status,
-                    _ => return fail(machine, "no matching endpoint or invalid status; specify --expect STATUS", 2),
-                };
-                let request = match prepare(&api, &method, &path, body, allow_write) { Ok(request) => request, Err(e) => return fail(machine, e, 2) };
-                let running = match api.build().await { Ok(running) => running, Err(e) => return fail(machine, e, 3) };
-                let outcome = run_case(running.router(), request, expect, local, &assertions, max_ms).await;
-                if let Err(e) = running.shutdown().await { return fail(machine, e, 3); }
-                report(vec![outcome], machine, local)
-            }
-        }
-
-    }
-}
-
-fn request(method: Method, path: &str, body: Option<Vec<u8>>) -> Result<Request<Body>, String> {
-    let uri = origin_uri(path).ok_or("only relative origin-form paths are accepted")?;
-    let mut builder = Request::builder().method(method).uri(uri);
-    if body.is_some() { builder = builder.header(header::CONTENT_TYPE, "application/json"); }
-    builder.body(Body::from(body.unwrap_or_default())).map_err(|_| "invalid request".into())
-}
-
-fn prepare(api: &Api, method: &str, path: &str, body: Option<PathBuf>, allow_write: bool) -> Result<Request<Body>, String> {
-    let method: Method = method.parse().map_err(|_| "invalid method")?;
-    if !matches!(method.as_str(), "GET" | "HEAD" | "OPTIONS" | "POST" | "PUT" | "PATCH" | "DELETE") { return Err("unsupported method".into()); }
-    if !matches!(method.as_str(), "GET" | "HEAD" | "OPTIONS") && !(allow_write && api.is_isolated_test()) {
-        return Err("write requests require --allow-write and application-selected isolated test resources".into());
-    }
-    let body = body.map(|path| -> Result<Vec<u8>, String> {
-        use std::io::Read;
-        let file = std::fs::File::open(path).map_err(|_| "cannot open request body")?;
-        let mut data = Vec::new();
-        file.take(MAX_INPUT + 1).read_to_end(&mut data).map_err(|_| "cannot read request body")?;
-        if data.len() as u64 > MAX_INPUT { return Err("request body exceeds CLI input limit".into()); }
-        serde_json::from_slice::<Value>(&data).map_err(|_| "request body must be valid JSON")?;
-        Ok(data)
-    }).transpose()?;
-    request(method, path, body)
-}
-
-struct ResponseData { status: u16, ms: f64, id: Option<String>, body: Vec<u8>, trace: Vec<apikit::TraceEvent> }
-fn mode(local: bool) -> &'static str { if local { "loopback_http" } else { "in_process" } }
-
-async fn dispatch(router: Router, mut request: Request<Body>, local: bool) -> Result<ResponseData, String> {
-    if local { return dispatch_local(router, request).await; }
-    let trace = apikit::TraceCapture::default();
-    request.extensions_mut().insert(trace.clone());
-    let started = Instant::now();
-    let response = router.oneshot(request).await.map_err(|_| "router service failure")?;
-    let status = response.status().as_u16();
-    let id = response.headers().get("x-request-id").and_then(|v| v.to_str().ok()).map(str::to_owned);
-    let body = tokio::time::timeout(std::time::Duration::from_secs(10), to_bytes(response.into_body(), MAX_RESPONSE))
-        .await.map_err(|_| "response body deadline exceeded")?.map_err(|_| "response too large or body read failed")?.to_vec();
-    trace.record("response_body", "read");
-    Ok(ResponseData { status, ms: started.elapsed().as_secs_f64() * 1000.0, id, body, trace: trace.events() })
-}
-
-/// Bind only an ephemeral loopback port and disable proxy/redirect handling.
-/// Network tests never target arbitrary external or production hosts.
-async fn dispatch_local(router: Router, request: Request<Body>) -> Result<ResponseData, String> {
-    let (parts, body) = request.into_parts();
-    let body = to_bytes(body, MAX_INPUT as usize).await.map_err(|_| "request exceeds local test limit")?;
-    let client = reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(15)).build().map_err(|_| "could not create local client")?;
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.map_err(|_| "could not bind loopback test listener")?;
-    let address = listener.local_addr().map_err(|_| "could not read test listener address")?;
-    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-    let mut server = tokio::spawn(async move {
-        axum::serve(listener, router).with_graceful_shutdown(async { let _ = stopped.await; }).await
-    });
-    let started = Instant::now();
-    let result = async {
-        let mut response = client.request(parts.method, format!("http://{address}{}", parts.uri))
-            .headers(parts.headers).body(body).send().await.map_err(|_| "loopback HTTP request failed")?;
-        let status = response.status().as_u16();
-        let id = response.headers().get("x-request-id").and_then(|v| v.to_str().ok()).map(str::to_owned);
-        let mut data = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(|_| "loopback response body failed")? {
-            if chunk.len() > MAX_RESPONSE.saturating_sub(data.len()) { return Err("response exceeds CLI limit".into()); }
-            data.extend_from_slice(&chunk);
-        }
-        Ok(ResponseData { status, ms: started.elapsed().as_secs_f64() * 1000.0, id, body: data, trace: Vec::new() })
-    }.await;
-    drop(client);
-    let _ = stop.send(());
-    match tokio::time::timeout(Duration::from_secs(2), &mut server).await {
-        Ok(Ok(Ok(()))) => result,
-        _ => { server.abort(); Err("loopback server shutdown failed".into()) }
-    }
-}
-
-fn infer_status(api: &Api, method: &str, path: &str) -> Option<u16> {
-    let routes = api.endpoints();
-    let priority = |pattern: &str| pattern.split('/').map(|segment| !segment.starts_with('{')).collect::<Vec<_>>();
-    let best = routes.iter().filter(|e| apikit::matches_path(&e.path, path)).map(|e| priority(&e.path)).max()?;
-    routes.iter().find(|e| e.method.as_str() == method && apikit::matches_path(&e.path, path) && priority(&e.path) == best).map(|e| e.success)
-}
-
-struct Assertion { pointer: String, expected: Value }
-fn parse_assertions(values: Vec<String>) -> Result<Vec<Assertion>, String> {
-    values.into_iter().map(|value| {
-        let (pointer, expected) = value.split_once('=').ok_or("assertion must be POINTER=JSON")?;
-        if !pointer.is_empty() && !pointer.starts_with('/') { return Err("invalid JSON pointer".into()); }
-        let expected = serde_json::from_str(expected).map_err(|_| "assertion value must be valid JSON")?;
-        Ok(Assertion { pointer: pointer.into(), expected })
-    }).collect()
-}
-
-fn assert_response(response: &ResponseData, expected: u16, assertions: &[Assertion], max_ms: Option<u64>) -> Option<String> {
-    if response.status != expected { return Some("unexpected HTTP status".into()); }
-    if max_ms.is_some_and(|limit| response.ms > limit as f64) { return Some("response exceeded duration budget".into()); }
-    if !assertions.is_empty() {
-        let Ok(value) = serde_json::from_slice::<Value>(&response.body) else { return Some("response is not valid JSON".into()); };
-        for (index, assertion) in assertions.iter().enumerate() {
-            if value.pointer(&assertion.pointer) != Some(&assertion.expected) {
-                // Avoid including expected or actual body values in test reports.
-                return Some(format!("JSON assertion {} failed", index + 1));
-            }
-        }
-    }
-    None
-}
-
-#[derive(Serialize)]
-struct Case {
+#[derive(Args, Debug)]
+struct CallArgs {
     method: String,
     path: String,
-    expected: u16,
-    actual: Option<u16>,
-    duration_ms: Option<f64>,
-    request_id: Option<String>,
-    result: &'static str,
-    reason: Option<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    trace: Vec<apikit::TraceEvent>,
+    #[command(flatten)]
+    request: RequestArgs,
+    #[arg(long)] allow_write: bool,
+    #[arg(long)] local: bool,
+    #[arg(long)] json: bool,
+    #[arg(long, default_value_t = 15_000)] timeout_ms: u64,
 }
 
-fn skip(e: &Endpoint, reason: &str) -> Case {
-    Case { method: e.method.as_str().into(), path: e.path.clone(), expected: e.success, actual: None, duration_ms: None, request_id: None, result: "skipped", reason: Some(reason.into()), trace: Vec::new() }
+#[derive(Args, Debug)]
+struct TestArgs {
+    method: Option<String>,
+    path: Option<String>,
+    #[arg(long)] all: bool,
+    /// Add a strict versioned fixture registry from a JSON file.
+    #[arg(long)] fixtures: Option<PathBuf>,
+    #[arg(long = "case", value_name = "ID")]
+    cases: Vec<String>,
+    /// Repeatable changed paths; uncertain dependencies always select all cases.
+    #[arg(long, value_name = "PATH")]
+    changed: Vec<PathBuf>,
+    /// List the fixture inventory without starting resources.
+    #[arg(long)] list: bool,
+    #[command(flatten)]
+    request: RequestArgs,
+    #[arg(long)] expect: Option<u16>,
+    #[arg(long = "assert-json", value_name = "POINTER=JSON")]
+    assertions: Vec<String>,
+    #[arg(long = "assert-header", value_name = "NAME=VALUE")]
+    header_assertions: Vec<String>,
+    #[arg(long, value_name = "FILE")]
+    schema: Option<PathBuf>,
+    #[arg(long)] max_ms: Option<u64>,
+    #[arg(long, default_value_t = 15_000)] timeout_ms: u64,
+    #[arg(long)] local: bool,
+    #[arg(long)] allow_write: bool,
+    #[arg(long)] json: bool,
 }
 
-async fn run_case(router: Router, req: Request<Body>, expected: u16, local: bool, assertions: &[Assertion], max_ms: Option<u64>) -> Case {
-    let method = req.method().to_string();
-    // Exclude query parameters from test reports.
-    let path = req.uri().path().to_owned();
-    match dispatch(router, req, local).await {
-        Ok(r) => {
-            let reason = assert_response(&r, expected, assertions, max_ms);
-            Case { method, path, expected, actual: Some(r.status), duration_ms: Some(r.ms), request_id: r.id, result: if reason.is_none() { "passed" } else { "failed" }, reason, trace: r.trace }
-        },
-        Err(e) => Case { method, path, expected, actual: None, duration_ms: None, request_id: None, result: "runtime_error", reason: Some(e), trace: Vec::new() },
-    }
+/// Backward-compatible entry point. Legacy smoke suites share one lifecycle;
+/// reports explicitly identify shared isolation. Prefer the factory entry point.
+pub async fn run(api: Api) -> u8 {
+    run_from(api, std::env::args_os()).await
 }
 
-async fn test_all(api: Api, allow_write: bool, machine: bool, local: bool, max_ms: Option<u64>) -> u8 {
-    if let Err(e) = api.check() { return fail(machine, e, 1); }
-    let mut cases = Vec::new();
-    let mut requests = Vec::new();
-    for e in api.endpoints() {
-        if e.access != Access::Public { cases.push(skip(&e, "positive authenticated smoke fixture not supported yet")); continue; }
-        if !e.method.read_only() && !(allow_write && api.is_isolated_test()) { cases.push(skip(&e, "write test requires isolated resources and --allow-write")); continue; }
-        let (path, body) = match &e.smoke {
-            Some(smoke) => (smoke.path.as_str(), smoke.body.as_ref().map(|b| b.to_string().into_bytes())),
-            None if e.method.read_only() && !e.path.contains('{') => (e.path.as_str(), None),
-            None => { cases.push(skip(&e, "no concrete smoke fixture")); continue; }
-        };
-        match request(e.method.method(), path, body) {
-            Ok(req) => requests.push((req, e.success)),
-            Err(reason) => cases.push(skip(&e, &reason)),
+/// Equivalent to run with explicit arguments, including argv[0].
+pub async fn run_from<I, T>(api: Api, args: I) -> u8
+where I: IntoIterator<Item = T>, T: Into<OsString> + Clone,
+{
+    init_logging();
+    let command = match parse(args) { Ok(command) => command, Err(exit) => return exit };
+    execute(api, None, TestSuite::new(), command).await
+}
+
+/// Factory construction must perform no I/O, use the same route contracts on
+/// each call, and allocate disposable resources inside Resource::start.
+pub async fn run_with_factory<F>(factory: F, suite: TestSuite) -> u8
+where F: Fn() -> Api,
+{
+    run_with_factory_from(factory, suite, std::env::args_os()).await
+}
+
+pub async fn run_with_factory_from<F, I, T>(factory: F, suite: TestSuite, args: I) -> u8
+where F: Fn() -> Api, I: IntoIterator<Item = T>, T: Into<OsString> + Clone,
+{
+    init_logging();
+    let command = match parse(args) { Ok(command) => command, Err(exit) => return exit };
+    execute(factory(), Some(&factory), suite, command).await
+}
+
+fn init_logging() {
+    let _ = tracing_subscriber::fmt().with_writer(std::io::stderr)
+        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn".into()))
+        .try_init();
+}
+
+fn parse<I, T>(args: I) -> Result<Command, u8>
+where I: IntoIterator<Item = T>, T: Into<OsString> + Clone,
+{
+    let args: Vec<OsString> = args.into_iter().map(Into::into).collect();
+    let machine = args.iter().any(|arg| arg == "--json");
+    match Cli::try_parse_from(args) {
+        Ok(cli) => Ok(cli.command),
+        Err(error) if matches!(error.kind(), clap::error::ErrorKind::DisplayHelp | clap::error::ErrorKind::DisplayVersion) => {
+            let _ = error.print();
+            Err(0)
         }
+        // Clap may quote credential-bearing arguments. Do not print raw errors.
+        Err(_) => Err(fail(machine, "cli", "invalid command arguments; use --help", 2)),
     }
-    if requests.is_empty() { return report(cases, machine, local); }
-    let running = match api.build().await { Ok(running) => running, Err(e) => return fail(machine, e, 3) };
-    // Sequential by design; no unbounded task fan-out or concurrent writes.
-    for (request, expected) in requests { cases.push(run_case(running.router(), request, expected, local, &[], max_ms).await); }
-    if let Err(e) = running.shutdown().await { return fail(machine, e, 3); }
-    report(cases, machine, local)
 }
 
-fn report(cases: Vec<Case>, machine: bool, local: bool) -> u8 {
-    let passed = cases.iter().filter(|c| c.result == "passed").count();
-    let failed = cases.iter().filter(|c| c.result == "failed").count();
-    let runtime_errors = cases.iter().filter(|c| c.result == "runtime_error").count();
-    let skipped = cases.iter().filter(|c| c.result == "skipped").count();
-    let exit = if runtime_errors > 0 { 3 } else if failed > 0 { 1 } else if skipped > 0 || passed == 0 { 2 } else { 0 };
-    let human = cases.iter().map(|c| format!("{:<7} {} {} expected={} actual={} {}", c.result.to_uppercase(), c.method, c.path, c.expected, c.actual.map(|s| s.to_string()).unwrap_or_else(|| "-".into()), c.reason.as_deref().unwrap_or(""))).collect::<Vec<_>>().join("\n");
-    emit(machine, json!({"ok": exit == 0, "mode": mode(local), "passed": passed, "failed": failed, "runtime_errors": runtime_errors, "skipped": skipped, "exit_code": exit, "cases": cases}), format!("{human}\n{passed} passed, {failed} failed, {runtime_errors} runtime errors, {skipped} skipped"));
+fn emit(machine: bool, command: &str, exit: u8, mut value: Value, human: impl AsRef<str>) -> u8 {
+    if let Some(object) = value.as_object_mut() {
+        object.insert("report_version".into(), json!(REPORT_VERSION));
+        object.insert("command".into(), json!(command));
+        object.insert("ok".into(), json!(exit == 0));
+        object.insert("exit_code".into(), json!(exit));
+    }
+    if machine { println!("{value}"); } else { println!("{}", human.as_ref()); }
     exit
+}
+
+fn fail(machine: bool, command: &str, message: impl AsRef<str>, exit: u8) -> u8 {
+    if machine {
+        emit(true, command, exit, json!({"error": message.as_ref()}), "")
+    } else {
+        eprintln!("error: {}", message.as_ref());
+        exit
+    }
+}
+
+async fn execute(api: Api, factory: Option<&dyn Fn() -> Api>, suite: TestSuite, command: Command) -> u8 {
+    match command {
+        Command::Serve { addr } => match api.build().await {
+            Ok(running) => match running.serve(addr).await {
+                Ok(()) => 0,
+                Err(_) => fail(false, "serve", "server or resource shutdown failed", 3),
+            },
+            Err(_) => fail(false, "serve", "application startup failed", 3),
+        },
+        Command::Routes { json: machine } => {
+            if api.check().is_err() { return fail(machine, "routes", "invalid application configuration", 1); }
+            let inventory = match runner::inventory(&api, suite, true) {
+                Ok(suite) => suite,
+                Err(error) => return fail(machine, "routes", &error.message, error.exit_code),
+            };
+            let endpoints = api.endpoints();
+            // Preserve v1 contract metadata; fixture bodies, header values and
+            // credential references are never part of the route inventory.
+            let routes = endpoints.iter().map(|endpoint| {
+                let fixtures = inventory.cases.iter().filter(|case| {
+                    runner::find_endpoint(&endpoints, &case.request.method, &case.request.path)
+                        .is_some_and(|matched| matched.method == endpoint.method && matched.path == endpoint.path)
+                }).map(|case| json!({"id": case.id, "expected": case.expected, "disabled": case.skip.is_some()})).collect::<Vec<_>>();
+                json!({
+                    "method": endpoint.method, "path": endpoint.path, "access": endpoint.access,
+                    "success": endpoint.success, "policy": endpoint.policy,
+                    "contract": endpoint.contract,
+                    "operation_id": endpoint.contract.operation_id,
+                    "has_response_schema": endpoint.contract.response_schema.is_some(), "fixtures": fixtures,
+                })
+            }).collect::<Vec<_>>();
+            let human = endpoints.iter().map(|endpoint| format!("{:<6} {:<32} {:?} -> {}", endpoint.method.as_str(), endpoint.path, endpoint.access, endpoint.success)).collect::<Vec<_>>().join("\n");
+            emit(machine, "routes", 0, json!({"api": api.name(), "routes": routes}), human)
+        }
+        Command::Check { json: machine } => {
+            if api.check().is_err() { return fail(machine, "check", "invalid application configuration", 1); }
+            if let Err(error) = suite.validate() { return fail(machine, "check", error.message, error.exit_code); }
+            for endpoint in api.endpoints() {
+                if validation::PreparedChecks::new(&ResponseChecks::default(), endpoint.contract.response_schema.as_ref()).is_err() {
+                    return fail(machine, "check", "invalid or unsupported registered response schema", 2);
+                }
+            }
+            for case in &suite.cases {
+                if validation::PreparedChecks::new(&case.checks, None).is_err() {
+                    return fail(machine, "check", "invalid fixture response checks", 2);
+                }
+            }
+            emit(machine, "check", 0, json!({"endpoints": api.endpoints().len(), "registered_fixtures": suite.cases.len()}), "OK: static resource, route and response contracts")
+        }
+        Command::Openapi { pretty } => match api.openapi() {
+            Ok(value) => {
+                if pretty {
+                    match serde_json::to_string_pretty(&value) {
+                        Ok(value) => println!("{value}"),
+                        Err(_) => return fail(false, "openapi", "could not serialize OpenAPI document", 3),
+                    }
+                } else { println!("{value}"); }
+                0
+            }
+            Err(_) => fail(false, "openapi", "invalid application contract", 1),
+        },
+        Command::Doctor { json: machine } => doctor(api, machine, "doctor").await,
+        Command::Health { json: machine } => doctor(api, machine, "health").await,
+        Command::Call(args) => call(api, args, false).await,
+        Command::Trace(args) => call(api, args, true).await,
+        Command::Test(args) => test(api, factory, suite, args).await,
+    }
+}
+
+async fn doctor(api: Api, machine: bool, command: &str) -> u8 {
+    if api.check().is_err() { return fail(machine, command, "invalid application configuration", 1); }
+    let running = match api.build().await {
+        Ok(running) => running,
+        Err(_) => return fail(machine, command, "application startup failed", 3),
+    };
+    let reports = running.probe_resources().await;
+    let shutdown_failed = running.shutdown().await.is_err();
+    let Some(reports) = reports else { return fail(machine, command, "health probe unavailable", 3); };
+    let degraded = reports.iter().any(|report| !report.available());
+    let unprobed = reports.iter().filter(|report| report.status == apikit::core::ProbeStatus::Unprobed).count();
+    let exit = if shutdown_failed { 3 } else if degraded { 1 } else if unprobed > 0 { 2 } else { 0 };
+    let state = if shutdown_failed { "CLEANUP FAILED" } else if degraded { "DEGRADED" } else if unprobed > 0 { "INCOMPLETE" } else { "READY" };
+    let human = reports.iter().map(|report| format!("{}: {:?}", report.name, report.status)).collect::<Vec<_>>().join("\n");
+    emit(machine, command, exit, json!({
+        "basis": "on_demand", "unprobed": unprobed, "resources": reports,
+        "shutdown_failed": shutdown_failed,
+    }), format!("{state} ({unprobed} unprobed)\n{human}"))
+}
+
+fn request_spec(method: String, path: String, args: RequestArgs) -> Result<RequestSpec, String> {
+    let mut request = RequestSpec::new(method, path);
+    request.headers = inputs::parse_headers(&args.headers, &args.header_env)?;
+    request.bearer_env = args.bearer_env;
+    if let Some(path) = args.body {
+        let bytes = inputs::read_bounded(&path)?;
+        request.body = Some(serde_json::from_slice(&bytes).map_err(|_| "request body must be valid JSON; use --raw-body for malformed input")?);
+    }
+    if let Some(path) = args.raw_body {
+        request.raw_body = Some(String::from_utf8(inputs::read_bounded(&path)?).map_err(|_| "raw body must be UTF-8")?);
+    }
+    Ok(request)
+}
+
+async fn call(api: Api, args: CallArgs, trace: bool) -> u8 {
+    let command = if trace { "trace" } else { "call" };
+    if !(1..=3_600_000).contains(&args.timeout_ms) {
+        return fail(args.json, command, "timeout-ms must be 1..=3600000", 2);
+    }
+    if trace && args.local { return fail(args.json, command, "trace capture requires in-process mode", 2); }
+    if api.check().is_err() { return fail(args.json, command, "invalid application configuration", 1); }
+    let request = match request_spec(args.method, args.path, args.request)
+        .and_then(|request| request.prepare(api.is_isolated_test(), args.allow_write))
+    {
+        Ok(request) => request,
+        Err(error) => return fail(args.json, command, error, 2),
+    };
+    let running = match api.build().await {
+        Ok(running) => running,
+        Err(_) => return fail(args.json, command, "application startup failed", 3),
+    };
+    let result = transport::dispatch(running.router(), request.request, args.local, Duration::from_millis(args.timeout_ms)).await;
+    let shutdown_failed = running.shutdown().await.is_err();
+    match result {
+        Ok(response) => {
+            let exit = if shutdown_failed { 3 } else if (200..300).contains(&response.status) { 0 } else { 1 };
+            let id = response.headers.get("x-request-id").and_then(|value| value.to_str().ok()).map(|value| request.redactor.redact_str(value));
+            let mut value = json!({"status": response.status, "duration_ms": response.ms, "request_id": id, "mode": report::mode(args.local), "shutdown_failed": shutdown_failed});
+            let human = if trace {
+                value["stages"] = json!(response.trace);
+                let stages = response.trace.iter().map(|event| format!("{:>9.3} ms  {:<24} {}", event.elapsed_ms, event.stage, event.outcome)).collect::<Vec<_>>().join("\n");
+                format!("HTTP {}\n{stages}", response.status)
+            } else {
+                let mut body = serde_json::from_slice::<Value>(&response.body).unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&response.body).into_owned()));
+                request.redactor.sanitize_json(&mut body);
+                let human = format!("HTTP {} · {:.2} ms\nrequest-id: {}\n{}", response.status, response.ms, id.as_deref().unwrap_or("-"), body);
+                value["body"] = body;
+                human
+            };
+            emit(args.json, command, exit, value, human)
+        }
+        Err(error) => fail(args.json, command, if shutdown_failed { "request failed and resource shutdown failed" } else { &error }, 3),
+    }
+}
+
+async fn test(api: Api, factory: Option<&dyn Fn() -> Api>, mut suite: TestSuite, args: TestArgs) -> u8 {
+    if args.fixtures.is_some() && factory.is_none() {
+        return fail(args.json, "test", "fixture registries require the application to use run_with_factory", 2);
+    }
+    if let Some(path) = &args.fixtures {
+        let added = match TestSuite::from_file(path) {
+            Ok(suite) => suite,
+            Err(error) => return fail(args.json, "test", error.message, error.exit_code),
+        };
+        suite.dependency_map_complete = if suite.cases.is_empty() { added.dependency_map_complete } else { suite.dependency_map_complete && added.dependency_map_complete };
+        suite.cases.extend(added.cases);
+    }
+    let suite_mode = args.all || args.list || !args.cases.is_empty();
+    let request_options = args.request.body.is_some() || args.request.raw_body.is_some() || !args.request.headers.is_empty()
+        || !args.request.header_env.is_empty() || args.request.bearer_env.is_some();
+    if suite_mode {
+        if args.method.is_some() || args.path.is_some() || request_options || args.expect.is_some()
+            || !args.assertions.is_empty() || !args.header_assertions.is_empty() || args.schema.is_some()
+        {
+            return fail(args.json, "test", "suite selection cannot be combined with an explicit request or response assertions", 2);
+        }
+        if args.list {
+            if !args.cases.is_empty() || !args.changed.is_empty() { return fail(args.json, "test", "--list cannot be combined with case or changed filters", 2); }
+            if api.check().is_err() { return fail(args.json, "test", "invalid application configuration", 1); }
+            let inventory = match runner::inventory(&api, suite, true) {
+                Ok(suite) => suite,
+                Err(error) => return fail(args.json, "test", error.message, error.exit_code),
+            };
+            let endpoints = api.endpoints();
+            let cases = inventory.cases.iter().map(|case| json!({
+                "id": case.id, "method": case.request.method,
+                "path": runner::find_endpoint(&endpoints, &case.request.method, &case.request.path).map(|endpoint| endpoint.path.as_str()).unwrap_or("<unmatched>"),
+                "expected": case.expected, "disabled": case.skip.is_some(),
+                "negative": !(200..300).contains(&case.expected),
+            })).collect::<Vec<_>>();
+            let human = inventory.cases.iter().map(|case| format!("{} {} expected={}{}", case.id, case.request.method, case.expected, if case.skip.is_some() { " disabled" } else { "" })).collect::<Vec<_>>().join("\n");
+            return emit(args.json, "test_inventory", 0, json!({"cases": cases, "total": inventory.cases.len(), "executed": false}), human);
+        }
+    } else {
+        if args.fixtures.is_some() || !args.changed.is_empty() {
+            return fail(args.json, "test", "--fixtures and --changed require --all or --case", 2);
+        }
+        let (Some(method), Some(path)) = (args.method, args.path) else {
+            return fail(args.json, "test", "use test METHOD PATH, test --all, or test --case ID", 2);
+        };
+        let endpoints = api.endpoints();
+        let expected = match args.expect.or_else(|| runner::find_endpoint(&endpoints, &method, &path).map(|endpoint| endpoint.success)) {
+            Some(status) if (100..=599).contains(&status) => status,
+            _ => return fail(args.json, "test", "no matching endpoint or invalid expected status; specify --expect", 2),
+        };
+        let request = match request_spec(method, path, args.request) {
+            Ok(request) => request,
+            Err(error) => return fail(args.json, "test", error, 2),
+        };
+        let mut checks = ResponseChecks::default();
+        checks.json = match validation::parse_json_assertions(args.assertions) {
+            Ok(assertions) => assertions,
+            Err(error) => return fail(args.json, "test", error, 2),
+        };
+        checks.headers = match validation::parse_header_assertions(args.header_assertions) {
+            Ok(assertions) => assertions,
+            Err(error) => return fail(args.json, "test", error, 2),
+        };
+        if let Some(path) = args.schema {
+            let bytes = match inputs::read_bounded(&path) {
+                Ok(bytes) => bytes,
+                Err(error) => return fail(args.json, "test", error, 2),
+            };
+            checks.schema = match serde_json::from_slice(&bytes) {
+                Ok(schema) => Some(schema),
+                Err(_) => return fail(args.json, "test", "response schema must be valid JSON", 2),
+            };
+        }
+        let mut fixture = TestFixture::new("request", request, expected);
+        fixture.checks = checks;
+        suite = TestSuite::new().case(fixture);
+    }
+    let options = RunOptions {
+        allow_write: args.allow_write, local: args.local, max_ms: args.max_ms,
+        timeout_ms: args.timeout_ms, case_ids: args.cases, changed: args.changed, include_smoke: suite_mode,
+    };
+    match runner::run_with_api(api, factory, suite, options).await {
+        Ok(report) => {
+            if args.json {
+                match serde_json::to_string(&report) {
+                    Ok(report) => println!("{report}"),
+                    Err(_) => return fail(true, "test", "could not serialize test report", 3),
+                }
+            } else { println!("{}", report.human_summary()); }
+            report.exit_code
+        }
+        Err(error) => fail(args.json, "test", error.message, error.exit_code),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
-    fn write_requires_two_independent_opt_ins() {
-        assert!(prepare(&Api::new("test"), "POST", "/x", None, true).is_err());
-        let isolated = Api::new("test").isolated_test_environment(true);
-        assert!(prepare(&isolated, "POST", "/x", None, false).is_err());
-        assert!(prepare(&isolated, "POST", "/x", None, true).is_ok());
-    }
-    #[test]
-    fn absolute_url_is_not_an_in_process_request() {
-        assert!(prepare(&Api::new("test"), "GET", "https://example.com", None, false).is_err());
+    fn cli_accepts_fixture_headers_schema_and_negative_inputs() {
+        assert!(Cli::try_parse_from(["app", "test", "--all", "--fixtures", "cases.json", "--changed", "src/items.rs", "--json"]).is_ok());
+        assert!(Cli::try_parse_from(["app", "test", "POST", "/items", "--raw-body", "bad.json", "--expect", "400", "--bearer-env", "TEST_TOKEN", "--allow-write", "--assert-header", "content-type=application/problem+json"]).is_ok());
+        assert!(Cli::try_parse_from(["app", "call", "GET", "/items", "--body", "a", "--raw-body", "b"]).is_err());
     }
 
     #[test]
-    fn json_assertions_distinguish_missing_from_null() {
-        let response = ResponseData { status: 200, ms: 1.0, id: None, body: br#"{"value":null}"#.to_vec(), trace: Vec::new() };
-        let assertions = parse_assertions(vec!["/value=null".into()]).unwrap();
-        assert!(assert_response(&response, 200, &assertions, Some(10)).is_none());
-        let assertions = parse_assertions(vec!["/missing=null".into()]).unwrap();
-        assert!(assert_response(&response, 200, &assertions, None).is_some());
+    fn parser_errors_are_stable_usage_exits_in_json_mode() {
+        assert!(matches!(parse(["app", "test", "GET", "/x", "--expect", "not-a-status", "--json"]), Err(2)));
+        assert!(matches!(parse(["app", "unknown", "--json"]), Err(2)));
     }
+
     #[tokio::test]
-    async fn loopback_uses_real_http() {
-        let router = Router::new().route("/x", apikit::axum::routing::get(|| async { "hello" }));
-        let response = dispatch(router, request(Method::GET, "/x", None).unwrap(), true).await.unwrap();
-        assert_eq!(response.status, 200);
-        assert_eq!(response.body, b"hello");
+    async fn legacy_entry_point_keeps_real_single_request_support() {
+        let api = Api::new("legacy").route(
+            apikit::Endpoint::new(apikit::HttpMethod::Get, "/ok", apikit::Access::Public, 200),
+            || async { "ok" },
+        );
+        assert_eq!(run_from(api, ["app", "test", "GET", "/ok", "--json"]).await, 0);
     }
 }

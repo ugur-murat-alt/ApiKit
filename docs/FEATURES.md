@@ -8,7 +8,7 @@
 | Resource DAG / Registry | Partial | Bounded parallel waves, required/optional, typed registry, sibling rollback, reverse stop, on-demand probes; cancellation of entire startup and active recovery pending |
 | Request lifecycle | Partial | ID, deadline, concurrency/body limits, logs, opt-in stage capture; cancellation propagation and streaming budgets pending |
 | Error handling | Partial | RFC 9457 shape for managed errors; not every Axum rejection, 405 or body-limit response normalized |
-| Validation | Partial | Explicit `Validate`, `ValidatedJson/Query/Path`; derive and schema validation pending |
+| Validation | Partial | Runtime `Validate`, `ValidatedJson/Query/Path`; CLI offline Draft 2020-12 response schemas, JSON pointer/header/content-type checks; derive and runtime schema enforcement remain pending |
 | Auth / authorization | Partial | Authorizer hook and missing-provider rejection; no built-in auth provider, principal context or object-level policy yet |
 | Policy profiles, API version/deprecation | Partial | Named shared capacity/deadline/access profiles, version metadata and explicit deprecation; route versioning and further policy controls pending |
 | Configuration/secret provider | Partial | Programmatic bounded `Config`; env/file profiles, secret provider pending |
@@ -28,10 +28,10 @@
 | Pagination/filtering/sorting | Partial | Bounded offset pagination and overfetch; cursor/filter/sort pending |
 | Observability | Partial | Structured request log + bounded in-process stage trace; metrics, exporters and distributed spans pending |
 | Audit trail | Planned | Actor/action/outcome, redaction |
-| CLI / in-process call and smoke test | Seed | routes/check/doctor/health/openapi/call/trace/test/serve, JSON pointer assertions, duration threshold, inferred status, report version, exit codes, write opt-in |
-| Local/live/watch/changed/trace test modes | Partial | Local ephemeral real HTTP and opt-in in-process trace; external live/watch/changed/auth fixture pending |
-| CLI generator/build/bench/migrate/health | Planned | Explicit subcommands and safety gates |
-| Test harness/fault simulation | Partial | Rust tests, loopback mode, SQLite and PostgreSQL service checks, smoke fixtures; per-case isolation, schema checks and injection pending |
+| CLI / in-process call and smoke test | Partial | routes/check/doctor/health/openapi/call/trace/test/serve; strict fixture v1, env credential references, bounded/redacted inputs, schema/header/JSON assertions, additive report v1 and stable exits; unprobed/skipped/empty outcomes stay incomplete |
+| Local/live/watch/changed/trace test modes | Partial | Owned single-connection HTTP/1 loopback; real in-process trace; explicit changed-file map with conservative full fallback; debounced launcher watch builds fresh and always runs full suite; external live, native file events and dependency-aware watch narrowing pending |
+| CLI generator/build/bench/migrate/health | Partial | Health/doctor implemented; launcher performs bounded Cargo builds and verifies the emitted artifact; standalone generator/build/bench/migrate commands remain planned |
+| Test harness/fault simulation | Partial | Factory-based per-case resource lifecycles, real authorization/validation middleware scenarios, negative fixtures, schema assertions and cleanup/report regression tests; legacy run shares resources; adapter transactions, property generation and fault injection pending |
 | SDK generation | Planned | Existing generator integration |
 | WebSocket/SSE/gRPC | Planned | Transport-specific resource constraints |
 | Jobs/events/outbox/webhooks/storage | Planned | Optional adapters; explicit delivery guarantees |

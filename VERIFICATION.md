@@ -48,3 +48,26 @@ cargo clippy --workspace --all-targets --all-features
 ```
 
 Then run the CLI examples in [docs/V0.2-GUIDE.md](docs/V0.2-GUIDE.md) and isolated PostgreSQL smoke. Commit generated Cargo.lock after success; enable blocking formatting/locked CI after the first verified pass. All remaining gates in ROADMAP intentionally stay open.
+
+## CLI/test runner increment — 2026-12-09
+
+The CLI implementation adds registered fixtures, per-case factory lifecycles,
+header/environment inputs, offline response schema validation, versioned reports,
+conservative selection and a supervised launcher/watch foundation. Core/runtime
+source and the shared CI workflow are unchanged by this increment.
+
+Regression source covers actual APIKit routers, authorization/validation
+middleware, lifecycle/reset/cleanup, negative status handling, report schema,
+loopback cancellation, secret redaction, changed selection and child-process
+supervision. All fixtures use disposable in-memory resources or temporary files;
+no remote API or production data is targeted.
+
+Local `cargo`, `rustc` and `rustfmt` were unavailable. No local Cargo build, test,
+check, clippy, formatting or CLI execution is claimed. Broad validation belongs
+to the existing GitHub CI, which already discovers CLI unit/integration tests via
+workspace all-targets commands. The PR records its observed CI outcome. A local
+whitespace diff check and JSON syntax inspection do not substitute for Rust tests.
+
+This scoped change does not generate a guessed Cargo.lock or complete the
+repository-wide phase-0 verification gate; shared infrastructure ownership remains
+separate. See [CLI-RUNNER.md](docs/CLI-RUNNER.md) for supported behavior and limits.
