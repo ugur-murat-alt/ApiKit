@@ -1,6 +1,9 @@
 //! A shared adapter boundary; no retry or independent request lifecycle.
 use crate::{RequestCancellation, RequestContext};
-use std::{future::Future, time::{Duration, Instant}};
+use std::{
+    future::Future,
+    time::{Duration, Instant},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum OperationError {
@@ -19,7 +22,10 @@ pub struct OperationBudget {
 
 impl OperationBudget {
     pub fn new(deadline: Instant, cancellation: RequestCancellation) -> Self {
-        Self { deadline, cancellation }
+        Self {
+            deadline,
+            cancellation,
+        }
     }
 
     pub fn from_request(context: &RequestContext, cancellation: &RequestCancellation) -> Self {
@@ -28,12 +34,16 @@ impl OperationBudget {
 
     /// An explicit budget for offline jobs such as migrations.
     pub fn standalone(duration: Duration) -> Result<Self, OperationError> {
-        let deadline = Instant::now().checked_add(duration).ok_or(OperationError::Deadline)?;
+        let deadline = Instant::now()
+            .checked_add(duration)
+            .ok_or(OperationError::Deadline)?;
         Ok(Self::new(deadline, RequestCancellation::new()))
     }
 
     pub fn tightened(&self, limit: Duration) -> Self {
-        let deadline = Instant::now().checked_add(limit).map_or(self.deadline, |d| d.min(self.deadline));
+        let deadline = Instant::now()
+            .checked_add(limit)
+            .map_or(self.deadline, |d| d.min(self.deadline));
         Self::new(deadline, self.cancellation.clone())
     }
 

@@ -6,14 +6,24 @@ pub mod memory;
 #[cfg(any(feature = "postgres", feature = "sqlite", feature = "mysql"))]
 pub mod sql;
 
-#[cfg(any(feature = "postgres", feature = "sqlite", feature = "mysql", feature = "cache"))]
+#[cfg(any(
+    feature = "postgres",
+    feature = "sqlite",
+    feature = "mysql",
+    feature = "cache"
+))]
 mod budget;
-#[cfg(any(feature = "postgres", feature = "sqlite", feature = "mysql", feature = "cache"))]
+#[cfg(any(
+    feature = "postgres",
+    feature = "sqlite",
+    feature = "mysql",
+    feature = "cache"
+))]
 pub use budget::{OperationBudget, OperationError};
 
 #[cfg(feature = "cache")]
 pub mod cache;
-#[cfg(feature = "cache-redis")]
-pub mod redis;
 #[cfg(feature = "cache-layered")]
 pub mod layered;
+#[cfg(feature = "cache-redis")]
+pub mod redis;

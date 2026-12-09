@@ -1,10 +1,17 @@
 //! Explicit application-data cache, not automatic HTTP response caching.
+pub use super::cache::CacheError;
+use super::cache::{CacheStore, CacheValue, ScopedKey};
 use crate::core::{Registry, Resource, ResourceError};
 use async_trait::async_trait;
 use moka::future::Cache;
-use std::{future::Future, sync::{Arc, atomic::{AtomicBool, Ordering}}, time::Duration};
-use super::cache::{CacheStore, CacheValue, ScopedKey};
-pub use super::cache::CacheError;
+use std::{
+    future::Future,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    time::Duration,
+};
 
 #[derive(Clone, Debug)]
 pub struct MemoryCacheConfig {
@@ -62,7 +69,9 @@ impl MemoryCache {
         self.inner.get(key).await
     }
     pub async fn insert(&self, key: String, value: Arc<[u8]>) -> Result<(), CacheError> {
-        if self.closed.load(Ordering::Acquire) { return Err(CacheError::Closed); }
+        if self.closed.load(Ordering::Acquire) {
+            return Err(CacheError::Closed);
+        }
         if !self.key_ok(&key) || !self.value_ok(&key, &value) {
             return Err(CacheError::Oversized);
         }
@@ -75,7 +84,9 @@ impl MemoryCache {
     where
         F: Future<Output = Result<Arc<[u8]>, CacheError>>,
     {
-        if self.closed.load(Ordering::Acquire) { return Err(Arc::new(CacheError::Closed)); }
+        if self.closed.load(Ordering::Acquire) {
+            return Err(Arc::new(CacheError::Closed));
+        }
         if !self.key_ok(&key) {
             return Err(Arc::new(CacheError::Oversized));
         }

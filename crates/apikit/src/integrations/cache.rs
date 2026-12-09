@@ -2,10 +2,7 @@
 use super::{OperationBudget, OperationError};
 use async_trait::async_trait;
 use std::{
-    collections::hash_map::RandomState,
-    future::Future,
-    hash::BuildHasher,
-    sync::Arc,
+    collections::hash_map::RandomState, future::Future, hash::BuildHasher, sync::Arc,
     time::Duration,
 };
 use tokio::sync::{Mutex, Semaphore};
@@ -45,7 +42,12 @@ impl ScopedKey {
         Self::encode("tenant", &[namespace, tenant, key])
     }
 
-    pub fn principal(namespace: &str, tenant: &str, principal: &str, key: &str) -> Result<Self, CacheError> {
+    pub fn principal(
+        namespace: &str,
+        tenant: &str,
+        principal: &str,
+        key: &str,
+    ) -> Result<Self, CacheError> {
         Self::encode("principal", &[namespace, tenant, principal, key])
     }
 
@@ -90,7 +92,8 @@ pub enum FailurePolicy {
 
 impl FailurePolicy {
     fn bypass(self, error: &CacheError) -> bool {
-        self == Self::BypassUnavailable && matches!(error, CacheError::Unavailable | CacheError::Capacity)
+        self == Self::BypassUnavailable
+            && matches!(error, CacheError::Unavailable | CacheError::Capacity)
     }
 }
 
@@ -140,7 +143,10 @@ impl CacheAside {
         F: Future<Output = Result<CacheValue, CacheError>>,
     {
         budget.check()?;
-        let _permit = self.admission.try_acquire().map_err(|_| CacheError::Capacity)?;
+        let _permit = self
+            .admission
+            .try_acquire()
+            .map_err(|_| CacheError::Capacity)?;
         let _guard = budget.run(self.stripe(key).lock()).await?;
         match budget.run(self.store.get(key)).await? {
             Ok(Some(value)) => return Ok(value),
@@ -158,9 +164,16 @@ impl CacheAside {
 
     /// Call after successful origin mutation, through this same shared instance.
     /// An invalidation failure must be handled explicitly by the application.
-    pub async fn invalidate(&self, key: &ScopedKey, budget: &OperationBudget) -> Result<(), CacheError> {
+    pub async fn invalidate(
+        &self,
+        key: &ScopedKey,
+        budget: &OperationBudget,
+    ) -> Result<(), CacheError> {
         budget.check()?;
-        let _permit = self.admission.try_acquire().map_err(|_| CacheError::Capacity)?;
+        let _permit = self
+            .admission
+            .try_acquire()
+            .map_err(|_| CacheError::Capacity)?;
         let _guard = budget.run(self.stripe(key).lock()).await?;
         budget.run(self.store.invalidate(key)).await?
     }
@@ -182,6 +195,9 @@ mod tests {
             assert!(!keys[..i].contains(key));
         }
         assert!(ScopedKey::tenant("orders", "", "7").is_err());
-        assert!(ScopedKey::tenant("a:b", "c", "x").unwrap() != ScopedKey::tenant("a", "b:c", "x").unwrap());
+        assert!(
+            ScopedKey::tenant("a:b", "c", "x").unwrap()
+                != ScopedKey::tenant("a", "b:c", "x").unwrap()
+        );
     }
 }

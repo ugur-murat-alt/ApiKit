@@ -1,9 +1,9 @@
 //! Native SQLx pools, managed by the resource graph. No automatic migrations.
+use super::{OperationBudget, OperationError};
 use crate::core::{Registry, Resource, ResourceError};
 use async_trait::async_trait;
 pub use sqlx;
 use std::{future::Future, pin::Pin, sync::Arc, time::Duration};
-use super::{OperationBudget, OperationError};
 
 #[derive(Clone, Debug)]
 pub struct PoolBudget {
@@ -159,7 +159,11 @@ pub struct Sqlite {
 impl Sqlite {
     /// Explicit options including filename and create_if_missing policy.
     pub fn new(options: sqlx::sqlite::SqliteConnectOptions, budget: PoolBudget) -> Self {
-        Self { options, budget, keep_alive: false }
+        Self {
+            options,
+            budget,
+            keep_alive: false,
+        }
     }
     /// A single connection keeps the isolated in-memory DB alive; avoid idle eviction.
     pub fn in_memory() -> Self {
@@ -172,7 +176,8 @@ impl Sqlite {
                 min_connections: 1,
                 ..PoolBudget::default()
             },
-        ).keep_alive()
+        )
+        .keep_alive()
     }
 
     /// Disable idle/lifetime eviction; use for a private in-memory database.
@@ -192,7 +197,11 @@ impl Resource for Sqlite {
             .min_connections(self.budget.min_connections)
             .acquire_timeout(self.budget.acquire_timeout)
             .idle_timeout((!self.keep_alive).then_some(self.budget.idle_timeout))
-            .max_lifetime(if self.keep_alive { None } else { Some(Duration::from_secs(1800)) })
+            .max_lifetime(if self.keep_alive {
+                None
+            } else {
+                Some(Duration::from_secs(1800))
+            })
             .connect_with(self.options.clone())
             .await
             .map_err(|_| ResourceError)
@@ -273,7 +282,9 @@ pub fn validate_connection_budget(limit: u32, pools: &[PoolBudget]) -> Result<()
     let mut total = 0u32;
     for pool in pools {
         pool.validate()?;
-        total = total.checked_add(pool.max_connections).ok_or(ResourceError)?;
+        total = total
+            .checked_add(pool.max_connections)
+            .ok_or(ResourceError)?;
     }
     if total > limit {
         return Err(ResourceError);
@@ -307,7 +318,10 @@ macro_rules! native_helpers {
             pool: &$pool,
             budget: &OperationBudget,
         ) -> Result<sqlx::pool::PoolConnection<$db>, SqlError> {
-            budget.run(pool.acquire()).await?.map_err(|_| SqlError::Driver)
+            budget
+                .run(pool.acquire())
+                .await?
+                .map_err(|_| SqlError::Driver)
         }
 
         /// Begin, execute, rollback/commit under one absolute deadline.
@@ -322,7 +336,10 @@ macro_rules! native_helpers {
             T: Send,
             F: for<'a> FnOnce(&'a mut $connection) -> TransactionFuture<'a, T> + Send,
         {
-            let mut tx = budget.run(pool.begin()).await?.map_err(|_| SqlError::Driver)?;
+            let mut tx = budget
+                .run(pool.begin())
+                .await?
+                .map_err(|_| SqlError::Driver)?;
             match budget.run(body(&mut *tx)).await {
                 Ok(Ok(value)) => {
                     // If commit has not started, dropping the transaction rolls it back.
@@ -349,11 +366,29 @@ macro_rules! native_helpers {
 }
 
 #[cfg(feature = "postgres")]
-native_helpers!(acquire_postgres, transaction_postgres, sqlx::PgPool, sqlx::Postgres, sqlx::PgConnection);
+native_helpers!(
+    acquire_postgres,
+    transaction_postgres,
+    sqlx::PgPool,
+    sqlx::Postgres,
+    sqlx::PgConnection
+);
 #[cfg(feature = "sqlite")]
-native_helpers!(acquire_sqlite, transaction_sqlite, sqlx::SqlitePool, sqlx::Sqlite, sqlx::SqliteConnection);
+native_helpers!(
+    acquire_sqlite,
+    transaction_sqlite,
+    sqlx::SqlitePool,
+    sqlx::Sqlite,
+    sqlx::SqliteConnection
+);
 #[cfg(feature = "mysql")]
-native_helpers!(acquire_mysql, transaction_mysql, sqlx::MySqlPool, sqlx::MySql, sqlx::MySqlConnection);
+native_helpers!(
+    acquire_mysql,
+    transaction_mysql,
+    sqlx::MySqlPool,
+    sqlx::MySql,
+    sqlx::MySqlConnection
+);
 
 /// Explicitly invoked from a deployment/admin process, never resource startup.
 /// Caller must verify the target, review the migration source and coordinate
@@ -377,7 +412,10 @@ macro_rules! migrate_native {
             _approval: MigrationApproval,
             budget: &OperationBudget,
         ) -> Result<(), SqlError> {
-            let mut connection = budget.run(pool.acquire()).await?.map_err(|_| SqlError::Driver)?;
+            let mut connection = budget
+                .run(pool.acquire())
+                .await?
+                .map_err(|_| SqlError::Driver)?;
             // PostgreSQL/MySQL migration locks are session-scoped. Never return
             // a possibly locked session to the application pool on cancellation.
             if $close {
