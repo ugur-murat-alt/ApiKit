@@ -36,22 +36,15 @@ impl RequestContext {
     where
         F: Future<Output = ApiResult<T>>,
     {
-        // Tokio timers have millisecond granularity. An already expired
-        // deadline must reject even a future that is immediately ready.
-        if cancellation.is_cancelled() {
-            return Err(cancelled_error());
-        }
-        if Instant::now() >= self.deadline {
-            return Err(BudgetScope::Upstream.deadline_error());
-        }
-        tokio::select! {
-            biased;
-            _ = cancellation.cancelled() => Err(cancelled_error()),
-            _ = tokio::time::sleep_until(self.deadline.into()) => {
-                Err(BudgetScope::Upstream.deadline_error())
-            }
-            result = operation => result,
-        }
+        // Use the same monotonic clock and completion checks as secret,
+        // resilience and adapter operations, retaining the request error codes.
+        self.operation_context(cancellation)
+            .run(operation)
+            .await
+            .map_err(|error| match error {
+                crate::core::OperationError::Cancelled => cancelled_error(),
+                crate::core::OperationError::Deadline => BudgetScope::Upstream.deadline_error(),
+            })?
     }
 }
 

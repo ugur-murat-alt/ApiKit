@@ -21,10 +21,28 @@ uuid.workspace = true
 
 [features]
 default = []
+macros = ["dep:apikit-macros", "dep:schemars"]
 postgres = ["dep:sqlx", "sqlx/postgres", "sqlx/tls-rustls"]
 sqlite = ["dep:sqlx", "sqlx/sqlite"]
-cache-memory = ["dep:moka"]
+mysql = ["dep:sqlx", "sqlx/mysql", "sqlx/tls-rustls"]
+sql-migrate = ["sqlx?/migrate"]
+cache = []
+cache-memory = ["cache", "dep:moka"]
+cache-redis = ["cache", "dep:redis", "dep:rustls"]
+cache-layered = ["cache"]
 http-client = ["dep:reqwest"]
+
+[dependencies.apikit-macros]
+path = "../apikit-macros"
+optional = true
+
+[dependencies.schemars]
+workspace = true
+optional = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+trybuild = "1"
 
 [dependencies.sqlx]
 workspace = true
@@ -36,4 +54,16 @@ optional = true
 
 [dependencies.reqwest]
 workspace = true
+optional = true
+
+[dependencies.redis]
+version = "0.32.7"
+default-features = false
+features = ["tokio-rustls-comp", "tls-rustls-webpki-roots"]
+optional = true
+
+[dependencies.rustls]
+version = "0.23"
+default-features = false
+features = ["ring", "std"]
 optional = true

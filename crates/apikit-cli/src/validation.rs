@@ -46,6 +46,7 @@ pub struct PreparedChecks {
     json: Vec<(String, Value)>,
     headers: Vec<(HeaderName, HeaderValue)>,
     schema: Option<jsonschema::Validator>,
+    registered: BTreeMap<String, jsonschema::Validator>,
     max_ms: Option<u64>,
 }
 
@@ -55,6 +56,7 @@ impl fmt::Debug for PreparedChecks {
             .field("json_assertions", &self.json.len())
             .field("header_assertions", &self.headers.len())
             .field("schema", &self.schema.is_some())
+            .field("registered_media_count", &self.registered.len())
             .field("max_ms", &self.max_ms)
             .finish()
     }
@@ -93,31 +95,47 @@ impl PreparedChecks {
             .schema
             .as_ref()
             .or(contract_schema)
-            .map(|schema| -> Result<jsonschema::Validator, String> {
-                check_schema_policy(schema)?;
-                // Disable all retrieval explicitly as well as through Cargo
-                // default-features=false. Feature unification must not allow I/O.
-                jsonschema::options()
-                    .with_draft(jsonschema::Draft::Draft202012)
-                    .offline()
-                    .should_validate_formats(true)
-                    .should_ignore_unknown_formats(false)
-                    .with_pattern_options(
-                        jsonschema::PatternOptions::fancy_regex()
-                            .backtrack_limit(10_000)
-                            .size_limit(1024 * 1024),
-                    )
-                    .build(schema)
-                    // Library errors can contain const/enum values and $ref URIs.
-                    .map_err(|_| "invalid or unsupported response JSON schema".into())
-            })
+            .map(compile_schema)
             .transpose()?;
         Ok(Self {
             json,
             headers,
             schema,
+            registered: BTreeMap::new(),
             max_ms: checks.max_ms,
         })
+    }
+
+    /// Compile all alternatives for the expected status before resource startup.
+    /// Explicit fixture schemas override the body schema, not the declared media.
+    pub fn for_endpoint(
+        checks: &ResponseChecks,
+        endpoint: Option<&apikit::Endpoint>,
+        expected: u16,
+    ) -> Result<Self, String> {
+        if let Some(endpoint) = endpoint {
+            if expected == endpoint.success
+                && endpoint
+                    .contract
+                    .responses
+                    .iter()
+                    .all(|r| r.status != expected)
+            {
+                return Self::new(checks, endpoint.contract.response_schema.as_ref());
+            }
+        }
+        let mut prepared = Self::new(checks, None)?;
+        if let Some(endpoint) = endpoint {
+            for (media, schema) in endpoint
+                .contract
+                .response_schemas(expected, endpoint.success)
+            {
+                prepared
+                    .registered
+                    .insert(media.to_owned(), compile_schema(schema)?);
+            }
+        }
+        Ok(prepared)
     }
 
     /// Evaluate every independent check, including when the status is wrong.
@@ -144,7 +162,10 @@ impl PreparedChecks {
                 failures.push(format!("response header assertion {} failed", index + 1));
             }
         }
-        if !self.json.is_empty() || self.schema.is_some() {
+        // A fixture schema overrides the registered body schema, but keeps its
+        // decoder. Only legacy/unregistered schemas assume a JSON body.
+        let standalone_schema = self.schema.as_ref().filter(|_| self.registered.is_empty());
+        if !self.json.is_empty() || standalone_schema.is_some() {
             if !json_content_type(headers) {
                 failures.push("response Content-Type is not a JSON media type".into());
             }
@@ -155,19 +176,79 @@ impl PreparedChecks {
                             failures.push(format!("JSON assertion {} failed", index + 1));
                         }
                     }
-                    if self
-                        .schema
-                        .as_ref()
-                        .is_some_and(|schema| !schema.is_valid(&value))
-                    {
+                    if standalone_schema.is_some_and(|schema| !schema.is_valid(&value)) {
                         failures.push("response does not match JSON schema".into());
                     }
                 }
                 Err(_) => failures.push("response is not valid JSON".into()),
             }
         }
+        if !self.registered.is_empty() {
+            match response_media(headers).and_then(|media| {
+                self.registered
+                    .get(&media)
+                    .map(|validator| (media, validator))
+            }) {
+                None => failures
+                    .push("response Content-Type is not declared for the expected status".into()),
+                Some((media, registered)) => {
+                    let validator = self.schema.as_ref().unwrap_or(registered);
+                    let value = if is_json_media(&media) {
+                        serde_json::from_slice::<Value>(body).ok()
+                    } else if media == "text/plain" {
+                        std::str::from_utf8(body)
+                            .ok()
+                            .map(|s| Value::String(s.to_owned()))
+                    } else {
+                        failures
+                            .push("registered response media has no supported body decoder".into());
+                        None
+                    };
+                    if let Some(value) = value {
+                        if !validator.is_valid(&value) {
+                            failures.push("response does not match JSON schema".into());
+                        }
+                    } else if is_json_media(&media) || media == "text/plain" {
+                        failures
+                            .push("response body could not be decoded for registered media".into());
+                    }
+                }
+            }
+        }
         failures
     }
+}
+
+fn compile_schema(schema: &Value) -> Result<jsonschema::Validator, String> {
+    check_schema_policy(schema)?;
+    // Disable retrieval explicitly even when features unify elsewhere.
+    jsonschema::options()
+        .with_draft(jsonschema::Draft::Draft202012)
+        .offline()
+        .should_validate_formats(true)
+        .should_ignore_unknown_formats(false)
+        .with_pattern_options(
+            jsonschema::PatternOptions::fancy_regex()
+                .backtrack_limit(10_000)
+                .size_limit(1024 * 1024),
+        )
+        .build(schema)
+        .map_err(|_| "invalid or unsupported registered JSON schema".into())
+}
+
+pub(crate) fn check_endpoint_schemas(endpoint: &apikit::Endpoint) -> Result<(), String> {
+    let contract = &endpoint.contract;
+    for schema in contract
+        .request_schema
+        .iter()
+        .chain(contract.response_schema.iter())
+        .chain(contract.query_schema.iter())
+        .chain(contract.path_parameters.values())
+        .chain(contract.responses.iter().map(|r| &r.schema))
+    {
+        compile_schema(schema)?;
+    }
+    Ok(())
 }
 
 /// Parse repeatable `--assert-json POINTER=JSON` arguments. Duplicate targets
@@ -235,27 +316,34 @@ fn validate_pointer(pointer: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn json_content_type(headers: &HeaderMap) -> bool {
+fn response_media(headers: &HeaderMap) -> Option<String> {
     let mut values = headers.get_all(header::CONTENT_TYPE).iter();
-    let Some(value) = values.next().and_then(|value| value.to_str().ok()) else {
-        return false;
-    };
+    let value = values.next()?.to_str().ok()?;
     if values.next().is_some() {
-        return false;
+        return None;
     }
-    let media = value.split(';').next().unwrap_or_default().trim();
-    if media.eq_ignore_ascii_case("application/json") {
-        return true;
+    let media = value.split(';').next()?.trim().to_ascii_lowercase();
+    let (kind, subtype) = media.split_once('/')?;
+    if [kind, subtype].into_iter().any(|part| {
+        part.is_empty()
+            || !part
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"!#$&^_.+-".contains(&byte))
+    }) {
+        return None;
     }
-    let Some((kind, subtype)) = media.split_once('/') else {
-        return false;
-    };
-    kind.eq_ignore_ascii_case("application")
-        && subtype.len() > 5
-        && subtype.as_bytes()[subtype.len() - 5..].eq_ignore_ascii_case(b"+json")
-        && subtype
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || b"!#$&^_.+-".contains(&byte))
+    Some(media)
+}
+
+fn is_json_media(media: &str) -> bool {
+    media == "application/json"
+        || media
+            .strip_prefix("application/")
+            .is_some_and(|subtype| subtype.len() > 5 && subtype.ends_with("+json"))
+}
+
+fn json_content_type(headers: &HeaderMap) -> bool {
+    response_media(headers).is_some_and(|media| is_json_media(&media))
 }
 
 /// Bound both programmatically registered schemas and file-loaded assertions.
@@ -515,6 +603,58 @@ mod tests {
     }
 
     #[test]
+    fn registered_status_media_selection_and_legacy_schema() {
+        let endpoint = apikit::Endpoint::new(
+            apikit::HttpMethod::Get,
+            "/items",
+            apikit::Access::Public,
+            200,
+        )
+        .contract(
+            apikit::Contract::default()
+                .response_json(json!({"type":"integer"}))
+                .response(200, "text/plain", json!({"const":"ready"}))
+                .problem(404),
+        );
+        let plain = HeaderMap::from_iter([(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("text/plain; charset=utf-8"),
+        )]);
+        let problem = HeaderMap::from_iter([(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/problem+json"),
+        )]);
+        let success =
+            PreparedChecks::for_endpoint(&ResponseChecks::default(), Some(&endpoint), 200).unwrap();
+        assert!(success
+            .failures(200, 200, &json_headers(), b"1", 1.0)
+            .is_empty());
+        assert!(success.failures(200, 200, &plain, b"ready", 1.0).is_empty());
+        assert!(!success.failures(200, 200, &plain, b"wrong", 1.0).is_empty());
+        assert!(!success.failures(200, 200, &problem, b"1", 1.0).is_empty());
+        let negative =
+            PreparedChecks::for_endpoint(&ResponseChecks::default(), Some(&endpoint), 404).unwrap();
+        let body = br#"{"type":"about:blank","title":"Not Found","status":404,"code":"missing","detail":"Not found"}"#;
+        assert!(negative.failures(404, 404, &problem, body, 1.0).is_empty());
+        assert!(!negative
+            .failures(404, 404, &json_headers(), body, 1.0)
+            .is_empty());
+        assert!(!negative.failures(404, 404, &problem, b"1", 1.0).is_empty());
+        let override_checks = ResponseChecks {
+            schema: Some(json!({"type":"string"})),
+            ..Default::default()
+        };
+        let overridden =
+            PreparedChecks::for_endpoint(&override_checks, Some(&endpoint), 200).unwrap();
+        assert!(overridden
+            .failures(200, 200, &json_headers(), br#""explicit""#, 1.0)
+            .is_empty());
+        assert!(!overridden
+            .failures(200, 200, &problem, br#""explicit""#, 1.0)
+            .is_empty());
+    }
+
+    #[test]
     fn explicit_schema_overrides_success_contract_and_false_is_enforced() {
         let contract = json!({"type":"integer"});
         let inherited = PreparedChecks::new(&ResponseChecks::default(), Some(&contract)).unwrap();
@@ -536,6 +676,54 @@ mod tests {
             .unwrap()
             .failures(200, 200, &json_headers(), b"null", 1.0)
             .is_empty());
+    }
+
+    #[test]
+    fn explicit_schema_uses_registered_media_decoder_and_retains_preflight_checks() {
+        let endpoint = apikit::Endpoint::new(
+            apikit::HttpMethod::Get,
+            "/ready",
+            apikit::Access::Public,
+            200,
+        )
+        .contract(
+            apikit::Contract::default()
+                .response(200, "text/plain", json!({"type":"string"}))
+                .response(200, "application/json", json!({"type":"boolean"})),
+        );
+        let mut checks = ResponseChecks {
+            schema: Some(json!({"type":"string", "const":"ready"})),
+            ..Default::default()
+        };
+        let plain = HeaderMap::from_iter([(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("text/plain; charset=utf-8"),
+        )]);
+        let compiled = PreparedChecks::for_endpoint(&checks, Some(&endpoint), 200).unwrap();
+        assert!(compiled.failures(200, 200, &plain, b"ready", 1.0).is_empty());
+        assert!(compiled
+            .failures(200, 200, &json_headers(), br#""ready""#, 1.0)
+            .is_empty());
+        assert!(!compiled.failures(200, 200, &plain, b"wrong", 1.0).is_empty());
+        assert!(!compiled.failures(200, 200, &plain, &[0xff], 1.0).is_empty());
+        assert!(!compiled
+            .failures(200, 200, &json_headers(), b"true", 1.0)
+            .is_empty());
+        assert!(!compiled
+            .failures(200, 200, &HeaderMap::new(), b"ready", 1.0)
+            .is_empty());
+
+        // Explicit JSON assertions still require JSON, even on a text route.
+        checks.json.insert(String::new(), json!("ready"));
+        assert!(!PreparedChecks::for_endpoint(&checks, Some(&endpoint), 200)
+            .unwrap()
+            .failures(200, 200, &plain, b"ready", 1.0)
+            .is_empty());
+
+        // Overriding an assertion never excuses an invalid registered schema.
+        let mut invalid = endpoint;
+        invalid.contract.responses[0].schema = json!({"type":"unknown"});
+        assert!(PreparedChecks::for_endpoint(&checks, Some(&invalid), 200).is_err());
     }
 
     #[test]

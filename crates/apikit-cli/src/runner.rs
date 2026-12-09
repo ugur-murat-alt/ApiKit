@@ -354,13 +354,10 @@ pub(crate) async fn run_with_api(
         if let Some(limit) = options.max_ms {
             checks.max_ms = Some(checks.max_ms.map_or(limit, |own| own.min(limit)));
         }
-        // HEAD has no JSON body, and error scenarios must never inherit a 2xx schema.
-        let schema = endpoint
-            .filter(|endpoint| {
-                endpoint.success == fixture.expected && fixture.request.method != "HEAD"
-            })
-            .and_then(|endpoint| endpoint.contract.response_schema.as_ref());
-        let checks = PreparedChecks::new(&checks, schema).map_err(RunnerError::usage)?;
+        // HEAD has no body; negative cases select only their declared status.
+        let endpoint = endpoint.filter(|_| fixture.request.method != "HEAD");
+        let checks = PreparedChecks::for_endpoint(&checks, endpoint, fixture.expected)
+            .map_err(RunnerError::usage)?;
         let read_only = fixture.request.read_only();
         case.reason = fixture.skip;
         if case.reason.is_none() && !read_only && !(options.allow_write && api.is_isolated_test()) {

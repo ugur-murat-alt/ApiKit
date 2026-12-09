@@ -5,7 +5,8 @@ use serde_json::json;
 use std::{collections::BTreeMap, process::ExitCode, sync::Arc};
 use tokio::sync::RwLock;
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, ApiModel, JsonSchema)]
+#[schemars(crate = "apikit::schemars")]
 struct Product {
     id: u64,
     name: String,
@@ -37,7 +38,8 @@ impl Resource for ProductResource {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, ApiModel, JsonSchema)]
+#[schemars(crate = "apikit::schemars")]
 #[serde(deny_unknown_fields)]
 struct NewProduct {
     id: u64,
@@ -54,6 +56,8 @@ impl Validate for NewProduct {
     }
 }
 
+#[endpoint(method = GET, path = "/v1/products", access = public, status = 200,
+    operation_id = "listProducts", summary = "List products", policy = "read")]
 async fn list(State(state): State<AppState>) -> ApiResult<Json<Vec<Product>>> {
     let store = state
         .resources()
@@ -63,6 +67,9 @@ async fn list(State(state): State<AppState>) -> ApiResult<Json<Vec<Product>>> {
     Ok(Json(products))
 }
 
+#[endpoint(method = GET, path = "/v1/products/{id}", access = public, status = 200,
+    operation_id = "getProduct", summary = "Read product", policy = "read", errors(404),
+    smoke = Smoke::new("/v1/products/1"))]
 async fn get(State(state): State<AppState>, Path(id): Path<u64>) -> ApiResult<Json<Product>> {
     let store = state
         .resources()
@@ -78,6 +85,9 @@ async fn get(State(state): State<AppState>, Path(id): Path<u64>) -> ApiResult<Js
     Ok(Json(product))
 }
 
+#[endpoint(method = POST, path = "/v1/products", access = public, status = 201,
+    operation_id = "createProduct", summary = "Create product", errors(409, 422),
+    smoke = Smoke::new("/v1/products").json(json!({"id": 2, "name": "Second product"})))]
 async fn create(
     State(state): State<AppState>,
     ValidatedJson(input): ValidatedJson<NewProduct>,
@@ -105,15 +115,19 @@ async fn create(
 fn application() -> Api {
     // This demo has no external connections or persistent state. Never apply this
     // attestation to an application with production dependencies.
-    Api::new("Product demo")
-        .version("1.0.0")
-        .policy("read", PolicyProfile::new(Access::Public, std::time::Duration::from_secs(2), 32))
-        .isolated_test_environment(true)
-        .resource(ResourceSpec::new("products", ProductResource))
-        .route(Endpoint::new(HttpMethod::Get, "/v1/products", Access::Public, 200).policy("read"), list)
-        .route(Endpoint::new(HttpMethod::Get, "/v1/products/{id}", Access::Public, 200).policy("read").smoke(Smoke::new("/v1/products/1"))
-            .contract(Contract::default().operation("getProduct", "Read product").path_parameter("id", json!({"type":"integer", "minimum":1})).response_json(json!({"type":"object", "properties":{"id":{"type":"integer"},"name":{"type":"string"}}, "required":["id","name"]}))), get)
-        .route(Endpoint::new(HttpMethod::Post, "/v1/products", Access::Public, 201).smoke(Smoke::new("/v1/products").json(json!({"id": 2, "name": "Second product"}))), create)
+    routes!(
+        Api::new("Product demo")
+            .version("1.0.0")
+            .policy(
+                "read",
+                PolicyProfile::new(Access::Public, std::time::Duration::from_secs(2), 32)
+            )
+            .isolated_test_environment(true)
+            .resource(ResourceSpec::new("products", ProductResource)),
+        list,
+        get,
+        create,
+    )
 }
 
 #[tokio::main]

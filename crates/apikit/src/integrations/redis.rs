@@ -1,0 +1,372 @@
+//! Redis and Valkey (standalone RESP-compatible servers), using redis-rs.
+use super::cache::{CacheError, CacheStore, CacheValue, ScopedKey};
+use crate::core::{RecoveryOutcome, Registry, Resource, ResourceError};
+use async_trait::async_trait;
+use redis::{aio::MultiplexedConnection, AsyncConnectionConfig, Cmd, FromRedisValue};
+use std::{
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    time::Duration,
+};
+use tokio::sync::Mutex;
+
+#[derive(Clone, Debug)]
+pub struct RedisCacheConfig {
+    pub connections: usize,
+    pub connect_timeout: Duration,
+    pub command_timeout: Duration,
+    pub ttl: Duration,
+    pub max_key_bytes: usize,
+    pub max_value_bytes: usize,
+}
+
+impl Default for RedisCacheConfig {
+    fn default() -> Self {
+        Self {
+            connections: 4,
+            connect_timeout: Duration::from_secs(3),
+            command_timeout: Duration::from_secs(1),
+            ttl: Duration::from_secs(60),
+            max_key_bytes: 512,
+            max_value_bytes: 256 * 1024,
+        }
+    }
+}
+
+impl RedisCacheConfig {
+    fn validate(&self) -> Result<(), ResourceError> {
+        if !(1..=64).contains(&self.connections)
+            || self.connect_timeout.is_zero()
+            || self.command_timeout.is_zero()
+            || self.ttl.as_millis() == 0
+            || self.ttl > Duration::from_secs(365 * 24 * 3600)
+            || self.max_key_bytes == 0
+            || self.max_value_bytes == 0
+        {
+            return Err(ResourceError);
+        }
+        Ok(())
+    }
+}
+
+pub struct RedisCacheResource {
+    env: String,
+    config: RedisCacheConfig,
+    allow_plain_test: bool,
+}
+
+impl RedisCacheResource {
+    pub fn from_env(name: impl Into<String>, config: RedisCacheConfig) -> Self {
+        Self {
+            env: name.into(),
+            config,
+            allow_plain_test: false,
+        }
+    }
+
+    /// Isolated development/test services only.
+    pub fn allow_unencrypted_test_connection(mut self) -> Self {
+        self.allow_plain_test = true;
+        self
+    }
+
+    fn client(&self) -> Result<redis::Client, ResourceError> {
+        let url = std::env::var(&self.env).map_err(|_| ResourceError)?;
+        // Reject insecure TLS URL fragments even if another crate enables them.
+        if url.contains('#')
+            || !(url.starts_with("rediss://")
+                || self.allow_plain_test && url.starts_with("redis://"))
+        {
+            return Err(ResourceError);
+        }
+        // A single compiled rustls provider can initialize itself. Respect an
+        // application-installed provider instead of overwriting global state.
+        if rustls::crypto::CryptoProvider::get_default().is_none() {
+            let _ = rustls::crypto::ring::default_provider().install_default();
+        }
+        redis::Client::open(url).map_err(|_| ResourceError)
+    }
+
+    async fn connect(
+        &self,
+        client: &redis::Client,
+    ) -> Result<MultiplexedConnection, ResourceError> {
+        let config = AsyncConnectionConfig::new()
+            .set_connection_timeout(self.config.connect_timeout)
+            .set_response_timeout(self.config.command_timeout);
+        tokio::time::timeout(
+            self.config.connect_timeout,
+            client.get_multiplexed_async_connection_with_config(&config),
+        )
+        .await
+        .map_err(|_| ResourceError)?
+        .map_err(|_| ResourceError)
+    }
+}
+
+pub struct RedisCache {
+    config: RedisCacheConfig,
+    slots: Vec<Mutex<Option<MultiplexedConnection>>>,
+    closed: AtomicBool,
+}
+
+impl RedisCache {
+    fn check_key(&self, key: &ScopedKey) -> Result<(), CacheError> {
+        if key.as_str().len() > self.config.max_key_bytes {
+            return Err(CacheError::Oversized);
+        }
+        Ok(())
+    }
+
+    async fn command<T: FromRedisValue>(&self, cmd: Cmd) -> Result<T, CacheError> {
+        if self.closed.load(Ordering::Acquire) {
+            return Err(CacheError::Closed);
+        }
+        let mut busy = false;
+        for slot in &self.slots {
+            let Ok(mut guard) = slot.try_lock() else {
+                busy = true;
+                continue;
+            };
+            if self.closed.load(Ordering::Acquire) {
+                return Err(CacheError::Closed);
+            }
+            let Some(mut connection) = guard.take() else {
+                continue;
+            };
+            // No cloned connection escapes the slot. Cancellation/error drops
+            // the connection instead of accumulating unobserved in-flight work.
+            let result = tokio::time::timeout(
+                self.config.command_timeout,
+                cmd.query_async(&mut connection),
+            )
+            .await;
+            match result {
+                Ok(Ok(value)) => {
+                    *guard = Some(connection);
+                    return Ok(value);
+                }
+                _ => return Err(CacheError::Unavailable),
+            }
+        }
+        Err(if busy {
+            CacheError::Capacity
+        } else {
+            CacheError::Unavailable
+        })
+    }
+}
+
+#[async_trait]
+impl CacheStore for RedisCache {
+    fn ttl(&self) -> Duration {
+        self.config.ttl
+    }
+
+    async fn get(&self, key: &ScopedKey) -> Result<Option<CacheValue>, CacheError> {
+        self.check_key(key)?;
+        let mut cmd = redis::cmd("GET");
+        cmd.arg(key.as_str());
+        let value: Option<Vec<u8>> = self.command(cmd).await?;
+        match value {
+            Some(value) if value.len() > self.config.max_value_bytes => Err(CacheError::Oversized),
+            Some(value) => Ok(Some(Arc::from(value))),
+            None => Ok(None),
+        }
+    }
+
+    async fn put(&self, key: &ScopedKey, value: CacheValue) -> Result<(), CacheError> {
+        self.check_key(key)?;
+        if value.len() > self.config.max_value_bytes {
+            return Err(CacheError::Oversized);
+        }
+        let mut cmd = redis::cmd("SET");
+        cmd.arg(key.as_str())
+            .arg(value.as_ref())
+            .arg("PX")
+            .arg(self.config.ttl.as_millis() as u64);
+        self.command::<()>(cmd).await
+    }
+
+    async fn invalidate(&self, key: &ScopedKey) -> Result<(), CacheError> {
+        self.check_key(key)?;
+        let mut cmd = redis::cmd("DEL");
+        cmd.arg(key.as_str());
+        self.command::<u64>(cmd).await.map(|_| ())
+    }
+}
+
+#[async_trait]
+impl Resource for RedisCacheResource {
+    type Handle = RedisCache;
+
+    async fn start(&self, _: &Registry) -> Result<Self::Handle, ResourceError> {
+        self.config.validate()?;
+        let client = self.client()?;
+        let mut slots = Vec::with_capacity(self.config.connections);
+        for _ in 0..self.config.connections {
+            slots.push(Mutex::new(Some(self.connect(&client).await?)));
+        }
+        Ok(RedisCache {
+            config: self.config.clone(),
+            slots,
+            closed: AtomicBool::new(false),
+        })
+    }
+
+    async fn stop(&self, handle: Arc<Self::Handle>) -> Result<(), ResourceError> {
+        handle.closed.store(true, Ordering::Release);
+        for slot in &handle.slots {
+            slot.lock().await.take();
+        }
+        Ok(())
+    }
+
+    async fn health(&self, handle: Arc<Self::Handle>) -> Result<Option<()>, ResourceError> {
+        if handle.closed.load(Ordering::Acquire) {
+            return Err(ResourceError);
+        }
+        // Probe every slot; missing capacity is not reported as fully healthy.
+        for slot in &handle.slots {
+            let mut guard = slot.lock().await;
+            let mut connection = guard.take().ok_or(ResourceError)?;
+            let result = tokio::time::timeout(
+                self.config.command_timeout,
+                redis::cmd("PING").query_async::<String>(&mut connection),
+            )
+            .await;
+            match result {
+                Ok(Ok(value)) if value == "PONG" => *guard = Some(connection),
+                _ => return Err(ResourceError),
+            }
+        }
+        Ok(Some(()))
+    }
+
+    async fn recover(&self, handle: Arc<Self::Handle>) -> Result<RecoveryOutcome, ResourceError> {
+        if handle.closed.load(Ordering::Acquire) {
+            return Err(ResourceError);
+        }
+        let client = self.client()?;
+        for slot in &handle.slots {
+            let mut guard = slot.lock().await;
+            // Replace every slot once, including sockets that failed after a probe.
+            guard.take();
+            *guard = Some(self.connect(&client).await?);
+        }
+        Ok(RecoveryOutcome::Recovered)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::integrations::{
+        cache::{CacheAside, FailurePolicy},
+        OperationBudget,
+    };
+
+    #[tokio::test]
+    #[ignore = "requires explicitly provisioned isolated Redis or Valkey service"]
+    async fn redis_service_isolation_expiry_and_disconnect_recovery() {
+        let resource = RedisCacheResource::from_env(
+            "APIKIT_TEST_REDIS_URL",
+            RedisCacheConfig {
+                connections: 1,
+                ttl: Duration::from_millis(150),
+                ..Default::default()
+            },
+        )
+        .allow_unencrypted_test_connection();
+        let handle = Arc::new(resource.start(&Registry::default()).await.unwrap());
+        let cache = CacheAside::new(handle.clone(), FailurePolicy::Strict, 8, 4).unwrap();
+        let namespace = uuid::Uuid::new_v4().to_string();
+        let key = ScopedKey::principal(&namespace, "tenant-a", "user-a", "order").unwrap();
+        let foreign = ScopedKey::principal(&namespace, "tenant-b", "user-a", "order").unwrap();
+        let other_user = ScopedKey::principal(&namespace, "tenant-a", "user-b", "order").unwrap();
+        let value: CacheValue = Arc::from(&b"hello"[..]);
+        let b = OperationBudget::standalone(Duration::from_secs(5)).unwrap();
+        cache
+            .get_or_load(&key, &b, async { Ok(value.clone()) })
+            .await
+            .unwrap();
+        assert!(handle.get(&foreign).await.unwrap().is_none());
+        assert!(handle.get(&other_user).await.unwrap().is_none());
+        assert_eq!(handle.get(&key).await.unwrap(), Some(value.clone()));
+        tokio::time::sleep(Duration::from_millis(220)).await;
+        assert!(handle.get(&key).await.unwrap().is_none());
+        handle.put(&key, value.clone()).await.unwrap();
+        cache.invalidate(&key, &b).await.unwrap();
+        assert!(handle.get(&key).await.unwrap().is_none());
+
+        // Kill only this test's own connection on the isolated service.
+        let mut id_cmd = redis::cmd("CLIENT");
+        id_cmd.arg("ID");
+        let id: u64 = handle.command(id_cmd).await.unwrap();
+        let client = resource.client().unwrap();
+        let mut control = resource.connect(&client).await.unwrap();
+        let killed: u64 = redis::cmd("CLIENT")
+            .arg("KILL")
+            .arg("ID")
+            .arg(id)
+            .query_async(&mut control)
+            .await
+            .unwrap();
+        assert_eq!(killed, 1);
+        assert!(matches!(
+            handle.get(&key).await,
+            Err(CacheError::Unavailable)
+        ));
+        assert!(resource.health(handle.clone()).await.is_err());
+        assert!(matches!(
+            resource.recover(handle.clone()).await.unwrap(),
+            RecoveryOutcome::Recovered
+        ));
+        assert_eq!(resource.health(handle.clone()).await.unwrap(), Some(()));
+        handle.put(&key, value).await.unwrap();
+        cache.invalidate(&key, &b).await.unwrap();
+        resource.stop(handle.clone()).await.unwrap();
+        assert!(matches!(handle.get(&key).await, Err(CacheError::Closed)));
+    }
+
+    #[cfg(all(feature = "cache-memory", feature = "cache-layered"))]
+    #[tokio::test]
+    #[ignore = "requires explicitly provisioned isolated Redis or Valkey service"]
+    async fn redis_service_layered_cache_consistency() {
+        use crate::integrations::{
+            layered::LayeredCache,
+            memory::{MemoryCacheConfig, MemoryCacheResource},
+        };
+        let resource =
+            RedisCacheResource::from_env("APIKIT_TEST_REDIS_URL", RedisCacheConfig::default())
+                .allow_unencrypted_test_connection();
+        let remote = Arc::new(resource.start(&Registry::default()).await.unwrap());
+        let local_resource = MemoryCacheResource(MemoryCacheConfig {
+            ttl: Duration::from_secs(1),
+            ..Default::default()
+        });
+        let local = Arc::new(local_resource.start(&Registry::default()).await.unwrap());
+        let layered = LayeredCache::new(local.clone(), remote.clone()).unwrap();
+        let key = ScopedKey::tenant(&uuid::Uuid::new_v4().to_string(), "a", "order").unwrap();
+        let value: CacheValue = Arc::from(&b"old"[..]);
+        layered.put(&key, value.clone()).await.unwrap();
+        assert_eq!(layered.get(&key).await.unwrap(), Some(value));
+        layered.invalidate(&key).await.unwrap();
+        assert!(CacheStore::get(local.as_ref(), &key)
+            .await
+            .unwrap()
+            .is_none());
+        assert!(remote.get(&key).await.unwrap().is_none());
+        remote.put(&key, Arc::from(&b"new"[..])).await.unwrap();
+        assert_eq!(layered.get(&key).await.unwrap().unwrap().as_ref(), b"new");
+        assert!(CacheStore::get(local.as_ref(), &key)
+            .await
+            .unwrap()
+            .is_none());
+        layered.invalidate(&key).await.unwrap();
+        local_resource.stop(local).await.unwrap();
+        resource.stop(remote).await.unwrap();
+    }
+}

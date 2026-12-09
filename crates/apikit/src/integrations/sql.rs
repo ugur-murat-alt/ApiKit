@@ -1,8 +1,9 @@
 //! Native SQLx pools, managed by the resource graph. No automatic migrations.
+use super::{OperationBudget, OperationError};
 use crate::core::{Registry, Resource, ResourceError};
 use async_trait::async_trait;
 pub use sqlx;
-use std::{sync::Arc, time::Duration};
+use std::{future::Future, pin::Pin, sync::Arc, time::Duration};
 
 #[derive(Clone, Debug)]
 pub struct PoolBudget {
@@ -22,7 +23,7 @@ impl Default for PoolBudget {
     }
 }
 impl PoolBudget {
-    fn validate(&self) -> Result<(), ResourceError> {
+    pub fn validate(&self) -> Result<(), ResourceError> {
         if self.max_connections == 0
             || self.min_connections > self.max_connections
             || self.acquire_timeout.is_zero()
@@ -91,16 +92,78 @@ impl Resource for Postgres {
     }
 }
 
+#[cfg(feature = "mysql")]
+pub struct Mysql {
+    env: String,
+    budget: PoolBudget,
+    verify_tls: bool,
+}
+#[cfg(feature = "mysql")]
+impl Mysql {
+    /// Store only the env variable name. Do not log the connection string.
+    pub fn from_env(name: impl Into<String>, budget: PoolBudget) -> Self {
+        Self {
+            env: name.into(),
+            budget,
+            verify_tls: true,
+        }
+    }
+    /// Explicit opt-out for isolated local test infrastructure only.
+    pub fn allow_unencrypted_test_connection(mut self) -> Self {
+        self.verify_tls = false;
+        self
+    }
+}
+#[cfg(feature = "mysql")]
+#[async_trait]
+impl Resource for Mysql {
+    type Handle = sqlx::MySqlPool;
+    async fn start(&self, _: &Registry) -> Result<Self::Handle, ResourceError> {
+        self.budget.validate()?;
+        let url = std::env::var(&self.env).map_err(|_| ResourceError)?;
+        let options: sqlx::mysql::MySqlConnectOptions = url.parse().map_err(|_| ResourceError)?;
+        let options = if self.verify_tls {
+            options.ssl_mode(sqlx::mysql::MySqlSslMode::VerifyIdentity)
+        } else {
+            options
+        };
+        sqlx::mysql::MySqlPoolOptions::new()
+            .max_connections(self.budget.max_connections)
+            .min_connections(self.budget.min_connections)
+            .acquire_timeout(self.budget.acquire_timeout)
+            .idle_timeout(Some(self.budget.idle_timeout))
+            .connect_with(options)
+            .await
+            .map_err(|_| ResourceError)
+    }
+    async fn stop(&self, handle: Arc<Self::Handle>) -> Result<(), ResourceError> {
+        handle.close().await;
+        Ok(())
+    }
+    async fn health(&self, handle: Arc<Self::Handle>) -> Result<Option<()>, ResourceError> {
+        sqlx::query("SELECT 1")
+            .fetch_one(handle.as_ref())
+            .await
+            .map_err(|_| ResourceError)?;
+        Ok(Some(()))
+    }
+}
+
 #[cfg(feature = "sqlite")]
 pub struct Sqlite {
     options: sqlx::sqlite::SqliteConnectOptions,
     budget: PoolBudget,
+    keep_alive: bool,
 }
 #[cfg(feature = "sqlite")]
 impl Sqlite {
     /// Explicit options including filename and create_if_missing policy.
     pub fn new(options: sqlx::sqlite::SqliteConnectOptions, budget: PoolBudget) -> Self {
-        Self { options, budget }
+        Self {
+            options,
+            budget,
+            keep_alive: false,
+        }
     }
     /// A single connection keeps the isolated in-memory DB alive; avoid idle eviction.
     pub fn in_memory() -> Self {
@@ -114,6 +177,13 @@ impl Sqlite {
                 ..PoolBudget::default()
             },
         )
+        .keep_alive()
+    }
+
+    /// Disable idle/lifetime eviction; use for a private in-memory database.
+    pub fn keep_alive(mut self) -> Self {
+        self.keep_alive = true;
+        self
     }
 }
 #[cfg(feature = "sqlite")]
@@ -126,9 +196,12 @@ impl Resource for Sqlite {
             .max_connections(self.budget.max_connections)
             .min_connections(self.budget.min_connections)
             .acquire_timeout(self.budget.acquire_timeout)
-            .idle_timeout(Some(self.budget.idle_timeout))
-            // In-memory tests require a stable connection. The app may set other pool behavior later.
-            .max_lifetime(None)
+            .idle_timeout((!self.keep_alive).then_some(self.budget.idle_timeout))
+            .max_lifetime(if self.keep_alive {
+                None
+            } else {
+                Some(Duration::from_secs(1800))
+            })
             .connect_with(self.options.clone())
             .await
             .map_err(|_| ResourceError)
@@ -198,3 +271,166 @@ async fn postgres_service_smoke() {
     assert!(running.shutdown().await.is_empty());
     assert!(pool.is_closed());
 }
+
+/// Validate the configured sum of named pools against one application-owned
+/// connection allowance. This is planning/admission validation, not a process-
+/// or cluster-wide runtime quota; include every replica and separately managed pool.
+pub fn validate_connection_budget(limit: u32, pools: &[PoolBudget]) -> Result<(), ResourceError> {
+    if limit == 0 {
+        return Err(ResourceError);
+    }
+    let mut total = 0u32;
+    for pool in pools {
+        pool.validate()?;
+        total = total
+            .checked_add(pool.max_connections)
+            .ok_or(ResourceError)?;
+    }
+    if total > limit {
+        return Err(ResourceError);
+    }
+    Ok(())
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum SqlError {
+    #[error(transparent)]
+    Budget(#[from] OperationError),
+    #[error("database operation failed")]
+    Driver,
+    #[error("transaction body failed; rollback was not confirmed")]
+    RollbackUnconfirmed,
+    #[error("commit outcome is unknown; do not retry blindly")]
+    CommitOutcomeUnknown,
+    #[cfg(feature = "sql-migrate")]
+    #[error("migration failed or was interrupted; inspect the migration ledger")]
+    MigrationUnconfirmed,
+}
+
+/// The body receives a native connection borrowed from the transaction.
+/// Do not issue transaction-control SQL or implicit-commit DDL in the body.
+pub type TransactionFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, SqlError>> + Send + 'a>>;
+
+macro_rules! native_helpers {
+    ($acquire:ident, $transaction:ident, $pool:ty, $db:ty, $connection:ty) => {
+        /// Bound acquisition by both the native pool budget and the request deadline.
+        pub async fn $acquire(
+            pool: &$pool,
+            budget: &OperationBudget,
+        ) -> Result<sqlx::pool::PoolConnection<$db>, SqlError> {
+            budget
+                .run(pool.acquire())
+                .await?
+                .map_err(|_| SqlError::Driver)
+        }
+
+        /// Begin, execute, rollback/commit under one absolute deadline.
+        /// Driver rollback-on-drop remains the fallback if cleanup is interrupted.
+        /// Commit failures are conservatively classified as unknown outcomes.
+        pub async fn $transaction<T, F>(
+            pool: &$pool,
+            budget: &OperationBudget,
+            body: F,
+        ) -> Result<T, SqlError>
+        where
+            T: Send,
+            F: for<'a> FnOnce(&'a mut $connection) -> TransactionFuture<'a, T> + Send,
+        {
+            let mut tx = budget
+                .run(pool.begin())
+                .await?
+                .map_err(|_| SqlError::Driver)?;
+            match budget.run(body(&mut *tx)).await {
+                Ok(Ok(value)) => {
+                    // If commit has not started, dropping the transaction rolls it back.
+                    budget.check()?;
+                    match budget.run(tx.commit()).await {
+                        Ok(Ok(())) => Ok(value),
+                        _ => Err(SqlError::CommitOutcomeUnknown),
+                    }
+                }
+                outcome => {
+                    let error = match outcome {
+                        Ok(Err(error)) => error,
+                        Err(error) => error.into(),
+                        Ok(Ok(_)) => unreachable!(),
+                    };
+                    match budget.run(tx.rollback()).await {
+                        Ok(Ok(())) => Err(error),
+                        _ => Err(SqlError::RollbackUnconfirmed),
+                    }
+                }
+            }
+        }
+    };
+}
+
+#[cfg(feature = "postgres")]
+native_helpers!(
+    acquire_postgres,
+    transaction_postgres,
+    sqlx::PgPool,
+    sqlx::Postgres,
+    sqlx::PgConnection
+);
+#[cfg(feature = "sqlite")]
+native_helpers!(
+    acquire_sqlite,
+    transaction_sqlite,
+    sqlx::SqlitePool,
+    sqlx::Sqlite,
+    sqlx::SqliteConnection
+);
+#[cfg(feature = "mysql")]
+native_helpers!(
+    acquire_mysql,
+    transaction_mysql,
+    sqlx::MySqlPool,
+    sqlx::MySql,
+    sqlx::MySqlConnection
+);
+
+/// Explicitly invoked from a deployment/admin process, never resource startup.
+/// Caller must verify the target, review the migration source and coordinate
+/// deploys; this acknowledgement is not an authorization mechanism.
+#[cfg(feature = "sql-migrate")]
+pub struct MigrationApproval(());
+
+#[cfg(feature = "sql-migrate")]
+impl MigrationApproval {
+    pub fn reviewed_target_and_migrations() -> Self {
+        Self(())
+    }
+}
+
+#[cfg(feature = "sql-migrate")]
+macro_rules! migrate_native {
+    ($name:ident, $pool:ty, $close:expr) => {
+        pub async fn $name(
+            pool: &$pool,
+            migrator: &sqlx::migrate::Migrator,
+            _approval: MigrationApproval,
+            budget: &OperationBudget,
+        ) -> Result<(), SqlError> {
+            let mut connection = budget
+                .run(pool.acquire())
+                .await?
+                .map_err(|_| SqlError::Driver)?;
+            // PostgreSQL/MySQL migration locks are session-scoped. Never return
+            // a possibly locked session to the application pool on cancellation.
+            if $close {
+                connection.close_on_drop();
+            }
+            match budget.run(migrator.run(&mut *connection)).await {
+                Ok(Ok(())) => Ok(()),
+                _ => Err(SqlError::MigrationUnconfirmed),
+            }
+        }
+    };
+}
+#[cfg(all(feature = "sql-migrate", feature = "postgres"))]
+migrate_native!(migrate_postgres, sqlx::PgPool, true);
+#[cfg(all(feature = "sql-migrate", feature = "sqlite"))]
+migrate_native!(migrate_sqlite, sqlx::SqlitePool, false);
+#[cfg(all(feature = "sql-migrate", feature = "mysql"))]
+migrate_native!(migrate_mysql, sqlx::MySqlPool, true);

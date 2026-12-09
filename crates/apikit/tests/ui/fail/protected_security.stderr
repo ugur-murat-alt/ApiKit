@@ -1,0 +1,5 @@
+error: protected endpoint requires security = bearer or api_key = "Header-Name"
+ --> tests/ui/fail/protected_security.rs:2:10
+  |
+2 | async fn protected() {}
+  |          ^^^^^^^^^

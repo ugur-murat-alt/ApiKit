@@ -1,0 +1,5 @@
+error: named route captures require a Path or ValidatedPath extractor
+ --> tests/ui/fail/missing_path_extractor.rs:1:41
+  |
+1 | #[apikit::endpoint(method = GET, path = "/items/{id}", access = public, status = 200, operation_id = "x", summary = "X")]
+  |                                         ^^^^^^^^^^^^^

@@ -178,6 +178,102 @@ async fn cli_assertions_observe_normalized_protocol_errors_and_endpoint_limits()
     }
 }
 
+async fn dependency_result(Path(kind): Path<String>) -> ApiResult<Json<bool>> {
+    use apikit::resilience::{OperationError, ResilienceError};
+    let error = match kind.as_str() {
+        "ok" => return Ok(Json(true)),
+        "capacity" => ResilienceError::Capacity,
+        "circuit" => ResilienceError::CircuitOpen,
+        "timeout" => ResilienceError::Operation(OperationError::Deadline),
+        "cancelled" => ResilienceError::Operation(OperationError::Cancelled),
+        _ => ResilienceError::Transient,
+    };
+    Err(error.into())
+}
+
+#[tokio::test]
+async fn registered_contracts_cover_dependency_problems_text_overrides_and_head() {
+    for local in [false, true] {
+        let mut suite = TestSuite::new().case(TestFixture::new(
+            "dependency.ok",
+            RequestSpec::new("GET", "/dependency/ok"),
+            200,
+        ));
+        for (kind, status, code) in [
+            ("capacity", 503, "dependency_capacity"),
+            ("circuit", 503, "dependency_circuit_open"),
+            ("timeout", 504, "dependency_timeout"),
+            ("cancelled", 503, "dependency_cancelled"),
+            ("transient", 502, "dependency_failed"),
+        ] {
+            let mut case = TestFixture::new(
+                format!("dependency.{kind}"),
+                RequestSpec::new("GET", format!("/dependency/{kind}")),
+                status,
+            );
+            case.checks.json.insert("/status".into(), json!(status));
+            case.checks.json.insert("/code".into(), json!(code));
+            // No explicit schema: the registered status/problem media must be used.
+            suite = suite.case(case);
+        }
+        let mut head = TestFixture::new(
+            "dependency.head",
+            RequestSpec::new("HEAD", "/dependency/capacity"),
+            503,
+        );
+        head.checks
+            .headers
+            .insert("content-type".into(), "application/problem+json".into());
+        let mut text = TestFixture::new(
+            "text.override",
+            RequestSpec::new("GET", "/ready"),
+            200,
+        );
+        text.checks.schema = Some(json!({"type":"string", "const":"ready"}));
+        let report = run_suite(
+            || {
+                Api::new("Dependency contract integration")
+                    .route(
+                        Endpoint::new(
+                            HttpMethod::Get,
+                            "/dependency/{kind}",
+                            Access::Public,
+                            200,
+                        )
+                        .contract(
+                            Contract::default()
+                                .response(200, "application/json", json!({"const":true}))
+                                .problem(502)
+                                .problem(503)
+                                .problem(504),
+                        ),
+                        dependency_result,
+                    )
+                    .route(
+                        Endpoint::new(HttpMethod::Get, "/ready", Access::Public, 200)
+                            .contract(Contract::default().response(
+                                200,
+                                "text/plain",
+                                json!({"type":"string"}),
+                            )),
+                        || async { "ready".to_owned() },
+                    )
+            },
+            suite.case(head).case(text),
+            RunOptions {
+                local,
+                include_smoke: false,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(report.exit_code, 0, "{}", report.human_summary());
+        assert_eq!(report.passed, 8);
+        assert!(report.cases.iter().all(|case| case.request_id.is_some()));
+    }
+}
+
 #[derive(Default)]
 struct LifetimeEvidence {
     entered: Notify,
