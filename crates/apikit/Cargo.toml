@@ -23,7 +23,12 @@ uuid.workspace = true
 default = []
 postgres = ["dep:sqlx", "sqlx/postgres", "sqlx/tls-rustls"]
 sqlite = ["dep:sqlx", "sqlx/sqlite"]
-cache-memory = ["dep:moka"]
+mysql = ["dep:sqlx", "sqlx/mysql", "sqlx/tls-rustls"]
+sql-migrate = ["sqlx?/migrate"]
+cache = []
+cache-memory = ["cache", "dep:moka"]
+cache-redis = ["cache", "dep:redis"]
+cache-layered = ["cache"]
 http-client = ["dep:reqwest"]
 
 [dependencies.sqlx]
@@ -36,4 +41,10 @@ optional = true
 
 [dependencies.reqwest]
 workspace = true
+optional = true
+
+[dependencies.redis]
+version = "0.32.7"
+default-features = false
+features = ["tokio-rustls-comp", "tls-rustls-webpki-roots"]
 optional = true
