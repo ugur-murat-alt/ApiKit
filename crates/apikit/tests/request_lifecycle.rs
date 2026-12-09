@@ -6,8 +6,8 @@ use apikit::{
         response::{IntoResponse, Response},
         Router,
     },
-    Access, Api, ApiError, ApiResult, Authorizer, Config, Endpoint, HttpMethod,
-    PolicyProfile, RequestCancellation, RequestContext, RequestLimits, TraceCapture,
+    Access, Api, ApiError, ApiResult, Authorizer, Config, Endpoint, HttpMethod, PolicyProfile,
+    RequestCancellation, RequestContext, RequestLimits, TraceCapture,
 };
 use async_trait::async_trait;
 use serde_json::Value;
@@ -44,7 +44,10 @@ async fn send(router: &Router, request: Request<Body>) -> Response {
 
 async fn assert_problem(response: Response, status: StatusCode, code: &str) {
     assert_eq!(response.status(), status);
-    assert_eq!(response.headers()["content-type"], "application/problem+json");
+    assert_eq!(
+        response.headers()["content-type"],
+        "application/problem+json"
+    );
     let body = to_bytes(response.into_body(), 4096).await.unwrap();
     let problem: Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(problem["status"], status.as_u16());
@@ -132,7 +135,9 @@ async fn endpoint_deadline_includes_authorization_and_releases_every_capacity() 
             max_concurrent_requests: 1,
             ..Config::default()
         })
-        .authorizer(PendingFirstAuthorizer { calls: calls.clone() })
+        .authorizer(PendingFirstAuthorizer {
+            calls: calls.clone(),
+        })
         .policy(
             "private",
             PolicyProfile::new(Access::Authenticated, Duration::from_millis(500), 1),
@@ -275,8 +280,14 @@ async fn parent_cancellation_stops_work_and_success_does_not_cancel_parent() {
     second.extensions_mut().insert(other_parent.clone());
     assert_eq!(send(&router, second).await.status(), StatusCode::OK);
     let second_child = within(receiver.recv()).await.unwrap();
-    assert!(second_child.is_cancelled(), "response headers end handler work");
-    assert!(!other_parent.is_cancelled(), "request completion must not cancel its parent");
+    assert!(
+        second_child.is_cancelled(),
+        "response headers end handler work"
+    );
+    assert!(
+        !other_parent.is_cancelled(),
+        "request completion must not cancel its parent"
+    );
     drop(router);
     running.shutdown().await.unwrap();
 }
@@ -314,7 +325,10 @@ async fn incoming_deadline_is_inherited_but_request_id_is_generated_locally() {
     });
     first.extensions_mut().insert(trace.clone());
     let response = send(&router, first).await;
-    let response_id = response.headers()["x-request-id"].to_str().unwrap().to_owned();
+    let response_id = response.headers()["x-request-id"]
+        .to_str()
+        .unwrap()
+        .to_owned();
     assert_ne!(response_id, "parent-request-id");
     assert_problem(
         response,
@@ -325,9 +339,10 @@ async fn incoming_deadline_is_inherited_but_request_id_is_generated_locally() {
     let inherited = within(receiver.recv()).await.unwrap();
     assert_eq!(inherited.deadline, inherited_deadline);
     assert_eq!(inherited.id, response_id);
-    assert!(trace.events().iter().any(|event| {
-        event.stage == "upstream_deadline" && event.outcome == "exceeded"
-    }));
+    assert!(trace
+        .events()
+        .iter()
+        .any(|event| { event.stage == "upstream_deadline" && event.outcome == "exceeded" }));
 
     let mut expired = request("GET", "/work");
     expired.extensions_mut().insert(RequestContext {
@@ -340,7 +355,11 @@ async fn incoming_deadline_is_inherited_but_request_id_is_generated_locally() {
         "request_deadline_exceeded",
     )
     .await;
-    assert_eq!(calls.load(Ordering::SeqCst), 1, "expired work must not dispatch");
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        1,
+        "expired work must not dispatch"
+    );
     drop(router);
     running.shutdown().await.unwrap();
 }
@@ -348,7 +367,10 @@ async fn incoming_deadline_is_inherited_but_request_id_is_generated_locally() {
 #[tokio::test]
 async fn dependency_helper_stops_cancelled_expired_and_pending_operations() {
     let polls = AtomicUsize::new(0);
-    let expired = RequestContext { id: "expired".into(), deadline: Instant::now() };
+    let expired = RequestContext {
+        id: "expired".into(),
+        deadline: Instant::now(),
+    };
     let signal = RequestCancellation::new();
     let error = within(expired.run(&signal, async {
         polls.fetch_add(1, Ordering::SeqCst);
@@ -418,7 +440,10 @@ fn body_request(method: &str, body: &'static str) -> Request<Body> {
 #[tokio::test]
 async fn body_limits_are_per_method_and_method_fallback_keeps_global_policy() {
     let running = Api::new("bodies")
-        .config(Config { max_body_bytes: 16, ..Config::default() })
+        .config(Config {
+            max_body_bytes: 16,
+            ..Config::default()
+        })
         .route_with_limits(
             Endpoint::new(HttpMethod::Post, "/payload", Access::Public, 200),
             RequestLimits::new().max_body_bytes(4),
@@ -441,18 +466,28 @@ async fn body_limits_are_per_method_and_method_fallback_keeps_global_policy() {
     .await;
     let response = send(&router, body_request("PUT", "123456")).await;
     assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(to_bytes(response.into_body(), 4096).await.unwrap().as_ref(), b"6");
+    assert_eq!(
+        to_bytes(response.into_body(), 4096).await.unwrap().as_ref(),
+        b"6"
+    );
     assert_eq!(
         send(&router, body_request("POST", "1234")).await.status(),
         StatusCode::OK
     );
     let mut unsupported = body_request("DELETE", "123456");
-    unsupported.headers_mut().insert("content-length", "6".parse().unwrap());
+    unsupported
+        .headers_mut()
+        .insert("content-length", "6".parse().unwrap());
     let response = send(&router, unsupported).await;
     let allow = response.headers()["allow"].to_str().unwrap();
     assert!(allow.split(',').any(|method| method.trim() == "POST"));
     assert!(allow.split(',').any(|method| method.trim() == "PUT"));
-    assert_problem(response, StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed").await;
+    assert_problem(
+        response,
+        StatusCode::METHOD_NOT_ALLOWED,
+        "method_not_allowed",
+    )
+    .await;
     drop(router);
     running.shutdown().await.unwrap();
 }
@@ -460,7 +495,10 @@ async fn body_limits_are_per_method_and_method_fallback_keeps_global_policy() {
 #[tokio::test]
 async fn routes_head_health_and_fallbacks_each_run_one_lifecycle() {
     let running = Api::new("trace")
-        .config(Config { max_concurrent_requests: 1, ..Config::default() })
+        .config(Config {
+            max_concurrent_requests: 1,
+            ..Config::default()
+        })
         .route(
             Endpoint::new(HttpMethod::Get, "/ok", Access::Public, 200),
             || async { "ok" },
@@ -482,22 +520,34 @@ async fn routes_head_health_and_fallbacks_each_run_one_lifecycle() {
         assert_eq!(send(&router, request).await.status(), expected);
         let events = trace.events();
         assert_eq!(
-            events.iter().filter(|event| event.stage == "request" && event.outcome == "received").count(),
+            events
+                .iter()
+                .filter(|event| event.stage == "request" && event.outcome == "received")
+                .count(),
             1,
             "{method} {path} must enter one lifecycle"
         );
         assert_eq!(
-            events.iter().filter(|event| event.stage == "global_budget").count(),
+            events
+                .iter()
+                .filter(|event| event.stage == "global_budget")
+                .count(),
             1,
             "{method} {path} must acquire global capacity once"
         );
         assert_eq!(
-            events.iter().filter(|event| event.stage == "request" && event.outcome != "received").count(),
+            events
+                .iter()
+                .filter(|event| event.stage == "request" && event.outcome != "received")
+                .count(),
             1,
             "{method} {path} must have one terminal event"
         );
         assert_eq!(
-            events.iter().filter(|event| event.stage == "response_headers").count(),
+            events
+                .iter()
+                .filter(|event| event.stage == "response_headers")
+                .count(),
             1
         );
     }

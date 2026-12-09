@@ -1,7 +1,14 @@
 //! Both transports use the real application router and own their bounded I/O.
-use apikit::axum::{body::{to_bytes, Body}, http::{HeaderMap, Request}, Router};
+use apikit::axum::{
+    body::{to_bytes, Body},
+    http::{HeaderMap, Request},
+    Router,
+};
 use hyper_util::{rt::TokioIo, service::TowerToHyperService};
-use std::{sync::Arc, time::{Duration, Instant}};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 use tower::ServiceExt;
 
 const MAX_RESPONSE: usize = 1024 * 1024;
@@ -29,11 +36,16 @@ pub(crate) async fn dispatch(
     request.extensions_mut().insert(trace.clone());
     let started = Instant::now();
     let result = tokio::time::timeout(deadline, async {
-        let response = router.oneshot(request).await.map_err(|_| "router service failure")?;
+        let response = router
+            .oneshot(request)
+            .await
+            .map_err(|_| "router service failure")?;
         let status = response.status().as_u16();
         let headers = response.headers().clone();
         let body = to_bytes(response.into_body(), MAX_RESPONSE)
-            .await.map_err(|_| "response exceeds CLI limit or body read failed")?.to_vec();
+            .await
+            .map_err(|_| "response exceeds CLI limit or body read failed")?
+            .to_vec();
         trace.record("response_body", "read");
         Ok(ResponseData {
             status,
@@ -42,7 +54,8 @@ pub(crate) async fn dispatch(
             body,
             trace: trace.events(),
         })
-    }).await;
+    })
+    .await;
     result.map_err(|_| "request and response body deadline exceeded".to_string())?
 }
 
@@ -60,7 +73,9 @@ pub(crate) async fn shutdown(running: Arc<apikit::RunningApi>) -> Result<(), ()>
 /// A dropped caller therefore aborts this directly-owned connection instead.
 struct OwnedServer(tokio::task::JoinHandle<Result<(), String>>);
 impl Drop for OwnedServer {
-    fn drop(&mut self) { self.0.abort(); }
+    fn drop(&mut self) {
+        self.0.abort();
+    }
 }
 
 async fn dispatch_local(
@@ -70,16 +85,22 @@ async fn dispatch_local(
     resources: Option<Arc<apikit::RunningApi>>,
 ) -> Result<ResponseData, String> {
     let (parts, body) = request.into_parts();
-    let body = to_bytes(body, MAX_INPUT).await.map_err(|_| "request exceeds local test limit")?;
+    let body = to_bytes(body, MAX_INPUT)
+        .await
+        .map_err(|_| "request exceeds local test limit")?;
     let client = reqwest::Client::builder()
         .no_proxy()
         .http1_only()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(deadline)
-        .build().map_err(|_| "could not create local client")?;
+        .build()
+        .map_err(|_| "could not create local client")?;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await.map_err(|_| "could not bind loopback test listener")?;
-    let address = listener.local_addr().map_err(|_| "could not read loopback listener address")?;
+        .await
+        .map_err(|_| "could not bind loopback test listener")?;
+    let address = listener
+        .local_addr()
+        .map_err(|_| "could not read loopback listener address")?;
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
     let mut server = OwnedServer(tokio::spawn(async move {
         // Declare the lease before the connection so cancellation drops its
@@ -89,15 +110,20 @@ async fn dispatch_local(
         // the CLI owns the connection future, with no detached accept/request
         // tasks. No second connection or keep-alive request is accepted.
         let connection = async move {
-            let (stream, _) = listener.accept().await
+            let (stream, _) = listener
+                .accept()
+                .await
                 .map_err(|_| "could not accept loopback connection".to_string())?;
             drop(listener);
             let mut protocol = hyper::server::conn::http1::Builder::new();
-            protocol.keep_alive(false)
+            protocol
+                .keep_alive(false)
                 .header_read_timeout(None)
                 .max_buf_size(128 * 1024);
-            protocol.serve_connection(TokioIo::new(stream), TowerToHyperService::new(router))
-                .await.map_err(|_| "loopback HTTP connection failed".to_string())
+            protocol
+                .serve_connection(TokioIo::new(stream), TowerToHyperService::new(router))
+                .await
+                .map_err(|_| "loopback HTTP connection failed".to_string())
         };
         tokio::select! {
             // Client completion or cancellation drops the owned connection,
@@ -111,13 +137,21 @@ async fn dispatch_local(
     }));
     let started = Instant::now();
     let result: Result<ResponseData, String> = async {
-        let mut response = client.request(parts.method, format!("http://{address}{}", parts.uri))
-            .headers(parts.headers).body(body).send()
-            .await.map_err(|_| "loopback HTTP request failed or exceeded deadline")?;
+        let mut response = client
+            .request(parts.method, format!("http://{address}{}", parts.uri))
+            .headers(parts.headers)
+            .body(body)
+            .send()
+            .await
+            .map_err(|_| "loopback HTTP request failed or exceeded deadline")?;
         let status = response.status().as_u16();
         let headers = response.headers().clone();
         let mut data = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(|_| "loopback response body failed or exceeded deadline")? {
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|_| "loopback response body failed or exceeded deadline")?
+        {
             if chunk.len() > MAX_RESPONSE.saturating_sub(data.len()) {
                 return Err("response exceeds CLI limit".into());
             }
@@ -130,7 +164,8 @@ async fn dispatch_local(
             body: data,
             trace: Vec::new(),
         })
-    }.await;
+    }
+    .await;
     drop(client);
     let _ = stop.send(());
     match tokio::time::timeout(Duration::from_secs(2), &mut server.0).await {
@@ -138,7 +173,11 @@ async fn dispatch_local(
         Ok(Ok(Err(error))) => {
             // Keep the original client/body failure if it already explains the
             // request. The server still completed before resource teardown.
-            if result.is_err() { result } else { Err(error) }
+            if result.is_err() {
+                result
+            } else {
+                Err(error)
+            }
         }
         Ok(Err(_)) => Err("loopback server task failed".into()),
         Err(_) => {
@@ -158,23 +197,31 @@ mod tests {
 
     struct HandlerGuard(Arc<Notify>);
     impl Drop for HandlerGuard {
-        fn drop(&mut self) { self.0.notify_one(); }
+        fn drop(&mut self) {
+            self.0.notify_one();
+        }
     }
 
     fn pending_router(entered: Arc<Notify>, dropped: Arc<Notify>) -> Router {
-        Router::new().route("/pending", get(move || {
-            let entered = entered.clone();
-            let dropped = dropped.clone();
-            async move {
-                let _guard = HandlerGuard(dropped);
-                entered.notify_one();
-                std::future::pending::<&'static str>().await
-            }
-        }))
+        Router::new().route(
+            "/pending",
+            get(move || {
+                let entered = entered.clone();
+                let dropped = dropped.clone();
+                async move {
+                    let _guard = HandlerGuard(dropped);
+                    entered.notify_one();
+                    std::future::pending::<&'static str>().await
+                }
+            }),
+        )
     }
 
     fn pending_request() -> Request<Body> {
-        Request::builder().uri("/pending").body(Body::empty()).unwrap()
+        Request::builder()
+            .uri("/pending")
+            .body(Body::empty())
+            .unwrap()
     }
 
     #[tokio::test]
@@ -182,12 +229,22 @@ mod tests {
         let entered = Arc::new(Notify::new());
         let dropped = Arc::new(Notify::new());
         let router = pending_router(entered.clone(), dropped.clone());
-        let call = tokio::spawn(dispatch(router, pending_request(), true, Duration::from_secs(2), None));
-        tokio::time::timeout(Duration::from_secs(2), entered.notified()).await.unwrap();
+        let call = tokio::spawn(dispatch(
+            router,
+            pending_request(),
+            true,
+            Duration::from_secs(2),
+            None,
+        ));
+        tokio::time::timeout(Duration::from_secs(2), entered.notified())
+            .await
+            .unwrap();
         assert!(call.await.unwrap().is_err());
         // notify_one keeps a permit: the handler must already have been dropped,
         // rather than continuing after the resource owner resumes cleanup.
-        assert!(tokio::time::timeout(Duration::ZERO, dropped.notified()).await.is_ok());
+        assert!(tokio::time::timeout(Duration::ZERO, dropped.notified())
+            .await
+            .is_ok());
     }
 
     #[tokio::test]
@@ -195,13 +252,23 @@ mod tests {
         let entered = Arc::new(Notify::new());
         let dropped = Arc::new(Notify::new());
         let router = pending_router(entered.clone(), dropped.clone());
-        let call = tokio::spawn(dispatch(router, pending_request(), true, Duration::from_secs(10), None));
-        tokio::time::timeout(Duration::from_secs(2), entered.notified()).await.unwrap();
+        let call = tokio::spawn(dispatch(
+            router,
+            pending_request(),
+            true,
+            Duration::from_secs(10),
+            None,
+        ));
+        tokio::time::timeout(Duration::from_secs(2), entered.notified())
+            .await
+            .unwrap();
         call.abort();
         match call.await {
             Err(error) => assert!(error.is_cancelled()),
             Ok(_) => panic!("loopback dispatch was expected to be cancelled"),
         }
-        tokio::time::timeout(Duration::from_secs(2), dropped.notified()).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(2), dropped.notified())
+            .await
+            .unwrap();
     }
 }

@@ -88,7 +88,9 @@ impl RequestCancellation {
     }
 
     fn child(&self) -> Self {
-        Self { token: self.child_token() }
+        Self {
+            token: self.child_token(),
+        }
     }
 }
 
@@ -147,7 +149,10 @@ pub(crate) async fn manage(
         span: span.clone(),
         finished: false,
     };
-    request.extensions_mut().insert(RequestContext { id: id.clone(), deadline });
+    request.extensions_mut().insert(RequestContext {
+        id: id.clone(),
+        deadline,
+    });
     request.extensions_mut().insert(cancellation.clone());
 
     let (response, outcome) = async {
@@ -161,7 +166,10 @@ pub(crate) async fn manage(
             if let Some(trace) = &trace {
                 trace.record(deadline_scope.deadline_stage(), "exceeded");
             }
-            return (deadline_scope.deadline_error().into_response(), "deadline_exceeded");
+            return (
+                deadline_scope.deadline_error().into_response(),
+                "deadline_exceeded",
+            );
         }
         let _lease = match runtime.budget.try_acquire(trace.as_ref()) {
             Ok(lease) => lease,
@@ -180,7 +188,10 @@ pub(crate) async fn manage(
                     }
                     return ApiError::internal().into_response();
                 };
-                if let Err(error) = authorizer.authorize(request.headers(), &runtime.access).await {
+                if let Err(error) = authorizer
+                    .authorize(request.headers(), &runtime.access)
+                    .await
+                {
                     if let Some(trace) = &trace {
                         trace.record("authorization", "rejected");
                     }
@@ -255,7 +266,11 @@ impl RequestGuard {
         if let Some(trace) = &self.trace {
             trace.record(
                 "response_headers",
-                if response.status().is_success() { "success" } else { "non_success" },
+                if response.status().is_success() {
+                    "success"
+                } else {
+                    "non_success"
+                },
             );
             trace.record("request", outcome);
         }

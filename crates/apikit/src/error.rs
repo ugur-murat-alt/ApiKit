@@ -60,7 +60,11 @@ impl ApiError {
         }
     }
     pub fn invalid(detail: impl Into<String>) -> Self {
-        Self::new(StatusCode::UNPROCESSABLE_ENTITY, "validation_failed", detail)
+        Self::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "validation_failed",
+            detail,
+        )
     }
     pub fn internal() -> Self {
         Self::new(
@@ -123,13 +127,9 @@ impl ManagedProblem {
                 "Request content could not be accepted.",
             ),
             StatusCode::TOO_MANY_REQUESTS => ("too_many_requests", "Too many requests."),
-            StatusCode::INTERNAL_SERVER_ERROR => {
-                ("internal_error", "An internal error occurred.")
-            }
+            StatusCode::INTERNAL_SERVER_ERROR => ("internal_error", "An internal error occurred."),
             StatusCode::BAD_GATEWAY => ("bad_gateway", "An upstream service failed."),
-            StatusCode::SERVICE_UNAVAILABLE => {
-                ("service_unavailable", "Service is unavailable.")
-            }
+            StatusCode::SERVICE_UNAVAILABLE => ("service_unavailable", "Service is unavailable."),
             StatusCode::GATEWAY_TIMEOUT => ("gateway_timeout", "An upstream service timed out."),
             _ => ("http_error", "The request could not be completed."),
         };
@@ -157,7 +157,11 @@ fn is_problem_json(headers: &HeaderMap) -> bool {
         .get(header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.split(';').next())
-        .is_some_and(|media_type| media_type.trim().eq_ignore_ascii_case("application/problem+json"))
+        .is_some_and(|media_type| {
+            media_type
+                .trim()
+                .eq_ignore_ascii_case("application/problem+json")
+        })
 }
 
 /// Normalize errors after all managed stages, including Axum/Tower rejections.
@@ -181,7 +185,10 @@ pub(crate) fn normalize_response(mut response: Response, request_id: &str) -> Re
         metadata = Some(ManagedProblem::generic(status));
     }
     if metadata.is_none()
-        && (response.extensions().get::<PreserveErrorResponse>().is_some()
+        && (response
+            .extensions()
+            .get::<PreserveErrorResponse>()
+            .is_some()
             || is_problem_json(response.headers()))
     {
         return response;

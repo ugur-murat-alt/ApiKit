@@ -46,7 +46,11 @@ impl Resource for Tracked {
             release.notified().await;
         }
         self.stopped.notify_one();
-        if self.fail_stop { Err(ResourceError) } else { Ok(()) }
+        if self.fail_stop {
+            Err(ResourceError)
+        } else {
+            Ok(())
+        }
     }
 }
 
@@ -72,10 +76,7 @@ async fn cancelled_facade_build_preserves_core_rollback_ownership() {
     let starting = Arc::new(Notify::new());
     let api = Api::new("cancel-build")
         .resource(ResourceSpec::new("ready", resource.clone()))
-        .resource(
-            ResourceSpec::new("pending", PendingStart(starting.clone()))
-                .depends_on("ready"),
-        );
+        .resource(ResourceSpec::new("pending", PendingStart(starting.clone())).depends_on("ready"));
     let build = tokio::spawn(api.build());
     within(starting.notified()).await;
     build.abort();
@@ -133,7 +134,10 @@ async fn cancelled_facade_shutdown_keeps_the_single_core_finalizer() {
 
 #[tokio::test]
 async fn explicit_facade_shutdown_preserves_typed_stop_failures() {
-    let resource = Tracked { fail_stop: true, ..Tracked::default() };
+    let resource = Tracked {
+        fail_stop: true,
+        ..Tracked::default()
+    };
     let running = Api::new("shutdown-failure")
         .resource(ResourceSpec::new("failing-stop", resource.clone()))
         .build()
@@ -159,7 +163,9 @@ async fn cancelled_serve_keeps_cleanup_owned_before_listener_start() {
     let mut serve = Box::pin(running.serve("127.0.0.1:0".parse().unwrap()));
     // Poll exactly once on this single-thread test runtime. The serving owner
     // is queued, but cannot run before cancellation drops the caller below.
-    assert!(poll_fn(|cx| Poll::Ready(serve.as_mut().poll(cx))).await.is_pending());
+    assert!(poll_fn(|cx| Poll::Ready(serve.as_mut().poll(cx)))
+        .await
+        .is_pending());
     drop(serve);
     within(resource.stopped.notified()).await;
     assert_eq!(resource.stops.load(Ordering::SeqCst), 1);
@@ -167,9 +173,7 @@ async fn cancelled_serve_keeps_cleanup_owned_before_listener_start() {
 
 #[tokio::test]
 async fn failed_listener_bind_still_waits_for_managed_resource_shutdown() {
-    let occupied = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .unwrap();
+    let occupied = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let resource = Tracked::default();
     let running = Api::new("bind-failure")
         .resource(ResourceSpec::new("tracked", resource.clone()))
@@ -208,26 +212,32 @@ async fn cancelled_serve_drains_active_handler_before_resource_stop() {
     let entered = Arc::new(Notify::new());
     let release = Arc::new(Notify::new());
     let running = Api::new("drain-on-cancel")
-        .resource(ResourceSpec::new("tracked", DrainResource {
-            tracked: tracked.clone(),
-            events: events.clone(),
-        }))
-        .route(Endpoint::new(HttpMethod::Get, "/hold", Access::Public, 200), {
-            let entered = entered.clone();
-            let release = release.clone();
-            let events = events.clone();
-            move || {
+        .resource(ResourceSpec::new(
+            "tracked",
+            DrainResource {
+                tracked: tracked.clone(),
+                events: events.clone(),
+            },
+        ))
+        .route(
+            Endpoint::new(HttpMethod::Get, "/hold", Access::Public, 200),
+            {
                 let entered = entered.clone();
                 let release = release.clone();
                 let events = events.clone();
-                async move {
-                    entered.notify_one();
-                    release.notified().await;
-                    events.lock().unwrap().push("handler_completed");
-                    "drained"
+                move || {
+                    let entered = entered.clone();
+                    let release = release.clone();
+                    let events = events.clone();
+                    async move {
+                        entered.notify_one();
+                        release.notified().await;
+                        events.lock().unwrap().push("handler_completed");
+                        "drained"
+                    }
                 }
-            }
-        })
+            },
+        )
         .build()
         .await
         .unwrap();
@@ -245,19 +255,22 @@ async fn cancelled_serve_drains_active_handler_before_resource_stop() {
                 Err(error) => panic!("loopback connection failed: {error}"),
             }
         }
-    }).await;
+    })
+    .await;
     within(async {
-        let mut request = &b"GET /hold HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"[..];
+        let mut request =
+            &b"GET /hold HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"[..];
         while !request.is_empty() {
             stream.writable().await.unwrap();
             match stream.try_write(request) {
                 Ok(0) => panic!("loopback connection closed before the request"),
                 Ok(written) => request = &request[written..],
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {},
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
                 Err(error) => panic!("loopback request failed: {error}"),
             }
         }
-    }).await;
+    })
+    .await;
     within(entered.notified()).await;
     serve.abort();
     assert!(within(serve).await.unwrap_err().is_cancelled());
@@ -271,14 +284,18 @@ async fn cancelled_serve_drains_active_handler_before_resource_stop() {
             match stream.try_read(&mut chunk) {
                 Ok(0) => break response,
                 Ok(read) => response.extend_from_slice(&chunk[..read]),
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {},
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
                 Err(error) => panic!("loopback response failed: {error}"),
             }
         }
-    }).await;
+    })
+    .await;
     assert!(response.starts_with(b"HTTP/1.1 200"));
     assert!(response.ends_with(b"drained"));
     within(tracked.stopped.notified()).await;
-    assert_eq!(*events.lock().unwrap(), ["handler_completed", "resource_stopped"]);
+    assert_eq!(
+        *events.lock().unwrap(),
+        ["handler_completed", "resource_stopped"]
+    );
     assert_eq!(tracked.stops.load(Ordering::SeqCst), 1);
 }

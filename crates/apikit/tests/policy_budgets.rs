@@ -19,10 +19,7 @@ fn endpoint(path: &str) -> Endpoint {
 }
 
 fn get(path: &str) -> Request<Body> {
-    Request::builder()
-        .uri(path)
-        .body(Body::empty())
-        .unwrap()
+    Request::builder().uri(path).body(Body::empty()).unwrap()
 }
 
 async fn send(router: Router, path: &str) -> Response {
@@ -34,7 +31,10 @@ async fn send(router: Router, path: &str) -> Response {
 
 async fn assert_capacity(response: Response, code: &str) {
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
-    assert_eq!(response.headers()["content-type"], "application/problem+json");
+    assert_eq!(
+        response.headers()["content-type"],
+        "application/problem+json"
+    );
     assert!(response.headers().contains_key("x-request-id"));
     let body = to_bytes(response.into_body(), 4096).await.unwrap();
     let problem: Value = serde_json::from_slice(&body).unwrap();
@@ -65,7 +65,10 @@ fn registration_rejects_overrides_that_relax_profile_or_app_limits() {
             .route_with_limits(endpoint("/limited").policy("small"), limits, || async {
                 "limited"
             });
-        assert!(api.check().is_err(), "invalid override accepted: {limits:?}");
+        assert!(
+            api.check().is_err(),
+            "invalid override accepted: {limits:?}"
+        );
     }
     let api = Api::new("limits")
         .config(config)
@@ -131,7 +134,9 @@ async fn profile_capacity_is_shared_and_rejection_releases_global_permit() {
         .await
         .unwrap();
     let active = tokio::spawn(running.router().oneshot(get("/first")));
-    tokio::time::timeout(WAIT, entered.notified()).await.unwrap();
+    tokio::time::timeout(WAIT, entered.notified())
+        .await
+        .unwrap();
 
     assert_capacity(
         send(running.router(), "/second").await,
@@ -189,12 +194,16 @@ async fn endpoint_capacity_rejection_releases_global_and_profile_permits() {
                 }
             },
         )
-        .route(endpoint("/sibling").policy("shared"), || async { "sibling" })
+        .route(endpoint("/sibling").policy("shared"), || async {
+            "sibling"
+        })
         .build()
         .await
         .unwrap();
     let active = tokio::spawn(running.router().oneshot(get("/limited")));
-    tokio::time::timeout(WAIT, entered.notified()).await.unwrap();
+    tokio::time::timeout(WAIT, entered.notified())
+        .await
+        .unwrap();
 
     assert_capacity(
         send(running.router(), "/limited").await,
@@ -261,7 +270,9 @@ async fn global_capacity_still_limits_endpoints_using_different_profiles() {
         .await
         .unwrap();
     let active = tokio::spawn(running.router().oneshot(get("/first")));
-    tokio::time::timeout(WAIT, entered.notified()).await.unwrap();
+    tokio::time::timeout(WAIT, entered.notified())
+        .await
+        .unwrap();
 
     assert_capacity(send(running.router(), "/second").await, "capacity_exceeded").await;
     release.notify_one();

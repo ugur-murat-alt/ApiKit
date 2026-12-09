@@ -154,7 +154,10 @@ impl RequestSpec {
         }
         let mut headers = HeaderMap::new();
         if self.body.is_some() || self.raw_body.is_some() {
-            headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
+            headers.insert(
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("application/json"),
+            );
         }
         let mut seen = BTreeSet::new();
         let mut total_bytes = headers
@@ -174,7 +177,9 @@ impl RequestSpec {
             let value = match source {
                 HeaderSource::Literal(value) => {
                     if sensitive {
-                        return Err("sensitive request headers require an environment reference".into());
+                        return Err(
+                            "sensitive request headers require an environment reference".into()
+                        );
                     }
                     value.clone()
                 }
@@ -195,7 +200,9 @@ impl RequestSpec {
         }
         if let Some(name) = &self.bearer_env {
             if headers.contains_key(header::AUTHORIZATION) {
-                return Err("bearer reference cannot be combined with an authorization header".into());
+                return Err(
+                    "bearer reference cannot be combined with an authorization header".into(),
+                );
             }
             let token = resolve_env(name, &resolve)?;
             if !token.bytes().all(|b| b.is_ascii_graphic()) {
@@ -227,7 +234,8 @@ fn checked_header_name(name: &str) -> Result<HeaderName, String> {
     if name.len() > 256 {
         return Err("request header name exceeds CLI input limit".into());
     }
-    let name = HeaderName::from_bytes(name.as_bytes()).map_err(|_| "invalid request header name")?;
+    let name =
+        HeaderName::from_bytes(name.as_bytes()).map_err(|_| "invalid request header name")?;
     // These headers would alter authority or connection framing on loopback and
     // cannot have equivalent semantics in Router::oneshot.
     if matches!(
@@ -257,13 +265,12 @@ fn checked_header_value(value: &str) -> Result<HeaderValue, String> {
     HeaderValue::from_str(value).map_err(|_| "invalid request header value".into())
 }
 
-fn resolve_env(
-    name: &str,
-    resolve: &impl Fn(&str) -> Option<String>,
-) -> Result<String, String> {
+fn resolve_env(name: &str, resolve: &impl Fn(&str) -> Option<String>) -> Result<String, String> {
     let mut bytes = name.bytes();
     let valid = name.len() <= 256
-        && bytes.next().is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
+        && bytes
+            .next()
+            .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
         && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_');
     if !valid {
         return Err("invalid secret environment reference".into());
@@ -287,7 +294,9 @@ pub fn parse_headers(
             let (name, value) = value.split_once('=').ok_or("header must be NAME=VALUE")?;
             let name = checked_header_name(name)?.as_str().to_owned();
             if !is_reference && sensitive_name(&name) {
-                return Err("sensitive request headers require --header-env or --bearer-env".into());
+                return Err(
+                    "sensitive request headers require --header-env or --bearer-env".into(),
+                );
             }
             let source = if is_reference {
                 HeaderSource::Env { env: value.into() }
@@ -313,7 +322,11 @@ pub fn read_bounded(path: &Path) -> Result<Vec<u8>, String> {
         return Err("CLI input file exceeds input limit".into());
     }
     let file = std::fs::File::open(path).map_err(|_| "cannot open CLI input file")?;
-    if !file.metadata().map_err(|_| "cannot inspect CLI input file")?.is_file() {
+    if !file
+        .metadata()
+        .map_err(|_| "cannot inspect CLI input file")?
+        .is_file()
+    {
         return Err("CLI input must be a regular file".into());
     }
     let mut bytes = Vec::with_capacity(metadata.len() as usize);
@@ -371,7 +384,8 @@ impl Redactor {
                 return;
             }
             self.secrets.push(secret);
-            self.secrets.sort_by_key(|value| std::cmp::Reverse(value.len()));
+            self.secrets
+                .sort_by_key(|value| std::cmp::Reverse(value.len()));
         }
     }
 
@@ -398,7 +412,11 @@ impl Redactor {
         let mut output = String::with_capacity(value.len());
         let mut remaining = value;
         while !remaining.is_empty() {
-            if let Some(secret) = self.secrets.iter().find(|secret| remaining.starts_with(secret.as_str())) {
+            if let Some(secret) = self
+                .secrets
+                .iter()
+                .find(|secret| remaining.starts_with(secret.as_str()))
+            {
                 output.push_str(REDACTED);
                 remaining = &remaining[secret.len()..];
             } else {
@@ -533,7 +551,9 @@ mod tests {
     fn sensitive_headers_require_references_case_insensitively() {
         for name in ["Authorization", "COOKIE", "X-API-Key", "x-auth-token"] {
             let mut request = RequestSpec::new("GET", "/");
-            request.headers.insert(name.into(), HeaderSource::Literal("test-credential".into()));
+            request
+                .headers
+                .insert(name.into(), HeaderSource::Literal("test-credential".into()));
             let error = request.prepare(false, false).unwrap_err();
             assert!(!error.contains("test-credential"));
             assert!(error.contains("environment reference"));
@@ -543,12 +563,28 @@ mod tests {
     #[test]
     fn duplicate_headers_and_transport_controls_are_rejected() {
         let mut request = RequestSpec::new("GET", "/");
-        request.headers.insert("X-Test".into(), HeaderSource::Literal("one".into()));
-        request.headers.insert("x-test".into(), HeaderSource::Literal("two".into()));
-        assert!(request.prepare(false, false).unwrap_err().contains("duplicate"));
-        for name in ["Host", "Content-Length", "Connection", "Transfer-Encoding", "Expect", "Upgrade"] {
+        request
+            .headers
+            .insert("X-Test".into(), HeaderSource::Literal("one".into()));
+        request
+            .headers
+            .insert("x-test".into(), HeaderSource::Literal("two".into()));
+        assert!(request
+            .prepare(false, false)
+            .unwrap_err()
+            .contains("duplicate"));
+        for name in [
+            "Host",
+            "Content-Length",
+            "Connection",
+            "Transfer-Encoding",
+            "Expect",
+            "Upgrade",
+        ] {
             request.headers.clear();
-            request.headers.insert(name.into(), HeaderSource::Literal("value".into()));
+            request
+                .headers
+                .insert(name.into(), HeaderSource::Literal("value".into()));
             assert!(request.prepare(false, false).is_err());
         }
     }
@@ -556,29 +592,65 @@ mod tests {
     #[test]
     fn newline_headers_and_bad_environment_values_are_not_echoed() {
         let mut request = RequestSpec::new("GET", "/");
-        request.headers.insert("x-test".into(), HeaderSource::Env { env: "TEST_CREDENTIAL".into() });
-        let error = request.prepare_with(false, false, |_| Some("credential\r\nInjected: yes".into())).unwrap_err();
+        request.headers.insert(
+            "x-test".into(),
+            HeaderSource::Env {
+                env: "TEST_CREDENTIAL".into(),
+            },
+        );
+        let error = request
+            .prepare_with(false, false, |_| Some("credential\r\nInjected: yes".into()))
+            .unwrap_err();
         assert_eq!(error, "invalid request header value");
         assert!(request.prepare_with(false, false, |_| None).is_err());
-        assert!(request.prepare_with(false, false, |_| Some(String::new())).is_err());
-        request.headers.insert("x-test".into(), HeaderSource::Env { env: "${SHELL}".into() });
-        assert_eq!(request.prepare_with(false, false, |_| panic!("invalid ref was resolved")).unwrap_err(), "invalid secret environment reference");
+        assert!(request
+            .prepare_with(false, false, |_| Some(String::new()))
+            .is_err());
+        request.headers.insert(
+            "x-test".into(),
+            HeaderSource::Env {
+                env: "${SHELL}".into(),
+            },
+        );
+        assert_eq!(
+            request
+                .prepare_with(false, false, |_| panic!("invalid ref was resolved"))
+                .unwrap_err(),
+            "invalid secret environment reference"
+        );
     }
 
     #[test]
     fn bearer_credentials_are_resolved_and_marked_sensitive() {
         let mut request = RequestSpec::new("GET", "/private?token=do-not-print");
         request.bearer_env = Some("TEST_CREDENTIAL".into());
-        let prepared = request.prepare_with(false, false, |name| {
-            assert_eq!(name, "TEST_CREDENTIAL");
-            Some("opaque-test-token".into())
-        }).unwrap();
-        assert_eq!(prepared.request.headers()[header::AUTHORIZATION], "Bearer opaque-test-token");
+        let prepared = request
+            .prepare_with(false, false, |name| {
+                assert_eq!(name, "TEST_CREDENTIAL");
+                Some("opaque-test-token".into())
+            })
+            .unwrap();
+        assert_eq!(
+            prepared.request.headers()[header::AUTHORIZATION],
+            "Bearer opaque-test-token"
+        );
         assert!(prepared.request.headers()[header::AUTHORIZATION].is_sensitive());
-        assert!(!format!("{prepared:?}{request:?}{:?}", prepared.redactor).contains("opaque-test-token"));
-        assert_eq!(prepared.redactor.redact_str("echo opaque-test-token"), "echo [REDACTED]");
-        request.headers.insert("Authorization".into(), HeaderSource::Env { env: "ANOTHER_CREDENTIAL".into() });
-        assert!(request.prepare_with(false, false, |_| Some("token".into())).unwrap_err().contains("cannot be combined"));
+        assert!(!format!("{prepared:?}{request:?}{:?}", prepared.redactor)
+            .contains("opaque-test-token"));
+        assert_eq!(
+            prepared.redactor.redact_str("echo opaque-test-token"),
+            "echo [REDACTED]"
+        );
+        request.headers.insert(
+            "Authorization".into(),
+            HeaderSource::Env {
+                env: "ANOTHER_CREDENTIAL".into(),
+            },
+        );
+        assert!(request
+            .prepare_with(false, false, |_| Some("token".into()))
+            .unwrap_err()
+            .contains("cannot be combined"));
     }
 
     #[tokio::test]
@@ -586,12 +658,28 @@ mod tests {
         let mut request = RequestSpec::new("POST", "/");
         request.raw_body = Some("{malformed".into());
         let prepared = request.prepare(true, true).unwrap();
-        assert_eq!(prepared.request.headers()[header::CONTENT_TYPE], "application/json");
-        assert_eq!(to_bytes(prepared.request.into_body(), MAX_INPUT).await.unwrap().as_ref(), b"{malformed");
-        let request: RequestSpec = serde_json::from_value(json!({"method":"POST", "path":"/", "body":null})).unwrap();
+        assert_eq!(
+            prepared.request.headers()[header::CONTENT_TYPE],
+            "application/json"
+        );
+        assert_eq!(
+            to_bytes(prepared.request.into_body(), MAX_INPUT)
+                .await
+                .unwrap()
+                .as_ref(),
+            b"{malformed"
+        );
+        let request: RequestSpec =
+            serde_json::from_value(json!({"method":"POST", "path":"/", "body":null})).unwrap();
         assert_eq!(request.body, Some(Value::Null));
         let prepared = request.prepare(true, true).unwrap();
-        assert_eq!(to_bytes(prepared.request.into_body(), MAX_INPUT).await.unwrap().as_ref(), b"null");
+        assert_eq!(
+            to_bytes(prepared.request.into_body(), MAX_INPUT)
+                .await
+                .unwrap()
+                .as_ref(),
+            b"null"
+        );
     }
 
     #[test]
@@ -610,7 +698,11 @@ mod tests {
 
     #[test]
     fn remote_targets_and_conflicting_or_oversized_bodies_are_rejected() {
-        for path in ["https://example.invalid/", "//example.invalid/", "/#fragment"] {
+        for path in [
+            "https://example.invalid/",
+            "//example.invalid/",
+            "/#fragment",
+        ] {
             assert!(RequestSpec::new("GET", path).prepare(false, false).is_err());
         }
         let mut request = RequestSpec::new("GET", "/");
@@ -639,7 +731,10 @@ mod tests {
         let mut redactor = Redactor::default();
         redactor.add("test-secret".into());
         redactor.add("a".into());
-        assert_eq!(redactor.redact_str("a test-secret"), "[REDACTED] [REDACTED]");
+        assert_eq!(
+            redactor.redact_str("a test-secret"),
+            "[REDACTED] [REDACTED]"
+        );
         let mut value = json!({"test-secret": "test-secret", "tokens": [{"password": "untracked-password"}], "ok": 42});
         redactor.sanitize_json(&mut value);
         assert_eq!(value["[REDACTED]"], REDACTED);
@@ -651,14 +746,24 @@ mod tests {
     #[test]
     fn header_env_and_sensitive_json_values_are_redacted_when_echoed() {
         let mut request = RequestSpec::new("GET", "/");
-        request.headers.insert("authorization".into(), HeaderSource::Env { env: "AUTH".into() });
-        request.headers.insert("cookie".into(), HeaderSource::Env { env: "COOKIE".into() });
+        request.headers.insert(
+            "authorization".into(),
+            HeaderSource::Env { env: "AUTH".into() },
+        );
+        request.headers.insert(
+            "cookie".into(),
+            HeaderSource::Env {
+                env: "COOKIE".into(),
+            },
+        );
         request.body = Some(json!({"password":"test-password"}));
-        let prepared = request.prepare_with(false, false, |name| match name {
-            "AUTH" => Some("Bearer test-bearer".into()),
-            "COOKIE" => Some("session=test-session".into()),
-            _ => None,
-        }).unwrap();
+        let prepared = request
+            .prepare_with(false, false, |name| match name {
+                "AUTH" => Some("Bearer test-bearer".into()),
+                "COOKIE" => Some("session=test-session".into()),
+                _ => None,
+            })
+            .unwrap();
         for value in ["test-bearer", "test-session", "test-password"] {
             assert_eq!(prepared.redactor.redact_str(value), REDACTED);
         }
@@ -666,8 +771,14 @@ mod tests {
 
     #[test]
     fn unknown_reference_fields_are_rejected() {
-        assert!(serde_json::from_value::<HeaderSource>(json!({"env":"TOKEN", "literal":"secret"})).is_err());
-        assert!(serde_json::from_value::<RequestSpec>(json!({"method":"GET", "path":"/", "unknown":true})).is_err());
+        assert!(
+            serde_json::from_value::<HeaderSource>(json!({"env":"TOKEN", "literal":"secret"}))
+                .is_err()
+        );
+        assert!(serde_json::from_value::<RequestSpec>(
+            json!({"method":"GET", "path":"/", "unknown":true})
+        )
+        .is_err());
     }
 
     #[test]
@@ -684,10 +795,19 @@ mod tests {
         assert!(request.validate().is_err());
         request.path = "/private".into();
         request.bearer_env = Some("${SHELL}".into());
-        assert_eq!(request.validate().unwrap_err(), "invalid secret environment reference");
+        assert_eq!(
+            request.validate().unwrap_err(),
+            "invalid secret environment reference"
+        );
         request.bearer_env = None;
-        request.headers.insert("x-test".into(), HeaderSource::Literal("value\r\nInjected: yes".into()));
-        assert_eq!(request.validate().unwrap_err(), "invalid request header value");
+        request.headers.insert(
+            "x-test".into(),
+            HeaderSource::Literal("value\r\nInjected: yes".into()),
+        );
+        assert_eq!(
+            request.validate().unwrap_err(),
+            "invalid request header value"
+        );
     }
 
     #[test]
@@ -723,7 +843,11 @@ mod tests {
             std::process::id(),
             NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
-        let mut file = std::fs::OpenOptions::new().create_new(true).write(true).open(&path).unwrap();
+        let mut file = std::fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(&path)
+            .unwrap();
         file.write_all(b"test fixture").unwrap();
         assert_eq!(read_bounded(&path).unwrap(), b"test fixture");
         file.set_len(MAX_INPUT as u64 + 1).unwrap();

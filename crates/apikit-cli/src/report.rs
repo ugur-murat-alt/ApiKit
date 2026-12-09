@@ -90,7 +90,10 @@ impl TestReport {
         let passed = count(CaseResult::Passed);
         let failed = count(CaseResult::Failed);
         let runtime_errors = count(CaseResult::RuntimeError);
-        let assertion_failed = cases.iter().filter(|case| !case.failures.is_empty()).count();
+        let assertion_failed = cases
+            .iter()
+            .filter(|case| !case.failures.is_empty())
+            .count();
         let skipped = count(CaseResult::Skipped);
         let exit_code = if runtime_errors > 0 {
             3
@@ -122,23 +125,31 @@ impl TestReport {
     }
 
     pub fn human_summary(&self) -> String {
-        let mut lines = self.cases.iter().map(|case| {
-            let mut reasons = case.failures.clone();
-            reasons.extend(case.lifecycle_errors.iter().cloned());
-            if let Some(reason) = &case.reason {
-                if !reasons.contains(reason) { reasons.push(reason.clone()); }
-            }
-            format!(
-                "{:?} {} {} {} expected={} actual={} {}",
-                case.result,
-                case.id,
-                case.method,
-                case.path,
-                case.expected,
-                case.actual.map(|value| value.to_string()).unwrap_or_else(|| "-".into()),
-                reasons.join("; ")
-            )
-        }).collect::<Vec<_>>();
+        let mut lines = self
+            .cases
+            .iter()
+            .map(|case| {
+                let mut reasons = case.failures.clone();
+                reasons.extend(case.lifecycle_errors.iter().cloned());
+                if let Some(reason) = &case.reason {
+                    if !reasons.contains(reason) {
+                        reasons.push(reason.clone());
+                    }
+                }
+                format!(
+                    "{:?} {} {} {} expected={} actual={} {}",
+                    case.result,
+                    case.id,
+                    case.method,
+                    case.path,
+                    case.expected,
+                    case.actual
+                        .map(|value| value.to_string())
+                        .unwrap_or_else(|| "-".into()),
+                    reasons.join("; ")
+                )
+            })
+            .collect::<Vec<_>>();
         lines.push(format!(
             "{} passed, {} failed, {} runtime errors, {} skipped; {} filtered; {} cases with assertion failures ({})",
             self.passed, self.failed, self.runtime_errors, self.skipped, self.filtered,
@@ -150,5 +161,9 @@ impl TestReport {
 }
 
 pub(crate) fn mode(local: bool) -> &'static str {
-    if local { "loopback_http" } else { "in_process" }
+    if local {
+        "loopback_http"
+    } else {
+        "in_process"
+    }
 }

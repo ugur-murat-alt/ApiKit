@@ -29,7 +29,8 @@ impl PolicyProfile {
         }
         if self.concurrency == 0 || self.concurrency > config.max_concurrent_requests {
             return Err(AppError::Invalid(
-                "policy concurrency must be nonzero and no greater than application capacity".into(),
+                "policy concurrency must be nonzero and no greater than application capacity"
+                    .into(),
             ));
         }
         if matches!(&self.access, Access::Permission(permission) if permission.trim().is_empty()) {
