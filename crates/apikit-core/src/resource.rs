@@ -6,7 +6,10 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     future::Future,
     panic::AssertUnwindSafe,
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
     time::Duration,
 };
 use thiserror::Error;
@@ -37,7 +40,10 @@ pub enum LifecycleError {
     #[error("invalid resource graph: {0}")]
     InvalidGraph(String),
     #[error("resource {name} failed to start; rollback: {rollback:?}")]
-    Startup { name: String, rollback: Vec<StopFailure> },
+    Startup {
+        name: String,
+        rollback: Vec<StopFailure>,
+    },
     #[error("resource startup cancelled; rollback: {rollback:?}")]
     StartupCancelled { rollback: Vec<StopFailure> },
     #[error("global resource startup deadline exceeded; rollback: {rollback:?}")]
@@ -113,11 +119,20 @@ pub struct ResourceSnapshot {
 }
 
 fn transition(states: &States, name: &str, state: LifecycleState, reason: Option<LifecycleReason>) {
-    if let Some(snapshot) = states.lock().unwrap_or_else(|e| e.into_inner()).get_mut(name) {
+    if let Some(snapshot) = states
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_mut(name)
+    {
         // A cancelled probe/recovery may only get polled after shutdown's
         // deadline. Such late observations must never revive stopped state.
-        if matches!(snapshot.state, LifecycleState::Stopping | LifecycleState::Stopped | LifecycleState::StopFailed)
-            && !matches!(state, LifecycleState::Stopping | LifecycleState::Stopped | LifecycleState::StopFailed) {
+        if matches!(
+            snapshot.state,
+            LifecycleState::Stopping | LifecycleState::Stopped | LifecycleState::StopFailed
+        ) && !matches!(
+            state,
+            LifecycleState::Stopping | LifecycleState::Stopped | LifecycleState::StopFailed
+        ) {
             return;
         }
         if snapshot.state != state || snapshot.reason != reason {
@@ -130,7 +145,12 @@ fn transition(states: &States, name: &str, state: LifecycleState, reason: Option
 }
 
 fn snapshots(states: &States) -> Vec<ResourceSnapshot> {
-    states.lock().unwrap_or_else(|e| e.into_inner()).values().cloned().collect()
+    states
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .values()
+        .cloned()
+        .collect()
 }
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
@@ -224,13 +244,19 @@ impl<R: Resource> ErasedResource for Adapter<R> {
         Ok(Arc::new(self.0.start(dependencies).await?))
     }
     async fn stop(&self, handle: Handle) -> Result<(), ResourceError> {
-        self.0.stop(handle.downcast::<R::Handle>().map_err(|_| ResourceError)?).await
+        self.0
+            .stop(handle.downcast::<R::Handle>().map_err(|_| ResourceError)?)
+            .await
     }
     async fn health(&self, handle: Handle) -> Result<Option<()>, ResourceError> {
-        self.0.health(handle.downcast::<R::Handle>().map_err(|_| ResourceError)?).await
+        self.0
+            .health(handle.downcast::<R::Handle>().map_err(|_| ResourceError)?)
+            .await
     }
     async fn recover(&self, handle: Handle) -> Result<RecoveryOutcome, ResourceError> {
-        self.0.recover(handle.downcast::<R::Handle>().map_err(|_| ResourceError)?).await
+        self.0
+            .recover(handle.downcast::<R::Handle>().map_err(|_| ResourceError)?)
+            .await
     }
 }
 
@@ -253,10 +279,20 @@ impl OperationFailure {
     }
 }
 
-async fn bounded<F, T>(future: F, deadline: Instant, cancellation: &CancellationToken) -> Result<T, OperationFailure>
-where F: Future<Output = Result<T, ResourceError>> {
-    if cancellation.is_cancelled() { return Err(OperationFailure::Cancelled); }
-    if Instant::now() >= deadline { return Err(OperationFailure::TimedOut); }
+async fn bounded<F, T>(
+    future: F,
+    deadline: Instant,
+    cancellation: &CancellationToken,
+) -> Result<T, OperationFailure>
+where
+    F: Future<Output = Result<T, ResourceError>>,
+{
+    if cancellation.is_cancelled() {
+        return Err(OperationFailure::Cancelled);
+    }
+    if Instant::now() >= deadline {
+        return Err(OperationFailure::TimedOut);
+    }
     let future = AssertUnwindSafe(future).catch_unwind();
     tokio::pin!(future);
     tokio::select! {
@@ -287,7 +323,9 @@ fn valid_timeout(timeout: Duration) -> bool {
 }
 
 fn operation_deadline(timeout: Duration, global: Instant) -> Instant {
-    Instant::now().checked_add(timeout).map_or(global, |local| local.min(global))
+    Instant::now()
+        .checked_add(timeout)
+        .map_or(global, |local| local.min(global))
 }
 
 pub struct ResourceSpec {
@@ -304,24 +342,38 @@ pub struct ResourceSpec {
 impl ResourceSpec {
     pub fn new<R: Resource>(name: impl Into<String>, adapter: R) -> Self {
         Self {
-            name: name.into(), dependencies: Vec::new(), required: true,
-            start_timeout: Duration::from_secs(10), stop_timeout: Duration::from_secs(5),
-            health_timeout: Duration::from_secs(2), recovery_timeout: None,
+            name: name.into(),
+            dependencies: Vec::new(),
+            required: true,
+            start_timeout: Duration::from_secs(10),
+            stop_timeout: Duration::from_secs(5),
+            health_timeout: Duration::from_secs(2),
+            recovery_timeout: None,
             adapter: Arc::new(Adapter(adapter)),
         }
     }
     pub fn depends_on(mut self, name: impl Into<String>) -> Self {
-        self.dependencies.push(name.into()); self
+        self.dependencies.push(name.into());
+        self
     }
-    pub fn optional(mut self) -> Self { self.required = false; self }
-    pub fn health_timeout(mut self, timeout: Duration) -> Self { self.health_timeout = timeout; self }
+    pub fn optional(mut self) -> Self {
+        self.required = false;
+        self
+    }
+    pub fn health_timeout(mut self, timeout: Duration) -> Self {
+        self.health_timeout = timeout;
+        self
+    }
     pub fn timeouts(mut self, start: Duration, stop: Duration) -> Self {
-        self.start_timeout = start; self.stop_timeout = stop; self
+        self.start_timeout = start;
+        self.stop_timeout = stop;
+        self
     }
     /// Opt in to operator-requested, one-at-a-time recovery. The budget covers
     /// dependency checks, the hook and post-recovery health verification together.
     pub fn recovery_timeout(mut self, timeout: Duration) -> Self {
-        self.recovery_timeout = Some(timeout); self
+        self.recovery_timeout = Some(timeout);
+        self
     }
 }
 
@@ -334,48 +386,80 @@ pub struct ResourceGraph {
 
 impl Default for ResourceGraph {
     fn default() -> Self {
-        Self { specs: Vec::new(), parallelism: 4, startup_timeout: Duration::from_secs(30), shutdown_timeout: Duration::from_secs(30) }
+        Self {
+            specs: Vec::new(),
+            parallelism: 4,
+            startup_timeout: Duration::from_secs(30),
+            shutdown_timeout: Duration::from_secs(30),
+        }
     }
 }
 
 impl ResourceGraph {
-    pub fn add(&mut self, spec: ResourceSpec) { self.specs.push(spec); }
-    pub fn set_parallelism(&mut self, parallelism: usize) { self.parallelism = parallelism; }
-    pub fn set_startup_timeout(&mut self, timeout: Duration) { self.startup_timeout = timeout; }
-    pub fn set_shutdown_timeout(&mut self, timeout: Duration) { self.shutdown_timeout = timeout; }
+    pub fn add(&mut self, spec: ResourceSpec) {
+        self.specs.push(spec);
+    }
+    pub fn set_parallelism(&mut self, parallelism: usize) {
+        self.parallelism = parallelism;
+    }
+    pub fn set_startup_timeout(&mut self, timeout: Duration) {
+        self.startup_timeout = timeout;
+    }
+    pub fn set_shutdown_timeout(&mut self, timeout: Duration) {
+        self.shutdown_timeout = timeout;
+    }
 
     /// Stable topological order for inspection. Validate all budgets before I/O.
     pub fn order(&self) -> Result<Vec<String>, LifecycleError> {
         if !(1..=64).contains(&self.parallelism) {
-            return Err(LifecycleError::InvalidGraph("parallelism must be 1..=64".into()));
+            return Err(LifecycleError::InvalidGraph(
+                "parallelism must be 1..=64".into(),
+            ));
         }
         if !valid_timeout(self.startup_timeout) || !valid_timeout(self.shutdown_timeout) {
-            return Err(LifecycleError::InvalidGraph("invalid global timeout".into()));
+            return Err(LifecycleError::InvalidGraph(
+                "invalid global timeout".into(),
+            ));
         }
         let mut index = BTreeMap::new();
         for spec in &self.specs {
-            if spec.name.trim().is_empty() || !valid_timeout(spec.start_timeout) || !valid_timeout(spec.stop_timeout)
-                || !valid_timeout(spec.health_timeout) || spec.recovery_timeout.is_some_and(|t| !valid_timeout(t)) {
-                return Err(LifecycleError::InvalidGraph("empty name or invalid timeout".into()));
+            if spec.name.trim().is_empty()
+                || !valid_timeout(spec.start_timeout)
+                || !valid_timeout(spec.stop_timeout)
+                || !valid_timeout(spec.health_timeout)
+                || spec.recovery_timeout.is_some_and(|t| !valid_timeout(t))
+            {
+                return Err(LifecycleError::InvalidGraph(
+                    "empty name or invalid timeout".into(),
+                ));
             }
             if index.insert(spec.name.clone(), spec).is_some() {
-                return Err(LifecycleError::InvalidGraph(format!("duplicate resource: {}", spec.name)));
+                return Err(LifecycleError::InvalidGraph(format!(
+                    "duplicate resource: {}",
+                    spec.name
+                )));
             }
         }
         for spec in &self.specs {
             for dependency in &spec.dependencies {
                 if !index.contains_key(dependency) {
-                    return Err(LifecycleError::InvalidGraph(format!("{} depends on unknown {}", spec.name, dependency)));
+                    return Err(LifecycleError::InvalidGraph(format!(
+                        "{} depends on unknown {}",
+                        spec.name, dependency
+                    )));
                 }
             }
         }
         let mut done = BTreeSet::new();
         let mut order = Vec::with_capacity(index.len());
         while order.len() < index.len() {
-            let Some((name, _)) = index.iter().find(|(name, spec)| !done.contains(*name) && spec.dependencies.iter().all(|dep| done.contains(dep))) else {
+            let Some((name, _)) = index.iter().find(|(name, spec)| {
+                !done.contains(*name) && spec.dependencies.iter().all(|dep| done.contains(dep))
+            }) else {
                 return Err(LifecycleError::InvalidGraph("dependency cycle".into()));
             };
-            done.insert(name.clone()); order.push(name.clone());
+            done.insert(name.clone());
+            order.push(name.clone());
         }
         Ok(order)
     }
@@ -387,9 +471,13 @@ impl ResourceGraph {
         self.start_with_cancellation(CancellationToken::new()).await
     }
 
-    pub async fn start_with_cancellation(self, cancellation: CancellationToken) -> Result<RunningResources, LifecycleError> {
+    pub async fn start_with_cancellation(
+        self,
+        cancellation: CancellationToken,
+    ) -> Result<RunningResources, LifecycleError> {
         self.order()?;
-        let deadline = Instant::now().checked_add(self.startup_timeout)
+        let deadline = Instant::now()
+            .checked_add(self.startup_timeout)
             .ok_or_else(|| LifecycleError::InvalidGraph("invalid global timeout".into()))?;
         let cancellation = cancellation.child_token();
         let _guard = CancelOnDrop(cancellation.clone());
@@ -398,54 +486,121 @@ impl ResourceGraph {
         // The receiver owns cancellation, while the coordinator owns every
         // successful handle until transfer. It must not be aborted on drop.
         drop(tokio::spawn(async move {
-            let result = self.start_owned(deadline, worker_cancellation).await.map(|running| StartupDelivery(Some(running)));
+            let result = self
+                .start_owned(deadline, worker_cancellation)
+                .await
+                .map(|running| StartupDelivery(Some(running)));
             let _ = sender.send(result);
         }));
-        match receiver.await.map_err(|_| LifecycleError::CoordinatorUnavailable)? {
+        match receiver
+            .await
+            .map_err(|_| LifecycleError::CoordinatorUnavailable)?
+        {
             Ok(mut delivery) => {
-                let running = delivery.0.take().expect("startup delivery owns its resources");
+                let running = delivery
+                    .0
+                    .take()
+                    .expect("startup delivery owns its resources");
                 if cancellation.is_cancelled() {
-                    Err(LifecycleError::StartupCancelled { rollback: running.shutdown().await })
-                } else { Ok(running) }
+                    Err(LifecycleError::StartupCancelled {
+                        rollback: running.shutdown().await,
+                    })
+                } else {
+                    Ok(running)
+                }
             }
             Err(error) => Err(error),
         }
     }
 
-    async fn start_owned(self, deadline: Instant, cancellation: CancellationToken) -> Result<RunningResources, LifecycleError> {
-        let mut running = RunningResources { shutdown_timeout: self.shutdown_timeout, ..RunningResources::default() };
+    async fn start_owned(
+        self,
+        deadline: Instant,
+        cancellation: CancellationToken,
+    ) -> Result<RunningResources, LifecycleError> {
+        let mut running = RunningResources {
+            shutdown_timeout: self.shutdown_timeout,
+            ..RunningResources::default()
+        };
         for spec in &self.specs {
-            running.states.lock().unwrap_or_else(|e| e.into_inner()).insert(spec.name.clone(), ResourceSnapshot {
-                name: spec.name.clone(), required: spec.required, state: LifecycleState::Registered,
-                previous: None, reason: None, transitions: 0,
-            });
+            running
+                .states
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(
+                    spec.name.clone(),
+                    ResourceSnapshot {
+                        name: spec.name.clone(),
+                        required: spec.required,
+                        state: LifecycleState::Registered,
+                        previous: None,
+                        reason: None,
+                        transitions: 0,
+                    },
+                );
         }
-        let mut pending: BTreeMap<_, _> = self.specs.into_iter().map(|s| (s.name.clone(), s)).collect();
+        let mut pending: BTreeMap<_, _> = self
+            .specs
+            .into_iter()
+            .map(|s| (s.name.clone(), s))
+            .collect();
         let mut done = BTreeSet::new();
         loop {
             if cancellation.is_cancelled() {
-                return Err(LifecycleError::StartupCancelled { rollback: running.shutdown().await });
+                return Err(LifecycleError::StartupCancelled {
+                    rollback: running.shutdown().await,
+                });
             }
             if Instant::now() >= deadline {
-                return Err(LifecycleError::StartupDeadline { rollback: running.shutdown().await });
+                return Err(LifecycleError::StartupDeadline {
+                    rollback: running.shutdown().await,
+                });
             }
-            if pending.is_empty() { return Ok(running); }
-            let wave: Vec<_> = pending.iter().filter(|(_, spec)| spec.dependencies.iter().all(|dep| done.contains(dep)))
-                .take(self.parallelism).map(|(name, _)| name.clone()).collect();
+            if pending.is_empty() {
+                return Ok(running);
+            }
+            let wave: Vec<_> = pending
+                .iter()
+                .filter(|(_, spec)| spec.dependencies.iter().all(|dep| done.contains(dep)))
+                .take(self.parallelism)
+                .map(|(name, _)| name.clone())
+                .collect();
             let mut jobs = Vec::with_capacity(wave.len());
             for name in wave {
                 let spec = pending.remove(&name).expect("validated graph");
-                let dependencies = Registry { handles: spec.dependencies.iter().filter_map(|dep| {
-                    running.registry.handles.get(dep).map(|handle| (dep.clone(), handle.clone()))
-                }).collect() };
+                let dependencies = Registry {
+                    handles: spec
+                        .dependencies
+                        .iter()
+                        .filter_map(|dep| {
+                            running
+                                .registry
+                                .handles
+                                .get(dep)
+                                .map(|handle| (dep.clone(), handle.clone()))
+                        })
+                        .collect(),
+                };
                 transition(&running.states, &name, LifecycleState::Starting, None);
                 let cancellation = cancellation.clone();
                 jobs.push(async move {
-                    let result = if spec.dependencies.iter().all(|dep| dependencies.contains(dep)) {
-                        bounded(async { spec.adapter.start(&dependencies).await }, operation_deadline(spec.start_timeout, deadline), &cancellation)
-                            .await.map_err(|failure| (ResourceStatus::Failed, failure.reason()))
+                    let result = if spec
+                        .dependencies
+                        .iter()
+                        .all(|dep| dependencies.contains(dep))
+                    {
+                        bounded(
+                            async { spec.adapter.start(&dependencies).await },
+                            operation_deadline(spec.start_timeout, deadline),
+                            &cancellation,
+                        )
+                        .await
+                        .map_err(|failure| (ResourceStatus::Failed, failure.reason()))
                     } else {
-                        Err((ResourceStatus::DependencyUnavailable, LifecycleReason::DependencyUnavailable))
+                        Err((
+                            ResourceStatus::DependencyUnavailable,
+                            LifecycleReason::DependencyUnavailable,
+                        ))
                     };
                     (spec, result)
                 });
@@ -456,11 +611,19 @@ impl ResourceGraph {
             for (spec, result) in join_all(jobs).await {
                 let (status, reason) = match result {
                     Ok(handle) => {
-                        running.registry.handles.insert(spec.name.clone(), handle.clone());
+                        running
+                            .registry
+                            .handles
+                            .insert(spec.name.clone(), handle.clone());
                         running.started.push(Started {
-                            handle, adapter: spec.adapter, name: spec.name.clone(), timeout: spec.stop_timeout,
-                            health_timeout: spec.health_timeout, recovery_timeout: spec.recovery_timeout,
+                            handle,
+                            adapter: spec.adapter,
+                            name: spec.name.clone(),
+                            timeout: spec.stop_timeout,
+                            health_timeout: spec.health_timeout,
+                            recovery_timeout: spec.recovery_timeout,
                             dependencies: spec.dependencies,
+                            needs_verification: Arc::new(AtomicBool::new(false)),
                         });
                         (ResourceStatus::Ready, None)
                     }
@@ -476,16 +639,27 @@ impl ResourceGraph {
                     required_failure = Some(spec.name.clone());
                 }
                 done.insert(spec.name.clone());
-                running.reports.push(ResourceReport { name: spec.name, required: spec.required, status });
+                running.reports.push(ResourceReport {
+                    name: spec.name,
+                    required: spec.required,
+                    status,
+                });
             }
             if cancellation.is_cancelled() {
-                return Err(LifecycleError::StartupCancelled { rollback: running.shutdown().await });
+                return Err(LifecycleError::StartupCancelled {
+                    rollback: running.shutdown().await,
+                });
             }
             if Instant::now() >= deadline {
-                return Err(LifecycleError::StartupDeadline { rollback: running.shutdown().await });
+                return Err(LifecycleError::StartupDeadline {
+                    rollback: running.shutdown().await,
+                });
             }
             if let Some(name) = required_failure {
-                return Err(LifecycleError::Startup { name, rollback: running.shutdown().await });
+                return Err(LifecycleError::Startup {
+                    name,
+                    rollback: running.shutdown().await,
+                });
             }
         }
     }
@@ -493,14 +667,18 @@ impl ResourceGraph {
 
 struct CancelOnDrop(CancellationToken);
 impl Drop for CancelOnDrop {
-    fn drop(&mut self) { self.0.cancel(); }
+    fn drop(&mut self) {
+        self.0.cancel();
+    }
 }
 
 /// Covers both send failure and receiver drop after a successful queued send.
 struct StartupDelivery(Option<RunningResources>);
 impl Drop for StartupDelivery {
     fn drop(&mut self) {
-        if let Some(running) = self.0.take() { drop(running.begin_shutdown()); }
+        if let Some(running) = self.0.take() {
+            drop(running.begin_shutdown());
+        }
     }
 }
 
@@ -513,6 +691,9 @@ struct Started {
     health_timeout: Duration,
     recovery_timeout: Option<Duration>,
     dependencies: Vec<String>,
+    // Local adapter evidence survives the dependency status overlay. Only a
+    // positive probe clears a known failure or unverified recovery attempt.
+    needs_verification: Arc<AtomicBool>,
 }
 
 /// Owns initialized resources. Explicit shutdown is required (async Drop does not exist).
@@ -530,21 +711,34 @@ pub struct RunningResources {
 impl Default for RunningResources {
     fn default() -> Self {
         Self {
-            registry: Registry::default(), reports: Vec::new(), started: Vec::new(),
-            health_gate: Arc::new(tokio::sync::Semaphore::new(1)), closing: CancellationToken::new(),
-            states: Arc::new(Mutex::new(BTreeMap::new())), shutdown_timeout: Duration::from_secs(30),
+            registry: Registry::default(),
+            reports: Vec::new(),
+            started: Vec::new(),
+            health_gate: Arc::new(tokio::sync::Semaphore::new(1)),
+            closing: CancellationToken::new(),
+            states: Arc::new(Mutex::new(BTreeMap::new())),
+            shutdown_timeout: Duration::from_secs(30),
         }
     }
 }
 
 impl RunningResources {
-    pub fn registry(&self) -> Registry { self.registry.clone() }
-    pub fn reports(&self) -> &[ResourceReport] { &self.reports }
-    pub fn states(&self) -> Vec<ResourceSnapshot> { snapshots(&self.states) }
+    pub fn registry(&self) -> Registry {
+        self.registry.clone()
+    }
+    pub fn reports(&self) -> &[ResourceReport] {
+        &self.reports
+    }
+    pub fn states(&self) -> Vec<ResourceSnapshot> {
+        snapshots(&self.states)
+    }
     pub fn health_view(&self) -> HealthView {
         HealthView {
-            started: Arc::new(self.started.clone()), reports: Arc::new(self.reports.clone()),
-            gate: self.health_gate.clone(), closing: self.closing.clone(), states: self.states.clone(),
+            started: Arc::new(self.started.clone()),
+            reports: Arc::new(self.reports.clone()),
+            gate: self.health_gate.clone(),
+            closing: self.closing.clone(),
+            states: self.states.clone(),
         }
     }
 
@@ -552,16 +746,24 @@ impl RunningResources {
     /// recovery operation. Once polled, cleanup continues if this future is
     /// dropped. Unattempted resources after the deadline are timeout failures.
     pub async fn shutdown(self) -> Vec<StopFailure> {
-        let fallback: Vec<_> = self.started.iter().rev().map(|resource| StopFailure {
-            name: resource.name.clone(), timed_out: false,
-        }).collect();
+        let fallback: Vec<_> = self
+            .started
+            .iter()
+            .rev()
+            .map(|resource| StopFailure {
+                name: resource.name.clone(),
+                timed_out: false,
+            })
+            .collect();
         self.begin_shutdown().await.unwrap_or(fallback)
     }
 
     fn begin_shutdown(self) -> oneshot::Receiver<Vec<StopFailure>> {
         let (sender, receiver) = oneshot::channel();
         self.closing.cancel();
-        let deadline = Instant::now().checked_add(self.shutdown_timeout).unwrap_or_else(Instant::now);
+        let deadline = Instant::now()
+            .checked_add(self.shutdown_timeout)
+            .unwrap_or_else(Instant::now);
         drop(tokio::spawn(async move {
             let failures = self.shutdown_owned(deadline).await;
             let _ = sender.send(failures);
@@ -579,13 +781,28 @@ impl RunningResources {
         while let Some(resource) = self.started.pop() {
             transition(&self.states, &resource.name, LifecycleState::Stopping, None);
             let result = if matches!(permit, Ok(Ok(_))) {
-                bounded(async { resource.adapter.stop(resource.handle.clone()).await }, operation_deadline(resource.timeout, deadline), &cancellation).await
-            } else { Err(OperationFailure::TimedOut) };
+                bounded(
+                    async { resource.adapter.stop(resource.handle.clone()).await },
+                    operation_deadline(resource.timeout, deadline),
+                    &cancellation,
+                )
+                .await
+            } else {
+                Err(OperationFailure::TimedOut)
+            };
             match result {
                 Ok(()) => transition(&self.states, &resource.name, LifecycleState::Stopped, None),
                 Err(failure) => {
-                    transition(&self.states, &resource.name, LifecycleState::StopFailed, Some(failure.reason()));
-                    failures.push(StopFailure { name: resource.name, timed_out: matches!(failure, OperationFailure::TimedOut) });
+                    transition(
+                        &self.states,
+                        &resource.name,
+                        LifecycleState::StopFailed,
+                        Some(failure.reason()),
+                    );
+                    failures.push(StopFailure {
+                        name: resource.name,
+                        timed_out: matches!(failure, OperationFailure::TimedOut),
+                    });
                 }
             }
         }
@@ -604,12 +821,16 @@ pub struct HealthView {
 }
 
 impl HealthView {
-    pub fn states(&self) -> Vec<ResourceSnapshot> { snapshots(&self.states) }
+    pub fn states(&self) -> Vec<ResourceSnapshot> {
+        snapshots(&self.states)
+    }
 
     /// None means another probe/recovery is active or shutdown has begun.
     /// Dropping this operation leaves the last completed snapshot intact.
     pub async fn probe(&self) -> Option<Vec<HealthReport>> {
-        if self.closing.is_cancelled() { return None; }
+        if self.closing.is_cancelled() {
+            return None;
+        }
         let _permit = self.gate.try_acquire().ok()?;
         self.probe_owned(None).await
     }
@@ -620,37 +841,82 @@ impl HealthView {
             let jobs = chunk.iter().map(|resource| async move {
                 let deadline = match global {
                     Some(global) => operation_deadline(resource.health_timeout, global),
-                    None => Instant::now().checked_add(resource.health_timeout).unwrap_or_else(Instant::now),
+                    None => Instant::now()
+                        .checked_add(resource.health_timeout)
+                        .unwrap_or_else(Instant::now),
                 };
-                let (status, reason) = match bounded(async { resource.adapter.health(resource.handle.clone()).await }, deadline, &self.closing).await {
+                let (status, reason) = match bounded(
+                    async { resource.adapter.health(resource.handle.clone()).await },
+                    deadline,
+                    &self.closing,
+                )
+                .await
+                {
                     Ok(Some(())) => (ProbeStatus::Healthy, None),
                     Ok(None) => {
-                        let lost_evidence = self.states.lock().unwrap_or_else(|e| e.into_inner())
-                            .get(&resource.name).is_some_and(|snapshot| matches!(snapshot.state, LifecycleState::Unhealthy | LifecycleState::Recovering));
+                        let lost_evidence = resource.needs_verification.load(Ordering::Relaxed);
                         if lost_evidence {
                             (ProbeStatus::Unhealthy, Some(LifecycleReason::Unprobed))
-                        } else { (ProbeStatus::Unprobed, None) }
+                        } else {
+                            (ProbeStatus::Unprobed, None)
+                        }
                     }
-                    Err(failure) => (if matches!(failure, OperationFailure::TimedOut) { ProbeStatus::TimedOut } else { ProbeStatus::Unhealthy }, Some(failure.reason())),
+                    Err(failure) => (
+                        if matches!(failure, OperationFailure::TimedOut) {
+                            ProbeStatus::TimedOut
+                        } else {
+                            ProbeStatus::Unhealthy
+                        },
+                        Some(failure.reason()),
+                    ),
                 };
                 (resource.name.clone(), (status, reason))
             });
             observed.extend(join_all(jobs).await);
-            if self.closing.is_cancelled() { return None; }
+            if self.closing.is_cancelled() {
+                return None;
+            }
         }
         let mut reports = Vec::with_capacity(self.reports.len());
         for report in self.reports.iter() {
             let (mut status, mut reason) = match report.status {
                 ResourceStatus::Ready => observed[&report.name],
                 ResourceStatus::Failed => {
-                    let reason = self.states.lock().unwrap_or_else(|e| e.into_inner())
-                        .get(&report.name).and_then(|snapshot| snapshot.reason);
+                    let reason = self
+                        .states
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .get(&report.name)
+                        .and_then(|snapshot| snapshot.reason);
                     (ProbeStatus::StartupFailed, reason)
                 }
-                ResourceStatus::DependencyUnavailable => (ProbeStatus::DependencyUnavailable, Some(LifecycleReason::DependencyUnavailable)),
+                ResourceStatus::DependencyUnavailable => (
+                    ProbeStatus::DependencyUnavailable,
+                    Some(LifecycleReason::DependencyUnavailable),
+                ),
             };
-            if let Some(resource) = self.started.iter().find(|resource| resource.name == report.name) {
-                if resource.dependencies.iter().any(|dep| !matches!(observed.get(dep), Some((ProbeStatus::Healthy | ProbeStatus::Unprobed, _)))) {
+            if let Some(resource) = self
+                .started
+                .iter()
+                .find(|resource| resource.name == report.name)
+            {
+                // Record the adapter's own result before applying dependency
+                // availability to the public snapshot.
+                match status {
+                    ProbeStatus::Healthy => {
+                        resource.needs_verification.store(false, Ordering::Relaxed);
+                    }
+                    ProbeStatus::Unhealthy | ProbeStatus::TimedOut => {
+                        resource.needs_verification.store(true, Ordering::Relaxed);
+                    }
+                    _ => {}
+                }
+                if resource.dependencies.iter().any(|dep| {
+                    !matches!(
+                        observed.get(dep),
+                        Some((ProbeStatus::Healthy | ProbeStatus::Unprobed, _))
+                    )
+                }) {
                     status = ProbeStatus::DependencyUnavailable;
                     reason = Some(LifecycleReason::DependencyUnavailable);
                 }
@@ -663,7 +929,11 @@ impl HealthView {
             };
             transition(&self.states, &report.name, state, reason);
             observed.insert(report.name.clone(), (status, reason));
-            reports.push(HealthReport { name: report.name.clone(), required: report.required, status });
+            reports.push(HealthReport {
+                name: report.name.clone(),
+                required: report.required,
+                status,
+            });
         }
         Some(reports)
     }
@@ -672,31 +942,78 @@ impl HealthView {
     /// adapter must opt in and the whole attempt has one absolute deadline.
     /// Successful hooks require a positive health probe before reporting success.
     pub async fn recover(&self, name: &str) -> RecoveryReport {
-        let report = |status| RecoveryReport { name: name.to_owned(), status };
-        if self.closing.is_cancelled() { return report(RecoveryStatus::Closed); }
-        let Ok(_permit) = self.gate.try_acquire() else { return report(RecoveryStatus::Busy); };
-        let Some(resource) = self.started.iter().find(|resource| resource.name == name) else { return report(RecoveryStatus::NotRunning); };
-        let Some(timeout) = resource.recovery_timeout else { return report(RecoveryStatus::Disabled); };
-        let Some(deadline) = Instant::now().checked_add(timeout) else { return report(RecoveryStatus::TimedOut); };
-        let Some(before) = self.probe_owned(Some(deadline)).await else { return report(RecoveryStatus::Closed); };
-        if Instant::now() >= deadline { return report(RecoveryStatus::TimedOut); }
-        if resource.dependencies.iter().any(|dependency| !before.iter().any(|item| item.name == *dependency && item.available())) {
+        let report = |status| RecoveryReport {
+            name: name.to_owned(),
+            status,
+        };
+        if self.closing.is_cancelled() {
+            return report(RecoveryStatus::Closed);
+        }
+        let Ok(_permit) = self.gate.try_acquire() else {
+            return report(RecoveryStatus::Busy);
+        };
+        let Some(resource) = self.started.iter().find(|resource| resource.name == name) else {
+            return report(RecoveryStatus::NotRunning);
+        };
+        let Some(timeout) = resource.recovery_timeout else {
+            return report(RecoveryStatus::Disabled);
+        };
+        let Some(deadline) = Instant::now().checked_add(timeout) else {
+            return report(RecoveryStatus::TimedOut);
+        };
+        let Some(before) = self.probe_owned(Some(deadline)).await else {
+            return report(RecoveryStatus::Closed);
+        };
+        if Instant::now() >= deadline {
+            return report(RecoveryStatus::TimedOut);
+        }
+        if resource.dependencies.iter().any(|dependency| {
+            !before
+                .iter()
+                .any(|item| item.name == *dependency && item.available())
+        }) {
             return report(RecoveryStatus::DependencyUnavailable);
         }
-        if before.iter().any(|item| item.name == name && item.status == ProbeStatus::Healthy) {
+        if before
+            .iter()
+            .any(|item| item.name == name && item.status == ProbeStatus::Healthy)
+        {
             return report(RecoveryStatus::Healthy);
         }
-        let previous = self.states().into_iter().find(|snapshot| snapshot.name == name).expect("registered resource");
+        let previous = self
+            .states()
+            .into_iter()
+            .find(|snapshot| snapshot.name == name)
+            .expect("registered resource");
+        let previously_unverified = resource.needs_verification.swap(true, Ordering::Relaxed);
         transition(&self.states, name, LifecycleState::Recovering, None);
-        let mut guard = RecoveryGuard { states: self.states.clone(), name: name.to_owned(), active: true };
-        let outcome = bounded(async { resource.adapter.recover(resource.handle.clone()).await }, deadline, &self.closing).await;
+        let mut guard = RecoveryGuard {
+            states: self.states.clone(),
+            needs_verification: resource.needs_verification.clone(),
+            name: name.to_owned(),
+            active: true,
+        };
+        let outcome = bounded(
+            async { resource.adapter.recover(resource.handle.clone()).await },
+            deadline,
+            &self.closing,
+        )
+        .await;
         let status = match outcome {
             Ok(RecoveryOutcome::Unsupported) => {
+                resource
+                    .needs_verification
+                    .store(previously_unverified, Ordering::Relaxed);
                 transition(&self.states, name, previous.state, previous.reason);
                 RecoveryStatus::Unsupported
             }
             Err(failure) => {
-                transition(&self.states, name, LifecycleState::Unhealthy, Some(failure.reason()));
+                transition(
+                    &self.states,
+                    name,
+                    LifecycleState::Unhealthy,
+                    Some(failure.reason()),
+                );
                 match failure {
                     OperationFailure::Failed => RecoveryStatus::Failed,
                     OperationFailure::TimedOut => RecoveryStatus::TimedOut,
@@ -704,30 +1021,57 @@ impl HealthView {
                     OperationFailure::Cancelled => RecoveryStatus::Cancelled,
                 }
             }
-            Ok(RecoveryOutcome::Recovered) => {
-                match self.probe_owned(Some(deadline)).await {
-                    None => {
-                        transition(&self.states, name, LifecycleState::Unhealthy, Some(LifecycleReason::Cancelled));
-                        RecoveryStatus::Cancelled
-                    }
-                    Some(_) if Instant::now() >= deadline => {
-                        transition(&self.states, name, LifecycleState::Unhealthy, Some(LifecycleReason::TimedOut));
-                        RecoveryStatus::TimedOut
-                    }
-                    Some(after) => match after.iter().find(|item| item.name == name).map(|item| item.status) {
-                        Some(ProbeStatus::Healthy) => RecoveryStatus::Recovered,
-                        Some(ProbeStatus::Unprobed) => {
-                            transition(&self.states, name, LifecycleState::Unhealthy, Some(LifecycleReason::Unprobed));
-                            RecoveryStatus::Unprobed
-                        }
-                        Some(ProbeStatus::TimedOut) => RecoveryStatus::TimedOut,
-                        Some(ProbeStatus::DependencyUnavailable) => RecoveryStatus::DependencyUnavailable,
-                        _ if self.states().iter().any(|snapshot| snapshot.name == name && snapshot.reason == Some(LifecycleReason::Unprobed)) => RecoveryStatus::Unprobed,
-                        _ => RecoveryStatus::Failed,
-                    }
+            Ok(RecoveryOutcome::Recovered) => match self.probe_owned(Some(deadline)).await {
+                None => {
+                    transition(
+                        &self.states,
+                        name,
+                        LifecycleState::Unhealthy,
+                        Some(LifecycleReason::Cancelled),
+                    );
+                    RecoveryStatus::Cancelled
                 }
-            }
+                Some(_) if Instant::now() >= deadline => {
+                    transition(
+                        &self.states,
+                        name,
+                        LifecycleState::Unhealthy,
+                        Some(LifecycleReason::TimedOut),
+                    );
+                    RecoveryStatus::TimedOut
+                }
+                Some(after) => match after
+                    .iter()
+                    .find(|item| item.name == name)
+                    .map(|item| item.status)
+                {
+                    Some(ProbeStatus::Healthy) => RecoveryStatus::Recovered,
+                    Some(ProbeStatus::Unprobed) => {
+                        transition(
+                            &self.states,
+                            name,
+                            LifecycleState::Unhealthy,
+                            Some(LifecycleReason::Unprobed),
+                        );
+                        RecoveryStatus::Unprobed
+                    }
+                    Some(ProbeStatus::TimedOut) => RecoveryStatus::TimedOut,
+                    Some(ProbeStatus::DependencyUnavailable) => {
+                        RecoveryStatus::DependencyUnavailable
+                    }
+                    _ if self.states().iter().any(|snapshot| {
+                        snapshot.name == name && snapshot.reason == Some(LifecycleReason::Unprobed)
+                    }) =>
+                    {
+                        RecoveryStatus::Unprobed
+                    }
+                    _ => RecoveryStatus::Failed,
+                },
+            },
         };
+        if status != RecoveryStatus::Recovered && status != RecoveryStatus::Unsupported {
+            resource.needs_verification.store(true, Ordering::Relaxed);
+        }
         guard.active = false;
         report(status)
     }
@@ -735,6 +1079,7 @@ impl HealthView {
 
 struct RecoveryGuard {
     states: States,
+    needs_verification: Arc<AtomicBool>,
     name: String,
     active: bool,
 }
@@ -742,7 +1087,13 @@ struct RecoveryGuard {
 impl Drop for RecoveryGuard {
     fn drop(&mut self) {
         if self.active {
-            transition(&self.states, &self.name, LifecycleState::Unhealthy, Some(LifecycleReason::Cancelled));
+            self.needs_verification.store(true, Ordering::Relaxed);
+            transition(
+                &self.states,
+                &self.name,
+                LifecycleState::Unhealthy,
+                Some(LifecycleReason::Cancelled),
+            );
         }
     }
 }
@@ -751,13 +1102,24 @@ mod tests {
     use super::*;
     use std::sync::Mutex;
 
-    struct Fake { name: &'static str, log: Arc<Mutex<Vec<String>>>, fail: bool }
+    struct Fake {
+        name: &'static str,
+        log: Arc<Mutex<Vec<String>>>,
+        fail: bool,
+    }
     #[async_trait]
     impl Resource for Fake {
         type Handle = u32;
         async fn start(&self, _: &Registry) -> Result<u32, ResourceError> {
-            self.log.lock().unwrap().push(format!("start:{}", self.name));
-            if self.fail { Err(ResourceError) } else { Ok(7) }
+            self.log
+                .lock()
+                .unwrap()
+                .push(format!("start:{}", self.name));
+            if self.fail {
+                Err(ResourceError)
+            } else {
+                Ok(7)
+            }
         }
         async fn stop(&self, _: Arc<u32>) -> Result<(), ResourceError> {
             self.log.lock().unwrap().push(format!("stop:{}", self.name));
@@ -765,7 +1127,14 @@ mod tests {
         }
     }
     fn spec(name: &'static str, log: &Arc<Mutex<Vec<String>>>, fail: bool) -> ResourceSpec {
-        ResourceSpec::new(name, Fake { name, log: log.clone(), fail })
+        ResourceSpec::new(
+            name,
+            Fake {
+                name,
+                log: log.clone(),
+                fail,
+            },
+        )
     }
     #[tokio::test]
     async fn starts_dependencies_and_stops_in_reverse() {
@@ -777,7 +1146,10 @@ mod tests {
         assert_eq!(*running.registry().get::<u32>("a").unwrap(), 7);
         assert!(running.registry().get::<String>("a").is_none());
         assert!(running.shutdown().await.is_empty());
-        assert_eq!(*log.lock().unwrap(), ["start:a", "start:b", "stop:b", "stop:a"]);
+        assert_eq!(
+            *log.lock().unwrap(),
+            ["start:a", "start:b", "stop:b", "stop:a"]
+        );
     }
     #[tokio::test]
     async fn required_failure_rolls_back() {
@@ -785,7 +1157,10 @@ mod tests {
         let mut graph = ResourceGraph::default();
         graph.add(spec("a", &log, false));
         graph.add(spec("b", &log, true).depends_on("a"));
-        assert!(matches!(graph.start().await, Err(LifecycleError::Startup { .. })));
+        assert!(matches!(
+            graph.start().await,
+            Err(LifecycleError::Startup { .. })
+        ));
         assert_eq!(*log.lock().unwrap(), ["start:a", "start:b", "stop:a"]);
     }
     #[tokio::test]
@@ -795,7 +1170,10 @@ mod tests {
         graph.add(spec("a", &log, true).optional());
         graph.add(spec("b", &log, false).depends_on("a").optional());
         let running = graph.start().await.unwrap();
-        assert_eq!(running.reports()[1].status, ResourceStatus::DependencyUnavailable);
+        assert_eq!(
+            running.reports()[1].status,
+            ResourceStatus::DependencyUnavailable
+        );
         assert!(!running.registry().contains("a"));
         assert!(running.shutdown().await.is_empty());
         assert_eq!(*log.lock().unwrap(), ["start:a"]);
@@ -824,10 +1202,18 @@ mod tests {
     #[async_trait]
     impl Resource for Probe {
         type Handle = ();
-        async fn start(&self, _: &Registry) -> Result<(), ResourceError> { Ok(()) }
-        async fn stop(&self, _: Arc<()>) -> Result<(), ResourceError> { Ok(()) }
+        async fn start(&self, _: &Registry) -> Result<(), ResourceError> {
+            Ok(())
+        }
+        async fn stop(&self, _: Arc<()>) -> Result<(), ResourceError> {
+            Ok(())
+        }
         async fn health(&self, _: Arc<()>) -> Result<Option<()>, ResourceError> {
-            if self.0.load(std::sync::atomic::Ordering::Relaxed) { Ok(Some(())) } else { Err(ResourceError) }
+            if self.0.load(std::sync::atomic::Ordering::Relaxed) {
+                Ok(Some(()))
+            } else {
+                Err(ResourceError)
+            }
         }
     }
     #[tokio::test]
@@ -839,13 +1225,21 @@ mod tests {
         graph.add(spec("b", &log, false).depends_on("a"));
         let running = graph.start().await.unwrap();
         let health = running.health_view();
-        assert_eq!(health.probe().await.unwrap()[1].status, ProbeStatus::Unprobed);
+        assert_eq!(
+            health.probe().await.unwrap()[1].status,
+            ProbeStatus::Unprobed
+        );
         healthy.store(false, std::sync::atomic::Ordering::Relaxed);
         let reports = health.probe().await.unwrap();
         assert_eq!(reports[0].status, ProbeStatus::Unhealthy);
         assert_eq!(reports[1].status, ProbeStatus::DependencyUnavailable);
         healthy.store(true, std::sync::atomic::Ordering::Relaxed);
-        assert!(health.probe().await.unwrap().iter().all(HealthReport::available));
+        assert!(health
+            .probe()
+            .await
+            .unwrap()
+            .iter()
+            .all(HealthReport::available));
         assert!(running.shutdown().await.is_empty());
         assert!(health.probe().await.is_none());
     }
@@ -858,14 +1252,23 @@ mod lifecycle_regressions {
     use tokio::sync::Notify;
 
     #[derive(Clone, Copy)]
-    enum Action { Ok, Fail, Panic, Delay(Duration), Pending }
+    enum Action {
+        Ok,
+        Fail,
+        Panic,
+        Delay(Duration),
+        Pending,
+    }
 
     async fn act(action: Action) -> Result<(), ResourceError> {
         match action {
             Action::Ok => Ok(()),
             Action::Fail => Err(ResourceError),
             Action::Panic => panic!("simulated adapter panic"),
-            Action::Delay(duration) => { tokio::time::sleep(duration).await; Ok(()) }
+            Action::Delay(duration) => {
+                tokio::time::sleep(duration).await;
+                Ok(())
+            }
             Action::Pending => std::future::pending().await,
         }
     }
@@ -881,8 +1284,14 @@ mod lifecycle_regressions {
 
     impl Controlled {
         fn new(name: &'static str, log: &Arc<Mutex<Vec<String>>>) -> Self {
-            Self { name, log: log.clone(), start: Action::Ok, stop: Action::Ok,
-                start_entered: Arc::new(Notify::new()), stop_entered: Arc::new(Notify::new()) }
+            Self {
+                name,
+                log: log.clone(),
+                start: Action::Ok,
+                stop: Action::Ok,
+                start_entered: Arc::new(Notify::new()),
+                stop_entered: Arc::new(Notify::new()),
+            }
         }
     }
 
@@ -890,7 +1299,10 @@ mod lifecycle_regressions {
     impl Resource for Controlled {
         type Handle = ();
         async fn start(&self, _: &Registry) -> Result<(), ResourceError> {
-            self.log.lock().unwrap().push(format!("start:{}", self.name));
+            self.log
+                .lock()
+                .unwrap()
+                .push(format!("start:{}", self.name));
             self.start_entered.notify_one();
             act(self.start).await
         }
@@ -916,7 +1328,9 @@ mod lifecycle_regressions {
         entered.notified().await;
         task.abort();
         assert!(matches!(task.await, Err(error) if error.is_cancelled()));
-        tokio::time::timeout(Duration::from_secs(1), stopped.notified()).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(1), stopped.notified())
+            .await
+            .unwrap();
         assert_eq!(*log.lock().unwrap(), ["start:a", "start:b", "stop:a"]);
     }
 
@@ -935,7 +1349,9 @@ mod lifecycle_regressions {
         let task = tokio::spawn(graph.start_with_cancellation(worker_token));
         entered.notified().await;
         cancellation.cancel();
-        assert!(matches!(task.await.unwrap(), Err(LifecycleError::StartupCancelled { rollback }) if rollback.is_empty()));
+        assert!(
+            matches!(task.await.unwrap(), Err(LifecycleError::StartupCancelled { rollback }) if rollback.is_empty())
+        );
         assert!(!parent.is_cancelled());
         assert_eq!(*log.lock().unwrap(), ["start:a", "start:b", "stop:a"]);
     }
@@ -951,7 +1367,9 @@ mod lifecycle_regressions {
         let (sender, receiver) = oneshot::channel();
         assert!(sender.send(StartupDelivery(Some(running))).is_ok());
         drop(receiver);
-        tokio::time::timeout(Duration::from_secs(1), stopped.notified()).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(1), stopped.notified())
+            .await
+            .unwrap();
         assert_eq!(*log.lock().unwrap(), ["start:a", "stop:a"]);
     }
 
@@ -964,11 +1382,15 @@ mod lifecycle_regressions {
             let mut resource = Controlled::new(name, &log);
             resource.start = Action::Delay(Duration::from_secs(2));
             let mut spec = ResourceSpec::new(name, resource);
-            if let Some(dependency) = dependency { spec = spec.depends_on(dependency); }
+            if let Some(dependency) = dependency {
+                spec = spec.depends_on(dependency);
+            }
             graph.add(spec);
         }
         let began = Instant::now();
-        assert!(matches!(graph.start().await, Err(LifecycleError::StartupDeadline { rollback }) if rollback.is_empty()));
+        assert!(
+            matches!(graph.start().await, Err(LifecycleError::StartupDeadline { rollback }) if rollback.is_empty())
+        );
         assert_eq!(began.elapsed(), Duration::from_secs(3));
         assert_eq!(*log.lock().unwrap(), ["start:a", "start:b", "stop:a"]);
     }
@@ -980,8 +1402,11 @@ mod lifecycle_regressions {
         let polls = AtomicUsize::new(0);
         let adapter = std::future::poll_fn(|_| {
             polls.fetch_add(1, Ordering::SeqCst);
-            if ready.load(Ordering::SeqCst) { std::task::Poll::Ready(Ok(())) }
-            else { std::task::Poll::Pending }
+            if ready.load(Ordering::SeqCst) {
+                std::task::Poll::Ready(Ok(()))
+            } else {
+                std::task::Poll::Pending
+            }
         });
         let deadline = Instant::now() + Duration::from_micros(100);
         let mut operation = Box::pin(bounded(adapter, deadline, &cancellation));
@@ -1007,10 +1432,19 @@ mod lifecycle_regressions {
         let began = Instant::now();
         let failures = running.shutdown().await;
         assert_eq!(began.elapsed(), Duration::from_secs(2));
-        assert_eq!(failures.iter().map(|failure| failure.name.as_str()).collect::<Vec<_>>(), ["b", "a"]);
+        assert_eq!(
+            failures
+                .iter()
+                .map(|failure| failure.name.as_str())
+                .collect::<Vec<_>>(),
+            ["b", "a"]
+        );
         assert!(failures.iter().all(|failure| failure.timed_out));
         assert!(!log.lock().unwrap().contains(&"stop:a".into()));
-        assert!(health.states().iter().all(|snapshot| snapshot.state == LifecycleState::StopFailed));
+        assert!(health
+            .states()
+            .iter()
+            .all(|snapshot| snapshot.state == LifecycleState::StopFailed));
         assert!(health.probe().await.is_none());
     }
 
@@ -1030,8 +1464,13 @@ mod lifecycle_regressions {
         assert!(futures_util::poll!(&mut shutdown).is_pending());
         last_stopping.notified().await;
         drop(shutdown);
-        tokio::time::timeout(Duration::from_secs(2), first_stopped.notified()).await.unwrap();
-        assert_eq!(*log.lock().unwrap(), ["start:a", "start:b", "stop:b", "stop:a"]);
+        tokio::time::timeout(Duration::from_secs(2), first_stopped.notified())
+            .await
+            .unwrap();
+        assert_eq!(
+            *log.lock().unwrap(),
+            ["start:a", "start:b", "stop:b", "stop:a"]
+        );
     }
 
     #[tokio::test]
@@ -1048,11 +1487,23 @@ mod lifecycle_regressions {
         graph.add(ResourceSpec::new("b", failed_stop));
         graph.add(ResourceSpec::new("c", panic_stop));
         graph.add(ResourceSpec::new("d", Controlled::new("d", &log)));
-        let Err(LifecycleError::Startup { name, rollback }) = graph.start().await else { panic!("expected startup error"); };
+        let Err(LifecycleError::Startup { name, rollback }) = graph.start().await else {
+            panic!("expected startup error");
+        };
         assert_eq!(name, "a");
-        assert_eq!(rollback.iter().map(|failure| failure.name.as_str()).collect::<Vec<_>>(), ["c", "b"]);
+        assert_eq!(
+            rollback
+                .iter()
+                .map(|failure| failure.name.as_str())
+                .collect::<Vec<_>>(),
+            ["c", "b"]
+        );
         assert!(rollback.iter().all(|failure| !failure.timed_out));
-        assert!(log.lock().unwrap().ends_with(&["stop:d".into(), "stop:c".into(), "stop:b".into()]));
+        assert!(log.lock().unwrap().ends_with(&[
+            "stop:d".into(),
+            "stop:c".into(),
+            "stop:b".into()
+        ]));
     }
 
     struct Concurrent {
@@ -1060,7 +1511,11 @@ mod lifecycle_regressions {
         peak: Arc<AtomicUsize>,
     }
     struct ActiveGuard(Arc<AtomicUsize>);
-    impl Drop for ActiveGuard { fn drop(&mut self) { self.0.fetch_sub(1, Ordering::SeqCst); } }
+    impl Drop for ActiveGuard {
+        fn drop(&mut self) {
+            self.0.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
     #[async_trait]
     impl Resource for Concurrent {
         type Handle = ();
@@ -1071,7 +1526,9 @@ mod lifecycle_regressions {
             tokio::time::sleep(Duration::from_secs(1)).await;
             Ok(())
         }
-        async fn stop(&self, _: Arc<()>) -> Result<(), ResourceError> { Ok(()) }
+        async fn stop(&self, _: Arc<()>) -> Result<(), ResourceError> {
+            Ok(())
+        }
     }
 
     #[tokio::test(start_paused = true)]
@@ -1081,7 +1538,13 @@ mod lifecycle_regressions {
         let mut graph = ResourceGraph::default();
         graph.set_parallelism(2);
         for name in ["a", "b", "c", "d", "e", "f"] {
-            graph.add(ResourceSpec::new(name, Concurrent { active: active.clone(), peak: peak.clone() }));
+            graph.add(ResourceSpec::new(
+                name,
+                Concurrent {
+                    active: active.clone(),
+                    peak: peak.clone(),
+                },
+            ));
         }
         let began = Instant::now();
         let running = graph.start().await.unwrap();
@@ -1098,9 +1561,18 @@ mod lifecycle_regressions {
         let mut graph = ResourceGraph::default();
         graph.set_startup_timeout(Duration::from_millis(100));
         for name in ["a", "b"] {
-            graph.add(ResourceSpec::new(name, Concurrent { active: active.clone(), peak: peak.clone() }));
+            graph.add(ResourceSpec::new(
+                name,
+                Concurrent {
+                    active: active.clone(),
+                    peak: peak.clone(),
+                },
+            ));
         }
-        assert!(matches!(graph.start().await, Err(LifecycleError::StartupDeadline { .. })));
+        assert!(matches!(
+            graph.start().await,
+            Err(LifecycleError::StartupDeadline { .. })
+        ));
         assert_eq!(peak.load(Ordering::SeqCst), 2);
         assert_eq!(active.load(Ordering::SeqCst), 0);
     }
@@ -1115,7 +1587,10 @@ mod lifecycle_regressions {
         let running = graph.start().await.unwrap();
         let before = running.states()[0].clone();
         let health = running.health_view();
-        assert_eq!(health.probe().await.unwrap()[0].status, ProbeStatus::StartupFailed);
+        assert_eq!(
+            health.probe().await.unwrap()[0].status,
+            ProbeStatus::StartupFailed
+        );
         let after = health.states()[0].clone();
         assert_eq!(after.state, LifecycleState::Failed);
         assert_eq!(after.reason, Some(LifecycleReason::Panicked));
@@ -1132,7 +1607,9 @@ mod lifecycle_regressions {
         graph.add(ResourceSpec::new("a", optional).optional());
         graph.add(ResourceSpec::new("b", Controlled::new("b", &log)).depends_on("a"));
         graph.add(ResourceSpec::new("c", Controlled::new("c", &log)));
-        assert!(matches!(graph.start().await, Err(LifecycleError::Startup { name, rollback }) if name == "b" && rollback.is_empty()));
+        assert!(
+            matches!(graph.start().await, Err(LifecycleError::Startup { name, rollback }) if name == "b" && rollback.is_empty())
+        );
         assert!(!log.lock().unwrap().contains(&"start:b".into()));
         assert!(log.lock().unwrap().contains(&"stop:c".into()));
     }
@@ -1164,23 +1641,40 @@ mod lifecycle_regressions {
     }
     impl Recoverable {
         fn new(healthy: &Arc<AtomicBool>) -> Self {
-            Self { healthy: healthy.clone(), action: Action::Ok, entered: Arc::new(Notify::new()), calls: Arc::new(AtomicUsize::new(0)), unprobed: false, unsupported: false }
+            Self {
+                healthy: healthy.clone(),
+                action: Action::Ok,
+                entered: Arc::new(Notify::new()),
+                calls: Arc::new(AtomicUsize::new(0)),
+                unprobed: false,
+                unsupported: false,
+            }
         }
     }
     #[async_trait]
     impl Resource for Recoverable {
         type Handle = ();
-        async fn start(&self, _: &Registry) -> Result<(), ResourceError> { Ok(()) }
-        async fn stop(&self, _: Arc<()>) -> Result<(), ResourceError> { Ok(()) }
+        async fn start(&self, _: &Registry) -> Result<(), ResourceError> {
+            Ok(())
+        }
+        async fn stop(&self, _: Arc<()>) -> Result<(), ResourceError> {
+            Ok(())
+        }
         async fn health(&self, _: Arc<()>) -> Result<Option<()>, ResourceError> {
-            if self.unprobed { Ok(None) }
-            else if self.healthy.load(Ordering::SeqCst) { Ok(Some(())) }
-            else { Err(ResourceError) }
+            if self.unprobed {
+                Ok(None)
+            } else if self.healthy.load(Ordering::SeqCst) {
+                Ok(Some(()))
+            } else {
+                Err(ResourceError)
+            }
         }
         async fn recover(&self, _: Arc<()>) -> Result<RecoveryOutcome, ResourceError> {
             self.calls.fetch_add(1, Ordering::SeqCst);
             self.entered.notify_one();
-            if self.unsupported { return Ok(RecoveryOutcome::Unsupported); }
+            if self.unsupported {
+                return Ok(RecoveryOutcome::Unsupported);
+            }
             act(self.action).await?;
             self.healthy.store(true, Ordering::SeqCst);
             Ok(RecoveryOutcome::Recovered)
@@ -1198,7 +1692,10 @@ mod lifecycle_regressions {
         let original = running.registry().get::<()>("a").unwrap();
         let health = running.health_view();
         assert_eq!(health.recover("a").await.status, RecoveryStatus::Recovered);
-        assert!(Arc::ptr_eq(&original, &running.registry().get::<()>("a").unwrap()));
+        assert!(Arc::ptr_eq(
+            &original,
+            &running.registry().get::<()>("a").unwrap()
+        ));
         assert_eq!(health.states()[0].state, LifecycleState::Ready);
         assert_eq!(health.recover("a").await.status, RecoveryStatus::Healthy);
         assert_eq!(calls.load(Ordering::SeqCst), 1);
@@ -1213,12 +1710,22 @@ mod lifecycle_regressions {
         let calls = dependent.calls.clone();
         let mut graph = ResourceGraph::default();
         graph.add(ResourceSpec::new("a", Recoverable::new(&unhealthy)));
-        graph.add(ResourceSpec::new("b", dependent).depends_on("a").recovery_timeout(Duration::from_secs(1)));
+        graph.add(
+            ResourceSpec::new("b", dependent)
+                .depends_on("a")
+                .recovery_timeout(Duration::from_secs(1)),
+        );
         let running = graph.start().await.unwrap();
         let health = running.health_view();
         assert_eq!(health.recover("a").await.status, RecoveryStatus::Disabled);
-        assert_eq!(health.recover("b").await.status, RecoveryStatus::DependencyUnavailable);
-        assert_eq!(health.recover("missing").await.status, RecoveryStatus::NotRunning);
+        assert_eq!(
+            health.recover("b").await.status,
+            RecoveryStatus::DependencyUnavailable
+        );
+        assert_eq!(
+            health.recover("missing").await.status,
+            RecoveryStatus::NotRunning
+        );
         assert_eq!(calls.load(Ordering::SeqCst), 0);
         assert!(running.shutdown().await.is_empty());
     }
@@ -1313,9 +1820,100 @@ mod lifecycle_regressions {
         graph.add(ResourceSpec::new("b", panic_resource).recovery_timeout(Duration::from_secs(1)));
         let running = graph.start().await.unwrap();
         let health = running.health_view();
-        assert_eq!(health.recover("a").await.status, RecoveryStatus::Unsupported);
+        assert_eq!(
+            health.recover("a").await.status,
+            RecoveryStatus::Unsupported
+        );
         assert_eq!(health.recover("b").await.status, RecoveryStatus::Panicked);
         assert_eq!(health.states()[1].reason, Some(LifecycleReason::Panicked));
+        assert!(running.shutdown().await.is_empty());
+    }
+
+    struct ChangingHealth(Arc<AtomicUsize>);
+
+    #[async_trait]
+    impl Resource for ChangingHealth {
+        type Handle = ();
+
+        async fn start(&self, _: &Registry) -> Result<(), ResourceError> {
+            Ok(())
+        }
+
+        async fn stop(&self, _: Arc<()>) -> Result<(), ResourceError> {
+            Ok(())
+        }
+
+        async fn health(&self, _: Arc<()>) -> Result<Option<()>, ResourceError> {
+            match self.0.load(Ordering::SeqCst) {
+                0 => Err(ResourceError),
+                1 => Ok(None),
+                _ => Ok(Some(())),
+            }
+        }
+
+        async fn recover(&self, _: Arc<()>) -> Result<RecoveryOutcome, ResourceError> {
+            Err(ResourceError)
+        }
+    }
+
+    #[tokio::test]
+    async fn dependency_overlay_cannot_erase_local_health_failure() {
+        let parent_healthy = Arc::new(AtomicBool::new(false));
+        let child_health = Arc::new(AtomicUsize::new(0));
+        let mut graph = ResourceGraph::default();
+        graph.add(ResourceSpec::new("a", Recoverable::new(&parent_healthy)));
+        graph.add(ResourceSpec::new("b", ChangingHealth(child_health.clone())).depends_on("a"));
+        let running = graph.start().await.unwrap();
+        let health = running.health_view();
+        let failed = health.probe().await.unwrap();
+        assert_eq!(failed[1].status, ProbeStatus::DependencyUnavailable);
+
+        parent_healthy.store(true, Ordering::SeqCst);
+        child_health.store(1, Ordering::SeqCst);
+        let unverified = health.probe().await.unwrap();
+        assert_eq!(unverified[1].status, ProbeStatus::Unhealthy);
+        assert!(!unverified[1].available());
+
+        child_health.store(2, Ordering::SeqCst);
+        assert!(health
+            .probe()
+            .await
+            .unwrap()
+            .iter()
+            .all(HealthReport::available));
+        assert!(running.shutdown().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn dependency_overlay_cannot_erase_failed_recovery_evidence() {
+        let parent_healthy = Arc::new(AtomicBool::new(true));
+        let child_health = Arc::new(AtomicUsize::new(1));
+        let mut graph = ResourceGraph::default();
+        graph.add(ResourceSpec::new("a", Recoverable::new(&parent_healthy)));
+        graph.add(
+            ResourceSpec::new("b", ChangingHealth(child_health.clone()))
+                .depends_on("a")
+                .recovery_timeout(Duration::from_secs(1)),
+        );
+        let running = graph.start().await.unwrap();
+        let health = running.health_view();
+        assert_eq!(health.recover("b").await.status, RecoveryStatus::Failed);
+
+        parent_healthy.store(false, Ordering::SeqCst);
+        let failed = health.probe().await.unwrap();
+        assert_eq!(failed[1].status, ProbeStatus::DependencyUnavailable);
+        parent_healthy.store(true, Ordering::SeqCst);
+        let unverified = health.probe().await.unwrap();
+        assert_eq!(unverified[1].status, ProbeStatus::Unhealthy);
+        assert!(!unverified[1].available());
+
+        child_health.store(2, Ordering::SeqCst);
+        assert!(health
+            .probe()
+            .await
+            .unwrap()
+            .iter()
+            .all(HealthReport::available));
         assert!(running.shutdown().await.is_empty());
     }
 
@@ -1323,10 +1921,16 @@ mod lifecycle_regressions {
     #[async_trait]
     impl Resource for SlowAfterRecovery {
         type Handle = ();
-        async fn start(&self, _: &Registry) -> Result<(), ResourceError> { Ok(()) }
-        async fn stop(&self, _: Arc<()>) -> Result<(), ResourceError> { Ok(()) }
+        async fn start(&self, _: &Registry) -> Result<(), ResourceError> {
+            Ok(())
+        }
+        async fn stop(&self, _: Arc<()>) -> Result<(), ResourceError> {
+            Ok(())
+        }
         async fn health(&self, _: Arc<()>) -> Result<Option<()>, ResourceError> {
-            if self.0.load(Ordering::SeqCst) { std::future::pending::<()>().await; }
+            if self.0.load(Ordering::SeqCst) {
+                std::future::pending::<()>().await;
+            }
             Ok(Some(()))
         }
     }
@@ -1335,11 +1939,17 @@ mod lifecycle_regressions {
     async fn recovery_cannot_succeed_after_later_probe_consumes_global_budget() {
         let recovered = Arc::new(AtomicBool::new(false));
         let mut graph = ResourceGraph::default();
-        graph.add(ResourceSpec::new("a", Recoverable::new(&recovered)).recovery_timeout(Duration::from_secs(1)));
+        graph.add(
+            ResourceSpec::new("a", Recoverable::new(&recovered))
+                .recovery_timeout(Duration::from_secs(1)),
+        );
         // Target succeeds early; a separate health chunk still consumes the
         // remaining attempt budget. The early result is not overall success.
         for name in ["b", "c", "d", "e"] {
-            graph.add(ResourceSpec::new(name, SlowAfterRecovery(recovered.clone())));
+            graph.add(ResourceSpec::new(
+                name,
+                SlowAfterRecovery(recovered.clone()),
+            ));
         }
         let running = graph.start().await.unwrap();
         let health = running.health_view();

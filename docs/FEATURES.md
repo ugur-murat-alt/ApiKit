@@ -2,6 +2,10 @@
 
 `Seed`: implemented source, not build-verified. `Partial`: seed subset, listed gap. `Planned`: roadmap only. All names are working names; do not invent a crate or command merely because it appears here.
 
+Labels describe coverage rather than a whole-product verification result. Current
+core CI evidence and remaining workspace blockers are recorded in
+[VERIFICATION.md](../VERIFICATION.md).
+
 | Area | Status | Current behavior / remaining work |
 |---|---|---|
 | HTTP runtime (Axum/Tower/Tokio) | Seed | Managed GET/POST/PUT/PATCH/DELETE; explicit access; JSON, no streaming SLA |

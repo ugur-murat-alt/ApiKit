@@ -89,7 +89,9 @@ pub struct TaskReport {
 pub enum SpawnError {
     #[error("task capacity must be between 1 and 65536")]
     InvalidCapacity,
-    #[error("task owner/name must be nonempty, at most 128 bytes and contain no control characters")]
+    #[error(
+        "task owner/name must be nonempty, at most 128 bytes and contain no control characters"
+    )]
     InvalidName,
     #[error("task capacity exhausted")]
     Capacity,
@@ -296,8 +298,8 @@ impl TaskSupervisor {
         if deadline.is_some_and(|deadline| deadline <= Instant::now()) {
             return Err(SpawnError::DeadlineElapsed);
         }
-        let runtime = tokio::runtime::Handle::try_current()
-            .map_err(|_| SpawnError::RuntimeUnavailable)?;
+        let runtime =
+            tokio::runtime::Handle::try_current().map_err(|_| SpawnError::RuntimeUnavailable)?;
         let next_id = self
             .next_id
             .checked_add(1)
@@ -564,9 +566,7 @@ mod tests {
                 Ok(())
             })
             .unwrap();
-        supervisor
-            .spawn(|_| async { Err(TaskFailure) })
-            .unwrap();
+        supervisor.spawn(|_| async { Err(TaskFailure) }).unwrap();
         tokio::time::timeout(Duration::from_secs(1), wait)
             .await
             .unwrap()
@@ -633,10 +633,14 @@ mod tests {
         let mut supervisor = TaskSupervisor::new(1).unwrap();
         let mut escaped = None;
         supervisor
-            .spawn_until("deadline", Instant::now() + Duration::from_secs(1), |token| {
-                escaped = Some(token);
-                std::future::pending()
-            })
+            .spawn_until(
+                "deadline",
+                Instant::now() + Duration::from_secs(1),
+                |token| {
+                    escaped = Some(token);
+                    std::future::pending()
+                },
+            )
             .unwrap();
         tokio::time::timeout(Duration::from_secs(2), escaped.unwrap().cancelled())
             .await
@@ -794,12 +798,8 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn cancelled_shutdown_can_resume_without_extending_deadline() {
         let mut supervisor = TaskSupervisor::new(2).unwrap();
-        supervisor
-            .spawn(|_| async { Err(TaskFailure) })
-            .unwrap();
-        supervisor
-            .spawn(|_| std::future::pending())
-            .unwrap();
+        supervisor.spawn(|_| async { Err(TaskFailure) }).unwrap();
+        supervisor.spawn(|_| std::future::pending()).unwrap();
         let now = Instant::now();
         let graceful = now + Duration::from_secs(5);
         let deadline = now + Duration::from_secs(8);
@@ -821,9 +821,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn final_cutoff_clamps_grace_and_retains_unjoined_ownership() {
         let mut supervisor = TaskSupervisor::new(1).unwrap();
-        supervisor
-            .spawn(|_| std::future::pending())
-            .unwrap();
+        supervisor.spawn(|_| std::future::pending()).unwrap();
         let now = Instant::now();
         let report = supervisor
             .shutdown_until(now + Duration::from_secs(20), now + Duration::from_secs(2))
@@ -841,9 +839,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn overflowing_legacy_grace_fails_closed_without_panicking() {
         let mut supervisor = TaskSupervisor::new(1).unwrap();
-        supervisor
-            .spawn(|_| std::future::pending())
-            .unwrap();
+        supervisor.spawn(|_| std::future::pending()).unwrap();
         let now = Instant::now();
         let report = supervisor.shutdown(Duration::MAX, Duration::MAX).await;
         assert_eq!(Instant::now(), now);

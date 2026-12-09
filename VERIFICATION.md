@@ -33,9 +33,22 @@ bootstrap workflow is removed in the implementation commit. Toolchain remains
 
 ## Core implementation validation
 
-Independent core formatting, Linux/Windows tests and strict Clippy are configured
-in `.github/workflows/ci.yml`. Execution results for the implementation commit
-are pending; declarations below are coverage inventory, not passing-test claims.
+The first implementation commit `55bf7800371fde685a73520bfc300365716bc313`
+was exercised by [CI run 48311356770](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48311356770):
+
+| Gate | Observed result at that commit |
+|---|---|
+| Linux core tests + strict Clippy | 49 passed, 0 failed, 0 ignored; Clippy passed |
+| Windows core tests + strict Clippy | 49 passed, 0 failed, 0 ignored; Clippy passed |
+| PostgreSQL service smoke | 1 passed; other tests were filtered by this smoke job |
+| Core formatting | Failed; CI-generated standard rustfmt output applied in follow-up |
+| Linux workspace | Failed at the existing CLI `axum` E0433 blocker |
+
+These results apply to that exact commit. Follow-up health-evidence regressions
+and formatting are checked by the independent jobs on the
+[current PR head](https://github.com/ugur-murat-alt/ApiKit/pull/1/checks).
+The PR description records the final observed results; source declarations
+alone are not passing-test claims.
 
 Source regressions cover startup cancellation and undelivered results, completed
 sibling rollback, real parallelism bounds, whole-startup/shutdown deadlines,
