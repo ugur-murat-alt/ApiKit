@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 (pre-alpha; local build and tests verified 2026-12-09, remote CI pending)
+## 0.2.0 (pre-alpha; local build and tests verified 2026-12-09; remote CI passed on 8e11dc5)
 
 - Bounded startup waves and deterministic sibling rollback; on-demand health and dependency propagation.
 - Shared policy profiles, validated path/query, bounded offset pagination, cooperative task supervisor, opt-in stage traces.

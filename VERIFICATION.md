@@ -1,6 +1,6 @@
 # APIKit 0.2.0 verification report
 
-Delivery status: **pre-alpha; local build and tests verified on 2026-12-09 (see the last section); remote CI has not run on this revision**. This report describes the original source-only delivery of 0.2.0 and the verification that followed it.
+Delivery status: **pre-alpha; local build and tests verified on 2026-12-09, and remote CI passed on `8e11dc5` (see the last section)**. This report describes the original source-only delivery of 0.2.0 and the verification that followed it.
 
 ## Performed checks
 
@@ -23,7 +23,7 @@ Test declarations are not passing tests. The PostgreSQL smoke is ignored by defa
 
 ## Not performed (as of 2026-12-09)
 
-- Windows (the `windows-latest` job of `ci.yml`), MSRV, and a remote CI run on this revision.
+- MSRV (the minimum supported Rust version).
 - Performance and memory benchmarks.
 - Independent security audit. No crates.io publishing. Public package name remains undecided. License: MIT OR Apache-2.0.
 
@@ -69,3 +69,5 @@ Environment: Linux, the stable toolchain pinned in `rust-toolchain.toml` (cargo 
 `Cargo.lock` came from the first resolution (260 packages) and is committed on its own.
 
 Remote CI run [48293480828](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48293480828) on `be21686` (before the fix above): the `verify` jobs on Ubuntu and Windows failed at `cargo check`, so their later steps were skipped; `postgres-integration` passed.
+
+Remote CI run [48313631227](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48313631227) on `8e11dc5` (the fix above): `verify` on Ubuntu and Windows and `postgres-integration` all succeeded.
