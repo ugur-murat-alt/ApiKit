@@ -70,7 +70,7 @@ The seed stores method, path, access, success status and optional smoke fixture.
 
 ## Known seed limitations
 
-No compiler verification in delivery environment; no Cargo.lock. Sequential lifecycle, no continuous readiness, limited route pattern grammar, no schema/macros/cache/SQL/OIDC, no full request cancellation supervision or streaming budget. Graceful shutdown awaits Axum drain; a hard upper bound for server drain is not implemented. Async cleanup requires callers to use `serve` or `shutdown`; abrupt process termination or dropping an in-progress build is not covered. Some built-in HTTP rejections are not problem JSON. No automatic response body schema validation. Route-level authorization is not a substitute for business-object access checks. Test cases in a suite share one app instance; truly independent test-case fixtures are future work.
+Local compiler verification passed on 2026-12-09 (see VERIFICATION.md); Cargo.lock is committed. Sequential lifecycle, no continuous readiness, limited route pattern grammar, no schema/macros/cache/SQL/OIDC, no full request cancellation supervision or streaming budget. Graceful shutdown awaits Axum drain; a hard upper bound for server drain is not implemented. Async cleanup requires callers to use `serve` or `shutdown`; abrupt process termination or dropping an in-progress build is not covered. Some built-in HTTP rejections are not problem JSON. No automatic response body schema validation. Route-level authorization is not a substitute for business-object access checks. Test cases in a suite share one app instance; truly independent test-case fixtures are future work.
 
 ## 0.2 implementation amendment
 

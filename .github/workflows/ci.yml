@@ -16,7 +16,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      # No lockfile or verified rustfmt pass exists yet. Do not claim a locked build.
+      # Cargo.lock is committed and rustfmt ran locally (2026-12-09). CI is not --locked and does not check formatting yet.
       - run: cargo check --workspace --all-targets
       - run: cargo test --workspace --all-targets
       - run: cargo check -p apikit --no-default-features

@@ -13,7 +13,7 @@ cargo run -q -p quickstart -- test GET /v1/products/999 --expect 404 --json
 cargo run -q -p quickstart -- test --all --allow-write --json
 ```
 
-`test --all` without `--allow-write` is intentionally incomplete (code 2) in the demo because it has a POST case. Tests are source files, not reported as passing: this delivery environment has no Cargo/rustc and DNS access to the Rust package/toolchain hosts failed. Run CI and fix failures before extending public API. Commit generated `Cargo.lock`; switch CI commands to `--locked` after that. Enable a blocking `cargo fmt --all -- --check` after actual rustfmt is run.
+`test --all` without `--allow-write` is intentionally incomplete (code 2) in the demo because it has a POST case. Local runs on 2026-12-09 passed (see VERIFICATION.md); remote CI has not run on this revision. Run CI and fix failures before extending public API. Commit generated `Cargo.lock`; switch CI commands to `--locked` after that. Enable a blocking `cargo fmt --all -- --check` after actual rustfmt is run.
 
 ## Seed coverage
 

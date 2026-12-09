@@ -1,6 +1,6 @@
 # APIKit 0.2.0 verification report
 
-Delivery status: **source-only pre-alpha; NOT build-verified**. This is a local continuation of 0.1.0, not a remote repository update.
+Delivery status: **pre-alpha; local build and tests verified on 2026-12-09 (see the last section); remote CI has not run on this revision**. This report describes the original source-only delivery of 0.2.0 and the verification that followed it.
 
 ## Performed checks
 
@@ -21,11 +21,11 @@ Delivery status: **source-only pre-alpha; NOT build-verified**. This is a local 
 
 Test declarations are not passing tests. The PostgreSQL smoke is ignored by default and explicitly invoked by the CI service job.
 
-## Not performed
+## Not performed (as of 2026-12-09)
 
-- `cargo`, `rustc`, `rustfmt`, `clippy`: not installed in this environment. Download attempt to static.rust-lang.org failed DNS resolution.
-- Cargo dependency resolution, Rust parser/type checks, executable builds, runtime tests, adapter integration tests, performance and memory benchmarks, CI runs: NOT performed. No Cargo.lock generated.
-- No independent security audit. No crates.io publishing or GitHub interaction. License and public package name remain undecided.
+- Windows (the `windows-latest` job of `ci.yml`), MSRV, and a remote CI run on this revision.
+- Performance and memory benchmarks.
+- Independent security audit. No crates.io publishing. License and public package name remain undecided.
 
 ## Known boundaries
 
@@ -48,3 +48,24 @@ cargo clippy --workspace --all-targets --all-features
 ```
 
 Then run the CLI examples in [docs/V0.2-GUIDE.md](docs/V0.2-GUIDE.md) and isolated PostgreSQL smoke. Commit generated Cargo.lock after success; enable blocking formatting/locked CI after the first verified pass. All remaining gates in ROADMAP intentionally stay open.
+
+## Local verification, 2026-12-09
+
+Environment: Linux, the stable toolchain pinned in `rust-toolchain.toml` (cargo and rustc 1.100.1), 16 CPUs, Docker 29.1.3 for the PostgreSQL smoke. Commands ran from the repository root.
+
+| Check | Result |
+|-|-|
+| `cargo fmt --all` | 20 files changed, formatting only |
+| `cargo check --workspace --all-targets` | First run failed: `apikit-cli` called `axum::serve` with no `axum` name in scope. Fixed by calling `apikit::axum::serve` (no new dependency); then passed with no warnings |
+| `cargo check -p apikit --no-default-features` | Passed |
+| `cargo check --workspace --all-targets --all-features` | Passed, no warnings |
+| `cargo test --workspace --all-targets` | 24 passed, 0 failed |
+| `cargo test --workspace --all-targets --all-features` | 26 passed, 0 failed, 1 ignored (the PostgreSQL smoke, next row) |
+| `postgres_service_smoke` (`--features postgres`, `-- --ignored`) | Passed against a disposable `postgres:16` container started with the CI settings |
+| `cargo clippy --workspace --all-targets --all-features` | No warnings |
+| The 8 quickstart commands from `ci.yml` | All `ok: true` with `exit_code` 0; `test --all --allow-write` passed 3 of 3 |
+| `cargo tree -e features -p apikit --no-default-features` | No `sqlx`, `moka` or `reqwest` in the minimal graph |
+
+`Cargo.lock` came from the first resolution (260 packages) and is committed on its own.
+
+Remote CI run [48293480828](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48293480828) on `be21686` (before the fix above): the `verify` jobs on Ubuntu and Windows failed at `cargo check`, so their later steps were skipped; `postgres-integration` passed.

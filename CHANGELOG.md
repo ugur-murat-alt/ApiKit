@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 (pre-alpha, source not build-verified)
+## 0.2.0 (pre-alpha; local build and tests verified 2026-12-09, remote CI pending)
 
 - Bounded startup waves and deterministic sibling rollback; on-demand health and dependency propagation.
 - Shared policy profiles, validated path/query, bounded offset pagination, cooperative task supervisor, opt-in stage traces.
@@ -8,7 +8,7 @@
 - Optional SQLx PostgreSQL/SQLite, Moka cache, reqwest HTTP client.
 - CLI inferred status, JSON pointer assertions, duration threshold, loopback HTTP, trace/health/openapi, versioned JSON, separate transport failure exit.
 - Base/all-feature CI and isolated PostgreSQL integration job; expanded failure and integration tests.
-- Public Endpoint metadata and JSON reports expanded, readiness/doctor semantics changed. No dependency lockfile or verified benchmark yet.
+- Public Endpoint metadata and JSON reports expanded, readiness/doctor semantics changed. Cargo.lock is committed; no verified benchmark yet.
 
 
 ## 0.1.0 (unverified seed)
