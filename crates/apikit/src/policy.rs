@@ -1,15 +1,7 @@
-use crate::{Access, ApiError, RequestContext, TraceCapture};
-use axum::{
-    extract::{Request, State},
-    http::StatusCode,
-    middleware::Next,
-    response::{IntoResponse, Response},
-};
-use std::{
-    sync::Arc,
-    time::{Duration, Instant},
-};
-use tokio::sync::Semaphore;
+use crate::{Access, ApiError, AppError, Config, TraceCapture};
+use axum::http::StatusCode;
+use std::{sync::Arc, time::Duration};
+use tokio::sync::{Semaphore, SemaphorePermit};
 
 /// Explicit policy, shared by all endpoints referring to its name.
 /// Access must match the endpoint declaration. Limits can only tighten the app budget.
@@ -28,52 +20,330 @@ impl PolicyProfile {
             concurrency,
         }
     }
-}
 
-#[derive(Clone)]
-pub(crate) struct PolicyRuntime {
-    pub profile: PolicyProfile,
-    pub permits: Arc<Semaphore>,
-}
-
-pub(crate) async fn apply(
-    State(policy): State<PolicyRuntime>,
-    mut request: Request,
-    next: Next,
-) -> Response {
-    let trace = request.extensions().get::<TraceCapture>().cloned();
-    let Ok(_permit) = policy.permits.try_acquire() else {
-        if let Some(t) = &trace {
-            t.record("policy_budget", "rejected");
+    pub(crate) fn check(&self, config: &Config) -> Result<(), AppError> {
+        if self.timeout.is_zero() || self.timeout > config.request_timeout {
+            return Err(AppError::Invalid(
+                "policy timeout must be nonzero and no greater than the application timeout".into(),
+            ));
         }
-        return ApiError::new(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "policy_capacity_exceeded",
-            "Policy capacity exceeded.",
-        )
-        .into_response();
-    };
-    if let Some(t) = &trace {
-        t.record("policy_budget", "accepted");
+        if self.concurrency == 0 || self.concurrency > config.max_concurrent_requests {
+            return Err(AppError::Invalid(
+                "policy concurrency must be nonzero and no greater than application capacity".into(),
+            ));
+        }
+        if matches!(&self.access, Access::Permission(permission) if permission.trim().is_empty()) {
+            return Err(AppError::Invalid("empty policy permission".into()));
+        }
+        Ok(())
     }
-    let now = Instant::now();
-    let mut budget = policy.profile.timeout;
-    if let Some(context) = request.extensions_mut().get_mut::<RequestContext>() {
-        budget = budget.min(context.remaining());
-        context.deadline = now + budget;
+}
+
+/// Optional endpoint limits applied by [`crate::Api::route_with_limits`].
+///
+/// `None` inherits its parent limit. An override must be nonzero and must not
+/// exceed the named profile (or application limit when no profile is selected).
+/// Body size inherits the application limit because profiles do not change it.
+/// Access is intentionally not overridable here.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RequestLimits {
+    pub timeout: Option<Duration>,
+    pub concurrency: Option<usize>,
+    pub max_body_bytes: Option<usize>,
+}
+
+impl RequestLimits {
+    pub fn new() -> Self {
+        Self::default()
     }
-    match tokio::time::timeout(budget, next.run(request)).await {
-        Ok(response) => response,
-        Err(_) => {
-            if let Some(t) = &trace {
-                t.record("policy_deadline", "exceeded");
+
+    pub fn timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = Some(timeout);
+        self
+    }
+
+    /// Cap this endpoint independently while retaining application and shared
+    /// profile capacity checks. Requests never queue for a permit.
+    pub fn concurrency(mut self, concurrency: usize) -> Self {
+        self.concurrency = Some(concurrency);
+        self
+    }
+
+    pub fn max_body_bytes(mut self, max_body_bytes: usize) -> Self {
+        self.max_body_bytes = Some(max_body_bytes);
+        self
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum BudgetScope {
+    Global,
+    Policy,
+    Endpoint,
+    Upstream,
+}
+
+impl BudgetScope {
+    pub(crate) fn deadline_stage(self) -> &'static str {
+        match self {
+            Self::Global => "global_deadline",
+            Self::Policy => "policy_deadline",
+            Self::Endpoint => "endpoint_deadline",
+            Self::Upstream => "upstream_deadline",
+        }
+    }
+
+    pub(crate) fn deadline_error(self) -> ApiError {
+        let (code, detail) = match self {
+            Self::Global | Self::Upstream => {
+                ("request_deadline_exceeded", "Request deadline exceeded.")
             }
-            ApiError::new(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "policy_deadline_exceeded",
-                "Policy deadline exceeded.",
-            )
-            .into_response()
+            Self::Policy => ("policy_deadline_exceeded", "Policy deadline exceeded."),
+            Self::Endpoint => ("endpoint_deadline_exceeded", "Endpoint deadline exceeded."),
+        };
+        ApiError::new(StatusCode::SERVICE_UNAVAILABLE, code, detail)
+    }
+
+    fn capacity_stage(self) -> &'static str {
+        match self {
+            Self::Global | Self::Upstream => "global_budget",
+            Self::Policy => "policy_budget",
+            Self::Endpoint => "endpoint_budget",
+        }
+    }
+
+    fn capacity_error(self) -> ApiError {
+        let (code, detail) = match self {
+            Self::Global | Self::Upstream => ("capacity_exceeded", "Service capacity exceeded."),
+            Self::Policy => ("policy_capacity_exceeded", "Policy capacity exceeded."),
+            Self::Endpoint => ("endpoint_capacity_exceeded", "Endpoint capacity exceeded."),
+        };
+        ApiError::new(StatusCode::SERVICE_UNAVAILABLE, code, detail)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ResolvedLimits {
+    pub timeout: Duration,
+    pub max_body_bytes: usize,
+    pub endpoint_concurrency: Option<usize>,
+    pub deadline_scope: BudgetScope,
+}
+
+/// Resolve once during configuration, before any resource I/O. Lower-priority
+/// settings may tighten limits but cannot silently widen an inherited budget.
+pub(crate) fn resolve_limits(
+    config: &Config,
+    profile: Option<&PolicyProfile>,
+    limits: RequestLimits,
+) -> Result<ResolvedLimits, AppError> {
+    let mut timeout = config.request_timeout;
+    let mut concurrency = config.max_concurrent_requests;
+    let mut deadline_scope = BudgetScope::Global;
+    if let Some(profile) = profile {
+        profile.check(config)?;
+        if profile.timeout < timeout {
+            timeout = profile.timeout;
+            deadline_scope = BudgetScope::Policy;
+        }
+        concurrency = profile.concurrency;
+    }
+    if let Some(value) = limits.timeout {
+        if value.is_zero() || value > timeout {
+            return Err(AppError::Invalid(
+                "endpoint timeout must be nonzero and no greater than its inherited timeout".into(),
+            ));
+        }
+        if value < timeout {
+            timeout = value;
+            deadline_scope = BudgetScope::Endpoint;
+        }
+    }
+    if let Some(value) = limits.concurrency {
+        if value == 0 || value > concurrency {
+            return Err(AppError::Invalid(
+                "endpoint concurrency must be nonzero and no greater than its inherited capacity"
+                    .into(),
+            ));
+        }
+    }
+    let max_body_bytes = limits.max_body_bytes.unwrap_or(config.max_body_bytes);
+    if max_body_bytes == 0 || max_body_bytes > config.max_body_bytes {
+        return Err(AppError::Invalid(
+            "endpoint body limit must be nonzero and no greater than the application body limit"
+                .into(),
+        ));
+    }
+    Ok(ResolvedLimits {
+        timeout,
+        max_body_bytes,
+        endpoint_concurrency: limits.concurrency,
+        deadline_scope,
+    })
+}
+
+/// Runtime capacities selected after Axum has matched the route and method.
+/// All endpoint instances share the same application semaphore; references to a
+/// named profile additionally share its semaphore.
+#[derive(Clone)]
+pub(crate) struct RequestBudget {
+    global: Arc<Semaphore>,
+    policy: Option<Arc<Semaphore>>,
+    endpoint: Option<Arc<Semaphore>>,
+}
+
+impl RequestBudget {
+    pub(crate) fn new(
+        global: Arc<Semaphore>,
+        policy: Option<Arc<Semaphore>>,
+        endpoint_concurrency: Option<usize>,
+    ) -> Self {
+        Self {
+            global,
+            policy,
+            endpoint: endpoint_concurrency.map(|count| Arc::new(Semaphore::new(count))),
+        }
+    }
+
+    /// Acquire in precedence order without waiting. A later rejection drops
+    /// earlier permits automatically, including when the caller is cancelled.
+    pub(crate) fn try_acquire(
+        &self,
+        trace: Option<&TraceCapture>,
+    ) -> Result<BudgetLease<'_>, ApiError> {
+        let global = acquire(&self.global, BudgetScope::Global, trace)?;
+        let policy = self
+            .policy
+            .as_ref()
+            .map(|semaphore| acquire(semaphore, BudgetScope::Policy, trace))
+            .transpose()?;
+        let endpoint = self
+            .endpoint
+            .as_ref()
+            .map(|semaphore| acquire(semaphore, BudgetScope::Endpoint, trace))
+            .transpose()?;
+        Ok(BudgetLease {
+            _global: global,
+            _policy: policy,
+            _endpoint: endpoint,
+        })
+    }
+}
+
+fn acquire<'a>(
+    semaphore: &'a Semaphore,
+    scope: BudgetScope,
+    trace: Option<&TraceCapture>,
+) -> Result<SemaphorePermit<'a>, ApiError> {
+    match semaphore.try_acquire() {
+        Ok(permit) => {
+            if let Some(trace) = trace {
+                trace.record(scope.capacity_stage(), "accepted");
+            }
+            Ok(permit)
+        }
+        Err(_) => {
+            if let Some(trace) = trace {
+                trace.record(scope.capacity_stage(), "rejected");
+            }
+            Err(scope.capacity_error())
+        }
+    }
+}
+
+/// Held until response headers, timeout, or cancellation; not a stream budget.
+pub(crate) struct BudgetLease<'a> {
+    _global: SemaphorePermit<'a>,
+    _policy: Option<SemaphorePermit<'a>>,
+    _endpoint: Option<SemaphorePermit<'a>>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn config() -> Config {
+        Config {
+            request_timeout: Duration::from_secs(10),
+            max_concurrent_requests: 8,
+            max_body_bytes: 1024,
+        }
+    }
+
+    #[test]
+    fn limits_inherit_and_only_tighten() {
+        let config = config();
+        let profile = PolicyProfile::new(Access::Public, Duration::from_secs(3), 4);
+        let inherited = resolve_limits(&config, Some(&profile), RequestLimits::new()).unwrap();
+        assert_eq!(inherited.timeout, profile.timeout);
+        assert_eq!(inherited.deadline_scope, BudgetScope::Policy);
+        assert_eq!(inherited.max_body_bytes, config.max_body_bytes);
+        assert_eq!(inherited.endpoint_concurrency, None);
+        let limits = RequestLimits::new()
+            .timeout(Duration::from_secs(1))
+            .concurrency(2)
+            .max_body_bytes(32);
+        let resolved = resolve_limits(&config, Some(&profile), limits).unwrap();
+        assert_eq!(resolved.timeout, Duration::from_secs(1));
+        assert_eq!(resolved.deadline_scope, BudgetScope::Endpoint);
+        assert_eq!(resolved.endpoint_concurrency, Some(2));
+        assert_eq!(resolved.max_body_bytes, 32);
+    }
+
+    #[test]
+    fn widening_and_zero_overrides_are_rejected() {
+        let config = config();
+        let profile = PolicyProfile::new(Access::Public, Duration::from_secs(3), 4);
+        for invalid in [
+            RequestLimits::new().timeout(Duration::ZERO),
+            RequestLimits::new().timeout(Duration::from_secs(4)),
+            RequestLimits::new().concurrency(0),
+            RequestLimits::new().concurrency(5),
+            RequestLimits::new().max_body_bytes(0),
+            RequestLimits::new().max_body_bytes(1025),
+        ] {
+            assert!(resolve_limits(&config, Some(&profile), invalid).is_err());
+        }
+        for invalid in [
+            RequestLimits::new().timeout(Duration::from_secs(11)),
+            RequestLimits::new().concurrency(9),
+        ] {
+            assert!(resolve_limits(&config, None, invalid).is_err());
+        }
+    }
+
+    #[test]
+    fn equal_deadlines_keep_the_higher_priority_scope() {
+        let config = config();
+        let profile = PolicyProfile::new(Access::Public, config.request_timeout, 4);
+        let resolved = resolve_limits(
+            &config,
+            Some(&profile),
+            RequestLimits::new().timeout(config.request_timeout),
+        )
+        .unwrap();
+        assert_eq!(resolved.deadline_scope, BudgetScope::Global);
+        let profile = PolicyProfile::new(Access::Public, Duration::from_secs(3), 4);
+        let resolved = resolve_limits(
+            &config,
+            Some(&profile),
+            RequestLimits::new().timeout(profile.timeout),
+        )
+        .unwrap();
+        assert_eq!(resolved.deadline_scope, BudgetScope::Policy);
+    }
+
+    #[test]
+    fn invalid_profiles_are_rejected_without_a_route() {
+        let config = config();
+        for invalid in [
+            PolicyProfile::new(Access::Public, Duration::ZERO, 1),
+            PolicyProfile::new(Access::Public, Duration::from_secs(11), 1),
+            PolicyProfile::new(Access::Public, Duration::from_secs(1), 0),
+            PolicyProfile::new(Access::Public, Duration::from_secs(1), 9),
+            PolicyProfile::new(Access::Permission(" ".into()), Duration::from_secs(1), 1),
+        ] {
+            assert!(invalid.check(&config).is_err());
         }
     }
 }

@@ -1,11 +1,11 @@
 # Security and operational boundaries
 
-## Seed behavior
+## Current behavior
 
 - Explicit `Access` declaration per route. Protected routes require a configured `Authorizer`; missing provider rejects configuration, not just requests. Actual verification, principal construction, tenant and resource permission checks must be implemented by the app. The demo is public and in-memory, not a production authentication example.
 - Bound handler concurrency, input body size, handler time and CLI capture size/time. Do not advertise these as total connection, process RAM or stream limits. No TLS in the example; bind to loopback by default. Terminate TLS via a trusted proxy until a reviewed server TLS adapter exists.
-- Controlled `ApiError` messages use RFC 9457-compatible fields. Never interpolate raw provider errors, passwords, tokens, PII, SQL parameters or stack traces into public errors. No CORS policy is enabled by default. Headers/query values and bodies are not logged by request middleware.
-- CLI `test --all` skips protected positive cases without credentials and skips unsafe writes absent both explicit opt-ins. It returns an incomplete exit code if any case is skipped. Test data isolation is an application contract, not OS isolation. A GET handler must be side-effect free. Do not run tests with production dependencies. `call` prints the response body; do not send secrets to CI logs. Read-only calls may still have external side effects if the handler violates HTTP semantics.
+- Controlled `ApiError` messages use RFC 9457-compatible fields and request correlation. Unmanaged HTTP/extractor error bodies are replaced with generic safe detail without reading their contents. Never interpolate raw provider errors, passwords, tokens, PII, SQL parameters or stack traces into public errors. No CORS policy is enabled by default. Headers/query values and bodies are not logged by request middleware.
+- CLI `test --all` executes registered credential fixtures through the real authorizer and skips protected positive cases without fixtures/credentials and skips unsafe writes absent both explicit opt-ins. It returns an incomplete exit code if any case is skipped. Test data isolation is an application contract, not OS isolation. A GET handler must be side-effect free. Do not run tests with production dependencies. `call` prints a bounded response body with resolved-secret/common-field redaction; application-specific sensitive data can still appear, so fixtures and CI logs require appropriate handling. Read-only calls may still have external side effects if the handler violates HTTP semantics.
 - No live network endpoint scanner, arbitrary remote-target testing, credential guessing, retry of arbitrary POSTs or default public caching. Future live mode must require an explicit user-owned/authorized base URL, safe defaults, limited requests and no uncontrolled redirects.
 
 ## Pre-production gates
@@ -19,9 +19,23 @@
 
 Standards to follow: RFC 9110 HTTP semantics, RFC 9111 caching, RFC 9457 problem details, OWASP API Security Top 10, OpenAPI specification. Dependencies supply crypto/transport implementations; never hand-roll cryptography.
 
-## 0.2 amendment
+## HTTP policy and cancellation amendment
+
+- Limits follow application > named profile > endpoint precedence and are checked before resource startup. Unknown profiles, access mismatches, zero limits and overrides that widen their parent are rejected. An absent override inherits the parent; it never disables protection. HEAD uses the GET policy and each method on a shared path retains its own access declaration.
+- Global, profile and optional endpoint capacity are acquired without waiting. Saturation yields 503, distinct from a rate-limit quota; no queue or automatic retry is created. Permits are scoped to the active request future and released after rejection, completion, timeout or cancellation.
+- Authorization and input/handler execution share one absolute deadline. `RequestCancellation` uses Tokio cancellation tokens, and `RequestContext::run` can bound app-owned dependency futures. Trusted in-process extensions may shorten a deadline or provide a parent cancellation token; HTTP headers do not set either. Cancelled work must cooperate. No promise is made about undoing side effects, stopping blocking code, supervising detached jobs or detecting every network disconnect.
+- Rewritten problem responses retain their error HTTP status and meaningful headers, including `Allow`, `WWW-Authenticate` and `Retry-After`; they remove stale body metadata. A managed `ApiError` overridden to 1xx/2xx/3xx becomes a generic 500 rather than disguising a failure as success or a redirect. Its original detail/code are discarded. The `request_id`/`instance` identify the occurrence without embedding request paths, queries or credentials. Incoming request IDs are not trusted as the generated ID.
+- `ApiError` detail is application-controlled and must already be safe to disclose. An explicit app `application/problem+json` body is preserved without inspection and remains the app's responsibility. Built-in readiness failure JSON is deliberately preserved as a resource-state representation. Custom non-problem 4xx/5xx bodies now become generic problems; transport failures after headers are outside this contract.
+- Tower limits a consumed body and pre-rejects an oversized declared content length. APIKit does not eagerly buffer every request: unknown-length data that a handler never reads cannot produce a size rejection. Custom body consumers must propagate length/read errors safely. Request concurrency/body caps are not response-stream, CPU, connection or process-memory limits.
+- Request spans and bounded traces contain static outcomes and route patterns, not raw body/query/header values. Application-added trace labels and logs still require the same redaction discipline. Metrics exporters and distributed trace context are not enabled by this change.
+
+## Optional adapters and lifecycle ownership
 
 - PostgreSQL adapter forces VerifyFull for TCP by default; explicit unencrypted test opt-out is only for disposable isolated DBs. SQLx driver URLs/config remain sensitive, never put them in diagnostic output. Unix sockets have separate trust semantics. No auto-migration.
 - Moka cache is explicitly application data, not automatic response caching. Callers own principal/tenant scoping, authorization and invalidation; byte weights are not hard RSS limits. Raw outbound HTTP client does not automatically enforce app-specific destination/response limits; configure these in application.
 - Trace captures static stage/outcome labels, not input payloads. App-provided stage names must not contain secrets. Real HTTP CLI tests use ephemeral loopback, proxies and redirects disabled, bounded payload and timeout.
 - OpenAPI export is a registered metadata subset, not complete authorization/schema proof. A missing `security` definition does not imply an endpoint is public; inspect `x-apikit-access`.
+
+- Core startup handoff, facade lifetime and CLI loopback task lifetime retain one cleanup owner. Cancelling a wait does not authorize stopping resources beneath an active handler; the connection retains the application until work is dropped. Explicit shutdown returns failures; abandoned cleanup can only log them. All async cleanup requires a live Tokio runtime.
+- Core startup/cleanup budgets do not bound total server drain or undo committed database effects. Raw RunningResources direct drop still requires an explicit cleanup owner, and detached application tasks remain the application's responsibility.
+- CLI schemas are offline; environment names, not plaintext sensitive header values, are registered. Unsupported schema references fail configuration rather than fetching network/filesystem content.

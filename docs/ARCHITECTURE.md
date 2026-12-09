@@ -1,81 +1,100 @@
 # Architecture
 
-## Layers
+This document describes the integrated code. Verification of a particular revision is recorded in [VERIFICATION.md](../VERIFICATION.md); broader incomplete work remains in [ROADMAP.md](../ROADMAP.md).
+
+## Layers and public boundaries
 
 ```mermaid
 flowchart TD
-    App[Application: domain, services, DTOs] --> Kit[APIKit: route contracts and policy]
-    CLI[CLI embedded in app binary] --> Kit
-    Kit --> Req[Request lifecycle and resource budget]
-    Kit --> Life[Resource lifecycle and typed registry]
-    Kit --> Contract[Contract metadata / planned OpenAPI and macros]
-    Life --> Core[apikit-core: graph, traits, registry]
-    Life --> Adapters[Optional future SQL/cache/client adapters]
-    Req --> Axum[Axum / Tower / Hyper]
+    App[Application domain and resources] --> Kit[apikit facade]
+    CLI[Embedded CLI and fixture runner] --> Kit
+    Kit --> HTTP[Axum and Tower request lifecycle]
+    Kit --> Core[apikit-core lifecycle and task ownership]
+    Kit --> Adapters[Optional native driver adapters]
     Core --> Tokio[Tokio]
-    Axum --> Tokio
+    HTTP --> Tokio
 ```
 
-Core has no Axum dependency. The facade owns HTTP integration. CLI is a separate crate, not required by deployed APIs. The example imports both. Optional SQL/cache adapters are not compiled into this seed at all; future Cargo features must isolate their dependencies. A conventional application can call `Api::build()` then `RunningApi::serve()` without CLI. Keep the ordinary Axum types visible rather than inventing duplicate transport types.
+`apikit-core` has no Axum dependency. The facade owns the router, HTTP policy and integration with managed resources. `apikit-cli` is an optional consumer of those public contracts; deployed APIs may call `Api::build()` and `RunningApi::serve()` directly. Optional `postgres`, `sqlite`, `cache-memory` and `http-client` features expose native SQLx/Moka/reqwest types rather than a parallel ORM, cache or HTTP implementation. The CLI's loopback transport uses Hyper; it does not make optional facade adapters mandatory.
 
-## Resource graph lifecycle
+## Resource graph, health and task lifecycle
 
-```mermaid
-stateDiagram-v2
-    [*] --> Registered
-    Registered --> Validated
-    Validated --> Starting
-    Starting --> Ready
-    Starting --> Failed
-    Starting --> DependencyUnavailable
-    Failed --> Rollback: required
-    DependencyUnavailable --> Rollback: required
-    Failed --> Degraded: optional
-    DependencyUnavailable --> Degraded: optional
-    Ready --> Stopping
-    Stopping --> Stopped
-    Stopping --> StopFailed
-    Rollback --> Stopping
-```
+Graph validation precedes I/O: names, dependency references/cycles, parallelism and timeouts must be valid. Stable topological waves start at bounded parallelism (default four, configurable 1..=64); adapters receive only declared dependencies. Registry handles are named `Arc<T>` values with checked downcasts and remain immutable during an instance.
 
-Seed: validate names, missing deps, DAG cycles and nonzero timeouts before I/O. Start in stable topological order; pass only declared dependencies. Resource handles are `Arc<T>` by name with checked downcasts. Required failure aborts startup and shuts down previously started resources; optional failure records degraded state and skips its dependent resources unless they can be explicitly configured without that dependency. A required dependent of a failed optional resource still aborts. Shutdown stops in reverse start order, accumulates failures, and keeps trying the rest. Resource adapters must make start/stop cancellation-safe; dropping a timed-out future cannot undo a network/DB side effect. Resource dependencies must be immutable during a running instance. Never leak raw connection details into reports.
+Required failure aborts startup; optional failure is recorded and propagates unavailable dependencies. A required dependent of a failed optional resource still aborts. The startup coordinator records every successfully completed sibling before reverse rollback and owns successful resources through result delivery. Dropping the startup waiter or losing the receiver triggers cleanup; it cannot discard a successfully returned handle without scheduling rollback.
 
-Planned: bounded parallel DAG-level initialization, a supervised health/recovery loop and a state machine with stable reason codes. Drivers own their native connection recovery; central manager coordinates health and policy, not duplicate connection pools. Parallel startup must account for each successfully started adapter even if a sibling fails. Registry updates on recovery need a safe handle replacement protocol; do not add dynamic registry mutation prematurely.
+Separate global startup and shutdown budgets default to 30 seconds. Per-adapter budgets only tighten remaining time. One startup deadline covers all waves; rollback gets its own cleanup budget. Shutdown includes the health/recovery gate and reverse stop calls in one deadline. Stop errors/panics do not prevent further attempts while time remains; stops not attempted by the cutoff are reported as timeouts. After first polling, the core shutdown worker retains ownership if its caller drops the wait. Raw `RunningResources` direct drop or an unpolled raw shutdown future still requires an explicit cleanup owner.
+
+Startup reports remain historical evidence. Current state snapshots add previous state, stable reason and a saturating transition count without unbounded event history. On-demand probes have bounded concurrency and propagate dependency health. `Unprobed` means no current positive observation; it must not erase known failure evidence. Shutdown closes the common probe/recovery gate and late results cannot restore terminal resource states.
+
+Explicit recovery is opt-in, single-attempt and in-place. The gate, pre-probe, adapter hook and post-health proof share one budget; a hook's success alone is insufficient. Published handles are never replaced, and a resource that never started cannot be recovered through this API. Whole-graph pre/post probes can spend the target's budget on unrelated resources. No monitor, retry schedule, backoff, handle replacement or automatic application-write replay exists.
+
+`TaskSupervisor` is an independent owner with bounded task admission and bounded recent completion details. It records IDs, owner/task names and success/failure/panic/timeout/abort outcomes; detail eviction is visible while aggregate counters remain. Failure policy defaults to continuing independent work, with explicit sibling cancellation available. Absolute job deadlines cover scheduling delay; borrowed shutdown can be resumed with the same grace/final deadlines without losing handles or accounting. It does not discover arbitrary spawned tasks or bound application payload memory. See [CORE-LIFECYCLE.md](CORE-LIFECYCLE.md) and [ADR 0006](adr/0006-core-lifecycle-supervision.md).
+
+### Ownership across Core, Runtime and CLI
+
+| Boundary | Owner and cleanup contract |
+|---|---|
+| Pending resource startup | Core coordinator owns successful handles until the receiver takes the result; cancellation or undelivered results trigger rollback. Partial adapter initialization remains the adapter's responsibility. |
+| Built application | A private facade owner takes resources immediately after core handoff. Normal `shutdown` returns cleanup failures; dropping the facade owner schedules the existing bounded core cleanup while Tokio is alive. This does not change raw core direct-drop semantics. |
+| HTTP serving | The serving owner retains resources through graceful HTTP drain, including cancellation of the caller waiting on `serve`. Resource stop follows drain. Total server/response-stream drain remains unbounded; a resource shutdown budget starts only when resource cleanup begins. |
+| CLI case / call / health command | CLI owns the running app, request/body work and explicit shutdown. Factory cases stop before the next case; assertion and cleanup errors are both retained. Dropped waiters rely on the same facade ownership, not a separate resource implementation. |
+| Application tasks and external handles | The application must cancel/join its supervisors and release router/registry/driver clones. Those clones may keep handles alive; neither framework drop cleanup nor a timeout reverses external side effects. |
+
+All cleanup guarantees require a live Tokio runtime and cooperative async code. Runtime/process destruction, aborting panics, blocking work and non-yielding futures are outside them. Await explicit shutdown whenever its result matters; automatic cleanup cannot report a failure back to an abandoned caller. Facade/CLI controls for customizing the new core global budgets and recovery remain separate roadmap work.
 
 ## Request path
 
-```mermaid
-flowchart TD
-    HTTP[HTTP request] --> Routing[Axum route matching]
-    Routing --> Context[Request ID + handler deadline + capacity]
-    Context --> Limit[Body limit]
-    Limit --> Auth[Declared access / authorizer]
-    Auth --> Extract[Extractor and input validation]
-    Extract --> Domain[Application logic]
-    Domain --> Response[Response or controlled problem details]
-    Response --> Log[Request status / elapsed / request ID]
-```
+The same request coordinator owns admission, authorization, deadline/cancellation and response completion for each Axum method handler and the routing fallbacks. The selected policy/runtime is bound to the method router at construction; `MatchedPath` is used only for sanitized tracing. Axum remains responsible for path/method matching, HEAD, nesting and protocol routing behavior; APIKit does not implement a second router or resolve security policy from URL text. Built-in health routes and unmatched-path/method fallbacks use the application budget; only a matched endpoint adds its profile/endpoint budgets and access checks.
 
-Seed only bounds handler futures; streaming response duration, connection limits and blocking work are not bounded by this semaphore. Timeout drops the handler future; it does not prove that a database write or a spawned task was rolled back. No framework-owned unbounded waiting queue. Auth hook evaluates declared policy before the handler; tenant/object checks remain app responsibility. Authorizer must verify credentials, never trust arbitrary headers, and deny unknown decisions. Request logs use route patterns rather than query parameters. Default max body 2 MiB, handler deadline 10 s, concurrency 128; illustrative safe development defaults, tune with measurements.
+| Stage | Managed behavior |
+|---|---|
+| Context and policy | Generate a request ID and use the selected method's prevalidated limits. HEAD uses the GET declaration. A missing policy is rejected during configuration, never treated as implicit public access. |
+| Admission | Try global, shared-profile and explicit endpoint permits in that order. Reject immediately with 503 when a scope is full; previously acquired permits are released. There is no pending queue. |
+| Authorization | Evaluate the declared access before extraction/handler execution. Protected routes require an authorizer at configuration time; errors deny the request. |
+| Body and handler | Reuse Tower request-body limits and Axum extractors. Authorization, reading, validation and handler execution consume the same absolute deadline. |
+| Completion | Normalize errors, correlate the response with the request ID, record a terminal outcome and release permits. Signal cooperative cancellation when the request completes, expires or its future is dropped. |
 
-Planned policy precedence: mandatory safety constraints > environment/application limits > resource policy > route profile > validated route override. Limits cannot be raised silently by lower-trust overrides. Cache after identity and relevant authorization; public and private cache namespaces separated, default disabled. Explicit idempotency is required for retrying unsafe write requests; deadlines flow downstream. CORS/TLS are explicit deployment policy; do not default to wildcard origins with credentials.
+The absolute deadline starts when the managed middleware receives the routed request, not when a socket first accepts bytes. The effective duration is selected before authorization; moving to a later stage never renews it. `RequestContext` retains its public `id`/`deadline` fields and `remaining()` method. `RequestContext::run(&cancellation, future)` lets app-owned dependency work observe that same deadline and a separate `RequestCancellation` extension. A trusted in-process context may shorten the deadline, and a supplied cancellation parent is linked through a child token. Completion of the child does not cancel the parent. HTTP request headers cannot supply or widen these trusted controls.
 
-## API contract
+Admission bounds active managed request futures through response creation. Streaming response duration, connection limits, blocking work and process memory are not bounded by these semaphores. Timeout drops the current future and signals cooperative cancellation; it does not roll back committed database/network effects, discover detached jobs or prove a transport disconnect was detected. Applications must keep ownership of spawned work and propagate cancellation explicitly. Default max body is 2 MiB, handler deadline 10 s, concurrency 128; tune these development defaults with measurements.
 
-The seed stores method, path, access, success status and optional smoke fixture. The fixture is intentionally not serialized by route listing. Metadata is not yet OpenAPI, and success status is an assertion target, not enforced on all runtime responses. No generated schema or macros yet. Future macro emits builder registrations plus type metadata; do not build a second router or a parallel policy system. Builder must remain usable without macros.
+### Policy precedence
 
-## CLI execution boundary
+`Config` > optional named `PolicyProfile` > endpoint `RequestLimits`. `Api::check()` validates the entire configuration before starting resources. An unset endpoint value inherits the parent limit; zero or an explicit increase over its parent is rejected. Profile timeout/concurrency cannot exceed the application; endpoint timeout/concurrency cannot exceed its selected profile or application. Body limits inherit directly from the application because `PolicyProfile` keeps its existing public fields.
 
-`apikit` launcher -> Cargo app binary -> embedded `apikit_cli::run(Api)` -> validation/build -> `Router::oneshot` -> bounded response capture -> explicit resource shutdown -> report/exit. Build is paid on first run only (or after changes); use compiled binary for low latency. CLI doesn't load Rust code from arbitrary files or pretend to reflect the app process. In-process means no listening socket, not necessarily no external DB/network connections. Choose the isolated test resource configuration before building the app. `doctor` starts resources and can have side effects defined by adapters; `check` and `routes` perform no resource I/O. Real HTTP/live TLS tests require a separate planned transport path.
+Every request uses the global capacity pool. All routes naming a profile also use the same profile pool; an explicit endpoint concurrency setting adds a per-endpoint pool even when numerically equal to its parent. Deadline ties retain the higher-priority scope for error attribution; only a strictly shorter budget changes the deadline error code. Endpoint overrides cannot change access, and profile access must exactly match the endpoint declaration. These rules preserve the existing `Config`, `Endpoint` and `PolicyProfile` struct shapes; `Api::route_with_limits` is additive.
 
-## Known seed limitations
+Environment/resource policy tiers, stream/dependency budgets, retries, caches and idempotency are separate roadmap work. Cache must follow identity and relevant authorization; public/private scopes remain explicit. CORS/TLS are deployment policy with no permissive default.
 
-Local compiler verification passed on 2026-12-09 (see VERIFICATION.md); Cargo.lock is committed. Sequential lifecycle, no continuous readiness, limited route pattern grammar, no schema/macros/cache/SQL/OIDC, no full request cancellation supervision or streaming budget. Graceful shutdown awaits Axum drain; a hard upper bound for server drain is not implemented. Async cleanup requires callers to use `serve` or `shutdown`; abrupt process termination or dropping an in-progress build is not covered. Some built-in HTTP rejections are not problem JSON. No automatic response body schema validation. Route-level authorization is not a substitute for business-object access checks. Test cases in a suite share one app instance; truly independent test-case fixtures are future work.
+### Error and observability boundary
 
-## 0.2 implementation amendment
+`ApiError` supplies RFC 9457 problem data with the actual HTTP status, `code`, controlled `detail`, `request_id` and a non-dereferenceable `urn:uuid:` instance. A finalizer uses typed response metadata to add correlation without parsing response bodies. Unmanaged 4xx/5xx bodies, including Axum 404/405/413 and extractor rejections, become generic safe problems with their original status. Relevant headers such as `Allow`, `WWW-Authenticate` and `Retry-After` survive; stale body/framing metadata is removed. Axum's native final response handling supplies `Allow` and removes HEAD bodies, including early rejection and deadline paths; APIKit does not implement separate HEAD body stripping.
 
-The initial sequential startup/startup-only readiness design is superseded by bounded waves and on-demand health. The caller must await startup and explicit shutdown to completion. All successful resources in the current wave are registered before required failure rollback. Live probes use a shared non-waiting gate and up to four probes per group; no implicit monitor tasks or resource replacement. Runtime readiness exposes counts/status, not connection details. `Unprobed` explicitly means startup-only evidence.
+This intentionally changes custom non-problem error bodies. Use `ApiError` for managed detail, or explicitly return `application/problem+json` when the app owns the full error representation. Explicit app problem bodies are preserved without inspection: the app owns their validity, redaction and body correlation; APIKit still adds the request-ID header. Built-in readiness JSON is preserved through a private marker, including its 503 status representation. Ordinary success and redirect bodies are untouched. An `ApiError` disguised as 1xx/2xx/3xx by a status tuple or middleware becomes a generic correlated 500; its original detail/code are discarded. Failures after response headers and arbitrary handler panics are outside this normalization contract.
 
-Policy profiles tighten global handler budgets and retain explicit access declarations. `TraceCapture` is an opt-in in-process extension: no public diagnostic HTTP header or fake database trace. CLI `--local` uses an ephemeral loopback socket; it is not a remote network scan.
+Request spans/logs use the route pattern, method, ID, outcome, status and elapsed time. `TraceCapture` remains an opt-in in-process extension with a bounded event list and static stage/outcome labels. It records admission, authorization, extraction and terminal decisions; it does not pretend to instrument database calls or expose diagnostics through public request headers. Metrics and distributed trace propagation remain planned. See [ADR 0007](adr/0007-http-request-lifecycle.md).
 
-SQLx, Moka and reqwest are opt-in adapters within `apikit::integrations`; native driver types are retained. CLI owns its own HTTP client for loopback tests. TaskSupervisor is an independently owned cooperative async task group, not an implicit global runtime. See [V0.2-GUIDE.md](V0.2-GUIDE.md).
+## Contract registry and route identity
+
+`Endpoint` stores method/path, explicit access, declared success, optional smoke input and contract/version/deprecation metadata. `Contract` adds explicit JSON schemas, operation IDs and path metadata for OpenAPI 3.1 export. Smoke data is not serialized by route listings. Success status is an assertion target, not a runtime rewrite of every handler response; macros and automatic Rust type reflection remain planned.
+
+The CLI uses registered metadata to infer status and successful response schemas, but the real Axum router chooses execution. Static paths take precedence over parameter paths and HEAD may use GET. Built-in `/health/live` and `/health/ready` are reserved before user-endpoint inference: testing them with an explicit expected status cannot count as coverage of a parameterized user route or inherit its schema. A shared canonical public resolver and status/media-indexed response schemas remain gaps; explicit negative fixtures supply their own error schema.
+
+## CLI execution and fixture ownership
+
+The standalone launcher performs a bounded Cargo build and launches the exact emitted executable only after success. The embedded `run(Api)` entry point retains a shared lifecycle; `run_with_factory(factory, suite)` builds an inventory-only app, preflights runnable inputs/secrets/checks, then creates a fresh app and resource lifecycle per selected case. Factory code must select disposable resources: a new app pointing at a shared production database is not isolation. Unsafe methods, including negative tests, require both application isolation attestation and `--allow-write`.
+
+`check` and `routes` validate metadata without resource I/O. `doctor`/`health` start resources, observe live health and shut down; unprobed evidence is incomplete. Tests execute the real authorizer, extractors and handler; request-schema prevalidation must not prevent intentionally invalid input from reaching them. HTTP error normalization applies identically to CLI and served requests. Registered success schemas only apply at the declared success status and not automatically to HEAD or negative responses; an explicit schema may validate an error contract.
+
+In-process dispatch owns the Tower `oneshot` and body future. Local transport owns one ephemeral 127.0.0.1 HTTP/1 connection through Hyper and ends that connection before resource cleanup. Neither mode is a remote scanner, TLS/proxy check or guarantee of complete business-rule correctness. Response assertions use offline Draft 2020-12 validation without fetching network/filesystem schema references. Captured inputs, bodies and reports are bounded; secrets use environment references and redacted diagnostics.
+
+Normal machine commands emit one additive version-1 JSON envelope; continuous watch emits NDJSON. Exit precedence is runtime failure (3), assertion failure (1), incomplete/invalid scope (2), success (0). Skipped/empty tests cannot become a green result, and cleanup failures preserve prior assertion evidence. The launcher checks the report against process exit status and rejects polluted stdout.
+
+Watch belongs to the launcher because Rust handlers require recompilation. It debounces observed changes, serializes owned build/app processes, suppresses obsolete reports and uses full-suite fallback. One-shot `--changed` only narrows a dependency map whose completeness the app explicitly attests; unknown/shared/deleted input selects all cases. Native file events, compiler dependency analysis and arbitrary descendant-process cleanup remain outside this foundation. See [CLI-RUNNER.md](CLI-RUNNER.md) and [ADR 0003](adr/0003-cli-runner.md).
+
+## Verification and remaining boundaries
+
+The integrated CI runs committed-lock/source gates before independent core, HTTP and workspace jobs on Linux/Windows, plus the disposable PostgreSQL service test. Tests disabled or skipped by earlier failure are not evidence of success. [TESTING.md](TESTING.md) maps source suites to behaviors, and [VERIFICATION.md](../VERIFICATION.md) keeps baseline, individual PR and integration evidence separate.
+
+P0 remains incomplete. Streaming/server drain, continuous health, automatic resource/task restart, full auth providers, shared secret configuration, complete contract tooling, MSRV/publication decisions and license inventory, dependency audits and performance/memory/stress acceptance remain open. Logical concurrency/cache weights are not hard process-memory limits. Route authorization is not application-specific tenant/object authorization.

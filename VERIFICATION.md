@@ -1,73 +1,55 @@
-# APIKit 0.2.0 verification report
+# APIKit 0.2 integration verification
 
-Delivery status: **pre-alpha; local build and tests verified on 2026-12-09, and remote CI passed on `8e11dc5` (see the last section)**. This report describes the original source-only delivery of 0.2.0 and the verification that followed it.
+Status: **pre-alpha; combined-branch verification pending**. Individual PR success and baseline success do not prove the integrated branch. This report distinguishes observed CI, historical local evidence, new regression source and remaining gates. P0, production readiness and performance acceptance remain open.
 
-## Performed checks
+## Integration revision and CI
 
-- 6 TOML files parsed; workspace members and local dependency paths exist.
-- 13 local Markdown links resolved.
-- CI YAML parsed; two expected jobs present.
-- JSON fixtures parsed.
-- Four optional facade feature declarations and three adapter module files present.
+| Item | Current evidence |
+|---|---|
+| Initial observed main | `8e11dc5c940702275e69dc2f01c110b42bc3881a` |
+| Latest main incorporated | `a37c87733f1ce69af5dfbba02bb6fa9781dc33d3`; includes the existing owner-selected MIT OR Apache-2.0 license/package metadata |
+| Source PR heads | #1 `4e0e7f416115e257915bee54b0ad7998ebf6a015`; #2 `c955df840580fed5e90a20da02e4a1f1ef0bd329`; #3 `6824b396d5e3f2ac165b8b99ba9cc325e9049710` |
+| Integrated code | Original core/HTTP/CLI capabilities retained; resource-owner, loopback-lifetime and health-route inference regressions added. See [integration ledger](docs/INTEGRATION-PRS-1-2-3.md). |
+| Dependency/source checks | The combined CI checks the committed Cargo solution with `--locked` and full-workspace rustfmt. Any generated lock/format correction must be reviewed and committed; its artifact does not turn a failed run green. |
+| Integrated execution | **Pending**: record the final integration commit and its GitHub CI run here after execution. New test source is not a passing result. |
+| Local integration work | Source/contracts, remote PR trees and CI evidence reviewed; no local Cargo build/check/test/clippy run or local Rust execution is claimed. |
+| Publication/merge | Integration is a separate reviewable change; original PRs and main are not merged by this task. No package publication or new license decision. |
 
-## Source inventory
+The combined [Rust CI workflow](.github/workflows/ci.yml) retains Linux/Windows core tests + strict Clippy, independent HTTP default/all-feature tests + Clippy, full-workspace default/all-feature/no-default/Clippy gates, CLI smoke/fixture/listing checks and the explicit disposable PostgreSQL service test. Source failures remain red and downstream skips are not successes. Full-workspace formatting replaces the earlier core-only format scope. No failing test is ignored or disabled to make CI pass.
 
-| Metric | 0.1.0 | 0.2.0 |
-|---|---:|---:|
-| Files | 35 | 45 |
-| Rust source files | 12 | 21 |
-| Rust source lines (including comments/blank lines) | 1189 | 2265 |
-| Declared Rust test functions | 14 | 27 |
+## Observed upstream and baseline CI
 
-Test declarations are not passing tests. The PostgreSQL smoke is ignored by default and explicitly invoked by the CI service job.
+| Source revision | Observed run | Scope and result |
+|---|---|---|
+| Initial import `be21686bed25dd8f0789d61ac8820a19632c25b9` | [48293480828](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48293480828) | Ubuntu/Windows workspace compile failed with CLI `axum::serve` E0433; later steps skipped. PostgreSQL service job passed. Historical blocker, not an unresolved combined-CLI claim. |
+| Main `8e11dc5c940702275e69dc2f01c110b42bc3881a` | [48313631227](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48313631227) | Ubuntu/Windows `verify` and PostgreSQL service jobs succeeded. Main already corrected the original CLI Axum reference and carried a generated lockfile. |
+| PR #1 head `4e0e7f416115e257915bee54b0ad7998ebf6a015` | [48312125367](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48312125367) | Core formatting and Linux/Windows core tests + strict Clippy passed; 51 core tests per platform, none failed/ignored. PostgreSQL service job passed. Workspace jobs still failed at the old branch's CLI E0433; downstream workspace/CLI checks were not established by that run. |
+| PR #2 head `c955df840580fed5e90a20da02e4a1f1ef0bd329` | [HTTP 48312593080](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48312593080), [workspace 48312593058](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48312593058) | Independent HTTP default/all-feature/Clippy jobs succeeded on Linux/Windows. Workspace jobs failed at the old branch's same CLI E0433; PostgreSQL service job passed. |
+| PR #3 head `6824b396d5e3f2ac165b8b99ba9cc325e9049710` | [48312071572](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48312071572) | Ubuntu/Windows default/all-feature/check/test/Clippy and existing quickstart smoke steps succeeded; PostgreSQL service job succeeded. This is CLI-branch evidence before the integrated core/HTTP behavior. |
 
-## Not performed (as of 2026-12-09)
+The HTTP implementation was also verified at code commit `0ca63c72fc84a7d2d51b12623765f6698cae8c66` by [48311467300](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48311467300): 37 default tests and 39 all-feature tests passed per platform, with one PostgreSQL smoke ignored in the ordinary suite and explicitly passed in [48311467047](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48311467047). PR #2's later head changed verification documentation, not that HTTP implementation.
 
-- MSRV (the minimum supported Rust version).
-- Performance and memory benchmarks.
-- Independent security audit. No crates.io publishing. Public package name remains undecided. License: MIT OR Apache-2.0.
+## Dependency provenance
 
-## Known boundaries
+Main's pre-integration lockfile and PR #1's lockfile were compared and match. PR #1's original generated solution came from [bootstrap CI 48309001662](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48309001662), with artifact `16286937288` and verified archive SHA-256 `10fda8345a3915ea33e39195d8f171a301d17fa07daafcf79145e941ad87abd6`. That temporary bootstrap workflow was removed.
 
-- Cancellation of the entire startup future is not a universal rollback guarantee. No autonomous failed-resource replacement, poller, or global drain deadline. Resource and handler deadlines require cooperative async operations.
-- TaskSupervisor must be explicitly owned/drained; it does not discover arbitrary spawned work.
-- OpenAPI export is a metadata subset; no automatic model reflection/security schemes/full schema validation.
-- Local HTTP tests are loopback-only and do not exercise TLS/proxy or remote deployment. No protected positive fixture support, per-case resource isolation, watcher or live remote test.
-- Moka weights are not hard RAM limits; no distributed cache/HTTP cache yet. PostgreSQL default TCP TLS verification is configured but not tested. Native driver behavior and feature compatibility require real Cargo verification.
-- CLI JSON report shape gained a version and new fields; readiness/doctor semantics changed. Pre-alpha public Endpoint fields expanded.
+PR #3 adds offline `jsonschema` and the owned `hyper`/`hyper-util` transport. The integration centralizes their existing versions/features in workspace dependencies and reconciles the lockfile using Cargo through CI. Core Tokio `test-util` remains dev-only; CLI process/I/O features remain scoped to the CLI. No dependency version/checksum is fabricated, and optional facade adapters remain optional. The toolchain selector remains `stable`; a supported MSRV is not yet established.
 
-## First verification locally
+## Historical main local-verification record
 
-```sh
-cargo fmt --all
-cargo check --workspace --all-targets
-cargo test --workspace --all-targets
-cargo check --workspace --all-targets --all-features
-cargo test --workspace --all-targets --all-features
-cargo clippy --workspace --all-targets --all-features
-```
+The report committed on the earlier main revision recorded local Linux verification on 2026-12-09 with Cargo/rustc 1.100.1 and a disposable PostgreSQL 16 container. It reported formatting, default/all-feature/no-default checks, Clippy and quickstart smoke success; 24 default tests and 26 all-feature tests passed, with the PostgreSQL smoke explicitly run separately. It also recorded the minimal facade feature graph without SQLx/Moka/reqwest and a Cargo-generated lockfile.
 
-Then run the CLI examples in [docs/V0.2-GUIDE.md](docs/V0.2-GUIDE.md) and isolated PostgreSQL smoke. Commit generated Cargo.lock after success; enable blocking formatting/locked CI after the first verified pass. All remaining gates in ROADMAP intentionally stay open.
+This is retained historical evidence from [that main report](https://github.com/ugur-murat-alt/ApiKit/blob/8e11dc5c940702275e69dc2f01c110b42bc3881a/VERIFICATION.md), not an integration-session rerun and not a test count for the expanded code. The original source-only delivery and its old inventory/limitations are available in [the import report](https://github.com/ugur-murat-alt/ApiKit/blob/be21686bed25dd8f0789d61ac8820a19632c25b9/VERIFICATION.md); obsolete absence-of-lock/fixture/cancellation statements are not current contracts.
 
-## Local verification, 2026-12-09
+## New integration regression scope
 
-Environment: Linux, the stable toolchain pinned in `rust-toolchain.toml` (cargo and rustc 1.100.1), 16 CPUs, Docker 29.1.3 for the PostgreSQL smoke. Commands ran from the repository root.
+`crates/apikit/tests/core_runtime_integration.rs` tests startup handoff cancellation, dropped facade owner, unpolled and cancelled shutdown, typed stop failures, cancelled serve before binding, failed bind cleanup and active-handler drain before resource stop. `crates/apikit-cli/tests/runtime_contracts.rs` tests static health-route inference/coverage, normalized HTTP errors/limits/HEAD in both transports and cancelled fixture handler-drop ordering. See [TESTING.md](docs/TESTING.md) for all original suites and [integration ledger](docs/INTEGRATION-PRS-1-2-3.md) for exact names.
 
-| Check | Result |
-|-|-|
-| `cargo fmt --all` | 20 files changed by formatting; `apikit-cli/src/lib.rs` also carries the fix below |
-| `cargo check --workspace --all-targets` | First run failed: `apikit-cli` called `axum::serve` with no `axum` name in scope. Fixed by calling `apikit::axum::serve` (no new dependency); then passed with no warnings |
-| `cargo check -p apikit --no-default-features` | Passed |
-| `cargo check --workspace --all-targets --all-features` | Passed, no warnings |
-| `cargo test --workspace --all-targets` | 24 passed, 0 failed |
-| `cargo test --workspace --all-targets --all-features` | 26 passed, 0 failed, 1 ignored (the PostgreSQL smoke, next row) |
-| `postgres_service_smoke` (`--features postgres`, `-- --ignored`) | Passed against a disposable `postgres:16` container started with the CI settings |
-| `cargo clippy --workspace --all-targets --all-features` | No warnings |
-| The 8 quickstart commands from `ci.yml` | All returned `ok: true`; the `test` reports show `exit_code` 0; `test --all --allow-write` passed 3 of 3 |
-| `cargo tree -e features -p apikit --no-default-features` | No `sqlx`, `moka` or `reqwest` in the minimal graph |
+## Remaining verification and behavior limits
 
-`Cargo.lock` came from the first resolution (260 packages) and is committed on its own.
-
-Remote CI run [48293480828](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48293480828) on `be21686` (before the fix above): the `verify` jobs on Ubuntu and Windows failed at `cargo check`, so their later steps were skipped; `postgres-integration` passed.
-
-Remote CI run [48313631227](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48313631227) on `8e11dc5` (the fix above): `verify` on Ubuntu and Windows and `postgres-integration` all succeeded.
+- Combined CI must be green on the final integration commit; earlier PR results cannot stand in for it. MSRV, individual optional-feature matrix, dependency/security audit, stress/soak, benchmarks and memory measurements remain open.
+- Async cleanup needs a live Tokio runtime and cooperative adapters. Raw `RunningResources` drop is not explicit shutdown. The facade retains ownership, but callers should await shutdown to inspect errors; runtime/process exit and non-yielding/blocking work cannot receive a cleanup guarantee.
+- The resource cleanup budget starts when cleanup begins. Total graceful HTTP/server/response-stream drain and total CLI suite duration remain separate, unimplemented bounds. Cancellation cannot undo committed external effects.
+- Recovery is explicit/in-place and probes the whole graph; it cannot recover a failed-start handle, replace registry handles, retry writes or create a monitor/backoff policy. TaskSupervisor does not discover arbitrary detached tasks or establish a process-memory limit.
+- Factories must choose disposable dependencies; shared external stores are not reset automatically. Remote live/TLS/proxy tests, automatic property/fault generation, shared typed secret provider and complete contract generation/compatibility remain pending.
+- MIT OR Apache-2.0 is inherited from main. Publication/package-name decisions and a stable release remain outside this integration; all packages remain unpublished.

@@ -1,42 +1,44 @@
 # Feature inventory
 
-`Seed`: implemented source, not build-verified. `Partial`: seed subset, listed gap. `Planned`: roadmap only. All names are working names; do not invent a crate or command merely because it appears here.
+`Implemented` means the stated bounded capability exists. `Partial` means the broader area has the explicit gaps in the last column. `Planned` means roadmap only. Implementation status and CI verification are separate: see [VERIFICATION.md](../VERIFICATION.md) for exact commits and results, and [ROADMAP.md](../ROADMAP.md) for phase acceptance gates. No production-readiness or performance claim follows from this inventory.
 
-| Area | Status | Current behavior / remaining work |
-|---|---|---|
-| HTTP runtime (Axum/Tower/Tokio) | Seed | Managed GET/POST/PUT/PATCH/DELETE; explicit access; JSON, no streaming SLA |
-| Resource DAG / Registry | Partial | Bounded parallel waves, required/optional, typed registry, sibling rollback, reverse stop, on-demand probes; cancellation of entire startup and active recovery pending |
-| Request lifecycle | Partial | ID, deadline, concurrency/body limits, logs, opt-in stage capture; cancellation propagation and streaming budgets pending |
-| Error handling | Partial | RFC 9457 shape for managed errors; not every Axum rejection, 405 or body-limit response normalized |
-| Validation | Partial | Explicit `Validate`, `ValidatedJson/Query/Path`; derive and schema validation pending |
-| Auth / authorization | Partial | Authorizer hook and missing-provider rejection; no built-in auth provider, principal context or object-level policy yet |
-| Policy profiles, API version/deprecation | Partial | Named shared capacity/deadline/access profiles, version metadata and explicit deprecation; route versioning and further policy controls pending |
-| Configuration/secret provider | Partial | Programmatic bounded `Config`; env/file profiles, secret provider pending |
-| Resource budget | Partial | No handler waiting queue; handler cap/deadline/body limit, per-resource timeouts; per-dependency/stream/drain limits pending |
-| Health manager | Partial | On-demand bounded probes, dependency propagation, required/optional readiness, explicit unprobed status; polling/hysteresis/restart pending |
-| Task supervisor | Partial | Owned bounded JoinSet, cancellation, drain, abort and counts; global integration/restart policy pending |
-| Resilience | Planned | Retry/circuit/bulkhead/jitter/deadline/degrade |
-| Macros | Planned | Endpoint/model/validation macros, compile diagnostics |
-| OpenAPI / compatibility | Partial | OpenAPI 3.1 registered metadata with explicit JSON schemas, path parameters, operation ID, deprecation; derive/security schemes/full validation/compatibility pending |
-| SQLx | Partial | Opt-in PostgreSQL/SQLite native pools, lifecycle, health, bounds, PostgreSQL VerifyFull default; MySQL/migration/transaction utilities pending |
-| HTTP cache | Planned | RFC 9111, ETag, Vary, 304 |
-| Memory cache | Seed | Optional Moka TTL/TTI, weighted capacity, size limits, explicit get/load/invalidate; distributed/HTTP cache and freshness policy pending |
-| Distributed cache | Planned | Redis/Valkey, namespaces, invalidation, L1/L2 |
-| HTTP client | Partial | Optional managed reqwest/rustls, timeout, no automatic redirects/proxy, idle-pool limit; app-controlled egress, body limits and active concurrency pending |
-| Rate limiting | Planned | Local/distributed, per-key budgets |
-| Idempotency | Planned | Explicit scoped storage/claim/replay |
-| Pagination/filtering/sorting | Partial | Bounded offset pagination and overfetch; cursor/filter/sort pending |
-| Observability | Partial | Structured request log + bounded in-process stage trace; metrics, exporters and distributed spans pending |
-| Audit trail | Planned | Actor/action/outcome, redaction |
-| CLI / in-process call and smoke test | Seed | routes/check/doctor/health/openapi/call/trace/test/serve, JSON pointer assertions, duration threshold, inferred status, report version, exit codes, write opt-in |
-| Local/live/watch/changed/trace test modes | Partial | Local ephemeral real HTTP and opt-in in-process trace; external live/watch/changed/auth fixture pending |
-| CLI generator/build/bench/migrate/health | Planned | Explicit subcommands and safety gates |
-| Test harness/fault simulation | Partial | Rust tests, loopback mode, SQLite and PostgreSQL service checks, smoke fixtures; per-case isolation, schema checks and injection pending |
-| SDK generation | Planned | Existing generator integration |
-| WebSocket/SSE/gRPC | Planned | Transport-specific resource constraints |
-| Jobs/events/outbox/webhooks/storage | Planned | Optional adapters; explicit delivery guarantees |
-| Plugin interface | Planned | Compile-time Rust registration first |
+| Area | Status | Current behavior | Remaining work / limits |
+|---|---|---|---|
+| HTTP runtime | Partial | Axum/Tower/Tokio managed GET/POST/PUT/PATCH/DELETE; per-method access/budgets; HEAD follows GET; managed 404/405 fallbacks | Stream/connection/CPU limits and bounded server drain |
+| Resource DAG / registry | Partial | Bounded startup waves, immutable typed registry, required/optional behavior, sibling rollback, cancellation-safe result ownership, global startup/shutdown budgets and reverse cleanup | Failed-start handle replacement, automatic recovery policy, stress/soak |
+| Resource state / recovery | Partial | Startup evidence retained separately from current state/reason/transition count; explicit opt-in bounded in-place recovery with post-health proof | Event streaming, scheduled retries/backoff, recovery of resources that never started |
+| Request lifecycle | Partial | Request ID, one absolute deadline, cooperative cancellation on completion/timeout/future drop, ordered admission/auth/extraction/response stages | Streaming lifetime, complete wire-disconnect detection, detached/blocking-work ownership |
+| Error handling | Partial | Correlated RFC 9457 `ApiError`; normalized 404/405/413/raw extractor errors; semantic headers preserved; readiness and explicit app problems retained | App-owned problem validation/redaction and failures after response headers remain outside normalization |
+| Validation | Partial | `Validate`, `ValidatedJson/Query/Path`; CLI offline Draft 2020-12 response schemas, JSON-pointer/header/content-type assertions | Derives, complete request/runtime response schema enforcement, external/dynamic schema refs |
+| Auth / authorization | Partial | Explicit access, fail-closed missing provider/profile-access checks, deadline-bound authorizer, method/HEAD enforcement; CLI credentials use real middleware | Built-in providers, verified principal context and app-specific object/tenant policies |
+| Policy profiles / endpoint limits | Partial | Shared named-profile capacity/deadline/access; typed application → profile → endpoint tightening with widening rejection; route version/deprecation metadata | Full resolved-policy inventory, richer policy tiers and route versioning |
+| Configuration / secrets | Partial | Bounded programmatic `Config`; CLI env-backed sensitive headers/bearer references and bounded/redacted reports | Shared typed secret provider, env/file precedence, environment profiles |
+| Resource budgets | Partial | Non-waiting scoped request admission, absolute request deadline/body cap; per-resource and global lifecycle budgets | Dependency/CPU/response-stream budgets; server drain and process-RSS bounds |
+| Health manager | Partial | On-demand bounded probes, dependency propagation, required/optional readiness, explicit unprobed evidence and terminal-state protection | Polling/hysteresis, whole-probe public deadline, automatic recovery/restart |
+| Task supervisor | Partial | Owned named JoinSet tasks, IDs, bounded admission/completion records, visible eviction, failure policy, timeout/panic/abort outcomes and resumable absolute-deadline drain | Whole-app integration, restarts, blocking-work isolation; arbitrary detached work is not discovered |
+| Resilience | Planned | No blanket retry or automatic application-operation replay | Explicit retry/circuit/bulkhead/jitter/degrade policies |
+| Macros | Planned | Builder remains canonical | Endpoint/model/validation derives and compile diagnostics |
+| OpenAPI / compatibility | Partial | OpenAPI 3.1 inventory, explicit JSON schemas, path parameters, operation IDs, version/deprecation; CLI registered success-schema checks | Derives, status/media schema alternatives, auth schemes, lint/compatibility gates |
+| SQLx | Partial | Opt-in native PostgreSQL/SQLite pools, lifecycle/health/bounds; VerifyFull TCP default; disposable service test | MySQL, migrations, transaction helpers and production TLS/failure validation |
+| HTTP cache | Planned | No implicit response cache | RFC 9111, ETag/Vary/304, privacy/freshness/invalidation |
+| Memory cache | Implemented | Optional Moka TTL/TTI, weighted capacity, bounded values, explicit get/load/invalidate and coalesced loads | Weights are not RSS limits; caller owns tenancy and invalidation; HTTP/distributed cache is separate |
+| Distributed cache | Planned | No Redis/Valkey adapter | Namespaces, invalidation, L1/L2 and failure policies |
+| HTTP client | Partial | Optional managed native reqwest/rustls client, timeout, disabled automatic redirects/proxy, idle-pool limit | App-controlled egress, active concurrency/response bounds and automatic outbound context propagation |
+| Rate limiting | Planned | Capacity shedding is not a rate quota | Bounded per-key local/distributed quotas |
+| Idempotency | Planned | No exactly-once guarantee | Explicit scoped atomic claim/replay/storage policies |
+| Pagination / filtering / sorting | Partial | Bounded offset pagination and overfetch | Cursor, filtering and sorting helpers |
+| Observability | Partial | Request spans/outcomes, correlated errors and bounded in-process stage traces including rejection/cancellation | Metrics, exporters, distributed context and measured performance |
+| Audit trail | Planned | Regular logs are not an audit store | Actor/action/outcome, redaction and retention/persistence |
+| Embedded CLI / reports | Partial | `routes/check/doctor/health/openapi/call/trace/test/serve`; additive v1 envelopes, stable exits; skipped/empty/unprobed outcomes stay incomplete | Full future command set; human/business-rule correctness is not implied by status/schema checks |
+| Fixture / response runner | Partial | Strict fixture v1, env credentials, negative requests through real middleware, per-case factory lifecycles, schema/header/JSON assertions and cleanup evidence | Factory must select disposable resources; legacy `run(Api)` shares resources; transactional and non-resource setup/teardown pending |
+| Local / changed / watch modes | Partial | Owned single-connection HTTP/1 loopback; in-process trace; explicit complete changed map with full fallback; serial fresh-build watch | Remote live/TLS/proxy, native file events, compiler-derived map and dependency-aware watch narrowing |
+| CLI generator / build / bench / migrate | Planned | Launcher has an internal bounded Cargo build; this is not a standalone `build` command | Standalone tooling and scaffolding commands |
+| Test harness / fault simulation | Partial | Deterministic resource/request/CLI failure regressions, SQLite and explicit PostgreSQL service checks | Automatic property/fault generation, transactional fixtures, comprehensive stress/soak |
+| SDK generation | Planned | No generated SDK | Existing generator integration and compatibility validation |
+| WebSocket / SSE / gRPC | Planned | No stream-specific contract | Transport-specific ownership, quotas and shutdown |
+| Jobs / events / outbox / webhooks / storage | Planned | TaskSupervisor is an in-process task owner | Explicit adapter delivery/transaction guarantees |
+| Plugin interface | Planned | No runtime plugin loader | Compile-time trait registration first |
 
 ## Workspace boundary
 
-Current: `apikit-core`, `apikit`, `apikit-cli`, `quickstart` example. Prefer modules before crates; split only when feature isolation, compile-time macros, public API or ownership warrants it. Candidate future crates: `apikit-macros`, `apikit-openapi`, `apikit-testing`, `apikit-sqlx`, `apikit-cache`, `apikit-auth`, `apikit-observability`, `apikit-client`. Never add empty crates merely to match the roadmap.
+Current members: `apikit-core`, `apikit`, `apikit-cli`, and the `quickstart` example. Core stays transport-independent; optional facade adapters use feature flags; CLI is an optional consumer of the same public app/router/lifecycle. Prefer modules before crates. Split only for feature isolation, compile-time macros, public API or clear ownership; do not add empty crates to match future roadmap names.

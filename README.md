@@ -4,63 +4,50 @@
 
 APIKit HTTP motoru veya ORM değildir. Axum, Tower ve Tokio üzerinde uygulamanın ihtiyaç duyduğu ortak API davranışlarını tanımlar, kaynakları yönetir ve CLI üzerinden doğrular. İş mantığı ve veri modeli uygulamaya aittir.
 
-> Durum: 0.2.0 genişletilmiş kaynak kodu (pre-alpha). Cargo derlemesi ve testleri 9 Aralık 2026'da yerel olarak geçti (ayrıntı: VERIFICATION.md); uzak CI 8e11dc5 üzerinde yeşil oldu (run 48313631227). Production-ready kabul edilmemelidir. Paket adı geçicidir; crates.io isim uygunluğu kararlaştırılmamıştır. Tüm paketler `publish = false`.
+> Durum: **0.2.0 pre-alpha.** Core, HTTP ve CLI geliştirmelerinin ayrı CI kanıtları mevcut; bütünleşik dalın doğrulaması [VERIFICATION.md](VERIFICATION.md) içinde ayrı izlenir. P0 ve production-readiness kabulü tamamlanmış değildir. Mevcut `main` dalındaki ürün sahibi kararıyla lisans **MIT OR Apache-2.0**; bu entegrasyon lisans kararı değiştirmez. Paket adı/yayımlama ve MSRV kararı açık; tüm paketler `publish = false`.
 
-## İlk uygulanan özellikler
+## Uygulanan temel yetenekler
 
-- Tip güvenli, isimlendirilmiş kaynak kayıt sistemi; bağımlılık grafiği, sınırlı paralel topolojik başlangıç, required/optional davranışı, başarısız başlangıçta rollback ve ters sırada kapatma.
-- Axum tabanlı API builder; endpoint envanteri, açık erişim politikası zorunluluğu, korumalı endpoint için yetkilendirici arayüzü.
-- JSON doğrulama extractor'ı ve RFC 9457 biçimli kontrollü hata yanıtları; istek ID'si, deadline bağlamı, eşzamanlı handler bütçesi, body limiti ve yapılandırılmış loglar.
-- Graceful shutdown (SIGINT/SIGTERM); istek üzerine sağlık durumu ve kaynak tanılama.
-- CLI: `routes`, `check`, `doctor`, `health`, `openapi`, `call`, `trace`, `test`, `serve`. In-process test sunucu/port gerektirmez; JSON raporları ve anlamlı exit code'lar.
-- Harici hizmet gerektirmeyen örnek ürün API'si; lifecycle, HTTP ve CLI testleri; Linux/Windows CI.
+- **Core yaşam döngüsü:** tip güvenli kaynak DAG'ı, sınırlı paralel başlangıç, required/optional davranışı, başarılı kardeşleri koruyan rollback, iptal güvenli sonuç sahipliği ve ayrı global startup/shutdown deadline'ları. Canlı durum/son geçiş kayıtları ve açıkça etkinleştirilen tek denemeli in-place recovery.
+- **HTTP ve policy:** aynı merkezi request lifecycle üzerinden global → paylaşılan profil → endpoint kapasitesi, tek mutlak deadline, işbirlikçi iptal ve `RequestLimits` ile yalnız daraltılabilen timeout/concurrency/body sınırları. Açık erişim politikası, korumalı endpoint için zorunlu authorizer; HEAD, GET'in erişim ve bütçesini kullanır.
+- **Hata ve doğrulama:** `ValidatedJson/Query/Path`, kontrollü `ApiError`, request ID ile ilişkili RFC 9457 yanıtları; 404/405/413 ve ham extractor hatalarının normalizasyonu. Özel problem olmayan 4xx/5xx gövdeleri artık güvenli genel hataya dönüşür; uygulama kontrollü ayrıntı için `ApiError` kullanabilir.
+- **TaskSupervisor:** sınırlı görev sahipliği, isim/ID, görünür kayıpla sınırlı tamamlanma kayıtları, panic/timeout/abort ayrımı ve isteğe bağlı kardeş görev iptali. Mutlak deadline ile durdurma sürdürülebilir; tüm uygulama görevlerini otomatik keşfetmez.
+- **CLI/test runner:** `routes`, `check`, `doctor`, `health`, `openapi`, `call`, `trace`, `test`, `serve`; pozitif/negatif fixture'lar, vaka başına factory izolasyonu, environment credential referansları, header/JSON/şema kontrolleri, sahipli loopback HTTP, sürümlü raporlar ve watch/değişiklik seçimi temeli.
+- **Contract ve adaptörler:** OpenAPI 3.1 envanteri, açık JSON şemaları/operation ID/version/deprecation; opsiyonel SQLx PostgreSQL/SQLite, Moka cache ve reqwest client. Kaynak kaydı tek başına I/O başlatmaz. Sınırlı offset sayfalama `PageQuery` ve `Page::from_overfetch` ile kullanılabilir.
 
-Uygulanan, kısmen uygulanan ve planlanan özelliklerin ayrımı [ROADMAP.md](ROADMAP.md) ve [docs/FEATURES.md](docs/FEATURES.md) içindedir.
+`RunningApi`, Core'un başarılı başlangıçtan devrettiği cleanup sahipliğini korur. Açık shutdown hataları çağırana döner; düşürülen uygulama/CLI bekleyicileri canlı Tokio runtime üzerinde mevcut core cleanup'ını başlatır. HTTP serve iptalinde kaynaklar, kabul edilmiş isteklerin graceful drain süreci bitene kadar tutulur. Bu süreç için toplam server/stream drain üst sınırı henüz yoktur; iptal tamamlanmış dış yan etkileri geri almaz.
 
-## 0.2.0 ile eklenenler
-
-- **Resource lifecycle:** bağımsız kaynakları en fazla belirlenen paralellik kadar başlatma, gerekli kaynak başarısızlığında aynı grubun başarılı kardeşlerini de rollback etme; on-demand sağlık kontrolü, başarısız bağımlılığın bağlı kaynağın sağlığına yansıması. `Unprobed` durumunu gizleme. `resource_parallelism(4)` varsayılan, 1..=64 arası yapılandırılabilir.
-- **Policy profiles:** isimli erişim, eşzamanlı handler ve deadline politikaları; birden fazla endpoint aynı kapasite havuzunu paylaşır. Global bütçeden daha geniş limit tanımlanamaz.
-- **TaskSupervisor:** ayrı sahipli, sınırlı async görev grubu, işbirlikçi iptal ve süre sınırlı abort. Uygulama bunu sahiplenir ve resource shutdown sırasında çağırır; otomatik tüm uygulama görevlerini keşfetmez.
-- **Validation:** `ValidatedJson`, `ValidatedQuery`, `ValidatedPath`; sınırlı offset sayfalama `PageQuery` ve `Page::from_overfetch`.
-- **OpenAPI 3.1:** tek kayıt envanterinden `Contract` üzerinden şema ve operation ID eklenebilir. Şimdilik eksiksiz otomatik tip yansıması, security schemes ve şema testleri yok; üretilen belgenin metadata alt kümesi olduğu işaretlenir.
-- **Opsiyonel adaptörler:** PostgreSQL / SQLite (SQLx), Moka bellek cache ve reqwest HTTP client. Bunlar kayıt edilmedikçe I/O başlamaz; default `apikit` feature setine dahil değiller.
-- **CLI:** otomatik beklenen status, JSON pointer eşitliği, süre bütçesi, gerçek loopback HTTP, aşama izleme, versiyonlu JSON rapor, health ve OpenAPI çıktısı. Harici URL taraması veya üretim yazma testleri yok.
-
-Örnekler ve sınırlar: [0.2.0 geliştirme kılavuzu](docs/V0.2-GUIDE.md).
+Durum ve kalan kapsam: [ROADMAP.md](ROADMAP.md), [özellik envanteri](docs/FEATURES.md). Kullanım: [Core lifecycle](docs/CORE-LIFECYCLE.md), [HTTP/adaptör kılavuzu](docs/V0.2-GUIDE.md), [CLI/test runner](docs/CLI-RUNNER.md). PR kökenleri ve entegrasyon kararları: [entegrasyon kaydı](docs/INTEGRATION-PRS-1-2-3.md).
 
 ## Başlangıç
 
 Rust stable + Cargo kurulu olmalıdır. Depo kökünde:
 
 ```sh
-cargo check --workspace --all-targets
-cargo test --workspace --all-targets
-cargo test --workspace --all-targets --all-features
-cargo run -q -p quickstart -- routes
-cargo run -q -p quickstart -- check
-cargo run -q -p quickstart -- doctor --json
-cargo run -q -p quickstart -- call GET /v1/products/1
-cargo run -q -p quickstart -- test GET /v1/products/1 --assert-json /id=1 --json
-cargo run -q -p quickstart -- test GET /v1/products/1 --local --assert-json /id=1 --json
-cargo run -q -p quickstart -- trace GET /v1/products/1 --json
-cargo run -q -p quickstart -- openapi --pretty
-cargo run -q -p quickstart -- test --all --allow-write --json
-cargo run -q -p quickstart -- serve --addr 127.0.0.1:8080
+cargo run --locked -q -p quickstart -- routes
+cargo run --locked -q -p quickstart -- check
+cargo run --locked -q -p quickstart -- doctor --json
+cargo run --locked -q -p quickstart -- call GET /v1/products/1
+cargo run --locked -q -p quickstart -- test GET /v1/products/1 --assert-json /id=1 --json
+cargo run --locked -q -p quickstart -- test GET /v1/products/1 --local --assert-json /id=1 --json
+cargo run --locked -q -p quickstart -- trace GET /v1/products/1 --json
+cargo run --locked -q -p quickstart -- openapi --pretty
+cargo run --locked -q -p quickstart -- test --all --allow-write --json
+cargo run --locked -q -p quickstart -- serve --addr 127.0.0.1:8080
 ```
 
-İlk çalıştırmada Cargo bağımlılıkları indirir ve derler. Sonraki testleri derlenmiş uygulama binary'si üzerinden de çalıştırabilirsin. İlk başarılı çözümlemeden sonra oluşacak `Cargo.lock` dosyasını repoya commit et. Cargo.lock 9 Aralık 2026'da yerel olarak üretildi ve repoya eklendi.
+İlk çalıştırmada Cargo, commit edilmiş `Cargo.lock` üzerinden bağımlılıkları indirir ve derler. Sonraki testler derlenmiş uygulama binary'si üzerinden çalıştırılabilir. Kapsamlı workspace/default/all-feature ve platform doğrulaması [GitHub CI](.github/workflows/ci.yml) tarafından yürütülür; her komut öncesi tekrar build/check/test döngüsü gerekmez.
 
 Bağımsız CLI'ı kurmak için:
 
 ```sh
-cargo install --path crates/apikit-cli
+cargo install --locked --path crates/apikit-cli
 apikit --bin quickstart routes
 apikit --bin quickstart test GET /v1/products/1 --expect 200
 apikit --bin quickstart test --all --allow-write --json
 ```
 
-CLI aslında uygulama binary'sini Cargo ile çalıştırır. Uygulama `apikit_cli::run(api)` çağrısıyla bu komutları sunar. Bir dış CLI binary'sinin derlenmiş Rust router'ına kendiliğinden eriştiği varsayılmaz. Daha hızlı tekrarlar için `cargo build -p quickstart` sonrası `./target/debug/quickstart test ...` (Windows: `target\debug\quickstart.exe`) kullanılır.
+Launcher uygulamayı Cargo ile derleyip doğrulanmış artifact'i çalıştırır; derleme başarısızsa eski binary'yi çalıştırmaz. Uygulama `apikit_cli::run(api)` veya vaka başına yeni kaynak kuran `apikit_cli::run_with_factory(factory, suite)` çağrısıyla komutları sunar. Daha hızlı tekrarlar için derlenmiş `./target/debug/quickstart test ...` (Windows: `target\debug\quickstart.exe`) kullanılabilir.
 
 ## Uygulama arayüzü (mevcut kaynak kodu)
 
@@ -80,14 +67,25 @@ Kaynak adaptörü, validation ve state kullanımı için [quickstart](examples/q
 
 ## CLI test sözleşmesi
 
-- `call`: HTTP status, süre, request ID ve sınırlı yanıt gövdesi. Hassas yanıtlar stdout'a çıkabilir; sadece güvenli ortamlarda çalıştır.
-- `test METHOD PATH [--expect STATUS]`: kayıtlı endpoint'in beklenen durum kodunu otomatik kullanır; override mümkündür. `--assert-json /id=1` ve `--max-ms 100` desteklenir. Negatif senaryolar da test edilebilir.
-- `test --all`: public GET'lerde statik yol, diğer durumlarda tanımlı smoke fixture. Atlanan testler başarı sayılmaz. Tek `test --all` çalıştırmasında seçili kaynaklar ortaktır; case başına yeniden izolasyon henüz yoktur.
-- Yazma istekleri için hem `--allow-write` hem uygulamanın gerçekten izole test kaynağı seçerek `.isolated_test_environment(true)` bildirmesi gerekir. Bu mekanizma sandbox değildir. GET semantiği uygulamanın sorumluluğudur.
-- `--json`: CLI yapılandırılmış `report_version: 1` sonuç üretir; loglar stderr'e yönlendirilir. Uygulama/adaptörler stdout'u kirletmemelidir.
-- Exit code: 0 başarı, 1 doğrulama/test hatası, 2 eksik kapsam/geçersiz kullanım, 3 çalışma veya kaynak hatası. Cargo launcher ve clap kendi hata kodlarını da üretebilir.
+- `call`: HTTP status, süre, request ID ve sınırlı yanıt gövdesi. Çözümlenen secret değerleri ve yaygın hassas JSON alanları maskelenir; uygulamaya özgü diğer veriler çıktı olabilir.
+- `test METHOD PATH [--expect STATUS]`: beklenen status'u endpoint'ten alır. `--assert-json`, `--assert-header`, `--schema`, `--max-ms` ve `--timeout-ms` destekler. Kayıtlı başarı şeması otomatik kontrol edilir; negatif durumlara başarı şeması uygulanmaz. `--raw-body` gerçek extractor üzerinden hatalı JSON testi sağlar.
+- `test --all`: kayıtlı pozitif/negatif fixture'ları ve eksik pozitif kapsam için smoke vakalarını çalıştırır. `--fixtures FILE`, `--case ID`, `--list` desteklenir. Atlanan testler görünürdür ve başarı sayılmaz. Quickstart factory kullanır; her vaka kaynaklarını başlatıp kapatır. Eski `run(Api)` girişi ortak lifecycle davranışını korur ve raporda `isolation: "shared"` yazar.
+- `--header NAME=VALUE`, `--header-env NAME=ENV`, `--bearer-env ENV`: gerçek request/middleware üzerinden header ve auth. Hassas header'larda düz metin kabul edilmez; referanslar çalıştırma sırasında çözülür.
+- Yazma istekleri hem `--allow-write` hem gerçekten izole kaynak seçen uygulamanın `.isolated_test_environment(true)` bildirimini gerektirir. Negatif testlerde de bu koşul geçerlidir; bu mekanizma sandbox değildir.
+- `test --all --changed PATH`: ancak tamlığı açıkça beyan edilen bağımlılık eşlemesi güvenilir olduğunda daraltır; eksik, ortak veya bilinmeyen değişiklikte tüm envanteri seçer. `apikit --bin quickstart watch -- test --all --json` yeniden derleyip çalıştırır; watch temeli her değişimde tüm suite'e döner.
+- `--json`: `report_version: 1`, `command`, `ok`, `exit_code` alanları tutarlıdır. Test raporu seçim nedenini, atlanan vakaları, assertion ve lifecycle hatalarını içerir. Normal komut tek JSON, sürekli watch satır başına JSON üretir. Loglar stderr'e gider; uygulama/adaptör stdout'u rapor kanalıdır.
+- Exit code: 0 başarı, 1 doğrulama/test hatası, 2 eksik kapsam/geçersiz kullanım, 3 çalışma/derleme/kaynak hatası. Test önceliği 3 > 1 > 2 > 0. `doctor`/`health`, yalnız başlangıç kanıtı olan `Unprobed` kaynakları eksik doğrulama (2) sayar.
 
-In-process test HTTP handler/middleware ve gerçek seçili bağımlılıkları çalıştırır; ağ, proxy, TLS, wire protocol veya iş kurallarının tamamını kanıtlamaz. Yerel gerçek HTTP testi `--local` ile desteklenir. Tam otomatik şema testleri, uzak canlı API ve watch modu roadmap'tedir.
+In-process test gerçek handler/middleware ve seçili bağımlılıkları çalıştırır; tek başına iş kurallarının tamamını kanıtlamaz. `--local` sahipli tek HTTP/1 loopback bağlantısı kullanır. Uzak canlı API, TLS/proxy testleri, request şemasından otomatik test üretimi ve otomatik Rust bağımlılık analizi bu kapsamda yoktur.
+
+```sh
+./target/debug/quickstart test --all --fixtures examples/quickstart/fixtures/test-suite.json --allow-write --json
+./target/debug/quickstart test --case products.missing --json
+./target/debug/quickstart test --list --json
+apikit --bin quickstart watch --once -- test --all --allow-write --json
+```
+
+Fixture örneği aynı ürün ID'sini iki ayrı vakada oluşturur; her vakada yeni in-memory kaynak kurulduğu için ikisi de 201 bekler. Ortak kalıcı veya production kaynağı seçen factory izolasyon sağlamış sayılmaz.
 
 ## Tasarım dokümanları
 
@@ -97,8 +95,9 @@ In-process test HTTP handler/middleware ve gerçek seçili bağımlılıkları �
 - [docs/TESTING.md](docs/TESTING.md): test ve performans stratejisi
 - [docs/SECURITY.md](docs/SECURITY.md): güvenlik varsayımları ve sınırlar
 - [docs/adr](docs/adr): mimari karar kayıtları
+- [docs/INTEGRATION-PRS-1-2-3.md](docs/INTEGRATION-PRS-1-2-3.md): PR kökenleri, sözleşme düzeltmeleri ve doğrulama kapsamı
 - [AGENTS.md](AGENTS.md): kodlama ajanlarının uyması gereken geliştirme kuralları
 
-## İlk GitHub commit
+## Katkı ve yayımlama
 
-Arşivi aç, `apikit` klasörünü depo kökü yap. `cargo fmt --all`, `cargo check --workspace --all-targets`, `cargo test --workspace --all-targets` çalıştır. Cargo.lock eklendi (9 Aralık 2026); CI 8e11dc5 üzerinde yeşil. Lisans: MIT OR Apache-2.0 (LICENSE-MIT, LICENSE-APACHE).
+Önce [AGENTS.md](AGENTS.md), yol haritası ve ilgili ADR'yi oku. Değişen sözleşmenin regresyonunu ekle; geniş doğrulamayı CI'da izle ve başarısız kontrolü atlayarak başarı gösterme. Tekrarlanan testler için doğrudan derlenmiş uygulama binary'sini kullan. Lisans, mevcut `main` kararından devralınan MIT OR Apache-2.0'dır; registry yayını ve dağıtım ürün sahibi kararı gerektirir.
