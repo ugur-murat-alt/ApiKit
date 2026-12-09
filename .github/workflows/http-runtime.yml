@@ -1,0 +1,41 @@
+name: HTTP runtime
+
+on:
+  pull_request:
+    paths:
+      - 'crates/apikit/**'
+      - 'crates/apikit-core/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/http-runtime.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'crates/apikit/**'
+      - 'crates/apikit-core/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/http-runtime.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  http-runtime:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      # Independent of CLI compilation: these are the real APIKit routers and
+      # middleware, including cancellation, concurrency and protocol regressions.
+      - run: cargo test -p apikit --all-targets
+      - run: cargo test -p apikit --all-targets --all-features
+      - run: cargo clippy -p apikit --all-targets --all-features

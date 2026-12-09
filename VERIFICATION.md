@@ -1,6 +1,24 @@
 # APIKit 0.2.0 verification report
 
-Delivery status: **source-only pre-alpha; NOT build-verified**. This is a local continuation of 0.1.0, not a remote repository update.
+## HTTP lifecycle change — 2026-12-09
+
+Starting repository commit: `be21686bed25dd8f0789d61ac8820a19632c25b9` (initial source import). Work is scoped to the HTTP facade and its regression/documentation changes; core resource management and CLI development are separate workstreams.
+
+| Check | Current evidence |
+|---|---|
+| Source review | Repository contract, roadmap, security/architecture records and related HTTP code reviewed; configuration precedence, method/HEAD/nesting ownership, cancellation and error compatibility documented. |
+| Documentation whitespace | `git diff --check` passed for the HTTP documentation edits. This does not validate Rust syntax or behavior. |
+| Rust tooling | `rustc`, Cargo and rustfmt are unavailable in the current local environment. No local Cargo build/check/test/clippy or formatting pass is claimed. |
+| Baseline CI | [Rust CI run 48293480828](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48293480828) on `be21686` reports workspace compilation failure: unresolved `axum` in `crates/apikit-cli/src/lib.rs:238` (`E0433`, missing CLI dependency). Its `postgres-integration` job passed. The failed compile step does not verify later workspace tests or smoke commands. |
+| HTTP CI configuration | New `.github/workflows/http-runtime.yml`: path-filtered PR/main-push triggers; Ubuntu and Windows; `apikit` default/all-feature tests plus all-feature clippy. This runs independently of CLI compilation. |
+| HTTP regression execution | Added/extended HTTP suites are pending the new workflow's execution. Test declarations and workflow configuration are not successful test results. |
+| Broad verification | Existing workspace/loopback/integration gates remain required. The observed baseline CLI blocker belongs to its separate workstream; CLI source is unchanged by this HTTP task. New HTTP and workspace outcomes will be recorded after the PR exists. |
+
+No performance benchmark, memory measurement, production-readiness claim, package publication or phase-0 completion follows from source review. See [docs/TESTING.md](docs/TESTING.md) for the focused HTTP regression scope. The original delivery report below remains historical evidence; its inventory counts and absence of GitHub interaction describe that earlier delivery only.
+
+## Original 0.2.0 delivery record
+
+Delivery status at the time: **source-only pre-alpha; NOT build-verified**. That delivery was a local continuation of 0.1.0, not a remote repository update.
 
 ## Performed checks
 

@@ -4,15 +4,15 @@
 
 | Area | Status | Current behavior / remaining work |
 |---|---|---|
-| HTTP runtime (Axum/Tower/Tokio) | Seed | Managed GET/POST/PUT/PATCH/DELETE; explicit access; JSON, no streaming SLA |
+| HTTP runtime (Axum/Tower/Tokio) | Partial | Central managed GET/POST/PUT/PATCH/DELETE lifecycle; HEAD follows GET access/budget; normalized protocol errors; no streaming SLA |
 | Resource DAG / Registry | Partial | Bounded parallel waves, required/optional, typed registry, sibling rollback, reverse stop, on-demand probes; cancellation of entire startup and active recovery pending |
-| Request lifecycle | Partial | ID, deadline, concurrency/body limits, logs, opt-in stage capture; cancellation propagation and streaming budgets pending |
-| Error handling | Partial | RFC 9457 shape for managed errors; not every Axum rejection, 405 or body-limit response normalized |
+| Request lifecycle | Partial | ID, one absolute deadline, cooperative cancellation on completion/timeout/future drop, ordered admission/auth/extraction/response stages; stream and transport cancellation guarantees pending |
+| Error handling | Partial | Correlated RFC 9457 ApiError and normalized 404/405/413/raw extractor errors; semantic headers preserved; explicit app problem responses and readiness JSON retained; transport errors after response headers out of scope |
 | Validation | Partial | Explicit `Validate`, `ValidatedJson/Query/Path`; derive and schema validation pending |
-| Auth / authorization | Partial | Authorizer hook and missing-provider rejection; no built-in auth provider, principal context or object-level policy yet |
-| Policy profiles, API version/deprecation | Partial | Named shared capacity/deadline/access profiles, version metadata and explicit deprecation; route versioning and further policy controls pending |
+| Auth / authorization | Partial | Explicit access, missing-provider/profile-access rejection, authorizer within request deadline, per-method/HEAD enforcement; no built-in provider, principal or object-level policy yet |
+| Policy profiles, API version/deprecation | Partial | Named shared capacity/deadline/access profiles; typed endpoint limits with application > profile > endpoint precedence and widening rejection; full resolved policy export and route versioning pending |
 | Configuration/secret provider | Partial | Programmatic bounded `Config`; env/file profiles, secret provider pending |
-| Resource budget | Partial | No handler waiting queue; handler cap/deadline/body limit, per-resource timeouts; per-dependency/stream/drain limits pending |
+| Resource budget | Partial | No handler waiting queue; global/shared-profile/per-endpoint admission, absolute deadline/body cap, permit release on exits; per-dependency/CPU/stream/drain limits pending |
 | Health manager | Partial | On-demand bounded probes, dependency propagation, required/optional readiness, explicit unprobed status; polling/hysteresis/restart pending |
 | Task supervisor | Partial | Owned bounded JoinSet, cancellation, drain, abort and counts; global integration/restart policy pending |
 | Resilience | Planned | Retry/circuit/bulkhead/jitter/deadline/degrade |
@@ -26,7 +26,7 @@
 | Rate limiting | Planned | Local/distributed, per-key budgets |
 | Idempotency | Planned | Explicit scoped storage/claim/replay |
 | Pagination/filtering/sorting | Partial | Bounded offset pagination and overfetch; cursor/filter/sort pending |
-| Observability | Partial | Structured request log + bounded in-process stage trace; metrics, exporters and distributed spans pending |
+| Observability | Partial | Request span and terminal outcome, correlated errors, bounded in-process stage capture including rejection/cancellation; metrics, exporters and distributed context pending |
 | Audit trail | Planned | Actor/action/outcome, redaction |
 | CLI / in-process call and smoke test | Seed | routes/check/doctor/health/openapi/call/trace/test/serve, JSON pointer assertions, duration threshold, inferred status, report version, exit codes, write opt-in |
 | Local/live/watch/changed/trace test modes | Partial | Local ephemeral real HTTP and opt-in in-process trace; external live/watch/changed/auth fixture pending |

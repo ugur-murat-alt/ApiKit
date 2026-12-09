@@ -13,7 +13,7 @@ cargo run -q -p quickstart -- test GET /v1/products/999 --expect 404 --json
 cargo run -q -p quickstart -- test --all --allow-write --json
 ```
 
-`test --all` without `--allow-write` is intentionally incomplete (code 2) in the demo because it has a POST case. Tests are source files, not reported as passing: this delivery environment has no Cargo/rustc and DNS access to the Rust package/toolchain hosts failed. Run CI and fix failures before extending public API. Commit generated `Cargo.lock`; switch CI commands to `--locked` after that. Enable a blocking `cargo fmt --all -- --check` after actual rustfmt is run.
+`test --all` without `--allow-write` is intentionally incomplete (code 2) in the demo because it has a POST case. The initial delivery had no Cargo/rustc, and its toolchain download attempt failed DNS resolution; that original report is retained in [VERIFICATION.md](../VERIFICATION.md). During the HTTP lifecycle change, Rust/Cargo/rustfmt also remain unavailable locally. Test sources are not passing-test evidence. Broad workspace/default/all-feature verification belongs in GitHub CI; only run a targeted local check when a concrete change warrants it and the toolchain is available. Commit generated `Cargo.lock`; switch CI commands to `--locked` after that. Enable a blocking `cargo fmt --all -- --check` after actual rustfmt is run.
 
 ## Seed coverage
 
@@ -23,7 +23,28 @@ cargo run -q -p quickstart -- test --all --allow-write --json
 
 ## Next coverage (P0)
 
-Timeout/stop-failure and cancellation tests for adapters; required dependent of failed optional; concurrent start rollback; GET+POST on same path with different access; HEAD authorization; limit paths with content length and streaming/chunked; fail-fast capacity and permit release; malformed JSON, method-not-allowed, path/query errors; request ID propagation; socket loopback test; shutdown and resource cleanup after bind failure; fixture shadowing and skipped-case nonzero status; CLI JSON validation and stable exit codes. Test all failure branches using fake resources before real adapters. Ensure no stdout credentials or raw connection details.
+Timeout/stop-failure and cancellation tests for adapters; required dependent of failed optional; concurrent start rollback; socket loopback cancellation/slow-client behavior; stream budgets; shutdown and resource cleanup after bind failure; fixture shadowing and skipped-case nonzero status; CLI JSON validation and stable exit codes. The HTTP source suites below cover managed request/error/admission cases; CI execution is still required. Test remaining failure branches using fake resources before real adapters. Ensure no stdout credentials or raw connection details.
+
+## HTTP lifecycle regression checkpoint
+
+The HTTP change keeps tests in `crates/apikit` and uses the actual Axum router via Tower `oneshot`. Test handlers/resources are in-process fixtures and do not call external targets. Existing `runtime.rs` covers validation, per-method access, missing/denying authorizers, request/profile deadlines and trace capture.
+
+| Source suite | Behavioral checks |
+|---|---|
+| `src/policy.rs` unit tests | Inheritance, zero/widening rejection, invalid profile configuration and deterministic attribution for equal deadlines. |
+| `tests/policy_budgets.rs` | Public registration rejects invalid overrides; access cannot be replaced by a limit; shared-profile and endpoint saturation shed requests; partial acquisition releases parent permits. |
+| `tests/problem_details.rs` | 404/405 with `Allow`, 413 with/without declared length, raw JSON/query/path extractor failures, correlation and no reflected input, safe header preservation, final HTTP/problem status agreement, explicit app problem preservation, HEAD and readiness JSON compatibility. |
+| `tests/request_lifecycle.rs` | Nested-router/per-method/HEAD access, authorization consuming endpoint time, timeout/drop/parent cancellation and permit recovery, trusted upstream deadlines/fresh IDs, bounded dependency futures, method-local body caps and single lifecycle/terminal trace events. |
+
+Concurrency tests synchronize with notifications and bound their waits rather than depending on a request-rate benchmark. Lifecycle regression coverage should observe cancellation tokens, handler non-execution, future drop and permit release directly; a timeout status alone is insufficient. Test nested routers and HEAD through Axum so policy binding and native final response behavior stay covered. Exact source declarations and CI results are separate evidence: do not mark these suites passed until the corresponding workflow succeeds.
+
+For a focused default-feature HTTP check on a machine with the toolchain, use one `cargo test -p apikit` invocation. Response-stream duration, wire-level disconnect detection, TLS/proxy behavior, CPU isolation and total process memory are not established by these in-process tests.
+
+### CI scope and observed baseline
+
+The new [HTTP runtime workflow](../.github/workflows/http-runtime.yml) runs independently of CLI compilation on `ubuntu-latest` and `windows-latest`. Path-filtered pull requests and pushes to `main` run `cargo test -p apikit --all-targets`, the same command with `--all-features`, and `cargo clippy -p apikit --all-targets --all-features`. Results for the HTTP change are pending; the workflow definition is not passing-test evidence.
+
+The existing [Rust CI workflow](../.github/workflows/ci.yml) retains broad default/all-feature workspace verification, loopback smoke and the isolated PostgreSQL service job. Its observed [baseline run 48293480828](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48293480828), on `be21686`, has a workspace compilation blocker: CLI code references `axum` without the required dependency (`E0433`, `crates/apikit-cli/src/lib.rs:238`). The baseline `postgres-integration` job passed. Later workspace test/smoke commands cannot be treated as verified when an earlier compile step fails. CLI correction belongs to the parallel CLI workstream; this HTTP change does not edit CLI code. Keep the independent HTTP result distinct from the broader workspace gate, and do not replace CI with repeated local build/check/test cycles.
 
 ## Test runner evolution
 
@@ -41,6 +62,6 @@ Compare bare Axum vs APIKit with identical endpoint, payload, auth, logging, siz
 ## 0.2 test additions
 
 - Bounded-wave sibling rollback and probe failure/recovery/dependency propagation; task capacity/cancellation/abort; policy deadline and contract checks; query validation and pagination; real in-process stage capture; JSON equality vs missing pointer; loopback HTTP; cache load/invalidate; SQLite pool and ignored PostgreSQL service smoke.
-- CI invokes `cargo test --workspace --all-targets --all-features` as well as the minimal/default workspace. A separate Ubuntu service job sets a disposable PostgreSQL test URL. These workflows are shipped as source only and have not run.
+- CI is configured for `cargo test --workspace --all-targets --all-features` as well as the minimal/default workspace. A separate Ubuntu service job sets a disposable PostgreSQL test URL. Baseline execution and its compilation blocker are recorded above; new HTTP workflow outcomes remain pending.
 - `--max-ms` measures HTTP request plus bounded body read, excludes resource startup; in-process includes opt-in trace overhead, loopback includes network and HTTP handling. Do not treat this as production benchmark.
 - `--local` verifies real HTTP over 127.0.0.1, not TLS/proxy/public routing. `--all` retains shared app resources during one sequential suite. Protected smoke cases remain skipped, not passed. `--json` includes `report_version: 1`; transport failures use exit 3.

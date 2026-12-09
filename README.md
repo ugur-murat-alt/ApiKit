@@ -4,13 +4,13 @@
 
 APIKit HTTP motoru veya ORM değildir. Axum, Tower ve Tokio üzerinde uygulamanın ihtiyaç duyduğu ortak API davranışlarını tanımlar, kaynakları yönetir ve CLI üzerinden doğrular. İş mantığı ve veri modeli uygulamaya aittir.
 
-> Durum: 0.2.0 genişletilmiş kaynak kodu (pre-alpha). Bu teslimatta Rust derleyicisi ve crates.io erişimi olmadığından Cargo derlemesi/testleri çalıştırılmadı. İlk CI sonucu doğrulanmadan production-ready kabul edilmemelidir. Paket adı geçicidir; crates.io isim uygunluğu ve yayın lisansı kararlaştırılmamıştır. Tüm paketler `publish = false`.
+> Durum: 0.2.0 genişletilmiş kaynak kodu (pre-alpha). İlk kaynak aktarımı derleme/test doğrulaması olmadan yapılmıştır; HTTP geliştirmelerinin doğrulama kapsamı ilgili PR'da belirtilir. Workspace ve tüm feature'lar için CI sonucu doğrulanmadan production-ready kabul edilmemelidir. Paket adı geçicidir; crates.io isim uygunluğu ve yayın lisansı kararlaştırılmamıştır. Tüm paketler `publish = false`.
 
 ## İlk uygulanan özellikler
 
 - Tip güvenli, isimlendirilmiş kaynak kayıt sistemi; bağımlılık grafiği, sınırlı paralel topolojik başlangıç, required/optional davranışı, başarısız başlangıçta rollback ve ters sırada kapatma.
 - Axum tabanlı API builder; endpoint envanteri, açık erişim politikası zorunluluğu, korumalı endpoint için yetkilendirici arayüzü.
-- JSON doğrulama extractor'ı ve RFC 9457 biçimli kontrollü hata yanıtları; istek ID'si, deadline bağlamı, eşzamanlı handler bütçesi, body limiti ve yapılandırılmış loglar.
+- Merkezi HTTP istek akışı; istek ID'si, mutlak deadline, işbirlikçi iptal, eşzamanlı handler bütçeleri, body limiti ve yapılandırılmış izleme. RFC 9457 hata yanıtları; 404/405/413 ve extractor reddetmelerinde tutarlı normalizasyon.
 - Graceful shutdown (SIGINT/SIGTERM); istek üzerine sağlık durumu ve kaynak tanılama.
 - CLI: `routes`, `check`, `doctor`, `health`, `openapi`, `call`, `trace`, `test`, `serve`. In-process test sunucu/port gerektirmez; JSON raporları ve anlamlı exit code'lar.
 - Harici hizmet gerektirmeyen örnek ürün API'si; lifecycle, HTTP ve CLI testleri; Linux/Windows CI.
@@ -20,7 +20,7 @@ Uygulanan, kısmen uygulanan ve planlanan özelliklerin ayrımı [ROADMAP.md](RO
 ## 0.2.0 ile eklenenler
 
 - **Resource lifecycle:** bağımsız kaynakları en fazla belirlenen paralellik kadar başlatma, gerekli kaynak başarısızlığında aynı grubun başarılı kardeşlerini de rollback etme; on-demand sağlık kontrolü, başarısız bağımlılığın bağlı kaynağın sağlığına yansıması. `Unprobed` durumunu gizleme. `resource_parallelism(4)` varsayılan, 1..=64 arası yapılandırılabilir.
-- **Policy profiles:** isimli erişim, eşzamanlı handler ve deadline politikaları; birden fazla endpoint aynı kapasite havuzunu paylaşır. Global bütçeden daha geniş limit tanımlanamaz.
+- **Policy profiles:** isimli erişim, eşzamanlı handler ve deadline politikaları; birden fazla endpoint aynı kapasite havuzunu paylaşır. `route_with_limits` ile endpoint'e daha dar süre, eşzamanlılık ve body sınırları verilebilir. Üst sınırı genişleten override yapılandırma hatasıdır.
 - **TaskSupervisor:** ayrı sahipli, sınırlı async görev grubu, işbirlikçi iptal ve süre sınırlı abort. Uygulama bunu sahiplenir ve resource shutdown sırasında çağırır; otomatik tüm uygulama görevlerini keşfetmez.
 - **Validation:** `ValidatedJson`, `ValidatedQuery`, `ValidatedPath`; sınırlı offset sayfalama `PageQuery` ve `Page::from_overfetch`.
 - **OpenAPI 3.1:** tek kayıt envanterinden `Contract` üzerinden şema ve operation ID eklenebilir. Şimdilik eksiksiz otomatik tip yansıması, security schemes ve şema testleri yok; üretilen belgenin metadata alt kümesi olduğu işaretlenir.
@@ -28,6 +28,10 @@ Uygulanan, kısmen uygulanan ve planlanan özelliklerin ayrımı [ROADMAP.md](RO
 - **CLI:** otomatik beklenen status, JSON pointer eşitliği, süre bütçesi, gerçek loopback HTTP, aşama izleme, versiyonlu JSON rapor, health ve OpenAPI çıktısı. Harici URL taraması veya üretim yazma testleri yok.
 
 Örnekler ve sınırlar: [0.2.0 geliştirme kılavuzu](docs/V0.2-GUIDE.md).
+
+HTTP politikasını `Config` → isimli `PolicyProfile` → endpoint `RequestLimits` sırası belirler. Belirtilmeyen limit üst seviyeden devralınır; süre ve kapasite yalnızca daraltılabilir. Profil kapasitesi paylaşılır, endpoint kapasitesi ayrıca uygulanır. Kapasite dolduğunda istek kuyrukta bekletilmeden 503 alır. Deadline yetkilendirme, body okuma, extractor ve handler için ortak süreyi sınırlar; her aşamada yeniden başlatılmaz. GET için tanımlanan erişim ve bütçe Axum'un HEAD davranışında da uygulanır.
+
+`RequestContext` kalan süreyi, `RequestCancellation` işbirlikçi iptali uygulama koduna taşır. İstek future'ı bırakıldığında, süre dolduğunda veya yanıt hazır olduğunda iptal sinyali üretilir. Streaming yanıtın tamamı, bağlantı sayısı, CPU işleri ve önceden tamamlanmış dış yan etkiler bu garantinin dışında kalır. Yeni hata normalizasyonu özel düz metin/JSON 4xx–5xx gövdelerini genel problem yanıtına dönüştürür; kontrollü hata ayrıntıları için `ApiError` kullanılır. Uygulamanın açık `application/problem+json` yanıtları ve yerleşik readiness JSON sözleşmesi korunur.
 
 ## Başlangıç
 

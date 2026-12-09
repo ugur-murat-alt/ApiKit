@@ -1,6 +1,6 @@
-use crate::{endpoint::{matches_path, route_priority, route_shape}, request::{self, AccessState, RequestRuntime}, Access, ApiError, Authorizer, Endpoint, PolicyProfile, policy::{self, PolicyRuntime}};
+use crate::{endpoint::{matches_path, route_priority, route_shape}, request::{self, RequestRuntime}, Access, ApiError, Authorizer, Endpoint, PolicyProfile, RequestLimits, policy::{resolve_limits, RequestBudget}};
 use apikit_core::{LifecycleError, Registry, ResourceGraph, ResourceReport, ResourceSpec, RunningResources, StopFailure};
-use axum::{extract::DefaultBodyLimit, handler::Handler, http::StatusCode, middleware, routing::{on, MethodRouter}, Json, Router};
+use axum::{extract::DefaultBodyLimit, handler::Handler, http::StatusCode, middleware, response::IntoResponse, routing::{on, MethodRouter}, Json, Router};
 use serde_json::json;
 use std::{collections::{BTreeMap, HashSet}, net::SocketAddr, sync::Arc, time::Duration};
 use thiserror::Error;
@@ -49,7 +49,7 @@ impl AppState {
     pub fn resources(&self) -> &Registry { &self.registry }
 }
 
-struct Registered { endpoint: Endpoint, router: MethodRouter<AppState> }
+struct Registered { endpoint: Endpoint, limits: RequestLimits, router: MethodRouter<AppState> }
 
 pub struct Api {
     name: String,
@@ -80,8 +80,15 @@ impl Api {
     pub fn route<H, T>(mut self, endpoint: Endpoint, handler: H) -> Self
     where H: Handler<T, AppState>, T: 'static,
     {
-        let router = on(endpoint.method.filter(), handler);
-        self.routes.push(Registered { endpoint, router });
+        self.routes.push(Registered { router: on(endpoint.method.filter(), handler), endpoint, limits: RequestLimits::default() });
+        self
+    }
+    /// Register a route with limits that only tighten its application/profile budget.
+    /// Existing endpoint metadata and access declarations remain unchanged.
+    pub fn route_with_limits<H, T>(mut self, endpoint: Endpoint, limits: RequestLimits, handler: H) -> Self
+    where H: Handler<T, AppState>, T: 'static,
+    {
+        self.routes.push(Registered { router: on(endpoint.method.filter(), handler), endpoint, limits });
         self
     }
     pub fn endpoints(&self) -> Vec<Endpoint> { self.routes.iter().map(|r| r.endpoint.clone()).collect() }
@@ -96,18 +103,18 @@ impl Api {
             if name.trim().is_empty() || profiles.insert(name.as_str(), profile).is_some() {
                 return Err(AppError::Invalid("empty or duplicate policy name".into()));
             }
-            if profile.timeout.is_zero() || profile.timeout > self.config.request_timeout || profile.concurrency == 0 || profile.concurrency > self.config.max_concurrent_requests {
-                return Err(AppError::Invalid(format!("invalid limits for policy {name}")));
-            }
+            profile.check(&self.config)?;
         }
         let mut pairs = HashSet::new();
         let mut shapes = BTreeMap::<String, String>::new();
         for route in &self.routes {
             let e = &route.endpoint;
-            if let Some(name) = &e.policy {
+            let profile = if let Some(name) = &e.policy {
                 let profile = profiles.get(name.as_str()).ok_or_else(|| AppError::Invalid(format!("unknown policy: {name}")))?;
                 if profile.access != e.access { return Err(AppError::Invalid(format!("access mismatch for policy {name}"))); }
-            }
+                Some(*profile)
+            } else { None };
+            resolve_limits(&self.config, profile, route.limits)?;
             let shape = route_shape(&e.path).ok_or_else(|| AppError::Invalid(format!("unsupported route path: {}", e.path)))?;
             if matches!(e.path.as_str(), "/health/live" | "/health/ready") { return Err(AppError::Invalid(format!("reserved route: {}", e.path))); }
             if let Some(previous) = shapes.insert(shape, e.path.clone()) {
@@ -132,50 +139,81 @@ impl Api {
 
     pub async fn build(self) -> Result<RunningApi, AppError> {
         self.check()?;
+        let permits = Arc::new(Semaphore::new(self.config.max_concurrent_requests));
+        let profiles: BTreeMap<_, _> = self.policies.into_iter().map(|(name, profile)| {
+            let permits = Arc::new(Semaphore::new(profile.concurrency));
+            (name, (profile, permits))
+        }).collect();
+        let default_runtime = RequestRuntime {
+            limits: resolve_limits(&self.config, None, RequestLimits::default())?,
+            budget: RequestBudget::new(permits.clone(), None, None),
+            access: Access::Public,
+            authorizer: None,
+        };
+        let mut router = Router::<AppState>::new();
+        for route in self.routes {
+            let endpoint = route.endpoint;
+            let profile = endpoint.policy.as_ref().map(|name| &profiles[name]);
+            let limits = resolve_limits(&self.config, profile.map(|(profile, _)| profile), route.limits)?;
+            let runtime = RequestRuntime {
+                limits,
+                budget: RequestBudget::new(permits.clone(), profile.map(|(_, permits)| permits.clone()), limits.endpoint_concurrency),
+                access: endpoint.access,
+                authorizer: self.authorizer.clone(),
+            };
+            router = router.route(&endpoint.path, managed_route(route.router, runtime));
+        }
+        // All configuration and HTTP policy resolution precede resource I/O.
         let resources = self.graph.start().await?;
         let health = resources.health_view();
         let state = AppState { registry: resources.registry() };
-        let mut router = Router::<AppState>::new();
-        let profiles: BTreeMap<_, _> = self.policies.into_iter().map(|(name, profile)| {
-            let permits = Arc::new(Semaphore::new(profile.concurrency));
-            (name, PolicyRuntime { profile, permits })
-        }).collect();
-        for route in self.routes {
-            let endpoint = route.endpoint;
-            let mut method_router = route.router;
-            if endpoint.access != Access::Public {
-                let access_state = AccessState { access: endpoint.access, authorizer: self.authorizer.clone().expect("checked authorizer") };
-                method_router = method_router.route_layer(middleware::from_fn_with_state(access_state, request::authorize));
-            }
-            if let Some(name) = &endpoint.policy {
-                method_router = method_router.route_layer(middleware::from_fn_with_state(profiles[name].clone(), policy::apply));
-            }
-            router = router.route(&endpoint.path, method_router);
-        }
         router = router
-            .route("/health/live", axum::routing::get(|| async { Json(json!({"status": "alive"})) }))
-            .route("/health/ready", axum::routing::get(move || {
+            .route("/health/live", managed_route(axum::routing::get(|| async { Json(json!({"status": "alive"})) }), default_runtime.clone()))
+            .route("/health/ready", managed_route(axum::routing::get(move || {
                 let health = health.clone();
                 async move {
-                    let Some(reports) = health.probe().await else {
-                        return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"status": "probe_busy_or_stopped"})));
+                    let mut response = if let Some(reports) = health.probe().await {
+                        let unavailable = reports.iter().any(|r| r.required && !r.available());
+                        let degraded = reports.iter().any(|r| !r.available());
+                        let unprobed = reports.iter().filter(|r| r.status == apikit_core::ProbeStatus::Unprobed).count();
+                        let status = if unavailable { StatusCode::SERVICE_UNAVAILABLE } else { StatusCode::OK };
+                        (status, Json(json!({"status": if unavailable { "unavailable" } else if degraded { "degraded" } else { "ready" }, "basis": "on_demand", "unprobed": unprobed}))).into_response()
+                    } else {
+                        (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"status": "probe_busy_or_stopped"}))).into_response()
                     };
-                    let unavailable = reports.iter().any(|r| r.required && !r.available());
-                    let degraded = reports.iter().any(|r| !r.available());
-                    let unprobed = reports.iter().filter(|r| r.status == apikit_core::ProbeStatus::Unprobed).count();
-                    let status = if unavailable { StatusCode::SERVICE_UNAVAILABLE } else { StatusCode::OK };
-                    (status, Json(json!({"status": if unavailable { "unavailable" } else if degraded { "degraded" } else { "ready" }, "basis": "on_demand", "unprobed": unprobed})))
+                    // Readiness is an intentional resource representation, including 503.
+                    response.extensions_mut().insert(crate::error::PreserveErrorResponse);
+                    response
                 }
-            }))
-            .fallback(|| async { ApiError::new(StatusCode::NOT_FOUND, "not_found", "No matching route.") });
-        let runtime = RequestRuntime { permits: Arc::new(Semaphore::new(self.config.max_concurrent_requests)), config: self.config.clone() };
-        let router: Router = router
-            .layer(DefaultBodyLimit::max(self.config.max_body_bytes))
-            .layer(RequestBodyLimitLayer::new(self.config.max_body_bytes))
-            .layer(middleware::from_fn_with_state(runtime, request::manage))
-            .with_state(state);
+            }), default_runtime.clone()))
+            .fallback(not_found
+                .layer(DefaultBodyLimit::max(self.config.max_body_bytes))
+                .layer(RequestBodyLimitLayer::new(self.config.max_body_bytes))
+                .layer(middleware::from_fn_with_state(default_runtime.clone(), request::manage)))
+            // Set after every method has been registered/merged. Axum retains
+            // native Allow and HEAD semantics outside our managed fallback.
+            .method_not_allowed_fallback(method_not_allowed
+                .layer(DefaultBodyLimit::max(self.config.max_body_bytes))
+                .layer(RequestBodyLimitLayer::new(self.config.max_body_bytes))
+                .layer(middleware::from_fn_with_state(default_runtime, request::manage)));
+        let router: Router = router.with_state(state);
         Ok(RunningApi { router, resources })
     }
+}
+
+fn managed_route(router: MethodRouter<AppState>, runtime: RequestRuntime) -> MethodRouter<AppState> {
+    router
+        .route_layer(DefaultBodyLimit::max(runtime.limits.max_body_bytes))
+        .route_layer(RequestBodyLimitLayer::new(runtime.limits.max_body_bytes))
+        .route_layer(middleware::from_fn_with_state(runtime, request::manage))
+}
+
+async fn not_found() -> ApiError {
+    ApiError::new(StatusCode::NOT_FOUND, "not_found", "No matching route.")
+}
+
+async fn method_not_allowed() -> ApiError {
+    ApiError::new(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed", "Method is not allowed for this route.")
 }
 
 #[must_use = "serve or shutdown to release resources"]

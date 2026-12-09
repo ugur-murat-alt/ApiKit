@@ -1,55 +1,289 @@
-use crate::{Access, ApiError, ApiResult, Config, TraceCapture};
+use crate::{
+    error::normalize_response,
+    policy::{BudgetScope, RequestBudget, ResolvedLimits},
+    Access, ApiError, ApiResult, TraceCapture,
+};
 use async_trait::async_trait;
-use axum::{extract::{MatchedPath, Request, State}, http::{header::HeaderName, HeaderMap, HeaderValue, StatusCode}, middleware::Next, response::{IntoResponse, Response}};
-use std::{sync::Arc, time::{Duration, Instant}};
-use tokio::sync::Semaphore;
+use axum::{
+    extract::{MatchedPath, Request, State},
+    http::{header::HeaderName, HeaderMap, HeaderValue, StatusCode},
+    middleware::Next,
+    response::{IntoResponse, Response},
+};
+use std::{
+    future::Future,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+use tokio_util::sync::CancellationToken;
+use tracing::Instrument;
 
 #[derive(Clone, Debug)]
 pub struct RequestContext {
     pub id: String,
+    /// One absolute deadline, shared by authorization, extraction and handler work.
     pub deadline: Instant,
 }
 
 impl RequestContext {
-    pub fn remaining(&self) -> Duration { self.deadline.saturating_duration_since(Instant::now()) }
+    pub fn remaining(&self) -> Duration {
+        self.deadline.saturating_duration_since(Instant::now())
+    }
+
+    /// Run an awaited dependency operation within this request's remaining budget.
+    /// Dropping a future cannot undo a committed side effect or stop blocking work.
+    pub async fn run<T, F>(&self, cancellation: &RequestCancellation, operation: F) -> ApiResult<T>
+    where
+        F: Future<Output = ApiResult<T>>,
+    {
+        // Tokio timers have millisecond granularity. An already expired
+        // deadline must reject even a future that is immediately ready.
+        if cancellation.is_cancelled() {
+            return Err(cancelled_error());
+        }
+        if Instant::now() >= self.deadline {
+            return Err(BudgetScope::Upstream.deadline_error());
+        }
+        tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => Err(cancelled_error()),
+            _ = tokio::time::sleep_until(self.deadline.into()) => {
+                Err(BudgetScope::Upstream.deadline_error())
+            }
+            result = operation => result,
+        }
+    }
 }
 
+/// Cooperative cancellation for the handler phase, available as an Axum extension.
+///
+/// Cancellation is signalled on response headers, deadline, or request-future drop.
+/// It does not own detached tasks or cover streaming response bodies. An incoming
+/// in-process extension is treated as a parent; completing a request never cancels
+/// that parent or its other requests. HTTP headers cannot set this signal.
+#[derive(Clone, Debug, Default)]
+pub struct RequestCancellation {
+    token: CancellationToken,
+}
+
+impl RequestCancellation {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn cancel(&self) {
+        self.token.cancel();
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.token.is_cancelled()
+    }
+
+    pub async fn cancelled(&self) {
+        self.token.cancelled().await;
+    }
+
+    pub fn child_token(&self) -> CancellationToken {
+        self.token.child_token()
+    }
+
+    fn child(&self) -> Self {
+        Self { token: self.child_token() }
+    }
+}
+
+/// Bound to the method route chosen by Axum, so nesting and automatic HEAD keep
+/// the same policy. Fallbacks use this same lifecycle with the application budget.
 #[derive(Clone)]
 pub(crate) struct RequestRuntime {
-    pub config: Config,
-    pub permits: Arc<Semaphore>,
+    pub limits: ResolvedLimits,
+    pub budget: RequestBudget,
+    pub access: Access,
+    pub authorizer: Option<Arc<dyn Authorizer>>,
 }
 
-pub(crate) async fn manage(State(runtime): State<RequestRuntime>, mut request: Request, next: Next) -> Response {
+pub(crate) async fn manage(
+    State(runtime): State<RequestRuntime>,
+    mut request: Request,
+    next: Next,
+) -> Response {
     let started = Instant::now();
     let trace = request.extensions().get::<TraceCapture>().cloned();
-    if let Some(t) = &trace { t.record("request", "received"); }
+    if let Some(trace) = &trace {
+        trace.record("request", "received");
+    }
+    // Correlation is generated here; untrusted client IDs are never logged.
     let id = uuid::Uuid::new_v4().to_string();
-    let route = request.extensions().get::<MatchedPath>().map(|p| p.as_str().to_owned()).unwrap_or_else(|| "unmatched".into());
-    let method = request.method().clone();
-    let timeout = runtime.config.request_timeout;
-    request.extensions_mut().insert(RequestContext { id: id.clone(), deadline: started + timeout });
-    // No unbounded waiting queue. This bounds active handler futures, not streaming bodies.
-    let mut response = match runtime.permits.try_acquire() {
-        Ok(_permit) => {
-            if let Some(t) = &trace { t.record("global_budget", "accepted"); }
-            match tokio::time::timeout(timeout, next.run(request)).await {
-                Ok(response) => response,
-                Err(_) => {
-                    if let Some(t) = &trace { t.record("global_deadline", "exceeded"); }
-                    ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "request_deadline_exceeded", "Request deadline exceeded.").into_response()
-                },
-            }
-        },
-        Err(_) => {
-            if let Some(t) = &trace { t.record("global_budget", "rejected"); }
-            ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "capacity_exceeded", "Service capacity exceeded.").into_response()
-        },
+    let route = request
+        .extensions()
+        .get::<MatchedPath>()
+        .map(|path| path.as_str())
+        .unwrap_or("unmatched");
+    let span = tracing::info_span!(
+        "api_request",
+        request_id = %id,
+        method = %request.method(),
+        route = %route,
+    );
+    let mut deadline = started + runtime.limits.timeout;
+    let mut deadline_scope = runtime.limits.deadline_scope;
+    // Only trusted in-process middleware can supply a parent context. It may
+    // shorten the deadline, never restart or extend the selected policy budget.
+    if let Some(parent) = request.extensions().get::<RequestContext>() {
+        if parent.deadline < deadline {
+            deadline = parent.deadline;
+            deadline_scope = BudgetScope::Upstream;
+        }
+    }
+    let cancellation = request
+        .extensions()
+        .get::<RequestCancellation>()
+        .map(RequestCancellation::child)
+        .unwrap_or_default();
+    let mut lifecycle = RequestGuard {
+        started,
+        cancellation: cancellation.clone(),
+        trace: trace.clone(),
+        span: span.clone(),
+        finished: false,
     };
-    if let Some(t) = &trace { t.record("response_headers", if response.status().is_success() { "success" } else { "non_success" }); }
-    response.headers_mut().insert(HeaderName::from_static("x-request-id"), HeaderValue::from_str(&id).expect("UUID is a valid header"));
-    tracing::info!(request_id = %id, method = %method, route = %route, status = response.status().as_u16(), elapsed_ms = started.elapsed().as_millis() as u64, "api_request");
+    request.extensions_mut().insert(RequestContext { id: id.clone(), deadline });
+    request.extensions_mut().insert(cancellation.clone());
+
+    let (response, outcome) = async {
+        if cancellation.is_cancelled() {
+            if let Some(trace) = &trace {
+                trace.record("cancellation", "requested");
+            }
+            return (cancelled_error().into_response(), "cancelled");
+        }
+        if Instant::now() >= deadline {
+            if let Some(trace) = &trace {
+                trace.record(deadline_scope.deadline_stage(), "exceeded");
+            }
+            return (deadline_scope.deadline_error().into_response(), "deadline_exceeded");
+        }
+        let _lease = match runtime.budget.try_acquire(trace.as_ref()) {
+            Ok(lease) => lease,
+            Err(error) => return (error.into_response(), "rejected"),
+        };
+        let dispatch = async {
+            if runtime.access != Access::Public {
+                if let Some(trace) = &trace {
+                    trace.record("authorization", "started");
+                }
+                // Configuration checks reject this state; still fail closed if
+                // an internal caller ever constructs an incomplete runtime.
+                let Some(authorizer) = &runtime.authorizer else {
+                    if let Some(trace) = &trace {
+                        trace.record("authorization", "unavailable");
+                    }
+                    return ApiError::internal().into_response();
+                };
+                if let Err(error) = authorizer.authorize(request.headers(), &runtime.access).await {
+                    if let Some(trace) = &trace {
+                        trace.record("authorization", "rejected");
+                    }
+                    return error.into_response();
+                }
+                if let Some(trace) = &trace {
+                    trace.record("authorization", "allowed");
+                }
+            }
+            if let Some(trace) = &trace {
+                trace.record("dispatch", "started");
+            }
+            // Native Tower/Axum body limits, extractors and the handler execute
+            // inside the same admission lease and absolute deadline as auth.
+            let response = next.run(request).await;
+            if let Some(trace) = &trace {
+                trace.record("dispatch", "completed");
+            }
+            response
+        };
+        tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => {
+                if let Some(trace) = &trace {
+                    trace.record("cancellation", "requested");
+                }
+                (cancelled_error().into_response(), "cancelled")
+            }
+            _ = tokio::time::sleep_until(deadline.into()) => {
+                if let Some(trace) = &trace {
+                    trace.record(deadline_scope.deadline_stage(), "exceeded");
+                }
+                (deadline_scope.deadline_error().into_response(), "deadline_exceeded")
+            }
+            response = dispatch => (response, "completed"),
+        }
+    }
+    .instrument(span)
+    .await;
+
+    let mut response = normalize_response(response, &id);
+    response.headers_mut().insert(
+        HeaderName::from_static("x-request-id"),
+        HeaderValue::from_str(&id).expect("UUID is a valid header"),
+    );
+    lifecycle.finish(&response, outcome);
     response
+}
+
+fn cancelled_error() -> ApiError {
+    ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "request_cancelled",
+        "Request was cancelled.",
+    )
+}
+
+/// Owns terminal signalling even if the outer service future is dropped before
+/// a response exists. Cancellation says nothing about completed external writes.
+struct RequestGuard {
+    started: Instant,
+    cancellation: RequestCancellation,
+    trace: Option<TraceCapture>,
+    span: tracing::Span,
+    finished: bool,
+}
+
+impl RequestGuard {
+    fn finish(&mut self, response: &Response, outcome: &'static str) {
+        self.finished = true;
+        self.cancellation.cancel();
+        if let Some(trace) = &self.trace {
+            trace.record(
+                "response_headers",
+                if response.status().is_success() { "success" } else { "non_success" },
+            );
+            trace.record("request", outcome);
+        }
+        tracing::info!(
+            parent: &self.span,
+            status = response.status().as_u16(),
+            elapsed_ms = self.started.elapsed().as_millis() as u64,
+            outcome,
+            "api_request_finished",
+        );
+    }
+}
+
+impl Drop for RequestGuard {
+    fn drop(&mut self) {
+        self.cancellation.cancel();
+        if !self.finished {
+            if let Some(trace) = &self.trace {
+                trace.record("request", "dropped");
+            }
+            tracing::info!(
+                parent: &self.span,
+                elapsed_ms = self.started.elapsed().as_millis() as u64,
+                outcome = "dropped",
+                "api_request_finished",
+            );
+        }
+    }
 }
 
 /// The application supplies identity verification and permission decisions.
@@ -57,19 +291,4 @@ pub(crate) async fn manage(State(runtime): State<RequestRuntime>, mut request: R
 #[async_trait]
 pub trait Authorizer: Send + Sync + 'static {
     async fn authorize(&self, headers: &HeaderMap, access: &Access) -> ApiResult<()>;
-}
-
-#[derive(Clone)]
-pub(crate) struct AccessState {
-    pub access: Access,
-    pub authorizer: Arc<dyn Authorizer>,
-}
-
-pub(crate) async fn authorize(State(state): State<AccessState>, request: Request, next: Next) -> Response {
-    let trace = request.extensions().get::<TraceCapture>().cloned();
-    if let Some(t) = &trace { t.record("authorization", "started"); }
-    match state.authorizer.authorize(request.headers(), &state.access).await {
-        Ok(()) => { if let Some(t) = &trace { t.record("authorization", "allowed"); } next.run(request).await },
-        Err(error) => { if let Some(t) = &trace { t.record("authorization", "rejected"); } error.into_response() },
-    }
 }
