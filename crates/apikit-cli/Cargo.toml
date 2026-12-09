@@ -18,6 +18,12 @@ clap.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tower.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["process", "io-util"] }
 tracing-subscriber.workspace = true
 reqwest.workspace = true
+jsonschema.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+
+[dev-dependencies]
+async-trait.workspace = true

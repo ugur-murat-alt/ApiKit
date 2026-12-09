@@ -19,8 +19,8 @@ pub use contract::Contract;
 pub use endpoint::*;
 pub use error::*;
 pub use pagination::*;
-pub use policy::PolicyProfile;
-pub use request::{Authorizer, RequestContext};
+pub use policy::{PolicyProfile, RequestLimits};
+pub use request::{Authorizer, RequestCancellation, RequestContext};
 pub use trace::{TraceCapture, TraceEvent};
 pub use validation::*;
 
@@ -33,6 +33,7 @@ pub mod prelude {
     pub use crate::core::{Registry, Resource, ResourceError, ResourceSpec};
     pub use crate::{
         Access, Api, ApiError, ApiResult, AppState, Contract, Endpoint, HttpMethod, Page,
-        PageQuery, PolicyProfile, Smoke, Validate, ValidatedJson, ValidatedPath, ValidatedQuery,
+        PageQuery, PolicyProfile, RequestCancellation, RequestContext, RequestLimits, Smoke,
+        Validate, ValidatedJson, ValidatedPath, ValidatedQuery,
     };
 }

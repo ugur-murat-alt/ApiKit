@@ -1,0 +1,655 @@
+//! Response checks use the same registered JSON schema as the application.
+//! Schema compilation is offline; diagnostic text never includes response data.
+
+use apikit::axum::http::{header, HeaderMap, HeaderName, HeaderValue};
+use serde::Deserialize;
+use serde_json::Value;
+use std::collections::{BTreeMap, HashSet};
+use std::fmt;
+
+const MAX_CHECKS: usize = 128;
+const MAX_POINTER_BYTES: usize = 4096;
+const MAX_DOCUMENT_BYTES: usize = 1024 * 1024;
+const MAX_DOCUMENT_NODES: usize = 16_384;
+const MAX_DOCUMENT_DEPTH: usize = 64;
+
+/// Optional checks in addition to the expected HTTP status.
+///
+/// Header values compare exactly against at least one response header value;
+/// names are case-insensitive. `schema` overrides the registered success schema.
+/// Schemas use Draft 2020-12, enforce known `format` values, and support local
+/// JSON-pointer `$ref`s. External references, `$id`, dynamic references and
+/// custom vocabularies are rejected rather than partially interpreted.
+#[derive(Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ResponseChecks {
+    pub json: BTreeMap<String, Value>,
+    pub headers: BTreeMap<String, String>,
+    pub schema: Option<Value>,
+    pub max_ms: Option<u64>,
+}
+
+impl fmt::Debug for ResponseChecks {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ResponseChecks")
+            .field("json_assertions", &self.json.len())
+            .field("header_assertions", &self.headers.len())
+            .field("schema", &self.schema.is_some())
+            .field("max_ms", &self.max_ms)
+            .finish()
+    }
+}
+
+/// A validated, reusable set of response assertions. Compile before starting
+/// resources so malformed schemas and expectations cannot become passing tests.
+pub struct PreparedChecks {
+    json: Vec<(String, Value)>,
+    headers: Vec<(HeaderName, HeaderValue)>,
+    schema: Option<jsonschema::Validator>,
+    max_ms: Option<u64>,
+}
+
+impl fmt::Debug for PreparedChecks {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PreparedChecks")
+            .field("json_assertions", &self.json.len())
+            .field("header_assertions", &self.headers.len())
+            .field("schema", &self.schema.is_some())
+            .field("max_ms", &self.max_ms)
+            .finish()
+    }
+}
+
+impl PreparedChecks {
+    pub fn new(checks: &ResponseChecks, contract_schema: Option<&Value>) -> Result<Self, String> {
+        if checks.max_ms == Some(0) {
+            return Err("response duration budget must be positive".into());
+        }
+        if checks.json.len() + checks.headers.len() > MAX_CHECKS {
+            return Err("too many response assertions".into());
+        }
+        let mut json = Vec::with_capacity(checks.json.len());
+        for (pointer, expected) in &checks.json {
+            validate_pointer(pointer)?;
+            check_document_bounds(expected)?;
+            json.push((pointer.clone(), expected.clone()));
+        }
+        let mut headers = Vec::with_capacity(checks.headers.len());
+        let mut names = HashSet::new();
+        for (name, expected) in &checks.headers {
+            let name = HeaderName::from_bytes(name.as_bytes())
+                .map_err(|_| "invalid response header assertion name")?;
+            if !names.insert(name.clone()) {
+                return Err("duplicate response header assertion".into());
+            }
+            if expected.len() > MAX_POINTER_BYTES {
+                return Err("response header assertion is too large".into());
+            }
+            let expected = HeaderValue::from_str(expected)
+                .map_err(|_| "invalid response header assertion value")?;
+            headers.push((name, expected));
+        }
+        let schema = checks
+            .schema
+            .as_ref()
+            .or(contract_schema)
+            .map(|schema| -> Result<jsonschema::Validator, String> {
+                check_schema_policy(schema)?;
+                // Disable all retrieval explicitly as well as through Cargo
+                // default-features=false. Feature unification must not allow I/O.
+                jsonschema::options()
+                    .with_draft(jsonschema::Draft::Draft202012)
+                    .offline()
+                    .should_validate_formats(true)
+                    .should_ignore_unknown_formats(false)
+                    .with_pattern_options(
+                        jsonschema::PatternOptions::fancy_regex()
+                            .backtrack_limit(10_000)
+                            .size_limit(1024 * 1024),
+                    )
+                    .build(schema)
+                    // Library errors can contain const/enum values and $ref URIs.
+                    .map_err(|_| "invalid or unsupported response JSON schema".into())
+            })
+            .transpose()?;
+        Ok(Self {
+            json,
+            headers,
+            schema,
+            max_ms: checks.max_ms,
+        })
+    }
+
+    /// Evaluate every independent check, including when the status is wrong.
+    /// The caller decides whether a non-2xx status is an expected negative case.
+    pub fn failures(
+        &self,
+        status: u16,
+        expected: u16,
+        headers: &HeaderMap,
+        body: &[u8],
+        duration_ms: f64,
+    ) -> Vec<String> {
+        let mut failures = Vec::new();
+        if status != expected {
+            failures.push("unexpected HTTP status".into());
+        }
+        if !duration_ms.is_finite() || duration_ms < 0.0 {
+            failures.push("invalid response duration measurement".into());
+        } else if self.max_ms.is_some_and(|limit| duration_ms > limit as f64) {
+            failures.push("response exceeded duration budget".into());
+        }
+        for (index, (name, expected)) in self.headers.iter().enumerate() {
+            if !headers.get_all(name).iter().any(|value| value == expected) {
+                failures.push(format!("response header assertion {} failed", index + 1));
+            }
+        }
+        if !self.json.is_empty() || self.schema.is_some() {
+            if !json_content_type(headers) {
+                failures.push("response Content-Type is not a JSON media type".into());
+            }
+            match serde_json::from_slice::<Value>(body) {
+                Ok(value) => {
+                    for (index, (pointer, expected)) in self.json.iter().enumerate() {
+                        if value.pointer(pointer) != Some(expected) {
+                            failures.push(format!("JSON assertion {} failed", index + 1));
+                        }
+                    }
+                    if self
+                        .schema
+                        .as_ref()
+                        .is_some_and(|schema| !schema.is_valid(&value))
+                    {
+                        failures.push("response does not match JSON schema".into());
+                    }
+                }
+                Err(_) => failures.push("response is not valid JSON".into()),
+            }
+        }
+        failures
+    }
+}
+
+/// Parse repeatable `--assert-json POINTER=JSON` arguments. Duplicate targets
+/// are errors, so one assertion cannot silently overwrite another.
+pub fn parse_json_assertions(values: Vec<String>) -> Result<BTreeMap<String, Value>, String> {
+    if values.len() > MAX_CHECKS {
+        return Err("too many JSON assertions".into());
+    }
+    let mut assertions = BTreeMap::new();
+    for value in values {
+        if value.len() > MAX_DOCUMENT_BYTES {
+            return Err("JSON assertion is too large".into());
+        }
+        let (pointer, expected) = value
+            .split_once('=')
+            .ok_or("assertion must be POINTER=JSON")?;
+        validate_pointer(pointer)?;
+        let expected: Value =
+            serde_json::from_str(expected).map_err(|_| "assertion value must be valid JSON")?;
+        check_document_bounds(&expected)?;
+        if assertions.insert(pointer.to_owned(), expected).is_some() {
+            return Err("duplicate JSON pointer assertion".into());
+        }
+    }
+    Ok(assertions)
+}
+
+/// Parse repeatable `--assert-header NAME=VALUE` arguments without exposing
+/// values in diagnostics. Header names are normalized for duplicate detection.
+pub fn parse_header_assertions(values: Vec<String>) -> Result<BTreeMap<String, String>, String> {
+    if values.len() > MAX_CHECKS {
+        return Err("too many response header assertions".into());
+    }
+    let mut assertions = BTreeMap::new();
+    for value in values {
+        let (name, expected) = value
+            .split_once('=')
+            .ok_or("header assertion must be NAME=VALUE")?;
+        let name = HeaderName::from_bytes(name.as_bytes())
+            .map_err(|_| "invalid response header assertion name")?;
+        if expected.len() > MAX_POINTER_BYTES {
+            return Err("response header assertion is too large".into());
+        }
+        HeaderValue::from_str(expected).map_err(|_| "invalid response header assertion value")?;
+        if assertions
+            .insert(name.as_str().to_owned(), expected.to_owned())
+            .is_some()
+        {
+            return Err("duplicate response header assertion".into());
+        }
+    }
+    Ok(assertions)
+}
+
+fn validate_pointer(pointer: &str) -> Result<(), String> {
+    if pointer.len() > MAX_POINTER_BYTES || (!pointer.is_empty() && !pointer.starts_with('/')) {
+        return Err("invalid JSON pointer".into());
+    }
+    let mut bytes = pointer.bytes();
+    while let Some(byte) = bytes.next() {
+        if byte == b'~' && !matches!(bytes.next(), Some(b'0' | b'1')) {
+            return Err("invalid JSON pointer escape".into());
+        }
+    }
+    Ok(())
+}
+
+fn json_content_type(headers: &HeaderMap) -> bool {
+    let mut values = headers.get_all(header::CONTENT_TYPE).iter();
+    let Some(value) = values.next().and_then(|value| value.to_str().ok()) else {
+        return false;
+    };
+    if values.next().is_some() {
+        return false;
+    }
+    let media = value.split(';').next().unwrap_or_default().trim();
+    if media.eq_ignore_ascii_case("application/json") {
+        return true;
+    }
+    let Some((kind, subtype)) = media.split_once('/') else {
+        return false;
+    };
+    kind.eq_ignore_ascii_case("application")
+        && subtype.len() > 5
+        && subtype.as_bytes()[subtype.len() - 5..].eq_ignore_ascii_case(b"+json")
+        && subtype
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"!#$&^_.+-".contains(&byte))
+}
+
+/// Bound both programmatically registered schemas and file-loaded assertions.
+/// Iterative traversal avoids exhausting the stack before a depth check.
+fn check_document_bounds(document: &Value) -> Result<(), String> {
+    let mut pending = vec![(document, 0usize)];
+    let mut nodes = 0usize;
+    let mut bytes = 0usize;
+    while let Some((value, depth)) = pending.pop() {
+        nodes += 1;
+        if nodes > MAX_DOCUMENT_NODES || depth > MAX_DOCUMENT_DEPTH {
+            return Err("response assertion document exceeds structural limits".into());
+        }
+        match value {
+            Value::Object(object) => {
+                if object.len() > MAX_DOCUMENT_NODES {
+                    return Err("response assertion document exceeds structural limits".into());
+                }
+                for (key, child) in object {
+                    bytes = bytes.saturating_add(key.len());
+                    pending.push((child, depth + 1));
+                }
+            }
+            Value::Array(array) => {
+                if array.len() > MAX_DOCUMENT_NODES {
+                    return Err("response assertion document exceeds structural limits".into());
+                }
+                pending.extend(array.iter().map(|child| (child, depth + 1)));
+            }
+            Value::String(value) => bytes = bytes.saturating_add(value.len()),
+            _ => bytes = bytes.saturating_add(32),
+        }
+        if bytes > MAX_DOCUMENT_BYTES {
+            return Err("response assertion document exceeds size limit".into());
+        }
+    }
+    Ok(())
+}
+
+fn check_schema_policy(schema: &Value) -> Result<(), String> {
+    check_document_bounds(schema)?;
+    let mut pending = vec![schema];
+    let mut seen = HashSet::new();
+    while let Some(node) = pending.pop() {
+        // Addresses only identify visited immutable nodes; no dereference or
+        // unsafe operation is needed, including for recursive local schemas.
+        if !seen.insert(node as *const Value as usize) {
+            continue;
+        }
+        let Some(object) = node.as_object() else {
+            if node.is_boolean() {
+                continue;
+            }
+            return Err("response JSON schema must be an object or boolean".into());
+        };
+        if object.contains_key("$id") || object.contains_key("id") {
+            return Err(
+                "schema identifiers are unsupported; use local JSON-pointer references".into(),
+            );
+        }
+        if object.contains_key("$dynamicRef")
+            || object.contains_key("$recursiveRef")
+            || object.contains_key("$vocabulary")
+        {
+            return Err("dynamic references and custom vocabularies are unsupported".into());
+        }
+        if let Some(dialect) = object.get("$schema") {
+            if !matches!(
+                dialect.as_str(),
+                Some(
+                    "https://json-schema.org/draft/2020-12/schema"
+                        | "https://json-schema.org/draft/2020-12/schema#"
+                )
+            ) {
+                return Err("only JSON Schema Draft 2020-12 is supported".into());
+            }
+        }
+        if let Some(reference) = object.get("$ref") {
+            let pointer = reference
+                .as_str()
+                .and_then(|reference| reference.strip_prefix('#'))
+                .ok_or("only local JSON-pointer schema references are supported")?;
+            // URI-fragment percent escapes and anchors require separate URI
+            // resolution. Reject explicitly; never guess or retrieve them.
+            if pointer.contains('%') {
+                return Err("percent-encoded schema references are unsupported".into());
+            }
+            validate_pointer(pointer)?;
+            pending.push(
+                schema
+                    .pointer(pointer)
+                    .ok_or("unresolved local schema reference")?,
+            );
+        }
+        for key in [
+            "properties",
+            "patternProperties",
+            "$defs",
+            "definitions",
+            "dependentSchemas",
+        ] {
+            if let Some(children) = object.get(key).and_then(Value::as_object) {
+                pending.extend(children.values());
+            }
+        }
+        for key in ["allOf", "anyOf", "oneOf", "prefixItems"] {
+            if let Some(children) = object.get(key).and_then(Value::as_array) {
+                pending.extend(children.iter());
+            }
+        }
+        for key in [
+            "items",
+            "additionalProperties",
+            "unevaluatedProperties",
+            "unevaluatedItems",
+            "contains",
+            "not",
+            "if",
+            "then",
+            "else",
+            "propertyNames",
+            "contentSchema",
+        ] {
+            if let Some(child) = object.get(key) {
+                pending.push(child);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn json_headers() -> HeaderMap {
+        HeaderMap::from_iter([(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json"),
+        )])
+    }
+
+    fn prepared(schema: Value) -> Result<PreparedChecks, String> {
+        PreparedChecks::new(
+            &ResponseChecks {
+                schema: Some(schema),
+                ..Default::default()
+            },
+            None,
+        )
+    }
+
+    #[test]
+    fn pointer_escapes_root_and_missing_null_are_distinct() {
+        let checks = ResponseChecks {
+            json: parse_json_assertions(vec![
+                "/a~1b/~0=null".into(),
+                "={\"a/b\":{\"~\":null}}".into(),
+            ])
+            .unwrap(),
+            ..Default::default()
+        };
+        let checks = PreparedChecks::new(&checks, None).unwrap();
+        assert!(checks
+            .failures(200, 200, &json_headers(), br#"{"a/b":{"~":null}}"#, 1.0)
+            .is_empty());
+        assert_eq!(
+            checks
+                .failures(200, 200, &json_headers(), br#"{}"#, 1.0)
+                .len(),
+            2
+        );
+        for invalid in ["a=1", "/a~=1", "/a~2=1", "/a=not-json"] {
+            assert!(parse_json_assertions(vec![invalid.into()]).is_err());
+        }
+        assert!(parse_json_assertions(vec!["/a=1".into(), "/a=2".into()]).is_err());
+    }
+
+    #[test]
+    fn header_assertions_are_case_insensitive_and_detect_duplicates() {
+        let checks = ResponseChecks {
+            headers: parse_header_assertions(vec!["X-Result=ok".into()]).unwrap(),
+            ..Default::default()
+        };
+        let checks = PreparedChecks::new(&checks, None).unwrap();
+        let mut headers = HeaderMap::new();
+        headers.append("x-result", HeaderValue::from_static("first"));
+        headers.append("x-result", HeaderValue::from_static("ok"));
+        assert!(checks.failures(200, 200, &headers, b"", 1.0).is_empty());
+        assert!(
+            parse_header_assertions(vec!["X-Result=ok".into(), "x-result=bad".into()]).is_err()
+        );
+        assert!(parse_header_assertions(vec!["X-Result=bad\r\nvalue".into()]).is_err());
+        let checks = ResponseChecks {
+            headers: BTreeMap::from([
+                ("X-Result".into(), "ok".into()),
+                ("x-result".into(), "ok".into()),
+            ]),
+            ..Default::default()
+        };
+        assert!(PreparedChecks::new(&checks, None).is_err());
+    }
+
+    #[test]
+    fn status_failure_does_not_hide_other_assertions() {
+        let checks = ResponseChecks {
+            json: BTreeMap::from([("/a".into(), json!(1))]),
+            headers: BTreeMap::from([("x-result".into(), "ok".into())]),
+            schema: Some(json!({"type":"object", "required":["id"]})),
+            max_ms: Some(10),
+        };
+        let checks = PreparedChecks::new(&checks, None).unwrap();
+        let failures = checks.failures(500, 200, &json_headers(), br#"{}"#, 11.0);
+        assert_eq!(failures.len(), 5);
+    }
+
+    #[test]
+    fn negative_http_response_is_valid_when_expected() {
+        let checks = ResponseChecks {
+            json: BTreeMap::from([("/code".into(), json!("unauthorized"))]),
+            ..Default::default()
+        };
+        let checks = PreparedChecks::new(&checks, None).unwrap();
+        let headers = HeaderMap::from_iter([(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/problem+json; charset=utf-8"),
+        )]);
+        assert!(checks
+            .failures(401, 401, &headers, br#"{"code":"unauthorized"}"#, 1.0)
+            .is_empty());
+    }
+
+    #[test]
+    fn schema_validates_nested_refs_arrays_and_constraints() {
+        let checks = prepared(json!({
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "$defs": {"item": {"type":"object", "required":["id"],
+                "properties":{"id":{"type":"integer", "minimum":1}}, "additionalProperties":false}},
+            "type":"array", "minItems":1, "items":{"$ref":"#/$defs/item"}
+        }))
+        .unwrap();
+        assert!(checks
+            .failures(200, 200, &json_headers(), br#"[{"id":1}]"#, 1.0)
+            .is_empty());
+        for body in [
+            r#"[{"id":0}]"#,
+            r#"[{"id":"1"}]"#,
+            r#"[{"id":1,"extra":true}]"#,
+            "[]",
+        ] {
+            assert!(checks
+                .failures(200, 200, &json_headers(), body.as_bytes(), 1.0)
+                .iter()
+                .any(|failure| failure == "response does not match JSON schema"));
+        }
+    }
+
+    #[test]
+    fn explicit_schema_overrides_success_contract_and_false_is_enforced() {
+        let contract = json!({"type":"integer"});
+        let inherited = PreparedChecks::new(&ResponseChecks::default(), Some(&contract)).unwrap();
+        assert!(inherited
+            .failures(200, 200, &json_headers(), b"1", 1.0)
+            .is_empty());
+        assert!(!inherited
+            .failures(200, 200, &json_headers(), br#""wrong""#, 1.0)
+            .is_empty());
+        let explicit = ResponseChecks {
+            schema: Some(json!({"type":"string"})),
+            ..Default::default()
+        };
+        let overridden = PreparedChecks::new(&explicit, Some(&contract)).unwrap();
+        assert!(overridden
+            .failures(200, 200, &json_headers(), br#""right""#, 1.0)
+            .is_empty());
+        assert!(!prepared(json!(false))
+            .unwrap()
+            .failures(200, 200, &json_headers(), b"null", 1.0)
+            .is_empty());
+    }
+
+    #[test]
+    fn malformed_schema_and_remote_references_are_configuration_errors() {
+        for schema in [
+            json!({"type":"not-a-type"}),
+            json!({"required":"not-an-array"}),
+            json!({"$ref":"https://example.invalid/schema"}),
+            json!({"$ref":"file:///private/config.json"}),
+            json!({"$ref":"relative.json"}),
+            json!({"$ref":"#/$defs/missing"}),
+            json!({"$ref":"#/%24defs/item", "$defs":{"item":true}}),
+            json!({"$schema":"http://json-schema.org/draft-07/schema#"}),
+            json!({"$schema":"https://example.invalid/custom-dialect"}),
+            json!({"$defs":{"child":{"$id":"https://example.invalid/", "$ref":"#/secret"}}}),
+            json!({"$dynamicRef":"https://example.invalid/schema"}),
+            json!({"$vocabulary":{"https://example.invalid/vocab":true}}),
+        ] {
+            assert!(prepared(schema).is_err());
+        }
+    }
+
+    #[test]
+    fn local_refs_cannot_hide_external_refs_in_annotation_values() {
+        let schema = json!({
+            "$ref":"#/examples/0",
+            "examples":[{"$ref":"https://example.invalid/schema"}]
+        });
+        assert!(prepared(schema).is_err());
+        // An ordinary const is instance data, not a schema reference.
+        assert!(prepared(json!({"const":{"$ref":"some-data"}})).is_ok());
+    }
+
+    #[test]
+    fn formats_are_asserted_and_unknown_formats_do_not_silently_pass() {
+        let checks = prepared(json!({"type":"string", "format":"uuid"})).unwrap();
+        assert!(checks
+            .failures(
+                200,
+                200,
+                &json_headers(),
+                br#""550e8400-e29b-41d4-a716-446655440000""#,
+                1.0
+            )
+            .is_empty());
+        assert!(!checks
+            .failures(200, 200, &json_headers(), br#""not-a-uuid""#, 1.0)
+            .is_empty());
+        assert!(prepared(json!({"type":"string", "format":"application-secret-format"})).is_err());
+    }
+
+    #[test]
+    fn invalid_content_type_and_malformed_json_are_separate_failures() {
+        let checks = prepared(json!({"type":"object"})).unwrap();
+        let failures = checks.failures(200, 200, &HeaderMap::new(), b"not-json", 1.0);
+        assert_eq!(
+            failures,
+            [
+                "response Content-Type is not a JSON media type",
+                "response is not valid JSON"
+            ]
+        );
+        let mut headers = json_headers();
+        headers.append(header::CONTENT_TYPE, HeaderValue::from_static("text/plain"));
+        assert!(!checks.failures(200, 200, &headers, b"{}", 1.0).is_empty());
+        headers.insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("Application/Vnd.Example+Json; charset=UTF-8"),
+        );
+        assert!(checks.failures(200, 200, &headers, b"{}", 1.0).is_empty());
+    }
+
+    #[test]
+    fn diagnostics_and_debug_never_include_expected_or_actual_secrets() {
+        let checks = ResponseChecks {
+            json: BTreeMap::from([("/private-key".into(), json!("expected-secret"))]),
+            headers: BTreeMap::from([("x-secret".into(), "expected-secret".into())]),
+            schema: Some(json!({"const":"expected-secret"})),
+            ..Default::default()
+        };
+        assert!(!format!("{checks:?}").contains("expected-secret"));
+        let checks = PreparedChecks::new(&checks, None).unwrap();
+        let result = checks.failures(
+            200,
+            200,
+            &json_headers(),
+            br#"{"private-key":"actual-secret"}"#,
+            1.0,
+        );
+        let diagnostics = format!("{result:?} {checks:?}");
+        for secret in ["actual-secret", "expected-secret", "private-key"] {
+            assert!(!diagnostics.contains(secret));
+        }
+        let error = prepared(json!({"type":"schema-secret"})).err().unwrap();
+        assert!(!error.contains("schema-secret"));
+    }
+
+    #[test]
+    fn zero_duration_budget_and_oversized_schemas_are_rejected() {
+        assert!(PreparedChecks::new(
+            &ResponseChecks {
+                max_ms: Some(0),
+                ..Default::default()
+            },
+            None
+        )
+        .is_err());
+        let mut deep = json!(true);
+        for _ in 0..=MAX_DOCUMENT_DEPTH {
+            deep = json!({"items":deep});
+        }
+        assert!(prepared(deep).is_err());
+        assert!(prepared(json!({"description":"x".repeat(MAX_DOCUMENT_BYTES + 1)})).is_err());
+        let many = Value::Array(vec![Value::Bool(true); MAX_DOCUMENT_NODES + 1]);
+        assert!(prepared(json!({"allOf":many})).is_err());
+    }
+}

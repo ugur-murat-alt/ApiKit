@@ -30,6 +30,11 @@ impl Resource for ProductResource {
         handle.write().await.clear();
         Ok(())
     }
+    async fn health(&self, handle: Arc<Products>) -> Result<Option<()>, ResourceError> {
+        // Probe actual read access to this disposable in-memory store.
+        let _guard = handle.read().await;
+        Ok(Some(()))
+    }
 }
 
 #[derive(Deserialize)]
@@ -97,11 +102,10 @@ async fn create(
     Ok((StatusCode::CREATED, Json(product)))
 }
 
-#[tokio::main]
-async fn main() -> ExitCode {
+fn application() -> Api {
     // This demo has no external connections or persistent state. Never apply this
     // attestation to an application with production dependencies.
-    let api = Api::new("Product demo")
+    Api::new("Product demo")
         .version("1.0.0")
         .policy("read", PolicyProfile::new(Access::Public, std::time::Duration::from_secs(2), 32))
         .isolated_test_environment(true)
@@ -109,6 +113,24 @@ async fn main() -> ExitCode {
         .route(Endpoint::new(HttpMethod::Get, "/v1/products", Access::Public, 200).policy("read"), list)
         .route(Endpoint::new(HttpMethod::Get, "/v1/products/{id}", Access::Public, 200).policy("read").smoke(Smoke::new("/v1/products/1"))
             .contract(Contract::default().operation("getProduct", "Read product").path_parameter("id", json!({"type":"integer", "minimum":1})).response_json(json!({"type":"object", "properties":{"id":{"type":"integer"},"name":{"type":"string"}}, "required":["id","name"]}))), get)
-        .route(Endpoint::new(HttpMethod::Post, "/v1/products", Access::Public, 201).smoke(Smoke::new("/v1/products").json(json!({"id": 2, "name": "Second product"}))), create);
-    ExitCode::from(apikit_cli::run(api).await)
+        .route(Endpoint::new(HttpMethod::Post, "/v1/products", Access::Public, 201).smoke(Smoke::new("/v1/products").json(json!({"id": 2, "name": "Second product"}))), create)
+}
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    use apikit_cli::{RequestSpec, TestFixture, TestSuite};
+    let mut missing = TestFixture::new(
+        "products.missing",
+        RequestSpec::new("GET", "/v1/products/999"),
+        404,
+    );
+    missing
+        .checks
+        .json
+        .insert("/code".into(), json!("product_not_found"));
+    let mut duplicate = RequestSpec::new("POST", "/v1/products");
+    duplicate.body = Some(json!({"id": 1, "name": "Duplicate"}));
+    let duplicate = TestFixture::new("products.duplicate", duplicate, 409);
+    let suite = TestSuite::new().case(missing).case(duplicate);
+    ExitCode::from(apikit_cli::run_with_factory(application, suite).await)
 }

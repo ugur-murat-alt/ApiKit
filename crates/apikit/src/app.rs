@@ -1,8 +1,8 @@
 use crate::{
     endpoint::{matches_path, route_priority, route_shape},
-    policy::{self, PolicyRuntime},
-    request::{self, AccessState, RequestRuntime},
-    Access, ApiError, Authorizer, Endpoint, PolicyProfile,
+    policy::{resolve_limits, RequestBudget},
+    request::{self, RequestRuntime},
+    Access, ApiError, Authorizer, Endpoint, PolicyProfile, RequestLimits,
 };
 use apikit_core::{
     LifecycleError, Registry, ResourceGraph, ResourceReport, ResourceSpec, RunningResources,
@@ -13,6 +13,7 @@ use axum::{
     handler::Handler,
     http::StatusCode,
     middleware,
+    response::IntoResponse,
     routing::{on, MethodRouter},
     Json, Router,
 };
@@ -82,6 +83,7 @@ impl AppState {
 
 struct Registered {
     endpoint: Endpoint,
+    limits: RequestLimits,
     router: MethodRouter<AppState>,
 }
 
@@ -152,8 +154,30 @@ impl Api {
         H: Handler<T, AppState>,
         T: 'static,
     {
-        let router = on(endpoint.method.filter(), handler);
-        self.routes.push(Registered { endpoint, router });
+        self.routes.push(Registered {
+            router: on(endpoint.method.filter(), handler),
+            endpoint,
+            limits: RequestLimits::default(),
+        });
+        self
+    }
+    /// Register a route with limits that only tighten its application/profile budget.
+    /// Existing endpoint metadata and access declarations remain unchanged.
+    pub fn route_with_limits<H, T>(
+        mut self,
+        endpoint: Endpoint,
+        limits: RequestLimits,
+        handler: H,
+    ) -> Self
+    where
+        H: Handler<T, AppState>,
+        T: 'static,
+    {
+        self.routes.push(Registered {
+            router: on(endpoint.method.filter(), handler),
+            endpoint,
+            limits,
+        });
         self
     }
     pub fn endpoints(&self) -> Vec<Endpoint> {
@@ -172,21 +196,13 @@ impl Api {
             if name.trim().is_empty() || profiles.insert(name.as_str(), profile).is_some() {
                 return Err(AppError::Invalid("empty or duplicate policy name".into()));
             }
-            if profile.timeout.is_zero()
-                || profile.timeout > self.config.request_timeout
-                || profile.concurrency == 0
-                || profile.concurrency > self.config.max_concurrent_requests
-            {
-                return Err(AppError::Invalid(format!(
-                    "invalid limits for policy {name}"
-                )));
-            }
+            profile.check(&self.config)?;
         }
         let mut pairs = HashSet::new();
         let mut shapes = BTreeMap::<String, String>::new();
         for route in &self.routes {
             let e = &route.endpoint;
-            if let Some(name) = &e.policy {
+            let profile = if let Some(name) = &e.policy {
                 let profile = profiles
                     .get(name.as_str())
                     .ok_or_else(|| AppError::Invalid(format!("unknown policy: {name}")))?;
@@ -195,7 +211,11 @@ impl Api {
                         "access mismatch for policy {name}"
                     )));
                 }
-            }
+                Some(*profile)
+            } else {
+                None
+            };
+            resolve_limits(&self.config, profile, route.limits)?;
             let shape = route_shape(&e.path)
                 .ok_or_else(|| AppError::Invalid(format!("unsupported route path: {}", e.path)))?;
             if matches!(e.path.as_str(), "/health/live" | "/health/ready") {
@@ -263,74 +283,164 @@ impl Api {
 
     pub async fn build(self) -> Result<RunningApi, AppError> {
         self.check()?;
-        let resources = self.graph.start().await?;
-        let health = resources.health_view();
-        let state = AppState {
-            registry: resources.registry(),
-        };
-        let mut router = Router::<AppState>::new();
+        let permits = Arc::new(Semaphore::new(self.config.max_concurrent_requests));
         let profiles: BTreeMap<_, _> = self
             .policies
             .into_iter()
             .map(|(name, profile)| {
                 let permits = Arc::new(Semaphore::new(profile.concurrency));
-                (name, PolicyRuntime { profile, permits })
+                (name, (profile, permits))
             })
             .collect();
+        let default_runtime = RequestRuntime {
+            limits: resolve_limits(&self.config, None, RequestLimits::default())?,
+            budget: RequestBudget::new(permits.clone(), None, None),
+            access: Access::Public,
+            authorizer: None,
+        };
+        let mut router = Router::<AppState>::new();
         for route in self.routes {
             let endpoint = route.endpoint;
-            let mut method_router = route.router;
-            if endpoint.access != Access::Public {
-                let access_state = AccessState {
-                    access: endpoint.access,
-                    authorizer: self.authorizer.clone().expect("checked authorizer"),
-                };
-                method_router = method_router.route_layer(middleware::from_fn_with_state(
-                    access_state,
-                    request::authorize,
-                ));
-            }
-            if let Some(name) = &endpoint.policy {
-                method_router = method_router.route_layer(middleware::from_fn_with_state(
-                    profiles[name].clone(),
-                    policy::apply,
-                ));
-            }
-            router = router.route(&endpoint.path, method_router);
+            let profile = endpoint.policy.as_ref().map(|name| &profiles[name]);
+            let limits = resolve_limits(
+                &self.config,
+                profile.map(|(profile, _)| profile),
+                route.limits,
+            )?;
+            let runtime = RequestRuntime {
+                limits,
+                budget: RequestBudget::new(
+                    permits.clone(),
+                    profile.map(|(_, permits)| permits.clone()),
+                    limits.endpoint_concurrency,
+                ),
+                access: endpoint.access,
+                authorizer: self.authorizer.clone(),
+            };
+            router = router.route(&endpoint.path, managed_route(route.router, runtime));
         }
+        // All configuration and HTTP policy resolution precede resource I/O.
+        // Keep ownership through every later facade/CLI cancellation point,
+        // including a panic while finishing the router after startup succeeds.
+        let resources = OwnedResources::new(self.graph.start().await?);
+        let health = resources.get().health_view();
+        let state = AppState {
+            registry: resources.get().registry(),
+        };
         router = router
-            .route("/health/live", axum::routing::get(|| async { Json(json!({"status": "alive"})) }))
-            .route("/health/ready", axum::routing::get(move || {
+            .route("/health/live", managed_route(axum::routing::get(|| async { Json(json!({"status": "alive"})) }), default_runtime.clone()))
+            .route("/health/ready", managed_route(axum::routing::get(move || {
                 let health = health.clone();
                 async move {
-                    let Some(reports) = health.probe().await else {
-                        return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"status": "probe_busy_or_stopped"})));
+                    let mut response = if let Some(reports) = health.probe().await {
+                        let unavailable = reports.iter().any(|r| r.required && !r.available());
+                        let degraded = reports.iter().any(|r| !r.available());
+                        let unprobed = reports.iter().filter(|r| r.status == apikit_core::ProbeStatus::Unprobed).count();
+                        let status = if unavailable { StatusCode::SERVICE_UNAVAILABLE } else { StatusCode::OK };
+                        (status, Json(json!({"status": if unavailable { "unavailable" } else if degraded { "degraded" } else { "ready" }, "basis": "on_demand", "unprobed": unprobed}))).into_response()
+                    } else {
+                        (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"status": "probe_busy_or_stopped"}))).into_response()
                     };
-                    let unavailable = reports.iter().any(|r| r.required && !r.available());
-                    let degraded = reports.iter().any(|r| !r.available());
-                    let unprobed = reports.iter().filter(|r| r.status == apikit_core::ProbeStatus::Unprobed).count();
-                    let status = if unavailable { StatusCode::SERVICE_UNAVAILABLE } else { StatusCode::OK };
-                    (status, Json(json!({"status": if unavailable { "unavailable" } else if degraded { "degraded" } else { "ready" }, "basis": "on_demand", "unprobed": unprobed})))
+                    // Readiness is an intentional resource representation, including 503.
+                    response.extensions_mut().insert(crate::error::PreserveErrorResponse);
+                    response
                 }
-            }))
-            .fallback(|| async { ApiError::new(StatusCode::NOT_FOUND, "not_found", "No matching route.") });
-        let runtime = RequestRuntime {
-            permits: Arc::new(Semaphore::new(self.config.max_concurrent_requests)),
-            config: self.config.clone(),
-        };
-        let router: Router = router
-            .layer(DefaultBodyLimit::max(self.config.max_body_bytes))
-            .layer(RequestBodyLimitLayer::new(self.config.max_body_bytes))
-            .layer(middleware::from_fn_with_state(runtime, request::manage))
-            .with_state(state);
+            }), default_runtime.clone()))
+            .fallback(not_found
+                .layer(DefaultBodyLimit::max(self.config.max_body_bytes))
+                .layer(RequestBodyLimitLayer::new(self.config.max_body_bytes))
+                .layer(middleware::from_fn_with_state(default_runtime.clone(), request::manage)))
+            // Set after every method has been registered/merged. Axum retains
+            // native Allow and HEAD semantics outside our managed fallback.
+            .method_not_allowed_fallback(method_not_allowed
+                .layer(DefaultBodyLimit::max(self.config.max_body_bytes))
+                .layer(RequestBodyLimitLayer::new(self.config.max_body_bytes))
+                .layer(middleware::from_fn_with_state(default_runtime, request::manage)));
+        let router: Router = router.with_state(state);
         Ok(RunningApi { router, resources })
     }
 }
 
-#[must_use = "serve or shutdown to release resources"]
+fn managed_route(
+    router: MethodRouter<AppState>,
+    runtime: RequestRuntime,
+) -> MethodRouter<AppState> {
+    router
+        .route_layer(DefaultBodyLimit::max(runtime.limits.max_body_bytes))
+        .route_layer(RequestBodyLimitLayer::new(runtime.limits.max_body_bytes))
+        .route_layer(middleware::from_fn_with_state(runtime, request::manage))
+}
+
+async fn not_found() -> ApiError {
+    ApiError::new(StatusCode::NOT_FOUND, "not_found", "No matching route.")
+}
+
+async fn method_not_allowed() -> ApiError {
+    ApiError::new(
+        StatusCode::METHOD_NOT_ALLOWED,
+        "method_not_allowed",
+        "Method is not allowed for this route.",
+    )
+}
+
+/// The facade keeps the core's explicit cleanup owner until shutdown starts.
+/// A dropped command must not silently discard successfully initialized handles.
+struct OwnedResources {
+    resources: Option<RunningResources>,
+    runtime: tokio::runtime::Handle,
+}
+
+impl OwnedResources {
+    fn new(resources: RunningResources) -> Self {
+        Self {
+            resources: Some(resources),
+            runtime: tokio::runtime::Handle::current(),
+        }
+    }
+
+    fn get(&self) -> &RunningResources {
+        self.resources.as_ref().expect("running API owns resources")
+    }
+
+    async fn shutdown(mut self) -> Result<Vec<StopFailure>, AppError> {
+        let resources = self.resources.take().expect("running API owns resources");
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        // Retain a completion observer even when the explicit shutdown caller
+        // disappears. Core owns the bounded cleanup; this owner keeps its late
+        // failure evidence from being lost with the caller's response channel.
+        drop(self.runtime.spawn(async move {
+            let failures = resources.shutdown().await;
+            if let Err(failures) = sender.send(failures) {
+                if !failures.is_empty() {
+                    tracing::error!(?failures, "resource_cleanup_failed");
+                }
+            }
+        }));
+        receiver
+            .await
+            .map_err(|_| std::io::Error::other("resource cleanup coordinator unavailable").into())
+    }
+}
+
+impl Drop for OwnedResources {
+    fn drop(&mut self) {
+        if let Some(resources) = self.resources.take() {
+            // Capture the owning runtime so a drop on another thread can still
+            // schedule cleanup. A live runtime/cooperative adapters are required.
+            drop(self.runtime.spawn(async move {
+                let failures = resources.shutdown().await;
+                if !failures.is_empty() {
+                    tracing::error!(?failures, "resource_cleanup_failed");
+                }
+            }));
+        }
+    }
+}
+
+#[must_use = "await serve or shutdown to inspect resource cleanup failures"]
 pub struct RunningApi {
     router: Router,
-    resources: RunningResources,
+    resources: OwnedResources,
 }
 
 impl RunningApi {
@@ -339,14 +449,14 @@ impl RunningApi {
         self.router.clone()
     }
     pub fn resource_reports(&self) -> &[ResourceReport] {
-        self.resources.reports()
+        self.resources.get().reports()
     }
     pub async fn probe_resources(&self) -> Option<Vec<apikit_core::HealthReport>> {
-        self.resources.health_view().probe().await
+        self.resources.get().health_view().probe().await
     }
     pub async fn shutdown(self) -> Result<(), AppError> {
         drop(self.router);
-        let failures = self.resources.shutdown().await;
+        let failures = self.resources.shutdown().await?;
         if failures.is_empty() {
             Ok(())
         } else {
@@ -354,14 +464,47 @@ impl RunningApi {
         }
     }
     pub async fn serve(self, addr: SocketAddr) -> Result<(), AppError> {
-        let result = match tokio::net::TcpListener::bind(addr).await {
-            Ok(listener) => {
+        let cancellation = tokio_util::sync::CancellationToken::new();
+        let _cancel_on_drop = cancellation.clone().drop_guard();
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        // Keep the API owner while Axum drains accepted connections. Dropping
+        // the caller only signals graceful shutdown; it must not stop adapters
+        // underneath an in-flight handler. Streaming drain remains unbounded.
+        drop(tokio::spawn(async move {
+            let result = self.serve_owned(addr, cancellation).await;
+            if let Err(Err(error)) = sender.send(result) {
+                tracing::error!(%error, "api_shutdown_failed");
+            }
+        }));
+        receiver
+            .await
+            .map_err(|_| std::io::Error::other("HTTP server coordinator unavailable"))?
+    }
+
+    async fn serve_owned(
+        self,
+        addr: SocketAddr,
+        cancellation: tokio_util::sync::CancellationToken,
+    ) -> Result<(), AppError> {
+        let listener = tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => None,
+            result = tokio::net::TcpListener::bind(addr) => Some(result),
+        };
+        let result = match listener {
+            Some(Ok(listener)) => {
                 tracing::info!(address = %listener.local_addr().unwrap_or(addr), "api_listening");
                 axum::serve(listener, self.router())
-                    .with_graceful_shutdown(shutdown_signal())
+                    .with_graceful_shutdown(async move {
+                        tokio::select! {
+                            _ = cancellation.cancelled() => {},
+                            _ = shutdown_signal() => {},
+                        }
+                    })
                     .await
             }
-            Err(error) => Err(error),
+            Some(Err(error)) => Err(error),
+            None => Ok(()),
         };
         let cleanup = self.shutdown().await;
         if let Err(error) = result {

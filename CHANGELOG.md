@@ -1,19 +1,52 @@
 # Changelog
 
-## 0.2.0 (pre-alpha; local build and tests verified 2026-12-09; remote CI passed on 8e11dc5)
+## Unreleased — integration of PRs #1, #2 and #3
 
-- Bounded startup waves and deterministic sibling rollback; on-demand health and dependency propagation.
-- Shared policy profiles, validated path/query, bounded offset pagination, cooperative task supervisor, opt-in stage traces.
-- OpenAPI 3.1 metadata/explicit schemas, operation IDs and application version/deprecation.
-- Optional SQLx PostgreSQL/SQLite, Moka cache, reqwest HTTP client.
-- CLI inferred status, JSON pointer assertions, duration threshold, loopback HTTP, trace/health/openapi, versioned JSON, separate transport failure exit.
-- Base/all-feature CI and isolated PostgreSQL integration job; expanded failure and integration tests.
-- Public Endpoint metadata and JSON reports expanded, readiness/doctor semantics changed. Cargo.lock is committed; no verified benchmark yet.
+### Core lifecycle and task supervision
 
+- Cancellation-safe startup coordinator/result handoff; successful-sibling rollback and separate global startup/cleanup deadlines.
+- Shutdown continues under its bounded owner after a caller drops the wait; stop/panic/timeout failures remain visible. Current state snapshots preserve startup evidence and protect terminal shutdown states.
+- Explicit opt-in, bounded, one-attempt in-place recovery with positive post-health verification; immutable handles remain unchanged.
+- Task ownership/names/IDs, bounded completion records and visible eviction, timeout/panic/abort distinctions, opt-in sibling cancellation and resumable absolute-deadline shutdown.
 
-## 0.1.0 (unverified seed)
+### HTTP lifecycle and policies
 
-- Workspace, resource graph and registry, managed HTTP runtime, validation, policy hook and request budgets.
-- CLI launcher and embedded in-process smoke runner, example and initial test sources.
-- Comprehensive roadmap, ADRs, security/testing boundaries and Linux/Windows CI.
-- No compiled/tested release yet. No registry publication. SQL/cache/macros/OpenAPI/advanced lifecycle and live tests are planned.
+- Central method/fallback request coordinator with scoped admission, authorization, one absolute deadline, cancellation and completion.
+- Additive `RequestLimits` / `Api::route_with_limits`: application → named shared profile → endpoint overrides only tighten timeout/concurrency/body budgets and never relax access.
+- Correlated RFC 9457 normalization for 404/405/413 and raw extractor errors; protocol headers, native HEAD, explicit application problems and readiness JSON are preserved.
+- Bounded stage traces and request spans; cancellation helpers for app-owned dependency futures.
+
+### CLI and test runner
+
+- Registered positive/negative fixtures, strict fixture v1 files, listing/selection and per-case resource factories; legacy `run(Api)` retains explicitly shared isolation.
+- Environment-backed credential/header references, real authorizer/extractor execution, header/JSON/offline Draft 2020-12 response checks and registered success-schema inference.
+- Additive version-1 reports and stable exit precedence; skipped/empty/unprobed coverage stays incomplete and cleanup failure retains assertion evidence.
+- Owned HTTP/1 loopback transport; conservative changed-map selection and serial fresh-artifact watch with stale-result suppression.
+
+### Integration corrections
+
+- Preserve cleanup ownership when Core hands resources to Runtime and when facade/CLI callers are cancelled or dropped. Serving retains the owner through graceful drain; its total stream/server drain is still unbounded.
+- Retain the application while cancelled loopback handler/body tasks finish dropping, preventing managed-resource cleanup from racing active request work.
+- Align CLI inference/coverage with built-in static health-route precedence; verify normalized HTTP errors and endpoint budgets through both CLI transports.
+- Reconcile Cargo dependency declarations and the committed lockfile; consolidate CI while retaining independent core/HTTP, full-workspace, CLI smoke and PostgreSQL gates. Full workspace formatting/lock validation remains blocking.
+- Keep core ADR 0006 and renumber HTTP lifecycle to ADR 0007; reconcile roadmap/features/current architecture and historical verification evidence. Existing `main` license and package metadata are retained; this integration introduces no licensing decision.
+
+### Compatibility
+
+Existing required Resource methods and facade/CLI entry points remain. New core error variants affect exhaustive downstream matches; additional TaskReport fields affect struct literals. Task capacity is limited to 65,536 and default global startup/cleanup budgets are 30 seconds each. CLI factory isolation does not reset shared external databases.
+
+Custom non-problem 4xx/5xx bodies now become generic safe problems; use controlled `ApiError` detail or an explicitly application-owned `application/problem+json` contract. Request cancellation ends at response creation and cannot undo committed effects. Automatic recovery/task restarts, streaming/CPU/process-memory guarantees, MSRV and production-readiness remain open. See [verification](VERIFICATION.md) and [integration provenance](docs/INTEGRATION-PRS-1-2-3.md) for exact source and CI scope.
+
+## 0.2.0 initial pre-alpha
+
+- Bounded startup waves, deterministic sibling rollback, on-demand health/dependency propagation; shared policy profiles and cooperative task supervision.
+- Validated JSON/query/path, bounded offset pagination, explicit OpenAPI 3.1 metadata/schemas, operation IDs and version/deprecation.
+- Optional native SQLx PostgreSQL/SQLite, Moka cache and reqwest HTTP client.
+- Embedded CLI inferred status, JSON-pointer/duration assertions, loopback/trace/health/OpenAPI and versioned reports.
+- Default/all-feature Linux/Windows CI and disposable PostgreSQL service smoke. Initial source-only delivery was followed by the baseline verification recorded in [VERIFICATION.md](VERIFICATION.md).
+
+## 0.1.0 initial seed
+
+- Workspace, resource graph/registry, managed HTTP runtime, validation, policy hook and request budgets.
+- CLI launcher/in-process smoke runner, example, initial regressions, roadmap and architectural records.
+- No registry publication; roadmap scope has never implied a stable or production-ready release.

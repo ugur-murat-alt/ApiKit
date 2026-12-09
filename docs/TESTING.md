@@ -1,46 +1,70 @@
 # Testing and benchmarks
 
-## Immediate first-commit verification
+## Verification ownership
 
-```sh
-cargo fmt --all
-cargo check --workspace --all-targets
-cargo test --workspace --all-targets
-cargo clippy --workspace --all-targets
-cargo run -q -p quickstart -- check --json
-cargo run -q -p quickstart -- test GET /v1/products/1 --expect 200 --json
-cargo run -q -p quickstart -- test GET /v1/products/999 --expect 404 --json
-cargo run -q -p quickstart -- test --all --allow-write --json
-```
+Broad workspace/default/all-feature and platform verification belongs in GitHub CI. Use a targeted local check only to answer a concrete remaining question when the toolchain is available; do not repeat build/check/test/clippy loops without new evidence. The integration session does not claim local Rust execution. [VERIFICATION.md](../VERIFICATION.md) records observed runs for the exact source revisions; a test declaration or skipped downstream step is not a passing result.
 
-`test --all` without `--allow-write` is intentionally incomplete (code 2) in the demo because it has a POST case. Local runs on 2026-12-09 passed, and remote CI passed on 8e11dc5 (see VERIFICATION.md). Run CI and fix failures before extending public API. Commit generated `Cargo.lock`; switch CI commands to `--locked` after that. Enable a blocking `cargo fmt --all -- --check` after actual rustfmt is run.
+The combined [.github/workflows/ci.yml](../.github/workflows/ci.yml) preserves the three PRs' validation scopes:
 
-## Seed coverage
+| Job | Gate |
+|---|---|
+| `source-checks` | Verify the committed dependency solution with `cargo update --workspace --locked` and check formatting with `cargo fmt --all --check`. A failed gate remains failed; generated correction artifacts are review inputs, not validation successes. |
+| `core` on Linux/Windows | All core targets and strict Clippy (`-D warnings`), independently of CLI compilation. |
+| `http-runtime` on Linux/Windows | Facade default/all-feature tests and all-feature Clippy, preserving the HTTP PR's independent scope. |
+| `verify` on Linux/Windows | Workspace default/all-feature tests, no-default facade check, all-feature Clippy and quickstart commands. Tests compile their own targets; redundant full-workspace `check` invocations are not required. |
+| `postgres-integration` | The otherwise ignored `postgres_service_smoke` explicitly runs against a disposable PostgreSQL 16 service. A default-suite ignore is not its verification. |
 
-- Core: dependency ordering, typed registry, required failure rollback, optional degradation, dependency cycle and missing reference, stop order.
-- Runtime: JSON validation + problem content type, request IDs, missing authorizer, denial, request timeout, conflicting route patterns.
-- CLI: explicit dual opt-in for unsafe methods, reject absolute URLs in in-process mode; CI smoke tests using demo including 404 and 201.
+Test jobs depend on passing committed-source checks. All validation Cargo commands use the committed lockfile; unlocked resolution is permitted only when producing a failed-gate correction artifact for review and a follow-up commit. The independent HTTP workflow was consolidated into the shared workflow without removing its jobs. No failed test is disabled or converted to success.
 
-## Next coverage (P0)
+Quickstart smoke covers static `check`/`routes`, `doctor`, positive and negative tests, loopback HTTP, trace, OpenAPI export, all cases with writes allowed, external fixture registration and listing. `test --all` without `--allow-write` intentionally remains incomplete (exit 2) because the example includes POST cases, including negative requests. All write tests also require application isolation attestation.
 
-Timeout/stop-failure and cancellation tests for adapters; required dependent of failed optional; concurrent start rollback; GET+POST on same path with different access; HEAD authorization; limit paths with content length and streaming/chunked; fail-fast capacity and permit release; malformed JSON, method-not-allowed, path/query errors; request ID propagation; socket loopback test; shutdown and resource cleanup after bind failure; fixture shadowing and skipped-case nonzero status; CLI JSON validation and stable exit codes. Test all failure branches using fake resources before real adapters. Ensure no stdout credentials or raw connection details.
+## Source coverage
 
-## Test runner evolution
+### Core lifecycle and tasks
 
-- In-process: use Tower ServiceExt with exact app middleware/state; no socket. Add assertions on JSON schema/fields, response headers, error codes, status and optional latency budgets. Existing seed only asserts HTTP status. An expected negative status is a passing test, not an HTTP success.
-- Local: bind ephemeral localhost port, run real HTTP client, stop server deterministically. Confirm wire behavior. Never require an externally running service for minimal examples.
-- Live: explicit authorized target, safe read-only by default; write only with separately verified test environment and explicit confirmation. TLS/proxy/client timeouts and non-destructive test fixtures. Never automatically probe third-party services.
-- Watch/changed: debounced changes, bounded rebuilds, conservative fallback to full suite for shared changes. Cancel obsolete work and report compile failure, not stale green tests.
-- Contract tests: generate positive and negative cases using schema + explicit semantic fixtures. Mark unsupported/skipped separately. Test valid authorization and isolation with fake identity provider; never infer a correct business result from HTTP 200 alone.
-- Fault tests: deterministic failing/slow resources, connection drops, retry saturation and cancellation; local containers only for opt-in real DB/cache CI jobs. No uncontrolled remote fault injection.
+`crates/apikit-core/src/resource.rs` uses fake adapters, explicit synchronization and paused Tokio time where appropriate. Coverage includes dependency ordering/cycles/missing references, typed handles, required/optional degradation, bounded startup waves and sibling rollback, startup cancellation/undelivered results, global startup/shutdown deadlines, stop failure/panic, dropped shutdown waits, recovery opt-in/gate/deadline/positive post-health proof and terminal-state races. Startup-failure and local-health evidence must survive dependency outages.
+
+`crates/apikit-core/src/tasks.rs` covers capacity/label bounds, owned IDs and outcomes, bounded completion records/eviction, factory/poll panic, timeout/abort accounting, child-token lifetime, close versus cancel, opt-in sibling cancellation, scheduling delay/deadline equality and resumable borrowed shutdown. These tests do not establish process-RSS limits, crash-safe cleanup or behavior of non-yielding application work.
+
+### HTTP lifecycle and policies
+
+Tests use the actual Axum router through Tower `oneshot`; external targets are not involved.
+
+| Source | Behavioral checks |
+|---|---|
+| `crates/apikit/tests/runtime.rs` | Validation, request IDs, missing/denying authorizer, per-method access, request/profile deadlines, route conflicts, trace, contracts and optional adapters. |
+| `crates/apikit/src/policy.rs` | Inheritance, zero/widening rejection, invalid profiles and deterministic deadline attribution. |
+| `crates/apikit/tests/policy_budgets.rs` | Restrictive registration, access preserved under overrides, shared-profile/endpoint saturation and release of partially acquired capacity. |
+| `crates/apikit/tests/problem_details.rs` | 404/405 with Allow, 413 with/without declared length, raw JSON/query/path failures, safe correlation/header preservation, status agreement, HEAD and readiness compatibility. |
+| `crates/apikit/tests/request_lifecycle.rs` | Nested/per-method/HEAD policy, authorization consuming request budget, timeout/drop/parent cancellation, permit recovery, dependency futures and bounded terminal traces. |
+
+Concurrency regressions use explicit notifications/channels with bounded waits. A timeout status alone cannot prove cancellation or cleanup; observe token state, handler non-execution, future drop and permit return. Response-stream lifetime, wire-level disconnect detection, TLS/proxy behavior, CPU isolation and total process memory remain separate acceptance work.
+
+### CLI fixtures, reports and launcher
+
+CLI unit/integration suites exercise fresh resources for repeated writes, isolation rechecks, actual authorization/extractors over both transports, negative statuses and success/error schema selection. They cover status/header/JSON/schema failures together, runtime/cleanup exit precedence, retained assertion evidence, missing-secret preflight, invalid fixture/version/schema input, skipped/empty scope, bounded/redacted capture, route-pattern reports, JSON null/pointers and report-v1 conformance.
+
+The launcher tests exact Cargo artifact selection, build-failure behavior, argument/report validation, process ownership and bounded file fingerprints. Changed selection tests exact maps and conservative full fallback. Watch always rebuilds and runs the full suite; process timeout or interruption is not transaction rollback. See [CLI-RUNNER.md](CLI-RUNNER.md) for limits and the [report schema](../crates/apikit-cli/schemas/report-v1.schema.json).
+
+## Integration regressions
+
+The integration adds tests at the boundaries between the three workstreams, preserving the original suites:
+
+| Source | Integration risk addressed |
+|---|---|
+| `crates/apikit/tests/core_runtime_integration.rs` | Core startup rollback remains owned through a cancelled facade build; a dropped app or unpolled/cancelled facade shutdown cleans exactly once; explicit stop failures retain their typed result; cancelled serve, active-handler drain and failed bind retain cleanup ownership. |
+| `crates/apikit-cli/tests/runtime_contracts.rs` | Reserved health routes cannot inherit a user capture's success schema or satisfy its coverage; CLI checks see normalized 404/405/413/extractor/plain-error and HEAD behavior through both transports; cancelling a fixture drops its handler before managed resources stop. |
+
+The loopback owner must retain the running application until its Hyper connection/handler/body future ends. Aborting a task is a cancellation request, not proof its future has already been dropped. The case owner and transport lease therefore participate in the same facade lifetime. Normal execution joins transport work and explicitly inspects shutdown errors.
+
+The exact new test names and source PR provenance are recorded in [INTEGRATION-PRS-1-2-3.md](INTEGRATION-PRS-1-2-3.md). Integration-source presence is not execution evidence; consult the current CI run in [VERIFICATION.md](../VERIFICATION.md).
+
+## Remaining acceptance work
+
+Complete combined CI before accepting the integration. Broader P0/P1 work still includes a supported MSRV/individual optional-feature matrix, long-running failure/stress/soak scenarios, response-stream/server-drain bounds, production auth/TLS/proxy verification, dependency audits, automatic property/fault generation and measured performance. None of the existing tests establishes the entire business contract of an application or makes production dependencies safe for fixture writes.
 
 ## Benchmark design
 
-Compare bare Axum vs APIKit with identical endpoint, payload, auth, logging, size/concurrency limits and workload. Separately measure minimal abstraction overhead. Use release builds with documented rustc/dependency versions, hardware and runtime threads; warm-up, multiple trials, p50/p95/p99, throughput, error rate, CPU, RSS/peak, allocation counts where practical, binary size, compile times and dependency graph. Repeat for cache hit/miss, DB pool pressure and failures. Control logging and HTTP connection reuse. Record raw results and uncertainty; no target is currently measured. Load tests are opt-in, target only local/authorized test instances, and bound concurrency and duration.
+Compare bare Axum and APIKit with equivalent handlers, payloads, auth, logging, size/concurrency limits and workload. Measure minimal abstraction overhead separately. Use release builds and report rustc/dependency versions, hardware/runtime threads, warm-up, repeated trials, p50/p95/p99, throughput/errors, CPU/RSS/peak, allocation counts where practical, binary size, compile time and dependency graph. Include cache hit/miss, pool pressure and failure behavior; control logging and connection reuse. Publish raw results and uncertainty.
 
-## 0.2 test additions
-
-- Bounded-wave sibling rollback and probe failure/recovery/dependency propagation; task capacity/cancellation/abort; policy deadline and contract checks; query validation and pagination; real in-process stage capture; JSON equality vs missing pointer; loopback HTTP; cache load/invalidate; SQLite pool and ignored PostgreSQL service smoke.
-- CI invokes `cargo test --workspace --all-targets --all-features` as well as the minimal/default workspace. A separate Ubuntu service job sets a disposable PostgreSQL test URL. These workflows are shipped as source only and have not run.
-- `--max-ms` measures HTTP request plus bounded body read, excludes resource startup; in-process includes opt-in trace overhead, loopback includes network and HTTP handling. Do not treat this as production benchmark.
-- `--local` verifies real HTTP over 127.0.0.1, not TLS/proxy/public routing. `--all` retains shared app resources during one sequential suite. Protected smoke cases remain skipped, not passed. `--json` includes `report_version: 1`; transport failures use exit 3.
+No roadmap performance target is currently measured. CLI `--max-ms` measures dispatch plus bounded body capture, excluding resource startup/shutdown; in-process trace and loopback network overhead differ. It is an assertion threshold, not a production benchmark. Any load test must be opt-in, use authorized test instances and bound concurrency/duration.

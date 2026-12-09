@@ -30,11 +30,15 @@ where
                 if let Some(t) = &trace {
                     t.record("validation_json", "decode_rejected");
                 }
-                ApiError::new(
-                    rejection.status(),
-                    "invalid_json",
-                    "Request JSON could not be accepted.",
-                )
+                if rejection.status() == axum::http::StatusCode::PAYLOAD_TOO_LARGE {
+                    ApiError::payload_too_large()
+                } else {
+                    ApiError::new(
+                        rejection.status(),
+                        "invalid_json",
+                        "Request JSON could not be accepted.",
+                    )
+                }
             })?;
         if let Err(error) = value.validate() {
             if let Some(t) = &trace {
