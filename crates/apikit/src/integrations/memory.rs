@@ -2,7 +2,9 @@
 use crate::core::{Registry, Resource, ResourceError};
 use async_trait::async_trait;
 use moka::future::Cache;
-use std::{future::Future, sync::Arc, time::Duration};
+use std::{future::Future, sync::{Arc, atomic::{AtomicBool, Ordering}}, time::Duration};
+use super::cache::{CacheStore, CacheValue, ScopedKey};
+pub use super::cache::CacheError;
 
 #[derive(Clone, Debug)]
 pub struct MemoryCacheConfig {
@@ -43,13 +45,7 @@ pub struct MemoryCacheResource(pub MemoryCacheConfig);
 pub struct MemoryCache {
     inner: Cache<String, Arc<[u8]>>,
     config: MemoryCacheConfig,
-}
-#[derive(Debug, thiserror::Error)]
-pub enum CacheError {
-    #[error("cache entry exceeds configured size")]
-    Oversized,
-    #[error("cache loader failed")]
-    Load,
+    closed: AtomicBool,
 }
 impl MemoryCache {
     fn key_ok(&self, key: &str) -> bool {
@@ -60,12 +56,13 @@ impl MemoryCache {
             && (key.len().saturating_add(value.len()) as u64) <= self.config.capacity_bytes
     }
     pub async fn get(&self, key: &str) -> Option<Arc<[u8]>> {
-        if !self.key_ok(key) {
+        if self.closed.load(Ordering::Acquire) || !self.key_ok(key) {
             return None;
         }
         self.inner.get(key).await
     }
     pub async fn insert(&self, key: String, value: Arc<[u8]>) -> Result<(), CacheError> {
+        if self.closed.load(Ordering::Acquire) { return Err(CacheError::Closed); }
         if !self.key_ok(&key) || !self.value_ok(&key, &value) {
             return Err(CacheError::Oversized);
         }
@@ -78,6 +75,7 @@ impl MemoryCache {
     where
         F: Future<Output = Result<Arc<[u8]>, CacheError>>,
     {
+        if self.closed.load(Ordering::Acquire) { return Err(Arc::new(CacheError::Closed)); }
         if !self.key_ok(&key) {
             return Err(Arc::new(CacheError::Oversized));
         }
@@ -118,9 +116,11 @@ impl Resource for MemoryCacheResource {
         Ok(MemoryCache {
             inner: builder.build(),
             config: self.0.clone(),
+            closed: AtomicBool::new(false),
         })
     }
     async fn stop(&self, handle: Arc<MemoryCache>) -> Result<(), ResourceError> {
+        handle.closed.store(true, Ordering::Release);
         handle.inner.invalidate_all();
         handle.inner.run_pending_tasks().await;
         Ok(())
@@ -148,5 +148,37 @@ mod tests {
         cache.invalidate("public:1").await;
         assert!(cache.get("public:1").await.is_none());
         assert!(cache.insert("".into(), value).await.is_err());
+    }
+}
+
+#[async_trait]
+impl CacheStore for MemoryCache {
+    fn ttl(&self) -> Duration {
+        self.config.ttl
+    }
+
+    async fn get(&self, key: &ScopedKey) -> Result<Option<CacheValue>, CacheError> {
+        if self.closed.load(Ordering::Acquire) {
+            return Err(CacheError::Closed);
+        }
+        if !self.key_ok(key.as_str()) {
+            return Err(CacheError::Oversized);
+        }
+        Ok(MemoryCache::get(self, key.as_str()).await)
+    }
+
+    async fn put(&self, key: &ScopedKey, value: CacheValue) -> Result<(), CacheError> {
+        self.insert(key.as_str().to_owned(), value).await
+    }
+
+    async fn invalidate(&self, key: &ScopedKey) -> Result<(), CacheError> {
+        if self.closed.load(Ordering::Acquire) {
+            return Err(CacheError::Closed);
+        }
+        if !self.key_ok(key.as_str()) {
+            return Err(CacheError::Oversized);
+        }
+        MemoryCache::invalidate(self, key.as_str()).await;
+        Ok(())
     }
 }

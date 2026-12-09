@@ -27,7 +27,7 @@ mysql = ["dep:sqlx", "sqlx/mysql", "sqlx/tls-rustls"]
 sql-migrate = ["sqlx?/migrate"]
 cache = []
 cache-memory = ["cache", "dep:moka"]
-cache-redis = ["cache", "dep:redis"]
+cache-redis = ["cache", "dep:redis", "dep:rustls"]
 cache-layered = ["cache"]
 http-client = ["dep:reqwest"]
 
@@ -47,4 +47,10 @@ optional = true
 version = "0.32.7"
 default-features = false
 features = ["tokio-rustls-comp", "tls-rustls-webpki-roots"]
+optional = true
+
+[dependencies.rustls]
+version = "0.23"
+default-features = false
+features = ["ring", "std"]
 optional = true

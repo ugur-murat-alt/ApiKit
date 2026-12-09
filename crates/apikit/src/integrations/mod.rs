@@ -10,3 +10,10 @@ pub mod sql;
 mod budget;
 #[cfg(any(feature = "postgres", feature = "sqlite", feature = "mysql", feature = "cache"))]
 pub use budget::{OperationBudget, OperationError};
+
+#[cfg(feature = "cache")]
+pub mod cache;
+#[cfg(feature = "cache-redis")]
+pub mod redis;
+#[cfg(feature = "cache-layered")]
+pub mod layered;
