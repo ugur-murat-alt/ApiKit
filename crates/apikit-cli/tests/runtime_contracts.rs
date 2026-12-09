@@ -224,38 +224,30 @@ async fn registered_contracts_cover_dependency_problems_text_overrides_and_head(
         head.checks
             .headers
             .insert("content-type".into(), "application/problem+json".into());
-        let mut text = TestFixture::new(
-            "text.override",
-            RequestSpec::new("GET", "/ready"),
-            200,
-        );
+        let mut text = TestFixture::new("text.override", RequestSpec::new("GET", "/ready"), 200);
         text.checks.schema = Some(json!({"type":"string", "const":"ready"}));
         let report = run_suite(
             || {
                 Api::new("Dependency contract integration")
                     .route(
-                        Endpoint::new(
-                            HttpMethod::Get,
-                            "/dependency/{kind}",
-                            Access::Public,
-                            200,
-                        )
-                        .contract(
-                            Contract::default()
-                                .response(200, "application/json", json!({"const":true}))
-                                .problem(502)
-                                .problem(503)
-                                .problem(504),
-                        ),
+                        Endpoint::new(HttpMethod::Get, "/dependency/{kind}", Access::Public, 200)
+                            .contract(
+                                Contract::default()
+                                    .response(200, "application/json", json!({"const":true}))
+                                    .problem(502)
+                                    .problem(503)
+                                    .problem(504),
+                            ),
                         dependency_result,
                     )
                     .route(
-                        Endpoint::new(HttpMethod::Get, "/ready", Access::Public, 200)
-                            .contract(Contract::default().response(
+                        Endpoint::new(HttpMethod::Get, "/ready", Access::Public, 200).contract(
+                            Contract::default().response(
                                 200,
                                 "text/plain",
                                 json!({"type":"string"}),
-                            )),
+                            ),
+                        ),
                         || async { "ready".to_owned() },
                     )
             },

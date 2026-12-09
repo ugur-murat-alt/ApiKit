@@ -47,9 +47,9 @@ pub mod prelude {
     #[cfg(feature = "macros")]
     pub use crate::{routes, ApiModel, JsonSchema};
     pub use crate::{
-        Access, Api, ApiError, ApiResult, AppState, Contract, Endpoint, HttpMethod, Page, PageQuery,
-        PolicyProfile, RequestCancellation, RequestContext, RequestLimits, SecurityScheme, Smoke,
-        Validate, ValidatedJson, ValidatedPath, ValidatedQuery,
+        Access, Api, ApiError, ApiResult, AppState, Contract, Endpoint, HttpMethod, Page,
+        PageQuery, PolicyProfile, RequestCancellation, RequestContext, RequestLimits,
+        SecurityScheme, Smoke, Validate, ValidatedJson, ValidatedPath, ValidatedQuery,
     };
     #[cfg(feature = "macros")]
     pub use apikit_macros::endpoint;

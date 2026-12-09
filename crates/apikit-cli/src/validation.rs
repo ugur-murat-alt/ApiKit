@@ -700,11 +700,15 @@ mod tests {
             HeaderValue::from_static("text/plain; charset=utf-8"),
         )]);
         let compiled = PreparedChecks::for_endpoint(&checks, Some(&endpoint), 200).unwrap();
-        assert!(compiled.failures(200, 200, &plain, b"ready", 1.0).is_empty());
+        assert!(compiled
+            .failures(200, 200, &plain, b"ready", 1.0)
+            .is_empty());
         assert!(compiled
             .failures(200, 200, &json_headers(), br#""ready""#, 1.0)
             .is_empty());
-        assert!(!compiled.failures(200, 200, &plain, b"wrong", 1.0).is_empty());
+        assert!(!compiled
+            .failures(200, 200, &plain, b"wrong", 1.0)
+            .is_empty());
         assert!(!compiled.failures(200, 200, &plain, &[0xff], 1.0).is_empty());
         assert!(!compiled
             .failures(200, 200, &json_headers(), b"true", 1.0)
