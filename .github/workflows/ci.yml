@@ -1,0 +1,55 @@
+name: Rust CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      # No lockfile or verified rustfmt pass exists yet. Do not claim a locked build.
+      - run: cargo check --workspace --all-targets
+      - run: cargo test --workspace --all-targets
+      - run: cargo check -p apikit --no-default-features
+      - run: cargo check --workspace --all-targets --all-features
+      - run: cargo test --workspace --all-targets --all-features
+      - run: cargo clippy --workspace --all-targets --all-features
+      - run: cargo run -q -p quickstart -- check --json
+      - run: cargo run -q -p quickstart -- doctor --json
+      - run: cargo run -q -p quickstart -- test GET /v1/products/1 --assert-json /id=1 --json
+      - run: cargo run -q -p quickstart -- test GET /v1/products/1 --local --assert-json /id=1 --json
+      - run: cargo run -q -p quickstart -- test GET /v1/products/999 --expect 404 --json
+      - run: cargo run -q -p quickstart -- trace GET /v1/products/1 --json
+      - run: cargo run -q -p quickstart -- openapi --pretty
+      - run: cargo run -q -p quickstart -- test --all --allow-write --json
+  postgres-integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: apikit_test
+          POSTGRES_PASSWORD: apikit_ci_only
+          POSTGRES_DB: apikit_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U apikit_test -d apikit_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      APIKIT_TEST_POSTGRES_URL: postgres://apikit_test:apikit_ci_only@127.0.0.1:5432/apikit_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test -p apikit --features postgres postgres_service_smoke -- --ignored
