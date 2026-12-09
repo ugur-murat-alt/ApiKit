@@ -1,6 +1,6 @@
 # ADR 0006: Central HTTP lifecycle and restrictive endpoint budgets
 
-Status: implemented source; regression execution and broad CI verification are tracked in the PR. Phase-0 exit gates remain open.
+Status: implemented; default/all-feature HTTP regressions and clippy passed on Linux/Windows. See [verification evidence](../../VERIFICATION.md) for the tested commit and independent PostgreSQL result. The pre-existing CLI compilation blocker and other phase-0 exit gates remain open.
 
 ## Decision
 
