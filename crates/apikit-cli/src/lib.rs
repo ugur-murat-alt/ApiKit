@@ -653,14 +653,16 @@ async fn test(
             Ok(request) => request,
             Err(error) => return fail(args.json, "test", error, 2),
         };
-        let mut checks = ResponseChecks::default();
-        checks.json = match validation::parse_json_assertions(args.assertions) {
-            Ok(assertions) => assertions,
-            Err(error) => return fail(args.json, "test", error, 2),
-        };
-        checks.headers = match validation::parse_header_assertions(args.header_assertions) {
-            Ok(assertions) => assertions,
-            Err(error) => return fail(args.json, "test", error, 2),
+        let mut checks = ResponseChecks {
+            json: match validation::parse_json_assertions(args.assertions) {
+                Ok(assertions) => assertions,
+                Err(error) => return fail(args.json, "test", error, 2),
+            },
+            headers: match validation::parse_header_assertions(args.header_assertions) {
+                Ok(assertions) => assertions,
+                Err(error) => return fail(args.json, "test", error, 2),
+            },
+            ..ResponseChecks::default()
         };
         if let Some(path) = args.schema {
             let bytes = match inputs::read_bounded(&path) {

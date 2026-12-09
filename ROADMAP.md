@@ -4,7 +4,7 @@ Living implementation contract. `Implemented` describes a bounded capability pre
 
 ## 0.2 integration checkpoint — PRs #1, #2 and #3
 
-The integration combines the core lifecycle/supervisor, HTTP lifecycle/policy and CLI fixture-runner increments with current `main`. It adds no new product workstream. The individual PRs have verified scoped results; the combined branch must pass its own GitHub CI before the integration verification gate can close. The committed lockfile and all validation gates belong to the combined workspace.
+The integration combines the core lifecycle/supervisor, HTTP lifecycle/policy and CLI fixture-runner increments with current `main`. It adds no new product workstream. The combined code passed all eight GitHub CI jobs at `b7d1fe4` ([run 48322860521](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48322860521)); [VERIFICATION.md](VERIFICATION.md) records exact scope and current-head checks. The committed lockfile and all validation gates belong to the combined workspace.
 
 | Workstream | Implemented slice | Still partial or pending |
 |---|---|---|
@@ -14,11 +14,13 @@ The integration combines the core lifecycle/supervisor, HTTP lifecycle/policy an
 | CLI/test runner | Positive/negative fixture registration; per-case application factory; environment credential/header references; offline response schemas and header/JSON assertions; v1 reports and stable exits; owned loopback transport; conservative changed selection and serial watch foundation | Compiler-derived dependency maps, dependency-aware watch narrowing, remote live/TLS/proxy tests, transactional fixtures, automatic property/fault generation and standalone generator/build/bench/migrate commands |
 | Contract | OpenAPI 3.1 inventory, explicit schemas/operation IDs/deprecation; CLI validation of registered success schemas and explicit negative schemas | Type derives/macros, status/media-specific response registry, auth schemes, complete runtime schema enforcement and breaking-change gate |
 | Optional adapters | Native SQLx PostgreSQL/SQLite pools, Moka byte cache and reqwest client; disposable PostgreSQL CI service and SQLite/cache regression sources | MySQL, migrations/transaction helpers, Redis/Valkey, HTTP cache, resilience, egress policy and production TLS/failure validation |
-| Verification | Individual PR CI evidence; Cargo-generated committed lockfile; Linux/Windows and default/all-feature workspace gates; isolated PostgreSQL service test | Combined-branch CI, supported MSRV, individual feature matrix, dependency audit, benchmarks, memory measurements and package-name/publication decision and license inventory |
+| Verification | Combined Linux/Windows default/all-feature/no-default/Clippy checks; source formatting/locked solution; CLI smoke/fixture checks; isolated PostgreSQL service test | Supported MSRV, individual feature matrix, dependency/license audit, benchmarks, memory measurements and package-name/publication decision |
 
 ### Completed implementation slices
 
 These capabilities are implemented and have upstream regression evidence; their integration results are tracked separately in [VERIFICATION.md](VERIFICATION.md):
+
+- [x] Combine all three increments and verify cross-crate cancellation/cleanup, protocol/schema inference, locked dependencies and existing regression suites in Linux/Windows CI. This closes the integration slice, not the wider P0 phase.
 
 - Core startup cancellation/result ownership, global deadlines, successful-sibling rollback, shutdown continuation and state/recovery races; bounded task identities, outcomes and shutdown ownership. See [CORE-LIFECYCLE.md](docs/CORE-LIFECYCLE.md) and ADR 0006.
 - Restrictive endpoint limits and shared profile capacity; method/HEAD/nested-router policy binding; request cancellation and dependency-future deadlines; safe RFC 9457 normalization. See [V0.2-GUIDE.md](docs/V0.2-GUIDE.md) and ADR 0007.
@@ -38,7 +40,7 @@ The integration additionally checks the boundaries between these capabilities: f
 
 ## Phase 0: foundation and verification (P0)
 
-- [ ] Verification and release baseline (`partial`): lockfile and scoped Linux/Windows/default/all-feature checks exist. Complete combined CI, supported MSRV, individual optional-feature checks, dependency audit, performance baseline and package-name/publication decision and license inventory. Do not infer release readiness from one crate's green job.
+- [ ] Verification and release baseline (`partial`): combined Linux/Windows/default/all-feature/no-default checks, Clippy, locked resolution, formatting, CLI scenarios and PostgreSQL service tests passed. Supported MSRV, individual optional-feature checks, dependency/license audit, performance baseline and package-name/publication decision remain open. Combined CI success does not establish release readiness.
 - [ ] Resource lifecycle (`partial`): DAG validation, typed handles, bounded waves, cancellation-safe startup, global startup/shutdown budgets, deterministic rollback, failure-safe cleanup and state snapshots are implemented. Explicit in-place recovery is implemented; automatic recovery/restart, state event delivery and stress/soak gates remain open.
 - [ ] Request lifecycle (`partial`): request IDs, single deadline, authorization, global/profile/endpoint capacity, body limits, validated JSON/query/path, normalized protocol errors, bounded traces and cooperative cancellation are implemented. Response-stream lifetime, network-disconnect coverage and blocking/CPU isolation remain open.
 - [ ] API builder/policy (`partial`): explicit access, fail-closed missing-provider/profile checks, typed restrictive overrides, route inventory, version/deprecation and contract validation are implemented. Complete resolved-policy export and an audited Axum escape-hatch contract remain open; lower-scope limits never relax authorization.
@@ -50,7 +52,7 @@ The integration additionally checks the boundaries between these capabilities: f
 - [ ] OpenAPI (`partial`): single route/schema inventory exports OpenAPI 3.1 metadata and explicit schemas; CLI validates registered responses. Evaluate mature generator adapters for derives, complete request/response/error/auth schemas, status/media alternatives, linting and compatibility checks.
 - [ ] CLI/test runner (`partial`): `routes`, `check`, `doctor`, `health`, `call`, `test`, `trace`, `openapi`, `serve`, fixture inventory, per-case factory isolation, credential references, negative cases, body/header/schema checks and report/exit semantics are implemented. Loopback, conservative `--changed` selection and bounded serial launcher `watch` exist. Remote live transport, compiler-derived dependencies, transactional setup/teardown, generators, `dev`, standalone `build`, `bench` and `migrate` remain planned. Skipped/empty/failed runs must remain non-green.
 
-**Exit gate remains open:** combined verified builds, lifecycle/policy failure regressions, a reproducible service-free quickstart, in-process and loopback checks, versioned JSON reports, benchmark baseline and documented limitations. Source completeness, package count or individual PR success cannot substitute for the whole gate.
+**Exit gate remains open:** combined builds, lifecycle/policy regressions, service-free quickstart, in-process/loopback checks and versioned JSON reports are now verified. The remaining P0 workstreams, MSRV/release decisions and benchmark acceptance still require completion. Source completeness, package count or CI success alone cannot substitute for the whole gate.
 
 ## Phase 1: integrations and production behavior (P1)
 

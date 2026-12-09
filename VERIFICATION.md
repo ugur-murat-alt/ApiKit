@@ -1,6 +1,6 @@
 # APIKit 0.2 integration verification
 
-Status: **pre-alpha; combined-branch verification pending**. Individual PR success and baseline success do not prove the integrated branch. This report distinguishes observed CI, historical local evidence, new regression source and remaining gates. P0, production readiness and performance acceptance remain open.
+Status: **pre-alpha; combined code verified by GitHub CI**. Integration commit `b7d1fe4c9ea12884ee54ffd980abdbfc45df25d1` passed all eight jobs in [run 48322860521](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48322860521). This report distinguishes observed integration CI, historical evidence and remaining gates. P0, production readiness and performance acceptance remain open. Subsequent commits use the same gates; [PR #4 checks](https://github.com/ugur-murat-alt/ApiKit/pull/4/checks) show the current head result.
 
 ## Integration revision and CI
 
@@ -11,11 +11,26 @@ Status: **pre-alpha; combined-branch verification pending**. Individual PR succe
 | Source PR heads | #1 `4e0e7f416115e257915bee54b0ad7998ebf6a015`; #2 `c955df840580fed5e90a20da02e4a1f1ef0bd329`; #3 `6824b396d5e3f2ac165b8b99ba9cc325e9049710` |
 | Integrated code | Original core/HTTP/CLI capabilities retained; resource-owner, loopback-lifetime and health-route inference regressions added. See [integration ledger](docs/INTEGRATION-PRS-1-2-3.md). |
 | Dependency/source checks | Initial integration run [48322478755](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48322478755) correctly failed the stale-lock and workspace-format gates; downstream tests were skipped. Its Cargo/rustfmt correction artifact was digest-verified and applied before the full test run. The failed run remains visible. |
-| Integrated execution | **Pending**: record the final integration commit and its GitHub CI run here after execution. New test source is not a passing result. |
+| Integrated execution | **Passed** on `b7d1fe4c9ea12884ee54ffd980abdbfc45df25d1`, [run 48322860521](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48322860521): all eight jobs succeeded. Exact platform/suite counts appear below. |
 | Local integration work | Source/contracts, remote PR trees and CI evidence reviewed; no local Cargo build/check/test/clippy run or local Rust execution is claimed. |
 | Publication/merge | Integration is a separate reviewable change; original PRs and main are not merged by this task. No package publication or new license decision. |
 
 The combined [Rust CI workflow](.github/workflows/ci.yml) retains Linux/Windows core tests + strict Clippy, independent HTTP default/all-feature tests + Clippy, full-workspace default/all-feature/no-default/Clippy gates, CLI smoke/fixture/listing checks and the explicit disposable PostgreSQL service test. Source failures remain red and downstream skips are not successes. Full-workspace formatting replaces the earlier core-only format scope. No failing test is ignored or disabled to make CI pass.
+
+### Observed combined results
+
+| Gate | Linux | Windows |
+|---|---|---|
+| Full workspace, default features | 165 passed; 0 failed/ignored | 164 passed; 0 failed/ignored |
+| Full workspace, all features | 167 passed; 0 failed; 1 service test ignored here | 166 passed; 0 failed; 1 service test ignored here |
+| Independent core | 51 tests + strict Clippy passed | 51 tests + strict Clippy passed |
+| Independent HTTP | 45 default / 47 all-feature tests + Clippy passed | 45 default / 47 all-feature tests + Clippy passed |
+| CLI tests within workspace | 69 passed | 68 passed |
+| CLI smoke/fixture/list/routes and no-default facade | Passed | Passed |
+| PostgreSQL service smoke | 1 passed in the dedicated disposable-service job | Not a Windows service job |
+| Source gates | Locked resolution and full-workspace formatting passed | Shared source gate |
+
+The one-test platform difference is the existing Unix-only launcher symlink test. The PostgreSQL test is the existing explicitly provisioned service test: its ordinary-suite `ignore` remains visible, and the dedicated job executed it successfully. All 11 new integration regressions passed. Workspace Clippy completed with one CLI initializer-style warning; the final follow-up replaces default-then-field assignments with an equivalent initializer without changing assertion behavior. No warning suppression or test relaxation was added; subsequent commit checks remain mandatory.
 
 ## Observed upstream and baseline CI
 
@@ -49,7 +64,7 @@ This is retained historical evidence from [that main report](https://github.com/
 
 ## Remaining verification and behavior limits
 
-- Combined CI must be green on the final integration commit; earlier PR results cannot stand in for it. MSRV, individual optional-feature matrix, dependency/security audit, stress/soak, benchmarks and memory measurements remain open.
+- Combined CI passed on the recorded integration commit; the current PR head remains subject to the same mandatory checks. MSRV, individual optional-feature matrix, dependency/security audit, stress/soak, benchmarks and memory measurements remain open.
 - Async cleanup needs a live Tokio runtime and cooperative adapters. Raw `RunningResources` drop is not explicit shutdown. The facade retains ownership, but callers should await shutdown to inspect errors; runtime/process exit and non-yielding/blocking work cannot receive a cleanup guarantee.
 - The resource cleanup budget starts when cleanup begins. Total graceful HTTP/server/response-stream drain and total CLI suite duration remain separate, unimplemented bounds. Cancellation cannot undo committed external effects.
 - Recovery is explicit/in-place and probes the whole graph; it cannot recover a failed-start handle, replace registry handles, retry writes or create a monitor/backoff policy. TaskSupervisor does not discover arbitrary detached tasks or establish a process-memory limit.
