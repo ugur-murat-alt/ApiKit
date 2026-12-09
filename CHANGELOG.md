@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased: core lifecycle and supervisor hardening
+
+- Cancellation-safe startup coordination and result delivery; global startup
+  and shutdown/rollback budgets, deterministic sibling cleanup and panic isolation.
+- Separate bounded lifecycle snapshots/reasons, preserved failure evidence,
+  serialized opt-in in-place recovery with health verification and terminal-state protection.
+- Named task ownership/IDs, bounded completion details with visible eviction,
+  task deadlines, child cancellation scope, opt-in sibling cancellation and
+  resumable absolute-deadline shutdown.
+- Failure/cancellation/deadline regressions; Cargo-generated workspace lockfile
+  and independent Linux/Windows core tests, strict Clippy and formatting CI.
+- Existing entry points retained; new public error variants, TaskReport fields,
+  maximum task capacity and default global resource budgets affect compatibility.
+  Wider P0 gates and facade/CLI adoption remain open; see VERIFICATION.md.
+
 ## 0.2.0 (pre-alpha, source not build-verified)
 
 - Bounded startup waves and deterministic sibling rollback; on-demand health and dependency propagation.

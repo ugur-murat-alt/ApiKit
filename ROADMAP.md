@@ -2,19 +2,19 @@
 
 Living implementation contract. Status labels: `seed` = source implemented in initial scaffold but not build-verified; `partial` = limited working-design subset; `planned` = not implemented. No stage can be called complete until its acceptance tests run successfully. P0/P1/P2 refer to priority, not promised dates.
 
-## 0.2.0 delivery checkpoint (source implemented, build unverified)
+## 0.2.0 delivery and core-hardening checkpoints
 
-This checkpoint supersedes old seed descriptions where they conflict. The original acceptance gates remain unchecked intentionally; no compiler/test execution is available in the delivery environment.
+This checkpoint supersedes old seed descriptions where they conflict. The original delivery was source-only. Current evidence and remaining CI blockers are recorded in [VERIFICATION.md](VERIFICATION.md); the broader acceptance gates remain unchecked intentionally.
 
 | Workstream | New source | Next exit requirement |
 |---|---|---|
-| Resource lifecycle | Bounded wave startup, sibling rollback, on-demand probes, propagated dependency health, probe/stop gate | Prove timeout/parallelism bounds, cancellation-safe full startup, driver recovery, global startup/drain deadlines |
+| Resource lifecycle | Bounded waves, cancellation-safe coordinator/result handoff, deterministic sibling rollback, separate global startup/shutdown deadlines, panic isolation, current state/reasons, explicit bounded in-place recovery | Automatic recovery/backoff and transition events, facade-level budget configuration, broader soak/failure acceptance; no dynamic registry replacement |
 | Policy & request | Named policy access/limits, stricter deadline, shared capacity, bounded trace, query/path validation | Prove concurrent policy behavior, cancellation, normalized protocol errors and streaming |
-| Task supervision | Owned JoinSet/cancellation/reap/drain/abort | App integration, failure reporting hooks and supervised resource shutdown |
+| Task supervision | Owned JoinSet, owner/task IDs, bounded completion reports with visible eviction, task deadlines, optional sibling cancellation, resumable absolute-deadline drain/abort | Application/resource integration and restart policy; no discovery of arbitrary spawned tasks or hard process-memory guarantee |
 | Contract | OpenAPI 3.1 inventory + explicit schemas/operation IDs | Derive macros, full request/response schema conformance, auth schemes, breaking-change gate |
 | CLI | Inferred status, JSON pointer assertions, loopback HTTP, duration limit, trace, health, openapi, report_version | Fixture auth/isolation, watch/changed, external live with explicit opt-in, generator and benchmarks |
 | Integration | Optional PostgreSQL, SQLite, Moka and reqwest | Verify real adapter CI, SQL migration/transaction helpers, Redis/Valkey + HTTP cache, resilience and egress policies |
-| CI | Base and all-feature compilation/tests, loopback smoke, isolated PostgreSQL service smoke | First green run; lockfile, rustfmt, clippy, individual feature matrix and performance baseline |
+| CI | Cargo-generated committed lockfile, locked workspace/feature/CLI/PostgreSQL jobs, independent Linux/Windows core tests and strict Clippy, core rustfmt gate | All workspace gates green, whole-workspace formatting, individual feature matrix, MSRV and performance baseline |
 
 ## Product principles
 
@@ -29,13 +29,13 @@ This checkpoint supersedes old seed descriptions where they conflict. The origin
 ## Phase 0: foundation and verification (P0)
 
 - [ ] Verify all seed code with Cargo stable, fmt, clippy, unit/integration tests, Linux/Windows CI; commit lockfile; establish MSRV and license/name decision.
-- [ ] Harden core resource lifecycle (`seed`): unique names, typed handles, dependency cycle/missing detection, deterministic order, optional degradation, startup rollback, reverse shutdown, bounded adapter operation. Add timeouts/cancellation and stop-failure tests. Bounded parallel startup and on-demand probes are now seeded. Add cancellation-safe coordination across the entire startup, automatic recovery and transition events.
+- [ ] Harden core resource lifecycle (`partial`): unique names, typed immutable handles, validated DAG, bounded waves, optional degradation, cancellation-safe startup/result delivery, panic isolation, deterministic rollback and reverse shutdown with global budgets. Regression sources cover cancellation/deadline/stop failures. Explicit bounded in-place recovery is implemented; automatic recovery and transition event streams remain open. See [core lifecycle contract](docs/CORE-LIFECYCLE.md).
 - [ ] Harden request lifecycle (`partial`): request IDs, deadline, handler concurrency cap, size limits, auth, JSON validation, error mapping, timings. Add validated query/path extractors, consistent 404/405/413/extractor errors, trace stages, request cancellation signals and stream-specific budget.
 - [ ] API builder, explicit public/authenticated/permission policy (`seed`), route metadata + diagnostics. Add policy profiles with typed override precedence, fail closed, contract validation and route version/deprecation metadata. Support Axum escape hatch without bypassing mandatory checks silently.
 - [ ] Configuration/secrets (`planned`): typed config schema, explicit env/file precedence, separate dev/test/prod, secret redaction and provider abstraction. No hot reload until semantics established.
-- [ ] Task supervisor (`partial`): bounded spawning, task ownership, cancellation, drain and failure reporting; use CancellationToken/TaskTracker or appropriate Tokio primitives; no detached tasks by default.
+- [ ] Task supervisor (`partial`): bounded spawning and completion history, named ownership/task IDs, explicit close/cancel, job deadlines, cumulative failure/panic/timeout reporting, optional sibling cancellation and resumable absolute-deadline drain/abort are implemented with Tokio primitives. Application/resource integration and restart semantics remain open; arbitrary detached app tasks are not discovered.
 - [ ] Resource budget (`partial`): handler concurrency/timeout/body cap. Add pending request queue limits (if needed), dependency pools, CPU-bound isolation, per-policy budgets, bounded server drain; distinguish logical capacities from actual process memory.
-- [ ] Health manager (`partial`): startup snapshot + liveness; on-demand readiness and per-resource probes are seeded; add startup gate, hysteresis, bounded polling, privacy. Do not treat liveness as dependency health.
+- [ ] Health manager (`partial`): preserve startup evidence separately from current lifecycle snapshots/reasons; bounded on-demand probes and dependency propagation; explicit serialized in-place recovery with post-attempt health verification. Hysteresis, bounded polling, transition events and app-level startup gate remain open. Do not treat liveness as dependency health.
 - [ ] Macros (`planned`): `#[endpoint]`, `ApiModel`, validation derive/adapter, `routes!`, compile-time diagnostics for explicit access and incompatible definitions; use builder as canonical implementation. Macro tests (trybuild). No unstable compiler APIs.
 - [ ] OpenAPI (`partial`): generate from single route/schema registry, use established generator/adapter (evaluate utoipa/aide); request/response/error schemas, auth, operation IDs, versioning; specification export and lint. No manual duplicate contract.
 - [ ] CLI + test runner (`partial`): `routes`, `check`, `doctor`, `call`, `test`, `serve` seed. Test inventory, fixture registration, in-process path, status assertions, safe skip and JSON exit codes. Extend to local ephemeral server + live HTTP, request auth via secret references, headers, schema/body assertions, negative cases, fixture isolation, timing and coverage. Add `trace`, `health`, `dev`, `new`, `add`, `generate`, `watch` (including changed-route test selection with conservative full-test fallback), `openapi`, `build`, `bench`, `migrate`. No fake successes for skipped tests.

@@ -1,5 +1,30 @@
 # Testing and benchmarks
 
+## Core hardening verification
+
+The core increment uses independent Linux/Windows CI jobs for
+`cargo test --locked -p apikit-core --all-targets` and
+`cargo clippy --locked -p apikit-core --all-targets -- -D warnings`.
+`cargo fmt -p apikit-core --check` runs separately so unrelated formatting or
+workspace compile errors do not hide core test outcomes. A failing format
+check stays failed; its standard rustfmt output is uploaded for review.
+The committed lockfile is Cargo-generated, and build/test/run jobs use `--locked`.
+
+Failure tests cover dropped startup and queued delivery, successful sibling
+rollback, actual bounded parallelism, whole-operation deadlines, dropped
+shutdown, adapter panic/stop failure, recovery opt-in/timeout/cancellation,
+stable published handles, terminal-state protection and unprobed failure
+evidence. Task tests cover ownership, lost-report regressions, bounded records,
+capacity, fail-fast, panic, escaped child-token cancellation, deadline ties,
+scheduler delay and resumable shutdown. Use paused Tokio time and explicit
+signals rather than wall-clock sleeps for timing assertions.
+
+Workspace default/all-feature tests, CLI loopback smoke and isolated PostgreSQL
+remain separate gates. Passing core tests does not complete them. Current
+execution evidence and known blockers are in [VERIFICATION.md](../VERIFICATION.md).
+The historical seed sections below describe original coverage and future work;
+their old unverified-delivery notes are not current CI results.
+
 ## Immediate first-commit verification
 
 ```sh

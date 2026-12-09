@@ -1,50 +1,75 @@
-# APIKit 0.2.0 verification report
+# APIKit 0.2 core verification
 
-Delivery status: **source-only pre-alpha; NOT build-verified**. This is a local continuation of 0.1.0, not a remote repository update.
+Status: **pre-alpha; wider P0 acceptance remains open**. This report separates
+executed checks, source coverage and pending/out-of-scope gates.
 
-## Performed checks
+## Baseline evidence
 
-- 6 TOML files parsed; workspace members and local dependency paths exist.
-- 13 local Markdown links resolved.
-- CI YAML parsed; two expected jobs present.
-- JSON fixtures parsed.
-- Four optional facade feature declarations and three adapter module files present.
+The reviewed default-branch commit is
+[`be21686bed25dd8f0789d61ac8820a19632c25b9`](https://github.com/ugur-murat-alt/ApiKit/commit/be21686bed25dd8f0789d61ac8820a19632c25b9).
+The initial [CI run](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48293480828)
+failed workspace verification with `E0433` at `crates/apikit-cli/src/lib.rs:238`:
+`axum::serve` is used without a direct `axum` dependency in the CLI manifest.
+That run compiled apikit-core before reaching the CLI error. Other-crate code
+and manifests are outside this workstream; the CLI blocker is not suppressed.
 
-## Source inventory
+## Generated dependency lock
 
-| Metric | 0.1.0 | 0.2.0 |
-|---|---:|---:|
-| Files | 35 | 45 |
-| Rust source files | 12 | 21 |
-| Rust source lines (including comments/blank lines) | 1189 | 2265 |
-| Declared Rust test functions | 14 | 27 |
+Cargo generated the complete workspace lockfile in
+[bootstrap run 48309001662](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48309001662)
+from branch commit `80c47bde4d526df331b41010093a33f62471ba0d`, including core's
+test-only Tokio `test-util` feature. The artifact was downloaded and its ZIP
+digest verified against GitHub's artifact metadata:
 
-Test declarations are not passing tests. The PostgreSQL smoke is ignored by default and explicitly invoked by the CI service job.
-
-## Not performed
-
-- `cargo`, `rustc`, `rustfmt`, `clippy`: not installed in this environment. Download attempt to static.rust-lang.org failed DNS resolution.
-- Cargo dependency resolution, Rust parser/type checks, executable builds, runtime tests, adapter integration tests, performance and memory benchmarks, CI runs: NOT performed. No Cargo.lock generated.
-- No independent security audit. No crates.io publishing or GitHub interaction. License and public package name remain undecided.
-
-## Known boundaries
-
-- Cancellation of the entire startup future is not a universal rollback guarantee. No autonomous failed-resource replacement, poller, or global drain deadline. Resource and handler deadlines require cooperative async operations.
-- TaskSupervisor must be explicitly owned/drained; it does not discover arbitrary spawned work.
-- OpenAPI export is a metadata subset; no automatic model reflection/security schemes/full schema validation.
-- Local HTTP tests are loopback-only and do not exercise TLS/proxy or remote deployment. No protected positive fixture support, per-case resource isolation, watcher or live remote test.
-- Moka weights are not hard RAM limits; no distributed cache/HTTP cache yet. PostgreSQL default TCP TLS verification is configured but not tested. Native driver behavior and feature compatibility require real Cargo verification.
-- CLI JSON report shape gained a version and new fields; readiness/doctor semantics changed. Pre-alpha public Endpoint fields expanded.
-
-## First verification locally
-
-```sh
-cargo fmt --all
-cargo check --workspace --all-targets
-cargo test --workspace --all-targets
-cargo check --workspace --all-targets --all-features
-cargo test --workspace --all-targets --all-features
-cargo clippy --workspace --all-targets --all-features
+```text
+artifact: 16286937288
+SHA-256: 10fda8345a3915ea33e39195d8f171a301d17fa07daafcf79145e941ad87abd6
 ```
 
-Then run the CLI examples in [docs/V0.2-GUIDE.md](docs/V0.2-GUIDE.md) and isolated PostgreSQL smoke. Commit generated Cargo.lock after success; enable blocking formatting/locked CI after the first verified pass. All remaining gates in ROADMAP intentionally stay open.
+The resulting Cargo.lock is generated data, not a hand-written approximation.
+It is committed, and build/test/run CI jobs use `--locked`. The temporary
+bootstrap workflow is removed in the implementation commit. Toolchain remains
+`stable`; selecting an MSRV/pinned toolchain is a separate roadmap gate.
+
+## Core implementation validation
+
+Independent core formatting, Linux/Windows tests and strict Clippy are configured
+in `.github/workflows/ci.yml`. Execution results for the implementation commit
+are pending; declarations below are coverage inventory, not passing-test claims.
+
+Source regressions cover startup cancellation and undelivered results, completed
+sibling rollback, real parallelism bounds, whole-startup/shutdown deadlines,
+partial-start cleanup, panic and stop failures, dropped shutdown waits, dependency
+degradation, recovery opt-in/gate/deadline/health verification, immutable handles,
+preserved failure reasons and late-recovery terminal-state protection.
+
+Supervisor regressions cover ownership, panic/failure accounting, capacity and
+bounded completion records, child-token lifetime, explicit close/cancel,
+opt-in sibling cancellation, deadline ties and scheduler delay, aborted waits,
+overflow and absolute shutdown cutoff. Tests use paused Tokio time and explicit
+notifications where timing matters.
+
+Local work consisted of source review and targeted file/TOML/YAML consistency
+checks. No local Cargo build/check/test/clippy loop was run: Rust tools are not
+installed in this environment, and broad validation was assigned to GitHub CI.
+No failed gate is converted to success with `continue-on-error`.
+
+## Remaining gates and limits
+
+- Workspace default/all-feature and CLI checks must be green before broader
+  acceptance. The baseline CLI manifest error remains owned by its workstream.
+- Real adapter/service verification, platform coverage and format/Clippy results
+  must be read from the exact implementation CI run, not inferred from source.
+- No stress/soak, performance, memory, crash-safety, MSRV or security-audit claim.
+- Async cleanup requires a live Tokio runtime and cooperative adapters. Timeout
+  is not proof that committed external effects were undone. Directly dropping
+  RunningResources or an unpolled shutdown future still requires explicit cleanup.
+- Recovery is explicit and in place; it does not start failed optional resources,
+  replace handles, retry writes, poll, schedule backoff or restart tasks. Current
+  recovery probes the whole graph, so unrelated slow probes can consume its budget.
+- TaskSupervisor does not discover arbitrary spawned work or impose a hard process
+  memory limit. The facade/CLI have not yet adopted the new core controls.
+- TaskReport fields and public error variants expanded; default global lifecycle
+  budgets and maximum supervisor capacity are intentional compatibility changes.
+- Package publication, license/name decision and production deployment remain
+  outside this change.

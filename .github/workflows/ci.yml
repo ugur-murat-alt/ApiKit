@@ -1,38 +1,82 @@
 name: Rust CI
 on:
   push:
+    branches: [main]
   pull_request:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 jobs:
+  core-format:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - name: Check core formatting
+        id: format
+        run: cargo fmt -p apikit-core --check
+      # Keep the failed check visible while making standard rustfmt output
+      # available to contributors without a local Rust toolchain.
+      - name: Prepare formatted core sources
+        if: ${{ failure() && steps.format.outcome == 'failure' }}
+        run: cargo fmt -p apikit-core
+      - name: Upload formatted core sources
+        if: ${{ failure() && steps.format.outcome == 'failure' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: apikit-core-rustfmt-${{ github.sha }}
+          path: |
+            crates/apikit-core/src/
+            crates/apikit-core/tests/
+          if-no-files-found: error
+          retention-days: 3
+  core:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: cargo test --locked -p apikit-core --all-targets
+      - run: cargo clippy --locked -p apikit-core --all-targets -- -D warnings
   verify:
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy
-      # No lockfile or verified rustfmt pass exists yet. Do not claim a locked build.
-      - run: cargo check --workspace --all-targets
-      - run: cargo test --workspace --all-targets
-      - run: cargo check -p apikit --no-default-features
-      - run: cargo check --workspace --all-targets --all-features
-      - run: cargo test --workspace --all-targets --all-features
-      - run: cargo clippy --workspace --all-targets --all-features
-      - run: cargo run -q -p quickstart -- check --json
-      - run: cargo run -q -p quickstart -- doctor --json
-      - run: cargo run -q -p quickstart -- test GET /v1/products/1 --assert-json /id=1 --json
-      - run: cargo run -q -p quickstart -- test GET /v1/products/1 --local --assert-json /id=1 --json
-      - run: cargo run -q -p quickstart -- test GET /v1/products/999 --expect 404 --json
-      - run: cargo run -q -p quickstart -- trace GET /v1/products/1 --json
-      - run: cargo run -q -p quickstart -- openapi --pretty
-      - run: cargo run -q -p quickstart -- test --all --allow-write --json
+          components: clippy
+      # Tests already compile their targets; avoid repeating workspace checks.
+      - run: cargo test --locked --workspace --all-targets
+      - run: cargo check --locked -p apikit --no-default-features
+      - run: cargo test --locked --workspace --all-targets --all-features
+      - run: cargo clippy --locked --workspace --all-targets --all-features
+      - run: cargo run --locked -q -p quickstart -- check --json
+      - run: cargo run --locked -q -p quickstart -- doctor --json
+      - run: cargo run --locked -q -p quickstart -- test GET /v1/products/1 --assert-json /id=1 --json
+      - run: cargo run --locked -q -p quickstart -- test GET /v1/products/1 --local --assert-json /id=1 --json
+      - run: cargo run --locked -q -p quickstart -- test GET /v1/products/999 --expect 404 --json
+      - run: cargo run --locked -q -p quickstart -- trace GET /v1/products/1 --json
+      - run: cargo run --locked -q -p quickstart -- openapi --pretty
+      - run: cargo run --locked -q -p quickstart -- test --all --allow-write --json
   postgres-integration:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:16
@@ -52,4 +96,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test -p apikit --features postgres postgres_service_smoke -- --ignored
+      - run: cargo test --locked -p apikit --features postgres postgres_service_smoke -- --ignored

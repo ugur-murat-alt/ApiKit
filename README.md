@@ -4,7 +4,7 @@
 
 APIKit HTTP motoru veya ORM değildir. Axum, Tower ve Tokio üzerinde uygulamanın ihtiyaç duyduğu ortak API davranışlarını tanımlar, kaynakları yönetir ve CLI üzerinden doğrular. İş mantığı ve veri modeli uygulamaya aittir.
 
-> Durum: 0.2.0 genişletilmiş kaynak kodu (pre-alpha). Bu teslimatta Rust derleyicisi ve crates.io erişimi olmadığından Cargo derlemesi/testleri çalıştırılmadı. İlk CI sonucu doğrulanmadan production-ready kabul edilmemelidir. Paket adı geçicidir; crates.io isim uygunluğu ve yayın lisansı kararlaştırılmamıştır. Tüm paketler `publish = false`.
+> Durum: 0.2.0 pre-alpha. Core yaşam döngüsü ve görev sahipliği olgunlaştırılıyor; doğrulama kapsamı ve açık engeller [VERIFICATION.md](VERIFICATION.md) içinde tutulur. P0 kabul kapısı henüz tamamlanmadı; production-ready kabul edilmemelidir. Paket adı geçicidir; crates.io isim uygunluğu ve yayın lisansı kararlaştırılmamıştır. Tüm paketler `publish = false`.
 
 ## İlk uygulanan özellikler
 
@@ -19,9 +19,10 @@ Uygulanan, kısmen uygulanan ve planlanan özelliklerin ayrımı [ROADMAP.md](RO
 
 ## 0.2.0 ile eklenenler
 
-- **Resource lifecycle:** bağımsız kaynakları en fazla belirlenen paralellik kadar başlatma, gerekli kaynak başarısızlığında aynı grubun başarılı kardeşlerini de rollback etme; on-demand sağlık kontrolü, başarısız bağımlılığın bağlı kaynağın sağlığına yansıması. `Unprobed` durumunu gizleme. `resource_parallelism(4)` varsayılan, 1..=64 arası yapılandırılabilir.
+- **Resource lifecycle:** sınırlı paralel başlangıç, iptal edilen startup çağrısı ve teslim edilemeyen sonuç için rollback; bütün başlangıcı ve bütün kapanışı kapsayan ayrı global bütçeler. Başarılı kardeşler rollback'e dahil edilir; adapter panic'leri ve kapatma hataları ayrıştırılır. Core `ResourceGraph` üzerinde startup/shutdown varsayılanı ayrı ayrı 30 saniyedir. `resource_parallelism(4)` varsayılan, 1..=64 arası yapılandırılabilir.
+- **Sağlık ve toparlanma:** başlangıç raporu korunur; `states()` son durum/geçiş nedenini, `HealthView::probe()` güncel bağımlılık sağlığını sunar. `ResourceSpec::recovery_timeout(...)` ile etkinleştirilen `HealthView::recover(name)`, mevcut handle üzerinde tek deneme ve ardından sağlık doğrulaması yapar. Otomatik polling/retry ve handle değiştirme henüz yoktur.
 - **Policy profiles:** isimli erişim, eşzamanlı handler ve deadline politikaları; birden fazla endpoint aynı kapasite havuzunu paylaşır. Global bütçeden daha geniş limit tanımlanamaz.
-- **TaskSupervisor:** ayrı sahipli, sınırlı async görev grubu, işbirlikçi iptal ve süre sınırlı abort. Uygulama bunu sahiplenir ve resource shutdown sırasında çağırır; otomatik tüm uygulama görevlerini keşfetmez.
+- **TaskSupervisor:** isimlendirilmiş sahip/görev kimliği, sınırlı görev ve sonuç kapasitesi, hata/panic/timeout raporları, işbirlikçi iptal ve mutlak kapanış deadline'ı. Yeni görev kabulünü kapatma ve kardeşleri hata halinde iptal etme açık politikalardır. Görev tamamlanınca veya düşürülünce ona ait iptal token'ı da iptal edilir. Uygulama supervisor'ı sahiplenir ve kapanışta drain eder.
 - **Validation:** `ValidatedJson`, `ValidatedQuery`, `ValidatedPath`; sınırlı offset sayfalama `PageQuery` ve `Page::from_overfetch`.
 - **OpenAPI 3.1:** tek kayıt envanterinden `Contract` üzerinden şema ve operation ID eklenebilir. Şimdilik eksiksiz otomatik tip yansıması, security schemes ve şema testleri yok; üretilen belgenin metadata alt kümesi olduğu işaretlenir.
 - **Opsiyonel adaptörler:** PostgreSQL / SQLite (SQLx), Moka bellek cache ve reqwest HTTP client. Bunlar kayıt edilmedikçe I/O başlamaz; default `apikit` feature setine dahil değiller.
@@ -49,7 +50,7 @@ cargo run -q -p quickstart -- test --all --allow-write --json
 cargo run -q -p quickstart -- serve --addr 127.0.0.1:8080
 ```
 
-İlk çalıştırmada Cargo bağımlılıkları indirir ve derler. Sonraki testleri derlenmiş uygulama binary'si üzerinden de çalıştırabilirsin. İlk başarılı çözümlemeden sonra oluşacak `Cargo.lock` dosyasını repoya commit et. Bu pakette lockfile yoktur (Cargo çalıştırılamadı).
+İlk çalıştırmada Cargo bağımlılıkları indirir ve derler. Sonraki testleri derlenmiş uygulama binary'si üzerinden de çalıştırabilirsin. Cargo tarafından üretilen `Cargo.lock` depoda tutulur; CI bağımlılık değişikliklerini sessizce çözümlememek için `--locked` kullanır.
 
 Bağımsız CLI'ı kurmak için:
 
@@ -99,6 +100,6 @@ In-process test HTTP handler/middleware ve gerçek seçili bağımlılıkları �
 - [docs/adr](docs/adr): mimari karar kayıtları
 - [AGENTS.md](AGENTS.md): kodlama ajanlarının uyması gereken geliştirme kuralları
 
-## İlk GitHub commit
+## Core geliştirmesi
 
-Arşivi aç, `apikit` klasörünü depo kökü yap. `cargo fmt --all`, `cargo check --workspace --all-targets`, `cargo test --workspace --all-targets` çalıştır. Lockfile'ı ekle ve CI'ı incele. Lisans ve yayımlama kararı ürün sahibine aittir; şimdilik kaynak kodu otomatik yayımlanmaz.
+Yaşam döngüsü bütçeleri, iptal/rollback sınırları ve supervisor kullanım örnekleri [core kılavuzunda](docs/CORE-LIFECYCLE.md), kararlar [ADR 0006](docs/adr/0006-core-lifecycle-supervision.md) içinde açıklanır. Core format/test/Clippy işleri diğer crate'lerden bağımsız CI'da çalışır; ortak workspace ve entegrasyon kapıları korunur. Lisans ve yayımlama kararı ürün sahibine aittir; kaynak kodu otomatik yayımlanmaz.
