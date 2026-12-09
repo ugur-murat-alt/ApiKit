@@ -13,7 +13,7 @@ APIKit HTTP motoru veya ORM değildir. Axum, Tower ve Tokio üzerinde uygulaman�
 - **Hata ve doğrulama:** `ValidatedJson/Query/Path`, kontrollü `ApiError`, request ID ile ilişkili RFC 9457 yanıtları; 404/405/413 ve ham extractor hatalarının normalizasyonu. Özel problem olmayan 4xx/5xx gövdeleri artık güvenli genel hataya dönüşür; uygulama kontrollü ayrıntı için `ApiError` kullanabilir.
 - **TaskSupervisor:** sınırlı görev sahipliği, isim/ID, görünür kayıpla sınırlı tamamlanma kayıtları, panic/timeout/abort ayrımı ve isteğe bağlı kardeş görev iptali. Mutlak deadline ile durdurma sürdürülebilir; tüm uygulama görevlerini otomatik keşfetmez.
 - **CLI/test runner:** `routes`, `check`, `doctor`, `health`, `openapi`, `call`, `trace`, `test`, `serve`; pozitif/negatif fixture'lar, vaka başına factory izolasyonu, environment credential referansları, header/JSON/şema kontrolleri, sahipli loopback HTTP, sürümlü raporlar ve watch/değişiklik seçimi temeli.
-- **Contract ve adaptörler:** OpenAPI 3.1 envanteri, açık JSON şemaları/operation ID/version/deprecation; opsiyonel SQLx PostgreSQL/SQLite, Moka cache ve reqwest client. Kaynak kaydı tek başına I/O başlatmaz. Sınırlı offset sayfalama `PageQuery` ve `Page::from_overfetch` ile kullanılabilir.
+- **Contract ve adaptörler:** OpenAPI 3.1 envanteri, açık JSON şemaları/operation ID/version/deprecation; opsiyonel SQLx PostgreSQL/SQLite/MySQL, Moka/Redis/Valkey veri cache’i ve reqwest client. Kaynak kaydı tek başına I/O başlatmaz. Sınırlı offset sayfalama `PageQuery` ve `Page::from_overfetch` ile kullanılabilir.
 
 `RunningApi`, Core'un başarılı başlangıçtan devrettiği cleanup sahipliğini korur. Açık shutdown hataları çağırana döner; düşürülen uygulama/CLI bekleyicileri canlı Tokio runtime üzerinde mevcut core cleanup'ını başlatır. HTTP serve iptalinde kaynaklar, kabul edilmiş isteklerin graceful drain süreci bitene kadar tutulur. Bu süreç için toplam server/stream drain üst sınırı henüz yoktur; iptal tamamlanmış dış yan etkileri geri almaz.
 
@@ -101,3 +101,5 @@ Fixture örneği aynı ürün ID'sini iki ayrı vakada oluşturur; her vakada ye
 ## Katkı ve yayımlama
 
 Önce [AGENTS.md](AGENTS.md), yol haritası ve ilgili ADR'yi oku. Değişen sözleşmenin regresyonunu ekle; geniş doğrulamayı CI'da izle ve başarısız kontrolü atlayarak başarı gösterme. Tekrarlanan testler için doğrudan derlenmiş uygulama binary'sini kullan. Lisans, mevcut `main` kararından devralınan MIT OR Apache-2.0'dır; registry yayını ve dağıtım ürün sahibi kararı gerektirir.
+
+Veri bağlantısı ve cache kullanımı: [Data/cache guide](docs/DATA-CACHE.md), [ADR 0009](docs/adr/0009-data-cache-adapters.md). Yeni adaptör diliminin CI doğrulaması ayrıdır; üretim hazır iddiası değildir.

@@ -15,7 +15,7 @@ flowchart TD
     HTTP --> Tokio
 ```
 
-`apikit-core` has no Axum dependency. The facade owns the router, HTTP policy and integration with managed resources. `apikit-cli` is an optional consumer of those public contracts; deployed APIs may call `Api::build()` and `RunningApi::serve()` directly. Optional `postgres`, `sqlite`, `cache-memory` and `http-client` features expose native SQLx/Moka/reqwest types rather than a parallel ORM, cache or HTTP implementation. The CLI's loopback transport uses Hyper; it does not make optional facade adapters mandatory.
+`apikit-core` has no Axum dependency. The facade owns the router, HTTP policy and integration with managed resources. `apikit-cli` is an optional consumer of those public contracts; deployed APIs may call `Api::build()` and `RunningApi::serve()` directly. Optional `postgres`, `sqlite`, `mysql`, `cache-memory`, `cache-redis` and `http-client` features expose native SQLx/Moka/reqwest types rather than a parallel ORM, cache or HTTP implementation. The CLI's loopback transport uses Hyper; it does not make optional facade adapters mandatory.
 
 ## Resource graph, health and task lifecycle
 
@@ -98,3 +98,7 @@ Watch belongs to the launcher because Rust handlers require recompilation. It de
 The integrated CI runs committed-lock/source gates before independent core, HTTP and workspace jobs on Linux/Windows, plus the disposable PostgreSQL service test. Tests disabled or skipped by earlier failure are not evidence of success. [TESTING.md](TESTING.md) maps source suites to behaviors, and [VERIFICATION.md](../VERIFICATION.md) keeps baseline, individual PR and integration evidence separate.
 
 P0 remains incomplete. Streaming/server drain, continuous health, automatic resource/task restart, full auth providers, shared secret configuration, complete contract tooling, MSRV/publication decisions and license inventory, dependency audits and performance/memory/stress acceptance remain open. Logical concurrency/cache weights are not hard process-memory limits. Route authorization is not application-specific tenant/object authorization.
+
+## Data and cache adapter boundary
+
+Driver-native SQLx pools and Moka/Redis/Valkey handles remain registered resources; the request-derived `OperationBudget` only tightens the existing absolute deadline and uses the existing cancellation signal. Explicit migrations, scoped CacheStore and bounded cache-aside live in the facade, not the transport-independent core. See [ADR 0009](adr/0009-data-cache-adapters.md) and [DATA-CACHE.md](DATA-CACHE.md) for failure, freshness and isolation boundaries. No automatic retry, migration, cache or auth is added to request handling.

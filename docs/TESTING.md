@@ -68,3 +68,7 @@ Complete combined CI before accepting the integration. Broader P0/P1 work still 
 Compare bare Axum and APIKit with equivalent handlers, payloads, auth, logging, size/concurrency limits and workload. Measure minimal abstraction overhead separately. Use release builds and report rustc/dependency versions, hardware/runtime threads, warm-up, repeated trials, p50/p95/p99, throughput/errors, CPU/RSS/peak, allocation counts where practical, binary size, compile time and dependency graph. Include cache hit/miss, pool pressure and failure behavior; control logging and connection reuse. Publish raw results and uncertainty.
 
 No roadmap performance target is currently measured. CLI `--max-ms` measures dispatch plus bounded body capture, excluding resource startup/shutdown; in-process trace and loopback network overhead differ. It is an assertion threshold, not a production benchmark. Any load test must be opt-in, use authorized test instances and bound concurrency/duration.
+
+## Data/cache increment (ADR 0009)
+
+`data_adapters` tests use private SQLite, native temporary tables on explicitly isolated PostgreSQL/MySQL and Moka. Redis/Valkey service tests are ignored unless explicitly invoked against the disposable CI service; randomized namespaces isolate keys. The adapter-feature matrix checks each feature without defaults. Source-lock and formatting gates are unchanged; results for these new tests are not yet recorded as passing. Never target production with service tests.

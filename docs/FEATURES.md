@@ -19,10 +19,10 @@
 | Resilience | Planned | No blanket retry or automatic application-operation replay | Explicit retry/circuit/bulkhead/jitter/degrade policies |
 | Macros | Planned | Builder remains canonical | Endpoint/model/validation derives and compile diagnostics |
 | OpenAPI / compatibility | Partial | OpenAPI 3.1 inventory, explicit JSON schemas, path parameters, operation IDs, version/deprecation; CLI registered success-schema checks | Derives, status/media schema alternatives, auth schemes, lint/compatibility gates |
-| SQLx | Partial | Opt-in native PostgreSQL/SQLite pools, lifecycle/health/bounds; VerifyFull TCP default; disposable service test | MySQL, migrations, transaction helpers and production TLS/failure validation |
+| SQLx | Partial | PostgreSQL/SQLite/MySQL native pools; validated aggregate configured connection allowance, request-bounded acquisition/transaction helpers, opt-in SQLx migrations | CI and production TLS evidence pending; CLI migrate, driver statement-server deadlines and cluster-wide allocation remain open |
 | HTTP cache | Planned | No implicit response cache | RFC 9111, ETag/Vary/304, privacy/freshness/invalidation |
-| Memory cache | Implemented | Optional Moka TTL/TTI, weighted capacity, bounded values, explicit get/load/invalidate and coalesced loads | Weights are not RSS limits; caller owns tenancy and invalidation; HTTP/distributed cache is separate |
-| Distributed cache | Planned | No Redis/Valkey adapter | Namespaces, invalidation, L1/L2 and failure policies |
+| Memory cache | Partial | Moka TTL/TTI, weighted capacity, legacy raw API and shared scoped CacheStore; bounded cache-aside with same-instance load/invalidation serialization | New tests/CI pending; weights are not RSS; verified scope and mutation ordering remain app-owned |
+| Distributed cache | Partial | Optional Redis/Valkey standalone RESP, bounded socket slots, explicit lifecycle health/recovery, TTL, exact-key invalidation, optional L1/L2 and failure policy | CI and production TLS pending; no distributed lock/coherence, cluster/Sentinel, or L2-hit promotion |
 | HTTP client | Partial | Optional managed native reqwest/rustls client, timeout, disabled automatic redirects/proxy, idle-pool limit | App-controlled egress, active concurrency/response bounds and automatic outbound context propagation |
 | Rate limiting | Planned | Capacity shedding is not a rate quota | Bounded per-key local/distributed quotas |
 | Idempotency | Planned | No exactly-once guarantee | Explicit scoped atomic claim/replay/storage policies |

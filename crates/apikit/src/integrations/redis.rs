@@ -224,3 +224,79 @@ impl Resource for RedisCacheResource {
         Ok(RecoveryOutcome::Recovered)
     }
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::integrations::{cache::{CacheAside, FailurePolicy}, OperationBudget};
+
+    #[tokio::test]
+    #[ignore = "requires explicitly provisioned isolated Redis or Valkey service"]
+    async fn redis_service_isolation_expiry_and_disconnect_recovery() {
+        let resource = RedisCacheResource::from_env("APIKIT_TEST_REDIS_URL", RedisCacheConfig {
+            connections: 1,
+            ttl: Duration::from_millis(150),
+            ..Default::default()
+        }).allow_unencrypted_test_connection();
+        let handle = Arc::new(resource.start(&Registry::default()).await.unwrap());
+        let cache = CacheAside::new(handle.clone(), FailurePolicy::Strict, 8, 4).unwrap();
+        let namespace = uuid::Uuid::new_v4().to_string();
+        let key = ScopedKey::principal(&namespace, "tenant-a", "user-a", "order").unwrap();
+        let foreign = ScopedKey::principal(&namespace, "tenant-b", "user-a", "order").unwrap();
+        let other_user = ScopedKey::principal(&namespace, "tenant-a", "user-b", "order").unwrap();
+        let value: CacheValue = Arc::from(&b"hello"[..]);
+        let b = OperationBudget::standalone(Duration::from_secs(5)).unwrap();
+        cache.get_or_load(&key, &b, async { Ok(value.clone()) }).await.unwrap();
+        assert!(handle.get(&foreign).await.unwrap().is_none());
+        assert!(handle.get(&other_user).await.unwrap().is_none());
+        assert_eq!(handle.get(&key).await.unwrap(), Some(value.clone()));
+        tokio::time::sleep(Duration::from_millis(220)).await;
+        assert!(handle.get(&key).await.unwrap().is_none());
+        handle.put(&key, value.clone()).await.unwrap();
+        cache.invalidate(&key, &b).await.unwrap();
+        assert!(handle.get(&key).await.unwrap().is_none());
+
+        // Kill only this test's own connection on the isolated service.
+        let mut id_cmd = redis::cmd("CLIENT");
+        id_cmd.arg("ID");
+        let id: u64 = handle.command(id_cmd).await.unwrap();
+        let client = resource.client().unwrap();
+        let mut control = resource.connect(&client).await.unwrap();
+        let killed: u64 = redis::cmd("CLIENT").arg("KILL").arg("ID").arg(id).query_async(&mut control).await.unwrap();
+        assert_eq!(killed, 1);
+        assert!(matches!(handle.get(&key).await, Err(CacheError::Unavailable)));
+        assert!(resource.health(handle.clone()).await.is_err());
+        assert!(matches!(resource.recover(handle.clone()).await.unwrap(), RecoveryOutcome::Recovered));
+        assert_eq!(resource.health(handle.clone()).await.unwrap(), Some(()));
+        handle.put(&key, value).await.unwrap();
+        cache.invalidate(&key, &b).await.unwrap();
+        resource.stop(handle.clone()).await.unwrap();
+        assert!(matches!(handle.get(&key).await, Err(CacheError::Closed)));
+    }
+
+    #[cfg(all(feature = "cache-memory", feature = "cache-layered"))]
+    #[tokio::test]
+    #[ignore = "requires explicitly provisioned isolated Redis or Valkey service"]
+    async fn redis_service_layered_cache_consistency() {
+        use crate::integrations::{layered::LayeredCache, memory::{MemoryCacheConfig, MemoryCacheResource}};
+        let resource = RedisCacheResource::from_env("APIKIT_TEST_REDIS_URL", RedisCacheConfig::default()).allow_unencrypted_test_connection();
+        let remote = Arc::new(resource.start(&Registry::default()).await.unwrap());
+        let local_resource = MemoryCacheResource(MemoryCacheConfig { ttl: Duration::from_secs(1), ..Default::default() });
+        let local = Arc::new(local_resource.start(&Registry::default()).await.unwrap());
+        let layered = LayeredCache::new(local.clone(), remote.clone()).unwrap();
+        let key = ScopedKey::tenant(&uuid::Uuid::new_v4().to_string(), "a", "order").unwrap();
+        let value: CacheValue = Arc::from(&b"old"[..]);
+        layered.put(&key, value.clone()).await.unwrap();
+        assert_eq!(layered.get(&key).await.unwrap(), Some(value));
+        layered.invalidate(&key).await.unwrap();
+        assert!(CacheStore::get(local.as_ref(), &key).await.unwrap().is_none());
+        assert!(remote.get(&key).await.unwrap().is_none());
+        remote.put(&key, Arc::from(&b"new"[..])).await.unwrap();
+        assert_eq!(layered.get(&key).await.unwrap().unwrap().as_ref(), b"new");
+        assert!(CacheStore::get(local.as_ref(), &key).await.unwrap().is_none());
+        layered.invalidate(&key).await.unwrap();
+        local_resource.stop(local).await.unwrap();
+        resource.stop(remote).await.unwrap();
+    }
+}
