@@ -1,7 +1,12 @@
 use async_trait::async_trait;
 use futures_util::future::join_all;
 use serde::Serialize;
-use std::{any::Any, collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
+use std::{
+    any::Any,
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+    time::Duration,
+};
 use thiserror::Error;
 
 type Handle = Arc<dyn Any + Send + Sync>;
@@ -27,7 +32,10 @@ pub enum LifecycleError {
     #[error("invalid resource graph: {0}")]
     InvalidGraph(String),
     #[error("resource {name} failed to start; rollback: {rollback:?}")]
-    Startup { name: String, rollback: Vec<StopFailure> },
+    Startup {
+        name: String,
+        rollback: Vec<StopFailure>,
+    },
 }
 
 /// Adapter errors must contain a non-sensitive, stable code, never credentials.
@@ -172,7 +180,12 @@ pub struct ResourceGraph {
 }
 
 impl Default for ResourceGraph {
-    fn default() -> Self { Self { specs: Vec::new(), parallelism: 4 } }
+    fn default() -> Self {
+        Self {
+            specs: Vec::new(),
+            parallelism: 4,
+        }
+    }
 }
 
 impl ResourceGraph {
@@ -187,21 +200,35 @@ impl ResourceGraph {
     /// Stable topological order for inspection.
     pub fn order(&self) -> Result<Vec<String>, LifecycleError> {
         if !(1..=64).contains(&self.parallelism) {
-            return Err(LifecycleError::InvalidGraph("parallelism must be 1..=64".into()));
+            return Err(LifecycleError::InvalidGraph(
+                "parallelism must be 1..=64".into(),
+            ));
         }
         let mut index = BTreeMap::new();
         for spec in &self.specs {
-            if spec.name.trim().is_empty() || spec.start_timeout.is_zero() || spec.stop_timeout.is_zero() || spec.health_timeout.is_zero() {
-                return Err(LifecycleError::InvalidGraph("empty name or zero timeout".into()));
+            if spec.name.trim().is_empty()
+                || spec.start_timeout.is_zero()
+                || spec.stop_timeout.is_zero()
+                || spec.health_timeout.is_zero()
+            {
+                return Err(LifecycleError::InvalidGraph(
+                    "empty name or zero timeout".into(),
+                ));
             }
             if index.insert(spec.name.clone(), spec).is_some() {
-                return Err(LifecycleError::InvalidGraph(format!("duplicate resource: {}", spec.name)));
+                return Err(LifecycleError::InvalidGraph(format!(
+                    "duplicate resource: {}",
+                    spec.name
+                )));
             }
         }
         for spec in &self.specs {
             for dependency in &spec.dependencies {
                 if !index.contains_key(dependency) {
-                    return Err(LifecycleError::InvalidGraph(format!("{} depends on unknown {}", spec.name, dependency)));
+                    return Err(LifecycleError::InvalidGraph(format!(
+                        "{} depends on unknown {}",
+                        spec.name, dependency
+                    )));
                 }
             }
         }
@@ -225,28 +252,55 @@ impl ResourceGraph {
     pub async fn start(self) -> Result<RunningResources, LifecycleError> {
         self.order()?;
         let parallelism = self.parallelism;
-        let mut pending: BTreeMap<_, _> = self.specs.into_iter().map(|s| (s.name.clone(), s)).collect();
+        let mut pending: BTreeMap<_, _> = self
+            .specs
+            .into_iter()
+            .map(|s| (s.name.clone(), s))
+            .collect();
         let mut done = BTreeSet::new();
         let mut running = RunningResources::default();
         while !pending.is_empty() {
-            let wave: Vec<_> = pending.iter().filter(|(_, spec)| spec.dependencies.iter().all(|dep| done.contains(dep)))
-                .take(parallelism).map(|(name, _)| name.clone()).collect();
+            let wave: Vec<_> = pending
+                .iter()
+                .filter(|(_, spec)| spec.dependencies.iter().all(|dep| done.contains(dep)))
+                .take(parallelism)
+                .map(|(name, _)| name.clone())
+                .collect();
             debug_assert!(!wave.is_empty(), "validated graph has a ready vertex");
             let mut jobs = Vec::new();
             for name in wave {
                 let spec = pending.remove(&name).expect("validated graph");
                 let dependencies = Registry {
-                    handles: spec.dependencies.iter().filter_map(|dep| {
-                        running.registry.handles.get(dep).map(|h| (dep.clone(), h.clone()))
-                    }).collect(),
+                    handles: spec
+                        .dependencies
+                        .iter()
+                        .filter_map(|dep| {
+                            running
+                                .registry
+                                .handles
+                                .get(dep)
+                                .map(|h| (dep.clone(), h.clone()))
+                        })
+                        .collect(),
                 };
                 jobs.push(async move {
-                    let (status, handle) = if spec.dependencies.iter().all(|dep| dependencies.contains(dep)) {
-                        match tokio::time::timeout(spec.start_timeout, spec.adapter.start(&dependencies)).await {
+                    let (status, handle) = if spec
+                        .dependencies
+                        .iter()
+                        .all(|dep| dependencies.contains(dep))
+                    {
+                        match tokio::time::timeout(
+                            spec.start_timeout,
+                            spec.adapter.start(&dependencies),
+                        )
+                        .await
+                        {
                             Ok(Ok(handle)) => (ResourceStatus::Ready, Some(handle)),
                             _ => (ResourceStatus::Failed, None),
                         }
-                    } else { (ResourceStatus::DependencyUnavailable, None) };
+                    } else {
+                        (ResourceStatus::DependencyUnavailable, None)
+                    };
                     (spec, status, handle)
                 });
             }
@@ -255,16 +309,27 @@ impl ResourceGraph {
             for (spec, status, handle) in join_all(jobs).await {
                 let name = spec.name;
                 if let Some(handle) = handle {
-                    running.registry.handles.insert(name.clone(), handle.clone());
+                    running
+                        .registry
+                        .handles
+                        .insert(name.clone(), handle.clone());
                     running.started.push(Started {
-                        handle, adapter: spec.adapter, name: name.clone(), timeout: spec.stop_timeout,
-                        health_timeout: spec.health_timeout, dependencies: spec.dependencies,
+                        handle,
+                        adapter: spec.adapter,
+                        name: name.clone(),
+                        timeout: spec.stop_timeout,
+                        health_timeout: spec.health_timeout,
+                        dependencies: spec.dependencies,
                     });
                 }
                 if status != ResourceStatus::Ready && spec.required && required_failure.is_none() {
                     required_failure = Some(name.clone());
                 }
-                running.reports.push(ResourceReport { name: name.clone(), required: spec.required, status });
+                running.reports.push(ResourceReport {
+                    name: name.clone(),
+                    required: spec.required,
+                    status,
+                });
                 done.insert(name);
             }
             if let Some(name) = required_failure {
@@ -296,12 +361,23 @@ pub struct RunningResources {
 }
 
 impl Default for RunningResources {
-    fn default() -> Self { Self { registry: Registry::default(), reports: Vec::new(), started: Vec::new(), health_gate: Arc::new(tokio::sync::Semaphore::new(1)) } }
+    fn default() -> Self {
+        Self {
+            registry: Registry::default(),
+            reports: Vec::new(),
+            started: Vec::new(),
+            health_gate: Arc::new(tokio::sync::Semaphore::new(1)),
+        }
+    }
 }
 
 impl RunningResources {
-    pub fn registry(&self) -> Registry { self.registry.clone() }
-    pub fn reports(&self) -> &[ResourceReport] { &self.reports }
+    pub fn registry(&self) -> Registry {
+        self.registry.clone()
+    }
+    pub fn reports(&self) -> &[ResourceReport] {
+        &self.reports
+    }
 
     pub fn health_view(&self) -> HealthView {
         HealthView {
@@ -314,14 +390,23 @@ impl RunningResources {
     /// Best-effort cleanup in reverse topological order, even after stop failures.
     pub async fn shutdown(mut self) -> Vec<StopFailure> {
         // Stop new probes and wait for the existing bounded probe operation.
-        let _guard = self.health_gate.acquire().await.expect("health gate is not closed");
+        let _guard = self
+            .health_gate
+            .acquire()
+            .await
+            .expect("health gate is not closed");
         self.health_gate.close();
         self.registry.handles.clear();
         let mut failures = Vec::new();
         while let Some(resource) = self.started.pop() {
-            match tokio::time::timeout(resource.timeout, resource.adapter.stop(resource.handle)).await {
-                Ok(Ok(())) => {},
-                other => failures.push(StopFailure { name: resource.name, timed_out: other.is_err() }),
+            match tokio::time::timeout(resource.timeout, resource.adapter.stop(resource.handle))
+                .await
+            {
+                Ok(Ok(())) => {}
+                other => failures.push(StopFailure {
+                    name: resource.name,
+                    timed_out: other.is_err(),
+                }),
             }
         }
         failures
@@ -345,7 +430,12 @@ impl HealthView {
         let mut observed = BTreeMap::new();
         for chunk in self.started.chunks(4) {
             let jobs = chunk.iter().map(|resource| async move {
-                let status = match tokio::time::timeout(resource.health_timeout, resource.adapter.health(resource.handle.clone())).await {
+                let status = match tokio::time::timeout(
+                    resource.health_timeout,
+                    resource.adapter.health(resource.handle.clone()),
+                )
+                .await
+                {
                     Ok(Ok(Some(()))) => ProbeStatus::Healthy,
                     Ok(Ok(None)) => ProbeStatus::Unprobed,
                     Ok(Err(_)) => ProbeStatus::Unhealthy,
@@ -363,12 +453,21 @@ impl HealthView {
                 ResourceStatus::DependencyUnavailable => ProbeStatus::DependencyUnavailable,
             };
             if let Some(resource) = self.started.iter().find(|r| r.name == report.name) {
-                if resource.dependencies.iter().any(|dep| !matches!(observed.get(dep), Some(ProbeStatus::Healthy | ProbeStatus::Unprobed))) {
+                if resource.dependencies.iter().any(|dep| {
+                    !matches!(
+                        observed.get(dep),
+                        Some(ProbeStatus::Healthy | ProbeStatus::Unprobed)
+                    )
+                }) {
                     status = ProbeStatus::DependencyUnavailable;
                 }
             }
             observed.insert(report.name.clone(), status);
-            reports.push(HealthReport { name: report.name.clone(), required: report.required, status });
+            reports.push(HealthReport {
+                name: report.name.clone(),
+                required: report.required,
+                status,
+            });
         }
         Some(reports)
     }
@@ -379,13 +478,24 @@ mod tests {
     use super::*;
     use std::sync::Mutex;
 
-    struct Fake { name: &'static str, log: Arc<Mutex<Vec<String>>>, fail: bool }
+    struct Fake {
+        name: &'static str,
+        log: Arc<Mutex<Vec<String>>>,
+        fail: bool,
+    }
     #[async_trait]
     impl Resource for Fake {
         type Handle = u32;
         async fn start(&self, _: &Registry) -> Result<u32, ResourceError> {
-            self.log.lock().unwrap().push(format!("start:{}", self.name));
-            if self.fail { Err(ResourceError) } else { Ok(7) }
+            self.log
+                .lock()
+                .unwrap()
+                .push(format!("start:{}", self.name));
+            if self.fail {
+                Err(ResourceError)
+            } else {
+                Ok(7)
+            }
         }
         async fn stop(&self, _: Arc<u32>) -> Result<(), ResourceError> {
             self.log.lock().unwrap().push(format!("stop:{}", self.name));
@@ -393,7 +503,14 @@ mod tests {
         }
     }
     fn spec(name: &'static str, log: &Arc<Mutex<Vec<String>>>, fail: bool) -> ResourceSpec {
-        ResourceSpec::new(name, Fake { name, log: log.clone(), fail })
+        ResourceSpec::new(
+            name,
+            Fake {
+                name,
+                log: log.clone(),
+                fail,
+            },
+        )
     }
     #[tokio::test]
     async fn starts_dependencies_and_stops_in_reverse() {
@@ -405,7 +522,10 @@ mod tests {
         assert_eq!(*running.registry().get::<u32>("a").unwrap(), 7);
         assert!(running.registry().get::<String>("a").is_none());
         assert!(running.shutdown().await.is_empty());
-        assert_eq!(*log.lock().unwrap(), ["start:a", "start:b", "stop:b", "stop:a"]);
+        assert_eq!(
+            *log.lock().unwrap(),
+            ["start:a", "start:b", "stop:b", "stop:a"]
+        );
     }
     #[tokio::test]
     async fn required_failure_rolls_back() {
@@ -413,7 +533,10 @@ mod tests {
         let mut graph = ResourceGraph::default();
         graph.add(spec("a", &log, false));
         graph.add(spec("b", &log, true).depends_on("a"));
-        assert!(matches!(graph.start().await, Err(LifecycleError::Startup { .. })));
+        assert!(matches!(
+            graph.start().await,
+            Err(LifecycleError::Startup { .. })
+        ));
         assert_eq!(*log.lock().unwrap(), ["start:a", "start:b", "stop:a"]);
     }
     #[tokio::test]
@@ -423,7 +546,10 @@ mod tests {
         graph.add(spec("a", &log, true).optional());
         graph.add(spec("b", &log, false).depends_on("a").optional());
         let running = graph.start().await.unwrap();
-        assert_eq!(running.reports()[1].status, ResourceStatus::DependencyUnavailable);
+        assert_eq!(
+            running.reports()[1].status,
+            ResourceStatus::DependencyUnavailable
+        );
         assert!(!running.registry().contains("a"));
         assert!(running.shutdown().await.is_empty());
         assert_eq!(*log.lock().unwrap(), ["start:a"]);
@@ -452,10 +578,18 @@ mod tests {
     #[async_trait]
     impl Resource for Probe {
         type Handle = ();
-        async fn start(&self, _: &Registry) -> Result<(), ResourceError> { Ok(()) }
-        async fn stop(&self, _: Arc<()>) -> Result<(), ResourceError> { Ok(()) }
+        async fn start(&self, _: &Registry) -> Result<(), ResourceError> {
+            Ok(())
+        }
+        async fn stop(&self, _: Arc<()>) -> Result<(), ResourceError> {
+            Ok(())
+        }
         async fn health(&self, _: Arc<()>) -> Result<Option<()>, ResourceError> {
-            if self.0.load(std::sync::atomic::Ordering::Relaxed) { Ok(Some(())) } else { Err(ResourceError) }
+            if self.0.load(std::sync::atomic::Ordering::Relaxed) {
+                Ok(Some(()))
+            } else {
+                Err(ResourceError)
+            }
         }
     }
     #[tokio::test]
@@ -467,13 +601,21 @@ mod tests {
         graph.add(spec("b", &log, false).depends_on("a"));
         let running = graph.start().await.unwrap();
         let health = running.health_view();
-        assert_eq!(health.probe().await.unwrap()[1].status, ProbeStatus::Unprobed);
+        assert_eq!(
+            health.probe().await.unwrap()[1].status,
+            ProbeStatus::Unprobed
+        );
         healthy.store(false, std::sync::atomic::Ordering::Relaxed);
         let reports = health.probe().await.unwrap();
         assert_eq!(reports[0].status, ProbeStatus::Unhealthy);
         assert_eq!(reports[1].status, ProbeStatus::DependencyUnavailable);
         healthy.store(true, std::sync::atomic::Ordering::Relaxed);
-        assert!(health.probe().await.unwrap().iter().all(HealthReport::available));
+        assert!(health
+            .probe()
+            .await
+            .unwrap()
+            .iter()
+            .all(HealthReport::available));
         assert!(running.shutdown().await.is_empty());
         assert!(health.probe().await.is_none());
     }

@@ -6,7 +6,10 @@ use std::{collections::BTreeMap, process::ExitCode, sync::Arc};
 use tokio::sync::RwLock;
 
 #[derive(Clone, Serialize)]
-struct Product { id: u64, name: String }
+struct Product {
+    id: u64,
+    name: String,
+}
 
 type Products = RwLock<BTreeMap<u64, Product>>;
 struct ProductResource;
@@ -15,7 +18,13 @@ struct ProductResource;
 impl Resource for ProductResource {
     type Handle = Products;
     async fn start(&self, _: &Registry) -> Result<Products, ResourceError> {
-        Ok(RwLock::new(BTreeMap::from([(1, Product { id: 1, name: "Demo product".into() })])))
+        Ok(RwLock::new(BTreeMap::from([(
+            1,
+            Product {
+                id: 1,
+                name: "Demo product".into(),
+            },
+        )])))
     }
     async fn stop(&self, handle: Arc<Products>) -> Result<(), ResourceError> {
         handle.write().await.clear();
@@ -25,33 +34,65 @@ impl Resource for ProductResource {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct NewProduct { id: u64, name: String }
+struct NewProduct {
+    id: u64,
+    name: String,
+}
 impl Validate for NewProduct {
     fn validate(&self) -> ApiResult<()> {
         if self.id == 0 || self.name.trim().is_empty() || self.name.chars().count() > 100 {
-            return Err(ApiError::invalid("id must be positive; name must have 1-100 characters"));
+            return Err(ApiError::invalid(
+                "id must be positive; name must have 1-100 characters",
+            ));
         }
         Ok(())
     }
 }
 
 async fn list(State(state): State<AppState>) -> ApiResult<Json<Vec<Product>>> {
-    let store = state.resources().get::<Products>("products").ok_or_else(ApiError::internal)?;
+    let store = state
+        .resources()
+        .get::<Products>("products")
+        .ok_or_else(ApiError::internal)?;
     let products = store.read().await.values().cloned().collect();
     Ok(Json(products))
 }
 
 async fn get(State(state): State<AppState>, Path(id): Path<u64>) -> ApiResult<Json<Product>> {
-    let store = state.resources().get::<Products>("products").ok_or_else(ApiError::internal)?;
-    let product = store.read().await.get(&id).cloned().ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "product_not_found", "Product not found."))?;
+    let store = state
+        .resources()
+        .get::<Products>("products")
+        .ok_or_else(ApiError::internal)?;
+    let product = store.read().await.get(&id).cloned().ok_or_else(|| {
+        ApiError::new(
+            StatusCode::NOT_FOUND,
+            "product_not_found",
+            "Product not found.",
+        )
+    })?;
     Ok(Json(product))
 }
 
-async fn create(State(state): State<AppState>, ValidatedJson(input): ValidatedJson<NewProduct>) -> ApiResult<(StatusCode, Json<Product>)> {
-    let store = state.resources().get::<Products>("products").ok_or_else(ApiError::internal)?;
+async fn create(
+    State(state): State<AppState>,
+    ValidatedJson(input): ValidatedJson<NewProduct>,
+) -> ApiResult<(StatusCode, Json<Product>)> {
+    let store = state
+        .resources()
+        .get::<Products>("products")
+        .ok_or_else(ApiError::internal)?;
     let mut products = store.write().await;
-    if products.contains_key(&input.id) { return Err(ApiError::new(StatusCode::CONFLICT, "duplicate_product", "Product already exists.")); }
-    let product = Product { id: input.id, name: input.name };
+    if products.contains_key(&input.id) {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "duplicate_product",
+            "Product already exists.",
+        ));
+    }
+    let product = Product {
+        id: input.id,
+        name: input.name,
+    };
     products.insert(product.id, product.clone());
     Ok((StatusCode::CREATED, Json(product)))
 }

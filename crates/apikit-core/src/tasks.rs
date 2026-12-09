@@ -1,5 +1,5 @@
-use std::{future::Future, time::Duration};
 use serde::Serialize;
+use std::{future::Future, time::Duration};
 use tokio::task::{JoinError, JoinSet};
 use tokio_util::sync::CancellationToken;
 
@@ -37,8 +37,15 @@ pub enum SpawnError {
 
 impl TaskSupervisor {
     pub fn new(capacity: usize) -> Result<Self, SpawnError> {
-        if capacity == 0 { return Err(SpawnError::InvalidCapacity); }
-        Ok(Self { tasks: JoinSet::new(), cancellation: CancellationToken::new(), capacity, report: TaskReport::default() })
+        if capacity == 0 {
+            return Err(SpawnError::InvalidCapacity);
+        }
+        Ok(Self {
+            tasks: JoinSet::new(),
+            cancellation: CancellationToken::new(),
+            capacity,
+            report: TaskReport::default(),
+        })
     }
 
     fn record(&mut self, result: Result<Result<(), TaskFailure>, JoinError>) {
@@ -52,17 +59,26 @@ impl TaskSupervisor {
     }
 
     pub fn reap(&mut self) -> TaskReport {
-        while let Some(result) = self.tasks.try_join_next() { self.record(result); }
+        while let Some(result) = self.tasks.try_join_next() {
+            self.record(result);
+        }
         let mut report = self.report.clone();
         report.unfinished = self.tasks.len();
         report
     }
 
     pub fn spawn<F, Fut>(&mut self, job: F) -> Result<(), SpawnError>
-    where F: FnOnce(CancellationToken) -> Fut, Fut: Future<Output = Result<(), TaskFailure>> + Send + 'static {
+    where
+        F: FnOnce(CancellationToken) -> Fut,
+        Fut: Future<Output = Result<(), TaskFailure>> + Send + 'static,
+    {
         self.reap();
-        if self.cancellation.is_cancelled() { return Err(SpawnError::Closed); }
-        if self.tasks.len() >= self.capacity { return Err(SpawnError::Capacity); }
+        if self.cancellation.is_cancelled() {
+            return Err(SpawnError::Closed);
+        }
+        if self.tasks.len() >= self.capacity {
+            return Err(SpawnError::Capacity);
+        }
         self.tasks.spawn(job(self.cancellation.child_token()));
         Ok(())
     }
@@ -79,12 +95,17 @@ impl TaskSupervisor {
     }
 
     async fn drain(&mut self) {
-        while let Some(result) = self.tasks.join_next().await { self.record(result); }
+        while let Some(result) = self.tasks.join_next().await {
+            self.record(result);
+        }
     }
 }
 
 impl Drop for TaskSupervisor {
-    fn drop(&mut self) { self.cancellation.cancel(); self.tasks.abort_all(); }
+    fn drop(&mut self) {
+        self.cancellation.cancel();
+        self.tasks.abort_all();
+    }
 }
 
 #[cfg(test)]
@@ -93,17 +114,31 @@ mod tests {
     #[tokio::test]
     async fn capacity_and_cooperative_shutdown() {
         let mut supervisor = TaskSupervisor::new(1).unwrap();
-        supervisor.spawn(|token| async move { token.cancelled().await; Ok(()) }).unwrap();
-        assert!(matches!(supervisor.spawn(|_| async { Ok(()) }), Err(SpawnError::Capacity)));
-        let report = supervisor.shutdown(Duration::from_secs(1), Duration::from_secs(1)).await;
+        supervisor
+            .spawn(|token| async move {
+                token.cancelled().await;
+                Ok(())
+            })
+            .unwrap();
+        assert!(matches!(
+            supervisor.spawn(|_| async { Ok(()) }),
+            Err(SpawnError::Capacity)
+        ));
+        let report = supervisor
+            .shutdown(Duration::from_secs(1), Duration::from_secs(1))
+            .await;
         assert_eq!(report.completed, 1);
         assert_eq!(report.unfinished, 0);
     }
     #[tokio::test]
     async fn noncooperative_async_job_is_aborted() {
         let mut supervisor = TaskSupervisor::new(1).unwrap();
-        supervisor.spawn(|_| async { std::future::pending::<Result<(), TaskFailure>>().await }).unwrap();
-        let report = supervisor.shutdown(Duration::from_millis(5), Duration::from_secs(1)).await;
+        supervisor
+            .spawn(|_| async { std::future::pending::<Result<(), TaskFailure>>().await })
+            .unwrap();
+        let report = supervisor
+            .shutdown(Duration::from_millis(5), Duration::from_secs(1))
+            .await;
         assert_eq!(report.cancelled, 1);
         assert_eq!(report.unfinished, 0);
     }
