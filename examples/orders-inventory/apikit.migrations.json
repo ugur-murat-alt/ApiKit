@@ -1,0 +1,13 @@
+{
+  "migration_version": 1,
+  "targets": {
+    "local": {
+      "driver": "postgres",
+      "database": "env:ORDER_DATABASE_URL",
+      "migrations": "migrations",
+      "environment": "test",
+      "authorized": true,
+      "allow_write": true
+    }
+  }
+}

@@ -4,6 +4,7 @@
 
 | Area | Status | Current behavior | Remaining work / limits |
 |---|---|---|---|
+| Orders/inventory reference | Implemented example; CI evidence separate | Isolated APIKit/raw Axum apps share real PostgreSQL business rules; verified tenant grants, transaction-atomic stock/order/audit, durable order key, Redis/Valkey replay/quota and metadata cache, typed pagination, registry/SDK and existing CLI acceptance | See ADR 0019 and REFERENCE-API for error/header/audit/fixture ergonomics; source-size ratio is not whole-product parity, 80% acceptance, production readiness or runtime performance |
 | HTTP runtime | Partial | Axum/Tower/Tokio managed GET/POST/PUT/PATCH/DELETE; per-method access/budgets; native HEAD and 404/405; connection capacity and bounded graceful/forced server drain | CPU isolation, complete disconnect coverage and protocol-specific stream policies |
 | Resource DAG / registry | Partial | Bounded startup waves, immutable typed registry, required/optional behavior, sibling rollback, cancellation-safe ownership, global startup/shutdown budgets and reverse cleanup | Failed-start handle replacement and production-scale stress/soak |
 | Resource state / recovery | Partial | Historical startup versus current state; explicit in-place recovery; opt-in finite automatic attempts, capped backoff, consecutive-observation hysteresis and inspectable exhaustion (ADR 0016) | Event streaming, failed-start replacement and distributed retry coordination |
@@ -42,5 +43,10 @@
 | Plugin interface | Planned | No runtime plugin loader | Compile-time trait registration first |
 
 ## Workspace boundary
+
+`examples/orders-inventory` is a separate unpublished workspace with its own
+lockfile. It adds no root workspace member or default feature dependency. Its
+shared domain crate exists specifically to hold business logic identical for
+the APIKit and raw Axum consumers; generated SDK consumers remain separate.
 
 Current members: `apikit-core`, `apikit`, `apikit-cli`, `apikit-macros`, the `quickstart` example and an actual renamed-dependency macro fixture (`renamed-macro-fixture`). Core stays transport-independent; optional facade adapters use feature flags; CLI is an optional consumer of the same public app/router/lifecycle. Prefer modules before crates. Split only for feature isolation, compile-time macros, public API or clear ownership; do not add empty crates to match future roadmap names.

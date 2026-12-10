@@ -1,0 +1,21 @@
+[package]
+name = "orders-apikit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+orders-domain.workspace = true
+apikit = { workspace = true, features = ["macros", "postgres", "sql-migrate", "auth-api-key", "cache-memory", "cache-redis", "cache-layered", "rate-limit", "idempotency", "prometheus", "schema-validation"] }
+apikit-cli = { workspace = true, features = ["migrate-postgres"] }
+tokio.workspace = true
+tokio-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+schemars.workspace = true
+sqlx.workspace = true
+uuid.workspace = true
+async-trait.workspace = true
+url.workspace = true
+

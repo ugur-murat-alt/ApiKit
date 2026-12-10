@@ -6,6 +6,18 @@ APIKit HTTP motoru veya ORM değildir. Axum, Tower ve Tokio üzerinde uygulaman�
 
 > Durum: **0.2.0 pre-alpha.** Core, HTTP, CLI, veri/cache, configuration/resilience ve macro geliştirmelerinin ayrı CI kanıtları mevcut; güncel bütünleşik dalın doğrulaması [VERIFICATION.md](VERIFICATION.md) içinde ayrı izlenir. P0 ve production-readiness kabulü tamamlanmış değildir. Mevcut `main` dalındaki ürün sahibi kararıyla lisans **MIT OR Apache-2.0**; bu entegrasyon lisans kararı değiştirmez. Paket adı/yayımlama ve MSRV kararı açık; tüm paketler `publish = false`.
 
+## Gerçek uygulama referansı
+
+[Çok kiracılı sipariş ve stok API'si](examples/orders-inventory/README.md),
+PostgreSQL transaction/migration, tenant/rol/permission, Redis/Valkey + yerel
+cache, idempotency, audit, pagination ve gözlemlenebilirliği aynı uygulamada
+birleştirir. Ayrı workspace içindeki aynı iş mantıklı Axum uygulamasıyla
+altyapı kodu miktarı açık kapsamla ölçülür; %80 hedefi otomatik olarak sağlanmış
+sayılmaz. Gerçek CLI, generated SDK ve arıza senaryolarının doğrulaması ayrı CI'da
+izlenir. [Kullanım engelleri](docs/REFERENCE-API.md),
+[ADR 0019](docs/adr/0019-orders-inventory-reference.md) ve
+[doğrulama kaydı](VERIFICATION.md).
+
 ## Sözleşme ve istemci araçları
 
 `contract snapshot`, `contract breaking` ve `contract sdk` komutları aynı route

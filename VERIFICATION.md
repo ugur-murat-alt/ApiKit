@@ -1,5 +1,31 @@
 # APIKit 0.2 verification
 
+## Orders/inventory reference — ADR 0019
+
+Base: merged PR #16, `c001c292b458a05eda96ca9e6a4959d29339b39d`.
+Branch: `feat/orders-inventory-reference`. Scope is the isolated
+`examples/orders-inventory` workspace, its dedicated CI and related documents;
+core/runtime and existing workflow gates are unchanged. No merge or publication.
+
+The new real PostgreSQL/Redis/Valkey application and raw Axum consumer share the
+same business crate. The dedicated workflow owns wide compilation/lint/domain,
+CLI fixture/migration/dev/live, transactional failure/concurrency, service
+recovery/drain and generated Rust/TypeScript client acceptance. Its source gate
+requires the actual standalone lock and common formatting; source corrections,
+registry exports and generated-client lock output are review artifacts, not
+substitutes for passing the committed revision.
+
+Local work consists of source/ownership review, Python/JSON/TOML validation and
+git whitespace checks. Rust/Cargo/rustfmt are unavailable in this execution
+environment; no local Rust build/test/clippy is claimed. Exact observed CI results
+will be added here after execution. Initial source-size output is provisional
+until common formatting and per-file measurement drift checks pass.
+
+The 80% reduction target, full product parity and production readiness remain
+open. [Reference composition/findings](docs/REFERENCE-API.md),
+[comparison](examples/orders-inventory/COMPARISON.md) and
+[ADR](docs/adr/0019-orders-inventory-reference.md) explain the bounded claims.
+
 ## Current integration — PRs #13, #14 and #15
 
 Base: `6c45df09cc0177f2991fa6bca8173c607a760b07`; branch: `integration/pr-13-14-15`. All source histories are preserved. No merge to main or package publication is performed. [Integration decisions and regression map](docs/INTEGRATION-PRS-13-14-15.md).

@@ -1,5 +1,23 @@
 # Testing and benchmarks
 
+## Orders/inventory reference acceptance
+
+The [reference example](../examples/orders-inventory/README.md) has an isolated
+workspace and a dedicated `.github/workflows/reference-api.yml`. Real PostgreSQL
+TLS and Redis/Valkey jobs exercise the same domain acceptance against APIKit and
+raw Axum: tenant/role denial, scoped cursor order, exact replay and conflict,
+concurrent command/stock invariants, and rollback after a real audit INSERT
+failure. Existing CLI fixtures, owned loopback, read-only live, migration,
+build/dev, snapshot/breaking and actual generated Rust/TypeScript consumers are
+used. Owned service outages and SQL-lock-assisted graceful shutdown remain
+bounded and report cleanup errors. No remote arbitrary API target is accepted.
+
+Initial lock/format/snapshot adoption fails its gate until genuine tool output is
+committed; correction/export artifacts never relabel a failed run as successful.
+See [VERIFICATION](../VERIFICATION.md) for exact revision evidence and
+[comparison scope](../examples/orders-inventory/COMPARISON.md) for code-volume
+interpretation. Existing framework CI gates are unchanged.
+
 ## PR #13–#15 integration verification
 
 The integration retains the source branch gates and adds cross-boundary assertions:

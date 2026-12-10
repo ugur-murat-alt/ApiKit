@@ -1,5 +1,24 @@
 # APIKit roadmap
 
+## Reference application after PR #16
+
+The isolated [orders/inventory example](examples/orders-inventory/README.md)
+composes existing PostgreSQL, verified tenant permissions, Redis/Valkey and local
+cache, idempotency, audit, typed pagination, metrics/tracing and generated-client
+contracts on merged main `c001c292b458a05eda96ca9e6a4959d29339b39d`.
+Business state and mandatory audit commit in one transaction; a durable scoped
+order key supplements bounded HTTP replay. Real service/CLI/SDK/fault acceptance
+lives in the focused reference workflow. Implementation and exact-head execution
+remain separate in [VERIFICATION](VERIFICATION.md).
+
+The raw Axum application calls the same domain functions. Per-file infrastructure
+and shared business counts are reproducible, with tooling/lifecycle differences
+explicitly disclosed. **The >=80% recurring infrastructure reduction target stays
+open** until the measured ratio and adequate behavioral equivalence support it.
+[ADR 0019](docs/adr/0019-orders-inventory-reference.md) and
+[confirmed integration findings](docs/REFERENCE-API.md) record application-facing
+contract/ergonomics gaps; this increment makes no core runtime changes.
+
 ## Current integration — PRs #13, #14 and #15
 
 Base main: `6c45df09cc0177f2991fa6bca8173c607a760b07` (merged PR #12). The separate `integration/pr-13-14-15` branch preserves the three source histories and combines CLI development workflows (ADR 0014), contract/SDK evolution (ADR 0015), and measured performance/bounded lifecycle (ADR 0016). The route registry, request OperationContext, Resource lifecycle and TaskSupervisor remain the existing owners; no new product workstream is introduced.

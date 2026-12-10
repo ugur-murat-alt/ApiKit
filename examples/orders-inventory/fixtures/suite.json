@@ -1,0 +1,461 @@
+{
+  "fixture_version": 1,
+  "dependency_map_complete": false,
+  "cases": [
+    {
+      "id": "products.list",
+      "request": {
+        "method": "GET",
+        "path": "/v1/products?limit=2&sort=asc",
+        "headers": {
+          "x-api-key": {
+            "env": "ORDER_TENANT_A_ADMIN_KEY"
+          }
+        }
+      },
+      "expected": 200,
+      "checks": {
+        "json": {
+          "/limit": 2,
+          "/items/0/price_minor": 100
+        }
+      }
+    },
+    {
+      "id": "products.read",
+      "request": {
+        "method": "GET",
+        "path": "/v1/products/00000000-0000-4000-8000-000000000001",
+        "headers": {
+          "x-api-key": {
+            "env": "ORDER_TENANT_A_ADMIN_KEY"
+          }
+        }
+      },
+      "expected": 200,
+      "checks": {
+        "json": {
+          "/id": "00000000-0000-4000-8000-000000000001",
+          "/available": 10
+        }
+      }
+    },
+    {
+      "id": "products.tenant-b",
+      "request": {
+        "method": "GET",
+        "path": "/v1/products/00000000-0000-4000-8000-000000000001",
+        "headers": {
+          "x-api-key": {
+            "env": "ORDER_TENANT_B_ADMIN_KEY"
+          }
+        }
+      },
+      "expected": 200,
+      "checks": {
+        "json": {
+          "/name": "B Widget",
+          "/available": 10
+        }
+      }
+    },
+    {
+      "id": "catalog.read",
+      "request": {
+        "method": "GET",
+        "path": "/v1/catalog/00000000-0000-4000-8000-000000000001",
+        "headers": {
+          "x-api-key": {
+            "env": "ORDER_TENANT_A_ADMIN_KEY"
+          }
+        }
+      },
+      "expected": 200,
+      "checks": {
+        "json": {
+          "/id": "00000000-0000-4000-8000-000000000001",
+          "/price_minor": 100
+        }
+      }
+    },
+    {
+      "id": "orders.list",
+      "request": {
+        "method": "GET",
+        "path": "/v1/orders?limit=2",
+        "headers": {
+          "x-api-key": {
+            "env": "ORDER_TENANT_A_ADMIN_KEY"
+          }
+        }
+      },
+      "expected": 200,
+      "checks": {
+        "json": {
+          "/items/0/id": "00000000-0000-4000-8000-000000000100"
+        }
+      }
+    },
+    {
+      "id": "orders.read",
+      "request": {
+        "method": "GET",
+        "path": "/v1/orders/00000000-0000-4000-8000-000000000100",
+        "headers": {
+          "x-api-key": {
+            "env": "ORDER_TENANT_A_ADMIN_KEY"
+          }
+        }
+      },
+      "expected": 200,
+      "checks": {
+        "json": {
+          "/id": "00000000-0000-4000-8000-000000000100",
+          "/total_minor": 100,
+          "/status": "confirmed"
+        }
+      }
+    },
+    {
+      "id": "orders.create-isolated",
+      "request": {
+        "method": "POST",
+        "path": "/v1/orders",
+        "headers": {
+          "x-api-key": {
+            "env": "ORDER_TENANT_A_ADMIN_KEY"
+          },
+          "idempotency-key": "fixture-create"
+        },
+        "body": {
+          "items": [
+            {
+              "product_id": "00000000-0000-4000-8000-000000000001",
+              "quantity": 2
+            }
+          ]
+        }
+      },
+      "expected": 201,
+      "checks": {
+        "json": {
+          "/total_minor": 200,
+          "/items/0/quantity": 2
+        }
+      }
+    },
+    {
+      "id": "orders.create-isolated-again",
+      "request": {
+        "method": "POST",
+        "path": "/v1/orders",
+        "headers": {
+          "x-api-key": {
+            "env": "ORDER_TENANT_A_ADMIN_KEY"
+          },
+          "idempotency-key": "fixture-create"
+        },
+        "body": {
+          "items": [
+            {
+              "product_id": "00000000-0000-4000-8000-000000000001",
+              "quantity": 2
+            }
+          ]
+        }
+      },
+      "expected": 201,
+      "checks": {
+        "json": {
+          "/total_minor": 200,
+          "/items/0/quantity": 2
+        }
+      }
+    },
+    {
+      "id": "orders.replay",
+      "request": {
+        "method": "POST",
+        "path": "/v1/orders",
+        "headers": {
+          "x-api-key": {
+            "env": "ORDER_TENANT_A_ADMIN_KEY"
+          },
+          "idempotency-key": "fixture-create"
+        },
+        "body": {
+          "items": [
+            {
+              "product_id": "00000000-0000-4000-8000-000000000001",
+              "quantity": 2
+            }
+          ]
+        }
+      },
+      "expected": 201,
+      "checks": {
+        "json": {
+          "/total_minor": 200
+        }
+      },
+      "setup": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/orders",
+            "headers": {
+              "x-api-key": {
+                "env": "ORDER_TENANT_A_ADMIN_KEY"
+              },
+              "idempotency-key": "fixture-create"
+            },
+            "body": {
+              "items": [
+                {
+                  "product_id": "00000000-0000-4000-8000-000000000001",
+                  "quantity": 2
+                }
+              ]
+            }
+          },
+          "expected": 201
+        }
+      ]
+    },
+    {
+      "id": "inventory.adjust",
+      "request": {
+        "method": "POST",
+        "path": "/v1/inventory/00000000-0000-4000-8000-000000000001/adjust",
+        "headers": {
+          "x-api-key": {
+            "env": "ORDER_TENANT_A_ADMIN_KEY"
+          }
+        },
+        "body": {
+          "delta": 3
+        }
+      },
+      "expected": 200,
+      "checks": {
+        "json": {
+          "/available": 13
+        }
+      }
+    },
+    {
+      "id": "inventory.transaction-effect",
+      "request": {
+        "method": "GET",
+        "path": "/v1/products/00000000-0000-4000-8000-000000000001",
+        "headers": {
+          "x-api-key": {
+            "env": "ORDER_TENANT_A_ADMIN_KEY"
+          }
+        }
+      },
+      "expected": 200,
+      "checks": {
+        "json": {
+          "/available": 8
+        }
+      },
+      "setup": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/orders",
+            "headers": {
+              "x-api-key": {
+                "env": "ORDER_TENANT_A_ADMIN_KEY"
+              },
+              "idempotency-key": "fixture-create"
+            },
+            "body": {
+              "items": [
+                {
+                  "product_id": "00000000-0000-4000-8000-000000000001",
+                  "quantity": 2
+                }
+              ]
+            }
+          },
+          "expected": 201
+        }
+      ],
+      "teardown": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/v1/inventory/00000000-0000-4000-8000-000000000001/adjust",
+            "headers": {
+              "x-api-key": {
+                "env": "ORDER_TENANT_A_ADMIN_KEY"
+              }
+            },
+            "body": {
+              "delta": 2
+            }
+          },
+          "expected": 200,
+          "checks": {
+            "json": {
+              "/available": 10
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "audit.read",
+      "request": {
+        "method": "GET",
+        "path": "/v1/audit",
+        "headers": {
+          "x-api-key": {
+            "env": "ORDER_TENANT_A_ADMIN_KEY"
+          }
+        }
+      },
+      "expected": 200,
+      "checks": {}
+    },
+    {
+      "id": "metrics.read",
+      "request": {
+        "method": "GET",
+        "path": "/v1/metrics",
+        "headers": {
+          "x-api-key": {
+            "env": "ORDER_TENANT_A_ADMIN_KEY"
+          }
+        }
+      },
+      "expected": 200,
+      "checks": {}
+    },
+    {
+      "id": "auth.required",
+      "request": {
+        "method": "GET",
+        "path": "/v1/products",
+        "headers": {}
+      },
+      "expected": 401,
+      "checks": {}
+    },
+    {
+      "id": "auth.reader-order-denied",
+      "request": {
+        "method": "POST",
+        "path": "/v1/orders",
+        "headers": {
+          "x-api-key": {
+            "env": "ORDER_TENANT_A_READER_KEY"
+          },
+          "idempotency-key": "reader-denied"
+        },
+        "body": {
+          "items": [
+            {
+              "product_id": "00000000-0000-4000-8000-000000000001",
+              "quantity": 2
+            }
+          ]
+        }
+      },
+      "expected": 403,
+      "checks": {}
+    },
+    {
+      "id": "auth.reader-adjust-denied",
+      "request": {
+        "method": "POST",
+        "path": "/v1/inventory/00000000-0000-4000-8000-000000000001/adjust",
+        "headers": {
+          "x-api-key": {
+            "env": "ORDER_TENANT_A_READER_KEY"
+          }
+        },
+        "body": {
+          "delta": 1
+        }
+      },
+      "expected": 403,
+      "checks": {}
+    },
+    {
+      "id": "auth.reader-audit-denied",
+      "request": {
+        "method": "GET",
+        "path": "/v1/audit",
+        "headers": {
+          "x-api-key": {
+            "env": "ORDER_TENANT_A_READER_KEY"
+          }
+        }
+      },
+      "expected": 403,
+      "checks": {}
+    },
+    {
+      "id": "orders.invalid-quantity",
+      "request": {
+        "method": "POST",
+        "path": "/v1/orders",
+        "headers": {
+          "x-api-key": {
+            "env": "ORDER_TENANT_A_ADMIN_KEY"
+          },
+          "idempotency-key": "invalid-quantity"
+        },
+        "body": {
+          "items": [
+            {
+              "product_id": "00000000-0000-4000-8000-000000000001",
+              "quantity": 0
+            }
+          ]
+        }
+      },
+      "expected": 422,
+      "checks": {}
+    },
+    {
+      "id": "orders.missing-key",
+      "request": {
+        "method": "POST",
+        "path": "/v1/orders",
+        "headers": {
+          "x-api-key": {
+            "env": "ORDER_TENANT_A_ADMIN_KEY"
+          }
+        },
+        "body": {
+          "items": [
+            {
+              "product_id": "00000000-0000-4000-8000-000000000001",
+              "quantity": 2
+            }
+          ]
+        }
+      },
+      "expected": 400,
+      "checks": {}
+    },
+    {
+      "id": "products.missing",
+      "request": {
+        "method": "GET",
+        "path": "/v1/products/00000000-0000-4000-8000-000000009999",
+        "headers": {
+          "x-api-key": {
+            "env": "ORDER_TENANT_A_ADMIN_KEY"
+          }
+        }
+      },
+      "expected": 404,
+      "checks": {}
+    }
+  ]
+}
