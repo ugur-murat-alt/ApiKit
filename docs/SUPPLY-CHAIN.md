@@ -23,6 +23,10 @@ all-target/all-feature product, benchmark and orders/inventory workspaces on
 latest stable compiler, including its independent feature matrix. The reference
 Redis/Valkey acceptance jobs build, test and lint the composed applications on
 1.95.0 and compile the generated Rust SDK consumer on that same toolchain.
+The jobs explicitly set `RUSTUP_TOOLCHAIN` so the root `rust-toolchain.toml`'s
+stable override cannot silently replace the declared MSRV or the public-API
+toolchain. Actual `rustc`/Cargo versions are recorded before these commands;
+installing 1.95.0 alone is not evidence that a bare Cargo command used it.
 Source formatting remains on stable. The quickstart SDK consumer also declares
 1.95.0; its separate stable SDK workflow is not a second MSRV result. Configured
 jobs are not passing evidence until the candidate runs complete.

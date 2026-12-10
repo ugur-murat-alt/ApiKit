@@ -104,6 +104,7 @@ jobs:
           - cache: valkey
             image: valkey/valkey:8-alpine
     env:
+      RUSTUP_TOOLCHAIN: '1.95.0'
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
       APIKIT_GENERATOR_JAR: ${{ github.workspace }}/target/orders-reference/tools/openapi-generator-cli-7.20.0.jar
       ORDER_COMPOSE_PROJECT: orders-ref-${{ github.run_id }}-${{ strategy.job-index }}
@@ -124,6 +125,10 @@ jobs:
             . -> target
             examples/orders-inventory -> ../../target
           cache-on-failure: true
+      - name: Record the compiler used by reference and SDK acceptance
+        run: |
+          rustc --version --verbose
+          cargo --version --verbose
       - name: Build reference binaries once
         id: build
         run: |

@@ -76,6 +76,8 @@ jobs:
           retention-days: 14
   msrv:
     if: ${{ github.event_name != 'schedule' }}
+    env:
+      RUSTUP_TOOLCHAIN: '1.95.0'
     strategy:
       fail-fast: false
       matrix:
@@ -92,6 +94,10 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: msrv-1.95.0
+      - name: Record the compiler selected for the actual MSRV commands
+        run: |
+          rustc --version --verbose
+          cargo --version --verbose
       - name: Verify minimal facade on the declared MSRV
         run: cargo check --locked -p apikit --no-default-features
       - name: Verify every workspace target and optional adapter on the MSRV
@@ -105,6 +111,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
+      RUSTUP_TOOLCHAIN: '1.100.1'
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0

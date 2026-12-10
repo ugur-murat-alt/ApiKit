@@ -62,6 +62,23 @@ classification and denominators remain in the reference comparison manifest.
 These source failures and correction artifacts are not runtime/acceptance
 success. The next committed candidate must pass all required gates unchanged.
 
+### Toolchain selection correction
+
+After source corrections at `c9a1630`, review of the pinned toolchain action and
+the repository's `rust-toolchain.toml` found that installing/defaulting a compiler
+does not override the repository's `stable` selection. A job name or successful
+tool installation therefore did not prove the claimed compiler was used.
+Historical source-PR MSRV successes are retained as job outcomes, but are not
+treated as reliable Rust 1.95 execution evidence.
+
+The combined MSRV and reference jobs now explicitly set
+`RUSTUP_TOOLCHAIN=1.95.0`; the rustdoc/SemVer job sets `1.100.1`.
+They log the actual `rustc --version --verbose` and `cargo --version`.
+The quickstart stable workflow remains separately described. This correction
+strengthens actual execution of the existing declared gates and changes neither
+the declared support floor nor dependency, source or compatibility assertions.
+The superseded intermediate candidate is not complete combined acceptance.
+
 ## Source PR #17 evidence — security and release stability
 
 Baseline: main `c001c292b458a05eda96ca9e6a4959d29339b39d` after merged PR #16;
