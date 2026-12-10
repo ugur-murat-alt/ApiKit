@@ -6,7 +6,9 @@
 //! Redis acknowledgement is durable with the application's committed side effect.
 use super::{
     cache::{CacheError, CacheStore, CacheValue, ScopedKey},
-    coordination::{ttl_millis, CompareExchange, CoordinationConfig, CoordinationStore, EntryExpiry},
+    coordination::{
+        ttl_millis, CompareExchange, CoordinationConfig, CoordinationStore, EntryExpiry,
+    },
     redis::RedisCache,
 };
 use crate::core::{Registry, Resource, ResourceError};
@@ -123,7 +125,9 @@ impl RedisCoordinationStore {
         config.validate()?;
         if namespace.is_empty()
             || namespace.len() > 64
-            || !namespace.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+            || !namespace
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
         {
             return Err(CacheError::InvalidConfig);
         }
@@ -155,13 +159,19 @@ impl RedisCoordinationStore {
         expiry: EntryExpiry,
     ) -> Result<(i64, Option<CacheValue>), CacheError> {
         self.config.check(key, replacement.as_ref(), expiry)?;
-        if expected.as_ref().is_some_and(|v| v.len() > self.config.max_value_bytes) {
+        if expected
+            .as_ref()
+            .is_some_and(|v| v.len() > self.config.max_value_bytes)
+        {
             return Err(CacheError::Oversized);
         }
         if self.closed.load(Ordering::Acquire) {
             return Err(CacheError::Closed);
         }
-        let _permit = self.admission.try_acquire().map_err(|_| CacheError::Capacity)?;
+        let _permit = self
+            .admission
+            .try_acquire()
+            .map_err(|_| CacheError::Capacity)?;
         let (expiration, ttl_ms) = match expiry {
             EntryExpiry::Persistent => ("persistent", 0),
             EntryExpiry::Keep => ("keep", 0),
@@ -183,7 +193,10 @@ impl RedisCoordinationStore {
             .arg(expiration)
             .arg(ttl_ms);
         let (status, value): (i64, Option<Vec<u8>>) = self.backend.command(cmd).await?;
-        if value.as_ref().is_some_and(|v| v.len() > self.config.max_value_bytes) {
+        if value
+            .as_ref()
+            .is_some_and(|v| v.len() > self.config.max_value_bytes)
+        {
             return Err(CacheError::Oversized);
         }
         match status {
@@ -204,17 +217,26 @@ impl CacheStore for RedisCoordinationStore {
 
     async fn get(&self, key: &ScopedKey) -> Result<Option<CacheValue>, CacheError> {
         self.execute("get", key, None, None, EntryExpiry::Keep)
-            .await.map(|(_, value)| value)
+            .await
+            .map(|(_, value)| value)
     }
 
     async fn put(&self, key: &ScopedKey, value: CacheValue) -> Result<(), CacheError> {
-        self.execute("put", key, None, Some(value), EntryExpiry::After(self.ttl()))
-            .await.map(|_| ())
+        self.execute(
+            "put",
+            key,
+            None,
+            Some(value),
+            EntryExpiry::After(self.ttl()),
+        )
+        .await
+        .map(|_| ())
     }
 
     async fn invalidate(&self, key: &ScopedKey) -> Result<(), CacheError> {
         self.execute("delete", key, None, None, EntryExpiry::Keep)
-            .await.map(|_| ())
+            .await
+            .map(|_| ())
     }
 }
 
@@ -227,7 +249,10 @@ impl CoordinationStore for RedisCoordinationStore {
         replacement: Option<CacheValue>,
         expiry: EntryExpiry,
     ) -> Result<CompareExchange, CacheError> {
-        match self.execute("cas", key, expected, replacement, expiry).await? {
+        match self
+            .execute("cas", key, expected, replacement, expiry)
+            .await?
+        {
             (1, _) => Ok(CompareExchange::Applied),
             (_, current) => Ok(CompareExchange::Conflict(current)),
         }
@@ -242,15 +267,19 @@ impl Resource for RedisCoordinationResource {
         if !self.noeviction_acknowledged {
             return Err(ResourceError);
         }
-        let backend = dependencies.get::<RedisCache>(&self.redis_resource).ok_or(ResourceError)?;
+        let backend = dependencies
+            .get::<RedisCache>(&self.redis_resource)
+            .ok_or(ResourceError)?;
         let handle = RedisCoordinationStore::new(backend, &self.namespace, self.config.clone())
             .map_err(|_| ResourceError)?;
         // Only startup may initialize a fresh namespace. Normal operations fail
         // closed if the marker disappears after a Redis reset/recovery, instead
         // of treating lost pending claims as permission to execute again.
         let probe = ScopedKey::public("coordination", "startup").map_err(|_| ResourceError)?;
-        handle.execute("initialize", &probe, None, None, EntryExpiry::Keep)
-            .await.map_err(|_| ResourceError)?;
+        handle
+            .execute("initialize", &probe, None, None, EntryExpiry::Keep)
+            .await
+            .map_err(|_| ResourceError)?;
         Ok(handle)
     }
 
@@ -268,7 +297,11 @@ impl Resource for RedisCoordinationResource {
         }
         let mut cmd = redis::cmd("GET");
         cmd.arg(format!("{}:config", handle.prefix));
-        let value: Option<String> = handle.backend.command(cmd).await.map_err(|_| ResourceError)?;
+        let value: Option<String> = handle
+            .backend
+            .command(cmd)
+            .await
+            .map_err(|_| ResourceError)?;
         if value.as_deref() == Some(handle.signature.as_str()) {
             Ok(Some(()))
         } else {
@@ -293,15 +326,25 @@ mod tests {
     #[ignore = "requires explicitly provisioned isolated Redis or Valkey service"]
     async fn redis_service_coordination_atomic_claim_capacity_and_expiry() {
         let namespace = uuid::Uuid::new_v4().simple().to_string();
-        let config = CoordinationConfig { max_keys: 2, ..Default::default() };
+        let config = CoordinationConfig {
+            max_keys: 2,
+            ..Default::default()
+        };
         let mut graph = ResourceGraph::default();
-        graph.add(ResourceSpec::new("redis", RedisCacheResource::from_env(
-            "APIKIT_TEST_REDIS_URL", RedisCacheConfig::default(),
-        ).allow_unencrypted_test_connection()));
+        graph.add(ResourceSpec::new(
+            "redis",
+            RedisCacheResource::from_env("APIKIT_TEST_REDIS_URL", RedisCacheConfig::default())
+                .allow_unencrypted_test_connection(),
+        ));
         for name in ["a", "b"] {
-            graph.add(ResourceSpec::new(name, RedisCoordinationResource::new(
-                "redis", &namespace, config.clone(),
-            ).acknowledge_noeviction()).depends_on("redis"));
+            graph.add(
+                ResourceSpec::new(
+                    name,
+                    RedisCoordinationResource::new("redis", &namespace, config.clone())
+                        .acknowledge_noeviction(),
+                )
+                .depends_on("redis"),
+            );
         }
         let running = graph.start().await.unwrap();
         let registry = running.registry();
@@ -315,36 +358,115 @@ mod tests {
             b.compare_exchange(&key, None, Some(value(b"pending")), EntryExpiry::Persistent),
         );
         let outcomes = [first.unwrap(), duplicate.unwrap()];
-        assert_eq!(outcomes.iter().filter(|r| matches!(r, CompareExchange::Applied)).count(), 1);
-        assert_eq!(outcomes.iter().filter(|r| matches!(r, CompareExchange::Conflict(Some(_)))).count(), 1);
-        b.compare_exchange(&foreign, None, Some(value(b"foreign")), EntryExpiry::Persistent).await.unwrap();
-        assert!(matches!(a.compare_exchange(&extra, None, Some(value(b"extra")), EntryExpiry::Persistent).await, Err(CacheError::Capacity)));
+        assert_eq!(
+            outcomes
+                .iter()
+                .filter(|r| matches!(r, CompareExchange::Applied))
+                .count(),
+            1
+        );
+        assert_eq!(
+            outcomes
+                .iter()
+                .filter(|r| matches!(r, CompareExchange::Conflict(Some(_))))
+                .count(),
+            1
+        );
+        b.compare_exchange(
+            &foreign,
+            None,
+            Some(value(b"foreign")),
+            EntryExpiry::Persistent,
+        )
+        .await
+        .unwrap();
+        assert!(matches!(
+            a.compare_exchange(&extra, None, Some(value(b"extra")), EntryExpiry::Persistent)
+                .await,
+            Err(CacheError::Capacity)
+        ));
         assert_eq!(a.get(&key).await.unwrap().unwrap().as_ref(), b"pending");
-        assert!(matches!(b.compare_exchange(&key, Some(value(b"wrong")), None, EntryExpiry::Persistent).await.unwrap(), CompareExchange::Conflict(Some(_))));
-        a.compare_exchange(&key, Some(value(b"pending")), Some(value(b"complete")), EntryExpiry::After(Duration::from_millis(70))).await.unwrap();
+        assert!(matches!(
+            b.compare_exchange(&key, Some(value(b"wrong")), None, EntryExpiry::Persistent)
+                .await
+                .unwrap(),
+            CompareExchange::Conflict(Some(_))
+        ));
+        a.compare_exchange(
+            &key,
+            Some(value(b"pending")),
+            Some(value(b"complete")),
+            EntryExpiry::After(Duration::from_millis(70)),
+        )
+        .await
+        .unwrap();
         tokio::time::sleep(Duration::from_millis(35)).await;
-        b.compare_exchange(&key, Some(value(b"complete")), Some(value(b"complete-2")), EntryExpiry::Keep).await.unwrap();
+        b.compare_exchange(
+            &key,
+            Some(value(b"complete")),
+            Some(value(b"complete-2")),
+            EntryExpiry::Keep,
+        )
+        .await
+        .unwrap();
         tokio::time::sleep(Duration::from_millis(60)).await;
         assert!(a.get(&key).await.unwrap().is_none());
         assert_eq!(a.get(&foreign).await.unwrap().unwrap().as_ref(), b"foreign");
-        a.compare_exchange(&extra, None, Some(value(b"admitted")), EntryExpiry::Persistent).await.unwrap();
+        a.compare_exchange(
+            &extra,
+            None,
+            Some(value(b"admitted")),
+            EntryExpiry::Persistent,
+        )
+        .await
+        .unwrap();
 
         let backend = registry.get::<RedisCache>("redis").unwrap();
-        let mismatched = RedisCoordinationStore::new(backend.clone(), &namespace, CoordinationConfig {
-            max_keys: 3, ..config.clone()
-        }).unwrap();
-        assert!(matches!(mismatched.get(&key).await, Err(CacheError::InvalidConfig)));
-        assert!(RedisCoordinationResource::new("redis", &namespace, config.clone()).start(&registry).await.is_err());
+        let mismatched = RedisCoordinationStore::new(
+            backend.clone(),
+            &namespace,
+            CoordinationConfig {
+                max_keys: 3,
+                ..config.clone()
+            },
+        )
+        .unwrap();
+        assert!(matches!(
+            mismatched.get(&key).await,
+            Err(CacheError::InvalidConfig)
+        ));
+        assert!(
+            RedisCoordinationResource::new("redis", &namespace, config.clone())
+                .start(&registry)
+                .await
+                .is_err()
+        );
         // Delete only this disposable test's own marker, never flush the server.
         let marker = format!("{}:config", a.prefix);
         let mut remove_marker = redis::cmd("DEL");
         remove_marker.arg(&marker);
         assert_eq!(backend.command::<u64>(remove_marker).await.unwrap(), 1);
-        assert!(matches!(a.get(&foreign).await, Err(CacheError::Unavailable)));
-        assert!(matches!(b.compare_exchange(&key, None, Some(value(b"must-not-run")), EntryExpiry::Persistent).await, Err(CacheError::Unavailable)));
+        assert!(matches!(
+            a.get(&foreign).await,
+            Err(CacheError::Unavailable)
+        ));
+        assert!(matches!(
+            b.compare_exchange(
+                &key,
+                None,
+                Some(value(b"must-not-run")),
+                EntryExpiry::Persistent
+            )
+            .await,
+            Err(CacheError::Unavailable)
+        ));
         // Existing live admission state also forbids silently bootstrapping a
         // mismatched/lost marker through a new wrapper's startup.
-        assert!(RedisCoordinationResource::new("redis", &namespace, config).acknowledge_noeviction().start(&registry).await.is_err());
+        assert!(RedisCoordinationResource::new("redis", &namespace, config)
+            .acknowledge_noeviction()
+            .start(&registry)
+            .await
+            .is_err());
         let mut restore_marker = redis::cmd("SET");
         restore_marker.arg(&marker).arg(&a.signature);
         backend.command::<()>(restore_marker).await.unwrap();
@@ -367,26 +489,64 @@ mod tests {
         let mut graph = ResourceGraph::default();
         // Separate native connection owners model independent replica handles.
         for name in ["redis-a", "redis-b"] {
-            graph.add(ResourceSpec::new(name, RedisCacheResource::from_env(
-                "APIKIT_TEST_REDIS_URL", RedisCacheConfig::default(),
-            ).allow_unencrypted_test_connection()));
+            graph.add(ResourceSpec::new(
+                name,
+                RedisCacheResource::from_env("APIKIT_TEST_REDIS_URL", RedisCacheConfig::default())
+                    .allow_unencrypted_test_connection(),
+            ));
         }
         for (name, dependency) in [("a", "redis-a"), ("b", "redis-b")] {
-            graph.add(ResourceSpec::new(name, RedisCoordinationResource::new(
-                dependency, &namespace, CoordinationConfig::default(),
-            ).acknowledge_noeviction()).depends_on(dependency));
+            graph.add(
+                ResourceSpec::new(
+                    name,
+                    RedisCoordinationResource::new(
+                        dependency,
+                        &namespace,
+                        CoordinationConfig::default(),
+                    )
+                    .acknowledge_noeviction(),
+                )
+                .depends_on(dependency),
+            );
         }
         let running = graph.start().await.unwrap();
         let registry = running.registry();
-        let a = RateLimiter::new(registry.get::<RedisCoordinationStore>("a").unwrap(), RatePolicy::new(1, Duration::from_secs(30)).unwrap(), 8).unwrap();
-        let b = RateLimiter::new(registry.get::<RedisCoordinationStore>("b").unwrap(), a.policy(), 8).unwrap();
+        let a = RateLimiter::new(
+            registry.get::<RedisCoordinationStore>("a").unwrap(),
+            RatePolicy::new(1, Duration::from_secs(30)).unwrap(),
+            8,
+        )
+        .unwrap();
+        let b = RateLimiter::new(
+            registry.get::<RedisCoordinationStore>("b").unwrap(),
+            a.policy(),
+            8,
+        )
+        .unwrap();
         let key = ScopedKey::public("quota", "global").unwrap();
         let budget = OperationBudget::standalone(Duration::from_secs(5)).unwrap();
         let (first, second) = tokio::join!(a.check(&key, &budget), b.check(&key, &budget));
         let outcomes = [first.unwrap(), second.unwrap()];
-        assert_eq!(outcomes.iter().filter(|r| matches!(r, RateDecision::Allowed { .. })).count(), 1);
-        assert_eq!(outcomes.iter().filter(|r| matches!(r, RateDecision::Limited { .. })).count(), 1);
-        registry.get::<RedisCoordinationStore>("a").unwrap().invalidate(&key).await.unwrap();
+        assert_eq!(
+            outcomes
+                .iter()
+                .filter(|r| matches!(r, RateDecision::Allowed { .. }))
+                .count(),
+            1
+        );
+        assert_eq!(
+            outcomes
+                .iter()
+                .filter(|r| matches!(r, RateDecision::Limited { .. }))
+                .count(),
+            1
+        );
+        registry
+            .get::<RedisCoordinationStore>("a")
+            .unwrap()
+            .invalidate(&key)
+            .await
+            .unwrap();
         assert!(running.shutdown().await.is_empty());
     }
 
@@ -396,7 +556,9 @@ mod tests {
     #[cfg(feature = "idempotency")]
     #[async_trait]
     impl CacheStore for LostCompletionAcknowledgement {
-        fn ttl(&self) -> Duration { self.0.ttl() }
+        fn ttl(&self) -> Duration {
+            self.0.ttl()
+        }
         async fn get(&self, key: &ScopedKey) -> Result<Option<CacheValue>, CacheError> {
             self.0.get(key).await
         }
@@ -411,9 +573,18 @@ mod tests {
     #[cfg(feature = "idempotency")]
     #[async_trait]
     impl CoordinationStore for LostCompletionAcknowledgement {
-        async fn compare_exchange(&self, key: &ScopedKey, expected: Option<CacheValue>, replacement: Option<CacheValue>, expiry: EntryExpiry) -> Result<CompareExchange, CacheError> {
+        async fn compare_exchange(
+            &self,
+            key: &ScopedKey,
+            expected: Option<CacheValue>,
+            replacement: Option<CacheValue>,
+            expiry: EntryExpiry,
+        ) -> Result<CompareExchange, CacheError> {
             let completion = expected.is_some();
-            let result = self.0.compare_exchange(key, expected, replacement, expiry).await?;
+            let result = self
+                .0
+                .compare_exchange(key, expected, replacement, expiry)
+                .await?;
             if completion && matches!(result, CompareExchange::Applied) {
                 // Model a reply lost after this isolated backend accepted CAS.
                 return Err(CacheError::Unavailable);
@@ -436,16 +607,28 @@ mod tests {
         let namespace = uuid::Uuid::new_v4().simple().to_string();
         let mut graph = ResourceGraph::default();
         for name in ["redis-a", "redis-b"] {
-            graph.add(ResourceSpec::new(name, RedisCacheResource::from_env(
-                "APIKIT_TEST_REDIS_URL", RedisCacheConfig::default(),
-            ).allow_unencrypted_test_connection()));
+            graph.add(ResourceSpec::new(
+                name,
+                RedisCacheResource::from_env("APIKIT_TEST_REDIS_URL", RedisCacheConfig::default())
+                    .allow_unencrypted_test_connection(),
+            ));
         }
         for (name, dependency) in [("a", "redis-a"), ("b", "redis-b")] {
-            graph.add(ResourceSpec::new(name, RedisCoordinationResource::new(
-                dependency, &namespace, CoordinationConfig {
-                    default_ttl: Duration::from_millis(30), ..Default::default()
-                },
-            ).acknowledge_noeviction()).depends_on(dependency));
+            graph.add(
+                ResourceSpec::new(
+                    name,
+                    RedisCoordinationResource::new(
+                        dependency,
+                        &namespace,
+                        CoordinationConfig {
+                            default_ttl: Duration::from_millis(30),
+                            ..Default::default()
+                        },
+                    )
+                    .acknowledge_noeviction(),
+                )
+                .depends_on(dependency),
+            );
         }
         let running = graph.start().await.unwrap();
         let registry = running.registry();
@@ -459,7 +642,14 @@ mod tests {
         let first = Idempotency::new(first_store.clone(), policy.clone()).unwrap();
         let second = Idempotency::new(second_store.clone(), policy.clone()).unwrap();
         let budget = OperationBudget::standalone(Duration::from_secs(10)).unwrap();
-        let fingerprint = first.fingerprint(&Method::POST, &Uri::from_static("/orders"), &HeaderMap::new(), b"request").unwrap();
+        let fingerprint = first
+            .fingerprint(
+                &Method::POST,
+                &Uri::from_static("/orders"),
+                &HeaderMap::new(),
+                b"request",
+            )
+            .unwrap();
         let key = ScopedKey::principal("orders", "tenant-a", "user", "client-key").unwrap();
         let foreign = ScopedKey::principal("orders", "tenant-b", "user", "client-key").unwrap();
         let (one, two) = tokio::join!(
@@ -478,40 +668,92 @@ mod tests {
         assert_eq!(blocked, 1);
         let effects = AtomicUsize::new(0);
         effects.fetch_add(1, Ordering::SeqCst);
-        let response = first.capture_response(StatusCode::CREATED, &HeaderMap::new(), b"created").unwrap();
-        first.complete(owner.unwrap(), response.clone(), &budget).await.unwrap();
-        match second.begin(&key, fingerprint.clone(), &budget).await.unwrap() {
+        let response = first
+            .capture_response(StatusCode::CREATED, &HeaderMap::new(), b"created")
+            .unwrap();
+        first
+            .complete(owner.unwrap(), response.clone(), &budget)
+            .await
+            .unwrap();
+        match second
+            .begin(&key, fingerprint.clone(), &budget)
+            .await
+            .unwrap()
+        {
             ClaimOutcome::Replay(replay) => assert_eq!(replay.body(), b"created"),
             other => panic!("expected durable replay, got {other:?}"),
         }
         assert_eq!(effects.load(Ordering::SeqCst), 1);
-        assert!(matches!(second.begin(&foreign, fingerprint.clone(), &budget).await.unwrap(), ClaimOutcome::Claimed(_)));
+        assert!(matches!(
+            second
+                .begin(&foreign, fingerprint.clone(), &budget)
+                .await
+                .unwrap(),
+            ClaimOutcome::Claimed(_)
+        ));
 
-        let uncertain_key = ScopedKey::principal("orders", "tenant-a", "user", "uncertain").unwrap();
-        let claim = match first.begin(&uncertain_key, fingerprint.clone(), &budget).await.unwrap() {
+        let uncertain_key =
+            ScopedKey::principal("orders", "tenant-a", "user", "uncertain").unwrap();
+        let claim = match first
+            .begin(&uncertain_key, fingerprint.clone(), &budget)
+            .await
+            .unwrap()
+        {
             ClaimOutcome::Claimed(claim) => claim,
             other => panic!("expected new pending operation, got {other:?}"),
         };
         effects.fetch_add(1, Ordering::SeqCst);
         let cancelled = RequestCancellation::new();
         cancelled.cancel();
-        let completion_budget = OperationBudget::new(Instant::now() + Duration::from_secs(5), cancelled);
-        assert!(matches!(first.complete(claim, response.clone(), &completion_budget).await, Err(IdempotencyError::Budget(_))));
+        let completion_budget =
+            OperationBudget::new(Instant::now() + Duration::from_secs(5), cancelled);
+        assert!(matches!(
+            first
+                .complete(claim, response.clone(), &completion_budget)
+                .await,
+            Err(IdempotencyError::Budget(_))
+        ));
         tokio::time::sleep(Duration::from_millis(150)).await;
-        assert!(matches!(second.begin(&uncertain_key, fingerprint.clone(), &budget).await.unwrap(), ClaimOutcome::OutcomeUnknown));
+        assert!(matches!(
+            second
+                .begin(&uncertain_key, fingerprint.clone(), &budget)
+                .await
+                .unwrap(),
+            ClaimOutcome::OutcomeUnknown
+        ));
         assert!(second_store.get(&uncertain_key).await.unwrap().is_some());
-        assert!(matches!(first.begin(&foreign, fingerprint.clone(), &budget).await.unwrap(), ClaimOutcome::OutcomeUnknown));
+        assert!(matches!(
+            first
+                .begin(&foreign, fingerprint.clone(), &budget)
+                .await
+                .unwrap(),
+            ClaimOutcome::OutcomeUnknown
+        ));
         assert_eq!(effects.load(Ordering::SeqCst), 2);
 
-        let lost_ack = Idempotency::new(Arc::new(LostCompletionAcknowledgement(first_store.clone())), policy).unwrap();
+        let lost_ack = Idempotency::new(
+            Arc::new(LostCompletionAcknowledgement(first_store.clone())),
+            policy,
+        )
+        .unwrap();
         let ack_key = ScopedKey::principal("orders", "tenant-a", "user", "lost-ack").unwrap();
-        let claim = match lost_ack.begin(&ack_key, fingerprint.clone(), &budget).await.unwrap() {
+        let claim = match lost_ack
+            .begin(&ack_key, fingerprint.clone(), &budget)
+            .await
+            .unwrap()
+        {
             ClaimOutcome::Claimed(claim) => claim,
             other => panic!("expected new operation, got {other:?}"),
         };
         effects.fetch_add(1, Ordering::SeqCst);
-        assert!(matches!(lost_ack.complete(claim, response, &budget).await, Err(IdempotencyError::Cache(CacheError::Unavailable))));
-        assert!(matches!(second.begin(&ack_key, fingerprint, &budget).await.unwrap(), ClaimOutcome::Replay(_)));
+        assert!(matches!(
+            lost_ack.complete(claim, response, &budget).await,
+            Err(IdempotencyError::Cache(CacheError::Unavailable))
+        ));
+        assert!(matches!(
+            second.begin(&ack_key, fingerprint, &budget).await.unwrap(),
+            ClaimOutcome::Replay(_)
+        ));
         assert_eq!(effects.load(Ordering::SeqCst), 3);
         for key in [&key, &foreign, &uncertain_key, &ack_key] {
             first_store.invalidate(key).await.unwrap();

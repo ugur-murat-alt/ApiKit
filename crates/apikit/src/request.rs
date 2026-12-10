@@ -173,8 +173,12 @@ pub(crate) async fn manage(
         let dispatch = async {
             #[cfg(feature = "traffic")]
             if let Some(traffic) = &runtime.traffic {
-                let context = request.extensions().get::<RequestContext>().expect("request context installed");
-                let budget = crate::integrations::OperationBudget::from_request(context, &cancellation);
+                let context = request
+                    .extensions()
+                    .get::<RequestContext>()
+                    .expect("request context installed");
+                let budget =
+                    crate::integrations::OperationBudget::from_request(context, &cancellation);
                 if let Some(response) = traffic.admit_global(&budget).await {
                     return response;
                 }
@@ -211,9 +215,15 @@ pub(crate) async fn manage(
             // inside the same admission lease and absolute deadline as auth.
             #[cfg(feature = "traffic")]
             let response = if let Some(traffic) = &runtime.traffic {
-                let context = request.extensions().get::<RequestContext>().expect("request context installed");
-                let budget = crate::integrations::OperationBudget::from_request(context, &cancellation);
-                traffic.dispatch(request, next, &budget, runtime.limits.max_body_bytes).await
+                let context = request
+                    .extensions()
+                    .get::<RequestContext>()
+                    .expect("request context installed");
+                let budget =
+                    crate::integrations::OperationBudget::from_request(context, &cancellation);
+                traffic
+                    .dispatch(request, next, &budget, runtime.limits.max_body_bytes)
+                    .await
             } else {
                 next.run(request).await
             };

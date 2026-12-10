@@ -78,9 +78,8 @@ impl Default for IdempotencyPolicy {
 
 impl IdempotencyPolicy {
     pub fn validate(&self) -> Result<(), IdempotencyError> {
-        let bounded_duration = |value: Duration, maximum: Duration| {
-            value.as_millis() > 0 && value <= maximum
-        };
+        let bounded_duration =
+            |value: Duration, maximum: Duration| value.as_millis() > 0 && value <= maximum;
         if !bounded_duration(self.replay_ttl, Duration::from_secs(365 * 24 * 3600))
             || !bounded_duration(self.processing_timeout, Duration::from_secs(3600))
             || !bounded_duration(self.retry_after, Duration::from_secs(3600))
@@ -110,8 +109,7 @@ impl IdempotencyPolicy {
 
     /// HTTP delay-seconds, rounded up so a subsecond delay never becomes zero.
     pub fn retry_after_seconds(&self) -> u64 {
-        self.retry_after.as_secs()
-            + u64::from(self.retry_after.subsec_nanos() > 0)
+        self.retry_after.as_secs() + u64::from(self.retry_after.subsec_nanos() > 0)
     }
 }
 
@@ -318,7 +316,9 @@ struct Record {
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "kind", deny_unknown_fields)]
 enum StoredState {
-    Pending { unknown_after_ms: u64 },
+    Pending {
+        unknown_after_ms: u64,
+    },
     Unknown,
     Completed {
         status: u16,
@@ -481,9 +481,7 @@ impl Idempotency {
                 expected,
                 record,
             })),
-            CompareExchange::Conflict(Some(current)) => {
-                self.classify(&current, &fingerprint)
-            }
+            CompareExchange::Conflict(Some(current)) => self.classify(&current, &fingerprint),
             // An adapter cannot claim a definite occupied-key conflict without
             // the value observed at the same atomic decision point.
             CompareExchange::Conflict(None) => Err(IdempotencyError::InvalidRecord),
@@ -606,7 +604,10 @@ impl Idempotency {
         budget: &OperationBudget,
     ) -> Result<(), IdempotencyError> {
         match budget
-            .run(self.store.compare_exchange(key, Some(expected), replacement, expiry))
+            .run(
+                self.store
+                    .compare_exchange(key, Some(expected), replacement, expiry),
+            )
             .await??
         {
             CompareExchange::Applied => Ok(()),
@@ -707,7 +708,8 @@ fn encode_record(record: &Record, body: &[u8]) -> Result<CacheValue, Idempotency
 
 fn decode_record(bytes: &[u8], maximum: usize) -> Result<(Record, &[u8]), IdempotencyError> {
     let prefix = RECORD_MAGIC.len() + 4;
-    if bytes.len() < prefix || bytes.len() > maximum || &bytes[..RECORD_MAGIC.len()] != RECORD_MAGIC {
+    if bytes.len() < prefix || bytes.len() > maximum || &bytes[..RECORD_MAGIC.len()] != RECORD_MAGIC
+    {
         return Err(IdempotencyError::InvalidRecord);
     }
     let size = u32::from_be_bytes(
@@ -733,22 +735,39 @@ fn decode_record(bytes: &[u8], maximum: usize) -> Result<(Record, &[u8]), Idempo
 fn hop_by_hop(name: &HeaderName) -> bool {
     matches!(
         name.as_str(),
-        "connection" | "keep-alive" | "proxy-authenticate" | "proxy-authorization"
-            | "te" | "trailer" | "transfer-encoding" | "upgrade"
+        "connection"
+            | "keep-alive"
+            | "proxy-authenticate"
+            | "proxy-authorization"
+            | "te"
+            | "trailer"
+            | "transfer-encoding"
+            | "upgrade"
     )
 }
 
 fn forbidden_fingerprint_header(name: &HeaderName) -> bool {
     hop_by_hop(name)
-        || matches!(name.as_str(), "authorization" | "cookie" | "idempotency-key" | "x-request-id")
+        || matches!(
+            name.as_str(),
+            "authorization" | "cookie" | "idempotency-key" | "x-request-id"
+        )
 }
 
 fn forbidden_replay_header(name: &HeaderName) -> bool {
     hop_by_hop(name)
         || matches!(
             name.as_str(),
-            "authorization" | "www-authenticate" | "cookie" | "set-cookie"
-                | "content-length" | "content-encoding" | "date" | "age"
-                | "x-request-id" | "idempotency-replayed" | "cache-control"
+            "authorization"
+                | "www-authenticate"
+                | "cookie"
+                | "set-cookie"
+                | "content-length"
+                | "content-encoding"
+                | "date"
+                | "age"
+                | "x-request-id"
+                | "idempotency-replayed"
+                | "cache-control"
         )
 }

@@ -13,6 +13,8 @@ claimed. The optional SHA-256 and HTTP-date dependencies reuse versions/checksum
 already present in the lockfile; no package upgrade is requested. CI verifies the
 actual locked solution and supplies format corrections if needed.
 
+Initial [run 48441472257](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48441472257) at `a05616e` passed locked resolution and failed only source formatting; downstream jobs were skipped. The CI rustfmt correction artifact `16352431298` was SHA-256 verified (`a9b96e2a90876651f3f7c1e7fb19138115ef4f8c653301b7f0bc963736894086`) and its 14 formatted source/test files applied. No lockfile correction or gate relaxation was needed. This run is not test-pass evidence.
+
 The workflow preserves existing gates and expands the independent feature matrix
 from 14 to 22 (33 total jobs). The combined local-backend traffic row runs new
 rate/idempotency/HTTP-cache/router regressions. Redis and Valkey service jobs also

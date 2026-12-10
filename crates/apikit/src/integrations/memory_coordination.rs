@@ -33,7 +33,9 @@ impl Expiry<String, Entry> for RecordExpiry {
         value: &Entry,
         created_at: Instant,
     ) -> Option<Duration> {
-        value.deadline.map(|d| d.saturating_duration_since(created_at))
+        value
+            .deadline
+            .map(|d| d.saturating_duration_since(created_at))
     }
 
     fn expire_after_update(
@@ -43,7 +45,9 @@ impl Expiry<String, Entry> for RecordExpiry {
         updated_at: Instant,
         _: Option<Duration>,
     ) -> Option<Duration> {
-        value.deadline.map(|d| d.saturating_duration_since(updated_at))
+        value
+            .deadline
+            .map(|d| d.saturating_duration_since(updated_at))
     }
 }
 
@@ -63,7 +67,10 @@ impl MemoryCoordinationStore {
         if self.closed.load(Ordering::Acquire) {
             return Err(CacheError::Closed);
         }
-        let permit = self.admission.try_acquire().map_err(|_| CacheError::Capacity)?;
+        let permit = self
+            .admission
+            .try_acquire()
+            .map_err(|_| CacheError::Capacity)?;
         let guard = self.gate.lock().await;
         if self.closed.load(Ordering::Acquire) {
             return Err(CacheError::Closed);
@@ -86,7 +93,9 @@ impl MemoryCoordinationStore {
         let deadline = match expiry {
             EntryExpiry::Persistent => None,
             EntryExpiry::After(ttl) => Some(
-                Instant::now().checked_add(ttl).ok_or(CacheError::InvalidConfig)?,
+                Instant::now()
+                    .checked_add(ttl)
+                    .ok_or(CacheError::InvalidConfig)?,
             ),
             EntryExpiry::Keep => current.as_ref().ok_or(CacheError::InvalidConfig)?.deadline,
         };
@@ -96,10 +105,24 @@ impl MemoryCoordinationStore {
                 // Reap native Moka expirations before considering new admission.
                 // No live record is evicted to make space for an arbitrary key.
                 self.inner.run_pending_tasks().await;
-                Arc::new(self.slots.clone().try_acquire_owned().map_err(|_| CacheError::Capacity)?)
+                Arc::new(
+                    self.slots
+                        .clone()
+                        .try_acquire_owned()
+                        .map_err(|_| CacheError::Capacity)?,
+                )
             }
         };
-        self.inner.insert(key.as_str().to_owned(), Entry { value, deadline, slot }).await;
+        self.inner
+            .insert(
+                key.as_str().to_owned(),
+                Entry {
+                    value,
+                    deadline,
+                    slot,
+                },
+            )
+            .await;
         Ok(())
     }
 }
@@ -141,7 +164,10 @@ impl CoordinationStore for MemoryCoordinationStore {
         expiry: EntryExpiry,
     ) -> Result<CompareExchange, CacheError> {
         self.config.check(key, replacement.as_ref(), expiry)?;
-        if expected.as_ref().is_some_and(|v| v.len() > self.config.max_value_bytes) {
+        if expected
+            .as_ref()
+            .is_some_and(|v| v.len() > self.config.max_value_bytes)
+        {
             return Err(CacheError::Oversized);
         }
         let (_permit, _guard) = self.enter().await?;

@@ -23,7 +23,10 @@ impl RatePolicy {
         if limit == 0 || !valid_ttl(window) {
             return Err(CacheError::InvalidConfig);
         }
-        Ok(Self { limit, window: Duration::from_millis(ttl_millis(window)) })
+        Ok(Self {
+            limit,
+            window: Duration::from_millis(ttl_millis(window)),
+        })
     }
 
     pub fn limit(self) -> u64 {
@@ -37,10 +40,14 @@ impl RatePolicy {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RateDecision {
-    Allowed { remaining: u64 },
+    Allowed {
+        remaining: u64,
+    },
     /// A conservative upper bound, rounded upward for HTTP Retry-After. Using
     /// the full window avoids client clock skew promising an early refill.
-    Limited { retry_after: Duration },
+    Limited {
+        retry_after: Duration,
+    },
 }
 
 impl RateDecision {
@@ -48,7 +55,10 @@ impl RateDecision {
         match self {
             Self::Allowed { .. } => None,
             Self::Limited { retry_after } => Some(
-                retry_after.as_secs().saturating_add(u64::from(retry_after.subsec_nanos() > 0)).max(1),
+                retry_after
+                    .as_secs()
+                    .saturating_add(u64::from(retry_after.subsec_nanos() > 0))
+                    .max(1),
             ),
         }
     }
@@ -80,7 +90,11 @@ impl RateLimiter {
         if !(1..=65536).contains(&max_inflight) {
             return Err(CacheError::InvalidConfig);
         }
-        Ok(Self { store, policy, admission: Semaphore::new(max_inflight) })
+        Ok(Self {
+            store,
+            policy,
+            admission: Semaphore::new(max_inflight),
+        })
     }
 
     pub fn policy(&self) -> RatePolicy {
@@ -93,7 +107,10 @@ impl RateLimiter {
         budget: &OperationBudget,
     ) -> Result<RateDecision, CacheError> {
         budget.check()?;
-        let _permit = self.admission.try_acquire().map_err(|_| CacheError::Capacity)?;
+        let _permit = self
+            .admission
+            .try_acquire()
+            .map_err(|_| CacheError::Capacity)?;
         let mut expected = budget.run(self.store.get(key)).await??;
         // Definite conflicts did not consume quota, so another comparison is
         // safe. Busy keys still have a finite work bound and no sleeping queue.
@@ -104,10 +121,13 @@ impl RateLimiter {
                     if bytes.len() > 256 {
                         return Err(CacheError::Unavailable);
                     }
-                    let window: Window = serde_json::from_slice(bytes).map_err(|_| CacheError::Unavailable)?;
-                    if window.version != 1 || window.limit != self.policy.limit
+                    let window: Window =
+                        serde_json::from_slice(bytes).map_err(|_| CacheError::Unavailable)?;
+                    if window.version != 1
+                        || window.limit != self.policy.limit
                         || window.window_ms != self.policy.window.as_millis() as u64
-                        || window.used == 0 || window.used > window.limit
+                        || window.used == 0
+                        || window.used > window.limit
                     {
                         return Err(CacheError::InvalidConfig);
                     }
@@ -121,18 +141,29 @@ impl RateLimiter {
                 },
             };
             if window.used >= self.policy.limit {
-                return Ok(RateDecision::Limited { retry_after: self.policy.window });
+                return Ok(RateDecision::Limited {
+                    retry_after: self.policy.window,
+                });
             }
             window.used += 1;
-            let value: CacheValue = Arc::from(serde_json::to_vec(&window).map_err(|_| CacheError::Unavailable)?);
+            let value: CacheValue =
+                Arc::from(serde_json::to_vec(&window).map_err(|_| CacheError::Unavailable)?);
             let expiry = if expected.is_some() {
                 EntryExpiry::Keep
             } else {
                 EntryExpiry::After(self.policy.window)
             };
-            match budget.run(self.store.compare_exchange(key, expected, Some(value), expiry)).await?? {
+            match budget
+                .run(
+                    self.store
+                        .compare_exchange(key, expected, Some(value), expiry),
+                )
+                .await??
+            {
                 CompareExchange::Applied => {
-                    return Ok(RateDecision::Allowed { remaining: self.policy.limit - window.used });
+                    return Ok(RateDecision::Allowed {
+                        remaining: self.policy.limit - window.used,
+                    });
                 }
                 CompareExchange::Conflict(current) => expected = current,
             }

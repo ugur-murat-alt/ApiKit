@@ -92,7 +92,8 @@ impl std::fmt::Debug for CompareExchange {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Applied => f.write_str("Applied"),
-            Self::Conflict(value) => f.debug_struct("Conflict")
+            Self::Conflict(value) => f
+                .debug_struct("Conflict")
                 .field("value_bytes", &value.as_ref().map(|v| v.len()))
                 .finish(),
         }

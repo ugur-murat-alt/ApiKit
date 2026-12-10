@@ -70,7 +70,10 @@ pub enum AppError {
     #[error("resource shutdown failures: {0:?}")]
     Shutdown(Vec<StopFailure>),
     #[error("API initialization failed: {initial}; cleanup also failed: {cleanup}")]
-    BuildCleanup { initial: Box<AppError>, cleanup: Box<AppError> },
+    BuildCleanup {
+        initial: Box<AppError>,
+        cleanup: Box<AppError>,
+    },
 }
 
 #[derive(Clone)]
@@ -84,7 +87,9 @@ impl AppState {
         &self.registry
     }
     #[cfg(feature = "traffic")]
-    pub fn traffic(&self) -> &crate::traffic::TrafficHandles { &self.traffic }
+    pub fn traffic(&self) -> &crate::traffic::TrafficHandles {
+        &self.traffic
+    }
 }
 
 struct Registered {
@@ -203,15 +208,37 @@ impl Api {
         self
     }
     #[cfg(feature = "traffic")]
-    pub fn route_with_traffic<H, T>(self, endpoint: Endpoint, traffic: crate::traffic::TrafficPolicy, handler: H) -> Self
-    where H: Handler<T, AppState>, T: 'static {
+    pub fn route_with_traffic<H, T>(
+        self,
+        endpoint: Endpoint,
+        traffic: crate::traffic::TrafficPolicy,
+        handler: H,
+    ) -> Self
+    where
+        H: Handler<T, AppState>,
+        T: 'static,
+    {
         self.route_with_limits_and_traffic(endpoint, RequestLimits::default(), traffic, handler)
     }
 
     #[cfg(feature = "traffic")]
-    pub fn route_with_limits_and_traffic<H, T>(mut self, endpoint: Endpoint, limits: RequestLimits, traffic: crate::traffic::TrafficPolicy, handler: H) -> Self
-    where H: Handler<T, AppState>, T: 'static {
-        self.routes.push(Registered { router: on(endpoint.method.filter(), handler), endpoint, limits, traffic });
+    pub fn route_with_limits_and_traffic<H, T>(
+        mut self,
+        endpoint: Endpoint,
+        limits: RequestLimits,
+        traffic: crate::traffic::TrafficPolicy,
+        handler: H,
+    ) -> Self
+    where
+        H: Handler<T, AppState>,
+        T: 'static,
+    {
+        self.routes.push(Registered {
+            router: on(endpoint.method.filter(), handler),
+            endpoint,
+            limits,
+            traffic,
+        });
         self
     }
     pub fn endpoints(&self) -> Vec<Endpoint> {
@@ -224,7 +251,14 @@ impl Api {
         let _resource_order = self.graph.order()?;
         #[cfg(feature = "traffic")]
         if let Some(traffic) = &self.traffic {
-            traffic.check(&_resource_order, &self.policies.iter().map(|(name,_)|name.clone()).collect::<Vec<_>>())?;
+            traffic.check(
+                &_resource_order,
+                &self
+                    .policies
+                    .iter()
+                    .map(|(name, _)| name.clone())
+                    .collect::<Vec<_>>(),
+            )?;
         }
         if self.name.trim().is_empty() || self.version.trim().is_empty() {
             return Err(AppError::Invalid("empty API name or version".into()));
@@ -243,7 +277,9 @@ impl Api {
             #[cfg(feature = "traffic")]
             {
                 if route.traffic.enabled() && self.traffic.is_none() {
-                    return Err(AppError::Invalid("endpoint traffic requires an explicit TrafficConfig namespace".into()));
+                    return Err(AppError::Invalid(
+                        "endpoint traffic requires an explicit TrafficConfig namespace".into(),
+                    ));
                 }
                 route.traffic.check(e, &_resource_order)?;
             }
@@ -333,9 +369,14 @@ impl Api {
         // typed traffic-store resolution and all subsequent router construction.
         let resources = OwnedResources::new(self.graph.start().await?);
         #[cfg(feature = "traffic")]
-        let traffic = match self.traffic.as_ref().map(|config|config.build(&resources.get().registry())).transpose() {
-            Ok(traffic)=>traffic,
-            Err(error)=>return Err(build_failure(resources,error).await),
+        let traffic = match self
+            .traffic
+            .as_ref()
+            .map(|config| config.build(&resources.get().registry()))
+            .transpose()
+        {
+            Ok(traffic) => traffic,
+            Err(error) => return Err(build_failure(resources, error).await),
         };
         let permits = Arc::new(Semaphore::new(self.config.max_concurrent_requests));
         let profiles: BTreeMap<_, _> = self
@@ -352,7 +393,9 @@ impl Api {
             access: Access::Public,
             authorizer: None,
             #[cfg(feature = "traffic")]
-            traffic: traffic.as_ref().map(crate::traffic::TrafficRuntime::fallback),
+            traffic: traffic
+                .as_ref()
+                .map(crate::traffic::TrafficRuntime::fallback),
         };
         let mut router = Router::<AppState>::new();
         #[cfg(feature = "traffic")]
@@ -360,20 +403,28 @@ impl Api {
         for route in self.routes {
             let endpoint = route.endpoint;
             #[cfg(feature = "traffic")]
-            let route_traffic = match traffic.as_ref().map(|traffic|traffic.route(&endpoint,&route.traffic,&resources.get().registry())).transpose() {
-                Ok(traffic)=>traffic,
-                Err(error)=>return Err(build_failure(resources,error).await),
+            let route_traffic = match traffic
+                .as_ref()
+                .map(|traffic| {
+                    traffic.route(&endpoint, &route.traffic, &resources.get().registry())
+                })
+                .transpose()
+            {
+                Ok(traffic) => traffic,
+                Err(error) => return Err(build_failure(resources, error).await),
             };
             #[cfg(feature = "traffic")]
-            if let Some(traffic) = &route_traffic { traffic.register_handles(&endpoint, &mut traffic_handles); }
+            if let Some(traffic) = &route_traffic {
+                traffic.register_handles(&endpoint, &mut traffic_handles);
+            }
             let profile = endpoint.policy.as_ref().map(|name| &profiles[name]);
             let limits = match resolve_limits(
                 &self.config,
                 profile.map(|(profile, _)| profile),
                 route.limits,
             ) {
-                Ok(limits)=>limits,
-                Err(error)=>return Err(build_failure(resources,error).await),
+                Ok(limits) => limits,
+                Err(error) => return Err(build_failure(resources, error).await),
             };
             let runtime = RequestRuntime {
                 limits,
@@ -430,7 +481,12 @@ impl Api {
                 .layer(RequestBodyLimitLayer::new(self.config.max_body_bytes))
                 .layer(middleware::from_fn_with_state(default_runtime, request::manage)));
         let router: Router = router.with_state(state);
-        Ok(RunningApi { router, resources, #[cfg(feature = "traffic")] traffic: traffic_handles })
+        Ok(RunningApi {
+            router,
+            resources,
+            #[cfg(feature = "traffic")]
+            traffic: traffic_handles,
+        })
     }
 }
 
@@ -458,11 +514,14 @@ async fn method_not_allowed() -> ApiError {
 
 async fn build_failure(resources: OwnedResources, initial: AppError) -> AppError {
     let cleanup = match resources.shutdown().await {
-        Ok(failures) if failures.is_empty()=>return initial,
-        Ok(failures)=>AppError::Shutdown(failures),
-        Err(error)=>error,
+        Ok(failures) if failures.is_empty() => return initial,
+        Ok(failures) => AppError::Shutdown(failures),
+        Err(error) => error,
     };
-    AppError::BuildCleanup { initial:Box::new(initial),cleanup:Box::new(cleanup) }
+    AppError::BuildCleanup {
+        initial: Box::new(initial),
+        cleanup: Box::new(cleanup),
+    }
 }
 
 /// The facade keeps the core's explicit cleanup owner until shutdown starts.
@@ -533,7 +592,9 @@ impl RunningApi {
         self.router.clone()
     }
     #[cfg(feature = "traffic")]
-    pub fn traffic(&self) -> &crate::traffic::TrafficHandles { &self.traffic }
+    pub fn traffic(&self) -> &crate::traffic::TrafficHandles {
+        &self.traffic
+    }
     pub fn resource_reports(&self) -> &[ResourceReport] {
         self.resources.get().reports()
     }

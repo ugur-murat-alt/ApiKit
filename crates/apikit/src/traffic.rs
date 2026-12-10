@@ -9,7 +9,7 @@ use crate::{
         coordination::CoordinationStore,
         OperationBudget,
     },
-    AppError, ApiError, Endpoint,
+    ApiError, AppError, Endpoint,
 };
 use axum::{
     extract::Request,
@@ -41,29 +41,40 @@ impl TrustedScope {
         tenant: impl Into<String>,
         principal: impl Into<String>,
     ) -> Result<Self, InvalidScope> {
-        let scope = Self { tenant: tenant.into(), principal: Some(principal.into()) };
+        let scope = Self {
+            tenant: tenant.into(),
+            principal: Some(principal.into()),
+        };
         scope.validate()?;
         Ok(scope)
     }
 
     /// Use only for operations explicitly authorized for every actor in a tenant.
     pub fn from_verified_tenant(tenant: impl Into<String>) -> Result<Self, InvalidScope> {
-        let scope = Self { tenant: tenant.into(), principal: None };
+        let scope = Self {
+            tenant: tenant.into(),
+            principal: None,
+        };
         scope.validate()?;
         Ok(scope)
     }
 
     fn validate(&self) -> Result<(), InvalidScope> {
-        let valid = |value: &str| !value.trim().is_empty() && value.len() <= 128
-            && !value.chars().any(char::is_control);
+        let valid = |value: &str| {
+            !value.trim().is_empty() && value.len() <= 128 && !value.chars().any(char::is_control)
+        };
         if !valid(&self.tenant) || self.principal.as_deref().is_some_and(|p| !valid(p)) {
             return Err(InvalidScope);
         }
         Ok(())
     }
 
-    pub fn tenant(&self) -> &str { &self.tenant }
-    pub fn principal(&self) -> Option<&str> { self.principal.as_deref() }
+    pub fn tenant(&self) -> &str {
+        &self.tenant
+    }
+    pub fn principal(&self) -> Option<&str> {
+        self.principal.as_deref()
+    }
 }
 
 impl fmt::Debug for TrustedScope {
@@ -86,15 +97,22 @@ impl CoordinationBackend {
     pub fn resource<S: CoordinationStore + 'static>(name: impl Into<String>) -> Self {
         Self {
             name: name.into(),
-            resolve: |registry, name| registry.get::<S>(name).map(|s| s as Arc<dyn CoordinationStore>),
+            resolve: |registry, name| {
+                registry
+                    .get::<S>(name)
+                    .map(|s| s as Arc<dyn CoordinationStore>)
+            },
         }
     }
 
     fn get(&self, registry: &Registry) -> Result<Arc<dyn CoordinationStore>, AppError> {
-        (self.resolve)(registry, &self.name).ok_or_else(|| invalid("traffic coordination resource missing or wrong type"))
+        (self.resolve)(registry, &self.name)
+            .ok_or_else(|| invalid("traffic coordination resource missing or wrong type"))
     }
 
-    fn check(&self, resources: &[String]) -> Result<(), AppError> { check_resource(&self.name, resources) }
+    fn check(&self, resources: &[String]) -> Result<(), AppError> {
+        check_resource(&self.name, resources)
+    }
 }
 
 /// A typed reference to the existing CacheStore contract, including Moka/Redis.
@@ -117,11 +135,19 @@ pub struct TrafficHandles {
 
 impl TrafficHandles {
     #[cfg(feature = "http-cache")]
-    pub fn http_cache(&self, route_pattern: &str) -> Option<HttpCacheHandle> { self.caches.get(route_pattern).cloned() }
+    pub fn http_cache(&self, route_pattern: &str) -> Option<HttpCacheHandle> {
+        self.caches.get(route_pattern).cloned()
+    }
 
     #[cfg(feature = "idempotency")]
-    pub fn idempotency(&self, method: crate::HttpMethod, route_pattern: &str) -> Option<IdempotencyHandle> {
-        self.idempotency.get(&format!("{} {route_pattern}",method.as_str())).cloned()
+    pub fn idempotency(
+        &self,
+        method: crate::HttpMethod,
+        route_pattern: &str,
+    ) -> Option<IdempotencyHandle> {
+        self.idempotency
+            .get(&format!("{} {route_pattern}", method.as_str()))
+            .cloned()
     }
 }
 
@@ -136,13 +162,28 @@ pub struct HttpCacheHandle {
 impl HttpCacheHandle {
     /// The same cache-aside instance as request dispatch; invalidation serializes
     /// with its in-flight loads. Other processes retain CacheStore's guarantees.
-    pub fn engine(&self) -> &crate::http_cache::HttpCache { &self.engine }
+    pub fn engine(&self) -> &crate::http_cache::HttpCache {
+        &self.engine
+    }
 
-    pub fn key(&self, method: &axum::http::Method, target: &axum::http::Uri, headers: &axum::http::HeaderMap, identity: Option<&TrustedScope>) -> Result<ScopedKey, ApiError> {
+    pub fn key(
+        &self,
+        method: &axum::http::Method,
+        target: &axum::http::Uri,
+        headers: &axum::http::HeaderMap,
+        identity: Option<&TrustedScope>,
+    ) -> Result<ScopedKey, ApiError> {
         use crate::http_cache::HttpCacheScope;
-        let variant=self.engine.variant(method,target,headers).map_err(cache_error)?;
-        let scope=match self.engine.policy().scope { HttpCacheScope::Public=>KeyScope::Shared,HttpCacheScope::Tenant=>KeyScope::Tenant,HttpCacheScope::Principal=>KeyScope::Principal };
-        scoped_key(&self.namespace,&variant,scope,identity)
+        let variant = self
+            .engine
+            .variant(method, target, headers)
+            .map_err(cache_error)?;
+        let scope = match self.engine.policy().scope {
+            HttpCacheScope::Public => KeyScope::Shared,
+            HttpCacheScope::Tenant => KeyScope::Tenant,
+            HttpCacheScope::Principal => KeyScope::Principal,
+        };
+        scoped_key(&self.namespace, &variant, scope, identity)
     }
 }
 
@@ -158,12 +199,24 @@ pub struct IdempotencyHandle {
 impl IdempotencyHandle {
     /// Protect inspection/reconciliation separately; request admission never
     /// calls reconciliation or infers a no-effect result from a timeout.
-    pub fn engine(&self) -> &crate::idempotency::Idempotency { &self.engine }
+    pub fn engine(&self) -> &crate::idempotency::Idempotency {
+        &self.engine
+    }
 
-    pub fn key(&self, identity: &TrustedScope, idempotency_key: &str) -> Result<ScopedKey, ApiError> {
-        let key=self.engine.key_digest(idempotency_key).map_err(ApiError::from)?;
-        let scope=match self.scope { IdempotencyScope::Tenant=>KeyScope::Tenant,IdempotencyScope::Principal=>KeyScope::Principal };
-        scoped_key(&self.namespace,&key,scope,Some(identity))
+    pub fn key(
+        &self,
+        identity: &TrustedScope,
+        idempotency_key: &str,
+    ) -> Result<ScopedKey, ApiError> {
+        let key = self
+            .engine
+            .key_digest(idempotency_key)
+            .map_err(ApiError::from)?;
+        let scope = match self.scope {
+            IdempotencyScope::Tenant => KeyScope::Tenant,
+            IdempotencyScope::Principal => KeyScope::Principal,
+        };
+        scoped_key(&self.namespace, &key, scope, Some(identity))
     }
 }
 
@@ -176,10 +229,13 @@ impl CacheBackend {
     }
 
     fn get(&self, registry: &Registry) -> Result<Arc<dyn CacheStore>, AppError> {
-        (self.resolve)(registry, &self.name).ok_or_else(|| invalid("HTTP cache resource missing or wrong type"))
+        (self.resolve)(registry, &self.name)
+            .ok_or_else(|| invalid("HTTP cache resource missing or wrong type"))
     }
 
-    fn check(&self, resources: &[String]) -> Result<(), AppError> { check_resource(&self.name, resources) }
+    fn check(&self, resources: &[String]) -> Result<(), AppError> {
+        check_resource(&self.name, resources)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -201,22 +257,42 @@ pub struct RateRule {
 
 #[cfg(feature = "rate-limit")]
 impl RateRule {
-    pub fn new(backend: CoordinationBackend, policy: crate::rate_limit::RatePolicy, scope: KeyScope) -> Self {
-        Self { backend, policy, scope, max_inflight: 64 }
+    pub fn new(
+        backend: CoordinationBackend,
+        policy: crate::rate_limit::RatePolicy,
+        scope: KeyScope,
+    ) -> Self {
+        Self {
+            backend,
+            policy,
+            scope,
+            max_inflight: 64,
+        }
     }
 
-    pub fn max_inflight(mut self, limit: usize) -> Self { self.max_inflight = limit; self }
+    pub fn max_inflight(mut self, limit: usize) -> Self {
+        self.max_inflight = limit;
+        self
+    }
 
     fn check(&self, resources: &[String]) -> Result<(), AppError> {
         self.backend.check(resources)?;
-        if !(1..=65_536).contains(&self.max_inflight) { return Err(invalid("invalid rate admission capacity")); }
+        if !(1..=65_536).contains(&self.max_inflight) {
+            return Err(invalid("invalid rate admission capacity"));
+        }
         Ok(())
     }
 
     fn build(&self, registry: &Registry) -> Result<BoundRate, AppError> {
         Ok(BoundRate {
-            limiter: Arc::new(crate::rate_limit::RateLimiter::new(self.backend.get(registry)?, self.policy.clone(), self.max_inflight)
-                .map_err(|_| invalid("invalid rate policy"))?),
+            limiter: Arc::new(
+                crate::rate_limit::RateLimiter::new(
+                    self.backend.get(registry)?,
+                    self.policy.clone(),
+                    self.max_inflight,
+                )
+                .map_err(|_| invalid("invalid rate policy"))?,
+            ),
             scope: self.scope,
         })
     }
@@ -225,7 +301,10 @@ impl RateRule {
 /// The idempotency scope is always authenticated; there is no public key scope.
 #[cfg(feature = "idempotency")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum IdempotencyScope { Tenant, Principal }
+pub enum IdempotencyScope {
+    Tenant,
+    Principal,
+}
 
 #[cfg(feature = "idempotency")]
 #[derive(Clone)]
@@ -237,8 +316,16 @@ pub struct IdempotencyRule {
 
 #[cfg(feature = "idempotency")]
 impl IdempotencyRule {
-    pub fn new(backend: CoordinationBackend, policy: crate::idempotency::IdempotencyPolicy, scope: IdempotencyScope) -> Self {
-        Self { backend, policy, scope }
+    pub fn new(
+        backend: CoordinationBackend,
+        policy: crate::idempotency::IdempotencyPolicy,
+        scope: IdempotencyScope,
+    ) -> Self {
+        Self {
+            backend,
+            policy,
+            scope,
+        }
     }
 }
 
@@ -251,7 +338,9 @@ pub struct HttpCacheRule {
 
 #[cfg(feature = "http-cache")]
 impl HttpCacheRule {
-    pub fn new(backend: CacheBackend, policy: crate::http_cache::HttpCachePolicy) -> Self { Self { backend, policy } }
+    pub fn new(backend: CacheBackend, policy: crate::http_cache::HttpCachePolicy) -> Self {
+        Self { backend, policy }
+    }
 }
 
 /// Endpoint additions. Empty policy performs no caching, claiming or quota work.
@@ -266,43 +355,74 @@ pub struct TrafficPolicy {
 }
 
 impl TrafficPolicy {
-    pub fn new() -> Self { Self::default() }
+    pub fn new() -> Self {
+        Self::default()
+    }
 
     #[cfg(feature = "rate-limit")]
-    pub fn rate_limit(mut self, rule: RateRule) -> Self { self.rate = Some(rule); self }
+    pub fn rate_limit(mut self, rule: RateRule) -> Self {
+        self.rate = Some(rule);
+        self
+    }
 
     #[cfg(feature = "idempotency")]
-    pub fn idempotency(mut self, rule: IdempotencyRule) -> Self { self.idempotency = Some(rule); self }
+    pub fn idempotency(mut self, rule: IdempotencyRule) -> Self {
+        self.idempotency = Some(rule);
+        self
+    }
 
     #[cfg(feature = "http-cache")]
-    pub fn http_cache(mut self, rule: HttpCacheRule) -> Self { self.cache = Some(rule); self }
+    pub fn http_cache(mut self, rule: HttpCacheRule) -> Self {
+        self.cache = Some(rule);
+        self
+    }
 
     pub(crate) fn enabled(&self) -> bool {
         #[cfg(feature = "rate-limit")]
-        if self.rate.is_some() { return true; }
+        if self.rate.is_some() {
+            return true;
+        }
         #[cfg(feature = "idempotency")]
-        if self.idempotency.is_some() { return true; }
+        if self.idempotency.is_some() {
+            return true;
+        }
         #[cfg(feature = "http-cache")]
-        if self.cache.is_some() { return true; }
+        if self.cache.is_some() {
+            return true;
+        }
         false
     }
 
     pub(crate) fn check(&self, endpoint: &Endpoint, resources: &[String]) -> Result<(), AppError> {
         let _ = (endpoint, resources);
         #[cfg(feature = "rate-limit")]
-        if let Some(rule) = &self.rate { rule.check(resources)?; }
+        if let Some(rule) = &self.rate {
+            rule.check(resources)?;
+        }
         #[cfg(feature = "idempotency")]
         if let Some(rule) = &self.idempotency {
             rule.backend.check(resources)?;
-            rule.policy.validate().map_err(|_| invalid("invalid idempotency policy"))?;
-            if endpoint.method.read_only() { return Err(invalid("idempotency requires an explicitly mutating endpoint")); }
+            rule.policy
+                .validate()
+                .map_err(|_| invalid("invalid idempotency policy"))?;
+            if endpoint.method.read_only() {
+                return Err(invalid(
+                    "idempotency requires an explicitly mutating endpoint",
+                ));
+            }
         }
         #[cfg(feature = "http-cache")]
         if let Some(rule) = &self.cache {
             rule.backend.check(resources)?;
-            rule.policy.validate(Duration::from_secs(365 * 24 * 3600)).map_err(|_|invalid("invalid HTTP cache policy"))?;
-            if !endpoint.method.read_only() { return Err(invalid("HTTP cache requires GET (HEAD shares GET)")); }
-            if rule.policy.scope == crate::http_cache::HttpCacheScope::Public && endpoint.access != crate::Access::Public {
+            rule.policy
+                .validate(Duration::from_secs(365 * 24 * 3600))
+                .map_err(|_| invalid("invalid HTTP cache policy"))?;
+            if !endpoint.method.read_only() {
+                return Err(invalid("HTTP cache requires GET (HEAD shares GET)"));
+            }
+            if rule.policy.scope == crate::http_cache::HttpCacheScope::Public
+                && endpoint.access != crate::Access::Public
+            {
                 return Err(invalid("protected endpoint cannot use public HTTP cache"));
             }
         }
@@ -339,7 +459,10 @@ impl TrafficConfig {
     }
 
     #[cfg(feature = "rate-limit")]
-    pub fn global_rate_limit(mut self, rule: RateRule) -> Self { self.global = Some(rule); self }
+    pub fn global_rate_limit(mut self, rule: RateRule) -> Self {
+        self.global = Some(rule);
+        self
+    }
 
     /// Principal quota shared across all registered endpoints (not health/fallbacks).
     #[cfg(feature = "rate-limit")]
@@ -351,34 +474,54 @@ impl TrafficConfig {
 
     #[cfg(feature = "rate-limit")]
     pub fn policy_rate_limit(mut self, name: impl Into<String>, rule: RateRule) -> Self {
-        self.profiles.push((name.into(), rule)); self
+        self.profiles.push((name.into(), rule));
+        self
     }
 
     /// Optional dependency bulkhead/circuit around coordination operations only.
     /// OperationMode::Once is mandatory, even if that dependency enables retries.
-    pub fn resilience(mut self, resource: impl Into<String>, dependency: impl Into<String>) -> Self {
-        self.resilience = Some((resource.into(), dependency.into())); self
+    pub fn resilience(
+        mut self,
+        resource: impl Into<String>,
+        dependency: impl Into<String>,
+    ) -> Self {
+        self.resilience = Some((resource.into(), dependency.into()));
+        self
     }
 
     pub(crate) fn check(&self, resources: &[String], profiles: &[String]) -> Result<(), AppError> {
         let _ = profiles;
-        if self.namespace.is_empty() || self.namespace.len() > 128 || !self.namespace.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b,b'.'|b'_'|b'-')) {
+        if self.namespace.is_empty()
+            || self.namespace.len() > 128
+            || !self
+                .namespace
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+        {
             return Err(invalid("invalid traffic namespace"));
         }
         if let Some((resource, dependency)) = &self.resilience {
             check_resource(resource, resources)?;
-            if dependency.is_empty() || dependency.len() > 128 { return Err(invalid("invalid traffic resilience dependency")); }
+            if dependency.is_empty() || dependency.len() > 128 {
+                return Err(invalid("invalid traffic resilience dependency"));
+            }
         }
         #[cfg(feature = "rate-limit")]
         {
             if let Some(rule) = &self.global {
                 rule.check(resources)?;
-                if rule.scope != KeyScope::Shared { return Err(invalid("global rate scope must be shared")); }
+                if rule.scope != KeyScope::Shared {
+                    return Err(invalid("global rate scope must be shared"));
+                }
             }
-            if let Some(rule) = &self.principal { rule.check(resources)?; }
+            if let Some(rule) = &self.principal {
+                rule.check(resources)?;
+            }
             let mut names = std::collections::BTreeSet::new();
             for (name, rule) in &self.profiles {
-                if !profiles.contains(name) || !names.insert(name) { return Err(invalid("unknown or duplicate traffic policy")); }
+                if !profiles.contains(name) || !names.insert(name) {
+                    return Err(invalid("unknown or duplicate traffic policy"));
+                }
                 rule.check(resources)?;
             }
         }
@@ -386,20 +529,42 @@ impl TrafficConfig {
     }
 
     pub(crate) fn build(&self, registry: &Registry) -> Result<TrafficRuntime, AppError> {
-        let resilience = self.resilience.as_ref().map(|(resource, dependency)| {
-            let manager = registry.get::<crate::resilience::ResilienceManager>(resource)
-                .ok_or_else(|| invalid("traffic resilience resource missing or wrong type"))?;
-            manager.snapshot(dependency).map_err(|_| invalid("unknown traffic resilience dependency"))?;
-            Ok::<_, AppError>(DependencyGuard { manager, dependency: dependency.clone() })
-        }).transpose()?;
+        let resilience = self
+            .resilience
+            .as_ref()
+            .map(|(resource, dependency)| {
+                let manager = registry
+                    .get::<crate::resilience::ResilienceManager>(resource)
+                    .ok_or_else(|| invalid("traffic resilience resource missing or wrong type"))?;
+                manager
+                    .snapshot(dependency)
+                    .map_err(|_| invalid("unknown traffic resilience dependency"))?;
+                Ok::<_, AppError>(DependencyGuard {
+                    manager,
+                    dependency: dependency.clone(),
+                })
+            })
+            .transpose()?;
         Ok(TrafficRuntime {
             namespace: self.namespace.clone(),
             #[cfg(feature = "rate-limit")]
-            global: self.global.as_ref().map(|r| r.build(registry)).transpose()?,
+            global: self
+                .global
+                .as_ref()
+                .map(|r| r.build(registry))
+                .transpose()?,
             #[cfg(feature = "rate-limit")]
-            principal: self.principal.as_ref().map(|r| r.build(registry)).transpose()?,
+            principal: self
+                .principal
+                .as_ref()
+                .map(|r| r.build(registry))
+                .transpose()?,
             #[cfg(feature = "rate-limit")]
-            profiles: self.profiles.iter().map(|(n,r)| Ok((n.clone(),r.build(registry)?))).collect::<Result<_,AppError>>()?,
+            profiles: self
+                .profiles
+                .iter()
+                .map(|(n, r)| Ok((n.clone(), r.build(registry)?)))
+                .collect::<Result<_, AppError>>()?,
             resilience,
         })
     }
@@ -411,40 +576,66 @@ struct DependencyGuard {
     dependency: String,
 }
 
-enum GuardError<E> { Operation(E), Resilience(crate::resilience::ResilienceError) }
+enum GuardError<E> {
+    Operation(E),
+    Resilience(crate::resilience::ResilienceError),
+}
 
-async fn guarded<T, E, F>(guard: Option<&DependencyGuard>, budget: &OperationBudget, operation: F, classify: fn(&E) -> crate::resilience::AttemptError) -> Result<T, GuardError<E>>
-where F: Future<Output = Result<T, E>>, E: Send {
-    let Some(guard) = guard else { return operation.await.map_err(GuardError::Operation); };
+async fn guarded<T, E, F>(
+    guard: Option<&DependencyGuard>,
+    budget: &OperationBudget,
+    operation: F,
+    classify: fn(&E) -> crate::resilience::AttemptError,
+) -> Result<T, GuardError<E>>
+where
+    F: Future<Output = Result<T, E>>,
+    E: Send,
+{
+    let Some(guard) = guard else {
+        return operation.await.map_err(GuardError::Operation);
+    };
     let mut operation = Some(operation);
     let captured = std::sync::Mutex::new(None);
-    let result = guard.manager.execute(&guard.dependency, budget.operation_context(), crate::resilience::OperationMode::Once, || {
-        let operation = operation.take();
-        let captured = &captured;
-        async move {
-            let Some(operation) = operation else { return Err(crate::resilience::AttemptError::Permanent); };
-            match operation.await {
-                Ok(value) => Ok(value),
-                Err(error) => {
-                    let kind = classify(&error);
-                    *captured.lock().unwrap_or_else(|e|e.into_inner()) = Some(error);
-                    Err(kind)
+    let result = guard
+        .manager
+        .execute(
+            &guard.dependency,
+            budget.operation_context(),
+            crate::resilience::OperationMode::Once,
+            || {
+                let operation = operation.take();
+                let captured = &captured;
+                async move {
+                    let Some(operation) = operation else {
+                        return Err(crate::resilience::AttemptError::Permanent);
+                    };
+                    match operation.await {
+                        Ok(value) => Ok(value),
+                        Err(error) => {
+                            let kind = classify(&error);
+                            *captured.lock().unwrap_or_else(|e| e.into_inner()) = Some(error);
+                            Err(kind)
+                        }
+                    }
                 }
-            }
-        }
-    }).await;
+            },
+        )
+        .await;
     match result {
         Ok(value) => Ok(value),
-        Err(error) => match captured.into_inner().unwrap_or_else(|e|e.into_inner()) {
+        Err(error) => match captured.into_inner().unwrap_or_else(|e| e.into_inner()) {
             Some(error) => Err(GuardError::Operation(error)),
             None => Err(GuardError::Resilience(error)),
-        }
+        },
     }
 }
 
 #[cfg(feature = "rate-limit")]
 #[derive(Clone)]
-struct BoundRate { limiter: Arc<crate::rate_limit::RateLimiter>, scope: KeyScope }
+struct BoundRate {
+    limiter: Arc<crate::rate_limit::RateLimiter>,
+    scope: KeyScope,
+}
 
 pub(crate) struct TrafficRuntime {
     namespace: String,
@@ -460,9 +651,15 @@ pub(crate) struct TrafficRuntime {
 impl TrafficRuntime {
     pub(crate) fn fallback(&self) -> RouteTraffic {
         RouteTraffic {
-            namespace: self.namespace.clone(), operation: "fallback".into(),
+            namespace: self.namespace.clone(),
+            operation: "fallback".into(),
             #[cfg(feature = "rate-limit")]
-            rates: self.global.clone().map(|r| ("global".into(),r)).into_iter().collect(),
+            rates: self
+                .global
+                .clone()
+                .map(|r| ("global".into(), r))
+                .into_iter()
+                .collect(),
             #[cfg(feature = "idempotency")]
             idempotency: None,
             #[cfg(feature = "http-cache")]
@@ -471,34 +668,71 @@ impl TrafficRuntime {
         }
     }
 
-    pub(crate) fn route(&self, endpoint: &Endpoint, policy: &TrafficPolicy, registry: &Registry) -> Result<RouteTraffic, AppError> {
+    pub(crate) fn route(
+        &self,
+        endpoint: &Endpoint,
+        policy: &TrafficPolicy,
+        registry: &Registry,
+    ) -> Result<RouteTraffic, AppError> {
         let _ = (policy, registry);
-        let operation = digest(&[endpoint.method.as_str().as_bytes(), endpoint.path.as_bytes()]);
+        let operation = digest(&[
+            endpoint.method.as_str().as_bytes(),
+            endpoint.path.as_bytes(),
+        ]);
         #[cfg(feature = "rate-limit")]
         let rates = {
             let mut rates = Vec::new();
-            if let Some(rate) = &self.global { rates.push(("global".into(), rate.clone())); }
-            if let Some(name) = &endpoint.policy {
-                if let Some(rate) = self.profiles.get(name) { rates.push((format!("policy:{name}"),rate.clone())); }
+            if let Some(rate) = &self.global {
+                rates.push(("global".into(), rate.clone()));
             }
-            if let Some(rate) = &policy.rate { rates.push((format!("endpoint:{operation}"),rate.build(registry)?)); }
-            if let Some(rate) = &self.principal { rates.push(("principal".into(),rate.clone())); }
+            if let Some(name) = &endpoint.policy {
+                if let Some(rate) = self.profiles.get(name) {
+                    rates.push((format!("policy:{name}"), rate.clone()));
+                }
+            }
+            if let Some(rate) = &policy.rate {
+                rates.push((format!("endpoint:{operation}"), rate.build(registry)?));
+            }
+            if let Some(rate) = &self.principal {
+                rates.push(("principal".into(), rate.clone()));
+            }
             rates
         };
         Ok(RouteTraffic {
-            namespace: self.namespace.clone(), operation,
+            namespace: self.namespace.clone(),
+            operation,
             #[cfg(feature = "rate-limit")]
             rates,
             #[cfg(feature = "idempotency")]
-            idempotency: policy.idempotency.as_ref().map(|rule| {
-                Ok::<_,AppError>((Arc::new(crate::idempotency::Idempotency::new(rule.backend.get(registry)?, rule.policy.clone())
-                    .map_err(|_|invalid("invalid idempotency policy or backend"))?),rule.scope))
-            }).transpose()?,
+            idempotency: policy
+                .idempotency
+                .as_ref()
+                .map(|rule| {
+                    Ok::<_, AppError>((
+                        Arc::new(
+                            crate::idempotency::Idempotency::new(
+                                rule.backend.get(registry)?,
+                                rule.policy.clone(),
+                            )
+                            .map_err(|_| invalid("invalid idempotency policy or backend"))?,
+                        ),
+                        rule.scope,
+                    ))
+                })
+                .transpose()?,
             #[cfg(feature = "http-cache")]
-            cache: policy.cache.as_ref().map(|rule| {
-                crate::http_cache::HttpCache::new(rule.backend.get(registry)?, rule.policy.clone())
-                    .map(Arc::new).map_err(|_|invalid("invalid HTTP cache policy or backend"))
-            }).transpose()?,
+            cache: policy
+                .cache
+                .as_ref()
+                .map(|rule| {
+                    crate::http_cache::HttpCache::new(
+                        rule.backend.get(registry)?,
+                        rule.policy.clone(),
+                    )
+                    .map(Arc::new)
+                    .map_err(|_| invalid("invalid HTTP cache policy or backend"))
+                })
+                .transpose()?,
             resilience: self.resilience.clone(),
         })
     }
@@ -519,14 +753,35 @@ pub(crate) struct RouteTraffic {
 
 impl RouteTraffic {
     pub(crate) fn register_handles(&self, endpoint: &Endpoint, handles: &mut TrafficHandles) {
-        let _=(endpoint,&handles);
+        let _ = (endpoint, &handles);
         #[cfg(feature = "http-cache")]
-        if let Some(engine)=&self.cache {
-            handles.caches.insert(endpoint.path.clone(),HttpCacheHandle { engine:engine.clone(), namespace:digest(&[b"http",self.namespace.as_bytes(),self.operation.as_bytes()]) });
+        if let Some(engine) = &self.cache {
+            handles.caches.insert(
+                endpoint.path.clone(),
+                HttpCacheHandle {
+                    engine: engine.clone(),
+                    namespace: digest(&[
+                        b"http",
+                        self.namespace.as_bytes(),
+                        self.operation.as_bytes(),
+                    ]),
+                },
+            );
         }
         #[cfg(feature = "idempotency")]
-        if let Some((engine,scope))=&self.idempotency {
-            handles.idempotency.insert(format!("{} {}",endpoint.method.as_str(),endpoint.path),IdempotencyHandle { engine:engine.clone(), namespace:digest(&[b"idempotency",self.namespace.as_bytes(),self.operation.as_bytes()]),scope:*scope });
+        if let Some((engine, scope)) = &self.idempotency {
+            handles.idempotency.insert(
+                format!("{} {}", endpoint.method.as_str(), endpoint.path),
+                IdempotencyHandle {
+                    engine: engine.clone(),
+                    namespace: digest(&[
+                        b"idempotency",
+                        self.namespace.as_bytes(),
+                        self.operation.as_bytes(),
+                    ]),
+                    scope: *scope,
+                },
+            );
         }
     }
     /// The shared ingress quota also counts rejected credentials and fallbacks.
@@ -535,197 +790,419 @@ impl RouteTraffic {
         #[cfg(feature = "rate-limit")]
         for (dimension, rate) in &self.rates {
             if dimension == "global" {
-                if let Some(response)=self.charge(dimension,rate,None,budget).await { return Some(response); }
+                if let Some(response) = self.charge(dimension, rate, None, budget).await {
+                    return Some(response);
+                }
             }
         }
         None
     }
 
     #[cfg(feature = "rate-limit")]
-    async fn charge(&self, dimension: &str, rate: &BoundRate, identity: Option<&TrustedScope>, budget: &OperationBudget) -> Option<Response> {
-        let namespace = digest(&[b"rate",self.namespace.as_bytes(),dimension.as_bytes()]);
-        let key = match scoped_key(&namespace,"bucket",rate.scope,identity) { Ok(k)=>k,Err(e)=>return Some(e.into_response()) };
-        match guarded(self.resilience.as_ref(),budget,rate.limiter.check(&key,budget),classify_cache).await {
-            Ok(crate::rate_limit::RateDecision::Allowed { .. })=>None,
-            Ok(crate::rate_limit::RateDecision::Limited { retry_after })=>Some(retry_response(StatusCode::TOO_MANY_REQUESTS,"rate_limit_exceeded","Request quota exceeded.",retry_after)),
-            Err(GuardError::Operation(error))=>Some(cache_error(error).into_response()),
-            Err(GuardError::Resilience(error))=>Some(ApiError::from(error).into_response()),
+    async fn charge(
+        &self,
+        dimension: &str,
+        rate: &BoundRate,
+        identity: Option<&TrustedScope>,
+        budget: &OperationBudget,
+    ) -> Option<Response> {
+        let namespace = digest(&[b"rate", self.namespace.as_bytes(), dimension.as_bytes()]);
+        let key = match scoped_key(&namespace, "bucket", rate.scope, identity) {
+            Ok(k) => k,
+            Err(e) => return Some(e.into_response()),
+        };
+        match guarded(
+            self.resilience.as_ref(),
+            budget,
+            rate.limiter.check(&key, budget),
+            classify_cache,
+        )
+        .await
+        {
+            Ok(crate::rate_limit::RateDecision::Allowed { .. }) => None,
+            Ok(crate::rate_limit::RateDecision::Limited { retry_after }) => Some(retry_response(
+                StatusCode::TOO_MANY_REQUESTS,
+                "rate_limit_exceeded",
+                "Request quota exceeded.",
+                retry_after,
+            )),
+            Err(GuardError::Operation(error)) => Some(cache_error(error).into_response()),
+            Err(GuardError::Resilience(error)) => Some(ApiError::from(error).into_response()),
         }
     }
 
-    pub(crate) async fn dispatch(&self, request: Request, next: Next, budget: &OperationBudget, max_body_bytes: usize) -> Response {
+    pub(crate) async fn dispatch(
+        &self,
+        request: Request,
+        next: Next,
+        budget: &OperationBudget,
+        max_body_bytes: usize,
+    ) -> Response {
         let _ = (budget, max_body_bytes);
         let identity = request.extensions().get::<TrustedScope>();
         let _ = identity;
         #[cfg(feature = "rate-limit")]
         for (dimension, rate) in &self.rates {
             if dimension != "global" {
-                if let Some(response)=self.charge(dimension,rate,identity,budget).await { return response; }
+                if let Some(response) = self.charge(dimension, rate, identity, budget).await {
+                    return response;
+                }
             }
         }
         #[cfg(feature = "idempotency")]
         if let Some((engine, scope)) = &self.idempotency {
-            return self.idempotent(engine,*scope,request,next,budget,max_body_bytes).await;
+            return self
+                .idempotent(engine, *scope, request, next, budget, max_body_bytes)
+                .await;
         }
         #[cfg(feature = "http-cache")]
         if let Some(cache) = &self.cache {
-            use axum::body::HttpBody;
             use crate::http_cache::HttpCacheScope;
+            use axum::body::HttpBody;
             // Body-bearing and authenticated public representations bypass.
-            if request.body().is_end_stream() && !(cache.policy().scope == HttpCacheScope::Public && identity.is_some()) {
-                let scope = match cache.policy().scope { HttpCacheScope::Public=>KeyScope::Shared,HttpCacheScope::Tenant=>KeyScope::Tenant,HttpCacheScope::Principal=>KeyScope::Principal };
-                let variant = match cache.variant(request.method(),request.uri(),request.headers()) { Ok(v)=>v,Err(e)=>return cache_error(e).into_response() };
-                let namespace = digest(&[b"http",self.namespace.as_bytes(),self.operation.as_bytes()]);
-                let key = match scoped_key(&namespace,&variant,scope,identity) { Ok(k)=>k,Err(e)=>return e.into_response() };
+            if request.body().is_end_stream()
+                && !(cache.policy().scope == HttpCacheScope::Public && identity.is_some())
+            {
+                let scope = match cache.policy().scope {
+                    HttpCacheScope::Public => KeyScope::Shared,
+                    HttpCacheScope::Tenant => KeyScope::Tenant,
+                    HttpCacheScope::Principal => KeyScope::Principal,
+                };
+                let variant =
+                    match cache.variant(request.method(), request.uri(), request.headers()) {
+                        Ok(v) => v,
+                        Err(e) => return cache_error(e).into_response(),
+                    };
+                let namespace = digest(&[
+                    b"http",
+                    self.namespace.as_bytes(),
+                    self.operation.as_bytes(),
+                ]);
+                let key = match scoped_key(&namespace, &variant, scope, identity) {
+                    Ok(k) => k,
+                    Err(e) => return e.into_response(),
+                };
                 let method = request.method().clone();
                 let headers = request.headers().clone();
-                let request_id = request.extensions().get::<crate::RequestContext>().expect("managed context").id.clone();
-                let origin = async move { crate::error::normalize_response(next.run(request).await,&request_id) };
-                return match cache.respond(&key,&method,&headers,budget,origin).await {
-                    Ok(response)=>response,Err(error)=>cache_error(error).into_response()
+                let request_id = request
+                    .extensions()
+                    .get::<crate::RequestContext>()
+                    .expect("managed context")
+                    .id
+                    .clone();
+                let origin = async move {
+                    crate::error::normalize_response(next.run(request).await, &request_id)
+                };
+                return match cache.respond(&key, &method, &headers, budget, origin).await {
+                    Ok(response) => response,
+                    Err(error) => cache_error(error).into_response(),
                 };
             }
-            let headers=request.headers().clone();
-            return match cache.respond_uncacheable(&headers,budget,next.run(request)).await {
-                Ok(response)=>response,Err(error)=>cache_error(error).into_response(),
+            let headers = request.headers().clone();
+            return match cache
+                .respond_uncacheable(&headers, budget, next.run(request))
+                .await
+            {
+                Ok(response) => response,
+                Err(error) => cache_error(error).into_response(),
             };
         }
         next.run(request).await
     }
 
     #[cfg(feature = "idempotency")]
-    async fn idempotent(&self, engine: &crate::idempotency::Idempotency, scope: IdempotencyScope, request: Request, next: Next, budget: &OperationBudget, max_body_bytes: usize) -> Response {
+    async fn idempotent(
+        &self,
+        engine: &crate::idempotency::Idempotency,
+        scope: IdempotencyScope,
+        request: Request,
+        next: Next,
+        budget: &OperationBudget,
+        max_body_bytes: usize,
+    ) -> Response {
         use crate::idempotency::{ClaimOutcome, IdempotencyError};
-        use axum::body::{to_bytes,Body};
-        let key_scope = match scope { IdempotencyScope::Tenant=>KeyScope::Tenant,IdempotencyScope::Principal=>KeyScope::Principal };
+        use axum::body::{to_bytes, Body};
+        let key_scope = match scope {
+            IdempotencyScope::Tenant => KeyScope::Tenant,
+            IdempotencyScope::Principal => KeyScope::Principal,
+        };
         let mut keys = request.headers().get_all("idempotency-key").iter();
-        let key = match (keys.next(),keys.next()) {
-            (Some(value),None)=>match value.to_str().ok().and_then(|value|engine.key_digest(value).ok()) {
-                Some(value)=>value,None=>return IdempotencyError::InvalidKey.into_response(),
+        let key = match (keys.next(), keys.next()) {
+            (Some(value), None) => match value
+                .to_str()
+                .ok()
+                .and_then(|value| engine.key_digest(value).ok())
+            {
+                Some(value) => value,
+                None => return IdempotencyError::InvalidKey.into_response(),
             },
-            _=>return IdempotencyError::InvalidKey.into_response(),
+            _ => return IdempotencyError::InvalidKey.into_response(),
         };
-        let namespace=digest(&[b"idempotency",self.namespace.as_bytes(),self.operation.as_bytes()]);
-        let key=match scoped_key(&namespace,&key,key_scope,request.extensions().get::<TrustedScope>()) {
-            Ok(key)=>key,Err(error)=>return error.into_response(),
+        let namespace = digest(&[
+            b"idempotency",
+            self.namespace.as_bytes(),
+            self.operation.as_bytes(),
+        ]);
+        let key = match scoped_key(
+            &namespace,
+            &key,
+            key_scope,
+            request.extensions().get::<TrustedScope>(),
+        ) {
+            Ok(key) => key,
+            Err(error) => return error.into_response(),
         };
-        let request_id=request.extensions().get::<crate::RequestContext>().expect("managed context").id.clone();
-        let (parts,body)=request.into_parts();
+        let request_id = request
+            .extensions()
+            .get::<crate::RequestContext>()
+            .expect("managed context")
+            .id
+            .clone();
+        let (parts, body) = request.into_parts();
         // Read under the same deadline before claiming or executing the handler.
-        let bytes=match budget.run(to_bytes(body,max_body_bytes.min(engine.policy().max_request_body_bytes))).await {
-            Ok(Ok(bytes))=>bytes,
-            Ok(Err(_))=>return IdempotencyError::RequestTooLarge.into_response(),
-            Err(error)=>return IdempotencyError::Budget(error).into_response(),
+        let bytes = match budget
+            .run(to_bytes(
+                body,
+                max_body_bytes.min(engine.policy().max_request_body_bytes),
+            ))
+            .await
+        {
+            Ok(Ok(bytes)) => bytes,
+            Ok(Err(_)) => return IdempotencyError::RequestTooLarge.into_response(),
+            Err(error) => return IdempotencyError::Budget(error).into_response(),
         };
-        let fingerprint=match engine.fingerprint(&parts.method,&parts.uri,&parts.headers,&bytes) {
-            Ok(fingerprint)=>fingerprint,Err(error)=>return error.into_response(),
-        };
-        let claim=match guarded(self.resilience.as_ref(),budget,engine.begin(&key,fingerprint,budget),classify_idempotency).await {
-            Ok(ClaimOutcome::Claimed(claim))=>claim,
-            Ok(ClaimOutcome::Replay(response))=>return response.into_response(),
-            Ok(ClaimOutcome::InProgress)=>return retry_response(StatusCode::CONFLICT,"idempotency_in_progress","The matching operation is still in progress.",engine.policy().retry_after),
-            Ok(ClaimOutcome::OutcomeUnknown)=>{
-                let mut response=ApiError::new(StatusCode::CONFLICT,"idempotency_outcome_unknown","The operation outcome requires application reconciliation.").into_response();
-                response.headers_mut().insert(header::CACHE_CONTROL,HeaderValue::from_static("no-store"));
+        let fingerprint =
+            match engine.fingerprint(&parts.method, &parts.uri, &parts.headers, &bytes) {
+                Ok(fingerprint) => fingerprint,
+                Err(error) => return error.into_response(),
+            };
+        let claim = match guarded(
+            self.resilience.as_ref(),
+            budget,
+            engine.begin(&key, fingerprint, budget),
+            classify_idempotency,
+        )
+        .await
+        {
+            Ok(ClaimOutcome::Claimed(claim)) => claim,
+            Ok(ClaimOutcome::Replay(response)) => return response.into_response(),
+            Ok(ClaimOutcome::InProgress) => {
+                return retry_response(
+                    StatusCode::CONFLICT,
+                    "idempotency_in_progress",
+                    "The matching operation is still in progress.",
+                    engine.policy().retry_after,
+                )
+            }
+            Ok(ClaimOutcome::OutcomeUnknown) => {
+                let mut response = ApiError::new(
+                    StatusCode::CONFLICT,
+                    "idempotency_outcome_unknown",
+                    "The operation outcome requires application reconciliation.",
+                )
+                .into_response();
+                response
+                    .headers_mut()
+                    .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
                 return response;
             }
-            Err(GuardError::Operation(error))=>return error.into_response(),
-            Err(GuardError::Resilience(error))=>return ApiError::from(error).into_response(),
+            Err(GuardError::Operation(error)) => return error.into_response(),
+            Err(GuardError::Resilience(error)) => return ApiError::from(error).into_response(),
         };
         // Dropping any future after this point leaves the persistent claim. An
         // expired request or ambiguous completion can never release it implicitly.
-        let request=Request::from_parts(parts,Body::from(bytes));
-        let response=crate::error::normalize_response(next.run(request).await,&request_id);
+        let request = Request::from_parts(parts, Body::from(bytes));
+        let response = crate::error::normalize_response(next.run(request).await, &request_id);
         if !response.status().is_success() {
-            let _ = guarded(self.resilience.as_ref(),budget,engine.mark_unknown(claim,budget),classify_idempotency).await;
-            let mut response=response;
-            response.headers_mut().insert(header::CACHE_CONTROL,HeaderValue::from_static("no-store"));
-            response.headers_mut().insert("idempotency-status",HeaderValue::from_static("outcome-unknown"));
+            let _ = guarded(
+                self.resilience.as_ref(),
+                budget,
+                engine.mark_unknown(claim, budget),
+                classify_idempotency,
+            )
+            .await;
+            let mut response = response;
+            response
+                .headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            response.headers_mut().insert(
+                "idempotency-status",
+                HeaderValue::from_static("outcome-unknown"),
+            );
             return response;
         }
-        let (mut parts,body)=response.into_parts();
-        let bytes=match budget.run(to_bytes(body,engine.policy().max_response_body_bytes)).await {
-            Ok(Ok(bytes))=>bytes,
-            error=>{
-                let _ = guarded(self.resilience.as_ref(),budget,engine.mark_unknown(claim,budget),classify_idempotency).await;
+        let (mut parts, body) = response.into_parts();
+        let bytes = match budget
+            .run(to_bytes(body, engine.policy().max_response_body_bytes))
+            .await
+        {
+            Ok(Ok(bytes)) => bytes,
+            error => {
+                let _ = guarded(
+                    self.resilience.as_ref(),
+                    budget,
+                    engine.mark_unknown(claim, budget),
+                    classify_idempotency,
+                )
+                .await;
                 return match error {
-                    Err(error)=>IdempotencyError::Budget(error).into_response(),
-                    _=>IdempotencyError::ResponseTooLarge.into_response(),
+                    Err(error) => IdempotencyError::Budget(error).into_response(),
+                    _ => IdempotencyError::ResponseTooLarge.into_response(),
                 };
             }
         };
-        let replay=match engine.capture_response(parts.status,&parts.headers,&bytes) {
-            Ok(replay)=>replay,
-            Err(error)=>{
-                let _ = guarded(self.resilience.as_ref(),budget,engine.mark_unknown(claim,budget),classify_idempotency).await;
+        let replay = match engine.capture_response(parts.status, &parts.headers, &bytes) {
+            Ok(replay) => replay,
+            Err(error) => {
+                let _ = guarded(
+                    self.resilience.as_ref(),
+                    budget,
+                    engine.mark_unknown(claim, budget),
+                    classify_idempotency,
+                )
+                .await;
                 return error.into_response();
             }
         };
-        match guarded(self.resilience.as_ref(),budget,engine.complete(claim,replay,budget),classify_idempotency).await {
-            Ok(())=>{},
-            Err(GuardError::Operation(error))=>return error.into_response(),
-            Err(GuardError::Resilience(error))=>return ApiError::from(error).into_response(),
+        match guarded(
+            self.resilience.as_ref(),
+            budget,
+            engine.complete(claim, replay, budget),
+            classify_idempotency,
+        )
+        .await
+        {
+            Ok(()) => {}
+            Err(GuardError::Operation(error)) => return error.into_response(),
+            Err(GuardError::Resilience(error)) => return ApiError::from(error).into_response(),
         }
-        parts.headers.insert(header::CACHE_CONTROL,HeaderValue::from_static("no-store"));
-        parts.headers.insert("idempotency-status",HeaderValue::from_static("completed"));
-        Response::from_parts(parts,Body::from(bytes))
+        parts
+            .headers
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        parts
+            .headers
+            .insert("idempotency-status", HeaderValue::from_static("completed"));
+        Response::from_parts(parts, Body::from(bytes))
     }
 }
 
 #[cfg(feature = "idempotency")]
-fn classify_idempotency(error: &crate::idempotency::IdempotencyError) -> crate::resilience::AttemptError {
+fn classify_idempotency(
+    error: &crate::idempotency::IdempotencyError,
+) -> crate::resilience::AttemptError {
     match error {
-        crate::idempotency::IdempotencyError::Cache(error)=>classify_cache(error),
-        _=>crate::resilience::AttemptError::Permanent,
+        crate::idempotency::IdempotencyError::Cache(error) => classify_cache(error),
+        _ => crate::resilience::AttemptError::Permanent,
     }
 }
 
-fn invalid(message: &str) -> AppError { AppError::Invalid(message.into()) }
+fn invalid(message: &str) -> AppError {
+    AppError::Invalid(message.into())
+}
 
 fn check_resource(name: &str, resources: &[String]) -> Result<(), AppError> {
-    if !resources.iter().any(|n| n == name) { return Err(invalid("unknown traffic resource")); }
+    if !resources.iter().any(|n| n == name) {
+        return Err(invalid("unknown traffic resource"));
+    }
     Ok(())
 }
 
 pub(crate) fn digest(parts: &[&[u8]]) -> String {
     let mut hash = Sha256::new();
-    for part in parts { hash.update((part.len() as u64).to_be_bytes()); hash.update(part); }
-    format!("{:x}",hash.finalize())
+    for part in parts {
+        hash.update((part.len() as u64).to_be_bytes());
+        hash.update(part);
+    }
+    format!("{:x}", hash.finalize())
 }
 
 /// Build a key only after the caller's authorization decision.
-pub fn scoped_key(namespace: &str, key: &str, scope: KeyScope, identity: Option<&TrustedScope>) -> Result<ScopedKey, ApiError> {
-    let required = || ApiError::new(StatusCode::UNAUTHORIZED,"trusted_scope_required","Verified identity scope is required.");
+pub fn scoped_key(
+    namespace: &str,
+    key: &str,
+    scope: KeyScope,
+    identity: Option<&TrustedScope>,
+) -> Result<ScopedKey, ApiError> {
+    let required = || {
+        ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "trusted_scope_required",
+            "Verified identity scope is required.",
+        )
+    };
     let result = match scope {
-        KeyScope::Shared=>ScopedKey::public(namespace,key),
-        KeyScope::Tenant=>ScopedKey::tenant(namespace,identity.ok_or_else(required)?.tenant(),key),
-        KeyScope::Principal=>{
-            let identity=identity.ok_or_else(required)?;
-            ScopedKey::principal(namespace,identity.tenant(),identity.principal().ok_or_else(required)?,key)
+        KeyScope::Shared => ScopedKey::public(namespace, key),
+        KeyScope::Tenant => {
+            ScopedKey::tenant(namespace, identity.ok_or_else(required)?.tenant(), key)
+        }
+        KeyScope::Principal => {
+            let identity = identity.ok_or_else(required)?;
+            ScopedKey::principal(
+                namespace,
+                identity.tenant(),
+                identity.principal().ok_or_else(required)?,
+                key,
+            )
         }
     };
-    result.map_err(|_|ApiError::internal())
+    result.map_err(|_| ApiError::internal())
 }
 
 fn classify_cache(error: &CacheError) -> crate::resilience::AttemptError {
-    match error { CacheError::Unavailable=>crate::resilience::AttemptError::Transient,_=>crate::resilience::AttemptError::Permanent }
+    match error {
+        CacheError::Unavailable => crate::resilience::AttemptError::Transient,
+        _ => crate::resilience::AttemptError::Permanent,
+    }
 }
 
 fn cache_error(error: CacheError) -> ApiError {
     use crate::integrations::OperationError;
     match error {
-        CacheError::Budget(OperationError::Deadline)=>ApiError::new(StatusCode::GATEWAY_TIMEOUT,"traffic_timeout","Traffic storage deadline exceeded."),
-        CacheError::Budget(OperationError::Cancelled)=>ApiError::new(StatusCode::SERVICE_UNAVAILABLE,"traffic_cancelled","Traffic operation cancelled."),
-        CacheError::Capacity=>ApiError::new(StatusCode::SERVICE_UNAVAILABLE,"traffic_capacity","Traffic storage capacity exhausted."),
-        CacheError::Unavailable | CacheError::Closed=>ApiError::new(StatusCode::SERVICE_UNAVAILABLE,"traffic_unavailable","Traffic storage unavailable."),
-        _=>ApiError::new(StatusCode::INTERNAL_SERVER_ERROR,"traffic_configuration","Traffic storage configuration or data is invalid."),
+        CacheError::Budget(OperationError::Deadline) => ApiError::new(
+            StatusCode::GATEWAY_TIMEOUT,
+            "traffic_timeout",
+            "Traffic storage deadline exceeded.",
+        ),
+        CacheError::Budget(OperationError::Cancelled) => ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "traffic_cancelled",
+            "Traffic operation cancelled.",
+        ),
+        CacheError::Capacity => ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "traffic_capacity",
+            "Traffic storage capacity exhausted.",
+        ),
+        CacheError::Unavailable | CacheError::Closed => ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "traffic_unavailable",
+            "Traffic storage unavailable.",
+        ),
+        _ => ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "traffic_configuration",
+            "Traffic storage configuration or data is invalid.",
+        ),
     }
 }
 
-fn retry_response(status: StatusCode, code: &'static str, detail: &'static str, delay: Duration) -> Response {
-    let seconds = delay.as_secs().saturating_add(u64::from(delay.subsec_nanos() != 0)).max(1);
-    let mut response = ApiError::new(status,code,detail).into_response();
-    response.headers_mut().insert(header::RETRY_AFTER,HeaderValue::from_str(&seconds.to_string()).expect("integer is a header"));
-    response.headers_mut().insert(header::CACHE_CONTROL,HeaderValue::from_static("no-store"));
+fn retry_response(
+    status: StatusCode,
+    code: &'static str,
+    detail: &'static str,
+    delay: Duration,
+) -> Response {
+    let seconds = delay
+        .as_secs()
+        .saturating_add(u64::from(delay.subsec_nanos() != 0))
+        .max(1);
+    let mut response = ApiError::new(status, code, detail).into_response();
+    response.headers_mut().insert(
+        header::RETRY_AFTER,
+        HeaderValue::from_str(&seconds.to_string()).expect("integer is a header"),
+    );
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     response
 }
