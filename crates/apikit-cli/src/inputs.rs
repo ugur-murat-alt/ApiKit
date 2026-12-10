@@ -8,8 +8,8 @@ use apikit::{
         body::Body,
         http::{header, HeaderMap, HeaderName, HeaderValue, Method, Request},
     },
-    origin_uri,
     core::OperationContext,
+    origin_uri,
     secrets::{resolve_secret, SecretProvider, SecretRef, SecretValue},
 };
 use serde::{Deserialize, Deserializer};
@@ -139,22 +139,32 @@ impl RequestSpec {
                     references.insert(env.clone(), SecretRef::parse(&format!("env:{env}"))
                         .map_err(|_| "invalid provider environment reference; use an uppercase environment name")?);
                 }
-                HeaderSource::Secret { secret } | HeaderSource::BearerSecret { bearer_secret: secret } => {
+                HeaderSource::Secret { secret }
+                | HeaderSource::BearerSecret {
+                    bearer_secret: secret,
+                } => {
                     references.insert(reference_key(secret), secret.clone());
                 }
             }
         }
         if let Some(env) = &self.bearer_env {
-            references.insert(env.clone(), SecretRef::parse(&format!("env:{env}"))
-                .map_err(|_| "invalid provider environment reference; use an uppercase environment name")?);
+            references.insert(
+                env.clone(),
+                SecretRef::parse(&format!("env:{env}")).map_err(|_| {
+                    "invalid provider environment reference; use an uppercase environment name"
+                })?,
+            );
         }
         let mut resolved: BTreeMap<String, SecretValue> = BTreeMap::new();
         for (key, reference) in references {
-            let value = resolve_secret(provider, &reference, context).await
+            let value = resolve_secret(provider, &reference, context)
+                .await
                 .map_err(|_| "credential resolution failed or exceeded deadline")?;
             resolved.insert(key, value);
         }
-        self.prepare_with(isolated, allow_write, |name| resolved.get(name).map(|value| value.expose().to_owned()))
+        self.prepare_with(isolated, allow_write, |name| {
+            resolved.get(name).map(|value| value.expose().to_owned())
+        })
     }
 
     fn prepare_with(
@@ -233,19 +243,30 @@ impl RequestSpec {
                     redactor.capture_header(name.as_str(), &value);
                     value
                 }
-                HeaderSource::Secret { secret } | HeaderSource::BearerSecret { bearer_secret: secret } => {
-                    let value = resolve(&reference_key(secret))
-                        .ok_or("secret provider references require asynchronous provider resolution")?;
+                HeaderSource::Secret { secret }
+                | HeaderSource::BearerSecret {
+                    bearer_secret: secret,
+                } => {
+                    let value = resolve(&reference_key(secret)).ok_or(
+                        "secret provider references require asynchronous provider resolution",
+                    )?;
                     if value.is_empty() || value.len() > MAX_HEADER_VALUE {
                         return Err("secret value is empty or exceeds the header limit".into());
                     }
                     let value = if matches!(source, HeaderSource::BearerSecret { .. }) {
-                        if name != header::AUTHORIZATION || !value.bytes().all(|byte| byte.is_ascii_graphic()) {
-                            return Err("bearer secret requires authorization and a single ASCII token".into());
+                        if name != header::AUTHORIZATION
+                            || !value.bytes().all(|byte| byte.is_ascii_graphic())
+                        {
+                            return Err(
+                                "bearer secret requires authorization and a single ASCII token"
+                                    .into(),
+                            );
                         }
                         redactor.add(value.clone());
                         format!("Bearer {value}")
-                    } else { value };
+                    } else {
+                        value
+                    };
                     redactor.capture_header(name.as_str(), &value);
                     value
                 }
@@ -302,16 +323,29 @@ pub fn add_secret_headers(
     bearer: Option<&str>,
 ) -> Result<(), String> {
     for value in references {
-        let (name, reference) = value.split_once('=').ok_or("secret header must be NAME=PROVIDER:KEY")?;
+        let (name, reference) = value
+            .split_once('=')
+            .ok_or("secret header must be NAME=PROVIDER:KEY")?;
         let name = checked_header_name(name)?.as_str().to_owned();
-        let secret = SecretRef::parse(reference).map_err(|_| "invalid secret provider reference")?;
-        if headers.insert(name, HeaderSource::Secret { secret }).is_some() {
+        let secret =
+            SecretRef::parse(reference).map_err(|_| "invalid secret provider reference")?;
+        if headers
+            .insert(name, HeaderSource::Secret { secret })
+            .is_some()
+        {
             return Err("duplicate request header (names are case-insensitive)".into());
         }
     }
     if let Some(reference) = bearer {
-        let bearer_secret = SecretRef::parse(reference).map_err(|_| "invalid secret provider reference")?;
-        if headers.insert("authorization".into(), HeaderSource::BearerSecret { bearer_secret }).is_some() {
+        let bearer_secret =
+            SecretRef::parse(reference).map_err(|_| "invalid secret provider reference")?;
+        if headers
+            .insert(
+                "authorization".into(),
+                HeaderSource::BearerSecret { bearer_secret },
+            )
+            .is_some()
+        {
             return Err("duplicate authorization credential".into());
         }
     }

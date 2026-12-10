@@ -28,9 +28,17 @@ pub struct StepReport {
 
 impl StepReport {
     pub(crate) fn from_case(index: usize, case: CaseReport) -> Self {
-        Self { index, result: case.result, expected: case.expected, actual: case.actual,
-            duration_ms: case.duration_ms, failures: case.failures, lifecycle_errors: case.lifecycle_errors,
-            reason: case.reason, error_code: case.error_code }
+        Self {
+            index,
+            result: case.result,
+            expected: case.expected,
+            actual: case.actual,
+            duration_ms: case.duration_ms,
+            failures: case.failures,
+            lifecycle_errors: case.lifecycle_errors,
+            reason: case.reason,
+            error_code: case.error_code,
+        }
     }
 }
 
@@ -84,7 +92,9 @@ impl CaseReport {
         let reason = reason.into();
         self.result = CaseResult::RuntimeError;
         self.error_code = Some("runtime_failure");
-        self.hint = Some("Inspect lifecycle_errors; no successful cleanup or rollback is implied by a timeout.");
+        self.hint = Some(
+            "Inspect lifecycle_errors; no successful cleanup or rollback is implied by a timeout.",
+        );
         self.reason = Some(reason.clone());
         self.lifecycle_errors.push(reason);
     }
@@ -127,7 +137,14 @@ impl TestReport {
         let runtime_errors = count(CaseResult::RuntimeError);
         let assertion_failed = cases
             .iter()
-            .filter(|case| !case.failures.is_empty() || case.setup.iter().chain(&case.teardown).any(|step| !step.failures.is_empty()))
+            .filter(|case| {
+                !case.failures.is_empty()
+                    || case
+                        .setup
+                        .iter()
+                        .chain(&case.teardown)
+                        .any(|step| !step.failures.is_empty())
+            })
             .count();
         let skipped = count(CaseResult::Skipped);
         let exit_code = if runtime_errors > 0 {
@@ -172,19 +189,37 @@ impl TestReport {
                         reasons.push(reason.clone());
                     }
                 }
-                if let Some(code) = case.error_code { reasons.push(format!("code={code}")); }
-                if let Some(hint) = case.hint { reasons.push(hint.into()); }
+                if let Some(code) = case.error_code {
+                    reasons.push(format!("code={code}"));
+                }
+                if let Some(hint) = case.hint {
+                    reasons.push(hint.into());
+                }
                 if !case.setup.is_empty() || !case.teardown.is_empty() {
-                    reasons.push(format!("setup={} teardown={}", case.setup.len(), case.teardown.len()));
+                    reasons.push(format!(
+                        "setup={} teardown={}",
+                        case.setup.len(),
+                        case.teardown.len()
+                    ));
                 }
                 for (phase, steps) in [("setup", &case.setup), ("teardown", &case.teardown)] {
-                    for step in steps.iter().filter(|step| step.result != CaseResult::Passed) {
+                    for step in steps
+                        .iter()
+                        .filter(|step| step.result != CaseResult::Passed)
+                    {
                         let mut details = step.failures.clone();
                         details.extend(step.lifecycle_errors.iter().cloned());
                         if let Some(reason) = &step.reason {
-                            if !details.contains(reason) { details.push(reason.clone()); }
+                            if !details.contains(reason) {
+                                details.push(reason.clone());
+                            }
                         }
-                        reasons.push(format!("{phase}[{}] {:?}: {}", step.index, step.result, details.join(", ")));
+                        reasons.push(format!(
+                            "{phase}[{}] {:?}: {}",
+                            step.index,
+                            step.result,
+                            details.join(", ")
+                        ));
                     }
                 }
                 format!(

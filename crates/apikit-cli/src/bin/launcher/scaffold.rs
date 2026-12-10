@@ -96,7 +96,9 @@ fn parse(args: &[OsString]) -> Result<Arguments, LaunchError> {
             "--path" => parsed.path = Some(PathBuf::from(value)),
             "--apikit-path" if command == "new" => parsed.source = Some(PathBuf::from(value)),
             "--template" | "--apikit-rev" if command == "new" => {
-                let value = value.to_str().ok_or_else(|| LaunchError::usage("invalid scaffold option value"))?;
+                let value = value
+                    .to_str()
+                    .ok_or_else(|| LaunchError::usage("invalid scaffold option value"))?;
                 if option == "--template" {
                     parsed.template = Some(value.into());
                 } else {
@@ -104,7 +106,9 @@ fn parse(args: &[OsString]) -> Result<Arguments, LaunchError> {
                 }
             }
             "--module" | "--method" | "--route" | "--access" if command == "generate" => {
-                let value = value.to_str().ok_or_else(|| LaunchError::usage("invalid endpoint option value"))?;
+                let value = value
+                    .to_str()
+                    .ok_or_else(|| LaunchError::usage("invalid endpoint option value"))?;
                 match option {
                     "--module" => parsed.module = Some(value.into()),
                     "--method" => parsed.method = Some(value.into()),
@@ -112,7 +116,11 @@ fn parse(args: &[OsString]) -> Result<Arguments, LaunchError> {
                     _ => parsed.access = Some(value.into()),
                 }
             }
-            _ => return Err(LaunchError::usage("unsupported scaffold option; see apikit --help")),
+            _ => {
+                return Err(LaunchError::usage(
+                    "unsupported scaffold option; see apikit --help",
+                ))
+            }
         }
     }
     Ok(parsed)
@@ -120,7 +128,67 @@ fn parse(args: &[OsString]) -> Result<Arguments, LaunchError> {
 
 fn valid_name(value: &str, project: bool) -> bool {
     const RESERVED: &[&str] = &[
-        "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern", "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub", "ref", "return", "self", "Self", "static", "struct", "super", "trait", "true", "type", "unsafe", "use", "where", "while", "abstract", "become", "box", "do", "final", "gen", "macro", "override", "priv", "try", "typeof", "unsized", "virtual", "yield", "std", "core", "alloc", "apikit", "apikit-cli", "target", "build", "deps", "examples",
+        "as",
+        "async",
+        "await",
+        "break",
+        "const",
+        "continue",
+        "crate",
+        "dyn",
+        "else",
+        "enum",
+        "extern",
+        "false",
+        "fn",
+        "for",
+        "if",
+        "impl",
+        "in",
+        "let",
+        "loop",
+        "match",
+        "mod",
+        "move",
+        "mut",
+        "pub",
+        "ref",
+        "return",
+        "self",
+        "Self",
+        "static",
+        "struct",
+        "super",
+        "trait",
+        "true",
+        "type",
+        "unsafe",
+        "use",
+        "where",
+        "while",
+        "abstract",
+        "become",
+        "box",
+        "do",
+        "final",
+        "gen",
+        "macro",
+        "override",
+        "priv",
+        "try",
+        "typeof",
+        "unsized",
+        "virtual",
+        "yield",
+        "std",
+        "core",
+        "alloc",
+        "apikit",
+        "apikit-cli",
+        "target",
+        "build",
+        "deps",
+        "examples",
     ];
     let lower = value.to_ascii_lowercase();
     let windows_reserved = matches!(lower.as_str(), "con" | "prn" | "aux" | "nul")
@@ -130,7 +198,12 @@ fn valid_name(value: &str, project: bool) -> bool {
     !value.is_empty()
         && value.len() <= 64
         && value.as_bytes()[0].is_ascii_alphabetic()
-        && value.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_' || (project && byte == b'-'))
+        && value.bytes().all(|byte| {
+            byte.is_ascii_lowercase()
+                || byte.is_ascii_digit()
+                || byte == b'_'
+                || (project && byte == b'-')
+        })
         && !RESERVED.contains(&value)
         && !windows_reserved
 }
@@ -159,7 +232,11 @@ struct Change {
 
 impl Change {
     fn new(path: impl Into<PathBuf>, content: impl Into<String>) -> Self {
-        Self { path: path.into(), original: None, content: content.into() }
+        Self {
+            path: path.into(),
+            original: None,
+            content: content.into(),
+        }
     }
 }
 
@@ -173,7 +250,10 @@ pub(super) fn run(args: &[OsString]) -> Result<Value, LaunchError> {
 }
 
 fn io_error() -> LaunchError {
-    LaunchError::runtime("scaffold_io", "scaffold file operation failed; existing user files were not intentionally replaced")
+    LaunchError::runtime(
+        "scaffold_io",
+        "scaffold file operation failed; existing user files were not intentionally replaced",
+    )
 }
 
 fn safe_absolute(path: &Path) -> Result<PathBuf, LaunchError> {
@@ -185,19 +265,29 @@ fn safe_absolute(path: &Path) -> Result<PathBuf, LaunchError> {
     let mut inspected = PathBuf::new();
     for part in absolute.components() {
         match part {
-            Component::ParentDir => return Err(LaunchError::usage("scaffold paths must not contain parent-directory traversal")),
+            Component::ParentDir => {
+                return Err(LaunchError::usage(
+                    "scaffold paths must not contain parent-directory traversal",
+                ))
+            }
             Component::CurDir => continue,
             _ => inspected.push(part.as_os_str()),
         }
         match fs::symlink_metadata(&inspected) {
-            Ok(metadata) if metadata.file_type().is_symlink() => return Err(LaunchError::usage("scaffold paths must not traverse symlinks")),
-            Ok(_) => {},
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                return Err(LaunchError::usage(
+                    "scaffold paths must not traverse symlinks",
+                ))
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(_) => return Err(io_error()),
         }
     }
     if inspected.to_str().is_none() {
-        return Err(LaunchError::usage("scaffold paths must be UTF-8 for portable project reports"));
+        return Err(LaunchError::usage(
+            "scaffold paths must be UTF-8 for portable project reports",
+        ));
     }
     Ok(inspected)
 }
@@ -206,10 +296,16 @@ fn read_file(path: &Path) -> Result<String, LaunchError> {
     let path = safe_absolute(path)?;
     let metadata = fs::symlink_metadata(&path).map_err(|_| io_error())?;
     if !metadata.is_file() || metadata.len() > MAX_FILE {
-        return Err(LaunchError::usage("scaffold input must be a bounded regular file"));
+        return Err(LaunchError::usage(
+            "scaffold input must be a bounded regular file",
+        ));
     }
     let mut contents = String::new();
-    fs::File::open(path).map_err(|_| io_error())?.take(MAX_FILE + 1).read_to_string(&mut contents).map_err(|_| io_error())?;
+    fs::File::open(path)
+        .map_err(|_| io_error())?
+        .take(MAX_FILE + 1)
+        .read_to_string(&mut contents)
+        .map_err(|_| io_error())?;
     if contents.len() as u64 > MAX_FILE {
         return Err(LaunchError::usage("scaffold input exceeds its size limit"));
     }
@@ -218,25 +314,38 @@ fn read_file(path: &Path) -> Result<String, LaunchError> {
 
 fn dependencies(args: &Arguments, template: &str) -> Result<String, LaunchError> {
     if args.source.is_some() && args.revision.is_some() {
-        return Err(LaunchError::usage("choose --apikit-path or --apikit-rev, not both"));
+        return Err(LaunchError::usage(
+            "choose --apikit-path or --apikit-rev, not both",
+        ));
     }
     let (facade, cli) = if let Some(revision) = &args.revision {
         if revision.len() != 40 || !revision.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             return Err(LaunchError::usage("--apikit-rev requires an explicit 40-character Git commit SHA that provides the CLI workflow"));
         }
-        let source = format!("git = \"https://github.com/ugur-murat-alt/ApiKit.git\", rev = \"{revision}\"");
+        let source =
+            format!("git = \"https://github.com/ugur-murat-alt/ApiKit.git\", rev = \"{revision}\"");
         (source.clone(), source)
     } else {
-        let detected = Path::new(env!("CARGO_MANIFEST_DIR")).parent().and_then(Path::parent).map(Path::to_owned);
+        let detected = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(Path::parent)
+            .map(Path::to_owned);
         let root = args.source.as_ref().or(detected.as_ref()).ok_or_else(|| LaunchError::usage("APIKit packages are unpublished; provide --apikit-path REPO or --apikit-rev COMMIT"))?;
         let root = safe_absolute(root)?;
-        if !root.join("crates/apikit/Cargo.toml").is_file() || !root.join("crates/apikit-cli/Cargo.toml").is_file() {
+        if !root.join("crates/apikit/Cargo.toml").is_file()
+            || !root.join("crates/apikit-cli/Cargo.toml").is_file()
+        {
             return Err(LaunchError::usage("APIKit source checkout unavailable; provide --apikit-path REPO or --apikit-rev COMMIT"));
         }
         let path = |suffix: &str| -> Result<String, LaunchError> {
             let absolute = root.join(suffix);
-            let value = absolute.to_str().ok_or_else(|| LaunchError::usage("dependency paths must be UTF-8"))?;
-            Ok(format!("path = {}", serde_json::to_string(value).map_err(|_| io_error())?))
+            let value = absolute
+                .to_str()
+                .ok_or_else(|| LaunchError::usage("dependency paths must be UTF-8"))?;
+            Ok(format!(
+                "path = {}",
+                serde_json::to_string(value).map_err(|_| io_error())?
+            ))
         };
         (path("crates/apikit")?, path("crates/apikit-cli")?)
     };
@@ -245,7 +354,11 @@ fn dependencies(args: &Arguments, template: &str) -> Result<String, LaunchError>
         "enterprise" => ", features = [\"sqlite\", \"auth-api-key\"]",
         _ => "",
     };
-    let cli_features = if template == "minimal" { "" } else { ", features = [\"migrate-sqlite\"]" };
+    let cli_features = if template == "minimal" {
+        ""
+    } else {
+        ", features = [\"migrate-sqlite\"]"
+    };
     Ok(format!("apikit = {{ {facade}{facade_features} }}\napikit-cli = {{ {cli}{cli_features} }}\nserde_json = \"1\"\ntokio = {{ version = \"1\", features = [\"macros\", \"rt-multi-thread\"] }}\n"))
 }
 
@@ -255,21 +368,32 @@ fn create_project(args: &Arguments) -> Result<Value, LaunchError> {
         "minimal" => MINIMAL_MAIN,
         "sql" => SQL_MAIN,
         "enterprise" => ENTERPRISE_MAIN,
-        _ => return Err(LaunchError::usage("--template must be minimal, sql or enterprise")),
+        _ => {
+            return Err(LaunchError::usage(
+                "--template must be minimal, sql or enterprise",
+            ))
+        }
     };
     let root = safe_absolute(args.path.as_deref().unwrap_or(Path::new(&args.name)))?;
     if root.exists() {
-        return Err(LaunchError::usage("project destination already exists; new never overwrites a directory"));
+        return Err(LaunchError::usage(
+            "project destination already exists; new never overwrites a directory",
+        ));
     }
     if !root.parent().is_some_and(Path::is_dir) {
-        return Err(LaunchError::usage("project parent directory must already exist"));
+        return Err(LaunchError::usage(
+            "project parent directory must already exist",
+        ));
     }
     let deps = dependencies(args, template)?;
     let mut state = Project {
         scaffold_version: 1,
         template: template.into(),
         modules: vec!["hello".into()],
-        endpoints: vec![GeneratedEndpoint { method: "GET".into(), route: "/v1/hello".into() }],
+        endpoints: vec![GeneratedEndpoint {
+            method: "GET".into(),
+            route: "/v1/hello".into(),
+        }],
     };
     let render = |text: &str| text.replace("{{project_name}}", &args.name);
     let mut changes = vec![
@@ -286,11 +410,17 @@ fn create_project(args: &Arguments) -> Result<Value, LaunchError> {
             Change::new("migrations/1_create.sql", MIGRATION),
             Change::new("apikit.migrations.json", MIGRATION_CONFIG),
         ]);
-        state.endpoints.push(GeneratedEndpoint { method: "GET".into(), route: "/v1/database".into() });
+        state.endpoints.push(GeneratedEndpoint {
+            method: "GET".into(),
+            route: "/v1/database".into(),
+        });
     }
     if template == "enterprise" {
         changes.push(Change::new("src/authentication.rs", render(AUTHENTICATION)));
-        state.endpoints.push(GeneratedEndpoint { method: "GET".into(), route: "/v1/private".into() });
+        state.endpoints.push(GeneratedEndpoint {
+            method: "GET".into(),
+            route: "/v1/private".into(),
+        });
     }
     changes.push(Change::new(STATE_FILE, encode_state(&state)?));
     if !args.dry_run {
@@ -317,7 +447,9 @@ fn readme(name: &str, template: &str) -> String {
 }
 
 fn encode_state(state: &Project) -> Result<String, LaunchError> {
-    serde_json::to_string_pretty(state).map(|value| value + "\n").map_err(|_| io_error())
+    serde_json::to_string_pretty(state)
+        .map(|value| value + "\n")
+        .map_err(|_| io_error())
 }
 
 fn replace_marker(contents: &str, marker: &str, addition: &str) -> Result<String, LaunchError> {
@@ -331,7 +463,12 @@ fn valid_route(route: &str) -> bool {
     if route == "/" {
         return true;
     }
-    if !route.starts_with('/') || route.ends_with('/') || route.len() > 512 || route.contains("//") || matches!(route, "/health/live" | "/health/ready") {
+    if !route.starts_with('/')
+        || route.ends_with('/')
+        || route.len() > 512
+        || route.contains("//")
+        || matches!(route, "/health/live" | "/health/ready")
+    {
         return false;
     }
     let mut captures = BTreeSet::new();
@@ -339,27 +476,47 @@ fn valid_route(route: &str) -> bool {
         if let Some(parameter) = segment.strip_prefix('{').and_then(|s| s.strip_suffix('}')) {
             valid_name(parameter, false) && captures.insert(parameter)
         } else {
-            !segment.is_empty() && segment.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
+            !segment.is_empty()
+                && segment
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
         }
     })
 }
 
 fn route_shape(route: &str) -> String {
-    route.split('/').map(|part| if part.starts_with('{') { "{}" } else { part }).collect::<Vec<_>>().join("/")
+    route
+        .split('/')
+        .map(|part| if part.starts_with('{') { "{}" } else { part })
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 fn extend_project(args: &Arguments) -> Result<Value, LaunchError> {
     let root = safe_absolute(args.path.as_deref().unwrap_or(Path::new(".")))?;
-    let _lock = if args.dry_run { None } else { Some(Lock::acquire(&root)?) };
+    let _lock = if args.dry_run {
+        None
+    } else {
+        Some(Lock::acquire(&root)?)
+    };
     let state_text = read_file(&root.join(STATE_FILE))?;
-    let mut state: Project = serde_json::from_str(&state_text).map_err(|_| LaunchError::usage("not a recognized APIKit scaffold project"))?;
-    if state.scaffold_version != 1 || state.modules.len() > 1024 || state.endpoints.len() > 8192 || state.modules.iter().any(|name| !valid_name(name, false)) {
-        return Err(LaunchError::usage("unsupported or invalid scaffold project manifest"));
+    let mut state: Project = serde_json::from_str(&state_text)
+        .map_err(|_| LaunchError::usage("not a recognized APIKit scaffold project"))?;
+    if state.scaffold_version != 1
+        || state.modules.len() > 1024
+        || state.endpoints.len() > 8192
+        || state.modules.iter().any(|name| !valid_name(name, false))
+    {
+        return Err(LaunchError::usage(
+            "unsupported or invalid scaffold project manifest",
+        ));
     }
     let mut changes = Vec::new();
     if args.kind.as_deref() == Some("module") {
         if state.modules.len() >= 1024 {
-            return Err(LaunchError::usage("scaffold module count exceeds its limit"));
+            return Err(LaunchError::usage(
+                "scaffold module count exceeds its limit",
+            ));
         }
         if state.modules.contains(&args.name)
             || safe_absolute(&root.join(format!("src/modules/{}", args.name)))?.exists()
@@ -368,45 +525,116 @@ fn extend_project(args: &Arguments) -> Result<Value, LaunchError> {
         }
         let registry_path = Path::new("src/modules/mod.rs");
         let registry = read_file(&root.join(registry_path))?;
-        let new_registry = replace_marker(&registry, "// apikit:module-declarations", &format!("mod {};\n", args.name))?;
-        let new_registry = replace_marker(&new_registry, "    // apikit:module-registration", &format!("    let api = {}::register(api);\n", args.name))?;
+        let new_registry = replace_marker(
+            &registry,
+            "// apikit:module-declarations",
+            &format!("mod {};\n", args.name),
+        )?;
+        let new_registry = replace_marker(
+            &new_registry,
+            "    // apikit:module-registration",
+            &format!("    let api = {}::register(api);\n", args.name),
+        )?;
         let module = "use apikit::Api;\n\n// apikit:endpoint-declarations\n\npub fn register(api: Api) -> Api {\n    // apikit:endpoint-registration\n    api\n}\n";
-        changes.push(Change::new(format!("src/modules/{}/mod.rs", args.name), module));
-        changes.push(Change { path: registry_path.into(), original: Some(registry), content: new_registry });
+        changes.push(Change::new(
+            format!("src/modules/{}/mod.rs", args.name),
+            module,
+        ));
+        changes.push(Change {
+            path: registry_path.into(),
+            original: Some(registry),
+            content: new_registry,
+        });
         state.modules.push(args.name.clone());
     } else {
         if state.endpoints.len() >= 8192 {
-            return Err(LaunchError::usage("scaffold endpoint count exceeds its limit"));
+            return Err(LaunchError::usage(
+                "scaffold endpoint count exceeds its limit",
+            ));
         }
-        let module = args.module.as_deref().filter(|module| valid_name(module, false)).ok_or_else(|| LaunchError::usage("generate endpoint requires --module NAME"))?;
+        let module = args
+            .module
+            .as_deref()
+            .filter(|module| valid_name(module, false))
+            .ok_or_else(|| LaunchError::usage("generate endpoint requires --module NAME"))?;
         if !state.modules.iter().any(|existing| existing == module) {
-            return Err(LaunchError::usage("module is not registered; run add module first"));
+            return Err(LaunchError::usage(
+                "module is not registered; run add module first",
+            ));
         }
-        let method = args.method.as_deref().filter(|method| matches!(*method, "GET" | "POST" | "PUT" | "PATCH" | "DELETE")).ok_or_else(|| LaunchError::usage("generate endpoint requires --method GET|POST|PUT|PATCH|DELETE"))?;
+        let method = args
+            .method
+            .as_deref()
+            .filter(|method| matches!(*method, "GET" | "POST" | "PUT" | "PATCH" | "DELETE"))
+            .ok_or_else(|| {
+                LaunchError::usage("generate endpoint requires --method GET|POST|PUT|PATCH|DELETE")
+            })?;
         let route = args.route.as_deref().filter(|route| valid_route(route)).ok_or_else(|| LaunchError::usage("generate endpoint requires --route with a valid origin path; built-in health paths are reserved"))?;
         let access = match args.access.as_deref() {
             Some("public") => "Public",
             Some("authenticated") => "Authenticated",
-            _ => return Err(LaunchError::usage("generate endpoint requires explicit --access public|authenticated")),
+            _ => {
+                return Err(LaunchError::usage(
+                    "generate endpoint requires explicit --access public|authenticated",
+                ))
+            }
         };
         let shape = route_shape(route);
-        if state.endpoints.iter().any(|endpoint| endpoint.route != route && route_shape(&endpoint.route) == shape) {
+        if state
+            .endpoints
+            .iter()
+            .any(|endpoint| endpoint.route != route && route_shape(&endpoint.route) == shape)
+        {
             return Err(LaunchError::usage("route captures conflict with an existing route shape; preserve capture names across methods"));
         }
-        if state.endpoints.iter().any(|endpoint| endpoint.method == method && endpoint.route == route) {
-            return Err(LaunchError::usage("method and route are already registered by the scaffold"));
+        if state
+            .endpoints
+            .iter()
+            .any(|endpoint| endpoint.method == method && endpoint.route == route)
+        {
+            return Err(LaunchError::usage(
+                "method and route are already registered by the scaffold",
+            ));
         }
-        let variant = match method { "GET" => "Get", "POST" => "Post", "PUT" => "Put", "PATCH" => "Patch", _ => "Delete" };
+        let variant = match method {
+            "GET" => "Get",
+            "POST" => "Post",
+            "PUT" => "Put",
+            "PATCH" => "Patch",
+            _ => "Delete",
+        };
         let endpoint = format!("use apikit::prelude::*;\n\npub fn register(api: Api) -> Api {{\n    api.route(\n        Endpoint::new(HttpMethod::{variant}, \"{route}\", Access::{access}, 200),\n        handle,\n    )\n}}\n\nasync fn handle() -> ApiResult<Json<serde_json::Value>> {{\n    // Implement the domain operation and its positive/negative fixtures.\n    // Keep this explicit error until real behavior exists.\n    Err(ApiError::new(\n        StatusCode::NOT_IMPLEMENTED,\n        \"not_implemented\",\n        \"Endpoint is not implemented.\",\n    ))\n}}\n");
         let registry_path = PathBuf::from(format!("src/modules/{module}/mod.rs"));
         let registry = read_file(&root.join(&registry_path))?;
-        let new_registry = replace_marker(&registry, "// apikit:endpoint-declarations", &format!("mod {};\n", args.name))?;
-        let new_registry = replace_marker(&new_registry, "    // apikit:endpoint-registration", &format!("    let api = {}::register(api);\n", args.name))?;
-        changes.push(Change::new(format!("src/modules/{module}/{}.rs", args.name), endpoint));
-        changes.push(Change { path: registry_path, original: Some(registry), content: new_registry });
-        state.endpoints.push(GeneratedEndpoint { method: method.into(), route: route.into() });
+        let new_registry = replace_marker(
+            &registry,
+            "// apikit:endpoint-declarations",
+            &format!("mod {};\n", args.name),
+        )?;
+        let new_registry = replace_marker(
+            &new_registry,
+            "    // apikit:endpoint-registration",
+            &format!("    let api = {}::register(api);\n", args.name),
+        )?;
+        changes.push(Change::new(
+            format!("src/modules/{module}/{}.rs", args.name),
+            endpoint,
+        ));
+        changes.push(Change {
+            path: registry_path,
+            original: Some(registry),
+            content: new_registry,
+        });
+        state.endpoints.push(GeneratedEndpoint {
+            method: method.into(),
+            route: route.into(),
+        });
     }
-    changes.push(Change { path: STATE_FILE.into(), original: Some(state_text), content: encode_state(&state)? });
+    changes.push(Change {
+        path: STATE_FILE.into(),
+        original: Some(state_text),
+        content: encode_state(&state)?,
+    });
     preflight(&root, &changes)?;
     if !args.dry_run {
         apply(&root, &changes)?;
@@ -418,12 +646,23 @@ struct Lock(PathBuf);
 impl Lock {
     fn acquire(root: &Path) -> Result<Self, LaunchError> {
         let path = safe_absolute(&root.join(".apikit-scaffold.lock"))?;
-        OpenOptions::new().write(true).create_new(true).open(&path).map_err(|_| LaunchError::runtime("scaffold_busy", "could not acquire scaffold lock; another generator may be running"))?;
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .map_err(|_| {
+                LaunchError::runtime(
+                    "scaffold_busy",
+                    "could not acquire scaffold lock; another generator may be running",
+                )
+            })?;
         Ok(Self(path))
     }
 }
 impl Drop for Lock {
-    fn drop(&mut self) { let _ = fs::remove_file(&self.0); }
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
 }
 
 fn preflight(root: &Path, changes: &[Change]) -> Result<(), LaunchError> {
@@ -431,10 +670,15 @@ fn preflight(root: &Path, changes: &[Change]) -> Result<(), LaunchError> {
         let path = safe_absolute(&root.join(&change.path))?;
         if let Some(original) = &change.original {
             if read_file(&path)? != *original {
-                return Err(LaunchError::runtime("scaffold_changed", "a registration file changed; rerun the generator"));
+                return Err(LaunchError::runtime(
+                    "scaffold_changed",
+                    "a registration file changed; rerun the generator",
+                ));
             }
         } else if path.exists() {
-            return Err(LaunchError::usage("generated file already exists; no files were overwritten"));
+            return Err(LaunchError::usage(
+                "generated file already exists; no files were overwritten",
+            ));
         }
     }
     Ok(())
@@ -463,12 +707,19 @@ fn apply(root: &Path, changes: &[Change]) -> Result<(), LaunchError> {
             make_parents(root, &path, &mut directories)?;
             if let Some(original) = &change.original {
                 if read_file(&path)? != *original {
-                    return Err(LaunchError::runtime("scaffold_changed", "a registration file changed; rerun the generator"));
+                    return Err(LaunchError::runtime(
+                        "scaffold_changed",
+                        "a registration file changed; rerun the generator",
+                    ));
                 }
                 // The scaffold lock serializes generators; the final comparison
                 // preserves ordinary edits made before each replacement.
                 let temporary = path.with_extension("apikit-tmp");
-                let mut file = OpenOptions::new().write(true).create_new(true).open(&temporary).map_err(|_| io_error())?;
+                let mut file = OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&temporary)
+                    .map_err(|_| io_error())?;
                 if file.write_all(change.content.as_bytes()).is_err() || file.sync_all().is_err() {
                     drop(file);
                     let _ = fs::remove_file(&temporary);
@@ -480,7 +731,11 @@ fn apply(root: &Path, changes: &[Change]) -> Result<(), LaunchError> {
                     return Err(io_error());
                 }
             } else {
-                let mut file = OpenOptions::new().write(true).create_new(true).open(&path).map_err(|_| io_error())?;
+                let mut file = OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&path)
+                    .map_err(|_| io_error())?;
                 if file.write_all(change.content.as_bytes()).is_err() {
                     drop(file);
                     let _ = fs::remove_file(path);
@@ -496,11 +751,16 @@ fn apply(root: &Path, changes: &[Change]) -> Result<(), LaunchError> {
             let path = root.join(&change.path);
             // Never roll back over a later unrelated user edit.
             if read_file(&path).ok().as_deref() == Some(change.content.as_str()) {
-                if let Some(original) = &change.original { let _ = fs::write(&path, original); }
-                else { let _ = fs::remove_file(&path); }
+                if let Some(original) = &change.original {
+                    let _ = fs::write(&path, original);
+                } else {
+                    let _ = fs::remove_file(&path);
+                }
             }
         }
-        for directory in directories.iter().rev() { let _ = fs::remove_dir(directory); }
+        for directory in directories.iter().rev() {
+            let _ = fs::remove_dir(directory);
+        }
     }
     outcome
 }
@@ -525,18 +785,33 @@ mod tests {
     impl Temp {
         fn new() -> Self {
             static NEXT: AtomicU64 = AtomicU64::new(0);
-            let path = std::env::temp_dir().join(format!("apikit-scaffold-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+            let path = std::env::temp_dir().join(format!(
+                "apikit-scaffold-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
             fs::create_dir(&path).unwrap();
             Self(path)
         }
         fn project(&self, template: &str) -> PathBuf {
             let path = self.0.join("sample");
-            let args = vec!["new".into(), "sample".into(), "--template".into(), template.into(), "--path".into(), path.clone().into_os_string()];
+            let args = vec![
+                "new".into(),
+                "sample".into(),
+                "--template".into(),
+                template.into(),
+                "--path".into(),
+                path.clone().into_os_string(),
+            ];
             run(&args).unwrap();
             path
         }
     }
-    impl Drop for Temp { fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); } }
+    impl Drop for Temp {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
 
     fn args(words: &[&str], path: &Path) -> Vec<OsString> {
         let mut values: Vec<_> = words.iter().map(OsString::from).collect();
@@ -554,13 +829,22 @@ mod tests {
             let main = read_file(&root.join("src/main.rs")).unwrap();
             assert!(main.contains("run_with_factory"));
             if template == "minimal" {
-                assert!(!manifest.contains("sqlite") && !main.contains("isolated_test_environment(true)"));
+                assert!(
+                    !manifest.contains("sqlite")
+                        && !main.contains("isolated_test_environment(true)")
+                );
             } else {
-                assert!(main.contains("Sqlite::in_memory") && root.join("migrations/1_create.sql").is_file());
+                assert!(
+                    main.contains("Sqlite::in_memory")
+                        && root.join("migrations/1_create.sql").is_file()
+                );
             }
             if template == "enterprise" {
                 let auth = read_file(&root.join("src/authentication.rs")).unwrap();
-                assert!(auth.contains("EnvironmentSecretProvider") && auth.contains("Access::Authenticated"));
+                assert!(
+                    auth.contains("EnvironmentSecretProvider")
+                        && auth.contains("Access::Authenticated")
+                );
             }
         }
     }
@@ -570,13 +854,49 @@ mod tests {
         let temporary = Temp::new();
         let root = temporary.project("minimal");
         run(&args(&["add", "module", "orders"], &root)).unwrap();
-        run(&args(&["generate", "endpoint", "list", "--module", "orders", "--method", "GET", "--route", "/v1/orders", "--access", "public"], &root)).unwrap();
-        assert!(read_file(&root.join("src/modules/mod.rs")).unwrap().contains("let api = orders::register(api);"));
-        assert!(read_file(&root.join("src/modules/orders/mod.rs")).unwrap().contains("let api = list::register(api);"));
+        run(&args(
+            &[
+                "generate",
+                "endpoint",
+                "list",
+                "--module",
+                "orders",
+                "--method",
+                "GET",
+                "--route",
+                "/v1/orders",
+                "--access",
+                "public",
+            ],
+            &root,
+        ))
+        .unwrap();
+        assert!(read_file(&root.join("src/modules/mod.rs"))
+            .unwrap()
+            .contains("let api = orders::register(api);"));
+        assert!(read_file(&root.join("src/modules/orders/mod.rs"))
+            .unwrap()
+            .contains("let api = list::register(api);"));
         let endpoint = read_file(&root.join("src/modules/orders/list.rs")).unwrap();
         assert!(endpoint.contains("NOT_IMPLEMENTED") && endpoint.contains("Access::Public, 200"));
         let before = read_file(&root.join(STATE_FILE)).unwrap();
-        assert!(run(&args(&["generate", "endpoint", "duplicate", "--module", "orders", "--method", "GET", "--route", "/v1/orders", "--access", "public"], &root)).is_err());
+        assert!(run(&args(
+            &[
+                "generate",
+                "endpoint",
+                "duplicate",
+                "--module",
+                "orders",
+                "--method",
+                "GET",
+                "--route",
+                "/v1/orders",
+                "--access",
+                "public"
+            ],
+            &root
+        ))
+        .is_err());
         assert_eq!(before, read_file(&root.join(STATE_FILE)).unwrap());
         assert!(!root.join("src/modules/orders/duplicate.rs").exists());
     }
@@ -585,10 +905,25 @@ mod tests {
     fn invalid_names_paths_and_implicit_access_do_not_write() {
         let temporary = Temp::new();
         let root = temporary.project("minimal");
-        for name in ["../escape", "mod", "con", "lpt1", "orders.rs", "UpperCase", "x;bad"] {
+        for name in [
+            "../escape",
+            "mod",
+            "con",
+            "lpt1",
+            "orders.rs",
+            "UpperCase",
+            "x;bad",
+        ] {
             assert!(run(&args(&["add", "module", name], &root)).is_err());
         }
-        assert!(run(&args(&["generate", "endpoint", "list", "--module", "hello", "--method", "GET", "--route", "/new"], &root)).is_err());
+        assert!(run(&args(
+            &[
+                "generate", "endpoint", "list", "--module", "hello", "--method", "GET", "--route",
+                "/new"
+            ],
+            &root
+        ))
+        .is_err());
         assert!(!root.join("src/modules/hello/list.rs").exists());
         assert!(!valid_route("/a\";panic!()"));
         assert!(!valid_route("/health/live"));
@@ -602,7 +937,14 @@ mod tests {
         let target = root.join("src/modules/hello/custom.rs");
         fs::write(&target, "user content").unwrap();
         let state = read_file(&root.join(STATE_FILE)).unwrap();
-        assert!(run(&args(&["generate", "endpoint", "custom", "--module", "hello", "--method", "GET", "--route", "/custom", "--access", "public"], &root)).is_err());
+        assert!(run(&args(
+            &[
+                "generate", "endpoint", "custom", "--module", "hello", "--method", "GET",
+                "--route", "/custom", "--access", "public"
+            ],
+            &root
+        ))
+        .is_err());
         assert_eq!(read_file(&target).unwrap(), "user content");
         assert_eq!(read_file(&root.join(STATE_FILE)).unwrap(), state);
         fs::write(root.join("src/modules/mod.rs"), "user code").unwrap();
@@ -615,7 +957,23 @@ mod tests {
     fn route_patterns_and_cross_method_capture_conflicts_fail_before_writes() {
         let temporary = Temp::new();
         let root = temporary.project("minimal");
-        run(&args(&["generate", "endpoint", "get_item", "--module", "hello", "--method", "GET", "--route", "/items/{id}", "--access", "public"], &root)).unwrap();
+        run(&args(
+            &[
+                "generate",
+                "endpoint",
+                "get_item",
+                "--module",
+                "hello",
+                "--method",
+                "GET",
+                "--route",
+                "/items/{id}",
+                "--access",
+                "public",
+            ],
+            &root,
+        ))
+        .unwrap();
         let state = read_file(&root.join(STATE_FILE)).unwrap();
         let registry = read_file(&root.join("src/modules/hello/mod.rs")).unwrap();
         for (name, method, route) in [
@@ -626,13 +984,39 @@ mod tests {
             ("catch_all", "GET", "/items/{*rest}"),
             ("empty_segment", "GET", "/items//extra"),
         ] {
-            assert!(run(&args(&["generate", "endpoint", name, "--module", "hello", "--method", method, "--route", route, "--access", "public"], &root)).is_err());
+            assert!(run(&args(
+                &[
+                    "generate", "endpoint", name, "--module", "hello", "--method", method,
+                    "--route", route, "--access", "public"
+                ],
+                &root
+            ))
+            .is_err());
             assert!(!root.join(format!("src/modules/hello/{name}.rs")).exists());
             assert_eq!(read_file(&root.join(STATE_FILE)).unwrap(), state);
-            assert_eq!(read_file(&root.join("src/modules/hello/mod.rs")).unwrap(), registry);
+            assert_eq!(
+                read_file(&root.join("src/modules/hello/mod.rs")).unwrap(),
+                registry
+            );
         }
         // The same path with the same capture names remains valid across methods.
-        run(&args(&["generate", "endpoint", "update_item", "--module", "hello", "--method", "POST", "--route", "/items/{id}", "--access", "public"], &root)).unwrap();
+        run(&args(
+            &[
+                "generate",
+                "endpoint",
+                "update_item",
+                "--module",
+                "hello",
+                "--method",
+                "POST",
+                "--route",
+                "/items/{id}",
+                "--access",
+                "public",
+            ],
+            &root,
+        ))
+        .unwrap();
         assert!(root.join("src/modules/hello/update_item.rs").is_file());
         assert!(valid_route("/"));
     }
@@ -641,7 +1025,17 @@ mod tests {
     fn dry_run_and_pinned_source_are_deterministic_and_write_nothing() {
         let temporary = Temp::new();
         let target = temporary.0.join("planned");
-        let result = run(&args(&["new", "planned", "--dry-run", "--apikit-rev", "0123456789012345678901234567890123456789"], &target)).unwrap();
+        let result = run(&args(
+            &[
+                "new",
+                "planned",
+                "--dry-run",
+                "--apikit-rev",
+                "0123456789012345678901234567890123456789",
+            ],
+            &target,
+        ))
+        .unwrap();
         assert_eq!(result["written"], false);
         assert!(!target.exists());
         assert!(run(&args(&["new", "planned", "--apikit-rev", "main"], &target)).is_err());

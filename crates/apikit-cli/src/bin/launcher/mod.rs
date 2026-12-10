@@ -234,7 +234,11 @@ pub(super) async fn main() -> ExitCode {
             return ExitCode::from(error.code);
         }
     };
-    if launch.args.first().is_some_and(|command| scaffold::handles(command)) {
+    if launch
+        .args
+        .first()
+        .is_some_and(|command| scaffold::handles(command))
+    {
         if launch.args.iter().any(|arg| arg == "--help" || arg == "-h") {
             help();
             return ExitCode::SUCCESS;
@@ -244,29 +248,52 @@ pub(super) async fn main() -> ExitCode {
                 if launch.machine() {
                     println!("{report}");
                 } else {
-                    println!("{} {}: {}", report["command"].as_str().unwrap_or("generation"),
-                        if report["dry_run"] == true { "planned" } else { "written" },
-                        report["path"].as_str().unwrap_or(""));
+                    println!(
+                        "{} {}: {}",
+                        report["command"].as_str().unwrap_or("generation"),
+                        if report["dry_run"] == true {
+                            "planned"
+                        } else {
+                            "written"
+                        },
+                        report["path"].as_str().unwrap_or("")
+                    );
                     if let Some(files) = report["files"].as_array() {
-                        for file in files { println!("  {}", file.as_str().unwrap_or("")); }
+                        for file in files {
+                            println!("  {}", file.as_str().unwrap_or(""));
+                        }
                     }
-                    if let Some(next) = report["next"].as_str() { println!("{next}"); }
+                    if let Some(next) = report["next"].as_str() {
+                        println!("{next}");
+                    }
                 }
                 return ExitCode::SUCCESS;
-            },
+            }
             Err(error) => {
-                error_report(launch.machine(), launch.args[0].to_str().unwrap_or("generate"), &error);
+                error_report(
+                    launch.machine(),
+                    launch.args[0].to_str().unwrap_or("generate"),
+                    &error,
+                );
                 return ExitCode::from(error.code);
-            },
+            }
         }
     }
-    if launch.args.first().is_some_and(|command| workflow::handles(command)) {
+    if launch
+        .args
+        .first()
+        .is_some_and(|command| workflow::handles(command))
+    {
         return match workflow::run(&launch).await {
             Ok(code) => ExitCode::from(code),
             Err(error) => {
-                error_report(launch.machine(), launch.args[0].to_str().unwrap_or("workflow"), &error);
+                error_report(
+                    launch.machine(),
+                    launch.args[0].to_str().unwrap_or("workflow"),
+                    &error,
+                );
                 ExitCode::from(error.code)
-            },
+            }
         };
     }
     let command = if launch.watch.is_some() {
@@ -430,7 +457,14 @@ async fn build(
     shutdown: &mut Shutdown,
     observation: Option<&mut Observation>,
 ) -> Result<PathBuf, LaunchError> {
-    build_with_options(launch, &workflow::CargoOptions::default(), timeout, shutdown, observation).await
+    build_with_options(
+        launch,
+        &workflow::CargoOptions::default(),
+        timeout,
+        shutdown,
+        observation,
+    )
+    .await
 }
 
 async fn build_with_options(

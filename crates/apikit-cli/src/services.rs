@@ -11,12 +11,17 @@ pub struct RunnerServices {
 
 impl Default for RunnerServices {
     fn default() -> Self {
-        Self { secret_provider: Arc::new(EnvironmentSecretProvider), live: None }
+        Self {
+            secret_provider: Arc::new(EnvironmentSecretProvider),
+            live: None,
+        }
     }
 }
 
 impl RunnerServices {
-    pub fn new() -> Self { Self::default() }
+    pub fn new() -> Self {
+        Self::default()
+    }
     pub fn with_secret_provider(mut self, provider: Arc<dyn SecretProvider>) -> Self {
         self.secret_provider = provider;
         self

@@ -2,10 +2,10 @@
 use crate::{
     inputs::{self, PreparedRequest, RequestSpec},
     report::{CaseReport, CaseResult, StepReport, TestReport},
-    RunnerServices,
     selection::{self, Selection},
     transport,
     validation::{PreparedChecks, ResponseChecks},
+    RunnerServices,
 };
 use apikit::{Access, Api, Endpoint};
 use serde::Deserialize;
@@ -33,7 +33,11 @@ pub struct FixtureStep {
 
 impl FixtureStep {
     pub fn new(request: RequestSpec, expected: u16) -> Self {
-        Self { request, expected, checks: ResponseChecks::default() }
+        Self {
+            request,
+            expected,
+            checks: ResponseChecks::default(),
+        }
     }
 }
 
@@ -120,12 +124,16 @@ impl TestSuite {
         for case in &self.cases {
             case.request.validate().map_err(RunnerError::usage)?;
             if case.setup.len() > MAX_STEPS || case.teardown.len() > MAX_STEPS {
-                return Err(RunnerError::usage("fixture setup/teardown exceeds 16 steps per phase"));
+                return Err(RunnerError::usage(
+                    "fixture setup/teardown exceeds 16 steps per phase",
+                ));
             }
             for step in case.setup.iter().chain(&case.teardown) {
                 step.request.validate().map_err(RunnerError::usage)?;
                 if !(100..=599).contains(&step.expected) {
-                    return Err(RunnerError::usage("fixture step expected status must be 100..=599"));
+                    return Err(RunnerError::usage(
+                        "fixture step expected status must be 100..=599",
+                    ));
                 }
                 PreparedChecks::new(&step.checks, None).map_err(RunnerError::usage)?;
             }
@@ -236,7 +244,8 @@ pub async fn run_suite_with_services<F>(
     options: RunOptions,
     services: RunnerServices,
 ) -> Result<TestReport, RunnerError>
-where F: Fn() -> Api,
+where
+    F: Fn() -> Api,
 {
     run_with_api_services(factory(), Some(&factory), suite, options, &services).await
 }
@@ -437,7 +446,9 @@ pub(crate) async fn run_with_api_services(
             return Err(RunnerError::usage("fixture setup/teardown requires a local per-case factory; live and shared modes cannot execute steps"));
         }
         if let Some(target) = &services.live {
-            target.url(&fixture.request.path).map_err(RunnerError::usage)?;
+            target
+                .url(&fixture.request.path)
+                .map_err(RunnerError::usage)?;
         }
         let read_only = fixture.request.read_only() && !has_steps;
         case.reason = fixture.skip;
@@ -447,9 +458,13 @@ pub(crate) async fn run_with_api_services(
             case.hint = Some("Use an isolated local fixture with --allow-write for mutations.");
         }
         if case.reason.is_none() && !read_only && !(options.allow_write && api.is_isolated_test()) {
-            case.reason = Some("write test or fixture steps require isolated resources and --allow-write".into());
+            case.reason = Some(
+                "write test or fixture steps require isolated resources and --allow-write".into(),
+            );
             case.error_code = Some("write_not_enabled");
-            case.hint = Some("Select disposable resources in the app factory and explicitly use --allow-write.");
+            case.hint = Some(
+                "Select disposable resources in the app factory and explicitly use --allow-write.",
+            );
         }
         if case.reason.is_some() && case.error_code.is_none() {
             case.error_code = Some("fixture_skipped");
@@ -461,16 +476,49 @@ pub(crate) async fn run_with_api_services(
             Some(
                 fixture
                     .request
-                    .prepare_with_provider(api.is_isolated_test(), options.allow_write, services.secret_provider.as_ref(), &credentials)
-                    .await.map_err(RunnerError::usage)?,
+                    .prepare_with_provider(
+                        api.is_isolated_test(),
+                        options.allow_write,
+                        services.secret_provider.as_ref(),
+                        &credentials,
+                    )
+                    .await
+                    .map_err(RunnerError::usage)?,
             )
         };
-        if let Some(request) = &request { account_prepared(request, &mut prepared_bytes)?; }
+        if let Some(request) = &request {
+            account_prepared(request, &mut prepared_bytes)?;
+        }
         let (setup, teardown) = if request.is_some() {
-            (prepare_steps(fixture.setup, &endpoints, services, &credentials, &mut prepared_bytes).await?,
-             prepare_steps(fixture.teardown, &endpoints, services, &credentials, &mut prepared_bytes).await?)
-        } else { (Vec::new(), Vec::new()) };
-        plans.push(Plan { case, request, checks, read_only, setup, teardown });
+            (
+                prepare_steps(
+                    fixture.setup,
+                    &endpoints,
+                    services,
+                    &credentials,
+                    &mut prepared_bytes,
+                )
+                .await?,
+                prepare_steps(
+                    fixture.teardown,
+                    &endpoints,
+                    services,
+                    &credentials,
+                    &mut prepared_bytes,
+                )
+                .await?,
+            )
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        plans.push(Plan {
+            case,
+            request,
+            checks,
+            read_only,
+            setup,
+            teardown,
+        });
     }
     let deadline = Duration::from_millis(options.timeout_ms);
     let mut cases = Vec::with_capacity(plans.len());
@@ -517,13 +565,37 @@ pub(crate) async fn run_with_api_services(
             match case_api.build().await {
                 Ok(running) => {
                     let running = Arc::new(running);
-                    let setup_ok = execute_steps(&mut plan.case, std::mem::take(&mut plan.setup), &running, options.local, deadline, true).await;
+                    let setup_ok = execute_steps(
+                        &mut plan.case,
+                        std::mem::take(&mut plan.setup),
+                        &running,
+                        options.local,
+                        deadline,
+                        true,
+                    )
+                    .await;
                     if setup_ok {
-                        execute_plan(&mut plan.case, &plan.checks, &running, request, options.local, deadline).await;
+                        execute_plan(
+                            &mut plan.case,
+                            &plan.checks,
+                            &running,
+                            request,
+                            options.local,
+                            deadline,
+                        )
+                        .await;
                     }
                     // Teardown is best-effort through every declared step even
                     // after setup, assertion or earlier cleanup-step failure.
-                    execute_steps(&mut plan.case, std::mem::take(&mut plan.teardown), &running, options.local, deadline, false).await;
+                    execute_steps(
+                        &mut plan.case,
+                        std::mem::take(&mut plan.teardown),
+                        &running,
+                        options.local,
+                        deadline,
+                        false,
+                    )
+                    .await;
                     if transport::shutdown(running).await.is_err() {
                         plan.case.runtime_error("resource shutdown failed");
                     }
@@ -590,7 +662,14 @@ async fn execute_plan(
     local: bool,
     deadline: Duration,
 ) {
-    let result = transport::dispatch(running.router(), prepared.request, local, deadline, Some(running.clone())).await;
+    let result = transport::dispatch(
+        running.router(),
+        prepared.request,
+        local,
+        deadline,
+        Some(running.clone()),
+    )
+    .await;
     record_response(case, checks, result, &prepared.redactor);
 }
 
@@ -604,10 +683,27 @@ fn record_response(
         Ok(response) => {
             case.actual = Some(response.status);
             case.duration_ms = Some(response.ms);
-            case.request_id = response.headers.get("x-request-id").and_then(|value| value.to_str().ok()).map(|value| redactor.redact_str(value));
-            case.failures = checks.failures(response.status, case.expected, &response.headers, &response.body, response.ms)
-                .into_iter().map(|failure| redactor.redact_str(&failure)).collect();
-            case.result = if case.failures.is_empty() { CaseResult::Passed } else { CaseResult::Failed };
+            case.request_id = response
+                .headers
+                .get("x-request-id")
+                .and_then(|value| value.to_str().ok())
+                .map(|value| redactor.redact_str(value));
+            case.failures = checks
+                .failures(
+                    response.status,
+                    case.expected,
+                    &response.headers,
+                    &response.body,
+                    response.ms,
+                )
+                .into_iter()
+                .map(|failure| redactor.redact_str(&failure))
+                .collect();
+            case.result = if case.failures.is_empty() {
+                CaseResult::Passed
+            } else {
+                CaseResult::Failed
+            };
             if !case.failures.is_empty() {
                 case.error_code = Some("assertion_failed");
                 case.hint = Some("Review expected status/schema/assertions; status success alone does not prove business behavior.");
@@ -621,52 +717,106 @@ fn record_response(
 
 fn account_prepared(prepared: &PreparedRequest, total: &mut usize) -> Result<(), RunnerError> {
     use hyper::body::Body as _;
-    let body = prepared.request.body().size_hint().upper().unwrap_or(inputs::MAX_INPUT as u64) as usize;
-    let headers = prepared.request.headers().iter().map(|(name, value)| name.as_str().len() + value.as_bytes().len()).sum::<usize>();
+    let body = prepared
+        .request
+        .body()
+        .size_hint()
+        .upper()
+        .unwrap_or(inputs::MAX_INPUT as u64) as usize;
+    let headers = prepared
+        .request
+        .headers()
+        .iter()
+        .map(|(name, value)| name.as_str().len() + value.as_bytes().len())
+        .sum::<usize>();
     *total = total.saturating_add(body).saturating_add(headers);
     if *total > MAX_PREPARED_BYTES {
-        return Err(RunnerError::usage("prepared fixture requests exceed the 16 MiB suite limit; narrow the selected cases"));
+        return Err(RunnerError::usage(
+            "prepared fixture requests exceed the 16 MiB suite limit; narrow the selected cases",
+        ));
     }
     Ok(())
 }
 
 async fn prepare_steps(
-    steps: Vec<FixtureStep>, endpoints: &[Endpoint], services: &RunnerServices,
-    context: &apikit::core::OperationContext, total: &mut usize,
+    steps: Vec<FixtureStep>,
+    endpoints: &[Endpoint],
+    services: &RunnerServices,
+    context: &apikit::core::OperationContext,
+    total: &mut usize,
 ) -> Result<Vec<StepPlan>, RunnerError> {
     let mut plans = Vec::with_capacity(steps.len());
     for step in steps {
         let endpoint = find_endpoint(endpoints, &step.request.method, &step.request.path)
             .filter(|_| step.request.method != "HEAD");
-        let checks = PreparedChecks::for_endpoint(&step.checks, endpoint, step.expected).map_err(RunnerError::usage)?;
-        let request = step.request.prepare_with_provider(true, true, services.secret_provider.as_ref(), context)
-            .await.map_err(RunnerError::usage)?;
+        let checks = PreparedChecks::for_endpoint(&step.checks, endpoint, step.expected)
+            .map_err(RunnerError::usage)?;
+        let request = step
+            .request
+            .prepare_with_provider(true, true, services.secret_provider.as_ref(), context)
+            .await
+            .map_err(RunnerError::usage)?;
         account_prepared(&request, total)?;
-        plans.push(StepPlan { expected: step.expected, request, checks });
+        plans.push(StepPlan {
+            expected: step.expected,
+            request,
+            checks,
+        });
     }
     Ok(plans)
 }
 
 async fn execute_steps(
-    parent: &mut CaseReport, steps: Vec<StepPlan>, running: &Arc<apikit::RunningApi>,
-    local: bool, deadline: Duration, setup: bool,
+    parent: &mut CaseReport,
+    steps: Vec<StepPlan>,
+    running: &Arc<apikit::RunningApi>,
+    local: bool,
+    deadline: Duration,
+    setup: bool,
 ) -> bool {
     let mut ok = true;
     for (index, step) in steps.into_iter().enumerate() {
-        let mut case = CaseReport::pending(String::new(), step.request.request.method().to_string(), "<fixture-step>".into(), step.expected);
+        let mut case = CaseReport::pending(
+            String::new(),
+            step.request.request.method().to_string(),
+            "<fixture-step>".into(),
+            step.expected,
+        );
         if !setup || ok {
-            execute_plan(&mut case, &step.checks, running, step.request, local, deadline).await;
+            execute_plan(
+                &mut case,
+                &step.checks,
+                running,
+                step.request,
+                local,
+                deadline,
+            )
+            .await;
             if case.result != CaseResult::Passed {
                 ok = false;
-                parent.runtime_error(if setup { "fixture setup step failed; main request was not executed" } else { "fixture teardown step failed" });
-                parent.error_code = Some(if setup { "fixture_setup_failed" } else { "fixture_teardown_failed" });
-                parent.hint = Some("Inspect setup/teardown step results; resource shutdown is still attempted.");
+                parent.runtime_error(if setup {
+                    "fixture setup step failed; main request was not executed"
+                } else {
+                    "fixture teardown step failed"
+                });
+                parent.error_code = Some(if setup {
+                    "fixture_setup_failed"
+                } else {
+                    "fixture_teardown_failed"
+                });
+                parent.hint = Some(
+                    "Inspect setup/teardown step results; resource shutdown is still attempted.",
+                );
             }
         } else {
             case.reason = Some("earlier setup step failed".into());
         }
         let report = StepReport::from_case(index + 1, case);
-        if setup { parent.setup.push(report); } else { parent.teardown.push(report); }
+        if setup {
+            parent.setup.push(report);
+        } else {
+            parent.teardown.push(report);
+        }
     }
     ok
 }
