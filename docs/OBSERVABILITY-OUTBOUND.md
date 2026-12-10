@@ -27,9 +27,13 @@ Repeated registration of the same kind/name returns the existing series.
 
 `OperationMetrics::start()` returns an owning observation. Completing it records
 one outcome and duration; dropping it records cancellation and decrements active
-exactly once. HTTP starts before admission and finishes at response headers,
-including rejection, extraction errors and deadline responses. It does not
-measure inbound response streaming or TCP connection lifetime. Outbound metrics
+exactly once. HTTP starts before admission; admitted responses now finish at
+body EOF/error/drop, cancellation or deadline (ADR 0016). Pre-dispatch capacity
+rejections and generated terminal timeout/cancellation problems finish at headers
+so their bounded error bodies remain readable. Header creation remains a separate
+trace event. Retaining an unconsumed response retains active count and permits;
+dropping it records cancellation. This measures body production/consumption by
+the local transport, not remote receipt or TCP lifetime. Outbound metrics
 finish after the bounded response body has been consumed. Observation guards
 also work around application-owned dependency calls without spawning tasks.
 

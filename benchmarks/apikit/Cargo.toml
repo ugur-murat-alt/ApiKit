@@ -1,0 +1,36 @@
+[package]
+name = "apikit-bench-managed"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+apikit = { path = "../../crates/apikit", default-features = false }
+axum.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+async-trait = "0.1"
+
+[features]
+default = []
+macros = ["apikit/macros"]
+postgres = ["apikit/postgres"]
+sqlite = ["apikit/sqlite"]
+mysql = ["apikit/mysql"]
+sql-migrate = ["apikit/sql-migrate"]
+cache = ["apikit/cache"]
+cache-memory = ["apikit/cache-memory"]
+cache-redis = ["apikit/cache-redis"]
+cache-layered = ["apikit/cache-layered"]
+traffic = ["apikit/traffic"]
+rate-limit = ["apikit/rate-limit"]
+idempotency = ["apikit/idempotency"]
+http-cache = ["apikit/http-cache"]
+http-client = ["apikit/http-client"]
+auth-api-key = ["apikit/auth-api-key"]
+auth-jwt = ["apikit/auth-jwt"]
+auth-oidc = ["apikit/auth-oidc"]
+prometheus = ["apikit/prometheus"]
+opentelemetry = ["apikit/opentelemetry"]

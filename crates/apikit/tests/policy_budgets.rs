@@ -156,6 +156,7 @@ async fn profile_capacity_is_shared_and_rejection_releases_global_permit() {
         .unwrap()
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
+    to_bytes(response.into_body(), 4096).await.unwrap();
     assert_eq!(
         send(running.router(), "/second").await.status(),
         StatusCode::OK,

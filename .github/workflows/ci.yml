@@ -75,6 +75,16 @@ jobs:
       - run: cargo test --locked -p apikit --all-targets
       - run: cargo test --locked -p apikit --all-targets --all-features
       - run: cargo clippy --locked -p apikit --all-targets --all-features
+  lifecycle-soak:
+    needs: source-checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      # Ordinary suites retain the explicit ignore; this job executes the
+      # sustained fixture against owned resources, never an external endpoint.
+      - run: cargo test --locked -p apikit --test lifecycle_soak -- --ignored
   verify:
     needs: source-checks
     strategy:

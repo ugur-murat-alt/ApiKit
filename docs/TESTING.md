@@ -65,6 +65,31 @@ Complete combined CI before accepting the integration. Broader P0/P1 work still 
 
 ## Benchmark design
 
+### ADR 0016 implementation
+
+The [isolated benchmark workspace](PERFORMANCE.md) now implements paired
+raw-Axum/base/head release measurement, exact successful RTT quantiles,
+CPU/RSS sampling, separate allocation profiles, binary size and feature/dependency
+inventory. Correctness/parity and committed-source gates precede measurement.
+Its seven Python regressions cover quantiles/empty samples, HTTP framing, DHAT
+aggregation, labels, exact problem parity and bounded worker cleanup. Broad Rust
+validation and measurements run in GitHub Actions; failed/skipped jobs remain
+visible. Shared-runner numbers do not close the acceptance targets below.
+
+| Added source | Behavioral risk |
+|---|---|
+| `apikit-core/tests/automatic_recovery.rs` | Pre-I/O validation, explicit opt-in, capped backoff/finite attempts, hysteresis, unsupported hooks, dependencies/failed-start handles, duplicate/failed admission, cancellation/cycle timeout, 512-cycle ownership, incident preservation across resupervision/abort and post-hook dependency failure |
+| `apikit/tests/response_streams.rs` | Global/profile/endpoint permits through body lifetime, trailers/size hints, pending-body deadline wake, parent cancellation/error accounting, ready-frame cancellation and native HEAD |
+| `apikit/tests/application_lifecycle.rs` | Existing supervisor shared with app/poller, early closed admission, task-before-resource order, failure/force reporting, configuration validation, real loopback connection capacity and forced stream drain |
+| `apikit/tests/lifecycle_soak.rs` | Up to 20 seconds/16 workers of consumed/dropped/cancelled/failing bodies, permit reuse, fixed metric cardinality, terminal counters, every producer dropped before one resource stop, no retained fixture handles |
+
+The soak has an explicit ordinary-suite ignore because it is sustained work.
+The dedicated `lifecycle-soak` Rust CI job runs it with `--ignored`; a normal
+suite's ignored result is not its evidence. Its deadline/iteration caps keep
+memory and work bounded. It validates ownership, not a process-RSS ceiling or a
+multi-day production soak. Body completion is now required before asserting
+terminal metrics or shutdown; existing tests retain prior security assertions.
+
 Compare bare Axum and APIKit with equivalent handlers, payloads, auth, logging, size/concurrency limits and workload. Measure minimal abstraction overhead separately. Use release builds and report rustc/dependency versions, hardware/runtime threads, warm-up, repeated trials, p50/p95/p99, throughput/errors, CPU/RSS/peak, allocation counts where practical, binary size, compile time and dependency graph. Include cache hit/miss, pool pressure and failure behavior; control logging and connection reuse. Publish raw results and uncertainty.
 
 No roadmap performance target is currently measured. CLI `--max-ms` measures dispatch plus bounded body capture, excluding resource startup/shutdown; in-process trace and loopback network overhead differ. It is an assertion threshold, not a production benchmark. Any load test must be opt-in, use authorized test instances and bound concurrency/duration.
@@ -125,7 +150,7 @@ evidence; consult the exact head/run record before treating them as verified.
 
 ## Combined PR #9–#11 verification
 
-The current union is **31 feature configurations and 42 jobs**. Earlier per-PR counts above are historical. Every old feature row/job is retained. New combined rows are `auth-api-key,rate-limit,idempotency,http-cache,cache-memory,prometheus` (executes `integration_identity_traffic`) and `auth-oidc,rate-limit,idempotency,http-cache,cache-redis,opentelemetry` (feature-isolation compilation). The existing SQLite/data row also executes `data_observability`. Full Linux/Windows all-feature jobs execute the new suites; core jobs execute identity/audit, trace and resilience observation cases. Real-service, macro/trybuild and CLI gates remain intact.
+The PR #9–#11 union was **31 feature configurations and 42 jobs**. ADR 0016 retains every row/job and adds explicit lifecycle soak, giving **43 Rust CI jobs**, plus the independent seven-job performance workflow. Combined identity/traffic rows, SQLite/data observation, Linux/Windows all-feature, core, real-service, macro/trybuild and CLI gates remain intact. Earlier per-PR counts above are historical.
 
 `integration_identity_traffic` has twelve real-router cases for principal/tenant/issuer isolation, typed authorization before cache/replay/304/HEAD, concurrent duplicate ownership, delayed expiry, global auth/quota rejection metrics, parent deadline/cancellation, pre-I/O metric registration and verified audit trace/redaction. `identity_audit_bridge`, `operation_trace`, `resilience_observability`, `data_observability`, and additions to OIDC/outbound suites complete thirty new integration cases. See the [ledger](INTEGRATION-PRS-9-10-11.md) for the mapping and VERIFICATION for execution evidence. Tests use owned local fixtures and disposable services only; passing status is never inferred from source declarations.
 

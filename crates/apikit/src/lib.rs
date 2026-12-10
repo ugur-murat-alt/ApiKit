@@ -26,6 +26,7 @@ pub mod resilience;
 #[cfg(feature = "schema-validation")]
 mod schema_validation;
 pub mod secrets;
+mod server;
 pub mod telemetry;
 mod trace;
 #[cfg(feature = "traffic")]

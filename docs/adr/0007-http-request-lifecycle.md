@@ -21,6 +21,18 @@ Normalize unmanaged error responses without reading their bodies. `ApiError` use
 - Deadlines/cancellation cannot undo a committed side effect. Non-yielding CPU code, detached jobs, network disconnect detection, streaming response lifetimes, dependency pools and server-drain bounds are outside this change. Unknown-length request body limits are enforced as data is consumed, not by eager buffering.
 - Bounded traces and request spans record actual framework decisions with static labels and route patterns. Metrics and distributed-context propagation remain separate work. No performance claim is made without a benchmark.
 
+## ADR 0016 amendment
+
+The coordinator and restrictive policy ordering above are retained. Completion
+ownership now moves into the response body: existing scoped permits, original
+deadline, cancellation and terminal observation remain until EOF/error/drop.
+Native HEAD and trailers are preserved. Generated bounded timeout/rejection
+problems stay readable; a post-header failure terminates the stream. Additive
+LifecycleConfig supplies bounded server/connection/task ownership. This
+supersedes the header-completion and unbounded-stream/drain limitations of the
+original increment; CPU isolation and arbitrary detached work remain excluded.
+See [ADR 0016](0016-performance-lifecycle.md) for compatibility and evidence.
+
 ## References
 
 - [Axum MatchedPath and request extensions](https://docs.rs/axum/latest/axum/extract/struct.MatchedPath.html)

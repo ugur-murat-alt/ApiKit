@@ -157,6 +157,7 @@ async fn macro_contract_registry_and_real_router_share_metadata() {
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    drop(response);
     running.shutdown().await.unwrap();
 }
 

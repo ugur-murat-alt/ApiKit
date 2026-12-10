@@ -54,6 +54,7 @@ async fn validates_json_and_sets_request_id() {
         .unwrap();
     assert_eq!(response.status(), StatusCode::CREATED);
     assert!(response.headers().contains_key("x-request-id"));
+    drop(response);
     let response = running
         .router()
         .oneshot(post(r#"{"name":""}"#))
@@ -110,6 +111,7 @@ async fn protected_endpoint_is_not_executed_on_denial() {
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    drop(response);
     running.shutdown().await.unwrap();
 }
 #[tokio::test]
@@ -136,6 +138,7 @@ async fn request_deadline_is_enforced() {
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    drop(response);
     running.shutdown().await.unwrap();
 }
 #[test]
@@ -193,12 +196,14 @@ async fn access_policy_is_per_method_not_per_path() {
         .await
         .unwrap();
     assert_eq!(read.status(), StatusCode::OK);
+    drop(read);
     let write = running
         .router()
         .oneshot(post(r#"{"name":"Ada"}"#))
         .await
         .unwrap();
     assert_eq!(write.status(), StatusCode::UNAUTHORIZED);
+    drop(write);
     running.shutdown().await.unwrap();
 }
 
@@ -223,6 +228,7 @@ async fn body_size_limit_rejects_oversized_request() {
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    drop(response);
     running.shutdown().await.unwrap();
 }
 
@@ -326,6 +332,7 @@ async fn pagination_validates_query_and_overfetch() {
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    drop(response);
     running.shutdown().await.unwrap();
 }
 
@@ -348,5 +355,6 @@ async fn trace_records_validation_rejection_without_body() {
         .events()
         .iter()
         .any(|event| event.stage == "validation_json" && event.outcome == "rejected"));
+    drop(response);
     running.shutdown().await.unwrap();
 }

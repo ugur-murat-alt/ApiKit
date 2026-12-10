@@ -18,6 +18,81 @@ At `6593ab2`, [Rust CI 48542675859](https://github.com/ugur-murat-alt/ApiKit/act
 
 At `5cf9339`, the complete [Contract and SDK workflow 48543827318](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48543827318) passed, including committed snapshot drift, actual base comparison, real diff fixtures, both locked generated-client builds, live API acceptance and artifact upload. The [Rust workflow 48543827319](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48543827319) passed source/lock formatting, core gates, the isolated macro/trybuild/renamed-dependency gate and default pagination tests. It exposed two defects: scoped quota retained a non-Sync request reference across await, and a tiny schema byte limit rewrote a framework 413 problem as 500. The follow-up passes only an owned trusted-scope snapshot across quota awaits and gives validated error problems a bounded 4 KiB minimum allowance, retaining request/success limits and malformed/oversized response rejection. Assertions are preserved; dedicated problem-limit regressions are added. This partial Rust run is not whole-head success; final combined results and tested commit are tracked in [PR #13 checks](https://github.com/ugur-murat-alt/ApiKit/pull/13/checks).
 
+## Current increment — performance and bounded lifecycle (ADR 0016)
+
+Base: merged PR #12, main `6c45df09cc0177f2991fa6bca8173c607a760b07`.
+Branch: `perf/benchmarks-lifecycle`, [PR #14](https://github.com/ugur-murat-alt/ApiKit/pull/14).
+Measurement infrastructure is the first commit; lifecycle changes follow.
+The subsequent private `Arc<Registry>` change is based on executed DHAT evidence,
+not an assumed speedup. This increment does not inherit PR #12's green status.
+
+Local checks are source/contract review, whitespace/TOML/YAML inspection and the
+benchmark's seven Python measurement regressions. Cargo/rustfmt are unavailable
+in this authoring environment; no local Rust build/check/test/clippy is claimed.
+The first CI source gates generate the reviewed lock/format corrections while
+remaining failed. Generated corrections are not passing test results.
+
+Correctness gates retain all existing 42 Rust CI jobs and add one explicitly
+executed 20-second bounded lifecycle soak (43 jobs). A separate performance
+workflow has one source gate, one paired Axum/base/head measurement/allocation
+job and five optional-feature jobs. The exact candidate's execution evidence and
+raw artifacts are tracked on [PR #14 checks](https://github.com/ugur-murat-alt/ApiKit/pull/14/checks).
+The baseline measurements below do not verify a later source revision.
+
+New behavior coverage: 13 automatic recovery cases, six response-body cases,
+seven application task/server ownership cases and the explicit sustained-load
+fixture. Existing tests consume/drop response bodies before asserting terminal
+accounting or shutdown, retaining their authentication/traffic/cleanup assertions.
+Recovery tests include finite backoff, flapping, failed admission, resupervision,
+cancelled attempts, post-hook dependency failure and 512 polling cycles; these are bounded regressions, not
+production-duration operational acceptance.
+
+[PERFORMANCE](docs/PERFORMANCE.md) records methodology, initial measurements and
+artifact provenance. At `fc88f7c`, 32 registered resources added 259 allocations
+and 19,096 allocated bytes per request, exactly attributed to registry clone
+stacks. The lifecycle changes themselves cost four allocations and 880 bytes
+per request in the same experiment. Sharing only the facade's immutable registry
+addresses that measured clone cost; its post-change measurements belong to the
+exact candidate's performance run and PR report. No throughput target, RSS
+ceiling or production-readiness claim is made. No merge or publication is performed.
+
+The complete pre-optimization [performance run 48542710878](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48542710878)
+at `fc88f7c855ef8281163e70221141c0cd52d3fe3b` passed **7/7 jobs**: matched raw/base/head
+runtime, separate allocation instrumentation, exercised in-process metrics and
+five enabled-unused feature profiles. The main and candidate harness digests
+matched and the registry dependency/checksum audit passed. Downloaded paired
+artifact `16405560007` and allocation artifact `16403554751` matched their
+published SHA-256 digests; detailed tables and attribution reproduction are in
+PERFORMANCE. Whole-PR baseline/main and subsequent optimization results must
+remain distinct.
+
+At the same pre-optimization revision, [Rust run 48542710802](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48542710802)
+passed **43/43 jobs**: Linux/Windows core, HTTP and workspace/CLI, all 31 feature
+configurations, four real-service jobs and the explicit 20-second soak. The
+independent core suites passed 123 tests per platform, including all 12 recovery
+cases then present. This is baseline evidence, not validation of later changes.
+
+A final source audit identified one additional recovery-budget case: the same
+`DependencyUnavailable` result can mean either pre-hook rejection or a dependency
+degrading during post-hook verification. Refunding every such result could erase
+a consumed attempt. The follow-up conservatively retains reserved attempts for
+that ambiguous status, preserves dependency skipping before scheduling, and adds
+a paused regression proving repeated post-hook dependency failures exhaust the
+configured budget. This thirteenth recovery case requires the follow-up CI; the
+earlier 43/43 result does not cover it.
+
+Initial `c9552a4` source gates: [Rust run 48542339055](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48542339055)
+and [performance run 48542339226](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48542339226)
+failed the expected committed-lock/format checks; dependent jobs were skipped.
+The benchmark Python suite passed 7/7. Generated correction artifacts
+`16403437892` (`22e2cbb640dfe2f35b4a6e0c29df5db57ca095e5e7df8361db9fba7a779b1920`)
+and `16404890319` (`19f7f4f3b68e0f20d738453b318131a9c0ea334019ced1c72fa0112a70405270`)
+were SHA-256 verified before applying Cargo/rustfmt output. Main retains every
+package version/checksum, adding only the direct existing `http-body` edge;
+the isolated benchmark lock removes unrelated CLI/dev packages and adds its two
+local fixtures. Its registry solution remains a subset of main's. No assertion
+or quality gate was relaxed; these failed runs are not Rust-test evidence.
+
 ## Historical integration — PRs #9, #10 and #11
 
 Base main: `82c80d3b99e07bc6f110a76e2e79f4282f157c5d`. Branch: `integration/pr-9-10-11`. Source histories are preserved; no merge to main or package publication is performed. [Integration decisions and regression mapping](docs/INTEGRATION-PRS-9-10-11.md).
