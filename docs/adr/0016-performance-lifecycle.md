@@ -114,6 +114,11 @@ returning success is insufficient. Recovery state/attempt exhaustion is
 inspectable. Unavailable dependencies, unsupported recovery and resources that
 never started cannot trigger uncontrolled retries or replacement.
 
+A dependency already unavailable before scheduling suppresses repair. Once an
+attempt is reserved, an ambiguous dependency-failure result remains charged:
+the hook may have run before the dependency degraded during verification. A
+dependency flap cannot refund an executed attempt and evade the finite budget.
+
 On-demand probes continue to report actual observations. Hysteresis must not
 turn an unhealthy observation into a fabricated healthy result. Published
 resource handles stay immutable, driver-native reconnection stays with the

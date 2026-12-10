@@ -563,7 +563,6 @@ impl RecoveryTracker {
             recovery,
             RecoveryStatus::Healthy
                 | RecoveryStatus::Busy
-                | RecoveryStatus::DependencyUnavailable
                 | RecoveryStatus::Closed
                 | RecoveryStatus::Disabled
                 | RecoveryStatus::NotRunning
@@ -574,6 +573,8 @@ impl RecoveryTracker {
             self.next_attempt = previous.next_attempt;
             self.snapshot.last_recovery = Some(recovery);
         } else {
+            // DependencyUnavailable can be the post-hook verification result,
+            // so refunding it would allow dependency flaps to evade the budget.
             // Normal backoff begins at attempt completion. Drop/abort keeps
             // the reserved attempt and its conservative cancellation evidence.
             self.record_attempt(recovery);

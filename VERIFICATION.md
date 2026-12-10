@@ -21,12 +21,12 @@ job and five optional-feature jobs. The exact candidate's execution evidence and
 raw artifacts are tracked on [PR #14 checks](https://github.com/ugur-murat-alt/ApiKit/pull/14/checks).
 The baseline measurements below do not verify a later source revision.
 
-New behavior coverage: 12 automatic recovery cases, six response-body cases,
+New behavior coverage: 13 automatic recovery cases, six response-body cases,
 seven application task/server ownership cases and the explicit sustained-load
 fixture. Existing tests consume/drop response bodies before asserting terminal
 accounting or shutdown, retaining their authentication/traffic/cleanup assertions.
 Recovery tests include finite backoff, flapping, failed admission, resupervision,
-cancelled attempts and 512 polling cycles; these are bounded regressions, not
+cancelled attempts, post-hook dependency failure and 512 polling cycles; these are bounded regressions, not
 production-duration operational acceptance.
 
 [PERFORMANCE](docs/PERFORMANCE.md) records methodology, initial measurements and
@@ -47,6 +47,21 @@ artifact `16405560007` and allocation artifact `16403554751` matched their
 published SHA-256 digests; detailed tables and attribution reproduction are in
 PERFORMANCE. Whole-PR baseline/main and subsequent optimization results must
 remain distinct.
+
+At the same pre-optimization revision, [Rust run 48542710802](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48542710802)
+passed **43/43 jobs**: Linux/Windows core, HTTP and workspace/CLI, all 31 feature
+configurations, four real-service jobs and the explicit 20-second soak. The
+independent core suites passed 123 tests per platform, including all 12 recovery
+cases then present. This is baseline evidence, not validation of later changes.
+
+A final source audit identified one additional recovery-budget case: the same
+`DependencyUnavailable` result can mean either pre-hook rejection or a dependency
+degrading during post-hook verification. Refunding every such result could erase
+a consumed attempt. The follow-up conservatively retains reserved attempts for
+that ambiguous status, preserves dependency skipping before scheduling, and adds
+a paused regression proving repeated post-hook dependency failures exhaust the
+configured budget. This thirteenth recovery case requires the follow-up CI; the
+earlier 43/43 result does not cover it.
 
 Initial `c9552a4` source gates: [Rust run 48542339055](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48542339055)
 and [performance run 48542339226](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48542339226)

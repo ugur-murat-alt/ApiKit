@@ -188,7 +188,10 @@ become permission to repair. Failed-start resources have no replacement path.
 
 `unhealthy_threshold` consecutive failing polling observations are required
 before repair. Attempts have capped exponential delays measured from attempt
-completion and a finite allowance per failure episode. Only
+completion and a finite allowance per failure episode. An unavailable dependency
+observed before scheduling skips repair. After an attempt is reserved, a later
+`DependencyUnavailable` result conservatively consumes it: that result can also
+follow a hook whose dependency degraded during post-recovery verification. Only
 `healthy_threshold` consecutive positive polling observations re-arm that
 allowance; a successful hook, one intermittent healthy sample, or an `Unprobed`
 result cannot reset it. Live health remains independent of these counters.

@@ -590,3 +590,83 @@ async fn aborting_owner_during_recovery_retains_reserved_attempt() {
     stop_tasks(resumed).await;
     assert!(running.shutdown().await.is_empty());
 }
+
+#[tokio::test(start_paused = true)]
+async fn dependency_failure_after_hook_does_not_refund_automatic_attempts() {
+    struct DisruptsDependency {
+        inner: Adapter,
+        parent: Arc<State>,
+    }
+
+    #[async_trait]
+    impl Resource for DisruptsDependency {
+        type Handle = ();
+
+        async fn start(&self, registry: &Registry) -> Result<(), ResourceError> {
+            self.inner.start(registry).await
+        }
+
+        async fn stop(&self, handle: Arc<()>) -> Result<(), ResourceError> {
+            self.inner.stop(handle).await
+        }
+
+        async fn health(&self, handle: Arc<()>) -> Result<Option<()>, ResourceError> {
+            self.inner.health(handle).await
+        }
+
+        async fn recover(&self, handle: Arc<()>) -> Result<RecoveryOutcome, ResourceError> {
+            let result = self.inner.recover(handle).await;
+            self.parent.healthy.store(false, Ordering::SeqCst);
+            result
+        }
+    }
+
+    let parent = Arc::new(State::default());
+    let child = Arc::new(State::default());
+    parent.healthy.store(true, Ordering::SeqCst);
+    let mut graph = ResourceGraph::default();
+    let parent_adapter = Adapter::new(&parent, Repair::Succeed);
+    graph.add(ResourceSpec::new("parent", parent_adapter));
+    graph.add(
+        ResourceSpec::new(
+            "child",
+            DisruptsDependency {
+                inner: Adapter::new(&child, Repair::Succeed),
+                parent: parent.clone(),
+            },
+        )
+        .depends_on("parent")
+        .recovery_timeout(Duration::from_secs(1))
+        .automatic_recovery(RecoveryPolicy {
+            initial_backoff: Duration::from_secs(1),
+            max_backoff: Duration::from_secs(1),
+            max_attempts: 2,
+        }),
+    );
+    let running = graph.start().await.unwrap();
+    let health = running.health_view();
+    let mut tasks = TaskSupervisor::new(1).unwrap();
+    health.supervise(&mut tasks, polling()).unwrap();
+    settle().await;
+    assert_eq!(child.calls.lock().unwrap().len(), 1);
+    assert_eq!(health.automatic_recovery()[0].attempts, 1);
+    assert_eq!(
+        health.automatic_recovery()[0].last_recovery,
+        Some(RecoveryStatus::DependencyUnavailable)
+    );
+    // Each hook makes its dependency unavailable only after admission. Restoring
+    // that dependency must not grant another uncounted repair of the child.
+    for _ in 0..5 {
+        parent.healthy.store(true, Ordering::SeqCst);
+        child.healthy.store(false, Ordering::SeqCst);
+        next_poll().await;
+    }
+    assert_eq!(child.calls.lock().unwrap().len(), 2);
+    assert_eq!(health.automatic_recovery()[0].attempts, 2);
+    assert_eq!(
+        health.automatic_recovery()[0].status,
+        AutomaticRecoveryStatus::Exhausted
+    );
+    stop_tasks(tasks).await;
+    assert!(running.shutdown().await.is_empty());
+}

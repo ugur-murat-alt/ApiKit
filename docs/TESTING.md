@@ -78,7 +78,7 @@ visible. Shared-runner numbers do not close the acceptance targets below.
 
 | Added source | Behavioral risk |
 |---|---|
-| `apikit-core/tests/automatic_recovery.rs` | Pre-I/O validation, explicit opt-in, capped backoff/finite attempts, hysteresis, unsupported hooks, dependencies/failed-start handles, duplicate/failed admission, cancellation/cycle timeout, 512-cycle ownership, incident preservation across resupervision/abort |
+| `apikit-core/tests/automatic_recovery.rs` | Pre-I/O validation, explicit opt-in, capped backoff/finite attempts, hysteresis, unsupported hooks, dependencies/failed-start handles, duplicate/failed admission, cancellation/cycle timeout, 512-cycle ownership, incident preservation across resupervision/abort and post-hook dependency failure |
 | `apikit/tests/response_streams.rs` | Global/profile/endpoint permits through body lifetime, trailers/size hints, pending-body deadline wake, parent cancellation/error accounting, ready-frame cancellation and native HEAD |
 | `apikit/tests/application_lifecycle.rs` | Existing supervisor shared with app/poller, early closed admission, task-before-resource order, failure/force reporting, configuration validation, real loopback connection capacity and forced stream drain |
 | `apikit/tests/lifecycle_soak.rs` | Up to 20 seconds/16 workers of consumed/dropped/cancelled/failing bodies, permit reuse, fixed metric cardinality, terminal counters, every producer dropped before one resource stop, no retained fixture handles |
