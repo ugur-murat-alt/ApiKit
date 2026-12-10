@@ -10,9 +10,11 @@ Base main: `82c80d3b99e07bc6f110a76e2e79f4282f157c5d`. Branch: `integration/pr-9
 | `9e7f4fe9a45ff48378eb02b1e171508d2d8478b3` | #10 | [48442427442](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48442427442) |
 | `c0aa290335a48509632d8962b77ef3bc971d340e` | #11 | [48443324905](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48443324905) |
 
-The combined revision is verified by its own [integration workflow](https://github.com/ugur-murat-alt/ApiKit/actions?query=branch%3Aintegration%2Fpr-9-10-11), not inherited green status. The source union retains all 18 authentication, 17 observability and 22 traffic feature configurations (shared rows counted once), and adds two cross-module rows: **31 feature configurations, 42 jobs overall**. Existing Linux/Windows default/all-feature/no-default, strict core Clippy, trybuild, CLI and four disposable real-service gates remain.
+The combined revision is verified by its own [integration PR #12 checks](https://github.com/ugur-murat-alt/ApiKit/pull/12/checks), not inherited green status. The source union retains all 18 authentication, 17 observability and 22 traffic feature configurations (shared rows counted once), and adds two cross-module rows: **31 feature configurations, 42 jobs overall**. Existing Linux/Windows default/all-feature/no-default, strict core Clippy, trybuild, CLI and four disposable real-service gates remain.
 
 Thirty new targeted regression cases cover identity/audit/trace, data/resilience observations and twelve real-router cross-module invariants. All original test sources are retained. Cargo/rustfmt are unavailable in the authoring environment; local work is source review, TOML/YAML/lock consistency and whitespace/history inspection, not a build/test claim. CI-generated source corrections, failed runs and skipped jobs are reported separately and do not relax any gate. Final integration PR checks identify the exact tested head and job outcomes.
+
+Initial combined head `8782358` reached [run 48448038210](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48448038210). Committed locked resolution passed; rustfmt failed, so downstream jobs were skipped. Artifact `16355144005` was verified against SHA-256 `547f8ed4d316c135aa729c1e795a6eaff13ce28a001aea2ab4614880f55854a6` before applying its exact formatting output. No dependency correction, test assertion change or quality-gate relaxation was made. This source-only run does not verify the new regression behavior.
 
 ## Source-PR evidence and historical correction records
 

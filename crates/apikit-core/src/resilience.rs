@@ -1,9 +1,9 @@
 //! Explicit, dependency-scoped resilience for awaited operations.
-use crate::{OperationContext, OperationError};
 use crate::metrics::{
-    Metrics, MetricsError, OperationKind, OperationMetrics, OperationObservation,
-    OperationOutcome, ResilienceEvent,
+    Metrics, MetricsError, OperationKind, OperationMetrics, OperationObservation, OperationOutcome,
+    ResilienceEvent,
 };
+use crate::{OperationContext, OperationError};
 use rand::Rng;
 use serde::Deserialize;
 use std::{
@@ -367,7 +367,8 @@ impl ResilienceManager {
             return;
         };
         if let (Some(dependency), Ok(sample)) = (self.dependencies.get(name), self.snapshot(name)) {
-            let _ = metrics.record_dependency_snapshot(sample, dependency.policy.max_in_flight as u64);
+            let _ =
+                metrics.record_dependency_snapshot(sample, dependency.policy.max_in_flight as u64);
         }
     }
 
@@ -462,13 +463,10 @@ impl ResilienceManager {
                 .dependencies
                 .get(name)
                 .ok_or(ResilienceError::UnknownDependency)?;
-            let _permit = dependency
-                .permits
-                .try_acquire()
-                .map_err(|_| {
-                    self.record(name, ResilienceEvent::BulkheadRejected);
-                    ResilienceError::Capacity
-                })?;
+            let _permit = dependency.permits.try_acquire().map_err(|_| {
+                self.record(name, ResilienceEvent::BulkheadRejected);
+                ResilienceError::Capacity
+            })?;
             self.sample(name);
             let attempts = match mode {
                 OperationMode::Once => 1,
@@ -560,7 +558,9 @@ impl DependencyObservation<'_> {
                 | Err(ResilienceError::Closed) => OperationOutcome::Cancelled,
                 Err(ResilienceError::Operation(OperationError::Deadline))
                 | Err(ResilienceError::AttemptTimeout) => OperationOutcome::Deadline,
-                Err(ResilienceError::Capacity | ResilienceError::CircuitOpen) => OperationOutcome::Rejected,
+                Err(ResilienceError::Capacity | ResilienceError::CircuitOpen) => {
+                    OperationOutcome::Rejected
+                }
                 Err(_) => OperationOutcome::Failure,
             });
         }
@@ -583,7 +583,10 @@ pub struct ResilienceResource {
 impl ResilienceResource {
     pub fn new(policies: BTreeMap<String, DependencyPolicy>) -> Result<Self, ResilienceError> {
         validate_policies(&policies)?;
-        Ok(Self { policies, metrics: None })
+        Ok(Self {
+            policies,
+            metrics: None,
+        })
     }
 
     /// Reserve deployment-time series before resource I/O. The started manager
@@ -605,9 +608,12 @@ impl crate::Resource for ResilienceResource {
         &self,
         _dependencies: &crate::Registry,
     ) -> Result<Self::Handle, crate::ResourceError> {
-        let manager = ResilienceManager::new(self.policies.clone()).map_err(|_| crate::ResourceError)?;
+        let manager =
+            ResilienceManager::new(self.policies.clone()).map_err(|_| crate::ResourceError)?;
         match &self.metrics {
-            Some(metrics) => manager.with_metrics(metrics).map_err(|_| crate::ResourceError),
+            Some(metrics) => manager
+                .with_metrics(metrics)
+                .map_err(|_| crate::ResourceError),
             None => Ok(manager),
         }
     }

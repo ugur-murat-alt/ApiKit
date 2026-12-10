@@ -472,13 +472,17 @@ fn default_oidc_transport_uses_managed_public_egress_policy() {
             Err(AuthenticationError::InvalidConfiguration)
         ));
     }
-    let config = oidc_config().allow_jwks_origin("https://127.0.0.1").unwrap();
+    let config = oidc_config()
+        .allow_jwks_origin("https://127.0.0.1")
+        .unwrap();
     assert!(matches!(
         OidcAuthenticator::new(config),
         Err(AuthenticationError::InvalidConfiguration)
     ));
     // Enterprise/custom sources retain their explicit trust boundary.
-    let config = oidc_config().allow_jwks_origin("https://127.0.0.1").unwrap();
+    let config = oidc_config()
+        .allow_jwks_origin("https://127.0.0.1")
+        .unwrap();
     let source = Arc::new(SequenceSource::new([]));
     assert!(OidcAuthenticator::with_source(config, source.clone()).is_ok());
     assert_eq!(source.calls(), 0);
@@ -520,7 +524,10 @@ async fn oidc_discovery_and_keys_receive_one_trace_deadline_and_cancellation() {
     assert_eq!(contexts.len(), 2);
     for context in contexts.iter() {
         assert_eq!(context.deadline(), operation.deadline());
-        assert_eq!(context.trace_context().unwrap().trace_id(), trace.trace_id());
+        assert_eq!(
+            context.trace_context().unwrap().trace_id(),
+            trace.trace_id()
+        );
     }
     cancellation.cancel();
     for context in contexts.iter() {

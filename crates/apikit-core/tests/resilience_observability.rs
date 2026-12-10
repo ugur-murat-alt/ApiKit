@@ -36,15 +36,26 @@ async fn observed_resilience_counts_attempts_rejections_and_drop_without_new_dea
     .unwrap()
     .with_metrics(&metrics)
     .unwrap();
-    let observed = metrics.operation(OperationKind::Resilience, "storage").unwrap();
+    let observed = metrics
+        .operation(OperationKind::Resilience, "storage")
+        .unwrap();
     let calls = Cell::new(0);
     assert_eq!(
         manager
-            .execute("storage", &context(1_000), OperationMode::Repeatable, || {
-                calls.set(calls.get() + 1);
-                let result = if calls.get() == 1 { Err(AttemptError::Transient) } else { Ok(7) };
-                async move { result }
-            })
+            .execute(
+                "storage",
+                &context(1_000),
+                OperationMode::Repeatable,
+                || {
+                    calls.set(calls.get() + 1);
+                    let result = if calls.get() == 1 {
+                        Err(AttemptError::Transient)
+                    } else {
+                        Ok(7)
+                    };
+                    async move { result }
+                }
+            )
             .await,
         Ok(7)
     );
@@ -56,7 +67,9 @@ async fn observed_resilience_counts_attempts_rejections_and_drop_without_new_dea
     assert_eq!(observed.snapshot().active, 1);
     assert_eq!(observed.snapshot().resilience_state.unwrap().available, 0);
     assert_eq!(
-        manager.execute("storage", &long, OperationMode::Once, || async { Ok(()) }).await,
+        manager
+            .execute("storage", &long, OperationMode::Once, || async { Ok(()) })
+            .await,
         Err(ResilienceError::Capacity)
     );
     drop(held);
@@ -65,11 +78,19 @@ async fn observed_resilience_counts_attempts_rejections_and_drop_without_new_dea
     cancelled.cancel();
     let cancelled = OperationContext::new(long.deadline(), cancelled);
     assert_eq!(
-        manager.execute("storage", &cancelled, OperationMode::Once, || async { Ok(()) }).await,
+        manager
+            .execute("storage", &cancelled, OperationMode::Once, || async {
+                Ok(())
+            })
+            .await,
         Err(ResilienceError::Operation(OperationError::Cancelled))
     );
     assert_eq!(
-        manager.execute("storage", &context(0), OperationMode::Once, || async { Ok(()) }).await,
+        manager
+            .execute("storage", &context(0), OperationMode::Once, || async {
+                Ok(())
+            })
+            .await,
         Err(ResilienceError::Operation(OperationError::Deadline))
     );
 
@@ -77,9 +98,18 @@ async fn observed_resilience_counts_attempts_rejections_and_drop_without_new_dea
     assert_eq!(snapshot.started, 5);
     assert_eq!(snapshot.completed, 5);
     assert_eq!(snapshot.active, 0);
-    assert_eq!(snapshot.resilience_events[ResilienceEvent::Attempt as usize], 3);
-    assert_eq!(snapshot.resilience_events[ResilienceEvent::Retry as usize], 1);
-    assert_eq!(snapshot.resilience_events[ResilienceEvent::BulkheadRejected as usize], 1);
+    assert_eq!(
+        snapshot.resilience_events[ResilienceEvent::Attempt as usize],
+        3
+    );
+    assert_eq!(
+        snapshot.resilience_events[ResilienceEvent::Retry as usize],
+        1
+    );
+    assert_eq!(
+        snapshot.resilience_events[ResilienceEvent::BulkheadRejected as usize],
+        1
+    );
     assert_eq!(snapshot.outcomes[OperationOutcome::Success as usize], 1);
     assert_eq!(snapshot.outcomes[OperationOutcome::Rejected as usize], 1);
     assert_eq!(snapshot.outcomes[OperationOutcome::Cancelled as usize], 2);
@@ -95,7 +125,10 @@ async fn observed_attempt_timeout_and_circuit_rejection_match_native_state() {
         "dependency".into(),
         DependencyPolicy {
             attempt_timeout_ms: 5,
-            circuit: Some(CircuitPolicy { failure_threshold: 1, cooldown_ms: 100 }),
+            circuit: Some(CircuitPolicy {
+                failure_threshold: 1,
+                cooldown_ms: 100,
+            }),
             ..DependencyPolicy::default()
         },
     )]))
@@ -103,18 +136,41 @@ async fn observed_attempt_timeout_and_circuit_rejection_match_native_state() {
     .with_metrics(&metrics)
     .unwrap();
     assert_eq!(
-        manager.execute("dependency", &context(50), OperationMode::Once, || pending::<Result<(), AttemptError>>()).await,
+        manager
+            .execute(
+                "dependency",
+                &context(50),
+                OperationMode::Once,
+                || pending::<Result<(), AttemptError>>()
+            )
+            .await,
         Err(ResilienceError::AttemptTimeout)
     );
     assert_eq!(
-        manager.execute("dependency", &context(50), OperationMode::Once, || async { Ok(()) }).await,
+        manager
+            .execute("dependency", &context(50), OperationMode::Once, || async {
+                Ok(())
+            })
+            .await,
         Err(ResilienceError::CircuitOpen)
     );
     let snapshot = metrics.snapshot().operations.pop().unwrap();
-    assert_eq!(snapshot.resilience_events[ResilienceEvent::Attempt as usize], 1);
-    assert_eq!(snapshot.resilience_events[ResilienceEvent::AttemptTimeout as usize], 1);
-    assert_eq!(snapshot.resilience_events[ResilienceEvent::CircuitRejected as usize], 1);
-    assert_eq!(snapshot.resilience_state.unwrap().circuit, CircuitMetricState::Open);
+    assert_eq!(
+        snapshot.resilience_events[ResilienceEvent::Attempt as usize],
+        1
+    );
+    assert_eq!(
+        snapshot.resilience_events[ResilienceEvent::AttemptTimeout as usize],
+        1
+    );
+    assert_eq!(
+        snapshot.resilience_events[ResilienceEvent::CircuitRejected as usize],
+        1
+    );
+    assert_eq!(
+        snapshot.resilience_state.unwrap().circuit,
+        CircuitMetricState::Open
+    );
     assert_eq!(snapshot.active, 0);
 }
 
@@ -122,7 +178,8 @@ async fn observed_attempt_timeout_and_circuit_rejection_match_native_state() {
 async fn resource_owned_resilience_reuses_reserved_series_and_observes_shutdown() {
     let metrics = Metrics::new(1).unwrap();
     let resource = ResilienceResource::new(BTreeMap::from([(
-        "storage".into(), DependencyPolicy::default(),
+        "storage".into(),
+        DependencyPolicy::default(),
     )]))
     .unwrap()
     .with_metrics(&metrics)
@@ -130,8 +187,16 @@ async fn resource_owned_resilience_reuses_reserved_series_and_observes_shutdown(
     let mut graph = ResourceGraph::default();
     graph.add(ResourceSpec::new("resilience", resource));
     let running = graph.start().await.unwrap();
-    let manager = running.registry().get::<ResilienceManager>("resilience").unwrap();
-    manager.execute("storage", &context(1_000), OperationMode::Once, || async { Ok(()) }).await.unwrap();
+    let manager = running
+        .registry()
+        .get::<ResilienceManager>("resilience")
+        .unwrap();
+    manager
+        .execute("storage", &context(1_000), OperationMode::Once, || async {
+            Ok(())
+        })
+        .await
+        .unwrap();
     assert!(running.shutdown().await.is_empty());
     let snapshot = metrics.snapshot();
     assert_eq!(snapshot.operations.len(), 1);

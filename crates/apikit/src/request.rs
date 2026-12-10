@@ -5,8 +5,8 @@ use crate::{
     Access, ApiError, ApiResult, TraceCapture,
 };
 use apikit_core::identity::{AuthorizationPolicy, PrincipalContext};
-use apikit_core::OperationContext;
 use apikit_core::metrics::{OperationMetrics, OperationObservation, OperationOutcome};
+use apikit_core::OperationContext;
 use async_trait::async_trait;
 use axum::{
     extract::{MatchedPath, Request, State},
@@ -126,7 +126,9 @@ pub(crate) async fn manage(
     if runtime.authenticator.is_some() {
         // Verified applications obtain traffic scope only from this dispatch's
         // principal. Legacy applications retain their explicit trusted adapter.
-        request.extensions_mut().remove::<crate::traffic::TrustedScope>();
+        request
+            .extensions_mut()
+            .remove::<crate::traffic::TrustedScope>();
     }
     let started = Instant::now();
     let trace = request.extensions().get::<TraceCapture>().cloned();
@@ -181,8 +183,13 @@ pub(crate) async fn manage(
         }),
         finished: false,
     };
-    let context = RequestContext { id: id.clone(), deadline };
-    let operation = context.operation_context(&cancellation).with_trace_context(trace_context.clone());
+    let context = RequestContext {
+        id: id.clone(),
+        deadline,
+    };
+    let operation = context
+        .operation_context(&cancellation)
+        .with_trace_context(trace_context.clone());
     request.extensions_mut().insert(context);
     request.extensions_mut().insert(operation.clone());
     request.extensions_mut().insert(cancellation.clone());
@@ -270,7 +277,10 @@ pub(crate) async fn manage(
                 if let Some(trace) = &trace {
                     trace.record(deadline_scope.deadline_stage(), "exceeded");
                 }
-                (deadline_scope.deadline_error().into_response(), "deadline_exceeded")
+                (
+                    deadline_scope.deadline_error().into_response(),
+                    "deadline_exceeded",
+                )
             }
             Ok(response) => (response, "completed"),
         }
@@ -282,10 +292,16 @@ pub(crate) async fn manage(
     if response.status() == StatusCode::UNAUTHORIZED && runtime.access != Access::Public {
         if let Some(authenticator) = &runtime.authenticator {
             let challenge = authentication_response(
-                AuthenticationError::InvalidCredentials, authenticator.security_scheme(),
+                AuthenticationError::InvalidCredentials,
+                authenticator.security_scheme(),
             );
-            if let Some(value) = challenge.headers().get(axum::http::header::WWW_AUTHENTICATE) {
-                response.headers_mut().insert(axum::http::header::WWW_AUTHENTICATE, value.clone());
+            if let Some(value) = challenge
+                .headers()
+                .get(axum::http::header::WWW_AUTHENTICATE)
+            {
+                response
+                    .headers_mut()
+                    .insert(axum::http::header::WWW_AUTHENTICATE, value.clone());
             }
         }
     }

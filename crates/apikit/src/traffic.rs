@@ -2,8 +2,16 @@
 //!
 //! Identity verification belongs to the authentication provider. This module
 //! never derives a tenant or principal from a header, cookie, IP or request body.
+#[cfg(any(feature = "rate-limit", feature = "idempotency"))]
+use crate::core::metrics::OperationOutcome;
+#[cfg(any(
+    feature = "rate-limit",
+    feature = "idempotency",
+    feature = "http-cache"
+))]
+use crate::core::metrics::{OperationKind, OperationMetrics};
 use crate::{
-    core::{Registry, metrics::Metrics},
+    core::{metrics::Metrics, Registry},
     integrations::{
         cache::{CacheError, CacheStore, ScopedKey},
         coordination::CoordinationStore,
@@ -17,10 +25,6 @@ use axum::{
     middleware::Next,
     response::{IntoResponse, Response},
 };
-#[cfg(any(feature = "rate-limit", feature = "idempotency", feature = "http-cache"))]
-use crate::core::metrics::{OperationKind, OperationMetrics};
-#[cfg(any(feature = "rate-limit", feature = "idempotency"))]
-use crate::core::metrics::OperationOutcome;
 use sha2::{Digest, Sha256};
 use std::{fmt, future::Future, sync::Arc, time::Duration};
 
@@ -44,9 +48,7 @@ impl TrustedScope {
     /// Project a current verified principal without changing identity or tenant.
     /// Tenant-scoped traffic requires an actual tenant; no default is invented.
     /// Principals without a tenant remain valid for ordinary authenticated work.
-    pub fn from_principal(
-        principal: &crate::auth::PrincipalContext,
-    ) -> Result<Self, InvalidScope> {
+    pub fn from_principal(principal: &crate::auth::PrincipalContext) -> Result<Self, InvalidScope> {
         principal.check_validity().map_err(|_| InvalidScope)?;
         let tenant = principal.tenant().ok_or(InvalidScope)?;
         Self::from_verified_identity(tenant.as_str(), principal.identity().opaque_key())
@@ -298,7 +300,12 @@ impl RateRule {
         Ok(())
     }
 
-    fn build(&self, registry: &Registry, metrics: Option<&Metrics>, name: &str) -> Result<BoundRate, AppError> {
+    fn build(
+        &self,
+        registry: &Registry,
+        metrics: Option<&Metrics>,
+        name: &str,
+    ) -> Result<BoundRate, AppError> {
         Ok(BoundRate {
             limiter: Arc::new(
                 crate::rate_limit::RateLimiter::new(
@@ -551,7 +558,9 @@ impl TrafficConfig {
         metrics: Option<&Metrics>,
         routes: impl IntoIterator<Item = (&'a Endpoint, &'a TrafficPolicy)>,
     ) -> Result<(), AppError> {
-        let Some(metrics) = metrics else { return Ok(()); };
+        let Some(metrics) = metrics else {
+            return Ok(());
+        };
         #[cfg(feature = "rate-limit")]
         {
             if self.global.is_some() {
@@ -561,7 +570,11 @@ impl TrafficConfig {
                 traffic_metric(Some(metrics), OperationKind::RateLimit, "principal")?;
             }
             for (name, _) in &self.profiles {
-                traffic_metric(Some(metrics), OperationKind::RateLimit, &format!("policy:{name}"))?;
+                traffic_metric(
+                    Some(metrics),
+                    OperationKind::RateLimit,
+                    &format!("policy:{name}"),
+                )?;
             }
         }
         for (endpoint, policy) in routes {
@@ -583,7 +596,11 @@ impl TrafficConfig {
         Ok(())
     }
 
-    pub(crate) fn build(&self, registry: &Registry, metrics: Option<&Metrics>) -> Result<TrafficRuntime, AppError> {
+    pub(crate) fn build(
+        &self,
+        registry: &Registry,
+        metrics: Option<&Metrics>,
+    ) -> Result<TrafficRuntime, AppError> {
         let resilience = self
             .resilience
             .as_ref()
@@ -619,7 +636,12 @@ impl TrafficConfig {
             profiles: self
                 .profiles
                 .iter()
-                .map(|(n, r)| Ok((n.clone(), r.build(registry, metrics, &format!("policy:{n}"))?)))
+                .map(|(n, r)| {
+                    Ok((
+                        n.clone(),
+                        r.build(registry, metrics, &format!("policy:{n}"))?,
+                    ))
+                })
                 .collect::<Result<_, AppError>>()?,
             resilience,
         })
@@ -752,7 +774,10 @@ impl TrafficRuntime {
                 }
             }
             if let Some(rate) = &policy.rate {
-                rates.push((format!("endpoint:{operation}"), rate.build(registry, self.metrics.as_ref(), &name)?));
+                rates.push((
+                    format!("endpoint:{operation}"),
+                    rate.build(registry, self.metrics.as_ref(), &name)?,
+                ));
             }
             if let Some(rate) = &self.principal {
                 rates.push(("principal".into(), rate.clone()));
@@ -784,7 +809,9 @@ impl TrafficRuntime {
             #[cfg(feature = "idempotency")]
             idempotency_metrics: if policy.idempotency.is_some() {
                 traffic_metric(self.metrics.as_ref(), OperationKind::Idempotency, &name)?
-            } else { None },
+            } else {
+                None
+            },
             #[cfg(feature = "http-cache")]
             cache: policy
                 .cache
@@ -793,10 +820,17 @@ impl TrafficRuntime {
                     let cache = crate::http_cache::HttpCache::new(
                         rule.backend.get(registry)?,
                         rule.policy.clone(),
-                    ).map_err(|_| invalid("invalid HTTP cache policy or backend"))?;
-                    let cache = if let Some(handle) = traffic_metric(self.metrics.as_ref(), OperationKind::Cache, &name)? {
-                        cache.with_metrics(handle).map_err(|_| invalid("invalid HTTP cache metric binding"))?
-                    } else { cache };
+                    )
+                    .map_err(|_| invalid("invalid HTTP cache policy or backend"))?;
+                    let cache = if let Some(handle) =
+                        traffic_metric(self.metrics.as_ref(), OperationKind::Cache, &name)?
+                    {
+                        cache
+                            .with_metrics(handle)
+                            .map_err(|_| invalid("invalid HTTP cache metric binding"))?
+                    } else {
+                        cache
+                    };
                     Ok::<_, AppError>(Arc::new(cache))
                 })
                 .transpose()?,
@@ -877,34 +911,39 @@ impl RouteTraffic {
     ) -> Option<Response> {
         let observation = rate.metrics.as_ref().map(OperationMetrics::start);
         let response = async {
-        let namespace = digest(&[b"rate", self.namespace.as_bytes(), dimension.as_bytes()]);
-        let key = match scoped_key(&namespace, "bucket", rate.scope, identity) {
-            Ok(k) => k,
-            Err(e) => return Some(e.into_response()),
-        };
-        match guarded(
-            self.resilience.as_ref(),
-            budget,
-            rate.limiter.check(&key, budget),
-            classify_cache,
-        )
-        .await
-        {
-            Ok(crate::rate_limit::RateDecision::Allowed { .. }) => None,
-            Ok(crate::rate_limit::RateDecision::Limited { retry_after }) => Some(retry_response(
-                StatusCode::TOO_MANY_REQUESTS,
-                "rate_limit_exceeded",
-                "Request quota exceeded.",
-                retry_after,
-            )),
-            Err(GuardError::Operation(error)) => Some(cache_error(error).into_response()),
-            Err(GuardError::Resilience(error)) => Some(ApiError::from(error).into_response()),
+            let namespace = digest(&[b"rate", self.namespace.as_bytes(), dimension.as_bytes()]);
+            let key = match scoped_key(&namespace, "bucket", rate.scope, identity) {
+                Ok(k) => k,
+                Err(e) => return Some(e.into_response()),
+            };
+            match guarded(
+                self.resilience.as_ref(),
+                budget,
+                rate.limiter.check(&key, budget),
+                classify_cache,
+            )
+            .await
+            {
+                Ok(crate::rate_limit::RateDecision::Allowed { .. }) => None,
+                Ok(crate::rate_limit::RateDecision::Limited { retry_after }) => {
+                    Some(retry_response(
+                        StatusCode::TOO_MANY_REQUESTS,
+                        "rate_limit_exceeded",
+                        "Request quota exceeded.",
+                        retry_after,
+                    ))
+                }
+                Err(GuardError::Operation(error)) => Some(cache_error(error).into_response()),
+                Err(GuardError::Resilience(error)) => Some(ApiError::from(error).into_response()),
+            }
         }
-        }.await;
+        .await;
         if let Some(observation) = observation {
             let outcome = match &response {
                 None => OperationOutcome::Success,
-                Some(response) if response.status() == StatusCode::TOO_MANY_REQUESTS => OperationOutcome::Rejected,
+                Some(response) if response.status() == StatusCode::TOO_MANY_REQUESTS => {
+                    OperationOutcome::Rejected
+                }
                 Some(response) => response_outcome(response, budget),
             };
             observation.finish(outcome);
@@ -935,8 +974,13 @@ impl RouteTraffic {
         }
         #[cfg(feature = "idempotency")]
         if let Some((engine, scope)) = &self.idempotency {
-            let observation = self.idempotency_metrics.as_ref().map(OperationMetrics::start);
-            let response = self.idempotent(engine, *scope, request, next, budget, max_body_bytes).await;
+            let observation = self
+                .idempotency_metrics
+                .as_ref()
+                .map(OperationMetrics::start);
+            let response = self
+                .idempotent(engine, *scope, request, next, budget, max_body_bytes)
+                .await;
             if let Some(observation) = observation {
                 observation.finish(response_outcome(&response, budget));
             }
@@ -978,7 +1022,10 @@ impl RouteTraffic {
                     .id
                     .clone();
                 let origin = async move {
-                    crate::error::normalize_response(authorized_dispatch(request, next).await, &request_id)
+                    crate::error::normalize_response(
+                        authorized_dispatch(request, next).await,
+                        &request_id,
+                    )
                 };
                 return match cache.respond(&key, &method, &headers, budget, origin).await {
                     Ok(response) => response,
@@ -1099,7 +1146,8 @@ impl RouteTraffic {
         // Dropping any future after this point leaves the persistent claim. An
         // expired request or ambiguous completion can never release it implicitly.
         let request = Request::from_parts(parts, Body::from(bytes));
-        let response = crate::error::normalize_response(authorized_dispatch(request, next).await, &request_id);
+        let response =
+            crate::error::normalize_response(authorized_dispatch(request, next).await, &request_id);
         if !response.status().is_success() {
             let _ = guarded(
                 self.resilience.as_ref(),
@@ -1294,10 +1342,23 @@ fn retry_response(
     response
 }
 
-#[cfg(any(feature = "rate-limit", feature = "idempotency", feature = "http-cache"))]
-fn traffic_metric(metrics: Option<&Metrics>, kind: OperationKind, name: &str) -> Result<Option<OperationMetrics>, AppError> {
-    metrics.map(|metrics| metrics.operation(kind, name)
-        .map_err(|_| invalid("traffic metric catalog is invalid or full"))).transpose()
+#[cfg(any(
+    feature = "rate-limit",
+    feature = "idempotency",
+    feature = "http-cache"
+))]
+fn traffic_metric(
+    metrics: Option<&Metrics>,
+    kind: OperationKind,
+    name: &str,
+) -> Result<Option<OperationMetrics>, AppError> {
+    metrics
+        .map(|metrics| {
+            metrics
+                .operation(kind, name)
+                .map_err(|_| invalid("traffic metric catalog is invalid or full"))
+        })
+        .transpose()
 }
 
 #[cfg(any(feature = "rate-limit", feature = "idempotency"))]

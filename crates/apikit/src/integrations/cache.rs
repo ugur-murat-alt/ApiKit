@@ -150,11 +150,7 @@ impl CacheAside {
         }
     }
 
-    fn finish<T>(
-        &self,
-        observation: Option<OperationObservation>,
-        result: &Result<T, CacheError>,
-    ) {
+    fn finish<T>(&self, observation: Option<OperationObservation>, result: &Result<T, CacheError>) {
         if let Some(observation) = observation {
             let outcome = match result {
                 Ok(_) => OperationOutcome::Success,

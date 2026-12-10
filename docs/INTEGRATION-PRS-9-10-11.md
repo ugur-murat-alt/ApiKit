@@ -2,7 +2,7 @@
 
 ## Scope and provenance
 
-Branch: `integration/pr-9-10-11`. Base: current main `82c80d3b99e07bc6f110a76e2e79f4282f157c5d` (merged PR #8). The source histories are preserved through merge commits. This branch does not merge to main or publish packages and introduces no new product workstream.
+Branch: `integration/pr-9-10-11`. Base: current main `82c80d3b99e07bc6f110a76e2e79f4282f157c5d` (merged PR #8). The source heads are direct parents of the integration merge commit, preserving all three histories. This branch does not merge to main or publish packages and introduces no new product workstream.
 
 | Source | Included head | Independently successful workflow |
 |---|---|---|
@@ -10,7 +10,7 @@ Branch: `integration/pr-9-10-11`. Base: current main `82c80d3b99e07bc6f110a76e2e
 | [#10 observability/audit/outbound](https://github.com/ugur-murat-alt/ApiKit/pull/10) | `9e7f4fe9a45ff48378eb02b1e171508d2d8478b3` | [48442427442](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48442427442) |
 | [#11 traffic/idempotency/cache](https://github.com/ugur-murat-alt/ApiKit/pull/11) | `c0aa290335a48509632d8962b77ef3bc971d340e` | [48443324905](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48443324905) |
 
-These successes verify their individual revisions. The [integration branch workflow](https://github.com/ugur-murat-alt/ApiKit/actions?query=branch%3Aintegration%2Fpr-9-10-11) verifies the combined revision separately; consult its head and conclusion. [VERIFICATION](../VERIFICATION.md) distinguishes source review, corrections and completed CI results.
+These successes verify their individual revisions. The [integration PR #12 checks](https://github.com/ugur-murat-alt/ApiKit/pull/12/checks) verifies the combined revision separately; consult its head and conclusion. [VERIFICATION](../VERIFICATION.md) distinguishes source review, corrections and completed CI results.
 
 ## One identity boundary
 

@@ -195,12 +195,14 @@ impl OidcDocumentSource for HttpsDocumentSource {
         // Only a GET to a previously checked document URL is constructed here.
         // No incoming credentials or headers reach the outbound client.
         let request = OutboundRequest::new(destination, Method::GET, url.path()).headers(headers);
-        let response = self.client.execute(request, context).await.map_err(|error| {
-            match error {
-                OutboundError::Operation(error) => AuthenticationError::Operation(error),
-                _ => AuthenticationError::Unavailable,
-            }
-        })?;
+        let response =
+            self.client
+                .execute(request, context)
+                .await
+                .map_err(|error| match error {
+                    OutboundError::Operation(error) => AuthenticationError::Operation(error),
+                    _ => AuthenticationError::Unavailable,
+                })?;
         if !response.status().is_success() || response.body().len() > max_bytes {
             return Err(AuthenticationError::Unavailable);
         }

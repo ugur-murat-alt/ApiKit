@@ -86,7 +86,7 @@ managed traffic, including rejected credentials, health, 404 and 405.
 `TrafficPolicy::rate_limit(rule)` adds an endpoint rule; its KeyScope may be shared,
 tenant or principal. `TrafficConfig::principal_rate_limit(rule)` adds a principal
 bucket across registered endpoints; it requires verified identity on those
-endpoints and deliberately excludes health/fallbacks.
+endpoints and deliberately excludes health/fallbacks. A public endpoint remains anonymous; configuring a principal quota for it therefore fails closed for missing scope.
 
 Register per-route additions with `Api::route_with_traffic` or
 `route_with_limits_and_traffic`. The latter retains restrictive RequestLimits.

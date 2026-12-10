@@ -4,7 +4,9 @@ use apikit_core::{
         AuditOutcome, AuditRecord, AuditRedaction, AuditResourceRef, AuditSink, AuditSinkError,
         AuditTrail,
     },
-    identity::{AuthenticationMethod, IssuerId, PrincipalContext, PrincipalId, SubjectId, TenantId},
+    identity::{
+        AuthenticationMethod, IssuerId, PrincipalContext, PrincipalId, SubjectId, TenantId,
+    },
     CancellationToken, OperationContext,
 };
 use async_trait::async_trait;
@@ -16,7 +18,10 @@ use tokio::time::Instant;
 
 fn principal(issuer: &str, subject: &str, tenant: Option<&str>) -> PrincipalContext {
     PrincipalContext::from_verified(
-        PrincipalId::new(IssuerId::new(issuer).unwrap(), SubjectId::new(subject).unwrap()),
+        PrincipalId::new(
+            IssuerId::new(issuer).unwrap(),
+            SubjectId::new(subject).unwrap(),
+        ),
         tenant.map(|tenant| TenantId::new(tenant).unwrap()),
         [],
         [],
@@ -86,12 +91,9 @@ fn canonical_principal_keys_preserve_issuer_and_component_boundaries() {
 #[tokio::test]
 async fn audit_uses_verified_identity_and_exact_tenant_with_explicit_preservation() {
     let sink = Arc::new(Capture::default());
-    let trail = AuditTrail::with_redaction(
-        sink.clone(),
-        1,
-        AuditRedaction::PreserveOpaqueIdentifiers,
-    )
-    .unwrap();
+    let trail =
+        AuditTrail::with_redaction(sink.clone(), 1, AuditRedaction::PreserveOpaqueIdentifiers)
+            .unwrap();
     let a = principal("https://issuer-a.example", "same-subject", Some("Tenant_A"));
     let b = principal("https://issuer-b.example", "same-subject", Some("tenant_b"));
     let unscoped = principal("https://issuer-a.example", "unscoped", None);
@@ -99,7 +101,10 @@ async fn audit_uses_verified_identity_and_exact_tenant_with_explicit_preservatio
         trail.record(event(principal), &context()).await.unwrap();
     }
     let records = sink.0.lock().unwrap();
-    assert_eq!(records[0].actor_id.as_deref(), Some(a.identity().opaque_key().as_str()));
+    assert_eq!(
+        records[0].actor_id.as_deref(),
+        Some(a.identity().opaque_key().as_str())
+    );
     assert_ne!(records[0].actor_id, records[1].actor_id);
     assert_eq!(records[0].tenant_id.as_deref(), Some("Tenant_A"));
     assert_eq!(records[1].tenant_id.as_deref(), Some("tenant_b"));

@@ -333,7 +333,11 @@ impl Api {
         T: 'static,
     {
         self.route_authorized_with_limits_and_traffic(
-            endpoint, RequestLimits::default(), authorization, traffic, handler,
+            endpoint,
+            RequestLimits::default(),
+            authorization,
+            traffic,
+            handler,
         )
     }
 
@@ -650,20 +654,27 @@ impl Api {
         if let Some(config) = &self.traffic {
             config.register_metrics(
                 self.metrics.as_ref(),
-                prepared.iter().map(|(route, _)| (&route.endpoint, &route.traffic)),
+                prepared
+                    .iter()
+                    .map(|(route, _)| (&route.endpoint, &route.traffic)),
             )?;
         }
         let resources = OwnedResources::new(self.graph.start().await?);
         #[cfg(feature = "traffic")]
-        let traffic = match self.traffic.as_ref().map(|config| {
-            config.build(&resources.get().registry(), self.metrics.as_ref())
-        }).transpose() {
+        let traffic = match self
+            .traffic
+            .as_ref()
+            .map(|config| config.build(&resources.get().registry(), self.metrics.as_ref()))
+            .transpose()
+        {
             Ok(traffic) => traffic,
             Err(error) => return Err(build_failure(resources, error).await),
         };
         #[cfg(feature = "traffic")]
         let attach_fallback = |runtime: RequestRuntime| RequestRuntime {
-            traffic: traffic.as_ref().map(crate::traffic::TrafficRuntime::fallback),
+            traffic: traffic
+                .as_ref()
+                .map(crate::traffic::TrafficRuntime::fallback),
             ..runtime
         };
         #[cfg(feature = "traffic")]
@@ -681,16 +692,23 @@ impl Api {
             let endpoint = route.endpoint;
             #[cfg(feature = "traffic")]
             let runtime = {
-                let route_traffic = match traffic.as_ref().map(|traffic| {
-                    traffic.route(&endpoint, &route.traffic, &resources.get().registry())
-                }).transpose() {
+                let route_traffic = match traffic
+                    .as_ref()
+                    .map(|traffic| {
+                        traffic.route(&endpoint, &route.traffic, &resources.get().registry())
+                    })
+                    .transpose()
+                {
                     Ok(traffic) => traffic,
                     Err(error) => return Err(build_failure(resources, error).await),
                 };
                 if let Some(traffic) = &route_traffic {
                     traffic.register_handles(&endpoint, &mut traffic_handles);
                 }
-                RequestRuntime { traffic: route_traffic, ..runtime }
+                RequestRuntime {
+                    traffic: route_traffic,
+                    ..runtime
+                }
             };
             router = router.route(&endpoint.path, managed_route(route.router, runtime));
         }

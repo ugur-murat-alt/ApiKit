@@ -141,11 +141,9 @@ async fn outbound_inherits_operation_trace_and_explicit_parent_keeps_precedence(
             .await
             .unwrap()
             .unwrap();
-        let child = TraceContext::parse(
-            headers.get("traceparent").unwrap().to_str().unwrap(),
-            None,
-        )
-        .unwrap();
+        let child =
+            TraceContext::parse(headers.get("traceparent").unwrap().to_str().unwrap(), None)
+                .unwrap();
         assert_eq!(child.trace_id(), parent.trace_id());
         assert_ne!(child.span_id(), parent.span_id());
         assert!(headers.get("tracestate").is_none());
