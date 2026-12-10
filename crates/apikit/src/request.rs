@@ -4,6 +4,7 @@ use crate::{
     Access, ApiError, ApiResult, TraceCapture,
 };
 use async_trait::async_trait;
+use apikit_core::metrics::{OperationMetrics, OperationObservation, OperationOutcome};
 use axum::{
     extract::{MatchedPath, Request, State},
     http::{header::HeaderName, HeaderMap, HeaderValue, StatusCode},
@@ -95,6 +96,14 @@ pub(crate) struct RequestRuntime {
     pub budget: RequestBudget,
     pub access: Access,
     pub authorizer: Option<Arc<dyn Authorizer>>,
+    pub metrics: Option<RequestMetricHandles>,
+}
+
+/// Names are registered at router construction, never from an incoming URI.
+#[derive(Clone)]
+pub(crate) struct RequestMetricHandles {
+    pub primary: OperationMetrics,
+    pub head: Option<OperationMetrics>,
 }
 
 pub(crate) async fn manage(
@@ -109,6 +118,9 @@ pub(crate) async fn manage(
     }
     // Correlation is generated here; untrusted client IDs are never logged.
     let id = uuid::Uuid::new_v4().to_string();
+    let trace_context = crate::extract_trace_context(request.headers())
+        .map(|parent| parent.child())
+        .unwrap_or_else(crate::TraceContext::new_root);
     let route = request
         .extensions()
         .get::<MatchedPath>()
@@ -117,6 +129,8 @@ pub(crate) async fn manage(
     let span = tracing::info_span!(
         "api_request",
         request_id = %id,
+        trace_id = %trace_context.trace_id(),
+        span_id = %trace_context.span_id(),
         method = %request.method(),
         route = %route,
     );
@@ -140,6 +154,14 @@ pub(crate) async fn manage(
         cancellation: cancellation.clone(),
         trace: trace.clone(),
         span: span.clone(),
+        metrics: runtime.metrics.as_ref().map(|handles| {
+            let handle = if request.method() == axum::http::Method::HEAD {
+                handles.head.as_ref().unwrap_or(&handles.primary)
+            } else {
+                &handles.primary
+            };
+            handle.start()
+        }),
         finished: false,
     };
     request.extensions_mut().insert(RequestContext {
@@ -147,6 +169,7 @@ pub(crate) async fn manage(
         deadline,
     });
     request.extensions_mut().insert(cancellation.clone());
+    request.extensions_mut().insert(trace_context.clone());
 
     let (response, outcome) = async {
         if cancellation.is_cancelled() {
@@ -230,6 +253,13 @@ pub(crate) async fn manage(
         HeaderName::from_static("x-request-id"),
         HeaderValue::from_str(&id).expect("UUID is a valid header"),
     );
+    // A trace identifier is correlation data, never identity or an access grant.
+    // Do not echo the remote tracestate or arbitrary baggage into the response.
+    response.headers_mut().insert(
+        HeaderName::from_static("traceparent"),
+        HeaderValue::from_str(&trace_context.traceparent())
+            .expect("validated trace context is a valid header"),
+    );
     lifecycle.finish(&response, outcome);
     response
 }
@@ -249,6 +279,7 @@ struct RequestGuard {
     cancellation: RequestCancellation,
     trace: Option<TraceCapture>,
     span: tracing::Span,
+    metrics: Option<OperationObservation>,
     finished: bool,
 }
 
@@ -256,6 +287,17 @@ impl RequestGuard {
     fn finish(&mut self, response: &Response, outcome: &'static str) {
         self.finished = true;
         self.cancellation.cancel();
+        if let Some(metrics) = self.metrics.take() {
+            let measured = match outcome {
+                "cancelled" => OperationOutcome::Cancelled,
+                "deadline_exceeded" => OperationOutcome::Deadline,
+                "rejected" => OperationOutcome::Rejected,
+                _ if response.status().is_server_error() => OperationOutcome::ServerError,
+                _ if response.status().is_client_error() => OperationOutcome::ClientError,
+                _ => OperationOutcome::Success,
+            };
+            metrics.finish(measured);
+        }
         if let Some(trace) = &self.trace {
             trace.record(
                 "response_headers",

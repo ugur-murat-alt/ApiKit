@@ -1,6 +1,12 @@
 # APIKit 0.2 verification
 
-## Current integration — PRs #5, #6 and #7
+## Current increment — observability, audit and outbound operations
+
+Base main after merged PR #8: `82c80d3b99e07bc6f110a76e2e79f4282f157c5d`. Branch: `feat/observability-outbound-operations`. This slice adds ADR 0013 and the [operational guide](docs/OBSERVABILITY-OUTBOUND.md); it does not inherit green status from earlier integration runs.
+
+Source review and regression test definitions are complete enough to submit to CI; exact observed results are updated on the PR as checks finish. Local Cargo/rustfmt are unavailable, and no local build/check/test/clippy execution is claimed. The existing failed-gate correction artifact mechanism will supply any required generated lockfile/rustfmt corrections without weakening source checks. Seventeen feature configurations, all existing platform/workspace/CLI/SQL/cache gates and isolated telemetry tests remain required. No merge or package publication is authorized by this change.
+
+## Historical integration — PRs #5, #6 and #7
 
 Base main: `f2a9be87e19bfea76768e1636e1e5b45ac4b858b`. Integration branch: `integration/pr-5-6-7`. The ledger records exact source heads, behavioral fixes, preserved gates and limits: [INTEGRATION-PRS-5-6-7](docs/INTEGRATION-PRS-5-6-7.md).
 

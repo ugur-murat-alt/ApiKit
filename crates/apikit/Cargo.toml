@@ -31,6 +31,14 @@ cache-memory = ["cache", "dep:moka"]
 cache-redis = ["cache", "dep:redis", "dep:rustls"]
 cache-layered = ["cache"]
 http-client = ["dep:reqwest"]
+prometheus = []
+opentelemetry = ["dep:opentelemetry"]
+
+[dependencies.opentelemetry]
+version = "0.31"
+default-features = false
+features = ["metrics", "trace"]
+optional = true
 
 [dependencies.apikit-macros]
 path = "../apikit-macros"
@@ -42,6 +50,7 @@ optional = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
+futures-util.workspace = true
 trybuild = "1"
 
 [dependencies.sqlx]

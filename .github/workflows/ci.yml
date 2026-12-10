@@ -150,6 +150,9 @@ jobs:
           - cache-redis
           - cache-layered
           - http-client
+          - prometheus
+          - opentelemetry
+          - "http-client,prometheus,opentelemetry"
           - macros
           - "macros,sqlite,sql-migrate,cache-memory,cache-layered"
     steps:
@@ -163,6 +166,9 @@ jobs:
       - name: Run combined data and resilience contracts
         if: ${{ matrix.features == 'macros,sqlite,sql-migrate,cache-memory,cache-layered' }}
         run: cargo test --locked -p apikit --no-default-features --features "${{ matrix.features }}" --test data_resilience
+      - name: Run isolated telemetry adapter contracts
+        if: ${{ matrix.features == 'prometheus' || matrix.features == 'opentelemetry' }}
+        run: cargo test --locked -p apikit --no-default-features --features "${{ matrix.features }}" --test telemetry
   mysql-integration:
     needs: source-checks
     runs-on: ubuntu-latest

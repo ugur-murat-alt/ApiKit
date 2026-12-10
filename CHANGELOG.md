@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — observability, audit and outbound operations
+
+- Add bounded common operation/dependency metrics, request lifecycle accounting, cumulative latency histograms/percentile estimates and independently optional Prometheus/OpenTelemetry API adapters.
+- Validate and propagate typed W3C trace context while preserving existing request IDs, TraceCapture and RequestContext contracts.
+- Add opt-in typed/redacted audit events and bounded persistence/flush contracts with explicit durability and existing resource/supervisor ownership.
+- Preserve native HttpClient and add a managed named-destination HTTP/1 path with egress/DNS/redirect, request/exchange/body limits, shared deadlines/cancellation and explicit existing resilience binding.
+- Add regression sources, seventeen feature configurations and ADR 0013; leave authentication, rate-limiting, idempotency and cache engines unchanged. CI evidence is recorded separately.
+
 ## PR #5–#7 integration
 
 - Preserve native SQL/cache, typed configuration/secrets/resilience, endpoint macros, OpenAPI and CLI capabilities on merged PR #4.

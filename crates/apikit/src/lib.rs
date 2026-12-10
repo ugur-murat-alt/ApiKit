@@ -14,10 +14,13 @@ mod policy;
 mod request;
 pub mod resilience;
 pub mod secrets;
+pub mod telemetry;
 mod trace;
 mod validation;
 
 pub use apikit_core as core;
+pub use apikit_core::{audit, metrics, trace_context};
+pub use apikit_core::trace_context::TraceContext;
 pub use app::*;
 pub use axum;
 pub use contract::{problem_schema, Contract, ResponseContract, SecurityScheme};
@@ -28,7 +31,7 @@ pub use policy::{PolicyProfile, RequestLimits};
 pub use request::{Authorizer, RequestCancellation, RequestContext};
 #[cfg(feature = "macros")]
 pub use schemars::JsonSchema;
-pub use trace::{TraceCapture, TraceEvent};
+pub use trace::{extract_trace_context, inject_trace_context, TraceCapture, TraceEvent};
 pub use validation::*;
 #[cfg(feature = "macros")]
 pub use {

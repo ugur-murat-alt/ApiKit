@@ -1,10 +1,11 @@
 use crate::{
     endpoint::{matches_path, route_priority, route_shape},
     policy::{resolve_limits, RequestBudget},
-    request::{self, RequestRuntime},
+    request::{self, RequestMetricHandles, RequestRuntime},
     Access, ApiError, Authorizer, Endpoint, PolicyProfile, RequestLimits,
 };
 use apikit_core::{
+    metrics::{Metrics, OperationKind},
     LifecycleError, Registry, ResourceGraph, ResourceReport, ResourceSpec, RunningResources,
     StopFailure,
 };
@@ -96,6 +97,7 @@ pub struct Api {
     authorizer: Option<Arc<dyn Authorizer>>,
     isolated_test: bool,
     policies: Vec<(String, PolicyProfile)>,
+    metrics: Option<Metrics>,
 }
 
 impl Api {
@@ -109,6 +111,7 @@ impl Api {
             authorizer: None,
             isolated_test: false,
             policies: Vec::new(),
+            metrics: None,
         }
     }
     pub fn config(mut self, config: Config) -> Self {
@@ -129,6 +132,13 @@ impl Api {
     }
     pub fn authorizer(mut self, authorizer: impl Authorizer) -> Self {
         self.authorizer = Some(Arc::new(authorizer));
+        self
+    }
+    /// Opt in to a bounded metrics registry. Routes are registered before resource
+    /// startup; no metric labels are constructed from request paths or identities.
+    /// Clone the registry to inspect snapshots or expose an authenticated exporter.
+    pub fn metrics(mut self, metrics: Metrics) -> Self {
+        self.metrics = Some(metrics);
         self
     }
     /// Application attestation, not a sandbox: only set after selecting test-only resources.
@@ -297,7 +307,22 @@ impl Api {
             budget: RequestBudget::new(permits.clone(), None, None),
             access: Access::Public,
             authorizer: None,
+            metrics: None,
         };
+        let live_runtime = observed_runtime(
+            default_runtime.clone(), self.metrics.as_ref(),
+            "GET /health/live", Some("HEAD /health/live"),
+        )?;
+        let ready_runtime = observed_runtime(
+            default_runtime.clone(), self.metrics.as_ref(),
+            "GET /health/ready", Some("HEAD /health/ready"),
+        )?;
+        let not_found_runtime = observed_runtime(
+            default_runtime.clone(), self.metrics.as_ref(), "routing.not_found", None,
+        )?;
+        let method_runtime = observed_runtime(
+            default_runtime, self.metrics.as_ref(), "routing.method_not_allowed", None,
+        )?;
         let mut router = Router::<AppState>::new();
         for route in self.routes {
             let endpoint = route.endpoint;
@@ -316,7 +341,14 @@ impl Api {
                 ),
                 access: endpoint.access,
                 authorizer: self.authorizer.clone(),
+                metrics: None,
             };
+            let label = format!("{} {}", endpoint.method.as_str(), endpoint.path);
+            let head_label = (endpoint.method == crate::HttpMethod::Get)
+                .then(|| format!("HEAD {}", endpoint.path));
+            let runtime = observed_runtime(
+                runtime, self.metrics.as_ref(), &label, head_label.as_deref(),
+            )?;
             router = router.route(&endpoint.path, managed_route(route.router, runtime));
         }
         // All configuration and HTTP policy resolution precede resource I/O.
@@ -328,7 +360,7 @@ impl Api {
             registry: resources.get().registry(),
         };
         router = router
-            .route("/health/live", managed_route(axum::routing::get(|| async { Json(json!({"status": "alive"})) }), default_runtime.clone()))
+            .route("/health/live", managed_route(axum::routing::get(|| async { Json(json!({"status": "alive"})) }), live_runtime))
             .route("/health/ready", managed_route(axum::routing::get(move || {
                 let health = health.clone();
                 async move {
@@ -345,20 +377,39 @@ impl Api {
                     response.extensions_mut().insert(crate::error::PreserveErrorResponse);
                     response
                 }
-            }), default_runtime.clone()))
+            }), ready_runtime))
             .fallback(not_found
                 .layer(DefaultBodyLimit::max(self.config.max_body_bytes))
                 .layer(RequestBodyLimitLayer::new(self.config.max_body_bytes))
-                .layer(middleware::from_fn_with_state(default_runtime.clone(), request::manage)))
+                .layer(middleware::from_fn_with_state(not_found_runtime, request::manage)))
             // Set after every method has been registered/merged. Axum retains
             // native Allow and HEAD semantics outside our managed fallback.
             .method_not_allowed_fallback(method_not_allowed
                 .layer(DefaultBodyLimit::max(self.config.max_body_bytes))
                 .layer(RequestBodyLimitLayer::new(self.config.max_body_bytes))
-                .layer(middleware::from_fn_with_state(default_runtime, request::manage)));
+                .layer(middleware::from_fn_with_state(method_runtime, request::manage)));
         let router: Router = router.with_state(state);
         Ok(RunningApi { router, resources })
     }
+}
+
+fn observed_runtime(
+    mut runtime: RequestRuntime,
+    metrics: Option<&Metrics>,
+    name: &str,
+    head_name: Option<&str>,
+) -> Result<RequestRuntime, AppError> {
+    if let Some(metrics) = metrics {
+        let register = |name: &str| {
+            metrics.operation(OperationKind::Inbound, name)
+                .map_err(|_| AppError::Invalid("request metric catalog is invalid or full".into()))
+        };
+        runtime.metrics = Some(RequestMetricHandles {
+            primary: register(name)?,
+            head: head_name.map(register).transpose()?,
+        });
+    }
+    Ok(runtime)
 }
 
 fn managed_route(
