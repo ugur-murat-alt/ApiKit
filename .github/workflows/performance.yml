@@ -1,0 +1,163 @@
+name: Performance and allocation baseline
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      baseline_ref:
+        description: Existing commit/branch to compare with the selected workflow ref
+        required: true
+        default: main
+permissions:
+  contents: read
+concurrency:
+  group: performance-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+env:
+  BASELINE_REF: ${{ inputs.baseline_ref || github.event.pull_request.base.sha || github.event.before }}
+  CARGO_TERM_COLOR: never
+jobs:
+  benchmark-source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - name: Validate measurement parser/math
+        run: python3 -m unittest discover -s benchmarks -p 'test_*.py'
+      - name: Verify benchmark lockfile
+        id: lock
+        run: cargo update --workspace --manifest-path benchmarks/Cargo.toml --locked
+      - name: Check benchmark formatting
+        id: format
+        if: ${{ !cancelled() }}
+        run: cargo fmt --manifest-path benchmarks/Cargo.toml --all --check
+      - name: Generate lock correction after failed gate
+        if: ${{ failure() && steps.lock.outcome == 'failure' }}
+        run: cargo update --workspace --manifest-path benchmarks/Cargo.toml
+      - name: Generate formatting correction after failed gate
+        if: ${{ failure() && steps.format.outcome == 'failure' }}
+        run: cargo fmt --manifest-path benchmarks/Cargo.toml --all
+      - name: Preserve corrections for reviewed follow-up commit
+        if: ${{ failure() && (steps.lock.outcome == 'failure' || steps.format.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-source-corrections-${{ github.sha }}
+          path: |
+            benchmarks/Cargo.lock
+            benchmarks/**/*.rs
+          retention-days: 3
+          if-no-files-found: error
+  paired-baseline:
+    needs: benchmark-source
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/bench-target
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: head
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BASELINE_REF }}
+          path: baseline
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: head/benchmarks -> ../../bench-target
+          key: performance-default
+      - name: Use the identical harness for both product revisions
+        run: |
+          rm -rf baseline/benchmarks
+          cp -a head/benchmarks baseline/benchmarks
+      - name: Build raw reference and both APIKit revisions
+        run: |
+          python3 head/benchmarks/build.py --workspace head/benchmarks --out results/raw --raw
+          python3 head/benchmarks/prepare_baseline.py --baseline baseline/benchmarks --candidate head/benchmarks --out results/baseline-lock
+          python3 head/benchmarks/build.py --workspace baseline/benchmarks --out results/base
+          python3 head/benchmarks/build.py --workspace head/benchmarks --out results/head
+      - name: Measure public contract, state clones and runtime metrics
+        run: >-
+          python3 head/benchmarks/run.py compare
+          --variant raw=results/raw/server --variant base=results/base/server
+          --variant head=results/head/server
+          --out results/measurements --trials 3 --seconds 3 --warmup 1
+      - name: Measure exercised in-process metrics separately
+        run: >-
+          python3 head/benchmarks/run.py compare
+          --variant head=results/head/server --variant head-metrics=results/head/server
+          --out results/metrics --quick --trials 3 --seconds 3 --warmup 1
+      - name: Publish observed summaries
+        if: ${{ !cancelled() }}
+        run: |
+          test ! -f results/measurements/summary.md || cat results/measurements/summary.md >> "$GITHUB_STEP_SUMMARY"
+          test ! -f results/metrics/summary.md || cat results/metrics/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: performance-paired-${{ github.sha }}
+          path: results
+          retention-days: 14
+          if-no-files-found: error
+      - name: Install external allocation instrument
+        run: sudo apt-get update && sudo apt-get install -y valgrind
+      - name: Measure allocations in separate instrumented runs
+        run: >-
+          python3 head/benchmarks/run.py allocations
+          --variant raw=results/raw/server --variant base=results/base/server
+          --variant head=results/head/server --out allocation-results --requests 2000
+      - name: Publish allocation summary
+        if: ${{ !cancelled() }}
+        run: test ! -f allocation-results/summary.md || cat allocation-results/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: performance-allocations-${{ github.sha }}
+          path: allocation-results
+          retention-days: 14
+          if-no-files-found: error
+  optional-feature-costs:
+    needs: benchmark-source
+    strategy:
+      fail-fast: false
+      matrix:
+        features: [prometheus, cache-memory, auth-jwt, http-client, all]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/bench-target
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: benchmarks -> ../bench-target
+          key: performance-${{ matrix.features }}
+      - name: Build comparable feature-disabled and feature-enabled binaries
+        run: |
+          python3 benchmarks/build.py --workspace benchmarks --out results/default
+          python3 benchmarks/build.py --workspace benchmarks --out results/optional --features '${{ matrix.features }}'
+      - name: Measure enabled but unused feature runtime cost
+        run: >-
+          python3 benchmarks/run.py compare
+          --variant default=results/default/server --variant optional=results/optional/server
+          --out results/measurements --quick --trials 3 --seconds 3 --warmup 1
+      - name: Publish runtime observations
+        if: ${{ !cancelled() }}
+        run: test ! -f results/measurements/summary.md || cat results/measurements/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: performance-feature-${{ matrix.features }}-${{ github.sha }}
+          path: results
+          retention-days: 14
+          if-no-files-found: error
