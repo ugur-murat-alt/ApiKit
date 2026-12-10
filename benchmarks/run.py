@@ -146,21 +146,39 @@ PROBLEMS = {
     405: ("Method Not Allowed", "method_not_allowed", "Method is not allowed for this route."),
     413: ("Payload Too Large", "payload_too_large", "Request body exceeds the configured limit."),
 }
+ACTIVE_PROBLEMS = {
+    "authentication_required": (401, "Unauthorized", "Valid authentication credentials are required."),
+    "validation_failed": (422, "Unprocessable Entity", "Request body does not match the registered schema."),
+    "invalid_json": (400, "Bad Request", "Request body must contain valid JSON."),
+    "unsupported_media_type": (415, "Unsupported Media Type", "Request content type must be JSON."),
+    "unsupported_content_encoding": (415, "Unsupported Media Type", "Encoded request bodies are unsupported by schema validation."),
+    "response_contract_violation": (500, "Internal Server Error", "Response did not match the registered API contract."),
+}
 
 
-def assert_problem(status, headers, body, code=None):
+def assert_problem(status, headers, body, code=None, detail=None):
     headers = {key.lower(): value for key, value in headers.items()}
     request_id = headers["x-request-id"]
-    if status == 503:
+    if code in ACTIVE_PROBLEMS:
+        expected_status, title, expected_detail = ACTIVE_PROBLEMS[code]
+        assert status == expected_status
+    elif status == 503:
         title = "Service Unavailable"
-        detail = {"capacity_exceeded": "Service capacity exceeded.",
-                  "request_deadline_exceeded": "Request deadline exceeded."}[code]
+        expected_detail = {"capacity_exceeded": "Service capacity exceeded.",
+                           "request_deadline_exceeded": "Request deadline exceeded."}[code]
     else:
-        title, code, detail = PROBLEMS[status]
+        title, default_code, expected_detail = PROBLEMS[status]
+        code = code or default_code
     expected = {"type": "about:blank", "title": title, "status": status, "code": code,
-                "detail": detail, "instance": "urn:uuid:" + request_id, "request_id": request_id}
+                "detail": expected_detail if detail is None else detail,
+                "instance": "urn:uuid:" + request_id, "request_id": request_id}
     assert json.loads(body) == expected, (json.loads(body), expected)
     assert headers["content-type"] == "application/problem+json"
+
+
+def assert_correlation(headers):
+    assert re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", headers.get("x-request-id", ""))
+    assert re.fullmatch(r"00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}", headers.get("traceparent", ""))
 
 
 def parity(port, resources):
@@ -208,11 +226,14 @@ def active_parity(port):
         status, response_headers, data = call(port, method, path, body, headers)
         assert status == 200 and data == expected_body(path, 0), (path, status, data)
         assert response_headers.get("content-type", "").startswith("application/json")
+        assert_correlation(response_headers)
         records.append({"method": method, "path": path, "status": status})
     for headers in ({}, {"x-api-key": "invalid-fixture-key-11111111111111111111111111111111"}):
         status, response_headers, data = call(port, "GET", "/auth", headers=headers)
         assert status == 401, (status, data)
         assert response_headers.get("www-authenticate") == "ApiKey"
+        assert_correlation(response_headers)
+        assert_problem(status, response_headers, data, "authentication_required")
         assert FIXTURE_KEY.encode() not in data
         records.append({"method": "GET", "path": "/auth", "status": status, "credential": "missing" if not headers else "invalid"})
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
@@ -224,23 +245,42 @@ def active_parity(port):
         response = connection.getresponse()
         assert response.status == 401
         assert response.getheader("www-authenticate") == "ApiKey"
-        assert len(response.read(MAX_BODY + 1)) <= MAX_BODY
+        data = response.read(MAX_BODY + 1)
+        response_headers = {key.lower(): value for key, value in response.getheaders()}
+        assert len(data) <= MAX_BODY and FIXTURE_KEY.encode() not in data
+        assert_correlation(response_headers)
+        assert_problem(401, response_headers, data, "authentication_required")
         records.append({"method": "GET", "path": "/auth", "status": 401, "credential": "duplicate"})
     finally:
         connection.close()
-    status, _, data = call(port, "GET", "/cache-miss")
+    status, response_headers, data = call(port, "GET", "/cache-miss")
     assert status == 404, (status, data)
+    assert_correlation(response_headers)
+    assert_problem(status, response_headers, data, "not_found", "No matching cache record.")
     records.append({"method": "GET", "path": "/cache-miss", "status": status})
     invalid = json.dumps(dict(PAYLOAD, id="not-an-integer")).encode()
-    for body, media, expected in ((invalid, "application/json", 422), (b"{", "application/json", 400),
-                                  (PAYLOAD_BYTES, "text/plain", 415), (b"x" * 65537, "application/json", 413)):
-        status, _, data = call(port, "POST", "/schema", body, {"Content-Type": media})
+    for body, media, expected, code in ((invalid, "application/json", 422, "validation_failed"),
+                                        (b"{", "application/json", 400, "invalid_json"),
+                                        (PAYLOAD_BYTES, "text/plain", 415, "unsupported_media_type"),
+                                        (b"x" * 65537, "application/json", 413, "payload_too_large")):
+        status, response_headers, data = call(port, "POST", "/schema", body, {"Content-Type": media})
         assert status == expected, (status, expected, data)
+        assert_correlation(response_headers)
+        assert_problem(status, response_headers, data, code)
         records.append({"method": "POST", "path": "/schema", "status": status, "input": "negative"})
+    status, response_headers, data = call(port, "POST", "/schema", PAYLOAD_BYTES,
+                                        {"Content-Type": "application/json", "Content-Encoding": "gzip"})
+    assert_correlation(response_headers)
+    assert_problem(status, response_headers, data, "unsupported_content_encoding")
+    records.append({"method": "POST", "path": "/schema", "status": status, "input": "encoded"})
     # A handler intentionally violates its declared response schema. A harness
     # that only validates requests must not pass the exercised-schema preflight.
-    status, _, data = call(port, "POST", "/schema-invalid", PAYLOAD_BYTES, {"Content-Type": "application/json"})
+    status, response_headers, data = call(port, "POST", "/schema-invalid", PAYLOAD_BYTES, {"Content-Type": "application/json"})
     assert status == 500, (status, data)
+    assert_correlation(response_headers)
+    assert_problem(status, response_headers, data, "response_contract_violation")
+    assert response_headers.get("cache-control") == "no-store"
+    assert b'"invalid"' not in data
     records.append({"method": "POST", "path": "/schema-invalid", "status": status})
     return records
 
@@ -517,9 +557,9 @@ def target_status(throughput, p99):
     rps, tail = throughput["ci_percent"], p99["ci_percent"]
     if rps is None or tail is None:
         return "insufficient_trials"
-    if rps[0] >= -3 and tail[1] <= 5:
+    if rps[0] > -3 and tail[1] < 5:
         return "within_targets"
-    if rps[1] < -3 or tail[0] > 5:
+    if rps[1] <= -3 or tail[0] >= 5:
         return "outside_targets"
     return "inconclusive"
 
@@ -542,6 +582,7 @@ def comparison_effects(report):
                 result.append({"reference": reference, "candidate": candidate, "path": path, "resources": resources,
                                "throughput": rps, "p99": p99, "cpu_per_request": cpu,
                                "targets": {"min_throughput_percent": -3, "max_p99_percent": 5,
+                                           "strict_bounds": True,
                                            "status": target_status(rps, p99), "hard_ci_gate": False}})
     return result
 
@@ -601,7 +642,7 @@ def summarize(report, out):
         lines.append(f"| {name} | {path}, {resources} resources | {med('process_start_to_listen_seconds') * 1000:.3f} | {app_time} | {med('startup_rss_bytes') / 1048576:.2f} | {med('startup_lifetime_peak_rss_bytes') / 1048576:.2f} |")
     report["comparisons"] = comparison_effects(report)
     (out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
-    lines += ["", "## Paired trial effects", "", "Individual 95% bootstrap intervals resample complete paired trials, not requests. Minimum six pairs; targets remain observations, not a hosted-runner merge gate. Targets: throughput loss <=3%, P99 increase <=5%.", "", "| Candidate / reference | Scenario | Throughput change % [95% CI] | P99 change % [95% CI] | CPU/request change % [95% CI] | Target observation |", "|---|---|---|---|---|---|"]
+    lines += ["", "## Paired trial effects", "", "Individual 95% bootstrap intervals resample complete paired trials, not requests. Minimum six pairs; targets remain observations, not a hosted-runner merge gate. Targets: throughput loss <3%, P99 increase <5%.", "", "| Candidate / reference | Scenario | Throughput change % [95% CI] | P99 change % [95% CI] | CPU/request change % [95% CI] | Target observation |", "|---|---|---|---|---|---|"]
     def effect_cell(effect):
         bounds = effect["ci_percent"]
         interval = f"{bounds[0]:+.2f}, {bounds[1]:+.2f}" if bounds else "insufficient trials"

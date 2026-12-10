@@ -49,5 +49,12 @@ Correlation formatting reserves its known size, and the coordinator reuses its
 already isolated cancellation child. These changes retain public context
 shapes, the full response lifetime and all security/ownership checks; measured
 allocation and timing effects are separate from source implementation status.
+The measured schema follow-up keeps compiler reachability behind explicit
+installation, reuses preparation within `build`, shares one immutable fallback
+problem validator per check/build pass, and removes media-key/traversal heap
+work on the request path. Deferred identity checks carry only the verified
+expiration value while retaining the complete principal extension. Public
+check freshness, document limits, explicit route schemas and expiry-after-wait
+behavior have focused regressions; measured effects remain in PERFORMANCE.
 
 Current members: `apikit-core`, `apikit`, `apikit-cli`, `apikit-macros`, the `quickstart` example and an actual renamed-dependency macro fixture (`renamed-macro-fixture`). Core stays transport-independent; optional facade adapters use feature flags; CLI is an optional consumer of the same public app/router/lifecycle. Prefer modules before crates. Split only for feature isolation, compile-time macros, public API or clear ownership; do not add empty crates to match future roadmap names.

@@ -43,6 +43,46 @@ follow-up also removes the separately measured 55-byte trace-header copy using
 the native checked String-to-HeaderValue conversion. Current-head runtime
 verification remains distinct from this source-only failed attempt.
 
+### First measured runtime candidate — 6e2c7b9
+
+Head `6e2c7b9c2d07f1293d570e76906a5c4027096c50` passed
+[Rust CI 48564648101](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48564648101):
+**51/51 jobs successful**, including both operating systems, all 34 facade
+feature combinations, service integrations and the 20-second lifecycle soak.
+[Contract/SDK 48564648321](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48564648321)
+also passed. In both Linux and Windows HTTP lanes, default and all-feature
+`response_streams` runs passed all seven tests. The new parked-producer test
+exercises both parent cancellation and forced drain, including exactly-once
+settlement and upstream-token isolation. Existing deadline wakeup, ready-poll
+cancellation, HEAD/trailer, producer-before-resource-drop and schema buffering
+ownership regressions remain passing.
+
+[Performance 48564648058](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48564648058)
+uses the identical harness against immutable main `c001c292` and native Axum.
+All **9/9 performance jobs succeeded**, making 61 successful jobs across the
+three workflows for this head. The source gate passed all 19 measurement
+regressions, locked dependency audit and rustfmt. Both public and active
+raw/main/head runtime, DHAT and Callgrind experiments completed. Before the
+optional compiler reachability change, schema-enabled-unused stripped bytes
+were 9,993,272 versus 2,825,552 default, still +7,167,720. This result motivates
+the separately measured schema work; it does not prove that later code passes.
+
+The `all` benchmark binary now contains the opt-in active-fixture branch even
+when launched without `--active`. Its size must not be compared with the earlier
+public-only harness as a pure library-size change. Schema-only feature jobs
+exclude that branch and retain an isolated enabled-unused comparison.
+
+The active runtime ZIP `16415477907` verified as
+`f2c456cc9d847ea08ec89365e8ac7b5a0fefef3b239ce0639f0ec9764f536f82`;
+active profile ZIP `16417710174` verified as
+`e6e00ae7d12465282fe93e715722f3804fb264e8e768666e404b635c6e7207bd`.
+Before the follow-up edits, N/2N allocation stacks independently attribute
+9 allocations / 464 bytes per schema request to media conversion, response-key
+cloning and document traversal, and 4 / 328 to the authentication coordinator's
+otherwise-unused complete principal copy. These measurements precede the
+corresponding schema/identity optimizations. Their new behavior is verified
+on the next candidate, not by reusing the 61 passing jobs above.
+
 ## Historical integration — PRs #13, #14 and #15
 
 Base: `6c45df09cc0177f2991fa6bca8173c607a760b07`; branch: `integration/pr-13-14-15`. All source histories are preserved. No merge to main or package publication is performed. [Integration decisions and regression map](docs/INTEGRATION-PRS-13-14-15.md).

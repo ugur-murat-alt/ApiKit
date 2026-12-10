@@ -305,7 +305,7 @@ pub struct Api {
     policies: Vec<(String, PolicyProfile)>,
     metrics: Option<Metrics>,
     #[cfg(feature = "schema-validation")]
-    schema_validation: Option<crate::SchemaValidation>,
+    schema_validation: Option<crate::schema_validation::InstalledValidation>,
     #[cfg(feature = "traffic")]
     traffic: Option<crate::traffic::TrafficConfig>,
 }
@@ -417,7 +417,7 @@ impl Api {
     /// Opt in to offline, precompiled registered body-schema validation.
     #[cfg(feature = "schema-validation")]
     pub fn schema_validation(mut self, policy: crate::SchemaValidation) -> Self {
-        self.schema_validation = Some(policy);
+        self.schema_validation = Some(crate::schema_validation::InstalledValidation::new(policy));
         self
     }
     pub fn route<H, T>(mut self, endpoint: Endpoint, handler: H) -> Self
@@ -620,6 +620,18 @@ impl Api {
 
     /// Does not start resources or send requests.
     pub fn check(&self) -> Result<(), AppError> {
+        self.check_inner(
+            #[cfg(feature = "schema-validation")]
+            None,
+        )
+    }
+
+    fn check_inner(
+        &self,
+        #[cfg(feature = "schema-validation")] mut prepared_validation: Option<
+            &mut Vec<Arc<crate::schema_validation::PreparedValidation>>,
+        >,
+    ) -> Result<(), AppError> {
         self.config.check()?;
         self.lifecycle.check()?;
         if let Some(policy) = &self.health_polling {
@@ -798,15 +810,29 @@ impl Api {
         #[cfg(feature = "schema-validation")]
         if let Some(policy) = self.schema_validation {
             policy.check()?;
+            if let Some(prepared) = &mut prepared_validation {
+                prepared.reserve(self.routes.len());
+            }
+            let mut problem = None;
             for route in &self.routes {
-                crate::schema_validation::PreparedValidation::new(&route.endpoint, policy)?;
+                let validation = policy.prepare(&route.endpoint, &mut problem)?;
+                if let Some(prepared) = &mut prepared_validation {
+                    prepared.push(Arc::new(validation));
+                }
             }
         }
         Ok(())
     }
 
     pub async fn build(self) -> Result<RunningApi, AppError> {
-        self.check()?;
+        #[cfg(feature = "schema-validation")]
+        let mut prepared_validation = Vec::new();
+        self.check_inner(
+            #[cfg(feature = "schema-validation")]
+            Some(&mut prepared_validation),
+        )?;
+        #[cfg(feature = "schema-validation")]
+        let mut prepared_validation = prepared_validation.into_iter();
         let cors_layer = self.cors.as_ref().map(CorsPolicy::layer).transpose()?;
         let default_limits = resolve_limits(&self.config, None, RequestLimits::default())?;
         let control = RequestControl::new(self.config.max_concurrent_requests);
@@ -891,13 +917,7 @@ impl Api {
                     .map(crate::Deprecation::headers)
                     .transpose()?,
                 #[cfg(feature = "schema-validation")]
-                schema_validation: self
-                    .schema_validation
-                    .map(|policy| {
-                        crate::schema_validation::PreparedValidation::new(endpoint, policy)
-                            .map(Arc::new)
-                    })
-                    .transpose()?,
+                schema_validation: prepared_validation.next(),
                 #[cfg(feature = "traffic")]
                 traffic: None,
             };

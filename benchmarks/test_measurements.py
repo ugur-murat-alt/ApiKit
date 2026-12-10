@@ -42,7 +42,10 @@ class MeasurementTests(unittest.TestCase):
 
     def test_target_status_requires_both_intervals_within_budget(self):
         effect = lambda lower, upper: {"ci_percent": [lower, upper]}
-        self.assertEqual(run.target_status(effect(-3, 0), effect(0, 5)), "within_targets")
+        self.assertEqual(run.target_status(effect(-2.99, 0), effect(0, 4.99)), "within_targets")
+        self.assertEqual(run.target_status(effect(-3, 0), effect(0, 5)), "inconclusive")
+        self.assertEqual(run.target_status(effect(-3, -3), effect(0, 4)), "outside_targets")
+        self.assertEqual(run.target_status(effect(0, 0), effect(5, 5)), "outside_targets")
         self.assertEqual(run.target_status(effect(-4, -3.1), effect(0, 5)), "outside_targets")
         self.assertEqual(run.target_status(effect(0, 1), effect(5.1, 8)), "outside_targets")
         self.assertEqual(run.target_status(effect(-4, 0), effect(0, 6)), "inconclusive")
@@ -172,6 +175,21 @@ class MeasurementTests(unittest.TestCase):
         body["detail"] = "Different detail"
         with self.assertRaises(AssertionError):
             run.assert_problem(405, headers, json.dumps(body).encode())
+
+    def test_active_problem_parity_requires_exact_contract_and_fresh_correlation(self):
+        request_id = "12345678-1234-4234-8234-123456789abc"
+        headers = {"x-request-id": request_id, "content-type": "application/problem+json",
+                   "traceparent": "00-" + "a" * 32 + "-" + "b" * 16 + "-00"}
+        body = {"type": "about:blank", "title": "Unauthorized", "status": 401,
+                "code": "authentication_required", "detail": "Valid authentication credentials are required.",
+                "instance": "urn:uuid:" + request_id, "request_id": request_id}
+        run.assert_correlation(headers)
+        run.assert_problem(401, headers, json.dumps(body).encode(), "authentication_required")
+        for field, value in (("code", "unauthorized"), ("request_id", "untrusted-input"), ("extra", "handler secret")):
+            with self.assertRaises(AssertionError):
+                run.assert_problem(401, headers, json.dumps(dict(body, **{field: value})).encode(), "authentication_required")
+        with self.assertRaises(AssertionError):
+            run.assert_correlation(dict(headers, traceparent="untrusted-input"))
 
     def test_worker_failure_cleanup_does_not_wait_for_worker_body(self):
         process = multiprocessing.get_context("spawn").Process(target=time.sleep, args=(60,))

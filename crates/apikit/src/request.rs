@@ -234,7 +234,7 @@ pub(crate) async fn manage(
         #[cfg(feature = "traffic")]
         let budget = crate::integrations::OperationBudget::from_context(&operation);
         let dispatch = async {
-            let mut principal = None;
+            let mut principal_expiry = None;
             #[cfg(feature = "schema-validation")]
             let method = request.method().clone();
             let response = async {
@@ -260,7 +260,12 @@ pub(crate) async fn manage(
                         trace.record("authorization", "allowed");
                     }
                 }
-                principal = request.extensions().get::<PrincipalContext>().cloned();
+                // Deferred checks need only the immutable credential lifetime.
+                // Keep the full verified identity in the request extension.
+                principal_expiry = request
+                    .extensions()
+                    .get::<PrincipalContext>()
+                    .and_then(PrincipalContext::expires_at);
                 #[cfg(feature = "traffic")]
                 if let Some(traffic) = &runtime.traffic {
                     // Axum Body is Send, not Sync. Never retain &Request across
@@ -273,7 +278,7 @@ pub(crate) async fn manage(
                         return response;
                     }
                 }
-                if let Err(error) = crate::auth::check_principal(principal.as_ref()) {
+                if let Err(error) = check_principal_expiry(principal_expiry) {
                     return error.into_response();
                 }
                 #[cfg(feature = "schema-validation")]
@@ -286,7 +291,7 @@ pub(crate) async fn manage(
                         Err(error) => return error.into_response(),
                     };
                 }
-                if let Err(error) = crate::auth::check_principal(principal.as_ref()) {
+                if let Err(error) = check_principal_expiry(principal_expiry) {
                     return error.into_response();
                 }
                 if let Some(trace) = &trace {
@@ -326,7 +331,7 @@ pub(crate) async fn manage(
                 response
             };
             // Store waits and schema body reads may outlive the credential.
-            if let Err(error) = crate::auth::check_principal(principal.as_ref()) {
+            if let Err(error) = check_principal_expiry(principal_expiry) {
                 return error.into_response();
             }
             response
@@ -423,6 +428,15 @@ pub(crate) async fn manage(
             })
         })
     }
+}
+
+fn check_principal_expiry(expiry: Option<std::time::SystemTime>) -> ApiResult<()> {
+    // Match PrincipalContext::is_current_at: equality is already expired.
+    // No principal or a credential without expiration needs no clock read.
+    if expiry.is_some_and(|expiry| std::time::SystemTime::now() >= expiry) {
+        return Err(crate::auth::AuthorizationError::Expired.into());
+    }
+    Ok(())
 }
 
 async fn authorize_request(

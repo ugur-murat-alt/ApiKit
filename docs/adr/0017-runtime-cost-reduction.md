@@ -63,6 +63,23 @@ Public `RequestContext`, `PrincipalContext`, resource and router APIs remain
 unchanged. Request IDs, verified identity, resource limits and successful
 response validation are not disabled to improve benchmark numbers.
 
+### Keep the optional schema compiler behind explicit installation
+
+The first candidate's enabled-unused feature job reproduced the baseline's
+7,167,720-byte stripped binary increment: 2,825,552 default bytes versus
+9,993,272 with `schema-validation`. The always-linked `Api::check` and
+`Api::build` paths directly referenced the schema compiler even when validation
+was never installed. Retain a private construction-time compiler function
+pointer only when `.schema_validation(policy)` is called. Prepared validators
+and request dispatch remain concrete; there is no added request-time virtual
+call, registry, global cache or lock.
+
+This is a linker reachability change, not removal of validation capabilities.
+Its binary effect requires a fresh feature measurement. Cargo still compiles
+enabled dependencies, so it does not claim to remove the 40 additional packages
+or establish a cold-build speedup. Offline references, supported formats and
+patterns, schema metadata and body/node/depth budgets remain enforced.
+
 ### Measure active work before extending optimization
 
 The existing isolated benchmark workspace gains explicit active fixtures using
@@ -78,6 +95,44 @@ instruction profiles remain separate. New active profiles establish the
 baseline for any subsequent schema or identity optimization. Generic typed
 JSON extraction and origin/cache/replay validation cannot be removed without
 preserving their distinct semantics and ownership guarantees.
+
+The first active allocation profile, collected before the follow-up edits,
+identifies nine schema-only allocations / 464 bytes per request: two media
+normalizations (32 bytes), one response lookup-key clone (16 bytes), and six
+document-traversal allocations (416 bytes). The unchanged main and first
+candidate have the same costs. Use a borrowed `Cow<str>` for already lowercase
+media, retain normalization for mixed case, and index response validators by
+status then borrowed media. Check JSON documents with traversal bounded to the
+same 64-depth / 16,384-node limits and saturating byte budget without a heap
+worklist. No JSON parse, typed extractor, schema check or response buffering
+boundary is removed.
+
+Recorded constructor stacks also contain fixed 4,195 allocations / 438,435
+bytes across both request counts; the problem-schema constructor accounts for
+3,507 / 367,115 of those recorded stacks. These are observed call-stack
+attributions, not all transitive compiler costs. Reuse successful preparations
+inside `build` instead of compiling them again after its validation pass, and
+share one immutable problem validator within that call. Standalone public
+`check` still performs full validation, retains its error ordering and does not
+cache results across later builder changes. All preparation still precedes
+resource I/O. Per-route schemas remain isolated; explicitly declared status
+alternatives continue to take precedence over the generic problem contract.
+
+The active authentication profile separately attributes four allocations /
+328 bytes to the coordinator's `PrincipalContext` clone. That private copy is
+used only to recheck immutable expiration after waits. Capture its copied
+expiration value instead and keep every existing recheck, error mapping and
+strict expiration boundary. The complete verified principal remains in the
+request extension; verifier ownership and application extractor copies remain
+unchanged. Gated input/output-body regressions ensure an identity expiring
+during an await cannot dispatch or return a protected success.
+
+The verified active-profile artifact is
+[16417710174](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48564648058/artifacts/16417710174),
+ZIP SHA-256 `e6e00ae7d12465282fe93e715722f3804fb264e8e768666e404b635c6e7207bd`.
+DHAT uses N=500 / 2N=1,000 with 100 identical warmup requests; separate
+Callgrind profiles use N=250 / 2N=500. Fresh candidate results must verify the
+allocation, startup, instruction and binary effects of these follow-ups.
 
 ### Improve inference without declaring noisy shared-runner acceptance
 

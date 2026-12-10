@@ -350,6 +350,46 @@ fn unsupported_schemas_media_and_budgets_fail_before_startup() {
     }
 }
 
+struct StartupCount(Arc<AtomicUsize>);
+
+#[async_trait]
+impl apikit::core::Resource for StartupCount {
+    type Handle = ();
+
+    async fn start(
+        &self,
+        _: &apikit::core::Registry,
+    ) -> Result<Self::Handle, apikit::core::ResourceError> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+
+    async fn stop(&self, _: Arc<Self::Handle>) -> Result<(), apikit::core::ResourceError> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn check_does_not_cache_later_contracts_or_start_resources() {
+    let started = Arc::new(AtomicUsize::new(0));
+    let api = Api::new("fresh validation")
+        .schema_validation(SchemaValidation::default())
+        .resource(apikit::core::ResourceSpec::new(
+            "startup-count",
+            StartupCount(started.clone()),
+        ))
+        .route(endpoint(), || async { Json(json!({"value":1})) });
+    api.check().unwrap();
+    let api = api.route(
+        Endpoint::new(HttpMethod::Get, "/later", Access::Public, 200)
+            .contract(Contract::default().response_json(json!({"type":"invalid"}))),
+        || async {},
+    );
+    assert!(api.check().is_err());
+    assert!(api.build().await.is_err());
+    assert_eq!(started.load(Ordering::SeqCst), 0);
+}
+
 #[tokio::test]
 async fn declared_text_and_framework_problem_responses_use_their_own_decoder() {
     let running = Api::new("media")
@@ -361,6 +401,11 @@ async fn declared_text_and_framework_problem_responses_use_their_own_decoder() {
             || async { apikit::axum::response::Html("<p>ok</p>") },
         )
         .route(
+            Endpoint::new(HttpMethod::Get, "/number", Access::Public, 200)
+                .contract(Contract::default().response_json(json!({"const":7}))),
+            || async { Json(7) },
+        )
+        .route(
             Endpoint::new(HttpMethod::Get, "/error", Access::Public, 200)
                 .contract(Contract::default().problem(404)),
             || async { ApiError::new(StatusCode::NOT_FOUND, "missing", "Missing.") },
@@ -368,7 +413,11 @@ async fn declared_text_and_framework_problem_responses_use_their_own_decoder() {
         .build()
         .await
         .unwrap();
-    for (path, status) in [("/text", StatusCode::OK), ("/error", StatusCode::NOT_FOUND)] {
+    for (path, status) in [
+        ("/text", StatusCode::OK),
+        ("/number", StatusCode::OK),
+        ("/error", StatusCode::NOT_FOUND),
+    ] {
         assert_eq!(
             running
                 .router()
