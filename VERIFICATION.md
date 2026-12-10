@@ -7,6 +7,46 @@ Branch: `feat/orders-inventory-reference`. Scope is the isolated
 `examples/orders-inventory` workspace, its dedicated CI and related documents;
 core/runtime and existing workflow gates are unchanged. No merge or publication.
 
+### Observed reference acceptance
+
+At source commit `9d255ebd6e355d37277de65c2c9cea12747d482b`,
+[run 48570746945](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48570746945)
+passed all application/runtime/SDK execution steps below. Valkey's job passed;
+Redis's job had exactly one failure: the actual new OpenAPI snapshot was not yet
+committed. This revision adopts that exported snapshot and generated Rust SDK
+lockfile byte-for-byte. The final committed drift/locked gates are visible in
+[PR #19 checks](https://github.com/ugur-murat-alt/ApiKit/pull/19/checks); the older
+run is not retrospectively described as an entirely green workflow.
+
+| Gate | Observed result |
+|---|---|
+| Source/build/unit/strict Clippy | Passed; both reference binaries, Redis and Valkey jobs |
+| Shared owned-server acceptance | 33 explicit groups per cache profile: APIKit 15, Axum 15, CLI 3 |
+| In-process CLI factory fixtures | 20/20, no failure/runtime error/skip; successful 201 replay included |
+| Supported local CLI fixtures | 19/19, no failure/runtime error/skip; one separately reported capability limitation |
+| Local setup/main replay | **Unavailable**: unchanged expected 201, actual 409; failed CLI report retained and `all_cli_capabilities_passed=false` |
+| Business failure/concurrency | Tenant/grants, canonical same-key replay/conflict, concurrent single effect, no oversell, and rollback after mandatory audit persistence fails |
+| Dependencies and ownership | Verified PostgreSQL TLS migrations, L1/L2 metadata cache, real SQL/cache outages, recovery, 429 window recovery, durable ledger after restart, accepted-write drain |
+| CLI build/dev/live | Real build and owned child readiness/shutdown passed in Redis profile; named authorized live read and write rejection passed |
+| Contract tooling | Actual route-registry export, explicit new-app adoption, unchanged/additive/breaking gate fixtures passed |
+| Generated SDK consumers | Unmodified Rust and TypeScript clients compiled and passed real SQL-backed create/read/replay/access tests in Redis profile |
+
+Verified Redis artifact `16417872039` has archive SHA-256
+`9c8da248fbd2497990e877c045cd1c8302dc356286c8f86975a439cf596d1e22`.
+Valkey artifact `16417850538` has SHA-256
+`f81af94c401f7cfbc464174d5540aaa0339342f4968fee14824a1053f770728a`.
+The adopted OpenAPI file has SHA-256
+`183a9d7218f4120ee0863cabf23985b93f63e00bcb36283c507a19360d0cbd2b`;
+the adopted SDK lock has SHA-256
+`7c6a3bc49a03e0ba8871fdb6dd032cdbc95c51483b809926267ff11c42c3b17e`.
+The artifact's per-file code measurement exactly matches the committed sources:
+**1,321 APIKit infrastructure lines versus 1,440 raw Axum lines**, with **628
+shared business lines** counted for each. Infrastructure reduction is **8.26%**;
+total runtime reduction is **5.75%**. The 80% target is not met, and unequal
+framework/tooling/lifecycle scope prevents a whole-product equivalence claim.
+
+### Method and initial failures
+
 The new real PostgreSQL/Redis/Valkey application and raw Axum consumer share the
 same business crate. The dedicated workflow owns wide compilation/lint/domain,
 CLI fixture/migration/dev/live, transactional failure/concurrency, service

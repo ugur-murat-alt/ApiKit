@@ -37,6 +37,24 @@ numerator and denominator. A negative percentage is retained if APIKit wiring is
 larger. Neither the denominator nor file classification is adjusted to force the
 roadmap's 80% target.
 
+## Recorded source result
+
+The committed `measurements/code-volume.json` records the following counts after
+the common formatting gate. Per-file hashes make the calculation reproducible.
+
+| Application-written runtime source | APIKit | Raw Axum |
+|---|---:|---:|
+| Infrastructure | 1,321 | 1,440 |
+| Shared business logic and schema, counted equally | 628 | 628 |
+| Total runtime source | 1,949 | 2,068 |
+
+The arithmetic infrastructure reduction is **8.26%**; including the identical
+business code gives **5.75%**. The **80% target is not met** by this reference.
+The scope differences below also prevent treating this ratio as a complete
+framework equivalence result. Test/fixture code, manifests and generated output
+do not enter either runtime denominator; their categories remain visible in the
+machine-readable measurement.
+
 ## Equivalence boundaries
 
 The same owned-server acceptance sequence exercises both binaries against fresh
