@@ -457,11 +457,11 @@ impl Series {
                 )),
                 Ok(Ok(()))
             ) {
-                let _ = self.sink_failures.try_update(
-                    Ordering::Relaxed,
-                    Ordering::Relaxed,
-                    |value| Some(value.saturating_add(1)),
-                );
+                let _ =
+                    self.sink_failures
+                        .try_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
+                            Some(value.saturating_add(1))
+                        });
             }
         }
     }
