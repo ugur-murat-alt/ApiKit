@@ -221,6 +221,46 @@ async fn stale_snapshots_are_not_used_when_refresh_fails() {
     assert_eq!(source.calls(), 3);
 }
 
+#[tokio::test(start_paused = true)]
+async fn malformed_replacement_does_not_discard_the_unexpired_verified_snapshot() {
+    let mut replacement: serde_json::Value = serde_json::from_slice(JWKS_B).unwrap();
+    replacement["keys"].as_array_mut().unwrap().push(json!({
+        "kid":"malformed-ed", "kty":"OKP", "crv":"Ed25519", "alg":"EdDSA", "x":"AA"
+    }));
+    let source = Arc::new(SequenceSource::new([
+        Ok(discovery()),
+        Ok(JWKS_A.to_vec()),
+        Ok(discovery()),
+        Ok(serde_json::to_vec(&replacement).unwrap()),
+    ]));
+    let jwt = JwtConfig::new(
+        "https://issuer.example",
+        "apikit-resource",
+        [JwtAlgorithm::Rs256, JwtAlgorithm::EdDsa],
+    )
+    .unwrap();
+    let config = OidcConfig::new(jwt)
+        .unwrap()
+        .refresh_policy(Duration::from_secs(10), Duration::from_secs(2))
+        .unwrap();
+    let verifier = OidcAuthenticator::with_source(config, source.clone()).unwrap();
+    verifier.warm_up(&context()).await.unwrap();
+    tokio::time::advance(Duration::from_secs(2)).await;
+    assert_eq!(
+        verifier
+            .authenticate(&headers(&signed(&claims(), 'b')), &context())
+            .await
+            .unwrap_err(),
+        AuthenticationError::Unavailable
+    );
+    assert_eq!(source.calls(), 4);
+    assert!(verifier
+        .authenticate(&headers(&signed(&claims(), 'a')), &context())
+        .await
+        .is_ok());
+    assert_eq!(source.calls(), 4);
+}
+
 #[tokio::test]
 async fn discovery_issuer_origin_and_document_bounds_fail_closed() {
     for metadata in [

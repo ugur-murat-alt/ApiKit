@@ -233,6 +233,9 @@ fn jwks_is_bounded_public_unambiguous_and_pinned_to_one_algorithm_per_key() {
         ("kid", json!("")),
         ("n", json!("AQAB")),
         ("e", json!("AA")),
+        ("e", json!("AQ")),
+        ("e", json!("Ag")),
+        ("e", json!("BA")),
         ("d", json!("private-material-is-forbidden")),
     ] {
         let mut invalid = original.clone();
@@ -274,6 +277,46 @@ fn jwks_is_bounded_public_unambiguous_and_pinned_to_one_algorithm_per_key() {
     assert!(JwtConfig::new("https://issuer.example", "apikit-resource", []).is_err());
     assert!(config().roles_claim("tenant_id").is_err());
     assert!(config().tenant_claim("iss").is_err());
+}
+
+#[test]
+fn malformed_curve_keys_reject_the_entire_snapshot_even_with_a_valid_rsa_key() {
+    let allowed = || {
+        JwtConfig::new(
+            "https://issuer.example",
+            "apikit-resource",
+            [
+                JwtAlgorithm::Rs256,
+                JwtAlgorithm::Es256,
+                JwtAlgorithm::Es384,
+                JwtAlgorithm::EdDsa,
+            ],
+        )
+        .unwrap()
+    };
+    let original: Value = serde_json::from_slice(JWKS_A).unwrap();
+    let curves: Value =
+        serde_json::from_slice(include_bytes!("fixtures/auth/jwks-curves.json")).unwrap();
+    let mut valid = original.clone();
+    valid["keys"]
+        .as_array_mut()
+        .unwrap()
+        .extend(curves["keys"].as_array().unwrap().iter().cloned());
+    assert!(JwtAuthenticator::from_jwks(allowed(), &serde_json::to_vec(&valid).unwrap()).is_ok());
+
+    // All-zero coordinates have the correct encoded widths but are not points
+    // on P-256/P-384. Ed25519 also rejects short/overlong and low-order keys.
+    for malformed in [
+        json!({"kid":"invalid","kty":"EC","crv":"P-256","alg":"ES256","x":"A".repeat(43),"y":"A".repeat(43)}),
+        json!({"kid":"invalid","kty":"EC","crv":"P-384","alg":"ES384","x":"A".repeat(64),"y":"A".repeat(64)}),
+        json!({"kid":"invalid","kty":"OKP","crv":"Ed25519","alg":"EdDSA","x":"AA"}),
+        json!({"kid":"invalid","kty":"OKP","crv":"Ed25519","alg":"EdDSA","x":"A".repeat(44)}),
+        json!({"kid":"invalid","kty":"OKP","crv":"Ed25519","alg":"EdDSA","x":"A".repeat(43)}),
+    ] {
+        let mut invalid = original.clone();
+        invalid["keys"].as_array_mut().unwrap().push(malformed);
+        assert!(JwtAuthenticator::from_jwks(allowed(), &serde_json::to_vec(&invalid).unwrap()).is_err());
+    }
 }
 
 #[tokio::test]

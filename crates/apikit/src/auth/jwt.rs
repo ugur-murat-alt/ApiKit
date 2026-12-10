@@ -505,19 +505,10 @@ impl VerificationKeys {
                 .map_err(|_| AuthenticationError::InvalidConfiguration)?;
             let key = DecodingKey::from_jwk(&jwk)
                 .map_err(|_| AuthenticationError::InvalidConfiguration)?;
-            if let DecodingKeyKind::RsaModulusExponent { n, e } = key.kind() {
-                let significant = n
-                    .iter()
-                    .position(|byte| *byte != 0)
-                    .ok_or(AuthenticationError::InvalidConfiguration)?;
-                let bits = (n.len() - significant) * 8 - n[significant].leading_zeros() as usize;
-                if !(2048..=8192).contains(&bits) || e.is_empty() || e.len() > 8 {
-                    return Err(AuthenticationError::InvalidConfiguration);
-                }
-            }
-            // Parsing a JWK decodes its representation; the mature crypto
-            // provider validates its actual public-key shape and algorithm.
-            // Reject malformed replacement keys before publishing a snapshot.
+            validate_public_key(&key, candidates[0])?;
+            // This checks backend/algorithm availability, not complete key
+            // validity: some provider constructors defer parsing until verify.
+            // The separate eager checks above run before snapshot publication.
             let provider = CryptoProvider::try_get_default()
                 .ok_or(AuthenticationError::InvalidConfiguration)?;
             (provider.verifier_factory)(&candidates[0].native(), &key)
@@ -540,6 +531,67 @@ impl VerificationKeys {
     pub(crate) fn contains(&self, kid: &str) -> bool {
         self.keys.contains_key(kid)
     }
+}
+
+fn validate_public_key(
+    key: &DecodingKey,
+    algorithm: JwtAlgorithm,
+) -> Result<(), AuthenticationError> {
+    let invalid = || AuthenticationError::InvalidConfiguration;
+    match algorithm {
+        JwtAlgorithm::Rs256
+        | JwtAlgorithm::Rs384
+        | JwtAlgorithm::Rs512
+        | JwtAlgorithm::Ps256
+        | JwtAlgorithm::Ps384
+        | JwtAlgorithm::Ps512 => {
+            let DecodingKeyKind::RsaModulusExponent { n, e } = key.kind() else {
+                return Err(invalid());
+            };
+            // Structural policy for public RSA parameters, not a cryptographic
+            // implementation. Signature mathematics remain with jsonwebtoken.
+            // Base64urlUInt values must use their minimal unsigned encoding.
+            let first = *n.first().filter(|first| **first != 0).ok_or_else(invalid)?;
+            if e.is_empty() || e.len() > 8 || e[0] == 0 {
+                return Err(invalid());
+            }
+            let exponent = e.iter().fold(0u64, |value, byte| (value << 8) | u64::from(*byte));
+            let bits = n.len() * 8 - first.leading_zeros() as usize;
+            if !(2048..=8192).contains(&bits)
+                || n.last().is_none_or(|last| *last & 1 == 0)
+                || exponent < 3
+                || exponent & 1 == 0
+            {
+                return Err(invalid());
+            }
+        }
+        JwtAlgorithm::Es256 => {
+            let bytes = key.try_get_as_bytes().map_err(|_| invalid())?;
+            if bytes.len() != 65 || bytes[0] != 4 {
+                return Err(invalid());
+            }
+            p256::ecdsa::VerifyingKey::from_sec1_bytes(bytes).map_err(|_| invalid())?;
+        }
+        JwtAlgorithm::Es384 => {
+            let bytes = key.try_get_as_bytes().map_err(|_| invalid())?;
+            if bytes.len() != 97 || bytes[0] != 4 {
+                return Err(invalid());
+            }
+            p384::ecdsa::VerifyingKey::from_sec1_bytes(bytes).map_err(|_| invalid())?;
+        }
+        JwtAlgorithm::EdDsa => {
+            let bytes: &[u8; 32] = key
+                .try_get_as_bytes()
+                .map_err(|_| invalid())?
+                .try_into()
+                .map_err(|_| invalid())?;
+            let public = ed25519_dalek::VerifyingKey::from_bytes(bytes).map_err(|_| invalid())?;
+            if public.is_weak() {
+                return Err(invalid());
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Immutable verifier for a configured public JWKS snapshot. Rotating keys

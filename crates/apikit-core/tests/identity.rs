@@ -167,8 +167,10 @@ fn credential_lifetime_is_checked_at_every_policy_use_and_not_renewed_by_cloning
     .unwrap();
     let cloned = principal.clone();
     let policy = AuthorizationPolicy::authenticated();
+    // Use a representable instant on every platform: Windows SystemTime has
+    // coarser precision than one nanosecond. Equality must still expire below.
     assert_eq!(
-        policy.evaluate_at(Some(&principal), None, expiry - Duration::from_nanos(1)),
+        policy.evaluate_at(Some(&principal), None, expiry - Duration::from_millis(1)),
         Ok(())
     );
     assert_eq!(

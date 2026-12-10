@@ -725,18 +725,20 @@ fn oidc_metadata_requires_fixed_https_discovery_and_matches_runtime() {
         "https://issuer.example.test/discovery#fragment",
         "https://issuer.example.test:0/discovery",
         "https://issuer.example.test:99999/discovery",
+        "https://issuer.example.test:/discovery",
+        "https://[::1]:99999/discovery",
     ] {
         let mut verifier = FixtureVerifier::new(principal(None, &[], &[]));
         verifier.scheme = SecurityScheme::OpenIdConnect {
             discovery_url: url.into(),
         };
-        assert!(Api::new("unsafe metadata")
+        let result = Api::new("unsafe metadata")
             .authenticator(verifier)
             .route(endpoint("/private", Access::Authenticated), || async {
                 "private"
             })
-            .check()
-            .is_err());
+            .check();
+        assert!(result.is_err(), "invalid discovery URL accepted: {url}");
     }
     let discovery_url = "https://issuer.example.test/.well-known/openid-configuration";
     let mut verifier = FixtureVerifier::new(principal(None, &[], &[]));

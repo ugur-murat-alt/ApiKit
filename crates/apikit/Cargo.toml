@@ -32,7 +32,7 @@ cache-redis = ["cache", "dep:redis", "dep:rustls"]
 cache-layered = ["cache"]
 http-client = ["dep:reqwest"]
 auth-api-key = ["dep:sha2", "dep:subtle"]
-auth-jwt = ["dep:jsonwebtoken"]
+auth-jwt = ["dep:jsonwebtoken", "dep:ed25519-dalek", "dep:p256", "dep:p384"]
 auth-oidc = ["auth-jwt", "dep:reqwest"]
 
 [dependencies.apikit-macros]
@@ -83,4 +83,21 @@ optional = true
 version = "12"
 default-features = false
 features = ["rust_crypto"]
+optional = true
+
+[dependencies.ed25519-dalek]
+version = "3"
+default-features = false
+optional = true
+
+[dependencies.p256]
+version = "0.14"
+default-features = false
+features = ["ecdsa"]
+optional = true
+
+[dependencies.p384]
+version = "0.14"
+default-features = false
+features = ["ecdsa"]
 optional = true

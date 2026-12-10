@@ -51,11 +51,8 @@ impl SecurityScheme {
                     && uri.host().is_some_and(|host| !host.is_empty())
                     && uri
                         .authority()
-                        .is_some_and(|authority| !authority.as_str().contains('@'))
+                        .is_some_and(|authority| valid_discovery_authority(authority.as_str()))
                     && uri.query().is_none()
-                    && !uri
-                        .port()
-                        .is_some_and(|_| uri.port_u16().is_none_or(|port| port == 0))
             }
         }
     }
@@ -73,6 +70,34 @@ impl SecurityScheme {
             _ => self == runtime,
         }
     }
+}
+
+fn valid_discovery_authority(raw: &str) -> bool {
+    if raw.contains('@') {
+        return false;
+    }
+    // Uri::port() can report None for an invalid explicit port. Check the raw
+    // suffix so an out-of-range or empty port is never treated as absent.
+    let port = if raw.starts_with('[') {
+        let Some((_, suffix)) = raw.split_once(']') else {
+            return false;
+        };
+        if suffix.is_empty() {
+            None
+        } else {
+            let Some(port) = suffix.strip_prefix(':') else {
+                return false;
+            };
+            Some(port)
+        }
+    } else {
+        raw.split_once(':').map(|(_, port)| port)
+    };
+    !port.is_some_and(|value| {
+        value.is_empty()
+            || !value.bytes().all(|byte| byte.is_ascii_digit())
+            || value.parse::<u16>().map_or(true, |port| port == 0)
+    })
 }
 
 #[derive(Clone, Debug, Serialize)]
