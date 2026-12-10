@@ -154,6 +154,7 @@ jobs:
         if: ${{ !cancelled() && steps.services.outcome == 'success' }}
         run: python3 examples/orders-inventory/scripts/acceptance.py --apikit target/debug/orders-apikit --axum target/debug/orders-axum --reports target/orders-reference/reports --compose-project "$ORDER_COMPOSE_PROJECT" --allow-write
       - name: Capture bounded frames only after a local fixture stack overflow
+        timeout-minutes: 4
         if: ${{ !cancelled() && steps.acceptance.outcome == 'failure' }}
         run: |
           python3 - <<'PY'
@@ -169,7 +170,28 @@ jobs:
                       "frames": [], "threads": [], "truncated": False}
           debugger = shutil.which("gdb")
           if debugger is None:
-              evidence["diagnostic_error"] = "gdb_unavailable"
+              # Install only after this failed acceptance's explicit stack marker.
+              # Setup has separate bounded owners; neither command reruns Cargo.
+              setup = [
+                  ("update", ["sudo", "-n", "apt-get", "-o", "Acquire::Retries=0",
+                              "-o", "Acquire::http::Timeout=15", "-o", "Acquire::https::Timeout=15",
+                              "update", "-qq"], 45),
+                  ("install", ["sudo", "-n", "env", "DEBIAN_FRONTEND=noninteractive",
+                               "apt-get", "-o", "DPkg::Lock::Timeout=10", "-o", "Acquire::Retries=0",
+                               "--yes", "--no-install-recommends", "install", "gdb"], 60),
+              ]
+              try:
+                  for phase, command, deadline in setup:
+                      installed = run(command, cwd=EXAMPLE, timeout=deadline, expected=None)
+                      evidence["gdb_setup_" + phase + "_exit_code"] = installed.returncode
+                      if installed.returncode != 0:
+                          evidence["diagnostic_error"] = "gdb_setup_failed"
+                          break
+              except Exception as error:
+                  evidence["diagnostic_error"] = "gdb_setup_" + type(error).__name__
+              debugger = shutil.which("gdb")
+          if debugger is None:
+              evidence.setdefault("diagnostic_error", "gdb_unavailable")
           else:
               # No init scripts, value printers, remote symbols, locals or arguments.
               command = [debugger, "--batch", "--nx", "--nh", "--quiet",

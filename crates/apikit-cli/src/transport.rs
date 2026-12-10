@@ -128,14 +128,10 @@ pub(crate) async fn dispatch_local(
                 .keep_alive(false)
                 .header_read_timeout(None)
                 .max_buf_size(128 * 1024);
-            // Pin the native connection at its existing owner before await.
-            // Its composed protocol state then stays off the inline
-            // timeout/select frame, including on the default worker stack.
-            Box::pin(
-                protocol.serve_connection(TokioIo::new(stream), TowerToHyperService::new(router)),
-            )
-            .await
-            .map_err(|_| "loopback HTTP connection failed".to_string())
+            protocol
+                .serve_connection(TokioIo::new(stream), TowerToHyperService::new(router))
+                .await
+                .map_err(|_| "loopback HTTP connection failed".to_string())
         };
         tokio::select! {
             // Client completion or cancellation drops the owned connection,

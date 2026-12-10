@@ -147,6 +147,30 @@ The general CLI no-overwrite guard, committed SDK locks and actual Rust/TypeScri
 client acceptance remain required. Dev readiness/shutdown success is not domain
 handler or SDK acceptance.
 
+### Connection candidate disproved; real SDK acceptance — 13c3284
+
+Head `13c3284dcf454b85387afca5c805fbe84e0f86bb` again passed
+[Security/compatibility 48620397731](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48620397731)
+**4/4** and [Contract/SDK 48620397689](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48620397689).
+Both reference acceptance jobs still aborted in the full local fixture process
+with the same `stack_overflow` marker. Pinning the native connection did not
+resolve the failure and is reverted to avoid retaining an unhelpful allocation.
+The worker-runtime authority/cleanup regression remains.
+
+The failure-only diagnostic reported `gdb_unavailable`; this is absence of
+stack evidence, not a successful diagnosis. The next diagnostic installs the
+debugger only after the observed stack marker, with bounded setup and execution
+using the same existing debug binary. No new Cargo build, larger thread stack,
+fixture filter or weakened acceptance assertion is introduced.
+
+After the owned-output cleanup, the
+[Redis reference job 149416942717](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48620397688/job/149416942717)
+generated and compiled both SDKs and **passed both real Rust and TypeScript
+clients against the owned PostgreSQL-backed application**. This establishes
+ordinary server domain-handler/SDK acceptance on this revision, separately from
+the still-failed local fixture job. Complete combined reference success remains
+unestablished.
+
 ## Source PR #17 evidence — security and release stability
 
 Baseline: main `c001c292b458a05eda96ca9e6a4959d29339b39d` after merged PR #16;
