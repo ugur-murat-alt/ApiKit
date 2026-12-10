@@ -573,20 +573,16 @@ async fn invalid_schema_charges_scoped_quota_once_and_never_claims_before_valida
         KeyScope::Principal,
     ));
     let running = base("schema scoped quota", verifier.clone())
-        .route_with_traffic(
-            endpoint(HttpMethod::Post, Access::Authenticated),
-            policy,
-            {
+        .route_with_traffic(endpoint(HttpMethod::Post, Access::Authenticated), policy, {
+            let calls = calls.clone();
+            move |Json(body): Json<Value>| {
                 let calls = calls.clone();
-                move |Json(body): Json<Value>| {
-                    let calls = calls.clone();
-                    async move {
-                        calls.fetch_add(1, Ordering::SeqCst);
-                        (StatusCode::CREATED, Json(body))
-                    }
+                async move {
+                    calls.fetch_add(1, Ordering::SeqCst);
+                    (StatusCode::CREATED, Json(body))
                 }
-            },
-        )
+            }
+        })
         .build()
         .await
         .unwrap();
