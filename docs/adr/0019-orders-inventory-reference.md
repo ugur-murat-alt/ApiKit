@@ -132,3 +132,13 @@ The local transport integration defect and native dependency incompatibilities
 are repaired in this integration. Broader typed-header, transaction-domain-error,
 audit preparation, fixture ownership, cache-error and schema-generator API work
 remains explicitly scoped follow-up; no advanced module is added here.
+
+The actual MSRV-selected composition also exposed a catalog cache-loader stack
+abort. Its sanitized debug frames and failed cleanup are preserved in the
+verification history. The existing cache owner is corrected without a larger
+thread stack, a second loader task or weakened budget/authorization checks.
+The passing generated SDK consumers do not exercise the catalog endpoint and
+therefore cannot substitute for all twenty local fixtures. Job-owned generated
+SDK output is reset before regeneration; symlinks and arbitrary output overwrite
+remain forbidden. Fresh job and per-invocation reports prevent cached historical
+success or failure markers from being attributed to the current candidate.

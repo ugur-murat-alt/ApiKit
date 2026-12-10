@@ -204,18 +204,29 @@ impl CacheAside {
                 .try_acquire()
                 .map_err(|_| CacheError::Capacity)?;
             let _guard = budget.run(self.stripe(key).lock()).await?;
-            match budget.run(self.store.get(key)).await? {
+            let cache_value = match budget.run(self.store.get(key)).await? {
                 Ok(Some(value)) => {
                     self.record(CacheEvent::Hit);
                     return Ok(Some(value));
                 }
-                Ok(None) => self.record(CacheEvent::Miss),
-                Err(error) if self.policy.bypass(&error) => {
-                    return self.load(budget, loader).await;
+                Ok(None) => {
+                    self.record(CacheEvent::Miss);
+                    true
                 }
+                Err(error) if self.policy.bypass(&error) => false,
                 Err(error) => return Err(error),
+            };
+            let value = {
+                // Own the loader once. Nested budget futures only borrow its
+                // pinned state, avoiding amplification of a large SQL future.
+                // This scope drops it before storage or admission release.
+                let loader = std::pin::pin!(loader);
+                self.load(budget, loader).await?
+            };
+            if !cache_value {
+                return Ok(value);
             }
-            let Some(value) = self.load(budget, loader).await? else {
+            let Some(value) = value else {
                 return Ok(None);
             };
             match budget.run(self.store.put(key, value.clone())).await? {
@@ -278,6 +289,13 @@ impl CacheAside {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{
+        marker::PhantomPinned,
+        pin::Pin,
+        sync::atomic::{AtomicBool, AtomicUsize, Ordering},
+        task::{Context, Poll},
+        time::Instant,
+    };
 
     #[test]
     fn scopes_and_components_cannot_alias() {
@@ -295,5 +313,131 @@ mod tests {
             ScopedKey::tenant("a:b", "c", "x").unwrap()
                 != ScopedKey::tenant("a", "b:c", "x").unwrap()
         );
+    }
+
+    struct DropOrderStore {
+        unavailable: bool,
+        loader_dropped_while_locked: Arc<AtomicBool>,
+        puts: AtomicUsize,
+    }
+
+    #[async_trait]
+    impl CacheStore for DropOrderStore {
+        fn ttl(&self) -> Duration {
+            Duration::from_secs(60)
+        }
+
+        async fn get(&self, _: &ScopedKey) -> Result<Option<CacheValue>, CacheError> {
+            if self.unavailable {
+                Err(CacheError::Unavailable)
+            } else {
+                Ok(None)
+            }
+        }
+
+        async fn put(&self, _: &ScopedKey, _: CacheValue) -> Result<(), CacheError> {
+            assert!(self.loader_dropped_while_locked.load(Ordering::SeqCst));
+            self.puts.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+
+        async fn invalidate(&self, _: &ScopedKey) -> Result<(), CacheError> {
+            Ok(())
+        }
+    }
+
+    // A custom future retains its resources even after returning Ready.
+    // It is deliberately !Unpin and carries inline state without a heap box.
+    struct DropOrderLoader {
+        cache: Arc<CacheAside>,
+        key: ScopedKey,
+        dropped_while_locked: Arc<AtomicBool>,
+        pending: bool,
+        payload: [u8; 16 * 1024],
+        _pin: PhantomPinned,
+    }
+
+    impl Future for DropOrderLoader {
+        type Output = Result<Option<CacheValue>, CacheError>;
+
+        fn poll(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Self::Output> {
+            if self.pending {
+                Poll::Pending
+            } else {
+                Poll::Ready(Ok(Some(Arc::from(&self.payload[..1]))))
+            }
+        }
+    }
+
+    impl Drop for DropOrderLoader {
+        fn drop(&mut self) {
+            self.dropped_while_locked.store(
+                self.cache.admission.available_permits() == 0
+                    && self.cache.stripe(&self.key).try_lock().is_err(),
+                Ordering::SeqCst,
+            );
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn loader_drops_before_store_and_serialization_release() {
+        // Run on an ordinary Tokio worker, without increasing its stack size.
+        tokio::spawn(async {
+            for (unavailable, pending) in [(false, false), (true, false), (false, true)] {
+                let dropped = Arc::new(AtomicBool::new(false));
+                let store = Arc::new(DropOrderStore {
+                    unavailable,
+                    loader_dropped_while_locked: dropped.clone(),
+                    puts: AtomicUsize::new(0),
+                });
+                let cache = Arc::new(
+                    CacheAside::new(store.clone(), FailurePolicy::BypassUnavailable, 1, 1).unwrap(),
+                );
+                let key = ScopedKey::public("drop-order", "value").unwrap();
+                let cancellation = crate::RequestCancellation::new();
+                let budget = OperationBudget::new(
+                    Instant::now() + Duration::from_secs(5),
+                    cancellation.clone(),
+                );
+                let loader = DropOrderLoader {
+                    cache: cache.clone(),
+                    key: key.clone(),
+                    dropped_while_locked: dropped.clone(),
+                    pending,
+                    payload: [7; 16 * 1024],
+                    _pin: PhantomPinned,
+                };
+                let request = cache.get_or_load_optional(&key, &budget, loader);
+                tokio::pin!(request);
+                if pending {
+                    assert!(futures_util::poll!(&mut request).is_pending());
+                    cancellation.cancel();
+                }
+                let result = request.await;
+                if pending {
+                    assert!(matches!(
+                        result,
+                        Err(CacheError::Budget(OperationError::Cancelled))
+                    ));
+                } else {
+                    assert_eq!(&*result.unwrap().unwrap(), &[7]);
+                }
+                assert!(dropped.load(Ordering::SeqCst));
+                assert_eq!(
+                    store.puts.load(Ordering::SeqCst),
+                    usize::from(!unavailable && !pending)
+                );
+                // Cancellation/bypass release the same-key lock and admission.
+                cache
+                    .invalidate(
+                        &key,
+                        &OperationBudget::standalone(Duration::from_secs(5)).unwrap(),
+                    )
+                    .await
+                    .unwrap();
+            }
+        })
+        .await
+        .unwrap();
     }
 }

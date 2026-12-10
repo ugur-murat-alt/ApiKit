@@ -218,6 +218,16 @@ reference is built from the candidate workspace. Schema-4 audit evidence
 archives both manifests, exact active pins and both directions of inactive
 lock differences; source/checksum/active-pin checks remain fatal.
 
+The actual Rust 1.95 composed reference exposed a large catalog cache-loader
+poll stack. GDB identifies the cache-aside optional/load wrappers; no transport
+or global stack-size change is retained. The existing miss/bypass paths now
+share one load site whose lexical pin owner lends its future state to the
+budgeted load. This introduces no heap allocation or new task, keeps hit loaders
+unpolled, and drops a started loader before storage and stripe/admission release.
+The custom !Unpin Drop-order regression and unchanged complete reference gate
+protect these ownership semantics. General typed cache-loader errors remain an
+open ergonomics issue; this repair does not add that API.
+
 Combined-reference acceptance and current-head benchmark evidence are separate
 from the historical 61/61 source-PR results above. The throughput/P99 goals and
 the reference application's 80% infrastructure-reduction target remain open.

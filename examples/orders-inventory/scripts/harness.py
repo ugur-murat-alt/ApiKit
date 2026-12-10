@@ -54,6 +54,11 @@ def run(command, *, env=None, cwd=EXAMPLE, timeout=60, expected=0):
 
 
 def cli(binary, arguments, report_path, *, env, expected=0, timeout=60):
+    # Cached build directories can contain evidence from an older invocation.
+    # A success or abort below must only publish this invocation's own reports.
+    failure_path = report_path.with_suffix(".process-failure.json")
+    report_path.unlink(missing_ok=True)
+    failure_path.unlink(missing_ok=True)
     result = run([binary, *arguments, "--json"], env=env, timeout=timeout, expected=None)
     try:
         report = json.loads(result.stdout)
@@ -81,7 +86,6 @@ def cli(binary, arguments, report_path, *, env, expected=0, timeout=60):
             "stderr_markers": markers,
             "panic_locations": locations,
         }
-        failure_path = report_path.with_suffix(".process-failure.json")
         failure_path.write_text(json.dumps(diagnostic, indent=2) + "\n")
         print(json.dumps(diagnostic, sort_keys=True), file=sys.stderr)
         raise AssertionError(

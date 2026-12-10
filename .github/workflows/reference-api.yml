@@ -125,6 +125,18 @@ jobs:
             . -> target
             examples/orders-inventory -> ../../target
           cache-on-failure: true
+      - name: Reset job-owned reference reports after cache restore
+        run: |
+          python3 - <<'PY'
+          import pathlib, shutil
+          reports = pathlib.Path("target/orders-reference/reports")
+          for directory in (pathlib.Path("target"), reports.parent, reports):
+              if directory.is_symlink():
+                  raise SystemExit(f"Refusing a reference report symlink: {directory}")
+          if reports.exists():
+              shutil.rmtree(reports)
+          reports.mkdir(parents=True)
+          PY
       - name: Record the compiler used by reference and SDK acceptance
         run: |
           rustc --version --verbose

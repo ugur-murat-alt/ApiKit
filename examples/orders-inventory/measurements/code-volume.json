@@ -187,7 +187,7 @@
       ]
     },
     "verification_and_fixtures": {
-      "code_lines": 1453,
+      "code_lines": 1455,
       "files": [
         {
           "code_lines": 18,
@@ -211,11 +211,11 @@
           "sha256": "d7100855649f84748320849e6b4c76bf673bb0e2c5acdf1ef0cea441e48a894d"
         },
         {
-          "code_lines": 226,
+          "code_lines": 228,
           "excluded_trailing_test_lines": 0,
           "path": "scripts/harness.py",
-          "physical_lines": 254,
-          "sha256": "64505700ea67a28957e9c1fab56f0117f07a2674520c1c9799babcf7218350ad"
+          "physical_lines": 258,
+          "sha256": "69b6d9cc838a02bbf7da03dd7df544373cbbfc3025971c5a46ea43b606f7261d"
         },
         {
           "code_lines": 119,

@@ -171,6 +171,38 @@ ordinary server domain-handler/SDK acceptance on this revision, separately from
 the still-failed local fixture job. Complete combined reference success remains
 unestablished.
 
+### Actual stack boundary — 9b5e11a
+
+The [Valkey diagnostic 149420936571](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48621524032/job/149420936571)
+on `9b5e11a531b68e4a3e4ca9b6dc6b331cc5b293a0` installed GDB successfully
+and captured the original full local fixture command using the existing binary.
+The first frames are `CacheAside::get_or_load_optional` (inner operation and
+wrapper), `CacheAside::get_or_load`, and the reference `catalog` handler.
+The subsequent frames are the normal Axum/Tower, traffic and request coordinator
+poll chain. The passing SDK clients cover product/order, replay and access paths,
+not this catalog endpoint. This establishes the failing cache-loader path; it does not identify
+a fixture name from a separate per-case report, and it is not a successful
+acceptance run.
+
+The narrow correction unifies the existing miss/bypass load site and pins its
+owned generic loader in a lexical scope, passing a pinned borrow into the budgeted
+load. That scope ends before cache storage and before stripe/admission release. It adds no heap allocation,
+loader task, retry or new manager. Hit loaders remain unpolled; scope, budgets,
+admission, stripe ownership, failure policy, metrics and cancellation/drop
+semantics stay in their original order. The focused two-worker regression uses a custom !Unpin loader that retains
+its resource after Ready; miss, bypass and cancellation must drop it before
+storage and while admission/stripe ownership is retained. A subsequent same-key
+invalidation proves release. No larger thread stack or fixed future-size
+threshold is introduced. Full reference acceptance remains mandatory before
+claiming the native stack failure is resolved.
+
+Cached build directories previously could retain old success/failure reports.
+The reference job now resets only its owned reports directory immediately after
+cache restore, refusing symlinked paths. Each harness CLI invocation also clears
+its own prior result and process-failure marker. This prevents old successful
+capabilities or old stack diagnostics from being published as current evidence;
+it does not change any acceptance assertion.
+
 ## Source PR #17 evidence — security and release stability
 
 Baseline: main `c001c292b458a05eda96ca9e6a4959d29339b39d` after merged PR #16;
