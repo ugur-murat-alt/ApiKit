@@ -12,7 +12,36 @@ Base: `6c45df09cc0177f2991fa6bca8173c607a760b07`; branch: `integration/pr-13-14-
 
 The combined Rust workflow retains every source job, feature-matrix row and command: **51 jobs**, including 34 facade feature combinations, three independent CLI migration-driver jobs, generated-project acceptance on Linux/Windows, the explicit bounded lifecycle soak, and four database/cache service jobs. Contract and SDK and Performance remain independent workflows. The gate inventory is compared to all three source refs; no source gate is removed or weakened.
 
-Local validation is source/ownership review, TOML/JSON/YAML parsing, workflow union, Python harness regressions and `git diff --check`. Cargo, rustc and rustfmt are unavailable locally; no local Rust build/check/test/clippy is claimed. Broad checks and raw Axum/base/head benchmarks belong to the integration PR's GitHub CI. Exact combined revision, failed attempts, correction artifacts and final outcomes are recorded here after execution; the source successes above do not verify the combined revision.
+Local validation is source/ownership review, TOML/JSON/YAML parsing, workflow union, Python harness regressions and `git diff --check`. Cargo, rustc and rustfmt are unavailable locally; no local Rust build/check/test/clippy is claimed. Broad checks and raw Axum/base/head benchmarks belong to the integration PR's GitHub CI. Exact combined revisions, failed attempts and correction artifacts are recorded below; final workflow and measurement outcomes are also maintained on [PR #16](https://github.com/ugur-murat-alt/ApiKit/pull/16). The source successes above do not verify the combined revision.
+
+### Initial source gates and reviewed corrections
+
+Initial combined head `856127f7119bb750eb12d66fe7a5e779afa087a7` opened
+[integration PR #16](https://github.com/ugur-murat-alt/ApiKit/pull/16).
+[Rust run 48552861503](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48552861503)
+accepted the workspace lock, failed formatting and skipped downstream Rust jobs.
+Source correction artifact `16409600268` was verified against SHA-256
+`d54c1c28262840e0f948c2d5d384b22312bea1b8d245c2a27cbafd737429bafb` before applying
+its exact formatting to six Rust files. No assertion or runtime logic changed.
+
+[Performance run 48552862371](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48552862371)
+passed the ten Python measurement/audit regressions and failed the committed
+benchmark lock and formatting gates. Dependent measurements were skipped.
+Artifact `16409051668` matched SHA-256
+`74bb4bc626fd8ce71dd76dc5424d247324fea1060a9466d2bd5259b000da3dea`; its generated
+benchmark lock preserves all old registry pins and adds 35 registry packages
+for the combined optional contract/schema feature graph. These source-only runs
+are not passing Rust or benchmark evidence. The one newly resolved optional
+`ahash 0.8.17` record was reconciled to the exact workspace `ahash 0.8.16`
+record (same dependency list); every benchmark registry pin now matches the
+root lock. The next unchanged locked gate must validate this reconciliation.
+
+At the initial head, [Contract and SDK run 48552861801](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48552861801)
+passed all steps, including actual base compatibility, committed snapshot,
+real unchanged/additive/breaking fixtures, both locked generated-client builds,
+owned quickstart acceptance and cleanup. This is SDK evidence for `856127f`,
+not a whole-workflow pass for a later head. Current revision results remain
+visible in [PR #16 checks](https://github.com/ugur-murat-alt/ApiKit/pull/16/checks).
 
 ## Historical source increment — contract evolution, PR #13
 

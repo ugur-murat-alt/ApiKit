@@ -66,33 +66,67 @@ async fn validated_buffers_retain_global_profile_and_endpoint_leases_until_consu
     let running = Api::new("buffered schema admission")
         .schema_validation(SchemaValidation::default())
         .metrics(metrics.clone())
-        .config(Config { max_concurrent_requests: 4, ..Config::default() })
-        .policy("shared", PolicyProfile::new(Access::Public, Duration::from_secs(10), 2))
+        .config(Config {
+            max_concurrent_requests: 4,
+            ..Config::default()
+        })
+        .policy(
+            "shared",
+            PolicyProfile::new(Access::Public, Duration::from_secs(10), 2),
+        )
         .route_with_limits(
             endpoint(HttpMethod::Get, "/endpoint").policy("shared"),
             RequestLimits::new().concurrency(1),
             || async { Json(json!({"value":1})) },
         )
-        .route(endpoint(HttpMethod::Get, "/policy").policy("shared"),
-            || async { Json(json!({"value":2})) })
-        .route(endpoint(HttpMethod::Get, "/global"),
-            || async { Json(json!({"value":3})) })
-        .build().await.unwrap();
+        .route(
+            endpoint(HttpMethod::Get, "/policy").policy("shared"),
+            || async { Json(json!({"value":2})) },
+        )
+        .route(endpoint(HttpMethod::Get, "/global"), || async {
+            Json(json!({"value":3}))
+        })
+        .build()
+        .await
+        .unwrap();
     let router = running.router();
     let endpoint_response = router.clone().oneshot(request("/endpoint")).await.unwrap();
-    problem(router.clone().oneshot(request("/endpoint")).await.unwrap(), "endpoint_capacity_exceeded").await;
+    problem(
+        router.clone().oneshot(request("/endpoint")).await.unwrap(),
+        "endpoint_capacity_exceeded",
+    )
+    .await;
     let policy_response = router.clone().oneshot(request("/policy")).await.unwrap();
-    problem(router.clone().oneshot(request("/policy")).await.unwrap(), "policy_capacity_exceeded").await;
+    problem(
+        router.clone().oneshot(request("/policy")).await.unwrap(),
+        "policy_capacity_exceeded",
+    )
+    .await;
     let global1 = router.clone().oneshot(request("/global")).await.unwrap();
     let global2 = router.clone().oneshot(request("/global")).await.unwrap();
-    problem(router.clone().oneshot(request("/global")).await.unwrap(), "capacity_exceeded").await;
-    assert_eq!(metrics.operation(OperationKind::Inbound, "GET /endpoint").unwrap().snapshot().active, 1);
+    problem(
+        router.clone().oneshot(request("/global")).await.unwrap(),
+        "capacity_exceeded",
+    )
+    .await;
+    assert_eq!(
+        metrics
+            .operation(OperationKind::Inbound, "GET /endpoint")
+            .unwrap()
+            .snapshot()
+            .active,
+        1
+    );
     for response in [endpoint_response, policy_response, global1, global2] {
         assert_eq!(response.status(), StatusCode::OK);
-        let value: Value = serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap();
+        let value: Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap();
         assert!(value["value"].is_u64());
     }
-    let snapshot = metrics.operation(OperationKind::Inbound, "GET /endpoint").unwrap().snapshot();
+    let snapshot = metrics
+        .operation(OperationKind::Inbound, "GET /endpoint")
+        .unwrap()
+        .snapshot();
     assert_eq!((snapshot.completed, snapshot.active), (2, 0));
     assert_eq!(snapshot.outcome_count(OperationOutcome::Success), 1);
     assert_eq!(snapshot.outcome_count(OperationOutcome::Rejected), 1);
@@ -111,28 +145,44 @@ async fn rebuilt_schema_body_keeps_the_original_context_and_terminal_signals() {
         let running = Api::new("schema body terminal context")
             .schema_validation(SchemaValidation::default())
             .metrics(metrics.clone())
-            .route(endpoint(HttpMethod::Get, "/value"),
+            .route(
+                endpoint(HttpMethod::Get, "/value"),
                 move |Extension(context): Extension<RequestContext>,
                       Extension(operation): Extension<OperationContext>,
                       Extension(cancellation): Extension<RequestCancellation>| {
                     let sender = sender.clone();
                     async move {
-                        sender.send((context, operation, cancellation)).await.unwrap();
+                        sender
+                            .send((context, operation, cancellation))
+                            .await
+                            .unwrap();
                         Json(json!({"value":1}))
                     }
-                })
-            .build().await.unwrap();
+                },
+            )
+            .build()
+            .await
+            .unwrap();
         let deadline = Instant::now() + Duration::from_millis(500);
         let parent = RequestCancellation::new();
         let mut req = request("/value");
-        req.extensions_mut().insert(RequestContext { id: "trusted-parent".into(), deadline });
+        req.extensions_mut().insert(RequestContext {
+            id: "trusted-parent".into(),
+            deadline,
+        });
         req.extensions_mut().insert(parent.clone());
         let response = running.router().oneshot(req).await.unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         let (context, operation, cancellation) = receiver.recv().await.unwrap();
         assert_eq!(context.deadline, deadline);
-        assert_eq!(operation.deadline(), tokio::time::Instant::from_std(deadline));
-        assert!(!cancellation.is_cancelled(), "buffering must not finish the request");
+        assert_eq!(
+            operation.deadline(),
+            tokio::time::Instant::from_std(deadline)
+        );
+        assert!(
+            !cancellation.is_cancelled(),
+            "buffering must not finish the request"
+        );
         if cancel {
             parent.cancel();
         } else {
@@ -140,10 +190,27 @@ async fn rebuilt_schema_body_keeps_the_original_context_and_terminal_signals() {
         }
         assert!(to_bytes(response.into_body(), 4096).await.is_err());
         assert!(cancellation.is_cancelled());
-        assert_eq!(parent.is_cancelled(), cancel, "child completion must not cancel its parent");
-        let snapshot = metrics.operation(OperationKind::Inbound, "GET /value").unwrap().snapshot();
-        assert_eq!((snapshot.started, snapshot.completed, snapshot.active), (1, 1, 0));
-        assert_eq!(snapshot.outcome_count(if cancel { OperationOutcome::Cancelled } else { OperationOutcome::Deadline }), 1);
+        assert_eq!(
+            parent.is_cancelled(),
+            cancel,
+            "child completion must not cancel its parent"
+        );
+        let snapshot = metrics
+            .operation(OperationKind::Inbound, "GET /value")
+            .unwrap()
+            .snapshot();
+        assert_eq!(
+            (snapshot.started, snapshot.completed, snapshot.active),
+            (1, 1, 0)
+        );
+        assert_eq!(
+            snapshot.outcome_count(if cancel {
+                OperationOutcome::Cancelled
+            } else {
+                OperationOutcome::Deadline
+            }),
+            1
+        );
         assert_eq!(snapshot.outcome_count(OperationOutcome::Success), 0);
         running.shutdown().await.unwrap();
     }
@@ -156,15 +223,25 @@ struct Frames {
 impl HttpBody for Frames {
     type Data = Bytes;
     type Error = std::io::Error;
-    fn poll_frame(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, Self::Error>>> {
+    fn poll_frame(
+        self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, Self::Error>>> {
         let this = self.get_mut();
         this.polls.fetch_add(1, Ordering::SeqCst);
         Poll::Ready(this.frames.pop_front().map(Ok))
     }
-    fn is_end_stream(&self) -> bool { self.frames.is_empty() }
+    fn is_end_stream(&self) -> bool {
+        self.frames.is_empty()
+    }
     fn size_hint(&self) -> SizeHint {
-        SizeHint::with_exact(self.frames.iter().filter_map(Frame::data_ref)
-            .map(|bytes| bytes.len() as u64).sum())
+        SizeHint::with_exact(
+            self.frames
+                .iter()
+                .filter_map(Frame::data_ref)
+                .map(|bytes| bytes.len() as u64)
+                .sum(),
+        )
     }
 }
 
@@ -175,34 +252,57 @@ async fn schema_mode_leaves_untyped_stream_backpressure_and_trailers_intact() {
     let running = Api::new("untyped stream with schema mode")
         .schema_validation(SchemaValidation::default())
         .metrics(metrics.clone())
-        .route(Endpoint::new(HttpMethod::Get, "/stream", Access::Public, 200), {
-            let polls = polls.clone();
-            move || {
+        .route(
+            Endpoint::new(HttpMethod::Get, "/stream", Access::Public, 200),
+            {
                 let polls = polls.clone();
-                async move {
-                    let mut trailers = HeaderMap::new();
-                    trailers.insert("x-finished", "yes".parse().unwrap());
-                    Body::new(Frames {
-                        frames: VecDeque::from([Frame::data(Bytes::from_static(b"payload")), Frame::trailers(trailers)]),
-                        polls,
-                    })
+                move || {
+                    let polls = polls.clone();
+                    async move {
+                        let mut trailers = HeaderMap::new();
+                        trailers.insert("x-finished", "yes".parse().unwrap());
+                        Body::new(Frames {
+                            frames: VecDeque::from([
+                                Frame::data(Bytes::from_static(b"payload")),
+                                Frame::trailers(trailers),
+                            ]),
+                            polls,
+                        })
+                    }
                 }
-            }
-        })
-        .build().await.unwrap();
+            },
+        )
+        .build()
+        .await
+        .unwrap();
     let response = running.router().oneshot(request("/stream")).await.unwrap();
-    assert_eq!(polls.load(Ordering::SeqCst), 0, "untyped streams must not be eagerly read");
-    let handle = metrics.operation(OperationKind::Inbound, "GET /stream").unwrap();
+    assert_eq!(
+        polls.load(Ordering::SeqCst),
+        0,
+        "untyped streams must not be eagerly read"
+    );
+    let handle = metrics
+        .operation(OperationKind::Inbound, "GET /stream")
+        .unwrap();
     let mut body = response.into_body();
     assert_eq!(body.size_hint().exact(), Some(7));
-    let data = poll_fn(|cx| Pin::new(&mut body).poll_frame(cx)).await.unwrap().unwrap();
+    let data = poll_fn(|cx| Pin::new(&mut body).poll_frame(cx))
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(data.data_ref().unwrap().as_ref(), b"payload");
     assert_eq!(handle.snapshot().active, 1);
-    let trailers = poll_fn(|cx| Pin::new(&mut body).poll_frame(cx)).await.unwrap().unwrap();
+    let trailers = poll_fn(|cx| Pin::new(&mut body).poll_frame(cx))
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(trailers.trailers_ref().unwrap()["x-finished"], "yes");
     assert!(body.is_end_stream());
     assert_eq!(handle.snapshot().active, 0);
-    assert_eq!(handle.snapshot().outcome_count(OperationOutcome::Success), 1);
+    assert_eq!(
+        handle.snapshot().outcome_count(OperationOutcome::Success),
+        1
+    );
     running.shutdown().await.unwrap();
 }
 
@@ -211,7 +311,9 @@ struct Tracked(Arc<Mutex<Vec<&'static str>>>);
 #[async_trait]
 impl Resource for Tracked {
     type Handle = ();
-    async fn start(&self, _: &Registry) -> Result<(), ResourceError> { Ok(()) }
+    async fn start(&self, _: &Registry) -> Result<(), ResourceError> {
+        Ok(())
+    }
     async fn stop(&self, _: Arc<()>) -> Result<(), ResourceError> {
         self.0.lock().unwrap().push("resource_stopped");
         Ok(())
@@ -224,13 +326,18 @@ struct PendingBody {
 impl HttpBody for PendingBody {
     type Data = Bytes;
     type Error = std::io::Error;
-    fn poll_frame(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, Self::Error>>> {
+    fn poll_frame(
+        self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, Self::Error>>> {
         self.entered.notify_one();
         Poll::Pending
     }
 }
 impl Drop for PendingBody {
-    fn drop(&mut self) { self.tracked.0.lock().unwrap().push("body_dropped"); }
+    fn drop(&mut self) {
+        self.tracked.0.lock().unwrap().push("body_dropped");
+    }
 }
 
 #[tokio::test]
@@ -241,7 +348,10 @@ async fn forced_drain_cancels_schema_reads_and_drops_the_producer_before_resourc
         let calls = Arc::new(AtomicUsize::new(0));
         let running = Api::new("schema read drain")
             .schema_validation(SchemaValidation::default())
-            .config(Config { max_concurrent_requests: 1, ..Config::default() })
+            .config(Config {
+                max_concurrent_requests: 1,
+                ..Config::default()
+            })
             .lifecycle(LifecycleConfig {
                 drain_timeout: Duration::from_millis(20),
                 abort_timeout: Duration::from_secs(1),
@@ -258,19 +368,32 @@ async fn forced_drain_cancels_schema_reads_and_drops_the_producer_before_resourc
                     let calls = calls.clone();
                     async move {
                         calls.fetch_add(1, Ordering::SeqCst);
-                        ([(header::CONTENT_TYPE, "application/json")], Body::new(PendingBody { entered, tracked })).into_response()
+                        (
+                            [(header::CONTENT_TYPE, "application/json")],
+                            Body::new(PendingBody { entered, tracked }),
+                        )
+                            .into_response()
                     }
                 }
             })
-            .build().await.unwrap();
+            .build()
+            .await
+            .unwrap();
         let parent = RequestCancellation::new();
         let body = if pending_request {
-            Body::new(PendingBody { entered: entered.clone(), tracked: tracked.clone() })
+            Body::new(PendingBody {
+                entered: entered.clone(),
+                tracked: tracked.clone(),
+            })
         } else {
             Body::from("{\"value\":1}")
         };
-        let mut request = Request::builder().method("POST").uri("/value")
-            .header(header::CONTENT_TYPE, "application/json").body(body).unwrap();
+        let mut request = Request::builder()
+            .method("POST")
+            .uri("/value")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(body)
+            .unwrap();
         request.extensions_mut().insert(parent.clone());
         let pending = tokio::spawn(running.router().oneshot(request));
         within(entered.notified()).await;
@@ -279,7 +402,10 @@ async fn forced_drain_cancels_schema_reads_and_drops_the_producer_before_resourc
         let response = within(pending).await.unwrap().unwrap();
         problem(response, "request_cancelled").await;
         within(shutdown).await.unwrap().unwrap();
-        assert_eq!(*tracked.0.lock().unwrap(), ["body_dropped", "resource_stopped"]);
+        assert_eq!(
+            *tracked.0.lock().unwrap(),
+            ["body_dropped", "resource_stopped"]
+        );
         assert_eq!(calls.load(Ordering::SeqCst), usize::from(!pending_request));
         assert!(!parent.is_cancelled());
     }

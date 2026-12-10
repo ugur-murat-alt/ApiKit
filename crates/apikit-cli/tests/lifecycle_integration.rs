@@ -100,9 +100,7 @@ impl HttpBody for ResponseBody {
         }
         self.sent = true;
         self.state.event("body_complete");
-        Poll::Ready(Some(Ok(Frame::data(Bytes::from_static(
-            br#"{"value":7}"#,
-        )))))
+        Poll::Ready(Some(Ok(Frame::data(Bytes::from_static(br#"{"value":7}"#)))))
     }
     fn is_end_stream(&self) -> bool {
         self.sent
@@ -221,8 +219,10 @@ fn fixture(id: &str) -> TestFixture {
     case.checks.json.insert("/value".into(), json!(7));
     case.setup
         .push(FixtureStep::new(RequestSpec::new("POST", "/setup"), 204));
-    case.teardown
-        .push(FixtureStep::new(RequestSpec::new("DELETE", "/teardown"), 204));
+    case.teardown.push(FixtureStep::new(
+        RequestSpec::new("DELETE", "/teardown"),
+        204,
+    ));
     case
 }
 fn options(local: bool, timeout_ms: u64) -> RunOptions {
@@ -241,7 +241,9 @@ async fn fixture_stream_recovery_and_supervisor_finish_before_each_resource_stop
         let events = Events::default();
         let report = run_suite(
             || app(&events, false),
-            TestSuite::new().case(fixture("first")).case(fixture("second")),
+            TestSuite::new()
+                .case(fixture("first"))
+                .case(fixture("second")),
             options(local, 2_000),
         )
         .await

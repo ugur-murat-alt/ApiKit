@@ -201,8 +201,15 @@ impl HttpCache {
     where
         F: Future<Output = Response>,
     {
-        self.respond_checked(key, method, request_headers, budget, origin, std::future::ready)
-            .await
+        self.respond_checked(
+            key,
+            method,
+            request_headers,
+            budget,
+            origin,
+            std::future::ready,
+        )
+        .await
     }
 
     /// Inspect the complete stored representation before conditional/HEAD

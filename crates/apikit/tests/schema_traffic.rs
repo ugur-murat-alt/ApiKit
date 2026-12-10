@@ -512,7 +512,10 @@ async fn stored_cache_and_replay_from_an_older_contract_are_checked_without_disp
         assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
         assert!(!response.headers().contains_key(header::ETAG));
-        assert!(to_bytes(response.into_body(), 8192).await.unwrap().is_empty());
+        assert!(to_bytes(response.into_body(), 8192)
+            .await
+            .unwrap()
+            .is_empty());
     }
 
     let replay_request = post("{\"value\":1}");
@@ -588,42 +591,45 @@ async fn stored_cache_and_replay_from_an_older_contract_are_checked_without_disp
 #[tokio::test]
 async fn validated_cache_hits_and_replays_keep_admission_until_the_returned_body_finishes() {
     let calls = Arc::new(AtomicUsize::new(0));
-    let running = base("schema stored response ownership", FixtureVerifier::default())
-        .config(Config {
-            max_concurrent_requests: 1,
-            ..Config::default()
-        })
-        .route_with_traffic(
-            endpoint(HttpMethod::Get, Access::Authenticated),
-            cached(HttpCacheScope::Principal),
-            {
+    let running = base(
+        "schema stored response ownership",
+        FixtureVerifier::default(),
+    )
+    .config(Config {
+        max_concurrent_requests: 1,
+        ..Config::default()
+    })
+    .route_with_traffic(
+        endpoint(HttpMethod::Get, Access::Authenticated),
+        cached(HttpCacheScope::Principal),
+        {
+            let calls = calls.clone();
+            move || {
                 let calls = calls.clone();
-                move || {
-                    let calls = calls.clone();
-                    async move {
-                        calls.fetch_add(1, Ordering::SeqCst);
-                        Json(json!({"value":7}))
-                    }
+                async move {
+                    calls.fetch_add(1, Ordering::SeqCst);
+                    Json(json!({"value":7}))
                 }
-            },
-        )
-        .route_with_traffic(
-            endpoint(HttpMethod::Post, Access::Authenticated),
-            idempotent(),
-            {
+            }
+        },
+    )
+    .route_with_traffic(
+        endpoint(HttpMethod::Post, Access::Authenticated),
+        idempotent(),
+        {
+            let calls = calls.clone();
+            move |Json(value): Json<Value>| {
                 let calls = calls.clone();
-                move |Json(value): Json<Value>| {
-                    let calls = calls.clone();
-                    async move {
-                        calls.fetch_add(1, Ordering::SeqCst);
-                        (StatusCode::CREATED, Json(value))
-                    }
+                async move {
+                    calls.fetch_add(1, Ordering::SeqCst);
+                    (StatusCode::CREATED, Json(value))
                 }
-            },
-        )
-        .build()
-        .await
-        .unwrap();
+            }
+        },
+    )
+    .build()
+    .await
+    .unwrap();
     let router = running.router();
     json_body(send(&router, get("GET", true)).await, StatusCode::OK, 7).await;
     json_body(
@@ -651,7 +657,11 @@ async fn validated_cache_hits_and_replays_keep_admission_until_the_returned_body
         .await;
         json_body(
             response,
-            if replay { StatusCode::CREATED } else { StatusCode::OK },
+            if replay {
+                StatusCode::CREATED
+            } else {
+                StatusCode::OK
+            },
             7,
         )
         .await;
@@ -692,13 +702,25 @@ async fn invalid_idempotent_origin_retains_unknown_outcome_and_never_reexecutes_
         "response_contract_violation",
     )
     .await;
-    let handle = running.traffic().idempotency(HttpMethod::Post, "/orders").unwrap();
+    let handle = running
+        .traffic()
+        .idempotency(HttpMethod::Post, "/orders")
+        .unwrap();
     let key = handle
-        .key(&TrustedScope::from_principal(&principal()).unwrap(), "schema-operation")
+        .key(
+            &TrustedScope::from_principal(&principal()).unwrap(),
+            "schema-operation",
+        )
         .unwrap();
     let budget = OperationBudget::standalone(Duration::from_secs(2)).unwrap();
     assert_eq!(
-        handle.engine().inspect(&key, &budget).await.unwrap().unwrap().state,
+        handle
+            .engine()
+            .inspect(&key, &budget)
+            .await
+            .unwrap()
+            .unwrap()
+            .state,
         InspectionState::OutcomeUnknown
     );
     problem(

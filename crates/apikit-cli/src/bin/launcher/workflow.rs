@@ -298,7 +298,6 @@ pub(super) async fn stop_server(
     if let Some(status) = child.try_wait().map_err(|_| {
         LaunchError::runtime("dev_cleanup_failed", "could not inspect application exit")
     })? {
-
         return clean_exit(status);
     }
     #[cfg(unix)]
