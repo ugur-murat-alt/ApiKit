@@ -262,7 +262,7 @@ pub enum AppError {
 
 #[derive(Clone)]
 pub struct AppState {
-    registry: Registry,
+    registry: Arc<Registry>,
     tasks: AppTasks,
     #[cfg(feature = "traffic")]
     traffic: Arc<crate::traffic::TrafficHandles>,
@@ -937,7 +937,7 @@ impl Api {
         #[cfg(feature = "traffic")]
         let traffic_handles = Arc::new(traffic_handles);
         let state = AppState {
-            registry: resources.get().registry(),
+            registry: Arc::new(resources.get().registry()),
             tasks,
             #[cfg(feature = "traffic")]
             traffic: traffic_handles.clone(),

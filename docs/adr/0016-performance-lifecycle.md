@@ -49,11 +49,14 @@ but the application facade did not tie that owner to resource cleanup.
   Preserve variance and client-saturation limitations instead of applying a
   noisy universal percentage gate.
 
-The first optimization candidate is the facade's immutable application state:
-copying a resource registry for each state clone can copy its map and keys.
-Measure registered-resource scenarios before changing this path. Keep core
-registry snapshots and dependency visibility unchanged. No lock-free rewrite,
-custom allocator or new concurrency engine follows from this decision.
+The first measured optimization shares the facade's immutable registry through
+`Arc<Registry>`. The initial CI profiles attributed exactly 259 allocations and
+19,096 allocated bytes per request to registry cloning with 32 resources;
+the zero-resource case had no such slope. The change is private to AppState:
+its `resources() -> &Registry` contract, core registry snapshots, dependency
+visibility and resource ownership remain unchanged. Paired CI must verify the
+candidate; the initial profile alone is not a speedup result. No lock-free
+rewrite, custom allocator or new concurrency engine follows from this decision.
 
 ### One request lifetime through the response body
 

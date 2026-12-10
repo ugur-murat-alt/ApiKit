@@ -3,9 +3,10 @@
 ## Current increment — performance and bounded lifecycle (ADR 0016)
 
 Base: merged PR #12, main `6c45df09cc0177f2991fa6bca8173c607a760b07`.
-Branch: `perf/benchmarks-lifecycle`. Measurement infrastructure is the first
-commit; lifecycle changes follow, with allocation optimization conditional on
-the initial CI evidence. This increment does not inherit PR #12's green status.
+Branch: `perf/benchmarks-lifecycle`, [PR #14](https://github.com/ugur-murat-alt/ApiKit/pull/14).
+Measurement infrastructure is the first commit; lifecycle changes follow.
+The subsequent private `Arc<Registry>` change is based on executed DHAT evidence,
+not an assumed speedup. This increment does not inherit PR #12's green status.
 
 Local checks are source/contract review, whitespace/TOML/YAML inspection and the
 benchmark's seven Python measurement regressions. Cargo/rustfmt are unavailable
@@ -16,9 +17,9 @@ remaining failed. Generated corrections are not passing test results.
 Correctness gates retain all existing 42 Rust CI jobs and add one explicitly
 executed 20-second bounded lifecycle soak (43 jobs). A separate performance
 workflow has one source gate, one paired Axum/base/head measurement/allocation
-job and five optional-feature jobs. Exact execution evidence and raw artifacts
-are tracked on the branch's PR/Actions; until those jobs complete, new regression
-sources and benchmark declarations are unverified.
+job and five optional-feature jobs. The exact candidate's execution evidence and
+raw artifacts are tracked on [PR #14 checks](https://github.com/ugur-murat-alt/ApiKit/pull/14/checks).
+The baseline measurements below do not verify a later source revision.
 
 New behavior coverage: 12 automatic recovery cases, six response-body cases,
 seven application task/server ownership cases and the explicit sustained-load
@@ -28,10 +29,24 @@ Recovery tests include finite backoff, flapping, failed admission, resupervision
 cancelled attempts and 512 polling cycles; these are bounded regressions, not
 production-duration operational acceptance.
 
-[PERFORMANCE](docs/PERFORMANCE.md) defines measurement scope and uncertainty.
-Registry-state cloning is a measured optimization candidate, not a claimed
-speedup. No throughput target, RSS ceiling or production-readiness claim is made.
-No merge or publication is performed.
+[PERFORMANCE](docs/PERFORMANCE.md) records methodology, initial measurements and
+artifact provenance. At `fc88f7c`, 32 registered resources added 259 allocations
+and 19,096 allocated bytes per request, exactly attributed to registry clone
+stacks. The lifecycle changes themselves cost four allocations and 880 bytes
+per request in the same experiment. Sharing only the facade's immutable registry
+addresses that measured clone cost; its post-change measurements belong to the
+exact candidate's performance run and PR report. No throughput target, RSS
+ceiling or production-readiness claim is made. No merge or publication is performed.
+
+The complete pre-optimization [performance run 48542710878](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48542710878)
+at `fc88f7c855ef8281163e70221141c0cd52d3fe3b` passed **7/7 jobs**: matched raw/base/head
+runtime, separate allocation instrumentation, exercised in-process metrics and
+five enabled-unused feature profiles. The main and candidate harness digests
+matched and the registry dependency/checksum audit passed. Downloaded paired
+artifact `16405560007` and allocation artifact `16403554751` matched their
+published SHA-256 digests; detailed tables and attribution reproduction are in
+PERFORMANCE. Whole-PR baseline/main and subsequent optimization results must
+remain distinct.
 
 Initial `c9552a4` source gates: [Rust run 48542339055](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48542339055)
 and [performance run 48542339226](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48542339226)

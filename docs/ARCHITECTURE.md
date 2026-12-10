@@ -95,7 +95,7 @@ Watch belongs to the launcher because Rust handlers require recompilation. It de
 
 ## Verification and remaining boundaries
 
-The integrated CI runs committed-lock/source gates before independent core, HTTP and workspace jobs on Linux/Windows, plus disposable PostgreSQL/MySQL/Redis/Valkey services, 22 independent/combined feature configurations and macros-only trybuild/runtime checks. Tests disabled or skipped by earlier failure are not evidence of success. [TESTING.md](TESTING.md) maps source suites to behaviors, and [VERIFICATION.md](../VERIFICATION.md) keeps baseline, individual PR and integration evidence separate.
+The integrated CI runs committed-lock/source gates before core, HTTP and workspace jobs on Linux/Windows, disposable PostgreSQL/MySQL/Redis/Valkey services, 31 feature configurations and macros-only trybuild/runtime checks. A dedicated job explicitly runs the bounded lifecycle soak; the separate performance workflow retains measurement provenance. Failed/skipped jobs are not success evidence. [TESTING.md](TESTING.md) maps behaviors; [VERIFICATION.md](../VERIFICATION.md) separates exact revisions and historical results.
 
 P0 remains incomplete. The bounded stream/drain, supervised health/recovery and measurement slice is described by ADR 0016; protocol-specific stream policies, failed-start replacement, task/process restart, production identity-provider/revocation, automatic provider adoption, complete contract tooling, MSRV/publication/license decisions, dependency audits and dedicated performance/production stress acceptance remain open. Logical concurrency/cache weights are not hard process-memory limits. Route access does not replace application-specific object authorization.
 

@@ -160,3 +160,97 @@ open-loop arrival rates, active authenticated/cache/database workloads and
 HTTP/2/TLS/streaming transport measurements remain separate work. Bounded
 fault/cancellation/resource leak regressions in this PR supplement measurements;
 they do not turn a few minutes of CI into a production-duration soak.
+
+## Executed baseline before the registry optimization
+
+[Performance run 48542710878](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48542710878)
+completed **7/7 jobs successfully**. Product base was
+`6c45df09cc0177f2991fa6bca8173c607a760b07`; the lifecycle candidate, before sharing
+request-state registries, was `fc88f7c855ef8281163e70221141c0cd52d3fe3b`.
+The raw/base/head measurement job was
+[149138963745](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48542710878/job/149138963745).
+The APIKit base/head harness SHA-256 was identical:
+`e57065a8467907b4f4f004914657a85cd6ef65a104fd451b1ee7c9d1fc53dcb8`.
+The registry-version/checksum audit passed; only justified path-package edges
+changed between the baseline and candidate locks.
+
+The paired runner reported AMD EPYC 9V45, rustc 1.100.1 / LLVM 23.1.5 and
+Valgrind 3.26.0. Runtime settings were 2 server workers, 2 client processes,
+16 clients, 1 s warmup, 3 s measured windows and 3 trials. All measured response
+failures were zero; maximum observed client start lag was 2.33 ms. These settings
+and the machine environment are recorded in the raw JSON rather than inferred
+from the GitHub runner label.
+
+### Allocation evidence and attribution
+
+The separate DHAT `/resources` experiment used 100 warmup requests, then N=2000
+and 2N=4000 requests per fresh process. Numbers below are the marginal difference
+divided by 2000; they are allocated bytes, not resident memory per request.
+
+| Revision/fixture | Registered resources | Allocations/request | Allocated bytes/request |
+|---|---:|---:|---:|
+| Raw Axum | 0 | 46 | 12,872 |
+| Raw Axum | 32 | 46 | 12,872 |
+| Main base | 0 | 58 | 17,300 |
+| Main base | 32 | 317 | 36,396 |
+| Lifecycle candidate before optimization | 0 | 62 | 18,180 |
+| Lifecycle candidate before optimization | 32 | 321 | 37,276 |
+
+The new lifecycle guarantees cost **4 allocations and 880 allocated bytes per
+request** in this experiment at both registry sizes. This is a measured cost,
+not a speed improvement, and it is not hidden by comparing only the large-registry
+case. Restoring response/cancellation/drain ownership remains a correctness change.
+
+Registering 32 handles adds **259 allocations and 19,096 allocated bytes/request**
+to both APIKit revisions. The full candidate DHAT stacks directly attribute
+that difference to `String::clone` and `BTreeMap::clone_subtree` through
+`Registry::clone → AppState::clone → Axum HandlerService` cloning. Summing all
+allocation points whose stack contains `clone (src/resource.rs:24)` yields the
+same 259/19,096 marginal difference. This establishes a narrow measured basis
+for sharing the facade's immutable registry with `Arc<Registry>`; it does not
+justify weakening resource ownership or changing the core registry contract.
+
+The completed runtime baseline also exposed the cost rather than proving an
+improvement. For `/resources` with 32 handles, main produced a median 48,426 RPS
+(range 47,781–53,746), versus 46,737 (46,711–48,510) for the lifecycle candidate.
+Median P99 was 0.478 ms versus 0.536 ms; sampled peak RSS was 6.24 MiB versus
+6.43 MiB. These shared-runner observations motivate the focused allocation fix;
+no general throughput regression percentage or improvement claim is made.
+
+### Reproducible artifacts
+
+| Artifact | GitHub ID | ZIP SHA-256 |
+|---|---:|---|
+| [Paired runtime/build data](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48542710878/artifacts/16405560007) | 16405560007 | `62b4d444023546f03baff4363a8a75e77ce35ced09ec4b0b6ed761765fb09640` |
+| [DHAT allocation data](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48542710878/artifacts/16403554751) | 16403554751 | `1a583c4c92e9856f65e0fa1cfc6c37e3a822638900b5adc63495247f20632f1d` |
+
+Artifact names use the PR merge-context SHA `9085edbe...`; each `build.json`
+records the actual checked-out product revision above. Both downloaded ZIP
+digests were verified. `allocations.json` contains the N/2N totals;
+`head-r32-n2000/dhat.json` and `head-r32-n4000/dhat.json` retain the attribution
+stacks. After extracting the allocation artifact, this reproduces the
+registry-specific marginal result for this exact candidate:
+
+```python
+import json
+from pathlib import Path
+
+values = []
+for count in (2000, 4000):
+    profile = json.loads(Path(f"head-r32-n{count}/dhat.json").read_text())
+    frames = profile["ftbl"]
+    points = [point for point in profile["pps"]
+              if any("clone (src/resource.rs:24)" in frames[index]
+                     for index in point["fs"])]
+    values.append((sum(p["tbk"] for p in points), sum(p["tb"] for p in points)))
+print(tuple((after - before) / 2000 for before, after in zip(*values)))
+# (259.0, 19096.0)
+```
+
+Optional-profile jobs also passed. Their enabled-unused build observations were
+81 packages / 2,804,952 stripped bytes by default; Prometheus 81 / 2,807,672;
+Moka cache-memory 96 / 2,818,592; JWT 127 / 2,818,672; HTTP client 126 / 2,907,184;
+all features 251 / 4,010,144. These fixtures do not exercise those adapters.
+Runtime values from different feature-job machines are not compared with each
+other. The actual post-optimization revision must be measured independently
+before claiming its effect.
