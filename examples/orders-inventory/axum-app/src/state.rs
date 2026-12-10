@@ -98,13 +98,7 @@ impl State {
             Ok("0") | Err(_) => false,
             _ => return Err(Problem::invalid()),
         };
-        let loopback = |url: &url::Url| match url.host() {
-            Some(url::Host::Ipv4(address)) => address.is_loopback(),
-            Some(url::Host::Ipv6(address)) => address.is_loopback(),
-            Some(url::Host::Domain("localhost")) => true,
-            _ => false,
-        };
-        let plaintext_test = local_test && loopback(&pg_url) && loopback(&cache_url);
+        let plaintext_test = local_test && loopback_url(&pg_url) && loopback_url(&cache_url);
         if local_test && !plaintext_test {
             return Err(Problem::invalid());
         }
@@ -221,4 +215,41 @@ fn identifier(value: &str) -> bool {
         && value
             .bytes()
             .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+}
+
+fn loopback_url(url: &url::Url) -> bool {
+    match url.host() {
+        Some(url::Host::Ipv4(address)) => address.is_loopback(),
+        Some(url::Host::Ipv6(address)) => address.is_loopback(),
+        // Non-special postgres/redis schemes represent IPv4 literals as Domain.
+        // Parse a literal only; an arbitrary DNS name must not gain this exception.
+        Some(url::Host::Domain(host)) => {
+            host.eq_ignore_ascii_case("localhost")
+                || host
+                    .parse::<std::net::IpAddr>()
+                    .is_ok_and(|address| address.is_loopback())
+        }
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::loopback_url;
+
+    #[test]
+    fn database_and_cache_urls_require_literal_loopback_or_localhost() {
+        for (raw, expected) in [
+            ("postgres://127.0.0.1/orders", true),
+            ("redis://127.0.0.1/0", true),
+            ("postgres://[::1]/orders", true),
+            ("redis://[::1]/0", true),
+            ("postgres://LOCALHOST/orders", true),
+            ("redis://203.0.113.8/0", false),
+            ("postgres://example.invalid/orders", false),
+            ("redis://localhost.example.invalid/0", false),
+        ] {
+            assert_eq!(loopback_url(&url::Url::parse(raw).unwrap()), expected);
+        }
+    }
 }

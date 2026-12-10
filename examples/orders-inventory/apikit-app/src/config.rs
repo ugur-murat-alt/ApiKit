@@ -84,15 +84,46 @@ fn number(name: &str, default: u64, min: u64, max: u64) -> Result<u64, &'static 
 pub fn require_loopback(name: &str) -> Result<(), apikit::core::ResourceError> {
     let raw = env::var(name).map_err(|_| apikit::core::ResourceError)?;
     let url = url::Url::parse(&raw).map_err(|_| apikit::core::ResourceError)?;
-    let loopback = match url.host() {
-        Some(url::Host::Ipv4(address)) => address.is_loopback(),
-        Some(url::Host::Ipv6(address)) => address.is_loopback(),
-        Some(url::Host::Domain("localhost")) => true,
-        _ => false,
-    };
-    if loopback {
+    if loopback_url(&url) {
         Ok(())
     } else {
         Err(apikit::core::ResourceError)
+    }
+}
+
+fn loopback_url(url: &url::Url) -> bool {
+    match url.host() {
+        Some(url::Host::Ipv4(address)) => address.is_loopback(),
+        Some(url::Host::Ipv6(address)) => address.is_loopback(),
+        // postgres/redis are non-special URL schemes, so their IPv4 literals
+        // are opaque Domain values. Parse the literal without resolving DNS.
+        Some(url::Host::Domain(host)) => {
+            host.eq_ignore_ascii_case("localhost")
+                || host
+                    .parse::<std::net::IpAddr>()
+                    .is_ok_and(|address| address.is_loopback())
+        }
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::loopback_url;
+
+    #[test]
+    fn database_and_cache_urls_require_literal_loopback_or_localhost() {
+        for (raw, expected) in [
+            ("postgres://127.0.0.1/orders", true),
+            ("redis://127.0.0.1/0", true),
+            ("postgres://[::1]/orders", true),
+            ("redis://[::1]/0", true),
+            ("postgres://LOCALHOST/orders", true),
+            ("redis://203.0.113.8/0", false),
+            ("postgres://example.invalid/orders", false),
+            ("redis://localhost.example.invalid/0", false),
+        ] {
+            assert_eq!(loopback_url(&url::Url::parse(raw).unwrap()), expected);
+        }
     }
 }

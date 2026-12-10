@@ -42,6 +42,25 @@ The independent existing [Contract and SDK run 48565782269](https://github.com/u
 succeeded on this head; that quickstart evidence does not replace acceptance of
 the new reference application.
 
+Reference run [48567713500](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48567713500)
+on `226ec08` passed source, both binary builds, unit/strict-Clippy checks and
+the source measurement. Its actual registry export, compatibility-gate fixtures
+and TypeScript SDK compilation succeeded. The fixture startup guard rejected
+literal loopback addresses because `url` classifies numeric hosts of non-special
+PostgreSQL/Redis schemes as opaque domains. Independently, the disposable TLS
+fixture used a CA certificate as its server leaf; Rust's TLS client rejected the
+explicit CLI migration connection. The Rust generator also emitted invalid
+model-qualified types for referenced scalar/enum query parameters. These are
+failed checks, not passing end-to-end evidence.
+Artifact `16415978928` was SHA-256 verified as
+`5c397ea66a0b829a98785e12832fa45282fdee19d74693df17374344db0c08cd`;
+its failure reports and generated sources identify the corrections. Both
+applications now parse opaque domain literals as IP addresses before checking
+loopback; arbitrary names or remote IPs remain rejected. A separate CA/server
+certificate and application-owned inline query schemas preserve TLS verification
+and typed runtime validation. Final registry/SDK lock artifacts must be generated
+again after those source changes.
+
 The 80% reduction target, full product parity and production readiness remain
 open. [Reference composition/findings](docs/REFERENCE-API.md),
 [comparison](examples/orders-inventory/COMPARISON.md) and

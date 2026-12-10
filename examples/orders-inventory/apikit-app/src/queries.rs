@@ -1,4 +1,5 @@
 use crate::database::domain_error;
+use apikit::schemars::{Schema, SchemaGenerator};
 use apikit::{prelude::*, CursorToken};
 use orders_domain::{Product, ProductKey};
 use serde::{Deserialize, Serialize};
@@ -13,16 +14,29 @@ fn ascending() -> SortDirection {
     SortDirection::Asc
 }
 
+// Query parameters use the existing typed schemas directly. The pinned Rust
+// generator cannot resolve referenced scalar/enum query types correctly.
+fn cursor_query_schema(generator: &mut SchemaGenerator) -> Schema {
+    CursorToken::json_schema(generator)
+}
+
+fn sort_query_schema(generator: &mut SchemaGenerator) -> Schema {
+    SortDirection::json_schema(generator)
+}
+
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProductQuery {
     #[serde(default = "page_size")]
     #[schemars(range(min = 1, max = 200))]
     pub limit: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(schema_with = "cursor_query_schema")]
     pub cursor: Option<CursorToken>,
     #[schemars(range(min = 0, max = 1_000_000))]
     pub min_price: Option<i32>,
     #[serde(default = "ascending")]
+    #[schemars(schema_with = "sort_query_schema")]
     pub sort: SortDirection,
 }
 
@@ -98,6 +112,8 @@ pub struct PageParams {
     #[serde(default = "record_page_size")]
     #[schemars(range(min = 1, max = 20))]
     pub limit: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(schema_with = "cursor_query_schema")]
     pub cursor: Option<CursorToken>,
 }
 impl Validate for PageParams {

@@ -103,8 +103,9 @@ docker compose -p orders-ref-local up -d --wait
 cargo build --locked --workspace
 ```
 
-The setup script generates fresh credentials and a temporary PostgreSQL TLS
-certificate with localhost/IP SANs. PostgreSQL migration uses verified TLS;
+The setup script generates fresh credentials, a temporary trusted CA and a
+separate PostgreSQL server certificate with `CA:FALSE`, server-auth usage and
+localhost/IP SANs. PostgreSQL migration uses verified TLS;
 plain Redis is permitted only by the explicit disposable-loopback setting.
 The compose ports bind to `127.0.0.1`. Never upload `.runtime` credentials.
 
@@ -124,7 +125,8 @@ It accepts no arbitrary API URL. Dependency fault scenarios stop/restart only
 the selected owned Compose services. Use a dedicated Compose project and
 disposable services because fault tests deliberately interrupt them.
 
-For a manual APIKit factory session after the environment is loaded:
+For a manual APIKit factory session after the environment is loaded, run from
+`examples/orders-inventory`:
 
 ```sh
 export ORDER_TEST_ISOLATION=1
@@ -184,6 +186,13 @@ the generated `createOrder` method cannot expose its required `Idempotency-Key`
 as a typed argument. The unmodified generated clients use their supported
 default-header configuration for both API key and idempotency key. The snapshot
 is never patched into a second specification to conceal this gap.
+
+The pinned Rust generator also failed on referenced nullable scalar and enum
+query parameters. The application inlines the real `CursorToken` and
+`SortDirection` schemas on query fields; their Rust validation types and schema
+constraints remain intact. Omitted cursor parameters remain optional, without
+advertising a JSON `null` query value. Generated source is never patched. The
+Rust consumer matches the generator's actual `reqwest` 0.13 dependency.
 
 The registered CLI suite covers every route plus authorization, bad input,
 rollback, duplicate isolation and actual setup/teardown requests. The live

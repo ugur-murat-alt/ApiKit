@@ -91,6 +91,20 @@ composition. They are integration follow-ups, not changes to core runtime.
     still require successful 201 replay. Integration follow-up: preserve one
     authority across a local fixture's phases without weakening the fingerprint
     or accepting arbitrary transport-control headers.
+11. **Referenced query scalars/enums fail with the pinned Rust generator.**
+    The real registry export represented optional `CursorToken` as a nullable
+    reference and `SortDirection` as an enum reference. OpenAPI Generator 7.20.0
+    emitted unresolved `models::String` and doubly qualified `models::models`
+    types in query arguments; the generated TypeScript client compiled. The
+    application uses Schemars' field-level `schema_with` to embed each existing
+    type's actual `JsonSchema` directly. Runtime `Option<CursorToken>` and
+    `SortDirection`, cursor pattern/length, enum values and optionality remain
+    enforced. Omission represents an absent query parameter; JSON `null` is not
+    advertised as a wire value. This changes neither generated client source
+    nor an exported specification by hand. The typed Rust consumer also uses
+    `reqwest` 0.13, matching the pinned generator's real configuration type.
+    Integration follow-up: include referenced scalar/enum query cases in the
+    shared SDK compatibility fixtures and define their supported export shape.
 
 ## Real failure semantics
 

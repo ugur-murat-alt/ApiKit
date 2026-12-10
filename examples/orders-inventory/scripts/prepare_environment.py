@@ -1,7 +1,8 @@
 """Create disposable local credentials and a PostgreSQL TLS identity.
 
-No credentials are printed. reference.env is mode 0600 and must never be uploaded.
-The generated CA/server certificate is only for this owned loopback fixture.
+Credentials are emitted only through GitHub's masking commands when requested.
+reference.env is mode 0600 and must never be uploaded. The generated CA/server
+certificate is only for this owned loopback fixture.
 """
 
 import argparse
@@ -30,13 +31,37 @@ def main():
     tls.mkdir(mode=0o755)
     subprocess.run([
         "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
-        "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1",
-        "-keyout", str(tls / "server.key"), "-out", str(tls / "server.crt"),
+        "-sha256", "-subj", "/CN=APIKit owned reference fixture CA",
+        "-addext", "basicConstraints=critical,CA:TRUE",
+        "-addext", "keyUsage=critical,keyCertSign,cRLSign",
+        "-keyout", str(tls / "ca.key"), "-out", str(tls / "ca.crt"),
+    ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+    os.chmod(tls / "ca.key", 0o600)
+    subprocess.run([
+        "openssl", "req", "-new", "-newkey", "rsa:2048", "-nodes", "-sha256",
+        "-subj", "/CN=localhost", "-keyout", str(tls / "server.key"),
+        "-out", str(tls / "server.csr"),
     ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
     os.chmod(tls / "server.key", 0o600)
+    extensions = tls / "server.ext"
+    extensions.write_text(
+        "basicConstraints=critical,CA:FALSE\n"
+        "keyUsage=critical,digitalSignature,keyEncipherment\n"
+        "extendedKeyUsage=serverAuth\n"
+        "subjectAltName=DNS:localhost,IP:127.0.0.1\n"
+    )
+    subprocess.run([
+        "openssl", "x509", "-req", "-in", str(tls / "server.csr"),
+        "-CA", str(tls / "ca.crt"), "-CAkey", str(tls / "ca.key"),
+        "-CAcreateserial", "-days", "2", "-sha256", "-extfile", str(extensions),
+        "-out", str(tls / "server.crt"),
+    ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+    for temporary in ("ca.key", "ca.srl", "server.csr", "server.ext"):
+        (tls / temporary).unlink()
+    os.chmod(tls / "ca.crt", 0o644)
     os.chmod(tls / "server.crt", 0o644)
     password = secrets.token_urlsafe(24)
-    query = urllib.parse.urlencode({"sslmode": "verify-full", "sslrootcert": str(tls / "server.crt")})
+    query = urllib.parse.urlencode({"sslmode": "verify-full", "sslrootcert": str(tls / "ca.crt")})
     env = {
         "ORDER_POSTGRES_PASSWORD": password,
         "ORDER_TLS_DIR": str(tls),
@@ -60,6 +85,11 @@ def main():
         path.write_text(body)
         os.chmod(path, 0o600)
     if args.github_env:
+        # Register secrets before the next Actions step displays GITHUB_ENV.
+        for key in ("ORDER_POSTGRES_PASSWORD", "ORDER_DATABASE_URL", "ORDER_TENANT_A_ADMIN_KEY",
+                    "ORDER_TENANT_A_READER_KEY", "ORDER_TENANT_B_ADMIN_KEY"):
+            masked = env[key].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+            print(f"::add-mask::{masked}", flush=True)
         with args.github_env.open("a") as sink:
             for key, value in env.items():
                 sink.write(f"{key}={value}\n")
