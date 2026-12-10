@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 //! Opinionated, explicit API infrastructure over Axum; no mandatory storage.
 
+extern crate self as apikit;
+
 mod app;
 pub mod auth;
 pub mod configuration;
@@ -20,6 +22,8 @@ mod policy;
 #[cfg(feature = "rate-limit")]
 pub mod rate_limit;
 mod request;
+#[cfg(feature = "schema-validation")]
+mod schema_validation;
 pub mod resilience;
 pub mod secrets;
 pub mod telemetry;
@@ -36,13 +40,15 @@ pub use auth::{
     AuthenticationError, Authenticator, PrincipalContext, PrincipalId, SubjectId, TenantId,
 };
 pub use axum;
-pub use contract::{problem_schema, Contract, ResponseContract, SecurityScheme};
+pub use contract::{problem_schema, ApiVersion, Contract, Deprecation, ResponseContract, SecurityScheme};
 pub use cors::CorsPolicy;
 pub use endpoint::*;
 pub use error::*;
 pub use pagination::*;
 pub use policy::{PolicyProfile, RequestLimits};
 pub use request::{Authorizer, RequestCancellation, RequestContext};
+#[cfg(feature = "schema-validation")]
+pub use schema_validation::SchemaValidation;
 #[cfg(feature = "macros")]
 pub use schemars::JsonSchema;
 pub use trace::{extract_trace_context, inject_trace_context, TraceCapture, TraceEvent};
@@ -63,8 +69,12 @@ pub mod prelude {
     pub use crate::core::{Registry, Resource, ResourceError, ResourceSpec};
     #[cfg(feature = "macros")]
     pub use crate::{routes, ApiModel, JsonSchema};
+    #[cfg(feature = "schema-validation")]
+    pub use crate::SchemaValidation;
     pub use crate::{
-        Access, Api, ApiError, ApiResult, AppState, AuthenticationError, Authenticator, Contract,
+        Access, Api, ApiError, ApiResult, ApiVersion, AppState, AuthenticationError, Authenticator, Contract,
+        CursorCodec, CursorPage, CursorQuery, CursorRequest, CursorToken, Deprecation, FilterSet,
+        SortDirection, SortTerm, StableSort, TypedFilter,
         CorsPolicy, Endpoint, HttpMethod, Page, PageQuery, PolicyProfile, PrincipalContext,
         RequestCancellation, RequestContext, RequestLimits, SecurityScheme, Smoke, TenantId,
         Validate, ValidatedJson, ValidatedPath, ValidatedQuery,

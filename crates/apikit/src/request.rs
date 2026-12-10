@@ -102,6 +102,9 @@ pub(crate) struct RequestRuntime {
     pub authenticator: Option<Arc<dyn Authenticator>>,
     pub authorization: Option<AuthorizationPolicy>,
     pub metrics: Option<RequestMetricHandles>,
+    pub deprecation: Option<crate::contract::DeprecationHeaders>,
+    #[cfg(feature = "schema-validation")]
+    pub schema_validation: Option<Arc<crate::schema_validation::PreparedValidation>>,
     #[cfg(feature = "traffic")]
     pub traffic: Option<crate::traffic::RouteTraffic>,
 }
@@ -218,6 +221,10 @@ pub(crate) async fn manage(
         #[cfg(feature = "traffic")]
         let budget = crate::integrations::OperationBudget::from_context(&operation);
         let dispatch = async {
+            let mut principal = None;
+            #[cfg(feature = "schema-validation")]
+            let method = request.method().clone();
+            let response = async {
             #[cfg(feature = "traffic")]
             if let Some(traffic) = &runtime.traffic {
                 if let Some(response) = traffic.admit_global(&budget).await {
@@ -240,7 +247,17 @@ pub(crate) async fn manage(
                     trace.record("authorization", "allowed");
                 }
             }
-            let principal = request.extensions().get::<PrincipalContext>().cloned();
+            principal = request.extensions().get::<PrincipalContext>().cloned();
+            #[cfg(feature = "schema-validation")]
+            if let Some(validation) = &runtime.schema_validation {
+                request = match validation.request(request, runtime.limits.max_body_bytes).await {
+                    Ok(request) => request,
+                    Err(error) => return error.into_response(),
+                };
+            }
+            if let Err(error) = crate::auth::check_principal(principal.as_ref()) {
+                return error.into_response();
+            }
             if let Some(trace) = &trace {
                 trace.record("dispatch", "started");
             }
@@ -259,8 +276,13 @@ pub(crate) async fn manage(
             if let Some(trace) = &trace {
                 trace.record("dispatch", "completed");
             }
-            // Cache and replay may finish after a store wait. A still-valid
-            // decision is required before releasing any protected response.
+            response
+            }.await;
+            #[cfg(feature = "schema-validation")]
+            let response = if let Some(validation) = &runtime.schema_validation {
+                validation.response(&method, normalize_response(response, &id)).await
+            } else { response };
+            // Store waits and schema body reads may outlive the credential.
             if let Err(error) = crate::auth::check_principal(principal.as_ref()) {
                 return error.into_response();
             }
@@ -289,6 +311,9 @@ pub(crate) async fn manage(
     .await;
 
     let mut response = normalize_response(response, &id);
+    if let Some(deprecation) = &runtime.deprecation {
+        deprecation.apply(response.headers_mut());
+    }
     if response.status() == StatusCode::UNAUTHORIZED && runtime.access != Access::Public {
         if let Some(authenticator) = &runtime.authenticator {
             let challenge = authentication_response(

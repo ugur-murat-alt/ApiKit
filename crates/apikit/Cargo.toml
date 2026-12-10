@@ -18,10 +18,13 @@ serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 uuid.workspace = true
+base64 = "0.22"
+httpdate = "1.0.3"
 
 [features]
 default = []
 macros = ["dep:apikit-macros", "dep:schemars"]
+schema-validation = ["dep:jsonschema"]
 postgres = ["dep:sqlx", "sqlx/postgres", "sqlx/tls-rustls"]
 sqlite = ["dep:sqlx", "sqlx/sqlite"]
 mysql = ["dep:sqlx", "sqlx/mysql", "sqlx/tls-rustls"]
@@ -33,7 +36,7 @@ cache-layered = ["cache"]
 traffic = ["cache", "dep:sha2"]
 rate-limit = ["traffic"]
 idempotency = ["traffic"]
-http-cache = ["traffic", "dep:httpdate"]
+http-cache = ["traffic"]
 http-client = ["dep:reqwest"]
 auth-api-key = ["dep:sha2", "dep:subtle"]
 auth-jwt = ["dep:jsonwebtoken", "dep:ed25519-dalek", "dep:p256", "dep:p384"]
@@ -51,8 +54,8 @@ optional = true
 version = "0.10.9"
 optional = true
 
-[dependencies.httpdate]
-version = "1.0.3"
+[dependencies.jsonschema]
+workspace = true
 optional = true
 
 [dependencies.apikit-macros]

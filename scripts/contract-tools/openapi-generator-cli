@@ -1,0 +1,5 @@
+#!/bin/sh
+# A trusted, process-replacing adapter; APIKit owns the resulting JVM directly.
+set -eu
+: "${APIKIT_GENERATOR_JAR:?Set APIKIT_GENERATOR_JAR to the pinned generator JAR}"
+exec java -Xmx512m -jar "$APIKIT_GENERATOR_JAR" "$@"

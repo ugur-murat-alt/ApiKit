@@ -195,7 +195,7 @@ impl PreparedChecks {
                     let validator = self.schema.as_ref().unwrap_or(registered);
                     let value = if is_json_media(&media) {
                         serde_json::from_slice::<Value>(body).ok()
-                    } else if media == "text/plain" {
+                    } else if media == "text/plain" || media == "text/html" {
                         std::str::from_utf8(body)
                             .ok()
                             .map(|s| Value::String(s.to_owned()))
@@ -208,7 +208,7 @@ impl PreparedChecks {
                         if !validator.is_valid(&value) {
                             failures.push("response does not match JSON schema".into());
                         }
-                    } else if is_json_media(&media) || media == "text/plain" {
+                    } else if is_json_media(&media) || media == "text/plain" || media == "text/html" {
                         failures
                             .push("response body could not be decoded for registered media".into());
                     }
@@ -243,6 +243,7 @@ pub(crate) fn check_endpoint_schemas(endpoint: &apikit::Endpoint) -> Result<(), 
         .iter()
         .chain(contract.response_schema.iter())
         .chain(contract.query_schema.iter())
+        .chain(contract.path_schema.iter())
         .chain(contract.path_parameters.values())
         .chain(contract.responses.iter().map(|r| &r.schema))
     {

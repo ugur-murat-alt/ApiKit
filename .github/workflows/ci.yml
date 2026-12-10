@@ -154,6 +154,9 @@ jobs:
           - opentelemetry
           - "http-client,prometheus,opentelemetry"
           - macros
+          - schema-validation
+          - "macros,schema-validation"
+          - "schema-validation,http-cache,idempotency,cache-memory"
           - "macros,sqlite,sql-migrate,cache-memory,cache-layered"
           - auth-api-key
           - auth-jwt
@@ -177,6 +180,15 @@ jobs:
       - name: Run isolated macro and trybuild contracts
         if: ${{ matrix.features == 'macros' }}
         run: cargo test --locked -p apikit --no-default-features --features macros --test macro_ui --test macro_contracts
+      - name: Run renamed dependency macro contracts
+        if: ${{ matrix.features == 'macros' }}
+        run: cargo test --locked -p renamed-macro-fixture
+      - name: Run isolated runtime schema contracts
+        if: ${{ matrix.features == 'schema-validation' }}
+        run: cargo test --locked -p apikit --no-default-features --features schema-validation --test runtime_schema --test contract_lifecycle
+      - name: Run schema and traffic integration contracts
+        if: ${{ matrix.features == 'schema-validation,http-cache,idempotency,cache-memory' }}
+        run: cargo test --locked -p apikit --no-default-features --features "${{ matrix.features }}" --test schema_traffic
       - name: Run combined data and resilience contracts
         if: ${{ matrix.features == 'macros,sqlite,sql-migrate,cache-memory,cache-layered' }}
         run: cargo test --locked -p apikit --no-default-features --features "${{ matrix.features }}" --test data_resilience --test data_observability

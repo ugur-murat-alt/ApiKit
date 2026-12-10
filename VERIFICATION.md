@@ -1,6 +1,14 @@
 # APIKit 0.2 verification
 
-## Current integration — PRs #9, #10 and #11
+## Current increment — contract evolution after PR #12
+
+Base main: `6c45df09cc0177f2991fa6bca8173c607a760b07`; branch `feat/contract-sdk-pagination`. ADR 0015 covers the implemented source. Previous integration successes are not verification of this revision.
+
+Authored regressions cover contract lifecycle, named/optional/renamed macro expansion, typed pagination, bounded runtime schema checks and real cache/replay cross-module behavior. New isolated schema feature rows and a separate Contract and SDK workflow preserve existing gates and add actual oasdiff, generated Rust/TypeScript compilation and loopback acceptance. No failing assertion is weakened.
+
+Cargo/rustfmt are unavailable in the authoring environment. Local work consists of source review, Python/TOML/JSON consistency and `git diff --check`; no local build/check/test/clippy execution is claimed. Exact current CI results and downloaded artifact digests will be recorded below after execution. The committed snapshot is taken only from the actual application's export artifact. A missing snapshot is a failed gate, not passing evidence.
+
+## Historical integration — PRs #9, #10 and #11
 
 Base main: `82c80d3b99e07bc6f110a76e2e79f4282f157c5d`. Branch: `integration/pr-9-10-11`. Source histories are preserved; no merge to main or package publication is performed. [Integration decisions and regression mapping](docs/INTEGRATION-PRS-9-10-11.md).
 

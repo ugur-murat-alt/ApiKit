@@ -1,0 +1,111 @@
+name: Contract and SDK
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  contract-sdk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+      APIKIT_GENERATOR_JAR: ${{ github.workspace }}/target/contract-tools/openapi-generator-cli-7.20.0.jar
+      BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: contract-sdk
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned contract tools
+        run: |
+          go install github.com/oasdiff/oasdiff@v1.42.0
+          rm -rf target/contract-sdk
+          mkdir -p target/contract-tools target/contract-sdk/contracts
+          curl --fail --location --retry 2 --max-time 180 --output "$APIKIT_GENERATOR_JAR" https://repo.maven.apache.org/maven2/org/openapitools/openapi-generator-cli/7.20.0/openapi-generator-cli-7.20.0.jar
+          chmod +x scripts/contract-tools/openapi-generator-cli
+          printf '%s\n' "$GITHUB_WORKSPACE/scripts/contract-tools" >> "$GITHUB_PATH"
+      - name: Build registry application once
+        id: build
+        run: |
+          cargo build --locked -p quickstart
+          cp target/debug/quickstart target/contract-sdk/quickstart
+      - name: Export current registry snapshot
+        id: export
+        run: target/contract-sdk/quickstart contract snapshot --output target/contract-sdk/contracts/quickstart.openapi.json --json
+      - name: Check committed snapshot drift
+        if: ${{ !cancelled() && steps.export.outcome == 'success' }}
+        run: target/contract-sdk/quickstart contract snapshot --output contracts/quickstart.openapi.json --check --json
+      # Export is always uploaded. On initial rollout a missing committed snapshot
+      # fails the preceding gate until its genuine artifact is reviewed/committed.
+      - name: Obtain actual base contract
+        id: baseline
+        if: ${{ !cancelled() && steps.export.outcome == 'success' }}
+        run: |
+          git cat-file -e "${BASE_SHA}^{commit}"
+          if git cat-file -e "$BASE_SHA:contracts/quickstart.openapi.json" 2>/dev/null; then
+            git show "$BASE_SHA:contracts/quickstart.openapi.json" > target/contract-sdk/contracts/base.openapi.json
+          else
+            git worktree add --detach "$RUNNER_TEMP/apikit-contract-base" "$BASE_SHA"
+            cargo build --locked --manifest-path "$RUNNER_TEMP/apikit-contract-base/Cargo.toml" -p quickstart
+            target/debug/quickstart openapi --pretty > target/contract-sdk/contracts/base.openapi.json
+          fi
+      - name: Reject breaking changes against the base branch
+        if: ${{ !cancelled() && steps.baseline.outcome == 'success' }}
+        run: target/contract-sdk/quickstart contract breaking --baseline target/contract-sdk/contracts/base.openapi.json --json > target/contract-sdk/contracts/breaking-report.json
+      - name: Exercise unchanged, additive and breaking fixtures with real oasdiff
+        if: ${{ !cancelled() && steps.export.outcome == 'success' }}
+        run: python3 scripts/contract-tools/check-gate.py --binary target/contract-sdk/quickstart --snapshot target/contract-sdk/contracts/quickstart.openapi.json
+      - name: Generate Rust and TypeScript clients from the registry
+        id: generate
+        if: ${{ !cancelled() && steps.export.outcome == 'success' }}
+        run: |
+          target/contract-sdk/quickstart contract sdk --language rust --output target/contract-sdk/rust --json
+          target/contract-sdk/quickstart contract sdk --language typescript --output target/contract-sdk/typescript --json
+      - name: Compile generated Rust SDK and typed acceptance tests
+        id: rust
+        if: ${{ !cancelled() && steps.generate.outcome == 'success' }}
+        run: |
+          cargo generate-lockfile --manifest-path tests/sdk/rust/Cargo.toml
+          cargo test --locked --manifest-path tests/sdk/rust/Cargo.toml --no-run
+      - name: Compile generated TypeScript SDK and typed acceptance tests
+        id: typescript
+        if: ${{ !cancelled() && steps.generate.outcome == 'success' }}
+        run: |
+          npm install --prefix target/contract-sdk/tooling --ignore-scripts --no-audit --no-fund --save-exact typescript@5.9.3 @types/node@22.10.5
+          target/contract-sdk/tooling/node_modules/.bin/tsc --project tests/sdk/typescript/tsconfig.json
+      - name: Test generated clients against owned loopback quickstart
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' && steps.typescript.outcome == 'success' }}
+        run: python3 scripts/contract-tools/verify-clients.py --binary target/contract-sdk/quickstart --allow-write
+      - name: Upload actual contracts and generated SDK evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: contract-sdk-${{ github.sha }}
+          path: |
+            target/contract-sdk/contracts/
+            target/contract-sdk/rust/
+            target/contract-sdk/typescript/
+            target/contract-sdk/tooling/package-lock.json
+            target/contract-sdk/server.log
+            tests/sdk/rust/Cargo.lock
+          if-no-files-found: warn
+          retention-days: 7

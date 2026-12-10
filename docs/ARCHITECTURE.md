@@ -145,3 +145,15 @@ existing fallback cleanup owner. Details and limits: [TRAFFIC](TRAFFIC.md).
 The existing coordinator creates one OperationContext, carries the validated TraceContext inside it, and installs it as a handler extension. Managed outbound uses an explicit outbound parent when supplied, otherwise this operation trace; child budgets preserve it. OIDC uses that same client and context. Inbound observation starts before every admission/rejection and finishes once at normalized response headers or drop. Native CORS preflight remains outside this scope.
 
 Metric names and request policies resolve before resource I/O; later typed backend binding failures await the existing cleanup owner. No second lifecycle, identity contract, pool, registry, task supervisor or cache engine is added. See [the integration ledger](INTEGRATION-PRS-9-10-11.md).
+
+## Contract evolution integration (ADR 0015)
+
+The canonical Endpoint/Contract inventory also feeds deterministic snapshots and
+pinned oasdiff/OpenAPI Generator adapters in the isolated CLI contract namespace.
+URL-major/deprecation metadata is checked before resources start; the request
+finalizer adds matching announcement headers without changing dispatch. The
+optional schema-validation feature compiles offline validators at construction,
+reads authorized request bodies inside the existing OperationContext, validates
+origin responses before traffic persistence and checks returned cache/replay
+bodies. No second lifecycle or background task is introduced. Typed cursor/filter/
+sort helpers stop at application-owned query semantics. See [ADR 0015](adr/0015-contract-evolution-sdk-pagination.md) and [contract guide](CONTRACTS.md).

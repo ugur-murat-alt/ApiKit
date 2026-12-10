@@ -1,0 +1,124 @@
+# Contract snapshots and generated clients
+
+The `contract` command family consumes `Api::openapi()` from the same route
+registry as the runtime. It does not start resources, read a second API inventory,
+compile SDK source itself, or install/download tools. A snapshot is an exported
+artifact of the registry, never an independent route definition.
+
+## Snapshots and compatibility
+
+```sh
+# Build the application once, then reuse its executable.
+cargo build --locked -p quickstart
+mkdir -p contracts
+target/debug/quickstart contract snapshot --output contracts/quickstart.openapi.json --json
+target/debug/quickstart contract snapshot --output contracts/quickstart.openapi.json --check --json
+target/debug/quickstart contract breaking --baseline path/to/base.openapi.json --json
+```
+
+Snapshot output sorts object keys recursively, preserves arrays, writes pretty
+JSON with a final newline and contains no generation timestamp. `--check` is
+strictly read only; missing, malformed or changed snapshots cannot pass. JSON
+formatting and object-key order in the committed input are ignored. Normal writes
+stage a complete sibling file before replacement; the parent directory must exist.
+
+Breaking-change semantics belong to **oasdiff 1.42.0**. Install that exact version
+on PATH, or use `--tool /absolute/path/to/oasdiff`. APIKit invokes
+`breaking --fail-on ERR --format json --allow-external-refs=false`. Definite breaks
+fail; warnings are visible findings and require review. A version-number change
+alone never bypasses this gate. Intentional incompatible changes need a separately
+reviewed baseline/release decision; keep existing major routes while introducing
+new ones. Baseline input must be a local OpenAPI JSON file, not a URL or YAML.
+
+The CLI adapter accepts only self-contained documents with resolvable local JSON
+pointers; external references, identifier scopes and dynamic references are
+rejected before tool invocation, conservatively including extension data. This
+does not replace the external tool's OpenAPI/schema validation.
+
+## Rust and TypeScript SDKs
+
+**OpenAPI Generator 7.20.0** supplies `rust` (async reqwest) and
+`typescript-fetch`. A trusted `openapi-generator-cli` executable is required on
+PATH; `--tool` selects another executable. A Java wrapper is supplied in
+`scripts/contract-tools/openapi-generator-cli`; set `APIKIT_GENERATOR_JAR` to the
+locally installed 7.20.0 JAR. It uses `exec` so the bounded child is the JVM itself.
+The CLI checks the reported generator version before generation.
+
+```sh
+target/debug/quickstart contract sdk --language rust --output generated/rust --json
+target/debug/quickstart contract sdk --language typescript --output generated/typescript --json
+```
+
+Create the parent `generated` directory first. The output directory must not
+exist; complete generation is staged in a private sibling directory and moved
+into place only after success. Existing SDKs are never overwritten. Every route
+needs a stable `operation_id`, and the registry must contain at least one route.
+Language properties and the exact input document are retained in
+`apikit-generation.json` and `apikit.openapi.json` inside the generated package.
+The generated package uses the local placeholder version `0.0.0`; publishing,
+package names and release versions remain an application decision.
+
+Generation success is **not** compilation or behavioral proof. The manifest says
+`compiled: false` and `runtime_tested: false`; only the corresponding CI job's
+compile and live test steps provide that evidence. No package is published or
+installed into an application by this command. Generated SDK dependency ranges
+are upstream tool output; CI retains resolved Rust/npm lockfiles as artifacts.
+
+## Process and report boundaries
+
+All commands preserve report envelope version 1. Machine commands use
+`contract.snapshot`, `contract.breaking` and `contract.sdk`. Exit status is 0 for
+success, 1 for drift/breaking changes, 2 for invalid/missing input or a tool-version
+mismatch, and 3 for process, deadline, malformed tool report or artifact failure.
+Missing tools cannot become success. Tool stderr is bounded and not echoed into
+machine output; tool errors use stable codes. Successful oasdiff reports retain
+structured findings for inspection.
+
+Documents are capped at 8 MiB and each captured child stream at 1 MiB. Version
+probing and tool work share one absolute deadline (default 60 seconds for diff,
+120 seconds for generation; `--timeout-ms` accepts 1..=600000). No shell command
+string is built. Child stdin is closed; timeout/error triggers termination and
+bounded reaping, and future cancellation uses Tokio's kill-on-drop. Arbitrary
+descendant cleanup is not promised: choose direct binaries or process-replacing
+wrappers. External generators are trusted developer tools; generated output size
+and filesystem effects of a deliberately substituted executable are not sandboxed.
+
+## CI acceptance
+
+`.github/workflows/contracts.yml` independently performs:
+
+1. Export the real quickstart registry and compare the committed snapshot.
+2. Obtain the base branch's snapshot; for first adoption only, build and export
+   the actual base application. Compare base to candidate with pinned oasdiff.
+3. Run real-tool unchanged/additive/removed-route gate cases.
+4. Generate both clients directly from the candidate registry.
+5. Compile both SDKs and typed client acceptance tests.
+6. Start an owned, disposable quickstart on loopback, then exercise GET/list,
+   create/read-back, integer IDs above `i32::MAX` and 404/409/422 problem responses
+   through both clients.
+7. Stop that server with a bounded cleanup path and upload snapshots, reports,
+   generated sources and dependency lockfiles.
+
+A missing committed snapshot fails CI even during first adoption; the genuine
+export artifact is available for review and a follow-up commit. Tests do not
+accept a remote API URL. Write checks require the harness's `--allow-write`, and
+the selected quickstart uses only its disposable in-memory ProductResource.
+
+The current acceptance example covers simple JSON objects/arrays, scalar path
+parameters and problem responses. It does not certify every OpenAPI 3.1 keyword,
+all media types, authentication methods or advanced generated language shapes.
+TypeScript's upstream integer mapping uses JavaScript `number`: exact integer
+round trips are limited to `Number.MAX_SAFE_INTEGER` even if a server schema
+allows full-width `u64`. The demo checks IDs up to `2^32 + 1`; applications needing larger
+IDs must design an explicit string representation and regenerate their clients.
+Applications must add their own generated-client tests before relying on those
+features. The reference server does not automatically execute pagination loops,
+retry failed writes, or infer application business rules.
+
+## Upstream references
+
+- [oasdiff breaking-change rules and CLI](https://github.com/oasdiff/oasdiff/blob/v1.42.0/docs/BREAKING-CHANGES.md)
+- [oasdiff 1.42.0 release](https://github.com/oasdiff/oasdiff/releases/tag/v1.42.0)
+- [OpenAPI Generator command usage](https://openapi-generator.tech/docs/usage/)
+- [Rust generator](https://openapi-generator.tech/docs/generators/rust/)
+- [TypeScript Fetch generator](https://openapi-generator.tech/docs/generators/typescript-fetch/)
