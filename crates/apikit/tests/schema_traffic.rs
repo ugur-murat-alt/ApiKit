@@ -556,3 +556,112 @@ async fn stored_cache_and_replay_from_an_older_contract_are_checked_without_disp
     drop(router);
     running.shutdown().await.unwrap();
 }
+
+#[cfg(feature = "rate-limit")]
+#[tokio::test]
+async fn invalid_schema_charges_scoped_quota_once_and_never_claims_before_validation() {
+    use apikit::{
+        rate_limit::RatePolicy,
+        traffic::{KeyScope, RateRule},
+    };
+
+    let verifier = FixtureVerifier::default();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let policy = idempotent().rate_limit(RateRule::new(
+        CoordinationBackend::resource::<MemoryCoordinationStore>("coordination"),
+        RatePolicy::new(2, Duration::from_secs(30)).unwrap(),
+        KeyScope::Principal,
+    ));
+    let running = base("schema scoped quota", verifier.clone())
+        .route_with_traffic(
+            endpoint(HttpMethod::Post, Access::Authenticated),
+            policy,
+            {
+                let calls = calls.clone();
+                move |Json(body): Json<Value>| {
+                    let calls = calls.clone();
+                    async move {
+                        calls.fetch_add(1, Ordering::SeqCst);
+                        (StatusCode::CREATED, Json(body))
+                    }
+                }
+            },
+        )
+        .build()
+        .await
+        .unwrap();
+    let router = running.router();
+    let handle = running
+        .traffic()
+        .idempotency(HttpMethod::Post, "/orders")
+        .unwrap();
+    let key = handle
+        .key(
+            &TrustedScope::from_principal(&principal()).unwrap(),
+            "schema-operation",
+        )
+        .unwrap();
+
+    // Failed authentication must precede both scoped charging and schema reads.
+    verifier.allow.store(false, Ordering::SeqCst);
+    problem(
+        send(&router, post("{\"value\":0}")).await,
+        StatusCode::UNAUTHORIZED,
+        "authentication_required",
+    )
+    .await;
+    verifier.allow.store(true, Ordering::SeqCst);
+    problem(
+        send(&router, post("{\"value\":0}")).await,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "validation_failed",
+    )
+    .await;
+    let budget = OperationBudget::standalone(Duration::from_secs(2)).unwrap();
+    assert!(handle
+        .engine()
+        .inspect(&key, &budget)
+        .await
+        .unwrap()
+        .is_none());
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+
+    // This is the second charged request. A second charge inside dispatch would
+    // incorrectly reject it; the invalid schema request must have charged once.
+    json_body(
+        send(&router, post("{\"value\":6}")).await,
+        StatusCode::CREATED,
+        6,
+    )
+    .await;
+    let limited = send(&router, post("{\"value\":6}")).await;
+    let retry_after = limited.headers()[header::RETRY_AFTER]
+        .to_str()
+        .unwrap()
+        .parse::<u64>()
+        .unwrap();
+    assert!((1..=30).contains(&retry_after));
+    assert_eq!(limited.headers()[header::CACHE_CONTROL], "no-store");
+    assert!(!limited.headers().contains_key("idempotency-replayed"));
+    problem(
+        limited,
+        StatusCode::TOO_MANY_REQUESTS,
+        "rate_limit_exceeded",
+    )
+    .await;
+    let budget = OperationBudget::standalone(Duration::from_secs(2)).unwrap();
+    assert_eq!(
+        handle
+            .engine()
+            .inspect(&key, &budget)
+            .await
+            .unwrap()
+            .unwrap()
+            .state,
+        InspectionState::Completed
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(verifier.calls.load(Ordering::SeqCst), 4);
+    drop(router);
+    running.shutdown().await.unwrap();
+}

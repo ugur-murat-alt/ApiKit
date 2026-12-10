@@ -3,14 +3,24 @@
     "target": "ES2022",
     "module": "CommonJS",
     "moduleResolution": "Node",
-    "lib": ["ES2022", "DOM"],
+    "lib": [
+      "ES2022",
+      "DOM"
+    ],
     "strict": true,
     "esModuleInterop": true,
     "outDir": "../../../target/contract-sdk/compiled-typescript",
     "rootDir": "../../..",
-    "types": ["node"],
-    "typeRoots": ["../../../target/contract-sdk/tooling/node_modules/@types"],
+    "types": [
+      "node"
+    ],
+    "typeRoots": [
+      "./node_modules/@types"
+    ],
     "skipLibCheck": true
   },
-  "include": ["contract.ts", "../../../target/contract-sdk/typescript/src/**/*.ts"]
+  "include": [
+    "contract.ts",
+    "../../../target/contract-sdk/typescript/src/**/*.ts"
+  ]
 }

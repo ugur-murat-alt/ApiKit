@@ -12,6 +12,10 @@ Initial head `05c08af` reached [Rust CI 48541970970](https://github.com/ugur-mur
 
 The follow-up also hoists reachable OpenAPI local references into stable direct components, keeps raw standalone schemas untouched and preserves scoped quota admission before optional schema reads. Existing runtime instance limits remain independent of schema-registration document limits.
 
+At `6593ab2`, [Rust CI 48542675859](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48542675859) accepted the committed lock and stopped only on remaining formatting. Artifact `16403523022` matched SHA-256 `c74ebcddbc27a8023898cb0b14faacb958c5d403ed6069eca9cece0e9b36a6b2`; exact formatting output was applied without changing assertions.
+
+[Contract/SDK job 149138575389](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48542675869/job/149138575389) built the candidate and actual base application, exported both specs, passed oasdiff compatibility and unchanged/additive/breaking fixtures, generated both clients, compiled both typed harnesses and passed live quickstart tests. Rust: 1 passed/0 failed/0 ignored; TypeScript and owned-server cleanup passed. The only failed gate was the not-yet-committed snapshot. Artifact `16403611850` matched SHA-256 `fba89a2a9e48399374ec004156fc2b1e9d9922e943d2f3031f0342c3091ab77b`. Its exact 12,537-byte registry export is committed at `contracts/quickstart.openapi.json` (SHA-256 `4d7d753bb6c214355f114d503af950e1374c4f2a1613e130d8e2e443e3717761`). Cargo/npm acceptance-tool lockfiles from the same artifact are retained to prevent fresh dependency selection on each CI run. Current-head whole-workflow success remains separate from this partial run.
+
 ## Historical integration — PRs #9, #10 and #11
 
 Base main: `82c80d3b99e07bc6f110a76e2e79f4282f157c5d`. Branch: `integration/pr-9-10-11`. Source histories are preserved; no merge to main or package publication is performed. [Integration decisions and regression mapping](docs/INTEGRATION-PRS-9-10-11.md).

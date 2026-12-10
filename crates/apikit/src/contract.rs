@@ -14,7 +14,9 @@ pub struct ApiVersion(u16);
 impl ApiVersion {
     pub fn new(major: u16) -> Result<Self, AppError> {
         if major == 0 {
-            return Err(AppError::Invalid("API major version must be positive".into()));
+            return Err(AppError::Invalid(
+                "API major version must be positive".into(),
+            ));
         }
         Ok(Self(major))
     }
@@ -42,7 +44,11 @@ pub struct Deprecation {
 
 impl Deprecation {
     pub fn new(since_unix_seconds: u64) -> Self {
-        Self { since: since_unix_seconds, sunset: None, link: None }
+        Self {
+            since: since_unix_seconds,
+            sunset: None,
+            link: None,
+        }
     }
 
     pub fn sunset(mut self, unix_seconds: u64) -> Self {
@@ -57,27 +63,54 @@ impl Deprecation {
 
     pub(crate) fn headers(&self) -> Result<DeprecationHeaders, AppError> {
         use axum::http::HeaderValue;
-        let invalid = || AppError::Invalid("invalid deprecation schedule or documentation URL".into());
+        let invalid =
+            || AppError::Invalid("invalid deprecation schedule or documentation URL".into());
         // httpdate represents HTTP dates through year 9999. Validate before formatting.
         const MAX_HTTP_DATE: u64 = 253_402_300_799;
-        if self.since > MAX_HTTP_DATE || self.sunset.is_some_and(|date| date < self.since || date > MAX_HTTP_DATE) {
+        if self.since > MAX_HTTP_DATE
+            || self
+                .sunset
+                .is_some_and(|date| date < self.since || date > MAX_HTTP_DATE)
+        {
             return Err(invalid());
         }
-        let deprecation = HeaderValue::from_str(&format!("@{}", self.since)).map_err(|_| invalid())?;
-        let sunset = self.sunset.map(|date| {
-            HeaderValue::from_str(&httpdate::fmt_http_date(UNIX_EPOCH + Duration::from_secs(date)))
+        let deprecation =
+            HeaderValue::from_str(&format!("@{}", self.since)).map_err(|_| invalid())?;
+        let sunset = self
+            .sunset
+            .map(|date| {
+                HeaderValue::from_str(&httpdate::fmt_http_date(
+                    UNIX_EPOCH + Duration::from_secs(date),
+                ))
                 .map_err(|_| invalid())
-        }).transpose()?;
-        let link = self.link.as_ref().map(|url| {
-            let uri = url.parse::<axum::http::Uri>().map_err(|_| invalid())?;
-            if url.len() > 2048 || uri.scheme_str() != Some("https") || uri.host().is_none()
-                || uri.authority().is_some_and(|a| !valid_discovery_authority(a.as_str()))
-                || url.bytes().any(|b| b <= b' ' || matches!(b, b'<' | b'>' | b'"' | b'\\')) {
-                return Err(invalid());
-            }
-            HeaderValue::from_str(&format!("<{url}>; rel=\"deprecation\"")).map_err(|_| invalid())
-        }).transpose()?;
-        Ok(DeprecationHeaders { deprecation, sunset, link })
+            })
+            .transpose()?;
+        let link = self
+            .link
+            .as_ref()
+            .map(|url| {
+                let uri = url.parse::<axum::http::Uri>().map_err(|_| invalid())?;
+                if url.len() > 2048
+                    || uri.scheme_str() != Some("https")
+                    || uri.host().is_none()
+                    || uri
+                        .authority()
+                        .is_some_and(|a| !valid_discovery_authority(a.as_str()))
+                    || url
+                        .bytes()
+                        .any(|b| b <= b' ' || matches!(b, b'<' | b'>' | b'"' | b'\\'))
+                {
+                    return Err(invalid());
+                }
+                HeaderValue::from_str(&format!("<{url}>; rel=\"deprecation\""))
+                    .map_err(|_| invalid())
+            })
+            .transpose()?;
+        Ok(DeprecationHeaders {
+            deprecation,
+            sunset,
+            link,
+        })
     }
 }
 
@@ -91,8 +124,12 @@ pub(crate) struct DeprecationHeaders {
 impl DeprecationHeaders {
     pub(crate) fn apply(&self, headers: &mut axum::http::HeaderMap) {
         headers.insert("deprecation", self.deprecation.clone());
-        if let Some(sunset) = &self.sunset { headers.insert("sunset", sunset.clone()); }
-        if let Some(link) = &self.link { headers.append(axum::http::header::LINK, link.clone()); }
+        if let Some(sunset) = &self.sunset {
+            headers.insert("sunset", sunset.clone());
+        }
+        if let Some(link) = &self.link {
+            headers.append(axum::http::header::LINK, link.clone());
+        }
     }
 
     fn openapi(&self) -> Value {
@@ -108,7 +145,9 @@ impl DeprecationHeaders {
     }
 }
 
-fn is_false(value: &bool) -> bool { !value }
+fn is_false(value: &bool) -> bool {
+    !value
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -302,27 +341,54 @@ impl Contract {
         self
     }
     /// Resolve schema-derived names once from the same route contract used by export.
-    pub fn resolved_path_parameters(&self, path: &str) -> Result<BTreeMap<String, Value>, AppError> {
-        let Some(model) = &self.path_schema else { return Ok(self.path_parameters.clone()); };
-        let invalid = || AppError::Invalid("path model must match the route's scalar captures".into());
-        if !self.path_parameters.is_empty() || !schema_shape(model) { return Err(invalid()); }
+    pub fn resolved_path_parameters(
+        &self,
+        path: &str,
+    ) -> Result<BTreeMap<String, Value>, AppError> {
+        let Some(model) = &self.path_schema else {
+            return Ok(self.path_parameters.clone());
+        };
+        let invalid =
+            || AppError::Invalid("path model must match the route's scalar captures".into());
+        if !self.path_parameters.is_empty() || !schema_shape(model) {
+            return Err(invalid());
+        }
         let names: BTreeSet<_> = captures(path).collect();
         let mut result = BTreeMap::new();
         if model.get("type").and_then(Value::as_str) == Some("object") {
-            let properties = model.get("properties").and_then(Value::as_object).ok_or_else(invalid)?;
-            if properties.keys().map(String::as_str).collect::<BTreeSet<_>>() != names { return Err(invalid()); }
+            let properties = model
+                .get("properties")
+                .and_then(Value::as_object)
+                .ok_or_else(invalid)?;
+            if properties
+                .keys()
+                .map(String::as_str)
+                .collect::<BTreeSet<_>>()
+                != names
+            {
+                return Err(invalid());
+            }
             for (name, property) in properties {
                 let mut property = property.clone();
                 let object = property.as_object_mut().ok_or_else(invalid)?;
                 for definitions in ["$defs", "definitions"] {
-                    if let Some(value) = model.get(definitions) { object.insert(definitions.into(), value.clone()); }
+                    if let Some(value) = model.get(definitions) {
+                        object.insert(definitions.into(), value.clone());
+                    }
                 }
-                if !scalar_parameter(&property) { return Err(invalid()); }
+                if !scalar_parameter(&property) {
+                    return Err(invalid());
+                }
                 result.insert(name.clone(), property);
             }
         } else {
-            if names.len() != 1 || !scalar_parameter(model) { return Err(invalid()); }
-            result.insert(names.into_iter().next().expect("one capture").to_owned(), model.clone());
+            if names.len() != 1 || !scalar_parameter(model) {
+                return Err(invalid());
+            }
+            result.insert(
+                names.into_iter().next().expect("one capture").to_owned(),
+                model.clone(),
+            );
         }
         Ok(result)
     }
@@ -371,10 +437,15 @@ fn scalar_parameter(schema: &Value) -> bool {
     // Recursive aliases do not have a finite scalar path representation.
     for _ in 0..64 {
         if let Some(reference) = node.get("$ref").and_then(Value::as_str) {
-            let Some(target) = reference.strip_prefix('#').and_then(|p| schema.pointer(p)) else { return false; };
+            let Some(target) = reference.strip_prefix('#').and_then(|p| schema.pointer(p)) else {
+                return false;
+            };
             node = target;
         } else {
-            return matches!(node.get("type").and_then(Value::as_str), Some("string" | "integer" | "number" | "boolean"));
+            return matches!(
+                node.get("type").and_then(Value::as_str),
+                Some("string" | "integer" | "number" | "boolean")
+            );
         }
     }
     false
@@ -391,23 +462,31 @@ pub(crate) fn document_within_budget(document: &Value, byte_limit: usize) -> boo
     let mut bytes = 0usize;
     while let Some((value, depth)) = pending.pop() {
         nodes += 1;
-        if nodes > 16_384 || depth > 64 { return false; }
+        if nodes > 16_384 || depth > 64 {
+            return false;
+        }
         match value {
             Value::Object(object) => {
-                if object.len() > 16_384 { return false; }
+                if object.len() > 16_384 {
+                    return false;
+                }
                 for (key, child) in object {
                     bytes = bytes.saturating_add(key.len());
                     pending.push((child, depth + 1));
                 }
             }
             Value::Array(array) => {
-                if array.len() > 16_384 { return false; }
+                if array.len() > 16_384 {
+                    return false;
+                }
                 pending.extend(array.iter().map(|child| (child, depth + 1)));
             }
             Value::String(value) => bytes = bytes.saturating_add(value.len()),
             _ => bytes = bytes.saturating_add(32),
         }
-        if bytes > byte_limit { return false; }
+        if bytes > byte_limit {
+            return false;
+        }
     }
     true
 }
@@ -480,7 +559,9 @@ fn walk_schema(schema: &Value, visit: &mut impl FnMut(&Value) -> bool) -> bool {
 }
 
 pub(crate) fn schema_shape(schema: &Value) -> bool {
-    if !document_within_bounds(schema) { return false; }
+    if !document_within_bounds(schema) {
+        return false;
+    }
     walk_schema(schema, &mut |node| {
         let Some(obj) = node.as_object() else {
             return node.is_boolean();
@@ -571,11 +652,21 @@ pub(crate) fn map_schema(schema: &mut Value, visit: &mut impl FnMut(&mut Map<Str
 }
 
 fn schema_component_key(schema: &Value, origin: &str, local: &str) -> String {
-    let title = schema.get("title").and_then(Value::as_str)
+    let title = schema
+        .get("title")
+        .and_then(Value::as_str)
         .or_else(|| local.rsplit('/').next().filter(|name| !name.is_empty()))
         .unwrap_or("Root");
-    let title: String = title.chars().take(32)
-        .map(|character| if character.is_ascii_alphanumeric() { character } else { '_' })
+    let title: String = title
+        .chars()
+        .take(32)
+        .map(|character| {
+            if character.is_ascii_alphanumeric() {
+                character
+            } else {
+                '_'
+            }
+        })
         .collect();
     let mut digest = Sha256::new();
     digest.update(b"apikit-openapi-component-v1");
@@ -609,13 +700,16 @@ fn embedded(
     origin: &str,
     components: &mut Map<String, Value>,
 ) -> Result<Value, AppError> {
-    let invalid = || AppError::Invalid("invalid OpenAPI schema reference or component collision".into());
+    let invalid =
+        || AppError::Invalid("invalid OpenAPI schema reference or component collision".into());
     let mut pending = BTreeSet::new();
     let mut root = without_definitions(schema, &mut pending);
     let mut names = BTreeMap::new();
     let mut definitions = BTreeMap::new();
     while let Some(reference) = pending.pop_first() {
-        if names.contains_key(&reference) { continue; }
+        if names.contains_key(&reference) {
+            continue;
+        }
         let local = reference.strip_prefix('#').ok_or_else(invalid)?;
         let target = schema.pointer(local).ok_or_else(invalid)?;
         let name = schema_component_key(target, origin, local);
@@ -627,7 +721,10 @@ fn embedded(
     }
     let mut rewrite = |object: &mut Map<String, Value>| {
         if let Some(reference) = object.get_mut("$ref") {
-            if let Some(name) = reference.as_str().and_then(|reference| names.get(reference)) {
+            if let Some(name) = reference
+                .as_str()
+                .and_then(|reference| names.get(reference))
+            {
                 *reference = json!(format!("#/components/schemas/{name}"));
             }
         }
@@ -658,11 +755,20 @@ pub(crate) fn check_contracts(
         if contract.request_body_optional && contract.request_schema.is_none() {
             return Err(invalid());
         }
-        if contract.api_version.is_some_and(|v| !v.matches(&endpoint.path)) {
-            return Err(AppError::Invalid("route path does not match its declared API major version".into()));
+        if contract
+            .api_version
+            .is_some_and(|v| !v.matches(&endpoint.path))
+        {
+            return Err(AppError::Invalid(
+                "route path does not match its declared API major version".into(),
+            ));
         }
         if let Some(policy) = &contract.deprecation {
-            if !contract.deprecated { return Err(AppError::Invalid("deprecation schedule requires deprecated route".into())); }
+            if !contract.deprecated {
+                return Err(AppError::Invalid(
+                    "deprecation schedule requires deprecated route".into(),
+                ));
+            }
             policy.headers()?;
         }
         let path_parameters = contract.resolved_path_parameters(&endpoint.path)?;
@@ -796,10 +902,15 @@ impl Api {
             let mut params = Vec::new();
             for (i, name) in captures(&endpoint.path).enumerate() {
                 let schema = match path_parameters.get(name) {
-                    Some(schema) => embedded(schema, &format!("{base}/parameters/{i}/schema"), &mut components)?,
+                    Some(schema) => embedded(
+                        schema,
+                        &format!("{base}/parameters/{i}/schema"),
+                        &mut components,
+                    )?,
                     None => json!({}),
                 };
-                params.push(json!({"name": name, "in": "path", "required": true, "schema": schema}));
+                params
+                    .push(json!({"name": name, "in": "path", "required": true, "schema": schema}));
             }
             if let Some(query) = &contract.query_schema {
                 // The origin is an identity namespace, never a traversal index.
@@ -853,7 +964,10 @@ impl Api {
                         "{base}/responses/{code}/content/{}/schema",
                         pointer_token(media)
                     );
-                    content.insert(media.into(), json!({"schema":embedded(schema, &prefix, &mut components)?}));
+                    content.insert(
+                        media.into(),
+                        json!({"schema":embedded(schema, &prefix, &mut components)?}),
+                    );
                 }
                 if !content.is_empty() {
                     response["content"] = Value::Object(content);
@@ -868,7 +982,9 @@ impl Api {
             );
             if let Some(policy) = &contract.deprecation {
                 let headers = policy.headers()?.openapi();
-                for response in responses.values_mut() { response["headers"] = headers.clone(); }
+                for response in responses.values_mut() {
+                    response["headers"] = headers.clone();
+                }
             }
             operation.insert("responses".into(), Value::Object(responses));
             paths

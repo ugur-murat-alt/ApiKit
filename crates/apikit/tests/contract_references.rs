@@ -7,16 +7,29 @@ fn endpoint(path: &str, schema: Value) -> Endpoint {
 }
 
 fn body<'a>(specification: &'a Value, path: &str, method: &str, status: &str) -> &'a Value {
-    &specification["paths"][path][method]["responses"][status]["content"]["application/json"]["schema"]
+    &specification["paths"][path][method]["responses"][status]["content"]["application/json"]
+        ["schema"]
 }
 
 fn resolve<'a>(specification: &'a Value, schema: &Value) -> &'a Value {
     let reference = schema["$ref"].as_str().expect("schema reference");
-    let name = reference.strip_prefix("#/components/schemas/").expect("direct component reference");
-    assert!(!name.contains('/'), "references must not point inside another schema");
-    assert!(name.len() <= 104, "component names must not create unbounded filenames");
-    assert!(name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_'));
-    specification.pointer(reference.strip_prefix('#').unwrap()).expect("resolvable component")
+    let name = reference
+        .strip_prefix("#/components/schemas/")
+        .expect("direct component reference");
+    assert!(
+        !name.contains('/'),
+        "references must not point inside another schema"
+    );
+    assert!(
+        name.len() <= 104,
+        "component names must not create unbounded filenames"
+    );
+    assert!(name
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_'));
+    specification
+        .pointer(reference.strip_prefix('#').unwrap())
+        .expect("resolvable component")
 }
 
 fn child_schema() -> Value {
@@ -35,14 +48,17 @@ fn child_schema() -> Value {
 #[test]
 fn export_hoists_refs_and_preserves_siblings_annotations_and_registry_roots() {
     let schema = child_schema();
-    let contract = Contract::default().request_json(schema.clone()).response_json(schema.clone());
+    let contract = Contract::default()
+        .request_json(schema.clone())
+        .response_json(schema.clone());
     let api = Api::new("hoisting").route(
         Endpoint::new(HttpMethod::Post, "/items", Access::Public, 200).contract(contract),
         || async {},
     );
     let specification = api.openapi().unwrap();
     let response = body(&specification, "/items", "post", "200");
-    let request = &specification["paths"]["/items"]["post"]["requestBody"]["content"]["application/json"]["schema"];
+    let request = &specification["paths"]["/items"]["post"]["requestBody"]["content"]
+        ["application/json"]["schema"];
     for exported in [request, response] {
         assert!(exported.get("$defs").is_none());
         assert_eq!(exported["title"], "Envelope");
@@ -51,14 +67,32 @@ fn export_hoists_refs_and_preserves_siblings_annotations_and_registry_roots() {
         let child = &exported["properties"]["child"];
         assert_eq!(child["description"], "Sibling annotation");
         assert_eq!(child["maxProperties"], 2);
-        assert_eq!(resolve(&specification, child)["properties"]["id"]["type"], "integer");
+        assert_eq!(
+            resolve(&specification, child)["properties"]["id"]["type"],
+            "integer"
+        );
     }
     // Identical titles in different request/response scopes do not overwrite.
-    assert_ne!(request["properties"]["child"]["$ref"], response["properties"]["child"]["$ref"]);
-    assert_eq!(specification["components"]["schemas"].as_object().unwrap().len(), 2);
+    assert_ne!(
+        request["properties"]["child"]["$ref"],
+        response["properties"]["child"]["$ref"]
+    );
+    assert_eq!(
+        specification["components"]["schemas"]
+            .as_object()
+            .unwrap()
+            .len(),
+        2
+    );
     let registered = api.endpoints();
-    assert_eq!(registered[0].contract.request_schema.as_ref(), Some(&schema));
-    assert_eq!(registered[0].contract.response_schema.as_ref(), Some(&schema));
+    assert_eq!(
+        registered[0].contract.request_schema.as_ref(),
+        Some(&schema)
+    );
+    assert_eq!(
+        registered[0].contract.response_schema.as_ref(),
+        Some(&schema)
+    );
 }
 
 #[test]
@@ -71,17 +105,29 @@ fn recursive_root_and_definition_descendants_become_direct_resolvable_components
         },
         "definitions":{"Holder":{"type":"object", "properties":{"code":{"type":"string", "minLength":3}}}}
     });
-    let specification = Api::new("recursive").route(endpoint("/nodes", schema), || async {}).openapi().unwrap();
+    let specification = Api::new("recursive")
+        .route(endpoint("/nodes", schema), || async {})
+        .openapi()
+        .unwrap();
     let root = body(&specification, "/nodes", "get", "200");
     assert!(root.get("definitions").is_none());
     let next = &root["properties"]["next"]["anyOf"][1];
     let recursive = resolve(&specification, next);
-    assert_eq!(recursive["properties"]["next"]["anyOf"][1]["$ref"], next["$ref"]);
+    assert_eq!(
+        recursive["properties"]["next"]["anyOf"][1]["$ref"],
+        next["$ref"]
+    );
     assert!(recursive.get("definitions").is_none());
     let code = &root["properties"]["code"];
     assert_eq!(code["maxLength"], 20);
     assert_eq!(resolve(&specification, code)["minLength"], 3);
-    assert_eq!(specification["components"]["schemas"].as_object().unwrap().len(), 2);
+    assert_eq!(
+        specification["components"]["schemas"]
+            .as_object()
+            .unwrap()
+            .len(),
+        2
+    );
 }
 
 #[test]
@@ -101,25 +147,46 @@ fn path_and_query_parameters_do_not_reference_nested_schema_locations() {
         || async {},
     );
     let specification = api.openapi().unwrap();
-    let parameters = specification["paths"]["/items/{id}"]["get"]["parameters"].as_array().unwrap();
-    let id = parameters.iter().find(|parameter| parameter["name"] == "id").unwrap();
-    let order = parameters.iter().find(|parameter| parameter["name"] == "order").unwrap();
-    let term = parameters.iter().find(|parameter| parameter["name"] == "term").unwrap();
+    let parameters = specification["paths"]["/items/{id}"]["get"]["parameters"]
+        .as_array()
+        .unwrap();
+    let id = parameters
+        .iter()
+        .find(|parameter| parameter["name"] == "id")
+        .unwrap();
+    let order = parameters
+        .iter()
+        .find(|parameter| parameter["name"] == "order")
+        .unwrap();
+    let term = parameters
+        .iter()
+        .find(|parameter| parameter["name"] == "term")
+        .unwrap();
     assert_eq!(resolve(&specification, &id["schema"])["minimum"], 1);
-    assert_eq!(resolve(&specification, &order["schema"])["enum"], json!(["asc","desc"]));
+    assert_eq!(
+        resolve(&specification, &order["schema"])["enum"],
+        json!(["asc", "desc"])
+    );
     assert_eq!(order["required"], true);
     assert_eq!(term["required"], false);
     assert_eq!(term["schema"], json!({"type":"string"}));
-    assert_eq!(api.endpoints()[0].contract.query_schema.as_ref(), Some(&query));
+    assert_eq!(
+        api.endpoints()[0].contract.query_schema.as_ref(),
+        Some(&query)
+    );
 }
 
 #[test]
 fn component_keys_and_existing_operations_are_stable_when_other_routes_are_added() {
-    let first = Api::new("stable").route(endpoint("/z/items", child_schema()), || async {}).openapi().unwrap();
+    let first = Api::new("stable")
+        .route(endpoint("/z/items", child_schema()), || async {})
+        .openapi()
+        .unwrap();
     let second = Api::new("stable")
         .route(endpoint("/a/items", child_schema()), || async {})
         .route(endpoint("/z/items", child_schema()), || async {})
-        .openapi().unwrap();
+        .openapi()
+        .unwrap();
     assert_eq!(first["paths"]["/z/items"], second["paths"]["/z/items"]);
     for (name, schema) in first["components"]["schemas"].as_object().unwrap() {
         assert_eq!(Some(schema), second["components"]["schemas"].get(name));
@@ -139,11 +206,20 @@ fn escaped_definition_names_and_identical_titles_cannot_conflate_distinct_schema
             "a~b":{"title":title, "type":"string"}
         }
     });
-    let specification = Api::new("names").route(endpoint("/names", schema), || async {}).openapi().unwrap();
+    let specification = Api::new("names")
+        .route(endpoint("/names", schema), || async {})
+        .openapi()
+        .unwrap();
     let properties = &body(&specification, "/names", "get", "200")["properties"];
     assert_ne!(properties["slash"]["$ref"], properties["tilde"]["$ref"]);
-    assert_eq!(resolve(&specification, &properties["slash"])["type"], "integer");
-    assert_eq!(resolve(&specification, &properties["tilde"])["type"], "string");
+    assert_eq!(
+        resolve(&specification, &properties["slash"])["type"],
+        "integer"
+    );
+    assert_eq!(
+        resolve(&specification, &properties["tilde"])["type"],
+        "string"
+    );
 }
 
 #[test]
@@ -152,7 +228,13 @@ fn inline_schemas_without_references_keep_their_model_titles_and_integer_bounds(
         "title":"NewProduct", "type":"object", "required":["id"],
         "properties":{"id":{"type":"integer", "minimum":0, "maximum":u64::MAX}}
     });
-    let specification = Api::new("inline").route(endpoint("/inline", schema.clone()), || async {}).openapi().unwrap();
+    let specification = Api::new("inline")
+        .route(endpoint("/inline", schema.clone()), || async {})
+        .openapi()
+        .unwrap();
     assert_eq!(body(&specification, "/inline", "get", "200"), &schema);
-    assert!(specification["components"]["schemas"].as_object().unwrap().is_empty());
+    assert!(specification["components"]["schemas"]
+        .as_object()
+        .unwrap()
+        .is_empty());
 }

@@ -122,3 +122,10 @@ retry failed writes, or infer application business rules.
 - [OpenAPI Generator command usage](https://openapi-generator.tech/docs/usage/)
 - [Rust generator](https://openapi-generator.tech/docs/generators/rust/)
 - [TypeScript Fetch generator](https://openapi-generator.tech/docs/generators/typescript-fetch/)
+
+SDK acceptance dependencies are locked separately from the workspace: the Rust
+harness uses its committed Cargo.lock with `--locked`; TypeScript compiler/type
+dependencies use the committed npm lock with `npm ci --ignore-scripts`. These
+locks originate from the successful generated-client acceptance artifact, not
+from a reconstructed package list. Intentional tool/dependency updates must
+regenerate and review these locks and run the same live acceptance gates.
