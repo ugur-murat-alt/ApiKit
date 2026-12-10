@@ -383,10 +383,7 @@ impl HttpCache {
                 return false;
             }
         }
-        if headers.contains_key(header::IF_NONE_MATCH) && parse_conditions(headers).is_none() {
-            return false;
-        }
-        true
+        !(headers.contains_key(header::IF_NONE_MATCH) && parse_conditions(headers).is_none())
     }
 
     async fn prepare(
@@ -398,8 +395,8 @@ impl HttpCache {
             || header_size(response.headers()) > self.policy.max_header_bytes
             || response.headers().keys().any(|name| !stored_header(name))
             || response.headers().keys().any(|name| {
-                name != &header::CACHE_CONTROL
-                    && name != &header::VARY
+                name != header::CACHE_CONTROL
+                    && name != header::VARY
                     && response.headers().get_all(name).iter().count() > 1
             })
             || !self.vary_allowed(response.headers())

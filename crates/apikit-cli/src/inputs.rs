@@ -222,6 +222,13 @@ impl RequestSpec {
         let mut redactor = Redactor::default();
         if let Some(value) = &self.body {
             redactor.capture_sensitive_json(value);
+        } else if let Some(raw) = &self.raw_body {
+            // Preserve the exact wire body, including intentionally malformed
+            // negative-test input. Valid raw JSON still carries the same known
+            // credential fields as `body`, including values echoed as text.
+            if let Ok(value) = serde_json::from_str::<Value>(raw) {
+                redactor.capture_sensitive_json(&value);
+            }
         }
         for (name, source) in &self.headers {
             let name = checked_header_name(name)?;
@@ -889,6 +896,43 @@ mod tests {
         for value in ["test-bearer", "test-session", "test-password"] {
             assert_eq!(prepared.redactor.redact_str(value), REDACTED);
         }
+    }
+
+    #[tokio::test]
+    async fn raw_json_credentials_are_redacted_without_changing_wire_bytes() {
+        let raw = r#" { "credentials": { "password": "raw-test-password" }, "token": 123456 } "#;
+        let mut request = RequestSpec::new("POST", "/");
+        request.raw_body = Some(raw.into());
+        let prepared = request.prepare(true, true).unwrap();
+        assert_eq!(
+            prepared.redactor.redact_str("echo raw-test-password and 123456"),
+            "echo [REDACTED] and [REDACTED]"
+        );
+        let mut echo = json!({"echo": ["raw-test-password", 123456]});
+        prepared.redactor.sanitize_json(&mut echo);
+        assert_eq!(echo, json!({"echo": [REDACTED, REDACTED]}));
+        assert_eq!(
+            to_bytes(prepared.request.into_body(), MAX_INPUT)
+                .await
+                .unwrap()
+                .as_ref(),
+            raw.as_bytes()
+        );
+    }
+
+    #[tokio::test]
+    async fn malformed_raw_json_is_preserved_for_negative_tests() {
+        let raw = "{intentionally malformed JSON";
+        let mut request = RequestSpec::new("POST", "/");
+        request.raw_body = Some(raw.into());
+        let prepared = request.prepare(true, true).unwrap();
+        assert_eq!(
+            to_bytes(prepared.request.into_body(), MAX_INPUT)
+                .await
+                .unwrap()
+                .as_ref(),
+            raw.as_bytes()
+        );
     }
 
     #[test]

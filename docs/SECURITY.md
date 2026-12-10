@@ -1,12 +1,18 @@
 # Security and operational boundaries
 
+[Disclosure/support policy](../SECURITY.md), [threat model and source review](THREAT-MODEL.md),
+[release policy](RELEASE-POLICY.md), [dependency policy](SUPPLY-CHAIN.md) and
+[ADR 0018](adr/0018-security-release-stability.md) describe the current security
+and release baseline. Exact candidate CI outcomes are in VERIFICATION; none of
+these documents certifies a production deployment.
+
 ## Current behavior
 
 - Explicit `Access` declaration per route. Protected routes require a configured `Authenticator` or legacy `Authorizer`; missing provider rejects configuration. Optional API-key/JWT/OIDC adapters establish the shared verified PrincipalContext; typed tenant/resource/owner policies require explicit registration or authoritative domain evaluation. A legacy Authorizer alone does not produce this context. The demo is public and in-memory, not a production authentication example.
 - Bound handler concurrency, input body size, handler time and CLI capture size/time. Do not advertise these as total connection, process RAM or stream limits. No TLS in the example; bind to loopback by default. Terminate TLS via a trusted proxy until a reviewed server TLS adapter exists.
 - Controlled `ApiError` messages use RFC 9457-compatible fields and request correlation. Unmanaged HTTP/extractor error bodies are replaced with generic safe detail without reading their contents. Never interpolate raw provider errors, passwords, tokens, PII, SQL parameters or stack traces into public errors. No CORS policy is enabled by default. Headers/query values and bodies are not logged by request middleware.
 - CLI `test --all` executes registered credential fixtures through the real authorizer and skips protected positive cases without fixtures/credentials and skips unsafe writes absent both explicit opt-ins. It returns an incomplete exit code if any case is skipped. Test data isolation is an application contract, not OS isolation. A GET handler must be side-effect free. Do not run tests with production dependencies. `call` prints a bounded response body with resolved-secret/common-field redaction; application-specific sensitive data can still appear, so fixtures and CI logs require appropriate handling. Read-only calls may still have external side effects if the handler violates HTTP semantics.
-- No live network endpoint scanner, arbitrary remote-target testing, credential guessing, retry of arbitrary POSTs or default public caching. Future live mode must require an explicit user-owned/authorized base URL, safe defaults, limited requests and no uncontrolled redirects.
+- No unbounded live scanner, arbitrary remote-target discovery, credential guessing, retry of arbitrary POSTs or default public caching. The existing live CLI requires a named explicitly authorized target, bounded read-only requests and no redirects/proxies/native retries. Production targets require verified HTTPS; literal-loopback HTTP is available only for explicit development/test targets.
 
 ## Pre-production gates
 
@@ -14,15 +20,15 @@
 2. Negative access tests for every protected endpoint, identity verification, authorization at object and tenant level, and non-disclosure of secrets.
 3. Check request size/time/concurrency limits, slow clients, streams, queue/fan-out, pool exhaustion, graceful stop and failed startup rollback.
 4. HTTP semantics: safe/idempotent methods, correct status and headers; schema validation; no response cache without explicit privacy and invalidation policy.
-5. Real TLS, network/proxy, auth provider and DB tests. Audit logs must be scoped, redacted and bound to retention/access policy.
-6. Threat model, security review and documented incident/disclosure process before any stable public release.
+5. Real production TLS, network/proxy, auth provider and DB acceptance. Audit logs must be scoped, redacted and bound to retention/access policy.
+6. Keep the ADR 0018 threat model, source review and disclosure process current; verify the private reporting channel and resolve release blockers before any stable public release.
 
 Standards to follow: RFC 9110 HTTP semantics, RFC 9111 caching, RFC 9457 problem details, OWASP API Security Top 10, OpenAPI specification. Dependencies supply crypto/transport implementations; never hand-roll cryptography.
 
 ## HTTP policy and cancellation amendment
 
 - Limits follow application > named profile > endpoint precedence and are checked before resource startup. Unknown profiles, access mismatches, zero limits and overrides that widen their parent are rejected. An absent override inherits the parent; it never disables protection. HEAD uses the GET policy and each method on a shared path retains its own access declaration.
-- Global, profile and optional endpoint capacity are acquired without waiting. Saturation yields 503, distinct from a rate-limit quota; no queue or automatic retry is created. Permits are scoped to the active request future and released after rejection, completion, timeout or cancellation.
+- Global, profile and optional endpoint capacity are acquired without waiting. Saturation yields 503, distinct from a rate-limit quota; no queue or automatic retry is created. Permits are scoped to the active request future and released after rejection or terminal response-body EOF/error/drop, timeout or cancellation.
 - Authorization and input/handler execution share one absolute deadline. `RequestCancellation` uses Tokio cancellation tokens, and `RequestContext::run` can bound app-owned dependency futures. Trusted in-process extensions may shorten a deadline or provide a parent cancellation token; HTTP headers do not set either. Cancelled work must cooperate. No promise is made about undoing side effects, stopping blocking code, supervising detached jobs or detecting every network disconnect.
 - Rewritten problem responses retain their error HTTP status and meaningful headers, including `Allow`, `WWW-Authenticate` and `Retry-After`; they remove stale body metadata. A managed `ApiError` overridden to 1xx/2xx/3xx becomes a generic 500 rather than disguising a failure as success or a redirect. Its original detail/code are discarded. The `request_id`/`instance` identify the occurrence without embedding request paths, queries or credentials. Incoming request IDs are not trusted as the generated ID.
 - `ApiError` detail is application-controlled and must already be safe to disclose. An explicit app `application/problem+json` body is preserved without inspection and remains the app's responsibility. Built-in readiness failure JSON is deliberately preserved as a resource-state representation. Custom non-problem 4xx/5xx bodies now become generic problems; transport failures after headers are outside this contract.
@@ -100,3 +106,33 @@ Consumer and compatibility contract: [AUTHENTICATION.md](AUTHENTICATION.md).
 Configured authentication is authoritative: no failure falls back to an external scope. Principal-scope keys and verified audit actors use one canonical issuer/subject encoding with an exact separate tenant. Tenant scope intentionally uses the application-wide TenantId; a custom multi-issuer verifier must map unrelated issuer-local tenant values safely. Missing tenants deny scoped traffic. Existing legacy assertions are trusted application code, not transport input.
 
 Cache/replay/304 authorize on every request; expiry is rechecked after dependency waits and before protected response delivery. A late 401, deadline or cancellation does not prove that an earlier mutation rolled back. Uncertain claims remain persistent and namespace migration must not erase evidence without reconciliation. The default OIDC source now uses managed public HTTPS/DNS/egress controls, with explicit custom-source responsibility for private enterprise services. TraceContext inside OperationContext is correlation only and never an authentication/deadline authority. Native CORS preflight remains outside managed request metrics/quotas.
+
+## Security and release-stability amendment (ADR 0018)
+
+- Rust 1.95.0 is the declared source support floor. CI checks minimal facade and
+  all-target/all-feature workspace graphs on Linux/Windows; stable runtime,
+  independent optional features and strict Clippy remain separate gates.
+- cargo-audit checks every committed Rust lock; cargo-deny checks the supported
+  target/feature graph, license/source policy and dependency consistency.
+  [SUPPLY-CHAIN](SUPPLY-CHAIN.md) records the narrowly scoped, expiring SQLx RSA
+  advisory exception and its reachability limits. It is not a clean-audit claim.
+- Raw JSON CLI input now contributes known sensitive fields to redaction before
+  diagnostics. Wire bytes and malformed negative tests are preserved. Unknown
+  or transformed secrets and arbitrary application data remain outside this
+  bounded known-value/common-field filter.
+- Redis/Valkey delegates TLS provider selection to redis-rs/rustls. The standalone
+  cache-redis feature retains an explicit provider feature. URL parsing and
+  plaintext test resource startup do not install a process-wide provider. An
+  application enabling multiple providers or custom-provider must install its
+  chosen provider before resources start; the native builder treats ambiguity
+  as invalid and panics. An installed application provider is preserved. Removal
+  of the deprecated factory call does not migrate the ring graph to post-quantum
+  TLS or prove a different crypto provider was tested.
+- Provider-ownership/failed-handshake tests use an owned loopback listener. They
+  do not replace real certificate-chain, hostname, expiry or production proxy
+  acceptance. PostgreSQL VerifyFull/MySQL VerifyIdentity and verified Redis,
+  HTTPS/OIDC defaults remain; no insecure certificate verifier was introduced.
+- Public Rust, feature, macro, HTTP, CLI and persisted coordination changes follow
+  [RELEASE-POLICY](RELEASE-POLICY.md). Rust API and OpenAPI checks complement
+  source/behavior review. No merge, license change, tag or package publication is
+  performed by this increment.

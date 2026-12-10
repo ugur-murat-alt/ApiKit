@@ -5,6 +5,10 @@ araçları aynı Endpoint/Contract metadata'sını kullanır. Sözleşme snapsho
 komutları [araç kılavuzunda](CONTRACT-TOOLING.md), cursor/filter/sort API'si
 [sayfalama kılavuzunda](PAGINATION.md), kararlar [ADR 0015'te](adr/0015-contract-evolution-sdk-pagination.md).
 
+Rust paket API'si, Cargo feature'ları, CLI raporları ve MSRV için ayrıca
+[release policy](RELEASE-POLICY.md) uygulanır. HTTP sözleşme gate'i Rust
+public API uyumluluğunu tek başına doğrulamaz.
+
 ## Sürümleme
 
 ```rust

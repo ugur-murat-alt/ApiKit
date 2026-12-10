@@ -79,9 +79,10 @@ impl LiveTarget {
                 "live target requires explicit authorized: true",
             ));
         }
-        // Environments are deliberately explicit even though all live modes are
-        // read-only; an environment string can never grant mutation permission.
-        let _environment = definition.environment;
+        // A production declaration requires TLS even for loopback. The cleartext
+        // loopback exception is only for explicitly selected development/tests.
+        // No environment grants mutation permission.
+        let allow_plain_loopback = !matches!(definition.environment, Environment::Production);
         let mut base = reqwest::Url::parse(&definition.base_url)
             .map_err(|_| RunnerError::usage("invalid live target URL"))?;
         let loopback = base
@@ -99,10 +100,11 @@ impl LiveTarget {
             || base.password().is_some()
             || base.query().is_some()
             || base.fragment().is_some()
-            || !(base.scheme() == "https" || (base.scheme() == "http" && loopback))
+            || !(base.scheme() == "https"
+                || (base.scheme() == "http" && loopback && allow_plain_loopback))
             || !safe_path(base.path())
         {
-            return Err(RunnerError::usage("live targets require HTTPS (HTTP only for literal loopback), no credentials/query/fragment, and a canonical path"));
+            return Err(RunnerError::usage("live targets require HTTPS (HTTP only for development/test literal loopback), no credentials/query/fragment, and a canonical path"));
         }
         if !base.path().ends_with('/') {
             let path = format!("{}/", base.path());
@@ -244,6 +246,31 @@ mod tests {
             assert!(target(url, true).is_err());
         }
         assert!(target("https://example.test", false).is_err());
+    }
+
+    #[test]
+    fn production_targets_require_tls_before_any_dispatch() {
+        for environment in ["development", "test", "production"] {
+            for url in [
+                "http://127.0.0.1:4567/",
+                "http://[::1]:4567/",
+                "https://api.example.test/base/",
+            ] {
+                let bytes = serde_json::to_vec(&json!({
+                    "target_version": 1,
+                    "targets": {
+                        "owned": {
+                            "base_url": url,
+                            "authorized": true,
+                            "environment": environment
+                        }
+                    }
+                }))
+                .unwrap();
+                let expected = environment != "production" || url.starts_with("https://");
+                assert_eq!(LiveTarget::from_slice(&bytes, "owned").is_ok(), expected);
+            }
+        }
     }
     #[test]
     fn base_prefix_cannot_be_escaped_or_replaced() {

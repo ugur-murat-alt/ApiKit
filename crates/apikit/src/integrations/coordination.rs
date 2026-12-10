@@ -67,7 +67,7 @@ pub(crate) fn valid_ttl(ttl: Duration) -> bool {
 
 pub(crate) fn ttl_millis(ttl: Duration) -> u64 {
     // Validated TTLs fit u64; round up so Redis never expires early.
-    ttl.as_millis() as u64 + u64::from(ttl.subsec_nanos() % 1_000_000 != 0)
+    ttl.as_millis() as u64 + u64::from(!ttl.subsec_nanos().is_multiple_of(1_000_000))
 }
 
 /// Expiry applies only after a successful comparison.

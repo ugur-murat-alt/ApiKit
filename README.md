@@ -4,7 +4,7 @@
 
 APIKit HTTP motoru veya ORM değildir. Axum, Tower ve Tokio üzerinde uygulamanın ihtiyaç duyduğu ortak API davranışlarını tanımlar, kaynakları yönetir ve CLI üzerinden doğrular. İş mantığı ve veri modeli uygulamaya aittir.
 
-> Durum: **0.2.0 pre-alpha.** Core, HTTP, CLI, veri/cache, configuration/resilience ve macro geliştirmelerinin ayrı CI kanıtları mevcut; güncel bütünleşik dalın doğrulaması [VERIFICATION.md](VERIFICATION.md) içinde ayrı izlenir. P0 ve production-readiness kabulü tamamlanmış değildir. Mevcut `main` dalındaki ürün sahibi kararıyla lisans **MIT OR Apache-2.0**; bu entegrasyon lisans kararı değiştirmez. Paket adı/yayımlama ve MSRV kararı açık; tüm paketler `publish = false`.
+> Durum: **0.2.0 pre-alpha.** Core, HTTP, CLI, veri/cache, configuration/resilience ve macro geliştirmelerinin ayrı CI kanıtları mevcut; güncel bütünleşik dalın doğrulaması [VERIFICATION.md](VERIFICATION.md) içinde ayrı izlenir. P0 ve production-readiness kabulü tamamlanmış değildir. Mevcut `main` dalındaki ürün sahibi kararıyla lisans **MIT OR Apache-2.0**; bu entegrasyon lisans kararı değiştirmez. MSRV **Rust 1.95.0**; paket adı/yayımlama kararı açık ve tüm paketler `publish = false`. Güvenlik ve sürüm politikası [ADR 0018](docs/adr/0018-security-release-stability.md), [threat model](docs/THREAT-MODEL.md) ve [release policy](docs/RELEASE-POLICY.md) içinde tanımlıdır; yeni kapıların gerçek sonuçları doğrulama kaydında izlenir.
 
 ## Sözleşme ve istemci araçları
 
@@ -57,7 +57,7 @@ Durum ve kalan kapsam: [ROADMAP.md](ROADMAP.md), [özellik envanteri](docs/FEATU
 
 ## Başlangıç
 
-Rust stable + Cargo kurulu olmalıdır. Depo kökünde:
+Rust **1.95.0 veya üzeri** + Cargo kurulu olmalıdır. Depo kökünde:
 
 ```sh
 cargo run --locked -q -p quickstart -- routes
@@ -145,7 +145,11 @@ Fixture örneği aynı ürün ID'sini iki ayrı vakada oluşturur; her vakada ye
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): çalışma/derleme mimarisi
 - [docs/FEATURES.md](docs/FEATURES.md): özellik ve kapsam matrisi
 - [docs/TESTING.md](docs/TESTING.md): test ve performans stratejisi
+- [SECURITY.md](SECURITY.md): güvenlik bildirim süreci ve destek sınırı
 - [docs/SECURITY.md](docs/SECURITY.md): güvenlik varsayımları ve sınırlar
+- [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md): incelenen güven sınırları, bulgular ve kalan riskler
+- [docs/RELEASE-POLICY.md](docs/RELEASE-POLICY.md): public API, SemVer, MSRV ve deprecation
+- [docs/SUPPLY-CHAIN.md](docs/SUPPLY-CHAIN.md): bağımlılık/lisans denetimleri ve gerekçeli istisnalar
 - [docs/adr](docs/adr): mimari karar kayıtları
 - [docs/INTEGRATION-PRS-1-2-3.md](docs/INTEGRATION-PRS-1-2-3.md): PR kökenleri, sözleşme düzeltmeleri ve doğrulama kapsamı
 - [AGENTS.md](AGENTS.md): kodlama ajanlarının uyması gereken geliştirme kuralları

@@ -1,6 +1,22 @@
 # APIKit 0.2 verification
 
-## Current integration — PRs #13, #14 and #15
+## Current security and release stability — ADR 0018
+
+Baseline: main `c001c292b458a05eda96ca9e6a4959d29339b39d` after merged PR #16;
+branch `security/release-stability`. Source review, targeted fixes and CI policy
+are described in [THREAT-MODEL](docs/THREAT-MODEL.md),
+[SUPPLY-CHAIN](docs/SUPPLY-CHAIN.md) and [ADR 0018](docs/adr/0018-security-release-stability.md).
+
+Local work is source review, static policy/format/diff validation. No local Cargo
+build/check/test/Clippy execution is claimed. The successful #16 log
+[job 149184520347](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48555754260/job/149184520347)
+identified the deprecated ring-provider call and facade/test Clippy warnings;
+the current source addresses them and makes facade/workspace warnings fatal.
+That prior success is baseline evidence only. Candidate run results are recorded
+on the new PR and appended here when observed; configured gates are not passing
+results. Existing integration/performance evidence below remains historical.
+
+## Historical integration — PRs #13, #14 and #15
 
 Base: `6c45df09cc0177f2991fa6bca8173c607a760b07`; branch: `integration/pr-13-14-15`. All source histories are preserved. No merge to main or package publication is performed. [Integration decisions and regression map](docs/INTEGRATION-PRS-13-14-15.md).
 

@@ -58,6 +58,12 @@ pub struct RedisCacheResource {
 }
 
 impl RedisCacheResource {
+    /// Read the connection URL only during resource startup/recovery.
+    ///
+    /// TLS uses redis-rs/rustls provider selection. Applications enabling more
+    /// than one rustls provider, or `custom-provider`, must install their chosen
+    /// process default before starting resources. The adapter does not select
+    /// a global provider while parsing connection configuration.
     pub fn from_env(name: impl Into<String>, config: RedisCacheConfig) -> Self {
         Self {
             env: name.into(),
@@ -81,11 +87,12 @@ impl RedisCacheResource {
         {
             return Err(ResourceError);
         }
-        // A single compiled rustls provider can initialize itself. Respect an
-        // application-installed provider instead of overwriting global state.
-        if rustls::crypto::CryptoProvider::get_default().is_none() {
-            let _ = rustls::crypto::ring::default_provider().install_default();
-        }
+        // redis-rs uses rustls's native builder, which respects an installed
+        // provider or initializes the single compiled provider on TLS use.
+        // Do not select a process-wide provider while merely parsing a URL
+        // (including an explicitly allowed plaintext test connection).
+        // Applications enabling multiple/custom providers must select theirs
+        // before starting resources, as required by rustls itself.
         redis::Client::open(url).map_err(|_| ResourceError)
     }
 

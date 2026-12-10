@@ -1,6 +1,24 @@
 # APIKit roadmap
 
-## Current integration — PRs #13, #14 and #15
+## Current security and release-stability increment (ADR 0018)
+
+Baseline main is `c001c292b458a05eda96ca9e6a4959d29339b39d`, after merged PR #16.
+The [threat model](docs/THREAT-MODEL.md) records the defensive owned-source review
+of identity/tenant, secrets, reuse, transport and release boundaries. Concrete
+fixes cover CLI raw-JSON credential redaction, production live-target HTTPS and
+native TLS provider ownership; observed compiler/Clippy warnings are removed.
+Rust 1.95.0 is declared across the workspace. Dependency audit/license/source,
+MSRV and Rust public API gates complement existing platform/feature/contract CI.
+[Release policy](docs/RELEASE-POLICY.md), [supply-chain policy](docs/SUPPLY-CHAIN.md)
+and [ADR 0018](docs/adr/0018-security-release-stability.md) define the supported
+slice and reviewed exceptions. Exact candidate results remain in VERIFICATION.
+
+The review does not close production TLS/issuer, domain-policy, durable-outcome,
+load/soak or publication acceptance. Existing performance implementation and
+acceptance targets remain the performance workstream. No merge, license change
+or publication is authorized by this increment.
+
+## Historical integration — PRs #13, #14 and #15
 
 Base main: `6c45df09cc0177f2991fa6bca8173c607a760b07` (merged PR #12). The separate `integration/pr-13-14-15` branch preserves the three source histories and combines CLI development workflows (ADR 0014), contract/SDK evolution (ADR 0015), and measured performance/bounded lifecycle (ADR 0016). The route registry, request OperationContext, Resource lifecycle and TaskSupervisor remain the existing owners; no new product workstream is introduced.
 
@@ -30,7 +48,7 @@ The earlier integration combined PRs #5 (data/cache), #6 (configuration/secrets/
 | CLI/test runner | One runner for in-process, owned loopback and named authorized read-only live targets; per-case factory with bounded setup/teardown requests; shared SecretProvider credentials; response assertions; additive v1 reports/stable exits; new/add/generate profiles, build/dev/watch and explicit SQLx migrate | Compiler-derived dependency maps, dependency-aware watch narrowing, production TLS/proxy acceptance, transactional fixtures, automatic property/fault generation and bench |
 | Contract | Optional endpoint/model macros; typed Draft 2020-12 schemas and status/media registry; OpenAPI 3.1 security metadata; CLI registered response checks | Complete stream/binary/query schema enforcement and broader client schema/media coverage; ADR 0015 adds bounded runtime body checks and breaking gates |
 | Optional adapters | Integrated PostgreSQL/SQLite/MySQL, SQLx migration/transactions, Moka/Redis/Valkey scoped cache-aside/L1-L2; legacy reqwest plus explicit managed outbound egress, body/capacity/deadline and resilience binding | Automatic native-resource provider adoption, production TLS/DNS/failure acceptance and HTTP2/live-socket pooling |
-| Verification | Linux/Windows/default/all-feature/no-default/Clippy, source/lock, CLI, 34 feature combinations plus CLI migration combinations and generated-project jobs and isolated services; paired measurement workflow and explicitly executed bounded lifecycle soak | Exact head results in VERIFICATION; MSRV, dependency/license audit, dedicated hardware/production-scale performance acceptance and publication decision |
+| Verification | Linux/Windows/default/all-feature/no-default/Clippy, source/lock, CLI, 34 feature combinations plus CLI migration combinations and generated-project jobs and isolated services; paired measurement workflow and explicitly executed bounded lifecycle soak | Exact head results in VERIFICATION; ADR 0018 adds declared MSRV and dependency/license gates; production-scale performance acceptance and publication decision remain open |
 
 ### Historical completed implementation slices
 
@@ -56,7 +74,7 @@ The integration additionally checks the boundaries between these capabilities: f
 
 ## Phase 0: foundation and verification (P0)
 
-- [ ] Verification and release baseline (`partial`): combined Linux/Windows/default/all-feature/no-default checks, Clippy, locked resolution, formatting, CLI scenarios and PostgreSQL service tests passed. The independent optional-feature matrix and service gates are present; current combined-head results remain separate. Supported MSRV, dependency/license audit, performance baseline and package-name/publication decision remain open. Combined CI success does not establish release readiness.
+- [ ] Verification and release baseline (`partial`): combined Linux/Windows/default/all-feature/no-default checks, Clippy, locked resolution, formatting, CLI scenarios and PostgreSQL service tests passed. The independent optional-feature matrix and service gates are present; current combined-head results remain separate. ADR 0018 declares MSRV and dependency/license/public API gates; reviewed exceptions, candidate verification, performance acceptance and package-name/publication decisions remain open. Combined CI success does not establish release readiness.
 - [ ] Resource lifecycle (`partial`): DAG validation, typed handles, bounded waves, cancellation-safe startup, global startup/shutdown budgets, rollback and current state are implemented. ADR 0016 adds opt-in automatic in-place recovery/polling, finite attempts/backoff and hysteresis. Failed-start replacement/process restart, event delivery and production-scale stress/soak remain open.
 - [ ] Request lifecycle (`partial`): request IDs, single deadline, authorization, scoped capacity, input limits, validated extractors, normalized errors and bounded traces are implemented. ADR 0016 extends ownership/deadline/cancellation through response EOF/error/drop. Complete disconnect coverage, response byte quotas and blocking/CPU isolation remain open.
 - [ ] API builder/policy (`partial`): explicit access, fail-closed missing-provider/profile checks, typed restrictive overrides, route inventory, version/deprecation and contract validation are implemented. Complete resolved-policy export and an audited Axum escape-hatch contract remain open; lower-scope limits never relax authorization.
@@ -68,7 +86,7 @@ The integration additionally checks the boundaries between these capabilities: f
 - [ ] OpenAPI (`partial`): single route/schema inventory exports OpenAPI 3.1 with typed request/response schemas, named path and object-query metadata, explicit error/status/media and bearer/header-key schemes; CLI consumes standalone Draft 2020-12 schemas. ADR 0015 adds optional offline JSON/text runtime checks, snapshots and compatibility gates. Streams/binary/parameter encodings, broader auth schemes and semantic linting remain open.
 - [ ] CLI/test runner (`partial`): `routes`, `check`, `doctor`, `health`, `call`, `test`, `trace`, `openapi`, `serve`, fixture inventory, per-case factory isolation, credential references, negative cases, body/header/schema checks and report/exit semantics are implemented. Loopback, conservative `--changed` selection and bounded serial launcher `watch` exist. ADR 0014 adds explicit read-only live transport, provider-backed credentials, bounded isolated setup/teardown requests, generators, `dev`, standalone `build` and `migrate`. Compiler-derived dependencies, transactional fixture adapters and `bench` remain planned. Skipped/empty/failed runs must remain non-green.
 
-**Exit gate remains open:** earlier revisions have build/lifecycle/CLI evidence; current combined-head evidence is recorded separately in VERIFICATION. The remaining P0 workstreams, MSRV/release decisions and benchmark acceptance still require completion. Source completeness, package count or CI success alone cannot substitute for the whole gate.
+**Exit gate remains open:** earlier revisions have build/lifecycle/CLI evidence; current combined-head evidence is recorded separately in VERIFICATION. The remaining P0 workstreams, declared MSRV/gate verification, release decisions and benchmark acceptance still require completion. Source completeness, package count or CI success alone cannot substitute for the whole gate.
 
 ## Phase 1: integrations and production behavior (P1)
 
@@ -103,8 +121,8 @@ Adapter increment: see [ADR 0009](docs/adr/0009-data-cache-adapters.md) and [dat
 
 ## Phase 3: stable 1.0
 
-- [ ] API/semver and MSRV policy, release automation, signed/reproducible artifacts where practical, license and name checks, changelog, migration guides and stable public docs.
-- [ ] Security review and dependency audits; threat model, safe configuration examples, responsible disclosure channel.
+- [ ] Release maturity (`partial`): ADR 0018 implements public API/SemVer/MSRV/deprecation policy and dependency/license/API CI gates. Release automation, signed/reproducible artifacts, publication/name decision, complete release changelog/migration guides and stable public docs remain open.
+- [ ] Security maturity (`partial`): owned-source defensive review and threat model, safe production live transport, redaction/TLS provider fixes, audit/deny policy and disclosure instructions are present (ADR 0018). Exact candidate execution, reviewed advisory exceptions, verified private-reporting availability and real deployment acceptance remain explicit.
 - [ ] Stress/soak and dependency-failure scenarios; CPU/RAM/binary-size/dependency graph measurements. Publish raw benchmark methodology and results.
 - [ ] Public APIs audited for explicit failure states and optional module isolation. Fix or document every known blocker before claiming production-ready.
 
