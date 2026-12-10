@@ -40,16 +40,16 @@ roadmap's 80% target.
 ## Recorded source result
 
 The committed `measurements/code-volume.json` records the following counts after
-the common formatting gate. Per-file hashes make the calculation reproducible.
+the #17–#19 integration and the common formatting gate. Per-file hashes make the calculation reproducible. The SQLx 0.9 identifier guards add 12 counted infrastructure lines; the earlier #19 result of 1,321 lines / 8.26% is historical.
 
 | Application-written runtime source | APIKit | Raw Axum |
 |---|---:|---:|
-| Infrastructure | 1,321 | 1,440 |
+| Infrastructure | 1,333 | 1,440 |
 | Shared business logic and schema, counted equally | 628 | 628 |
-| Total runtime source | 1,949 | 2,068 |
+| Total runtime source | 1,961 | 2,068 |
 
-The arithmetic infrastructure reduction is **8.26%**; including the identical
-business code gives **5.75%**. The **80% target is not met** by this reference.
+The arithmetic infrastructure reduction is **7.43%**; including the identical
+business code gives **5.17%**. The **80% target is not met** by this reference.
 The scope differences below also prevent treating this ratio as a complete
 framework equivalence result. Test/fixture code, manifests and generated output
 do not enter either runtime denominator; their categories remain visible in the

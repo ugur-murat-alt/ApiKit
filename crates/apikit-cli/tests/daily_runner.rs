@@ -138,7 +138,9 @@ async fn local_fixture_authority_is_stable_through_teardown_after_main_failure()
         for id in ["first", "second"] {
             let request = RequestSpec::new("GET", "/authority");
             let mut case = TestFixture::new(id, request.clone(), 200);
-            case.checks.json.insert("/phase".into(), json!(expected_phase));
+            case.checks
+                .json
+                .insert("/phase".into(), json!(expected_phase));
             let mut setup = FixtureStep::new(request.clone(), 200);
             setup.checks.json.insert("/phase".into(), json!(1));
             case.setup.push(setup);

@@ -27,6 +27,41 @@ fixtures, including replay, with no known-limitation filtering. New results are
 recorded only after execution. Performance and >=80% infrastructure-reduction
 targets stay open.
 
+### Initial combined source gates — f908677
+
+Initial head `f908677f318456cb6c151b0df80fee45b6c8f178` opened
+[PR #20](https://github.com/ugur-murat-alt/ApiKit/pull/20).
+[Rust source job 149402653956](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48616476252/job/149402653956)
+passed the committed root lock (zero package changes), then failed one rustfmt
+method-chain layout in the new CLI regression. The exact emitted layout is
+applied in the next candidate. Dependent Rust jobs were skipped, not successful.
+
+[Performance source 149402654178](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48616476335/job/149402654178)
+passed all **23** measurement regressions and the committed benchmark lock
+(zero package changes), then encountered the same formatting difference through
+its local dependency graph. No performance results were produced in this run.
+
+[Reference source 149402654940](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48616476317/job/149402654940)
+rejected the old standalone dependency solution and encountered that same
+workspace formatting difference. Cargo produced the actual corrected reference
+lock; no reference Rust formatting change was needed. The correction is adopted
+byte-for-byte after independently checking its SHA-256
+`19848daa91a818089faf75ce1760606742e548386d2a9659a0d60318357ba21a`
+(Git blob `0a857feef3061d9e45f08dc32095f681d23c9c3f`).
+It resolves APIKit 0.3.0, SQLx 0.9.1 and libsqlite3-sys 0.40.0; the old RSA
+0.9.10 package is absent. Reference acceptance jobs were skipped, not passed.
+
+The genuine CI code-volume output has SHA-256
+`1061a8408c5e1c927aacf812ee79a24be14bae035dce0b105866d514055da5c2`.
+It agrees with the source-side recomputation: **1,333 / 1,440** infrastructure
+lines, **628** shared business lines each, **7.43%** infrastructure reduction
+and **5.17%** total-runtime reduction. The SQLx identifier guards add 12 counted
+infrastructure lines. The >=80% target remains unmet. The unchanged per-file
+classification and denominators remain in the reference comparison manifest.
+
+These source failures and correction artifacts are not runtime/acceptance
+success. The next committed candidate must pass all required gates unchanged.
+
 ## Source PR #17 evidence — security and release stability
 
 Baseline: main `c001c292b458a05eda96ca9e6a4959d29339b39d` after merged PR #16;
