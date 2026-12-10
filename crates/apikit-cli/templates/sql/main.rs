@@ -10,15 +10,27 @@ fn application() -> Api {
     let api = Api::new("{{project_name}}")
         .version("0.1.0")
         .isolated_test_environment(true)
-        .resource(ResourceSpec::new("database", apikit::integrations::sql::Sqlite::in_memory()));
+        .resource_key(
+            &database::DATABASE,
+            apikit::integrations::sql::Sqlite::in_memory(),
+        );
     modules::register(database::register(api))
 }
 
 fn fixtures() -> TestSuite {
     let mut hello = TestFixture::new("hello.read", RequestSpec::new("GET", "/v1/hello"), 200);
-    hello.checks.json.insert("/message".into(), serde_json::json!("Hello from APIKit"));
-    let mut sql = TestFixture::new("database.read", RequestSpec::new("GET", "/v1/database"), 200);
-    sql.checks.json.insert("/value".into(), serde_json::json!(1));
+    hello
+        .checks
+        .json
+        .insert("/message".into(), serde_json::json!("Hello from APIKit"));
+    let mut sql = TestFixture::new(
+        "database.read",
+        RequestSpec::new("GET", "/v1/database"),
+        200,
+    );
+    sql.checks
+        .json
+        .insert("/value".into(), serde_json::json!(1));
     TestSuite::new().case(hello).case(sql)
 }
 

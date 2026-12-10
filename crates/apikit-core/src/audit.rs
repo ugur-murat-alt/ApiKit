@@ -185,8 +185,8 @@ impl From<&TraceContext> for AuditCorrelation {
     }
 }
 
-/// Not serializable: use AuditTrail to apply its explicit redaction policy
-/// before a record reaches a sink. Cloning preserves its delivery identity,
+/// Not serializable: prepare a record or use AuditTrail to apply an explicit
+/// redaction policy before persistence. Cloning preserves its delivery identity,
 /// allowing a sink to implement deduplication without promising exactly-once.
 #[derive(Clone, Debug)]
 pub struct AuditEvent {
@@ -229,6 +229,32 @@ impl AuditEvent {
 
     pub fn event_id(&self) -> TraceId {
         self.event_id
+    }
+
+    /// Prepare a serializable record using the default identifier redaction.
+    ///
+    /// This synchronous, bounded operation performs no I/O and returns no
+    /// durability receipt. The caller must persist the record inside its own
+    /// business transaction if atomic audit persistence is required. Keep that
+    /// transaction under the same operation deadline; preparation neither
+    /// reserves sink capacity nor extends the deadline.
+    pub fn prepare(self, context: &OperationContext) -> Result<AuditRecord, AuditError> {
+        self.prepare_with_redaction(AuditRedaction::default(), context)
+    }
+
+    /// Prepare with an explicit identifier policy. Event constructors already
+    /// validate the bounded vocabulary/identifier shapes. Preserving opaque
+    /// identifiers remains an application decision, including access controls
+    /// on the storage receiving the prepared record.
+    pub fn prepare_with_redaction(
+        self,
+        redaction: AuditRedaction,
+        context: &OperationContext,
+    ) -> Result<AuditRecord, AuditError> {
+        context.check()?;
+        let record = AuditRecord::from_event(self, redaction);
+        context.check()?;
+        Ok(record)
     }
 }
 
@@ -409,6 +435,26 @@ impl AuditTrail {
         self.inner.closed.load(Ordering::Acquire)
     }
 
+    /// Prepare using this trail's redaction policy without appending to its
+    /// sink. Closed trails reject preparation. This does not admit a sink write
+    /// or reserve a permit; the caller owns persistence and its lifecycle.
+    /// For sink-free transactional audit, use [`AuditEvent::prepare`] directly.
+    pub fn prepare(
+        &self,
+        event: AuditEvent,
+        context: &OperationContext,
+    ) -> Result<AuditRecord, AuditError> {
+        context.check()?;
+        if self.is_closed() {
+            return Err(AuditError::Closed);
+        }
+        let record = event.prepare_with_redaction(self.inner.redaction, context)?;
+        if self.is_closed() {
+            return Err(AuditError::Closed);
+        }
+        Ok(record)
+    }
+
     pub async fn record(
         &self,
         event: AuditEvent,
@@ -424,10 +470,7 @@ impl AuditTrail {
             .clone()
             .try_acquire_owned()
             .map_err(|_| AuditError::Capacity)?;
-        if self.is_closed() {
-            return Err(AuditError::Closed);
-        }
-        let record = AuditRecord::from_event(event, self.inner.redaction);
+        let record = self.prepare(event, context)?;
         let durability = context
             .run(self.inner.sink.append(&record, context))
             .await??;

@@ -79,14 +79,19 @@ always come from their authoritative sources. External catalog edits can remain
 stale until TTL: cross-replica coherence is not claimed. Strict cache failure and
 Redis-backed quotas fail closed.
 
-The existing `AuditTrail` applies its default identifier redaction and W3C trace
-correlation to a typed event. Its current API exposes a redacted record only to
-an `AuditSink`, so a request-scoped, one-record sink returns a truthful
-`Buffered` receipt. The handler transfers that record to the business SQL
-transaction; it never interprets buffering as durability. A successful commit
+`AuditEvent::prepare` applies the existing default identifier redaction and W3C
+trace correlation to a typed event without a temporary sink or delivery receipt.
+The handler persists that record inside the business SQL transaction; preparing
+a record is not durability. A successful commit
 persists business state and audit together. Relational tenant/principal/resource
 columns are access-controlled business identifiers; the delivered audit payload
 remains redacted. The historical fixture audit is explicitly fixture data.
+
+The application shares one explicit SecretProvider and Metrics catalog through
+`Infrastructure`, binds native/cache resources with `ResourceKey`, and uses
+typed transaction/cache errors without Mutex result slots. General mechanisms,
+security boundaries and native SQL customization are documented in
+[COMPOSITION](../../docs/COMPOSITION.md) and [ADR 0020](../../docs/adr/0020-typed-infrastructure-composition.md).
 
 ## Run with disposable local services
 

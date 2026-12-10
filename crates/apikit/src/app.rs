@@ -352,6 +352,15 @@ impl Api {
         self.graph.add(resource);
         self
     }
+    /// Register a resource using the same typed key used by its consumers.
+    /// Use `key.spec(adapter)` with `resource` for dependency/recovery options.
+    pub fn resource_key<R: apikit_core::Resource>(
+        self,
+        key: &apikit_core::ResourceKey<R::Handle>,
+        adapter: R,
+    ) -> Self {
+        self.resource(key.spec(adapter))
+    }
     pub fn resource_parallelism(mut self, count: usize) -> Self {
         self.graph.set_parallelism(count);
         self
@@ -432,6 +441,28 @@ impl Api {
             authorization: None,
             #[cfg(feature = "traffic")]
             traffic: crate::traffic::TrafficPolicy::default(),
+        });
+        self
+    }
+    /// Apply reusable limits, authorization and optional traffic configuration.
+    /// Validation and execution are identical to the existing route methods.
+    pub fn route_with_policy<H, T>(
+        mut self,
+        endpoint: Endpoint,
+        policy: &crate::RoutePolicy,
+        handler: H,
+    ) -> Self
+    where
+        H: Handler<T, AppState>,
+        T: 'static,
+    {
+        self.routes.push(Registered {
+            router: on(endpoint.method.filter(), handler),
+            endpoint,
+            limits: policy.limits,
+            authorization: policy.authorization.clone(),
+            #[cfg(feature = "traffic")]
+            traffic: policy.traffic.clone(),
         });
         self
     }

@@ -5,6 +5,7 @@ extern crate self as apikit;
 
 mod app;
 pub mod auth;
+mod composition;
 pub mod configuration;
 mod contract;
 mod cors;
@@ -41,6 +42,9 @@ pub use auth::{
     AuthenticationError, Authenticator, PrincipalContext, PrincipalId, SubjectId, TenantId,
 };
 pub use axum;
+#[cfg(feature = "cache")]
+pub use composition::CacheAsideConfig;
+pub use composition::Infrastructure;
 pub use contract::{
     problem_schema, ApiVersion, Contract, Deprecation, ResponseContract, SecurityScheme,
 };
@@ -48,7 +52,7 @@ pub use cors::CorsPolicy;
 pub use endpoint::*;
 pub use error::*;
 pub use pagination::*;
-pub use policy::{PolicyProfile, RequestLimits};
+pub use policy::{PolicyProfile, RequestLimits, RoutePolicy};
 pub use request::{Authorizer, RequestCancellation, RequestContext};
 #[cfg(feature = "schema-validation")]
 pub use schema_validation::SchemaValidation;
@@ -69,7 +73,7 @@ pub mod prelude {
         http::StatusCode,
         Json,
     };
-    pub use crate::core::{Registry, Resource, ResourceError, ResourceSpec};
+    pub use crate::core::{Registry, Resource, ResourceError, ResourceKey, ResourceSpec};
     #[cfg(feature = "schema-validation")]
     pub use crate::SchemaValidation;
     #[cfg(feature = "macros")]
@@ -77,10 +81,10 @@ pub mod prelude {
     pub use crate::{
         Access, Api, ApiError, ApiResult, ApiVersion, AppState, AuthenticationError, Authenticator,
         Contract, CorsPolicy, CursorCodec, CursorPage, CursorQuery, CursorRequest, CursorToken,
-        Deprecation, Endpoint, FilterSet, HttpMethod, Page, PageQuery, PolicyProfile,
-        PrincipalContext, RequestCancellation, RequestContext, RequestLimits, SecurityScheme,
-        Smoke, SortDirection, SortTerm, StableSort, TenantId, TypedFilter, Validate, ValidatedJson,
-        ValidatedPath, ValidatedQuery,
+        Deprecation, Endpoint, FilterSet, HttpMethod, Infrastructure, Page, PageQuery,
+        PolicyProfile, PrincipalContext, RequestCancellation, RequestContext, RequestLimits,
+        RoutePolicy, SecurityScheme, Smoke, SortDirection, SortTerm, StableSort, TenantId,
+        TypedFilter, Validate, ValidatedJson, ValidatedPath, ValidatedQuery,
     };
     #[cfg(feature = "macros")]
     pub use apikit_macros::endpoint;

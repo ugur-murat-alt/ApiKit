@@ -83,6 +83,14 @@ their exact commit and original failed runs in the verification record.
 
 ## Evidence and follow-up
 
+[ADR 0020](0020-typed-infrastructure-composition.md), based on merged PR #20,
+replaces the historical transaction/cache error slots and temporary audit sink
+with general typed APIs. The reference adopts shared provider/metrics setup and
+typed graph dependencies while retaining domain SQL, fixture cleanup and tenant
+semantics. Native options are available but do not replace transaction-local
+schema selection. Header/query SDK findings remain open. Current measurement
+and candidate execution are reported separately from this original evidence.
+
 - [Reference application](../../examples/orders-inventory/README.md)
 - [API composition and integration findings](../REFERENCE-API.md)
 - [Comparison method](../../examples/orders-inventory/COMPARISON.md)

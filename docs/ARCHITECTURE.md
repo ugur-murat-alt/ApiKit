@@ -19,6 +19,15 @@ flowchart TD
 
 ## Resource graph, health and task lifecycle
 
+ADR 0020 adds build-time `Infrastructure` composition over the existing Api and
+graph, sharing an explicitly supplied SecretProvider and optional Metrics.
+ResourceKey binds names to native handle types; typed dependency mismatches fail
+graph preflight before I/O. Cache composition creates ordinary graph resources,
+and RoutePolicy fills the existing route registration. Neither adds a runtime
+registry, lookup resolver, owner or task. Context-aware start/recovery hooks pass
+the graph's existing deadline/cancellation to native adapter setup and providers;
+successful handle handoff remains ahead of cleanup decisions. See [COMPOSITION](COMPOSITION.md).
+
 Graph validation precedes I/O: names, dependency references/cycles, parallelism and timeouts must be valid. Stable topological waves start at bounded parallelism (default four, configurable 1..=64); adapters receive only declared dependencies. Registry handles are named `Arc<T>` values with checked downcasts and remain immutable during an instance.
 
 Required failure aborts startup; optional failure is recorded and propagates unavailable dependencies. A required dependent of a failed optional resource still aborts. The startup coordinator records every successfully completed sibling before reverse rollback and owns successful resources through result delivery. Dropping the startup waiter or losing the receiver triggers cleanup; it cannot discard a successfully returned handle without scheduling rollback.
@@ -137,6 +146,13 @@ OpenAPI resolves the actual registered verifier and rejects incompatible credent
 Core owns typed metrics/trace/audit contracts without an HTTP dependency. The facade binds request metric handles during router construction, before resource I/O; request guards account exactly once through rejection, timeout or future drop. SQL helpers, CacheAside/HttpCache and ResilienceManager explicitly bind those observation handles; traffic uses static route/policy bindings and no identity labels. Prometheus is a read-only renderer; OpenTelemetry accepts application-owned native API meters/tracers. No exporter, background sampler or public diagnostics endpoint is installed.
 
 AuditTrail bounds concurrent direct sink appends and uses the caller's OperationContext; raw events are not serializable, and only policy-redacted versioned records reach a sink. Optional AuditResource drains/flushes under lifecycle bounds. Applications using background work pass their existing TaskSupervisor deadline/token and own any bounded queue. Storage durability, retention/isolation and transactional coupling remain explicit adapter responsibilities.
+
+ADR 0020 exposes that same redaction boundary as AuditEvent/AuditTrail preparation,
+without sink I/O, admission or a delivery receipt. Applications can persist a
+prepared record in a native business transaction. Typed SQL transaction errors
+release a domain error only after confirmed rollback; typed cache errors keep
+loader/domain failures distinct from strict cache infrastructure failures. Old
+methods delegate to the shared implementations and preserve their public results.
 
 ManagedHttpClient keeps configured exact origins, validated DNS/pins, global/per-destination logical-call permits and separate HTTP/1 exchange slots. Body consumption, redirects and explicitly bound ResilienceManager attempts share the original deadline; native retries, automatic redirect/proxy/decompression and idle pooling are disabled. Drop/close releases cooperative work; OS closing sockets and DNS runtime internals are not controlled. Legacy raw HttpClient remains available with caller-owned policies. Inbound Access/Authorizer and outbound destination/redirect policies are independent.
 ## Traffic coordination and response policy (ADR 0012)

@@ -3,9 +3,11 @@ use async_trait::async_trait;
 use futures_util::{future::join_all, FutureExt};
 use serde::Serialize;
 use std::{
-    any::Any,
+    any::{Any, TypeId},
+    borrow::Cow,
     collections::{BTreeMap, BTreeSet},
     future::Future,
+    marker::PhantomData,
     panic::AssertUnwindSafe,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -19,6 +21,63 @@ use tokio_util::sync::CancellationToken;
 
 type Handle = Arc<dyn Any + Send + Sync>;
 type States = Arc<Mutex<BTreeMap<String, ResourceSnapshot>>>;
+
+/// A typed name in the existing resource registry, not a handle or owner.
+/// Static keys can be constants; dynamic names remain explicit via `named`.
+pub struct ResourceKey<T> {
+    name: Cow<'static, str>,
+    marker: PhantomData<fn() -> T>,
+}
+
+impl<T> Clone for ResourceKey<T> {
+    fn clone(&self) -> Self {
+        Self {
+            name: self.name.clone(),
+            marker: PhantomData,
+        }
+    }
+}
+
+impl<T> std::fmt::Debug for ResourceKey<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("ResourceKey").field(&self.name).finish()
+    }
+}
+
+impl<T> ResourceKey<T> {
+    pub const fn new(name: &'static str) -> Self {
+        Self {
+            name: Cow::Borrowed(name),
+            marker: PhantomData,
+        }
+    }
+
+    pub fn named(name: impl Into<String>) -> Self {
+        Self {
+            name: Cow::Owned(name.into()),
+            marker: PhantomData,
+        }
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+}
+
+impl<T: Send + Sync + 'static> ResourceKey<T> {
+    /// The adapter's output must match this key at compile time.
+    pub fn spec(&self, adapter: impl Resource<Handle = T>) -> ResourceSpec {
+        ResourceSpec::new(self.name().to_owned(), adapter)
+    }
+
+    pub fn get(&self, registry: &Registry) -> Option<Arc<T>> {
+        registry.get(self.name())
+    }
+
+    pub fn require(&self, registry: &Registry) -> Result<Arc<T>, ResourceError> {
+        self.get(registry).ok_or(ResourceError)
+    }
+}
 
 /// Immutable snapshot. Names permit multiple instances of the same concrete type.
 #[derive(Clone, Default)]
@@ -215,6 +274,16 @@ pub struct RecoveryReport {
 pub trait Resource: Send + Sync + 'static {
     type Handle: Send + Sync + 'static;
     async fn start(&self, dependencies: &Registry) -> Result<Self::Handle, ResourceError>;
+    /// The graph supplies its existing absolute startup cutoff and cancellation.
+    /// Override to pass that same budget to providers/native setup. Legacy
+    /// adapters remain bounded by the graph through the default implementation.
+    async fn start_with_context(
+        &self,
+        dependencies: &Registry,
+        _context: &OperationContext,
+    ) -> Result<Self::Handle, ResourceError> {
+        self.start(dependencies).await
+    }
     async fn stop(&self, handle: Arc<Self::Handle>) -> Result<(), ResourceError>;
     /// `None` explicitly means no runtime probe; readiness relies on startup.
     /// Probes must be read-only, bounded and cancellation-safe.
@@ -227,22 +296,44 @@ pub trait Resource: Send + Sync + 'static {
     async fn recover(&self, _handle: Arc<Self::Handle>) -> Result<RecoveryOutcome, ResourceError> {
         Ok(RecoveryOutcome::Unsupported)
     }
+    /// Preserve the original recovery budget, including pre/post health checks.
+    async fn recover_with_context(
+        &self,
+        handle: Arc<Self::Handle>,
+        _context: &OperationContext,
+    ) -> Result<RecoveryOutcome, ResourceError> {
+        self.recover(handle).await
+    }
 }
 
 #[async_trait]
 trait ErasedResource: Send + Sync {
-    async fn start(&self, dependencies: &Registry) -> Result<Handle, ResourceError>;
+    async fn start(
+        &self,
+        dependencies: &Registry,
+        context: &OperationContext,
+    ) -> Result<Handle, ResourceError>;
     async fn stop(&self, handle: Handle) -> Result<(), ResourceError>;
     async fn health(&self, handle: Handle) -> Result<Option<()>, ResourceError>;
-    async fn recover(&self, handle: Handle) -> Result<RecoveryOutcome, ResourceError>;
+    async fn recover(
+        &self,
+        handle: Handle,
+        context: &OperationContext,
+    ) -> Result<RecoveryOutcome, ResourceError>;
 }
 
 struct Adapter<R>(R);
 
 #[async_trait]
 impl<R: Resource> ErasedResource for Adapter<R> {
-    async fn start(&self, dependencies: &Registry) -> Result<Handle, ResourceError> {
-        Ok(Arc::new(self.0.start(dependencies).await?))
+    async fn start(
+        &self,
+        dependencies: &Registry,
+        context: &OperationContext,
+    ) -> Result<Handle, ResourceError> {
+        Ok(Arc::new(
+            self.0.start_with_context(dependencies, context).await?,
+        ))
     }
     async fn stop(&self, handle: Handle) -> Result<(), ResourceError> {
         self.0
@@ -254,9 +345,16 @@ impl<R: Resource> ErasedResource for Adapter<R> {
             .health(handle.downcast::<R::Handle>().map_err(|_| ResourceError)?)
             .await
     }
-    async fn recover(&self, handle: Handle) -> Result<RecoveryOutcome, ResourceError> {
+    async fn recover(
+        &self,
+        handle: Handle,
+        context: &OperationContext,
+    ) -> Result<RecoveryOutcome, ResourceError> {
         self.0
-            .recover(handle.downcast::<R::Handle>().map_err(|_| ResourceError)?)
+            .recover_with_context(
+                handle.downcast::<R::Handle>().map_err(|_| ResourceError)?,
+                context,
+            )
             .await
     }
 }
@@ -585,6 +683,8 @@ impl RecoveryTracker {
 pub struct ResourceSpec {
     name: String,
     dependencies: Vec<String>,
+    typed_dependencies: Vec<(String, TypeId)>,
+    handle_type: TypeId,
     required: bool,
     start_timeout: Duration,
     stop_timeout: Duration,
@@ -599,6 +699,8 @@ impl ResourceSpec {
         Self {
             name: name.into(),
             dependencies: Vec::new(),
+            typed_dependencies: Vec::new(),
+            handle_type: TypeId::of::<R::Handle>(),
             required: true,
             start_timeout: Duration::from_secs(10),
             stop_timeout: Duration::from_secs(5),
@@ -610,6 +712,14 @@ impl ResourceSpec {
     }
     pub fn depends_on(mut self, name: impl Into<String>) -> Self {
         self.dependencies.push(name.into());
+        self
+    }
+    /// Declare an explicit dependency and validate its handle type before I/O.
+    /// The adapter still receives only its declared registry subset.
+    pub fn depends_on_key<T: Send + Sync + 'static>(mut self, key: &ResourceKey<T>) -> Self {
+        let name = key.name().to_owned();
+        self.dependencies.push(name.clone());
+        self.typed_dependencies.push((name, TypeId::of::<T>()));
         self
     }
     pub fn optional(mut self) -> Self {
@@ -717,6 +827,17 @@ impl ResourceGraph {
                     return Err(LifecycleError::InvalidGraph(format!(
                         "{} depends on unknown {}",
                         spec.name, dependency
+                    )));
+                }
+            }
+            for (name, expected) in &spec.typed_dependencies {
+                if index
+                    .get(name)
+                    .is_none_or(|dependency| dependency.handle_type != *expected)
+                {
+                    return Err(LifecycleError::InvalidGraph(format!(
+                        "{} has an incompatible typed dependency: {}",
+                        spec.name, name
                     )));
                 }
             }
@@ -860,9 +981,13 @@ impl ResourceGraph {
                         .iter()
                         .all(|dep| dependencies.contains(dep))
                     {
-                        bounded(
-                            async { spec.adapter.start(&dependencies).await },
+                        let operation = OperationContext::new(
                             operation_deadline(spec.start_timeout, deadline),
+                            cancellation.child_token(),
+                        );
+                        bounded(
+                            async { spec.adapter.start(&dependencies, &operation).await },
+                            operation.deadline(),
                             &cancellation,
                         )
                         .await
@@ -1395,8 +1520,14 @@ impl HealthView {
             name: name.to_owned(),
             active: true,
         };
+        let operation = OperationContext::new(deadline, self.closing.child_token());
         let outcome = bounded(
-            async { resource.adapter.recover(resource.handle.clone()).await },
+            async {
+                resource
+                    .adapter
+                    .recover(resource.handle.clone(), &operation)
+                    .await
+            },
             deadline,
             &self.closing,
         )

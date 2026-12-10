@@ -111,6 +111,10 @@ pub struct CoordinationBackend {
 }
 
 impl CoordinationBackend {
+    pub fn from_key<S: CoordinationStore + 'static>(key: &crate::core::ResourceKey<S>) -> Self {
+        Self::resource::<S>(key.name())
+    }
+
     pub fn resource<S: CoordinationStore + 'static>(name: impl Into<String>) -> Self {
         Self {
             name: name.into(),

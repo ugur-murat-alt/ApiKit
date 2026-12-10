@@ -1,6 +1,39 @@
 # APIKit verification
 
-## Current integration — PRs #17, #18 and #19
+## Current increment — infrastructure ergonomics after PR #20
+
+Base main: `c59de8cda0474919a5ea8191118689716cd62321`.
+Branch: `feat/typed-infrastructure-composition`.
+Decision: [ADR 0020](docs/adr/0020-typed-infrastructure-composition.md).
+
+Source adds typed resource composition, context-aware adapter startup/recovery,
+shared provider/metrics construction, typed transaction/cache errors and audit
+preparation. The reference and SQL/enterprise templates adopt these public APIs.
+Focused regressions extend the existing suites and real-service tests; no
+assertion, security check, test inventory or production restriction is relaxed.
+
+The editing environment has no installed Cargo toolchain. A standalone official
+rustfmt component and matching compiler runtime are used only for formatting;
+no local Cargo build, service/SDK acceptance or benchmark success is claimed.
+The existing PR CI remains the execution gate for locks, default/all features,
+MSRV/Linux/Windows, Clippy, dependency/license/API, native services and the complete
+reference/SDK/CLI fixtures. Pending gates are not passes. Their actual commit/run
+results will be reported on the PR and in the task completion record.
+
+Source measurement is regenerated with the unchanged committed comparison
+method after formatting. It does not establish whole-product equivalence or the
+>=80% recurring infrastructure reduction target. Runtime acceptance targets and
+production readiness remain open. No package publication or merge is performed.
+
+Local source checks: standalone rustfmt 1.11.0 (stable Rust 1.100.1 component),
+`git diff --check`, and the existing `measure_code.py` calculation. The reference
+now contains **1,252 APIKit / 1,440 raw Axum** infrastructure lines: **13.06%**
+reduction, or **9.09%** including 628 shared business lines each. Compared with
+the post-#20 APIKit baseline, 81 infrastructure lines are removed (**6.08%**).
+Per-file hashes and unchanged scope are in the committed measurement. This
+source-only observation is not service acceptance or a runtime performance win.
+
+## Previous integration — PRs #17, #18 and #19
 
 Integration branch: `integration/pr-17-18-19`; base main:
 `c001c292b458a05eda96ca9e6a4959d29339b39d`.

@@ -16,6 +16,13 @@ Paket yayımlanmadı; uygulamanın HTTP sürümü ve CLI rapor v1 sözleşmesi d
 
 ## Gerçek uygulama referansı
 
+Yeni [tipli altyapı bileşimi](docs/COMPOSITION.md), aynı `SecretProvider` ve metrik
+kataloğunu SQL/Redis/authentication/resilience ile bağlar; `ResourceKey` kaynak
+adlarını ve bağımlılık türlerini ortaklaştırır. Tipli transaction/cache hataları
+ve sink gerektirmeyen audit hazırlama, uygulamadaki hata köprülerini kaldırır.
+Mevcut düşük seviyeli API'ler ve tek Resource Lifecycle korunur.
+[ADR 0020](docs/adr/0020-typed-infrastructure-composition.md).
+
 [Çok kiracılı sipariş ve stok API'si](examples/orders-inventory/README.md),
 PostgreSQL transaction/migration, tenant/rol/permission, Redis/Valkey + yerel
 cache, idempotency, audit, pagination ve gözlemlenebilirliği aynı uygulamada

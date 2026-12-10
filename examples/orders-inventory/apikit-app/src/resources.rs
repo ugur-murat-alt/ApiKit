@@ -1,10 +1,8 @@
 use crate::config::{require_loopback, valid_schema, Settings};
 use apikit::{
     integrations::{
-        cache::{CacheAside, FailurePolicy},
-        layered::LayeredCache,
-        memory::MemoryCache,
-        redis::RedisCache,
+        cache::CacheAside, layered::LayeredCache, memory::MemoryCache, redis::RedisCache,
+        redis_coordination::RedisCoordinationStore,
     },
     metrics::{Metrics, OperationKind, OperationMetrics},
     prelude::*,
@@ -12,6 +10,17 @@ use apikit::{
 use async_trait::async_trait;
 use sqlx::{Executor, PgPool};
 use std::sync::Arc;
+
+pub const TARGET: ResourceKey<()> = ResourceKey::new("target-guard");
+pub const DATABASE: ResourceKey<PgPool> = ResourceKey::new("database");
+pub const CLEANUP: ResourceKey<PgPool> = ResourceKey::new("fixture-cleanup");
+pub const REDIS: ResourceKey<RedisCache> = ResourceKey::new("redis");
+pub const LOCAL: ResourceKey<MemoryCache> = ResourceKey::new("catalog-local");
+pub const LAYERED: ResourceKey<LayeredCache> = ResourceKey::new("catalog-layers");
+pub const CATALOG: ResourceKey<CacheAside> = ResourceKey::new("catalog");
+pub const QUOTA: ResourceKey<RedisCoordinationStore> = ResourceKey::new("quota");
+pub const IDEMPOTENCY: ResourceKey<RedisCoordinationStore> = ResourceKey::new("idempotency");
+pub const APPLICATION: ResourceKey<Services> = ResourceKey::new("application");
 
 pub struct TargetGuard(pub bool);
 
@@ -36,7 +45,7 @@ impl Resource for TargetGuard {
 pub struct Services {
     pub pool: Arc<PgPool>,
     pub settings: Settings,
-    pub catalog: CacheAside,
+    pub catalog: Arc<CacheAside>,
     pub metrics: Metrics,
     pub sql_metrics: OperationMetrics,
 }
@@ -59,10 +68,7 @@ impl Resource for FixtureCleanup {
     type Handle = PgPool;
 
     async fn start(&self, registry: &Registry) -> Result<PgPool, ResourceError> {
-        registry
-            .get::<PgPool>("database")
-            .map(|pool| pool.as_ref().clone())
-            .ok_or(ResourceError)
+        Ok(DATABASE.require(registry)?.as_ref().clone())
     }
 
     async fn stop(&self, pool: Arc<PgPool>) -> Result<(), ResourceError> {
@@ -116,24 +122,8 @@ impl Resource for ApplicationResource {
         if !valid_schema(&self.settings.schema) {
             return Err(ResourceError);
         }
-        let pool = registry.get::<PgPool>("database").ok_or(ResourceError)?;
-        let memory = registry
-            .get::<MemoryCache>("catalog-local")
-            .ok_or(ResourceError)?;
-        let remote = registry.get::<RedisCache>("redis").ok_or(ResourceError)?;
-        let catalog = CacheAside::new(
-            Arc::new(LayeredCache::new(memory, remote).map_err(|_| ResourceError)?),
-            FailurePolicy::Strict,
-            16,
-            64,
-        )
-        .map_err(|_| ResourceError)?
-        .with_metrics(
-            self.metrics
-                .operation(OperationKind::Cache, "catalog")
-                .map_err(|_| ResourceError)?,
-        )
-        .map_err(|_| ResourceError)?;
+        let pool = DATABASE.require(registry)?;
+        let catalog = CATALOG.require(registry)?;
         let sql_metrics = self
             .metrics
             .operation(OperationKind::Sql, "orders-postgres")

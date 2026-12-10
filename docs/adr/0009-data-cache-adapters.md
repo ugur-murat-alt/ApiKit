@@ -16,6 +16,11 @@ Status: accepted implementation slice; source PR #5 passed CI. Combined-revision
 
 ## Consequences
 
+[ADR 0020](0020-typed-infrastructure-composition.md) adds provider-backed native
+resources, controlled connection/pool hooks, typed transaction/cache errors and
+graph-owned cache composition while retaining the low-level APIs below. It does
+not change native drivers, transaction uncertainty, tenant scope or retry policy.
+
 Application owns transactions' business semantics, mutation/invalidation ordering and decisions on unknown outcomes. Driver-native raw pools and legacy raw keys remain available; bypassing helpers bypasses their guarantees. Timeouts cancel waiting, not already accepted DB/Redis commands. L1/L2 is for TTL-tolerant reads, not permissions/revocation, balances or strict read-after-write across replicas. Cache TTL is not a distributed consistency protocol. Redis response size is checked after decoding, so use a trusted dedicated service with server memory and ACL limits; no cluster/Sentinel or Pub/Sub in this slice. This data-cache contract itself does not install HTTP middleware. Optional origin HTTP caching is now covered by [ADR 0012](0012-traffic-idempotency-http-cache.md); migration CLI remains separate.
 
 Feature checks and actual disposable services must pass under the existing committed lock and formatting gates; no P1 or production-readiness claim.

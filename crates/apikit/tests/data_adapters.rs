@@ -175,6 +175,25 @@ async fn postgres_service_transaction() {
         .await
         .unwrap();
     assert_eq!(id, 2);
+    let typed = transaction_postgres_typed(&pool, &budget(), |connection| {
+        Box::pin(async move {
+            sqlx::query("INSERT INTO apikit_rows VALUES (3)")
+                .execute(connection)
+                .await
+                .map_err(|_| "database")?;
+            Err::<(), _>("business_rejection")
+        })
+    })
+    .await;
+    assert!(matches!(
+        typed,
+        Err(TransactionError::Body("business_rejection"))
+    ));
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM apikit_rows")
+        .fetch_one(pool.as_ref())
+        .await
+        .unwrap();
+    assert_eq!(count, 1);
     assert!(running.shutdown().await.is_empty());
     assert!(acquire_postgres(&pool, &budget()).await.is_err());
 }
@@ -234,6 +253,25 @@ async fn mysql_service_transaction() {
         .await
         .unwrap();
     assert_eq!(id, 2);
+    let typed = transaction_mysql_typed(&pool, &budget(), |connection| {
+        Box::pin(async move {
+            sqlx::query("INSERT INTO apikit_rows VALUES (3)")
+                .execute(connection)
+                .await
+                .map_err(|_| "database")?;
+            Err::<(), _>("business_rejection")
+        })
+    })
+    .await;
+    assert!(matches!(
+        typed,
+        Err(TransactionError::Body("business_rejection"))
+    ));
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM apikit_rows")
+        .fetch_one(pool.as_ref())
+        .await
+        .unwrap();
+    assert_eq!(count, 1);
     assert!(running.shutdown().await.is_empty());
     assert!(acquire_mysql(&pool, &budget()).await.is_err());
 }

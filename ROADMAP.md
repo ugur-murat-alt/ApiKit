@@ -1,6 +1,36 @@
 # APIKit roadmap
 
-## Current integration — PRs #17, #18 and #19
+## Current increment — typed infrastructure composition (ADR 0020)
+
+Baseline: `c59de8cda0474919a5ea8191118689716cd62321`, main after merged PR #20.
+The objective is less infrastructure code in APIKit consumers, not a smaller
+framework implementation. [The composition guide](docs/COMPOSITION.md) and
+[ADR 0020](docs/adr/0020-typed-infrastructure-composition.md) describe the additive
+general mechanisms used by the SQL/enterprise templates and orders reference.
+
+- `Infrastructure` shares explicit SecretProvider/optional Metrics configuration
+  across the existing Api, native adapters, authentication, cache and resilience.
+  Typed ResourceKey dependencies are validated before I/O; the existing graph
+  remains the only owner. RoutePolicy reuses existing route configuration.
+- Native SQL/Redis startup consumes the existing lifecycle operation context.
+  Trusted native SQL options remain constrained by verified TLS, statement-log
+  redaction and pool budgets; there is no implicit migration or credential rotation.
+- Typed transaction/cache errors remove application side channels. Confirmed
+  rollback is required before returning a domain error; unknown outcomes and
+  strict cache failures preserve their precedence and original deadline.
+- Prepared audit records use the existing redaction contract without a staging
+  sink; the application still persists them in its business transaction.
+
+Reference findings 1, 3, 5 and 6 have general API solutions. Typed request-header
+and referenced-query SDK export work remain open. Fixture ownership and unknown
+idempotency cleanup remain explicit application responsibilities. Existing
+default/all-feature/MSRV/feature/platform/security/service/CLI/SDK gates provide
+candidate evidence in [VERIFICATION](VERIFICATION.md). Source implementation is
+not an executed success. No ORM, DI container, second lifecycle, new dependency,
+merge, package publication or production-readiness claim is introduced. The
+>=80% source-reduction and <3% throughput / <5% P99 targets remain open.
+
+## Previous integration — PRs #17, #18 and #19
 
 Base main: `c001c292b458a05eda96ca9e6a4959d29339b39d` (merged PR #16).
 The separate `integration/pr-17-18-19` branch preserves source heads
@@ -134,7 +164,7 @@ The earlier integration combined PRs #5 (data/cache), #6 (configuration/secrets/
 | Task supervision | Existing bounded/named owner, stable IDs/outcomes, bounded completion history and absolute shutdown deadlines; facade shares owner with application tasks and health polling before resource cleanup | Arbitrary-task discovery, restart policy, blocking-work isolation and process-memory bounds |
 | CLI/test runner | One runner for in-process, owned loopback and named authorized read-only live targets; per-case factory with bounded setup/teardown requests; shared SecretProvider credentials; response assertions; additive v1 reports/stable exits; new/add/generate profiles, build/dev/watch and explicit SQLx migrate | Compiler-derived dependency maps, dependency-aware watch narrowing, production TLS/proxy acceptance, transactional fixtures, automatic property/fault generation and bench |
 | Contract | Optional endpoint/model macros; typed Draft 2020-12 schemas and status/media registry; OpenAPI 3.1 security metadata; CLI registered response checks | Complete stream/binary/query schema enforcement and broader client schema/media coverage; ADR 0015 adds bounded runtime body checks and breaking gates |
-| Optional adapters | Integrated PostgreSQL/SQLite/MySQL, SQLx migration/transactions, Moka/Redis/Valkey scoped cache-aside/L1-L2; legacy reqwest plus explicit managed outbound egress, body/capacity/deadline and resilience binding | Automatic native-resource provider adoption, production TLS/DNS/failure acceptance and HTTP2/live-socket pooling |
+| Optional adapters | Integrated PostgreSQL/SQLite/MySQL, SQLx migration/typed transactions, Moka/Redis/Valkey typed cache-aside/L1-L2; explicit provider-backed startup and controlled native options (ADR 0020); legacy reqwest plus managed outbound egress/deadline/resilience | Secret rotation, production TLS/DNS/failure acceptance and HTTP2/live-socket pooling |
 | Verification | Linux/Windows/default/all-feature/no-default/Clippy, source/lock, CLI, 34 feature combinations plus CLI migration combinations and generated-project jobs and isolated services; paired measurement workflow and explicitly executed bounded lifecycle soak | Exact head results in VERIFICATION; ADR 0018 adds declared MSRV and dependency/license gates; production-scale performance acceptance and publication decision remain open |
 
 ### Historical completed implementation slices

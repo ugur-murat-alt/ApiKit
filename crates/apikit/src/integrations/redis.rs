@@ -1,6 +1,9 @@
 //! Redis and Valkey (standalone RESP-compatible servers), using redis-rs.
 use super::cache::{CacheError, CacheStore, CacheValue, ScopedKey};
-use crate::core::{RecoveryOutcome, Registry, Resource, ResourceError};
+use crate::core::{
+    secrets::{resolve_secret, SecretProvider, SecretRef, SecretValue},
+    CancellationToken, OperationContext, RecoveryOutcome, Registry, Resource, ResourceError,
+};
 use async_trait::async_trait;
 use redis::{aio::MultiplexedConnection, AsyncConnectionConfig, Cmd, FromRedisValue};
 use std::{
@@ -52,9 +55,14 @@ impl RedisCacheConfig {
 }
 
 pub struct RedisCacheResource {
-    env: String,
+    source: RedisSource,
     config: RedisCacheConfig,
     allow_plain_test: bool,
+}
+
+enum RedisSource {
+    Environment(String),
+    Secret(SecretRef, Arc<dyn SecretProvider>),
 }
 
 impl RedisCacheResource {
@@ -66,7 +74,22 @@ impl RedisCacheResource {
     /// a global provider while parsing connection configuration.
     pub fn from_env(name: impl Into<String>, config: RedisCacheConfig) -> Self {
         Self {
-            env: name.into(),
+            source: RedisSource::Environment(name.into()),
+            config,
+            allow_plain_test: false,
+        }
+    }
+
+    /// Resolve a connection URL through the shared provider at startup and
+    /// explicit recovery. No credential is resolved, logged or cached here.
+    /// Graph-owned startup/recovery supplies the original operation context.
+    pub fn from_secret(
+        reference: SecretRef,
+        provider: Arc<dyn SecretProvider>,
+        config: RedisCacheConfig,
+    ) -> Self {
+        Self {
+            source: RedisSource::Secret(reference, provider),
             config,
             allow_plain_test: false,
         }
@@ -78,8 +101,37 @@ impl RedisCacheResource {
         self
     }
 
-    fn client(&self) -> Result<redis::Client, ResourceError> {
-        let url = std::env::var(&self.env).map_err(|_| ResourceError)?;
+    fn direct_context(&self) -> Result<OperationContext, ResourceError> {
+        self.config.validate()?;
+        let duration = self
+            .config
+            .connect_timeout
+            .checked_mul(self.config.connections as u32 + 1)
+            .ok_or(ResourceError)?;
+        let deadline = tokio::time::Instant::now()
+            .checked_add(duration)
+            .ok_or(ResourceError)?;
+        Ok(OperationContext::new(deadline, CancellationToken::new()))
+    }
+
+    async fn client(&self, context: &OperationContext) -> Result<redis::Client, ResourceError> {
+        context.check().map_err(|_| ResourceError)?;
+        let url = match &self.source {
+            RedisSource::Environment(name) => {
+                SecretValue::new(std::env::var(name).map_err(|_| ResourceError)?)
+                    .map_err(|_| ResourceError)?
+            }
+            RedisSource::Secret(reference, provider) => {
+                let deadline = tokio::time::Instant::now()
+                    .checked_add(self.config.connect_timeout)
+                    .ok_or(ResourceError)?;
+                resolve_secret(provider.as_ref(), reference, &context.child(deadline))
+                    .await
+                    .map_err(|_| ResourceError)?
+            }
+        };
+        context.check().map_err(|_| ResourceError)?;
+        let url = url.expose();
         // Reject insecure TLS URL fragments even if another crate enables them.
         if url.contains('#')
             || !(url.starts_with("rediss://")
@@ -209,12 +261,25 @@ impl CacheStore for RedisCache {
 impl Resource for RedisCacheResource {
     type Handle = RedisCache;
 
-    async fn start(&self, _: &Registry) -> Result<Self::Handle, ResourceError> {
+    async fn start(&self, registry: &Registry) -> Result<Self::Handle, ResourceError> {
+        self.start_with_context(registry, &self.direct_context()?)
+            .await
+    }
+
+    async fn start_with_context(
+        &self,
+        _: &Registry,
+        context: &OperationContext,
+    ) -> Result<Self::Handle, ResourceError> {
         self.config.validate()?;
-        let client = self.client()?;
+        let client = self.client(context).await?;
         let mut slots = Vec::with_capacity(self.config.connections);
         for _ in 0..self.config.connections {
-            slots.push(Mutex::new(Some(self.connect(&client).await?)));
+            let connection = context
+                .run(self.connect(&client))
+                .await
+                .map_err(|_| ResourceError)??;
+            slots.push(Mutex::new(Some(connection)));
         }
         Ok(RedisCache {
             config: self.config.clone(),
@@ -253,15 +318,35 @@ impl Resource for RedisCacheResource {
     }
 
     async fn recover(&self, handle: Arc<Self::Handle>) -> Result<RecoveryOutcome, ResourceError> {
+        self.recover_with_context(handle, &self.direct_context()?)
+            .await
+    }
+
+    async fn recover_with_context(
+        &self,
+        handle: Arc<Self::Handle>,
+        context: &OperationContext,
+    ) -> Result<RecoveryOutcome, ResourceError> {
         if handle.closed.load(Ordering::Acquire) {
             return Err(ResourceError);
         }
-        let client = self.client()?;
+        self.config.validate()?;
+        let client = self.client(context).await?;
         for slot in &handle.slots {
-            let mut guard = slot.lock().await;
+            let mut guard = context.run(slot.lock()).await.map_err(|_| ResourceError)?;
+            if handle.closed.load(Ordering::Acquire) {
+                return Err(ResourceError);
+            }
             // Replace every slot once, including sockets that failed after a probe.
             guard.take();
-            *guard = Some(self.connect(&client).await?);
+            let connection = context
+                .run(self.connect(&client))
+                .await
+                .map_err(|_| ResourceError)??;
+            if handle.closed.load(Ordering::Acquire) {
+                return Err(ResourceError);
+            }
+            *guard = Some(connection);
         }
         Ok(RecoveryOutcome::Recovered)
     }
@@ -270,16 +355,114 @@ impl Resource for RedisCacheResource {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::secrets::{SecretError, SecretValue};
     use crate::integrations::{
         cache::{CacheAside, FailurePolicy},
         OperationBudget,
     };
+    use std::sync::atomic::AtomicUsize;
+
+    struct CountingProvider {
+        value: String,
+        resolutions: AtomicUsize,
+    }
+
+    #[async_trait]
+    impl SecretProvider for CountingProvider {
+        async fn resolve(&self, _: &SecretRef) -> Result<SecretValue, SecretError> {
+            self.resolutions.fetch_add(1, Ordering::SeqCst);
+            SecretValue::new(self.value.clone())
+        }
+    }
+
+    #[tokio::test]
+    async fn provider_resolution_is_lazy_and_keeps_verified_tls_and_redaction() {
+        for value in [
+            "redis://private:credential@127.0.0.1:1/",
+            "rediss://private:credential@127.0.0.1:1/#insecure",
+            "invalid-private-credential",
+        ] {
+            let provider = Arc::new(CountingProvider {
+                value: value.into(),
+                resolutions: AtomicUsize::new(0),
+            });
+            let resource = RedisCacheResource::from_secret(
+                SecretRef::parse("custom:redis").unwrap(),
+                provider.clone(),
+                RedisCacheConfig::default(),
+            );
+            assert_eq!(provider.resolutions.load(Ordering::SeqCst), 0);
+            let error = resource
+                .client(&resource.direct_context().unwrap())
+                .await
+                .unwrap_err();
+            assert_eq!(provider.resolutions.load(Ordering::SeqCst), 1);
+            assert!(!format!("{error:?} {error}").contains("credential"));
+        }
+    }
+
+    struct PendingProvider(Arc<AtomicBool>);
+
+    struct Dropped(Arc<AtomicBool>);
+
+    impl Drop for Dropped {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+
+    #[async_trait]
+    impl SecretProvider for PendingProvider {
+        async fn resolve(&self, _: &SecretRef) -> Result<SecretValue, SecretError> {
+            let _drop = Dropped(self.0.clone());
+            std::future::pending().await
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn provider_uses_remaining_startup_deadline_and_cancellation() {
+        let dropped = Arc::new(AtomicBool::new(false));
+        let resource = RedisCacheResource::from_secret(
+            SecretRef::parse("custom:redis").unwrap(),
+            Arc::new(PendingProvider(dropped.clone())),
+            RedisCacheConfig::default(),
+        );
+        let registry = Registry::default();
+        let start = tokio::time::Instant::now();
+        let context =
+            OperationContext::new(start + Duration::from_millis(20), CancellationToken::new());
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        assert!(resource
+            .start_with_context(&registry, &context)
+            .await
+            .is_err());
+        assert_eq!(start.elapsed(), Duration::from_millis(20));
+        assert!(dropped.load(Ordering::SeqCst));
+
+        dropped.store(false, Ordering::SeqCst);
+        let cancellation = CancellationToken::new();
+        let context = OperationContext::new(
+            tokio::time::Instant::now() + Duration::from_secs(1),
+            cancellation.clone(),
+        );
+        let future = resource.start_with_context(&registry, &context);
+        tokio::pin!(future);
+        assert!(futures_util::poll!(&mut future).is_pending());
+        cancellation.cancel();
+        assert!(future.await.is_err());
+        assert!(dropped.load(Ordering::SeqCst));
+    }
 
     #[tokio::test]
     #[ignore = "requires explicitly provisioned isolated Redis or Valkey service"]
     async fn redis_service_isolation_expiry_and_disconnect_recovery() {
-        let resource = RedisCacheResource::from_env(
-            "APIKIT_TEST_REDIS_URL",
+        let provider = Arc::new(CountingProvider {
+            value: std::env::var("APIKIT_TEST_REDIS_URL").unwrap(),
+            resolutions: AtomicUsize::new(0),
+        });
+        let resource = RedisCacheResource::from_secret(
+            SecretRef::parse("custom:redis").unwrap(),
+            provider.clone(),
             RedisCacheConfig {
                 connections: 1,
                 ttl: Duration::from_millis(150),
@@ -287,7 +470,9 @@ mod tests {
             },
         )
         .allow_unencrypted_test_connection();
+        assert_eq!(provider.resolutions.load(Ordering::SeqCst), 0);
         let handle = Arc::new(resource.start(&Registry::default()).await.unwrap());
+        assert_eq!(provider.resolutions.load(Ordering::SeqCst), 1);
         let cache = CacheAside::new(handle.clone(), FailurePolicy::Strict, 8, 4).unwrap();
         let namespace = uuid::Uuid::new_v4().to_string();
         let key = ScopedKey::principal(&namespace, "tenant-a", "user-a", "order").unwrap();
@@ -312,7 +497,10 @@ mod tests {
         let mut id_cmd = redis::cmd("CLIENT");
         id_cmd.arg("ID");
         let id: u64 = handle.command(id_cmd).await.unwrap();
-        let client = resource.client().unwrap();
+        let client = resource
+            .client(&resource.direct_context().unwrap())
+            .await
+            .unwrap();
         let mut control = resource.connect(&client).await.unwrap();
         let killed: u64 = redis::cmd("CLIENT")
             .arg("KILL")
@@ -327,10 +515,15 @@ mod tests {
             Err(CacheError::Unavailable)
         ));
         assert!(resource.health(handle.clone()).await.is_err());
+        let previous_resolutions = provider.resolutions.load(Ordering::SeqCst);
         assert!(matches!(
             resource.recover(handle.clone()).await.unwrap(),
             RecoveryOutcome::Recovered
         ));
+        assert_eq!(
+            provider.resolutions.load(Ordering::SeqCst),
+            previous_resolutions + 1
+        );
         assert_eq!(resource.health(handle.clone()).await.unwrap(), Some(()));
         handle.put(&key, value).await.unwrap();
         cache.invalidate(&key, &b).await.unwrap();
