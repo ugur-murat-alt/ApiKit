@@ -12,6 +12,7 @@ use std::{
     },
     time::Duration,
 };
+use tokio::sync::Semaphore;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_util::sync::CancellationToken;
 
@@ -36,14 +37,30 @@ async fn busy_outbound_queue_preserves_inbound_messages_and_heartbeat_progress()
                 let received = handler_received.clone();
                 async move {
                     let sender = connection.sender();
+                    // Bound the entire fixture's outstanding native traffic, not
+                    // only APIKit's queue. Unlimited TCP flooding measures host
+                    // throughput and may correctly trip slow-consumer policy.
+                    let credits = Arc::new(Semaphore::new(16));
+                    let writer_credits = credits.clone();
                     let writer = async move {
-                        while sender.send(0_u64).await.is_ok() {}
+                        loop {
+                            let credit = writer_credits
+                                .acquire()
+                                .await
+                                .map_err(|_| ConnectionError::Closed)?;
+                            credit.forget();
+                            if sender.send(0_u64).await.is_err() {
+                                break;
+                            }
+                        }
                         Ok::<(), ConnectionError>(())
                     };
                     let reader = async {
                         while let Some(value) = connection.recv().await? {
                             if value == 7 {
                                 received.store(true, Ordering::SeqCst);
+                            } else if value == 8 {
+                                credits.add_permits(8);
                             }
                         }
                         Ok::<(), ConnectionError>(())
@@ -72,18 +89,26 @@ async fn busy_outbound_queue_preserves_inbound_messages_and_heartbeat_progress()
         .unwrap();
     socket.send(Message::Text("7".into())).await.unwrap();
     let mut pings = 0;
-    let mut messages = 0;
+    let mut messages = 0usize;
     tokio::time::timeout(Duration::from_secs(4), async {
         loop {
             match socket.next().await.unwrap().unwrap() {
-                Message::Text(_) => messages += 1,
+                Message::Text(_) => {
+                    messages += 1;
+                    if messages.is_multiple_of(8) {
+                        socket.send(Message::Text("8".into())).await.unwrap();
+                    }
+                }
                 Message::Ping(_) => {
                     pings += 1;
                     // Tungstenite supplies the matching Pong. Flush the native
                     // reply instead of implementing a client protocol.
                     socket.flush().await.unwrap();
                 }
-                Message::Close(_) => panic!("connection closed before fair progress"),
+                Message::Close(frame) => panic!(
+                    "connection closed before fair progress: close={frame:?}, pings={pings}, messages={messages}, inbound_seven={}",
+                    received.load(Ordering::SeqCst),
+                ),
                 _ => {}
             }
             if pings >= 2 && messages >= 8 && received.load(Ordering::SeqCst) {
@@ -92,7 +117,12 @@ async fn busy_outbound_queue_preserves_inbound_messages_and_heartbeat_progress()
         }
     })
     .await
-    .expect("a busy queue must not starve reads or heartbeat");
+    .unwrap_or_else(|_| {
+        panic!(
+            "a busy queue must not starve reads or heartbeat: pings={pings}, messages={messages}, inbound_seven={}",
+            received.load(Ordering::SeqCst),
+        )
+    });
     drop(socket);
     stop.cancel();
     tokio::time::timeout(Duration::from_secs(2), server)

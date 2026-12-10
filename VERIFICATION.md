@@ -98,6 +98,31 @@ still overrides successful prefix assertions. The existing four-produced/
 two-expected example is unchanged. Exact corrected-head outcomes are recorded
 with PR #23.
 
+### Bounded fairness fixture — `6db690f`
+
+The corrected SSE ownership tests passed in the standalone SSE and combined CLI
+jobs. Linux facade/workspace and all independent feature jobs passed.
+A [Windows facade run](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48645426582/job/149506525348)
+passed all ten route/wire tests, then its busy-output fairness test observed a
+Close after 1.20 seconds. That assertion did not print the Close category, so
+the log cannot establish whether send backpressure or heartbeat expiry caused
+it. The [Windows workspace job](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48645426582/job/149506525282)
+reported the same fairness failure after 1.29 seconds, so its later example
+acceptance step was skipped. The same production driver had passed the
+preceding Windows candidate.
+
+The fixture produced unlimited total TCP traffic despite a four-message
+application queue. Its claim of no early Close therefore also depended on host
+throughput and slow-consumer policy. The revised fixture bounds outstanding
+traffic to 16 messages and returns eight credits per eight received messages.
+Concurrent writer/reader work, queue capacity four, 20 ms heartbeat, one-second
+heartbeat/send limits and four-second overall deadline are unchanged.
+It still requires two native Pings, eight data messages and inbound value seven;
+every premature Close still fails, now including its code/reason and progress
+counts. Production transport code and backpressure limits are unchanged.
+This is isolation of protocol progress from an unlimited throughput workload,
+not proof of the earlier unknown Close category.
+
 The acceptance surface includes owned native WS/SSE message exchange,
 HTTP/session deadline separation, verified tenant scope, credential expiry,
 queue backpressure, fair heartbeat/input scheduling, HEAD/Origin handling,
