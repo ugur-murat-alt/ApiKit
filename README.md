@@ -6,19 +6,32 @@ APIKit HTTP motoru veya ORM değildir. Axum, Tower ve Tokio üzerinde uygulaman�
 
 > Durum: **0.2.0 pre-alpha.** Core, HTTP, CLI, veri/cache, configuration/resilience ve macro geliştirmelerinin ayrı CI kanıtları mevcut; güncel bütünleşik dalın doğrulaması [VERIFICATION.md](VERIFICATION.md) içinde ayrı izlenir. P0 ve production-readiness kabulü tamamlanmış değildir. Mevcut `main` dalındaki ürün sahibi kararıyla lisans **MIT OR Apache-2.0**; bu entegrasyon lisans kararı değiştirmez. Paket adı/yayımlama ve MSRV kararı açık; tüm paketler `publish = false`.
 
+## Trafik ve mükerrer işlem politikaları (opsiyonel)
+
+`rate-limit`, `idempotency` ve `http-cache` feature’ları; açık global/policy/endpoint/
+principal kotaları, Moka veya Redis/Valkey üzerinde atomik claim/replay ve kapsamı
+belirli HTTP cache sağlar. 429/Retry-After, ETag/Vary/304, TTL ve exact invalidation
+aynı request deadline içinde çalışır. Tenant/principal yalnız doğrulanmış
+uygulama assertion’ından gelir; authentication sağlayıcısı ayrı geliştirmedir.
+Belirsiz işlem sonucu otomatik tekrar edilmez; exactly-once garantisi yoktur.
+[Kullanım ve sınırlar](docs/TRAFFIC.md), [ADR 0012](docs/adr/0012-traffic-idempotency-http-cache.md).
+
 ## Uygulanan temel yetenekler
 
 - **Core yaşam döngüsü:** tip güvenli kaynak DAG'ı, sınırlı paralel başlangıç, required/optional davranışı, başarılı kardeşleri koruyan rollback, iptal güvenli sonuç sahipliği ve ayrı global startup/shutdown deadline'ları. Canlı durum/son geçiş kayıtları ve açıkça etkinleştirilen tek denemeli in-place recovery.
 - **HTTP ve policy:** aynı merkezi request lifecycle üzerinden global → paylaşılan profil → endpoint kapasitesi, tek mutlak deadline, işbirlikçi iptal ve `RequestLimits` ile yalnız daraltılabilen timeout/concurrency/body sınırları. Açık erişim politikası, korumalı endpoint için zorunlu authorizer; HEAD, GET'in erişim ve bütçesini kullanır.
+- **Kimlik ve yetki:** doğrulanmış değişmez `PrincipalContext`, tipli tenant/rol/permission/kaynak politikaları; opsiyonel SecretProvider API key, asimetrik JWT ve HTTPS OIDC/JWKS doğrulaması. Eski `Authorizer` korunur; OpenAPI gerçek doğrulayıcıdan türetilir, CORS açık allowlist ile etkinleştirilir. [Kullanım ve sınırlar](docs/AUTHENTICATION.md), [ADR 0011](docs/adr/0011-authentication-authorization.md).
 - **Hata ve doğrulama:** `ValidatedJson/Query/Path`, kontrollü `ApiError`, request ID ile ilişkili RFC 9457 yanıtları; 404/405/413 ve ham extractor hatalarının normalizasyonu. Özel problem olmayan 4xx/5xx gövdeleri artık güvenli genel hataya dönüşür; uygulama kontrollü ayrıntı için `ApiError` kullanabilir.
 - **TaskSupervisor:** sınırlı görev sahipliği, isim/ID, görünür kayıpla sınırlı tamamlanma kayıtları, panic/timeout/abort ayrımı ve isteğe bağlı kardeş görev iptali. Mutlak deadline ile durdurma sürdürülebilir; tüm uygulama görevlerini otomatik keşfetmez.
 - **CLI/test runner:** `routes`, `check`, `doctor`, `health`, `openapi`, `call`, `trace`, `test`, `serve`; pozitif/negatif fixture'lar, vaka başına factory izolasyonu, environment credential referansları, header/JSON/şema kontrolleri, sahipli loopback HTTP, sürümlü raporlar ve watch/değişiklik seçimi temeli.
 - **Configuration, secrets ve resilience:** tipli JSON ayarları, açık dev/test/prod profilleri, environment önceliği, secret referansları ve deadline/cancellation uyumlu sağlayıcı. Bağımlılık başına açıkça etkinleştirilen retry, jitter, circuit breaker ve fail-fast bulkhead. Request ve adaptör bütçeleri aynı mutlak deadline/iptal sözleşmesini kullanır; retry açıkça seçilir. [Kullanım kılavuzu](docs/CONFIGURATION-RESILIENCE.md).
+- **Gözlemlenebilirlik ve audit:** sınırlı metrik kataloğu, istek/aktif/hata sayaçları, latency histogramları ve P50/P95/P99 üst-sınır tahminleri; W3C trace context; opsiyonel Prometheus ve OpenTelemetry API adaptörleri. Tipli, varsayılan redaksiyonlu Audit Trail ve isteğe bağlı persistence sözleşmesi. Zorunlu telemetry sunucusu veya kuyruk yok. [Operasyon kılavuzu](docs/OBSERVABILITY-OUTBOUND.md).
+- **Dış servis iletişimi:** mevcut native reqwest kaynağı korunur; ek yönetilen client named destination/egress, kapasite, yanıt boyutu, redirect ve ortak deadline/iptal uygular. Retry mevcut Resilience Manager ile açıkça seçilir; inbound erişim politikası ayrıdır. Yönetilen HTTP/1 kipinde idle pooling kapalıdır.
 - **Contract ve adaptörler:** OpenAPI 3.1 envanteri, açık JSON şemaları/operation ID/version/deprecation; opsiyonel SQLx PostgreSQL/SQLite/MySQL, Moka/Redis/Valkey veri cache’i ve reqwest client. Kaynak kaydı tek başına I/O başlatmaz. Sınırlı offset sayfalama `PageQuery` ve `Page::from_overfetch` ile kullanılabilir.
 
 `RunningApi`, Core'un başarılı başlangıçtan devrettiği cleanup sahipliğini korur. Açık shutdown hataları çağırana döner; düşürülen uygulama/CLI bekleyicileri canlı Tokio runtime üzerinde mevcut core cleanup'ını başlatır. HTTP serve iptalinde kaynaklar, kabul edilmiş isteklerin graceful drain süreci bitene kadar tutulur. Bu süreç için toplam server/stream drain üst sınırı henüz yoktur; iptal tamamlanmış dış yan etkileri geri almaz.
 
-Durum ve kalan kapsam: [ROADMAP.md](ROADMAP.md), [özellik envanteri](docs/FEATURES.md). Kullanım: [Core lifecycle](docs/CORE-LIFECYCLE.md), [HTTP/adaptör kılavuzu](docs/V0.2-GUIDE.md), [CLI/test runner](docs/CLI-RUNNER.md). PR kökenleri ve entegrasyon kararları: [#5–#7 entegrasyonu](docs/INTEGRATION-PRS-5-6-7.md), [önceki #1–#3 kaydı](docs/INTEGRATION-PRS-1-2-3.md).
+Durum ve kalan kapsam: [ROADMAP.md](ROADMAP.md), [özellik envanteri](docs/FEATURES.md). Kullanım: [Core lifecycle](docs/CORE-LIFECYCLE.md), [HTTP/adaptör kılavuzu](docs/V0.2-GUIDE.md), [CLI/test runner](docs/CLI-RUNNER.md). PR kökenleri ve entegrasyon kararları: [#9–#11 entegrasyonu](docs/INTEGRATION-PRS-9-10-11.md), [#5–#7 entegrasyonu](docs/INTEGRATION-PRS-5-6-7.md), [önceki #1–#3 kaydı](docs/INTEGRATION-PRS-1-2-3.md).
 
 ## Başlangıç
 

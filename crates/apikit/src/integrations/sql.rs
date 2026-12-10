@@ -1,6 +1,7 @@
 //! Native SQLx pools, managed by the resource graph. No automatic migrations.
 use super::{OperationBudget, OperationError};
 use crate::core::{Registry, Resource, ResourceError};
+use apikit_core::metrics::{OperationMetrics, OperationObservation, OperationOutcome, PoolSample};
 use async_trait::async_trait;
 pub use sqlx;
 use std::{future::Future, pin::Pin, sync::Arc, time::Duration};
@@ -311,6 +312,56 @@ pub enum SqlError {
 /// Do not issue transaction-control SQL or implicit-commit DDL in the body.
 pub type TransactionFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, SqlError>> + Send + 'a>>;
 
+/// Native pool counters are point-in-time observations; SQLx does not expose
+/// waiting callers. Concurrent pool changes may make a sample inconsistent,
+/// in which case it is omitted instead of inventing a corrected measurement.
+struct SqlObservation<'a, DB: sqlx::Database> {
+    pool: &'a sqlx::Pool<DB>,
+    metrics: Option<&'a OperationMetrics>,
+    operation: Option<OperationObservation>,
+}
+
+impl<'a, DB: sqlx::Database> SqlObservation<'a, DB> {
+    fn new(pool: &'a sqlx::Pool<DB>, budget: &'a OperationBudget) -> Self {
+        let metrics = budget.sql_metrics();
+        let observation = Self {
+            pool,
+            metrics,
+            operation: metrics.map(OperationMetrics::start),
+        };
+        observation.sample();
+        observation
+    }
+
+    fn sample(&self) {
+        if let Some(metrics) = self.metrics {
+            let _ = metrics.record_pool(PoolSample {
+                capacity: self.pool.options().get_max_connections().into(),
+                connections: self.pool.size().into(),
+                idle: self.pool.num_idle() as u64,
+                waiting: None,
+            });
+        }
+    }
+
+    fn finish<T>(mut self, result: &Result<T, SqlError>) {
+        if let Some(operation) = self.operation.take() {
+            operation.finish(match result {
+                Ok(_) => OperationOutcome::Success,
+                Err(SqlError::Budget(OperationError::Deadline)) => OperationOutcome::Deadline,
+                Err(SqlError::Budget(OperationError::Cancelled)) => OperationOutcome::Cancelled,
+                Err(_) => OperationOutcome::Failure,
+            });
+        }
+    }
+}
+
+impl<DB: sqlx::Database> Drop for SqlObservation<'_, DB> {
+    fn drop(&mut self) {
+        self.sample();
+    }
+}
+
 macro_rules! native_helpers {
     ($acquire:ident, $transaction:ident, $pool:ty, $db:ty, $connection:ty) => {
         /// Bound acquisition by both the native pool budget and the request deadline.
@@ -318,10 +369,14 @@ macro_rules! native_helpers {
             pool: &$pool,
             budget: &OperationBudget,
         ) -> Result<sqlx::pool::PoolConnection<$db>, SqlError> {
-            budget
+            let observation = SqlObservation::new(pool, budget);
+            let result = budget
                 .run(pool.acquire())
-                .await?
-                .map_err(|_| SqlError::Driver)
+                .await
+                .map_err(SqlError::from)
+                .and_then(|result| result.map_err(|_| SqlError::Driver));
+            observation.finish(&result);
+            result
         }
 
         /// Begin, execute, rollback/commit under one absolute deadline.
@@ -336,31 +391,37 @@ macro_rules! native_helpers {
             T: Send,
             F: for<'a> FnOnce(&'a mut $connection) -> TransactionFuture<'a, T> + Send,
         {
-            let mut tx = budget
-                .run(pool.begin())
-                .await?
-                .map_err(|_| SqlError::Driver)?;
-            match budget.run(body(&mut *tx)).await {
-                Ok(Ok(value)) => {
-                    // If commit has not started, dropping the transaction rolls it back.
-                    budget.check()?;
-                    match budget.run(tx.commit()).await {
-                        Ok(Ok(())) => Ok(value),
-                        _ => Err(SqlError::CommitOutcomeUnknown),
+            let observation = SqlObservation::new(pool, budget);
+            let result = async {
+                let mut tx = budget
+                    .run(pool.begin())
+                    .await?
+                    .map_err(|_| SqlError::Driver)?;
+                match budget.run(body(&mut *tx)).await {
+                    Ok(Ok(value)) => {
+                        // If commit has not started, dropping the transaction rolls it back.
+                        budget.check()?;
+                        match budget.run(tx.commit()).await {
+                            Ok(Ok(())) => Ok(value),
+                            _ => Err(SqlError::CommitOutcomeUnknown),
+                        }
                     }
-                }
-                outcome => {
-                    let error = match outcome {
-                        Ok(Err(error)) => error,
-                        Err(error) => error.into(),
-                        Ok(Ok(_)) => unreachable!(),
-                    };
-                    match budget.run(tx.rollback()).await {
-                        Ok(Ok(())) => Err(error),
-                        _ => Err(SqlError::RollbackUnconfirmed),
+                    outcome => {
+                        let error = match outcome {
+                            Ok(Err(error)) => error,
+                            Err(error) => error.into(),
+                            Ok(Ok(_)) => unreachable!(),
+                        };
+                        match budget.run(tx.rollback()).await {
+                            Ok(Ok(())) => Err(error),
+                            _ => Err(SqlError::RollbackUnconfirmed),
+                        }
                     }
                 }
             }
+            .await;
+            observation.finish(&result);
+            result
         }
     };
 }

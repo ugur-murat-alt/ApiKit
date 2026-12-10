@@ -150,8 +150,25 @@ jobs:
           - cache-redis
           - cache-layered
           - http-client
+          - prometheus
+          - opentelemetry
+          - "http-client,prometheus,opentelemetry"
           - macros
           - "macros,sqlite,sql-migrate,cache-memory,cache-layered"
+          - auth-api-key
+          - auth-jwt
+          - auth-oidc
+          - "macros,auth-api-key,auth-jwt,auth-oidc"
+          - traffic
+          - rate-limit
+          - idempotency
+          - http-cache
+          - "traffic,cache-memory"
+          - "traffic,cache-redis"
+          - "rate-limit,idempotency,http-cache,cache-memory"
+          - "rate-limit,idempotency,http-cache,cache-redis"
+          - "auth-api-key,rate-limit,idempotency,http-cache,cache-memory,prometheus"
+          - "auth-oidc,rate-limit,idempotency,http-cache,cache-redis,opentelemetry"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -162,7 +179,19 @@ jobs:
         run: cargo test --locked -p apikit --no-default-features --features macros --test macro_ui --test macro_contracts
       - name: Run combined data and resilience contracts
         if: ${{ matrix.features == 'macros,sqlite,sql-migrate,cache-memory,cache-layered' }}
-        run: cargo test --locked -p apikit --no-default-features --features "${{ matrix.features }}" --test data_resilience
+        run: cargo test --locked -p apikit --no-default-features --features "${{ matrix.features }}" --test data_resilience --test data_observability
+      - name: Run isolated authentication contracts
+        if: ${{ contains(matrix.features, 'auth-') }}
+        run: cargo test --locked -p apikit --no-default-features --features "${{ matrix.features }}" --test authentication_runtime --test auth_api_key --test auth_jwt --test auth_oidc --test auth_cors
+      - name: Run isolated telemetry adapter contracts
+        if: ${{ matrix.features == 'prometheus' || matrix.features == 'opentelemetry' }}
+        run: cargo test --locked -p apikit --no-default-features --features "${{ matrix.features }}" --test telemetry
+      - name: Run isolated traffic and identity-boundary contracts
+        if: ${{ matrix.features == 'rate-limit,idempotency,http-cache,cache-memory' }}
+        run: cargo test --locked -p apikit --no-default-features --features "${{ matrix.features }}" --test rate_limits --test idempotency --test http_cache --test traffic_runtime
+      - name: Run cross-module identity traffic and metrics contracts
+        if: ${{ matrix.features == 'auth-api-key,rate-limit,idempotency,http-cache,cache-memory,prometheus' }}
+        run: cargo test --locked -p apikit --no-default-features --features "${{ matrix.features }}" --test integration_identity_traffic
   mysql-integration:
     needs: source-checks
     runs-on: ubuntu-latest
@@ -211,4 +240,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test --locked -p apikit --features cache-redis,cache-memory,cache-layered redis_service_ -- --ignored
+      - run: cargo test --locked -p apikit --features cache-redis,cache-memory,cache-layered,rate-limit,idempotency,http-cache redis_service_ -- --ignored

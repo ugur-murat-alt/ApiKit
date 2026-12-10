@@ -27,3 +27,10 @@ pub mod cache;
 pub mod layered;
 #[cfg(feature = "cache-redis")]
 pub mod redis;
+
+#[cfg(feature = "traffic")]
+pub mod coordination;
+#[cfg(all(feature = "traffic", feature = "cache-memory"))]
+pub mod memory_coordination;
+#[cfg(all(feature = "traffic", feature = "cache-redis"))]
+pub mod redis_coordination;

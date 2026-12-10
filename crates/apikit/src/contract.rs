@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub enum SecurityScheme {
     Bearer,
     ApiKeyHeader { name: String },
+    OpenIdConnect { discovery_url: String },
 }
 
 impl SecurityScheme {
@@ -16,6 +17,7 @@ impl SecurityScheme {
         match self {
             Self::Bearer => "bearerAuth".into(),
             Self::ApiKeyHeader { name } => format!("apiKey_{}", name.to_ascii_lowercase()),
+            Self::OpenIdConnect { .. } => "oidcAuth".into(),
         }
     }
     fn definition(&self) -> Value {
@@ -24,9 +26,12 @@ impl SecurityScheme {
             Self::ApiKeyHeader { name } => {
                 json!({"type":"apiKey", "in":"header", "name":name.to_ascii_lowercase()})
             }
+            Self::OpenIdConnect { discovery_url } => {
+                json!({"type":"openIdConnect", "openIdConnectUrl":discovery_url})
+            }
         }
     }
-    fn valid(&self) -> bool {
+    pub(crate) fn valid(&self) -> bool {
         match self {
             Self::Bearer => true,
             Self::ApiKeyHeader { name } => {
@@ -35,8 +40,64 @@ impl SecurityScheme {
                         .bytes()
                         .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
             }
+            Self::OpenIdConnect { discovery_url } => {
+                if discovery_url.len() > 2048 || discovery_url.contains('#') {
+                    return false;
+                }
+                let Ok(uri) = discovery_url.parse::<axum::http::Uri>() else {
+                    return false;
+                };
+                uri.scheme_str() == Some("https")
+                    && uri.host().is_some_and(|host| !host.is_empty())
+                    && uri
+                        .authority()
+                        .is_some_and(|authority| valid_discovery_authority(authority.as_str()))
+                    && uri.query().is_none()
+            }
         }
     }
+
+    /// Header names are case-insensitive. A generic bearer declaration (including
+    /// the existing endpoint macro) can be fulfilled by an OIDC bearer verifier;
+    /// exported metadata is then resolved to that verifier's discovery scheme.
+    /// Explicit provider metadata must identify the same runtime verifier.
+    pub(crate) fn matches_runtime(&self, runtime: &Self) -> bool {
+        match (self, runtime) {
+            (Self::Bearer, Self::OpenIdConnect { .. }) => true,
+            (Self::ApiKeyHeader { name }, Self::ApiKeyHeader { name: actual }) => {
+                name.eq_ignore_ascii_case(actual)
+            }
+            _ => self == runtime,
+        }
+    }
+}
+
+fn valid_discovery_authority(raw: &str) -> bool {
+    if raw.contains('@') {
+        return false;
+    }
+    // Uri::port() can report None for an invalid explicit port. Check the raw
+    // suffix so an out-of-range or empty port is never treated as absent.
+    let port = if raw.starts_with('[') {
+        let Some((_, suffix)) = raw.split_once(']') else {
+            return false;
+        };
+        if suffix.is_empty() {
+            None
+        } else {
+            let Some(port) = suffix.strip_prefix(':') else {
+                return false;
+            };
+            Some(port)
+        }
+    } else {
+        raw.split_once(':').map(|(_, port)| port)
+    };
+    !port.is_some_and(|value| {
+        value.is_empty()
+            || !value.bytes().all(|byte| byte.is_ascii_digit())
+            || value.parse::<u16>().map_or(true, |port| port == 0)
+    })
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -319,6 +380,7 @@ pub(crate) fn check_contracts(
     endpoints: impl IntoIterator<Item = Endpoint>,
 ) -> Result<(), AppError> {
     let mut ids = BTreeSet::new();
+    let mut security_definitions = BTreeMap::new();
     for endpoint in endpoints {
         let contract = &endpoint.contract;
         let invalid =
@@ -358,6 +420,17 @@ pub(crate) fn check_contracts(
             .is_some_and(|scheme| endpoint.access == Access::Public || !scheme.valid())
         {
             return Err(AppError::Invalid("invalid security declaration".into()));
+        }
+        if let Some(scheme) = &contract.security {
+            let definition = scheme.definition();
+            if security_definitions
+                .insert(scheme.key(), definition.clone())
+                .is_some_and(|previous| previous != definition)
+            {
+                return Err(AppError::Invalid(
+                    "conflicting security declarations".into(),
+                ));
+            }
         }
         let mut pairs = BTreeSet::new();
         if contract.response_schema.is_some() {
@@ -410,6 +483,10 @@ impl Api {
                 operation.insert("security".into(), json!([]));
             } else {
                 operation.insert("x-apikit-protected".into(), json!(true));
+                operation.insert(
+                    "x-apikit-verified-principal".into(),
+                    json!(self.has_verified_authentication()),
+                );
                 if let Some(scheme) = &contract.security {
                     let key = scheme.key();
                     schemes.insert(key.clone(), scheme.definition());
@@ -417,6 +494,23 @@ impl Api {
                 } else {
                     operation.insert("x-apikit-security-unspecified".into(), json!(true));
                 }
+            }
+            if let Some(policy) = self.authorization_for(&endpoint) {
+                operation.insert(
+                    "x-apikit-authorization".into(),
+                    json!({
+                        "deny_all": policy.is_deny_all(),
+                        "roles_all": policy.required_roles().iter().map(|role| role.as_str()).collect::<Vec<_>>(),
+                        "permissions_all": policy.required_permissions().iter().map(|permission| permission.as_str()).collect::<Vec<_>>(),
+                        "tenant_required": policy.requires_tenant(),
+                        // The configured tenant ID is intentionally not disclosed.
+                        "fixed_tenant": policy.required_tenant().is_some(),
+                        "resource_kind": policy.required_resource_kind().map(|kind| kind.as_str()),
+                        "same_tenant": policy.requires_same_tenant(),
+                        "owner_only": policy.requires_owner(),
+                        "resource_required": policy.requires_resource(),
+                    }),
+                );
             }
             let mut params: Vec<_> = captures(&endpoint.path)
                 .enumerate()

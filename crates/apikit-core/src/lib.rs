@@ -11,6 +11,10 @@ pub use tokio_util::sync::CancellationToken;
 mod operation;
 pub use operation::*;
 
+pub mod audit;
 pub mod configuration;
+pub mod identity;
+pub mod metrics;
 pub mod resilience;
 pub mod secrets;
+pub mod trace_context;

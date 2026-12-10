@@ -1,10 +1,13 @@
 use crate::{
+    auth::Authenticator,
     endpoint::{matches_path, route_priority, route_shape},
     policy::{resolve_limits, RequestBudget},
-    request::{self, RequestRuntime},
-    Access, ApiError, Authorizer, Endpoint, PolicyProfile, RequestLimits,
+    request::{self, RequestMetricHandles, RequestRuntime},
+    Access, ApiError, Authorizer, CorsPolicy, Endpoint, PolicyProfile, RequestLimits,
 };
 use apikit_core::{
+    identity::{AuthorizationPolicy, Permission},
+    metrics::{Metrics, OperationKind},
     LifecycleError, Registry, ResourceGraph, ResourceReport, ResourceSpec, RunningResources,
     StopFailure,
 };
@@ -69,22 +72,36 @@ pub enum AppError {
     Io(#[from] std::io::Error),
     #[error("resource shutdown failures: {0:?}")]
     Shutdown(Vec<StopFailure>),
+    #[error("API initialization failed: {initial}; cleanup also failed: {cleanup}")]
+    BuildCleanup {
+        initial: Box<AppError>,
+        cleanup: Box<AppError>,
+    },
 }
 
 #[derive(Clone)]
 pub struct AppState {
     registry: Registry,
+    #[cfg(feature = "traffic")]
+    traffic: Arc<crate::traffic::TrafficHandles>,
 }
 impl AppState {
     pub fn resources(&self) -> &Registry {
         &self.registry
+    }
+    #[cfg(feature = "traffic")]
+    pub fn traffic(&self) -> &crate::traffic::TrafficHandles {
+        &self.traffic
     }
 }
 
 struct Registered {
     endpoint: Endpoint,
     limits: RequestLimits,
+    authorization: Option<AuthorizationPolicy>,
     router: MethodRouter<AppState>,
+    #[cfg(feature = "traffic")]
+    traffic: crate::traffic::TrafficPolicy,
 }
 
 pub struct Api {
@@ -94,8 +111,13 @@ pub struct Api {
     graph: ResourceGraph,
     routes: Vec<Registered>,
     authorizer: Option<Arc<dyn Authorizer>>,
+    authenticator: Option<Arc<dyn Authenticator>>,
+    cors: Option<CorsPolicy>,
     isolated_test: bool,
     policies: Vec<(String, PolicyProfile)>,
+    metrics: Option<Metrics>,
+    #[cfg(feature = "traffic")]
+    traffic: Option<crate::traffic::TrafficConfig>,
 }
 
 impl Api {
@@ -107,8 +129,13 @@ impl Api {
             graph: ResourceGraph::default(),
             routes: Vec::new(),
             authorizer: None,
+            authenticator: None,
+            cors: None,
             isolated_test: false,
             policies: Vec::new(),
+            metrics: None,
+            #[cfg(feature = "traffic")]
+            traffic: None,
         }
     }
     pub fn config(mut self, config: Config) -> Self {
@@ -129,6 +156,32 @@ impl Api {
     }
     pub fn authorizer(mut self, authorizer: impl Authorizer) -> Self {
         self.authorizer = Some(Arc::new(authorizer));
+        self
+    }
+    /// Install one credential verifier for protected routes. Its verified
+    /// PrincipalContext is shared with authorization and handler extensions.
+    /// A separately configured Authorizer adds checks; it cannot bypass this
+    /// verifier or the route's declared permission requirements.
+    pub fn authenticator(mut self, authenticator: impl Authenticator) -> Self {
+        self.authenticator = Some(Arc::new(authenticator));
+        self
+    }
+    /// Enable explicit CORS allowlists. No CORS headers are emitted by default.
+    pub fn cors(mut self, policy: CorsPolicy) -> Self {
+        self.cors = Some(policy);
+        self
+    }
+    /// Opt in to a bounded metrics registry. Routes are registered before resource
+    /// startup; no metric labels are constructed from request paths or identities.
+    /// Clone the registry to inspect snapshots or expose an authenticated exporter.
+    pub fn metrics(mut self, metrics: Metrics) -> Self {
+        self.metrics = Some(metrics);
+        self
+    }
+    /// Install explicit traffic policies. No resource is started here.
+    #[cfg(feature = "traffic")]
+    pub fn traffic(mut self, config: crate::traffic::TrafficConfig) -> Self {
+        self.traffic = Some(config);
         self
     }
     /// Application attestation, not a sandbox: only set after selecting test-only resources.
@@ -158,6 +211,9 @@ impl Api {
             router: on(endpoint.method.filter(), handler),
             endpoint,
             limits: RequestLimits::default(),
+            authorization: None,
+            #[cfg(feature = "traffic")]
+            traffic: crate::traffic::TrafficPolicy::default(),
         });
         self
     }
@@ -177,17 +233,199 @@ impl Api {
             router: on(endpoint.method.filter(), handler),
             endpoint,
             limits,
+            authorization: None,
+            #[cfg(feature = "traffic")]
+            traffic: crate::traffic::TrafficPolicy::default(),
         });
         self
     }
+    #[cfg(feature = "traffic")]
+    pub fn route_with_traffic<H, T>(
+        self,
+        endpoint: Endpoint,
+        traffic: crate::traffic::TrafficPolicy,
+        handler: H,
+    ) -> Self
+    where
+        H: Handler<T, AppState>,
+        T: 'static,
+    {
+        self.route_with_limits_and_traffic(endpoint, RequestLimits::default(), traffic, handler)
+    }
+
+    #[cfg(feature = "traffic")]
+    pub fn route_with_limits_and_traffic<H, T>(
+        mut self,
+        endpoint: Endpoint,
+        limits: RequestLimits,
+        traffic: crate::traffic::TrafficPolicy,
+        handler: H,
+    ) -> Self
+    where
+        H: Handler<T, AppState>,
+        T: 'static,
+    {
+        self.routes.push(Registered {
+            router: on(endpoint.method.filter(), handler),
+            endpoint,
+            limits,
+            traffic,
+            authorization: None,
+        });
+        self
+    }
+    /// Add typed role/permission/tenant requirements to a protected endpoint.
+    /// Requires an Authenticator; legacy header-only authorizers cannot supply
+    /// verified identity. Resource-dependent rules require domain code with an
+    /// authoritative ResourceContext and are rejected at route registration.
+    pub fn route_authorized<H, T>(
+        self,
+        endpoint: Endpoint,
+        authorization: AuthorizationPolicy,
+        handler: H,
+    ) -> Self
+    where
+        H: Handler<T, AppState>,
+        T: 'static,
+    {
+        self.route_authorized_with_limits(
+            endpoint,
+            RequestLimits::default(),
+            authorization,
+            handler,
+        )
+    }
+
+    pub fn route_authorized_with_limits<H, T>(
+        mut self,
+        endpoint: Endpoint,
+        limits: RequestLimits,
+        authorization: AuthorizationPolicy,
+        handler: H,
+    ) -> Self
+    where
+        H: Handler<T, AppState>,
+        T: 'static,
+    {
+        self.routes.push(Registered {
+            router: on(endpoint.method.filter(), handler),
+            endpoint,
+            limits,
+            authorization: Some(authorization),
+            #[cfg(feature = "traffic")]
+            traffic: crate::traffic::TrafficPolicy::default(),
+        });
+        self
+    }
+
+    /// Compose the existing verified authorization and traffic policies on one
+    /// route. Every cache/replay/304 still follows this authorization decision.
+    #[cfg(feature = "traffic")]
+    pub fn route_authorized_with_traffic<H, T>(
+        self,
+        endpoint: Endpoint,
+        authorization: AuthorizationPolicy,
+        traffic: crate::traffic::TrafficPolicy,
+        handler: H,
+    ) -> Self
+    where
+        H: Handler<T, AppState>,
+        T: 'static,
+    {
+        self.route_authorized_with_limits_and_traffic(
+            endpoint,
+            RequestLimits::default(),
+            authorization,
+            traffic,
+            handler,
+        )
+    }
+
+    #[cfg(feature = "traffic")]
+    pub fn route_authorized_with_limits_and_traffic<H, T>(
+        mut self,
+        endpoint: Endpoint,
+        limits: RequestLimits,
+        authorization: AuthorizationPolicy,
+        traffic: crate::traffic::TrafficPolicy,
+        handler: H,
+    ) -> Self
+    where
+        H: Handler<T, AppState>,
+        T: 'static,
+    {
+        self.routes.push(Registered {
+            router: on(endpoint.method.filter(), handler),
+            endpoint,
+            limits,
+            traffic,
+            authorization: Some(authorization),
+        });
+        self
+    }
+
     pub fn endpoints(&self) -> Vec<Endpoint> {
-        self.routes.iter().map(|r| r.endpoint.clone()).collect()
+        self.routes
+            .iter()
+            .map(|route| {
+                let mut endpoint = route.endpoint.clone();
+                if endpoint.access != Access::Public {
+                    if let Some(authenticator) = &self.authenticator {
+                        let actual = authenticator.security_scheme();
+                        if endpoint
+                            .contract
+                            .security
+                            .as_ref()
+                            .is_none_or(|declared| declared.matches_runtime(&actual))
+                        {
+                            endpoint.contract.security = Some(actual);
+                        }
+                    }
+                }
+                endpoint
+            })
+            .collect()
+    }
+
+    pub(crate) fn has_verified_authentication(&self) -> bool {
+        self.authenticator.is_some()
+    }
+
+    pub(crate) fn authorization_for(&self, endpoint: &Endpoint) -> Option<&AuthorizationPolicy> {
+        self.routes
+            .iter()
+            .find(|route| {
+                route.endpoint.method == endpoint.method && route.endpoint.path == endpoint.path
+            })
+            .and_then(|route| route.authorization.as_ref())
     }
 
     /// Does not start resources or send requests.
     pub fn check(&self) -> Result<(), AppError> {
         self.config.check()?;
-        self.graph.order()?;
+        if let Some(authenticator) = &self.authenticator {
+            authenticator.check()?;
+            if !authenticator.security_scheme().valid() {
+                return Err(AppError::Invalid(
+                    "invalid authenticator security scheme".into(),
+                ));
+            }
+        }
+        if let Some(cors) = &self.cors {
+            cors.check()?;
+        }
+        let _resource_order = self.graph.order()?;
+        #[cfg(feature = "traffic")]
+        if let Some(traffic) = &self.traffic {
+            traffic.check(
+                &_resource_order,
+                &self
+                    .policies
+                    .iter()
+                    .map(|(name, _)| name.clone())
+                    .collect::<Vec<_>>(),
+            )?;
+        }
         if self.name.trim().is_empty() || self.version.trim().is_empty() {
             return Err(AppError::Invalid("empty API name or version".into()));
         }
@@ -202,6 +440,15 @@ impl Api {
         let mut shapes = BTreeMap::<String, String>::new();
         for route in &self.routes {
             let e = &route.endpoint;
+            #[cfg(feature = "traffic")]
+            {
+                if route.traffic.enabled() && self.traffic.is_none() {
+                    return Err(AppError::Invalid(
+                        "endpoint traffic requires an explicit TrafficConfig namespace".into(),
+                    ));
+                }
+                route.traffic.check(e, &_resource_order)?;
+            }
             let profile = if let Some(name) = &e.policy {
                 let profile = profiles
                     .get(name.as_str())
@@ -242,11 +489,46 @@ impl Api {
                     e.path
                 )));
             }
-            if e.access != Access::Public && self.authorizer.is_none() {
+            if e.access != Access::Public
+                && self.authorizer.is_none()
+                && self.authenticator.is_none()
+            {
                 return Err(AppError::Invalid(format!(
                     "protected endpoint without authorizer: {}",
                     e.path
                 )));
+            }
+            if route.authorization.is_some()
+                && (e.access == Access::Public || self.authenticator.is_none())
+            {
+                return Err(AppError::Invalid(
+                    "principal policy requires a protected endpoint and authenticator".into(),
+                ));
+            }
+            if route
+                .authorization
+                .as_ref()
+                .is_some_and(AuthorizationPolicy::requires_resource)
+            {
+                return Err(AppError::Invalid(
+                    "resource policy requires authoritative domain resource context".into(),
+                ));
+            }
+            if e.access != Access::Public {
+                if let Some(authenticator) = &self.authenticator {
+                    if let Some(scheme) = &e.contract.security {
+                        if !scheme.matches_runtime(&authenticator.security_scheme()) {
+                            return Err(AppError::Invalid(
+                                "endpoint security scheme does not match its authenticator".into(),
+                            ));
+                        }
+                    }
+                    if let Access::Permission(permission) = &e.access {
+                        Permission::new(permission.clone()).map_err(|_| {
+                            AppError::Invalid("invalid verified permission requirement".into())
+                        })?;
+                    }
+                }
             }
             if matches!(&e.access, Access::Permission(p) if p.trim().is_empty()) {
                 return Err(AppError::Invalid("empty permission".into()));
@@ -283,6 +565,8 @@ impl Api {
 
     pub async fn build(self) -> Result<RunningApi, AppError> {
         self.check()?;
+        let cors_layer = self.cors.as_ref().map(CorsPolicy::layer).transpose()?;
+        let default_limits = resolve_limits(&self.config, None, RequestLimits::default())?;
         let permits = Arc::new(Semaphore::new(self.config.max_concurrent_requests));
         let profiles: BTreeMap<_, _> = self
             .policies
@@ -293,14 +577,47 @@ impl Api {
             })
             .collect();
         let default_runtime = RequestRuntime {
-            limits: resolve_limits(&self.config, None, RequestLimits::default())?,
+            limits: default_limits,
             budget: RequestBudget::new(permits.clone(), None, None),
             access: Access::Public,
             authorizer: None,
+            // Even public/fallback dispatch discards externally supplied identity
+            // when the application has a verified authentication boundary.
+            authenticator: self.authenticator.clone(),
+            authorization: None,
+            metrics: None,
+            #[cfg(feature = "traffic")]
+            traffic: None,
         };
-        let mut router = Router::<AppState>::new();
+        let live_runtime = observed_runtime(
+            default_runtime.clone(),
+            self.metrics.as_ref(),
+            "GET /health/live",
+            Some("HEAD /health/live"),
+        )?;
+        let ready_runtime = observed_runtime(
+            default_runtime.clone(),
+            self.metrics.as_ref(),
+            "GET /health/ready",
+            Some("HEAD /health/ready"),
+        )?;
+        let not_found_runtime = observed_runtime(
+            default_runtime.clone(),
+            self.metrics.as_ref(),
+            "routing.not_found",
+            None,
+        )?;
+        let method_runtime = observed_runtime(
+            default_runtime,
+            self.metrics.as_ref(),
+            "routing.method_not_allowed",
+            None,
+        )?;
+        // Resolve limits and register the entire finite metric catalog before I/O.
+        // Typed resource binding below retains explicit awaited cleanup on error.
+        let mut prepared = Vec::with_capacity(self.routes.len());
         for route in self.routes {
-            let endpoint = route.endpoint;
+            let endpoint = &route.endpoint;
             let profile = endpoint.policy.as_ref().map(|name| &profiles[name]);
             let limits = resolve_limits(
                 &self.config,
@@ -314,21 +631,97 @@ impl Api {
                     profile.map(|(_, permits)| permits.clone()),
                     limits.endpoint_concurrency,
                 ),
-                access: endpoint.access,
+                access: endpoint.access.clone(),
                 authorizer: self.authorizer.clone(),
+                authenticator: self.authenticator.clone(),
+                authorization: route.authorization.clone(),
+                metrics: None,
+                #[cfg(feature = "traffic")]
+                traffic: None,
+            };
+            let label = format!("{} {}", endpoint.method.as_str(), endpoint.path);
+            let head_label = (endpoint.method == crate::HttpMethod::Get)
+                .then(|| format!("HEAD {}", endpoint.path));
+            let runtime = observed_runtime(
+                runtime,
+                self.metrics.as_ref(),
+                &label,
+                head_label.as_deref(),
+            )?;
+            prepared.push((route, runtime));
+        }
+        #[cfg(feature = "traffic")]
+        if let Some(config) = &self.traffic {
+            config.register_metrics(
+                self.metrics.as_ref(),
+                prepared
+                    .iter()
+                    .map(|(route, _)| (&route.endpoint, &route.traffic)),
+            )?;
+        }
+        let resources = OwnedResources::new(self.graph.start().await?);
+        #[cfg(feature = "traffic")]
+        let traffic = match self
+            .traffic
+            .as_ref()
+            .map(|config| config.build(&resources.get().registry(), self.metrics.as_ref()))
+            .transpose()
+        {
+            Ok(traffic) => traffic,
+            Err(error) => return Err(build_failure(resources, error).await),
+        };
+        #[cfg(feature = "traffic")]
+        let attach_fallback = |runtime: RequestRuntime| RequestRuntime {
+            traffic: traffic
+                .as_ref()
+                .map(crate::traffic::TrafficRuntime::fallback),
+            ..runtime
+        };
+        #[cfg(feature = "traffic")]
+        let live_runtime = attach_fallback(live_runtime);
+        #[cfg(feature = "traffic")]
+        let ready_runtime = attach_fallback(ready_runtime);
+        #[cfg(feature = "traffic")]
+        let not_found_runtime = attach_fallback(not_found_runtime);
+        #[cfg(feature = "traffic")]
+        let method_runtime = attach_fallback(method_runtime);
+        let mut router = Router::<AppState>::new();
+        #[cfg(feature = "traffic")]
+        let mut traffic_handles = crate::traffic::TrafficHandles::default();
+        for (route, runtime) in prepared {
+            let endpoint = route.endpoint;
+            #[cfg(feature = "traffic")]
+            let runtime = {
+                let route_traffic = match traffic
+                    .as_ref()
+                    .map(|traffic| {
+                        traffic.route(&endpoint, &route.traffic, &resources.get().registry())
+                    })
+                    .transpose()
+                {
+                    Ok(traffic) => traffic,
+                    Err(error) => return Err(build_failure(resources, error).await),
+                };
+                if let Some(traffic) = &route_traffic {
+                    traffic.register_handles(&endpoint, &mut traffic_handles);
+                }
+                RequestRuntime {
+                    traffic: route_traffic,
+                    ..runtime
+                }
             };
             router = router.route(&endpoint.path, managed_route(route.router, runtime));
         }
-        // All configuration and HTTP policy resolution precede resource I/O.
-        // Keep ownership through every later facade/CLI cancellation point,
-        // including a panic while finishing the router after startup succeeds.
-        let resources = OwnedResources::new(self.graph.start().await?);
         let health = resources.get().health_view();
+        #[cfg(feature = "traffic")]
+        let traffic_handles = Arc::new(traffic_handles);
         let state = AppState {
             registry: resources.get().registry(),
+            #[cfg(feature = "traffic")]
+            traffic: traffic_handles.clone(),
         };
         router = router
-            .route("/health/live", managed_route(axum::routing::get(|| async { Json(json!({"status": "alive"})) }), default_runtime.clone()))
+            .route("/health/live", managed_route(axum::routing::get(|| async { Json(json!({"status": "alive"})) }), live_runtime))
             .route("/health/ready", managed_route(axum::routing::get(move || {
                 let health = health.clone();
                 async move {
@@ -345,20 +738,50 @@ impl Api {
                     response.extensions_mut().insert(crate::error::PreserveErrorResponse);
                     response
                 }
-            }), default_runtime.clone()))
+            }), ready_runtime))
             .fallback(not_found
                 .layer(DefaultBodyLimit::max(self.config.max_body_bytes))
                 .layer(RequestBodyLimitLayer::new(self.config.max_body_bytes))
-                .layer(middleware::from_fn_with_state(default_runtime.clone(), request::manage)))
+                .layer(middleware::from_fn_with_state(not_found_runtime, request::manage)))
             // Set after every method has been registered/merged. Axum retains
             // native Allow and HEAD semantics outside our managed fallback.
             .method_not_allowed_fallback(method_not_allowed
                 .layer(DefaultBodyLimit::max(self.config.max_body_bytes))
                 .layer(RequestBodyLimitLayer::new(self.config.max_body_bytes))
-                .layer(middleware::from_fn_with_state(default_runtime, request::manage)));
-        let router: Router = router.with_state(state);
-        Ok(RunningApi { router, resources })
+                .layer(middleware::from_fn_with_state(method_runtime, request::manage)));
+        let mut router: Router = router.with_state(state);
+        if let Some(cors_layer) = cors_layer {
+            // Browser preflights carry no credentials. The CORS layer handles
+            // them outside protected dispatch; actual requests still verify.
+            router = router.layer(cors_layer);
+        }
+        Ok(RunningApi {
+            router,
+            resources,
+            #[cfg(feature = "traffic")]
+            traffic: traffic_handles,
+        })
     }
+}
+
+fn observed_runtime(
+    mut runtime: RequestRuntime,
+    metrics: Option<&Metrics>,
+    name: &str,
+    head_name: Option<&str>,
+) -> Result<RequestRuntime, AppError> {
+    if let Some(metrics) = metrics {
+        let register = |name: &str| {
+            metrics
+                .operation(OperationKind::Inbound, name)
+                .map_err(|_| AppError::Invalid("request metric catalog is invalid or full".into()))
+        };
+        runtime.metrics = Some(RequestMetricHandles {
+            primary: register(name)?,
+            head: head_name.map(register).transpose()?,
+        });
+    }
+    Ok(runtime)
 }
 
 fn managed_route(
@@ -381,6 +804,18 @@ async fn method_not_allowed() -> ApiError {
         "method_not_allowed",
         "Method is not allowed for this route.",
     )
+}
+
+async fn build_failure(resources: OwnedResources, initial: AppError) -> AppError {
+    let cleanup = match resources.shutdown().await {
+        Ok(failures) if failures.is_empty() => return initial,
+        Ok(failures) => AppError::Shutdown(failures),
+        Err(error) => error,
+    };
+    AppError::BuildCleanup {
+        initial: Box::new(initial),
+        cleanup: Box::new(cleanup),
+    }
 }
 
 /// The facade keeps the core's explicit cleanup owner until shutdown starts.
@@ -441,12 +876,18 @@ impl Drop for OwnedResources {
 pub struct RunningApi {
     router: Router,
     resources: OwnedResources,
+    #[cfg(feature = "traffic")]
+    traffic: Arc<crate::traffic::TrafficHandles>,
 }
 
 impl RunningApi {
     /// A clone for in-process testing. Drop all clones before shutdown.
     pub fn router(&self) -> Router {
         self.router.clone()
+    }
+    #[cfg(feature = "traffic")]
+    pub fn traffic(&self) -> &crate::traffic::TrafficHandles {
+        &self.traffic
     }
     pub fn resource_reports(&self) -> &[ResourceReport] {
         self.resources.get().reports()

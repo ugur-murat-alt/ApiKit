@@ -1,3 +1,4 @@
+use crate::trace_context::TraceContext;
 use std::future::Future;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -8,6 +9,7 @@ use tokio_util::sync::CancellationToken;
 pub struct OperationContext {
     deadline: Instant,
     cancellation: CancellationToken,
+    trace: Option<TraceContext>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -23,7 +25,19 @@ impl OperationContext {
         Self {
             deadline,
             cancellation,
+            trace: None,
         }
+    }
+
+    /// Attach validated correlation metadata to the same operation budget.
+    /// Trace data never changes identity, authorization or the deadline.
+    pub fn with_trace_context(mut self, trace: TraceContext) -> Self {
+        self.trace = Some(trace);
+        self
+    }
+
+    pub fn trace_context(&self) -> Option<&TraceContext> {
+        self.trace.as_ref()
     }
 
     pub fn deadline(&self) -> Instant {
@@ -31,7 +45,11 @@ impl OperationContext {
     }
 
     pub fn child(&self, deadline: Instant) -> Self {
-        Self::new(self.deadline.min(deadline), self.cancellation.child_token())
+        Self {
+            deadline: self.deadline.min(deadline),
+            cancellation: self.cancellation.child_token(),
+            trace: self.trace.clone(),
+        }
     }
 
     pub fn check(&self) -> Result<(), OperationError> {

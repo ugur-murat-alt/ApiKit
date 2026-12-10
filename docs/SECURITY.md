@@ -2,7 +2,7 @@
 
 ## Current behavior
 
-- Explicit `Access` declaration per route. Protected routes require a configured `Authorizer`; missing provider rejects configuration, not just requests. Actual verification, principal construction, tenant and resource permission checks must be implemented by the app. The demo is public and in-memory, not a production authentication example.
+- Explicit `Access` declaration per route. Protected routes require a configured `Authenticator` or legacy `Authorizer`; missing provider rejects configuration. Optional API-key/JWT/OIDC adapters establish the shared verified PrincipalContext; typed tenant/resource/owner policies require explicit registration or authoritative domain evaluation. A legacy Authorizer alone does not produce this context. The demo is public and in-memory, not a production authentication example.
 - Bound handler concurrency, input body size, handler time and CLI capture size/time. Do not advertise these as total connection, process RAM or stream limits. No TLS in the example; bind to loopback by default. Terminate TLS via a trusted proxy until a reviewed server TLS adapter exists.
 - Controlled `ApiError` messages use RFC 9457-compatible fields and request correlation. Unmanaged HTTP/extractor error bodies are replaced with generic safe detail without reading their contents. Never interpolate raw provider errors, passwords, tokens, PII, SQL parameters or stack traces into public errors. No CORS policy is enabled by default. Headers/query values and bodies are not logged by request middleware.
 - CLI `test --all` executes registered credential fixtures through the real authorizer and skips protected positive cases without fixtures/credentials and skips unsafe writes absent both explicit opt-ins. It returns an incomplete exit code if any case is skipped. Test data isolation is an application contract, not OS isolation. A GET handler must be side-effect free. Do not run tests with production dependencies. `call` prints a bounded response body with resolved-secret/common-field redaction; application-specific sensitive data can still appear, so fixtures and CI logs require appropriate handling. Read-only calls may still have external side effects if the handler violates HTTP semantics.
@@ -34,7 +34,7 @@ Standards to follow: RFC 9110 HTTP semantics, RFC 9111 caching, RFC 9457 problem
 - PostgreSQL adapter forces VerifyFull for TCP by default; explicit unencrypted test opt-out is only for disposable isolated DBs. SQLx driver URLs/config remain sensitive, never put them in diagnostic output. Unix sockets have separate trust semantics. No auto-migration.
 - Moka cache is explicitly application data, not automatic response caching. Callers own principal/tenant scoping, authorization and invalidation; byte weights are not hard RSS limits. Raw outbound HTTP client does not automatically enforce app-specific destination/response limits; configure these in application.
 - Trace captures static stage/outcome labels, not input payloads. App-provided stage names must not contain secrets. Real HTTP CLI tests use ephemeral loopback, proxies and redirects disabled, bounded payload and timeout.
-- OpenAPI export is a registered metadata subset, not complete authorization/schema proof. A missing `security` definition does not imply an endpoint is public; inspect `x-apikit-access`.
+- OpenAPI is a registered metadata subset, not complete authorization/schema proof. With an Authenticator, security metadata derives from the actual verifier and incompatible explicit declarations fail configuration. Legacy authorizers may remain unspecified; absence of `security` is not proof of public access. Inspect `x-apikit-access` and `x-apikit-verified-principal`.
 
 - Core startup handoff, facade lifetime and CLI loopback task lifetime retain one cleanup owner. Cancelling a wait does not authorize stopping resources beneath an active handler; the connection retains the application until work is dropped. Explicit shutdown returns failures; abandoned cleanup can only log them. All async cleanup requires a live Tokio runtime.
 - Core startup/cleanup budgets do not bound total server drain or undo committed database effects. Raw RunningResources direct drop still requires an explicit cleanup owner, and detached application tasks remain the application's responsibility.
@@ -45,3 +45,58 @@ Standards to follow: RFC 9110 HTTP semantics, RFC 9111 caching, RFC 9457 problem
 - Select dev/test/prod explicitly. Invalid profile, unreadable configured file, unknown fields, malformed environment overrides and invalid final limits fail closed. The config file is bounded and read explicitly; profile/map overrides replace maps wholesale. Do not place actual credentials in config files, aliases, dependency labels or environment-override JSON. Environment secret references are not automatically inferred from arbitrary strings.
 - SecretValue deliberately has no Serialize, Clone or plaintext Debug/Display; its owned buffer is zeroized on drop using zeroize. This does not wipe OS environment, driver buffers, copies, memory snapshots or logs. SecretRef Debug masks the provider/key. Provider and configuration errors carry safe categories without raw values. Explicit redact_secrets masks known literal values in already-bounded diagnostic strings only; it is not a general sensitive-data filter and does not protect transformed values or arbitrary app logs. Use static diagnostics and never pass secrets to user-visible errors.
 - Retry is disabled by default and never inferred from a route or driver. Only an explicit Repeatable assertion allows bounded retries for classified transient errors/attempt timeout. Deadline/cancellation, saturation, permanent error and open-circuit rejection do not retry. Timeouts cannot prove that external writes were not committed. Bulkheads do not enforce RSS or external driver pool limits. No implicit degraded-mode bypass, credential rotation, remote provider or production-write replay.
+
+## Verified authentication amendment (ADR 0011)
+
+- Never derive identity or tenant membership from unverified HTTP headers/decoded JWTs. Managed ingress removes existing principal extensions and, when an Authenticator is configured, previous TrustedScope on every route. Only configured trusted verification installs a principal; public/legacy-only routes have none. The public trusted-verifier constructor validates shape, not cryptographic proof.
+- Pin JWT issuer, API audience and asymmetric algorithm/key type; require expiration and a deliberate access-token discriminator. Validate key material with the crypto provider before publishing a JWKS snapshot. No signing service, symmetric JWT mode, token-directed key retrieval or implicit role/scope escalation.
+- OIDC uses pinned HTTPS discovery and same-origin JWKS unless administrator configuration adds an origin; no redirects/proxies or caller credential forwarding. Documents/keys, refresh concurrency, TTL/cooldown and caller budgets are bounded. Expired snapshots fail closed. In-date keys retain their configured lifetime; this is not instant revocation.
+- API-key references resolve through SecretProvider under the same deadline, with server-controlled identity and high-entropy key requirements. Duplicate matching material/provider failure fails closed. Errors/Debug do not expose credentials or principal values.
+- CORS stays disabled until configured. Only exact origins/methods/headers and explicit credential opt-in are supported. CORS does not enforce auth, tenant isolation or CSRF defenses. Real production issuer/TLS tests, dependency/security audits and stress acceptance remain open.
+
+Consumer and compatibility contract: [AUTHENTICATION.md](AUTHENTICATION.md).
+## Observability, audit and outbound amendment (ADR 0013)
+
+- Metric registration is bounded and deployment-owned. Raw paths/URLs, request/trace IDs, principals, tenant IDs, SQL text, cache keys and errors are excluded from metric labels. Scrape authorization and OpenTelemetry SDK transport/queue/shutdown are application-owned; no server/provider is installed by enabling a feature. Unknown pool waiters are omitted rather than reported as zero.
+- W3C context is strictly validated correlation data, never identity or trusted deadline. The runtime generates request IDs and local span IDs. Responses do not echo tracestate/baggage; managed outbound tracestate forwarding needs explicit destination trust. Static labels and typed error categories avoid driver diagnostics.
+- Audit identifiers are bounded/opaque and Debug-redacted; default delivery redacts actor/tenant/resource IDs. Preserving identifiers is explicit and does not license credentials/PII as identifiers. Typed records have no free-form payload/error metadata. There is no hidden retry/logging fallback or storage success claim; a timeout may leave persistence unknown. The sink owns access isolation, retention, integrity and durability.
+- Managed outbound egress uses finite exact HTTPS origins and conservative public-address filtering, with explicit pinned private-service opt-in. Every followed redirect remains same-origin; credentials cannot move to another origin. Proxy, native retry and decompression are disabled. HTTP/1 exchange permits span response bodies, and request permits span retries/backoff. These are not a hard OS socket/RSS bound. Raw legacy clients retain application-owned policy responsibility.
+- Shared OperationContext/ResilienceManager behavior is preserved: no inferred repeatability and no assumption that cancellation reverses a write. Inbound authorization and outbound network policy remain separate. See the [guide](OBSERVABILITY-OUTBOUND.md) for bounds and remaining production-network acceptance.
+## Optional traffic policies (ADR 0012)
+
+- TrustedScope is a bounded application assertion created after verification,
+  not a verifier. No Deserialize/header/IP/proxy fallback exists. Integrate the
+  verified PrincipalContext inside the authentication stage; preserve issuer and
+  tenant membership boundaries and reauthorize every cache hit/replay/304.
+- Namespaces and policy dimensions come from static configuration. New
+  coordination keys fail closed at capacity; live records are not evicted. Global
+  ingress quota counts denied credentials; scoped quotas run after authorization.
+  429 includes no-store and a conservative Retry-After; backend failure is not a
+  quota reset or permission to continue.
+- Pending and uncertain idempotency evidence never expires automatically.
+  Completion TTL defines a finite replay window, not exactly-once execution.
+  Timeout/cancellation/storage acknowledgement loss never proves rollback and
+  never authorizes a retry. Fenced reconciliation is an administrative operation
+  requiring authoritative business evidence; do not expose it using only a
+  client-supplied idempotency key. Local restart or remote persistence loss needs
+  an application-specific recovery policy.
+- Redis coordination requires namespace ACL ownership and explicit noeviction
+  deployment attestation; the adapter does not reconfigure servers. Ordinary
+  operations fail closed when the initialized namespace marker disappears or a
+  live admission member loses its value.
+  Persistence/failover is not atomic with external business effects. Isolated CI
+  tests only delete their own randomized keys and never flush the service.
+- HTTP cache is opt-in and scoped; protected routes cannot select public cache.
+  Public authenticated/scoped and cookie requests bypass with private/no-store;
+  unknown Vary, no-cache/no-store, Set-Cookie and streaming representations are not
+  stored. Set-Cookie responses also force private/no-store downstream, preserving
+  the cookie and no-transform directive. Only fresh complete representations can generate cached 304/HEAD.
+  Tenant scope requires that all authorized tenant members may share the result.
+  CacheAside invalidation is exact and instance-local; failed invalidation cannot
+  trigger repetition of the completed write. See [TRAFFIC](TRAFFIC.md).
+
+## Integrated identity, reuse and trace boundary
+
+Configured authentication is authoritative: no failure falls back to an external scope. Principal-scope keys and verified audit actors use one canonical issuer/subject encoding with an exact separate tenant. Tenant scope intentionally uses the application-wide TenantId; a custom multi-issuer verifier must map unrelated issuer-local tenant values safely. Missing tenants deny scoped traffic. Existing legacy assertions are trusted application code, not transport input.
+
+Cache/replay/304 authorize on every request; expiry is rechecked after dependency waits and before protected response delivery. A late 401, deadline or cancellation does not prove that an earlier mutation rolled back. Uncertain claims remain persistent and namespace migration must not erase evidence without reconciliation. The default OIDC source now uses managed public HTTPS/DNS/egress controls, with explicit custom-source responsibility for private enterprise services. TraceContext inside OperationContext is correlation only and never an authentication/deadline authority. Native CORS preflight remains outside managed request metrics/quotas.

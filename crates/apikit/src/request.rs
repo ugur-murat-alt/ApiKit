@@ -1,8 +1,12 @@
 use crate::{
+    auth::{AuthenticationError, Authenticator},
     error::normalize_response,
     policy::{BudgetScope, RequestBudget, ResolvedLimits},
     Access, ApiError, ApiResult, TraceCapture,
 };
+use apikit_core::identity::{AuthorizationPolicy, PrincipalContext};
+use apikit_core::metrics::{OperationMetrics, OperationObservation, OperationOutcome};
+use apikit_core::OperationContext;
 use async_trait::async_trait;
 use axum::{
     extract::{MatchedPath, Request, State},
@@ -95,6 +99,18 @@ pub(crate) struct RequestRuntime {
     pub budget: RequestBudget,
     pub access: Access,
     pub authorizer: Option<Arc<dyn Authorizer>>,
+    pub authenticator: Option<Arc<dyn Authenticator>>,
+    pub authorization: Option<AuthorizationPolicy>,
+    pub metrics: Option<RequestMetricHandles>,
+    #[cfg(feature = "traffic")]
+    pub traffic: Option<crate::traffic::RouteTraffic>,
+}
+
+/// Names are registered at router construction, never from an incoming URI.
+#[derive(Clone)]
+pub(crate) struct RequestMetricHandles {
+    pub primary: OperationMetrics,
+    pub head: Option<OperationMetrics>,
 }
 
 pub(crate) async fn manage(
@@ -102,6 +118,18 @@ pub(crate) async fn manage(
     mut request: Request,
     next: Next,
 ) -> Response {
+    // A context from another dispatch must never bypass this route's verifier.
+    // HTTP headers cannot populate this extension either. Public and legacy
+    // routes deliberately execute without a PrincipalContext.
+    request.extensions_mut().remove::<PrincipalContext>();
+    #[cfg(feature = "traffic")]
+    if runtime.authenticator.is_some() {
+        // Verified applications obtain traffic scope only from this dispatch's
+        // principal. Legacy applications retain their explicit trusted adapter.
+        request
+            .extensions_mut()
+            .remove::<crate::traffic::TrustedScope>();
+    }
     let started = Instant::now();
     let trace = request.extensions().get::<TraceCapture>().cloned();
     if let Some(trace) = &trace {
@@ -109,6 +137,9 @@ pub(crate) async fn manage(
     }
     // Correlation is generated here; untrusted client IDs are never logged.
     let id = uuid::Uuid::new_v4().to_string();
+    let trace_context = crate::extract_trace_context(request.headers())
+        .map(|parent| parent.child())
+        .unwrap_or_else(crate::TraceContext::new_root);
     let route = request
         .extensions()
         .get::<MatchedPath>()
@@ -117,6 +148,8 @@ pub(crate) async fn manage(
     let span = tracing::info_span!(
         "api_request",
         request_id = %id,
+        trace_id = %trace_context.trace_id(),
+        span_id = %trace_context.span_id(),
         method = %request.method(),
         route = %route,
     );
@@ -140,13 +173,27 @@ pub(crate) async fn manage(
         cancellation: cancellation.clone(),
         trace: trace.clone(),
         span: span.clone(),
+        metrics: runtime.metrics.as_ref().map(|handles| {
+            let handle = if request.method() == axum::http::Method::HEAD {
+                handles.head.as_ref().unwrap_or(&handles.primary)
+            } else {
+                &handles.primary
+            };
+            handle.start()
+        }),
         finished: false,
     };
-    request.extensions_mut().insert(RequestContext {
+    let context = RequestContext {
         id: id.clone(),
         deadline,
-    });
+    };
+    let operation = context
+        .operation_context(&cancellation)
+        .with_trace_context(trace_context.clone());
+    request.extensions_mut().insert(context);
+    request.extensions_mut().insert(operation.clone());
     request.extensions_mut().insert(cancellation.clone());
+    request.extensions_mut().insert(trace_context.clone());
 
     let (response, outcome) = async {
         if cancellation.is_cancelled() {
@@ -168,70 +215,197 @@ pub(crate) async fn manage(
             Ok(lease) => lease,
             Err(error) => return (error.into_response(), "rejected"),
         };
+        #[cfg(feature = "traffic")]
+        let budget = crate::integrations::OperationBudget::from_context(&operation);
         let dispatch = async {
+            #[cfg(feature = "traffic")]
+            if let Some(traffic) = &runtime.traffic {
+                if let Some(response) = traffic.admit_global(&budget).await {
+                    return response;
+                }
+            }
             if runtime.access != Access::Public {
                 if let Some(trace) = &trace {
                     trace.record("authorization", "started");
                 }
-                // Configuration checks reject this state; still fail closed if
-                // an internal caller ever constructs an incomplete runtime.
-                let Some(authorizer) = &runtime.authorizer else {
-                    if let Some(trace) = &trace {
-                        trace.record("authorization", "unavailable");
-                    }
-                    return ApiError::internal().into_response();
-                };
-                if let Err(error) = authorizer
-                    .authorize(request.headers(), &runtime.access)
-                    .await
-                {
+                let authorization =
+                    authorize_request(&runtime, &mut request, &operation, deadline_scope).await;
+                if let Err(response) = authorization {
                     if let Some(trace) = &trace {
                         trace.record("authorization", "rejected");
                     }
-                    return error.into_response();
+                    return response;
                 }
                 if let Some(trace) = &trace {
                     trace.record("authorization", "allowed");
                 }
             }
+            let principal = request.extensions().get::<PrincipalContext>().cloned();
             if let Some(trace) = &trace {
                 trace.record("dispatch", "started");
             }
             // Native Tower/Axum body limits, extractors and the handler execute
             // inside the same admission lease and absolute deadline as auth.
+            #[cfg(feature = "traffic")]
+            let response = if let Some(traffic) = &runtime.traffic {
+                traffic
+                    .dispatch(request, next, &budget, runtime.limits.max_body_bytes)
+                    .await
+            } else {
+                next.run(request).await
+            };
+            #[cfg(not(feature = "traffic"))]
             let response = next.run(request).await;
             if let Some(trace) = &trace {
                 trace.record("dispatch", "completed");
             }
+            // Cache and replay may finish after a store wait. A still-valid
+            // decision is required before releasing any protected response.
+            if let Err(error) = crate::auth::check_principal(principal.as_ref()) {
+                return error.into_response();
+            }
             response
         };
-        tokio::select! {
-            biased;
-            _ = cancellation.cancelled() => {
+        match operation.run(dispatch).await {
+            Err(crate::core::OperationError::Cancelled) => {
                 if let Some(trace) = &trace {
                     trace.record("cancellation", "requested");
                 }
                 (cancelled_error().into_response(), "cancelled")
             }
-            _ = tokio::time::sleep_until(deadline.into()) => {
+            Err(crate::core::OperationError::Deadline) => {
                 if let Some(trace) = &trace {
                     trace.record(deadline_scope.deadline_stage(), "exceeded");
                 }
-                (deadline_scope.deadline_error().into_response(), "deadline_exceeded")
+                (
+                    deadline_scope.deadline_error().into_response(),
+                    "deadline_exceeded",
+                )
             }
-            response = dispatch => (response, "completed"),
+            Ok(response) => (response, "completed"),
         }
     }
     .instrument(span)
     .await;
 
     let mut response = normalize_response(response, &id);
+    if response.status() == StatusCode::UNAUTHORIZED && runtime.access != Access::Public {
+        if let Some(authenticator) = &runtime.authenticator {
+            let challenge = authentication_response(
+                AuthenticationError::InvalidCredentials,
+                authenticator.security_scheme(),
+            );
+            if let Some(value) = challenge
+                .headers()
+                .get(axum::http::header::WWW_AUTHENTICATE)
+            {
+                response
+                    .headers_mut()
+                    .insert(axum::http::header::WWW_AUTHENTICATE, value.clone());
+            }
+        }
+    }
     response.headers_mut().insert(
         HeaderName::from_static("x-request-id"),
         HeaderValue::from_str(&id).expect("UUID is a valid header"),
     );
+    // A trace identifier is correlation data, never identity or an access grant.
+    // Do not echo the remote tracestate or arbitrary baggage into the response.
+    response.headers_mut().insert(
+        HeaderName::from_static("traceparent"),
+        HeaderValue::from_str(&trace_context.traceparent())
+            .expect("validated trace context is a valid header"),
+    );
     lifecycle.finish(&response, outcome);
     response
+}
+
+async fn authorize_request(
+    runtime: &RequestRuntime,
+    request: &mut Request,
+    context: &OperationContext,
+    deadline_scope: BudgetScope,
+) -> Result<(), Response> {
+    if let Some(authenticator) = &runtime.authenticator {
+        // Enforce the caller's context even for a custom verifier that forgets
+        // to use it internally. Neither verification nor authorization renews it.
+        let principal = context
+            .run(authenticator.authenticate(request.headers(), context))
+            .await
+            .map_err(|error| operation_response(error, deadline_scope))?
+            .map_err(|error| authentication_response(error, authenticator.security_scheme()))?;
+        principal.check_validity().map_err(|_| {
+            authentication_response(
+                AuthenticationError::InvalidCredentials,
+                authenticator.security_scheme(),
+            )
+        })?;
+        if matches!(&runtime.access, Access::Permission(permission) if !principal.has_permission(permission))
+        {
+            return Err(forbidden_response());
+        }
+        if let Some(policy) = &runtime.authorization {
+            // Object-specific policy is evaluated by app code after loading its
+            // authoritative ResourceContext. Missing resource data denies here.
+            policy
+                .authorize(&principal, None)
+                .map_err(|_| forbidden_response())?;
+        }
+        if let Some(authorizer) = &runtime.authorizer {
+            authorizer
+                .authorize_principal(&principal, request.headers(), &runtime.access)
+                .await
+                .map_err(IntoResponse::into_response)?;
+        }
+        // A slow application authorizer cannot admit a principal that expired
+        // while it was running, or dispatch after request cancellation.
+        context
+            .check()
+            .map_err(|error| operation_response(error, deadline_scope))?;
+        principal.check_validity().map_err(|_| {
+            authentication_response(
+                AuthenticationError::InvalidCredentials,
+                authenticator.security_scheme(),
+            )
+        })?;
+        #[cfg(feature = "traffic")]
+        if let Ok(scope) = crate::traffic::TrustedScope::from_principal(&principal) {
+            request.extensions_mut().insert(scope);
+        }
+        request.extensions_mut().insert(principal);
+        Ok(())
+    } else if let Some(authorizer) = &runtime.authorizer {
+        // Compatibility path: an existing authorizer retains its decision
+        // contract but cannot assert that a verified principal was produced.
+        if runtime.authorization.is_some() {
+            return Err(ApiError::internal().into_response());
+        }
+        authorizer
+            .authorize(request.headers(), &runtime.access)
+            .await
+            .map_err(IntoResponse::into_response)?;
+        context
+            .check()
+            .map_err(|error| operation_response(error, deadline_scope))
+    } else {
+        // Configuration rejects this state. Internal misuse must also deny.
+        Err(ApiError::internal().into_response())
+    }
+}
+
+fn operation_response(error: crate::core::OperationError, scope: BudgetScope) -> Response {
+    match error {
+        crate::core::OperationError::Cancelled => cancelled_error().into_response(),
+        crate::core::OperationError::Deadline => scope.deadline_error().into_response(),
+    }
+}
+
+fn authentication_response(error: AuthenticationError, scheme: crate::SecurityScheme) -> Response {
+    error.into_response(&scheme)
+}
+
+fn forbidden_response() -> Response {
+    ApiError::new(StatusCode::FORBIDDEN, "forbidden", "Access is denied.").into_response()
 }
 
 fn cancelled_error() -> ApiError {
@@ -249,6 +423,7 @@ struct RequestGuard {
     cancellation: RequestCancellation,
     trace: Option<TraceCapture>,
     span: tracing::Span,
+    metrics: Option<OperationObservation>,
     finished: bool,
 }
 
@@ -256,6 +431,17 @@ impl RequestGuard {
     fn finish(&mut self, response: &Response, outcome: &'static str) {
         self.finished = true;
         self.cancellation.cancel();
+        if let Some(metrics) = self.metrics.take() {
+            let measured = match outcome {
+                "cancelled" => OperationOutcome::Cancelled,
+                "deadline_exceeded" => OperationOutcome::Deadline,
+                "rejected" => OperationOutcome::Rejected,
+                _ if response.status().is_server_error() => OperationOutcome::ServerError,
+                _ if response.status().is_client_error() => OperationOutcome::ClientError,
+                _ => OperationOutcome::Success,
+            };
+            metrics.finish(measured);
+        }
         if let Some(trace) = &self.trace {
             trace.record(
                 "response_headers",
@@ -299,4 +485,18 @@ impl Drop for RequestGuard {
 #[async_trait]
 pub trait Authorizer: Send + Sync + 'static {
     async fn authorize(&self, headers: &HeaderMap, access: &Access) -> ApiResult<()>;
+
+    /// Called after credential verification and declared access requirements.
+    /// Existing implementations remain source-compatible. Override this method
+    /// to make additional decisions using the verified context; arbitrary HTTP
+    /// identity/tenant headers are never a substitute for its checked claims.
+    async fn authorize_principal(
+        &self,
+        principal: &PrincipalContext,
+        headers: &HeaderMap,
+        access: &Access,
+    ) -> ApiResult<()> {
+        let _ = principal;
+        self.authorize(headers, access).await
+    }
 }
