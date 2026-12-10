@@ -88,9 +88,7 @@ fn verified_until(
         ),
         tenant.map(|value| TenantId::new(value).unwrap()),
         [],
-        permitted
-            .then(|| Permission::new("records:read").unwrap())
-            .into_iter(),
+        permitted.then(|| Permission::new("records:read").unwrap()),
         AuthenticationMethod::Custom,
         expires_at,
     )

@@ -141,7 +141,7 @@ async fn observed_attempt_timeout_and_circuit_rejection_match_native_state() {
                 "dependency",
                 &context(50),
                 OperationMode::Once,
-                || pending::<Result<(), AttemptError>>()
+                pending::<Result<(), AttemptError>>,
             )
             .await,
         Err(ResilienceError::AttemptTimeout)

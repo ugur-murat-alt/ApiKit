@@ -16,6 +16,8 @@ Thirty new targeted regression cases cover identity/audit/trace, data/resilience
 
 Initial combined head `8782358` reached [run 48448038210](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48448038210). Committed locked resolution passed; rustfmt failed, so downstream jobs were skipped. Artifact `16355144005` was verified against SHA-256 `547f8ed4d316c135aa729c1e795a6eaff13ce28a001aea2ab4614880f55854a6` before applying its exact formatting output. No dependency correction, test assertion change or quality-gate relaxation was made. This source-only run does not verify the new regression behavior.
 
+Combined `c46b598` reached [run 48448277233](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48448277233). The source gate, all 31 feature combinations, all four real services and both Linux/Windows HTTP jobs passed. The 12 cross-module cases, 6 data-observation cases, new identity/audit/trace/resilience tests, 14-case OIDC suite and 12-case outbound suite were observed passing in the corresponding logs. Both core test suites passed, but strict core Clippy failed the same redundant test closure; the follow-up passes the existing function directly and removes redundant IntoIterator/Copy conversions without changing assertions. Whole-run success is not claimed for this revision; final-head results remain in PR #12 checks. Inherited rustls ring-provider, cache test-layout and pre-existing cache/coordination style warnings are not suppressed or used to weaken the existing gates.
+
 ## Source-PR evidence and historical correction records
 
 The sections below describe the independent source branches and earlier integrations, not the current combined head.

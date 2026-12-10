@@ -310,7 +310,7 @@ impl RateRule {
             limiter: Arc::new(
                 crate::rate_limit::RateLimiter::new(
                     self.backend.get(registry)?,
-                    self.policy.clone(),
+                    self.policy,
                     self.max_inflight,
                 )
                 .map_err(|_| invalid("invalid rate policy"))?,
