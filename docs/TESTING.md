@@ -12,9 +12,11 @@ The combined [.github/workflows/ci.yml](../.github/workflows/ci.yml) preserves t
 | `core` on Linux/Windows | All core targets and strict Clippy (`-D warnings`), independently of CLI compilation. |
 | `http-runtime` on Linux/Windows | Facade default/all-feature tests and all-feature Clippy, preserving the HTTP PR's independent scope. |
 | `verify` on Linux/Windows | Workspace default/all-feature tests, no-default facade check, all-feature Clippy and quickstart commands. Tests compile their own targets; redundant full-workspace `check` invocations are not required. |
+| `cli-generated-projects` on Linux/Windows | Generate all three profiles from the checkout, compile actual applications and execute loopback tests, registered 501 stubs, SQLite migrations, dev reload/cleanup and the same runner over a named live loopback target. |
+| `cli-migration-features` | Independently compile/test each CLI SQL driver without unrelated feature unification. |
 | `postgres-integration` | The otherwise ignored `postgres_service_smoke` explicitly runs against a disposable PostgreSQL 16 service. A default-suite ignore is not its verification. |
 
-Test jobs depend on passing committed-source checks. All validation Cargo commands use the committed lockfile; unlocked resolution is permitted only when producing a failed-gate correction artifact for review and a follow-up commit. The independent HTTP workflow was consolidated into the shared workflow without removing its jobs. No failed test is disabled or converted to success.
+Test jobs depend on passing committed-source checks. Workspace validation Cargo commands use the committed lockfile; unlocked workspace resolution is permitted only when producing a failed-gate correction artifact for review and a follow-up commit. Fresh generated projects intentionally create their own lockfiles on first build; subsequent locked builds verify that project solution. The independent HTTP workflow was consolidated into the shared workflow without removing its jobs. No failed test is disabled or converted to success.
 
 Quickstart smoke covers static `check`/`routes`, `doctor`, positive and negative tests, loopback HTTP, trace, OpenAPI export, all cases with writes allowed, external fixture registration and listing. `test --all` without `--allow-write` intentionally remains incomplete (exit 2) because the example includes POST cases, including negative requests. All write tests also require application isolation attestation.
 
@@ -45,6 +47,16 @@ Concurrency regressions use explicit notifications/channels with bounded waits. 
 CLI unit/integration suites exercise fresh resources for repeated writes, isolation rechecks, actual authorization/extractors over both transports, negative statuses and success/error schema selection. They cover status/header/JSON/schema failures together, runtime/cleanup exit precedence, retained assertion evidence, missing-secret preflight, invalid fixture/version/schema input, skipped/empty scope, bounded/redacted capture, route-pattern reports, JSON null/pointers and report-v1 conformance.
 
 The launcher tests exact Cargo artifact selection, build-failure behavior, argument/report validation, process ownership and bounded file fingerprints. Changed selection tests exact maps and conservative full fallback. Watch always rebuilds and runs the full suite; process timeout or interruption is not transaction rollback. See [CLI-RUNNER.md](CLI-RUNNER.md) for limits and the [report schema](../crates/apikit-cli/schemas/report-v1.schema.json).
+
+### Daily workflow acceptance (ADR 0014)
+
+The new `daily_runner` suite exercises bounded setup/teardown requests through both existing local transports, per-case state reset, setup failure/main suppression, continued teardown after failure, simultaneous assertion/cleanup evidence and complete preflight of step credentials. Custom SecretProvider tests cover safe references, redaction, deadlines and cancelled contexts. Owned loopback live targets verify authorization, fixed path scope, assertions, no local resource startup, no redirects and blocked writes/remote fixture steps.
+
+Launcher regressions cover generator admission/registration and non-overwrite behavior, Cargo flag/artifact selection, build/dev bounds and child stop/reap. Migration regressions prove offline plans do not resolve credentials, read-only status creates neither database nor ledger, apply requires every acknowledgement and native SQLite apply/checksum behavior is preserved.
+
+`crates/apikit-cli/tests/ci_workflows.py` is a CI process/project owner, not a second API test runner: it invokes the emitted app's existing `test` command for every API assertion. It generates and compiles minimal/SQL/enterprise projects on Linux and Windows, checks protected fixtures with a disposable CI-only key, executes generated routes and verifies missing domain code remains a failure. It also owns a local dev server, edits its source, verifies the changed response through named live mode, and checks the old server is gone after timeout. SQL migrations use private temporary SQLite files. No third-party target is contacted or production data modified.
+
+Existing 42 baseline jobs remain; two generated-project jobs and three independent CLI migration-driver jobs bring the workflow to 47 jobs. Job declarations are not passing evidence: consult the exact revision/run in VERIFICATION.
 
 ## Integration regressions
 

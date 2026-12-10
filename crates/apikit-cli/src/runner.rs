@@ -1,7 +1,8 @@
 //! Fixture inventory and explicit per-case application ownership.
 use crate::{
     inputs::{self, PreparedRequest, RequestSpec},
-    report::{CaseReport, CaseResult, TestReport},
+    report::{CaseReport, CaseResult, StepReport, TestReport},
+    RunnerServices,
     selection::{self, Selection},
     transport,
     validation::{PreparedChecks, ResponseChecks},
@@ -17,6 +18,24 @@ use std::{
 
 pub const FIXTURE_VERSION: u32 = 1;
 const MAX_CASES: usize = 1024;
+const MAX_STEPS: usize = 16;
+const MAX_PREPARED_BYTES: usize = 16 * 1024 * 1024;
+
+/// A bounded setup or teardown request through the same router and assertions.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FixtureStep {
+    pub request: RequestSpec,
+    pub expected: u16,
+    #[serde(default)]
+    pub checks: ResponseChecks,
+}
+
+impl FixtureStep {
+    pub fn new(request: RequestSpec, expected: u16) -> Self {
+        Self { request, expected, checks: ResponseChecks::default() }
+    }
+}
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -31,6 +50,10 @@ pub struct TestFixture {
     /// Explicitly disabled cases remain visible and make the run incomplete.
     #[serde(default)]
     pub skip: Option<String>,
+    #[serde(default)]
+    pub setup: Vec<FixtureStep>,
+    #[serde(default)]
+    pub teardown: Vec<FixtureStep>,
 }
 
 impl TestFixture {
@@ -42,6 +65,8 @@ impl TestFixture {
             checks: ResponseChecks::default(),
             depends_on: Vec::new(),
             skip: None,
+            setup: Vec::new(),
+            teardown: Vec::new(),
         }
     }
 }
@@ -94,6 +119,16 @@ impl TestSuite {
         let mut ids = BTreeSet::new();
         for case in &self.cases {
             case.request.validate().map_err(RunnerError::usage)?;
+            if case.setup.len() > MAX_STEPS || case.teardown.len() > MAX_STEPS {
+                return Err(RunnerError::usage("fixture setup/teardown exceeds 16 steps per phase"));
+            }
+            for step in case.setup.iter().chain(&case.teardown) {
+                step.request.validate().map_err(RunnerError::usage)?;
+                if !(100..=599).contains(&step.expected) {
+                    return Err(RunnerError::usage("fixture step expected status must be 100..=599"));
+                }
+                PreparedChecks::new(&step.checks, None).map_err(RunnerError::usage)?;
+            }
             if case.id.is_empty()
                 || case.id.len() > 128
                 || !case
@@ -180,7 +215,7 @@ impl std::error::Error for RunnerError {}
 
 /// Run fixtures against a fresh app and resource lifecycle for every selected
 /// case. The factory must select disposable resources; it is not a sandbox.
-/// No remote target is accepted. All cases execute sequentially.
+/// Live targets require the additive run_suite_with_services entry point. All cases execute sequentially.
 pub async fn run_suite<F>(
     factory: F,
     suite: TestSuite,
@@ -191,6 +226,19 @@ where
 {
     let api = factory();
     run_with_api(api, Some(&factory), suite, options).await
+}
+
+/// Run the same fixture engine with an explicit credential provider and,
+/// optionally, an authorized read-only HTTP target.
+pub async fn run_suite_with_services<F>(
+    factory: F,
+    suite: TestSuite,
+    options: RunOptions,
+    services: RunnerServices,
+) -> Result<TestReport, RunnerError>
+where F: Fn() -> Api,
+{
+    run_with_api_services(factory(), Some(&factory), suite, options, &services).await
 }
 
 pub(crate) fn find_endpoint<'a>(
@@ -275,6 +323,14 @@ struct Plan {
     request: Option<PreparedRequest>,
     checks: PreparedChecks,
     read_only: bool,
+    setup: Vec<StepPlan>,
+    teardown: Vec<StepPlan>,
+}
+
+struct StepPlan {
+    expected: u16,
+    request: PreparedRequest,
+    checks: PreparedChecks,
 }
 
 pub(crate) async fn run_with_api(
@@ -283,6 +339,19 @@ pub(crate) async fn run_with_api(
     suite: TestSuite,
     options: RunOptions,
 ) -> Result<TestReport, RunnerError> {
+    run_with_api_services(api, factory, suite, options, &RunnerServices::default()).await
+}
+
+pub(crate) async fn run_with_api_services(
+    api: Api,
+    factory: Option<&dyn Fn() -> Api>,
+    suite: TestSuite,
+    options: RunOptions,
+    services: &RunnerServices,
+) -> Result<TestReport, RunnerError> {
+    if options.local && services.live.is_some() {
+        return Err(RunnerError::usage("--local cannot be combined with --live"));
+    }
     if options.max_ms == Some(0) || !(1..=3_600_000).contains(&options.timeout_ms) {
         return Err(RunnerError::usage(
             "duration limits must be positive; timeout-ms must be at most 3600000",
@@ -333,6 +402,11 @@ pub(crate) async fn run_with_api(
     };
     let selected: BTreeSet<_> = selection.selected.iter().map(String::as_str).collect();
     let mut plans = Vec::new();
+    let credentials = apikit::core::OperationContext::new(
+        tokio::time::Instant::now() + Duration::from_millis(options.timeout_ms),
+        apikit::core::CancellationToken::new(),
+    );
+    let mut prepared_bytes = 0;
     // Preflight every selected input before resource startup. Missing secrets,
     // malformed schemas and typoed fixtures cannot leave an earlier write done.
     for fixture in suite
@@ -358,10 +432,28 @@ pub(crate) async fn run_with_api(
         let endpoint = endpoint.filter(|_| fixture.request.method != "HEAD");
         let checks = PreparedChecks::for_endpoint(&checks, endpoint, fixture.expected)
             .map_err(RunnerError::usage)?;
-        let read_only = fixture.request.read_only();
+        let has_steps = !fixture.setup.is_empty() || !fixture.teardown.is_empty();
+        if has_steps && (services.live.is_some() || factory.is_none()) {
+            return Err(RunnerError::usage("fixture setup/teardown requires a local per-case factory; live and shared modes cannot execute steps"));
+        }
+        if let Some(target) = &services.live {
+            target.url(&fixture.request.path).map_err(RunnerError::usage)?;
+        }
+        let read_only = fixture.request.read_only() && !has_steps;
         case.reason = fixture.skip;
+        if case.reason.is_none() && services.live.is_some() && !fixture.request.read_only() {
+            case.reason = Some("live tests are read-only; mutating methods are blocked".into());
+            case.error_code = Some("live_write_blocked");
+            case.hint = Some("Use an isolated local fixture with --allow-write for mutations.");
+        }
         if case.reason.is_none() && !read_only && !(options.allow_write && api.is_isolated_test()) {
-            case.reason = Some("write test requires isolated resources and --allow-write".into());
+            case.reason = Some("write test or fixture steps require isolated resources and --allow-write".into());
+            case.error_code = Some("write_not_enabled");
+            case.hint = Some("Select disposable resources in the app factory and explicitly use --allow-write.");
+        }
+        if case.reason.is_some() && case.error_code.is_none() {
+            case.error_code = Some("fixture_skipped");
+            case.hint = Some("Supply a runnable fixture; skipped coverage is incomplete.");
         }
         let request = if case.reason.is_some() {
             None
@@ -369,25 +461,38 @@ pub(crate) async fn run_with_api(
             Some(
                 fixture
                     .request
-                    .prepare(api.is_isolated_test(), options.allow_write)
-                    .map_err(RunnerError::usage)?,
+                    .prepare_with_provider(api.is_isolated_test(), options.allow_write, services.secret_provider.as_ref(), &credentials)
+                    .await.map_err(RunnerError::usage)?,
             )
         };
-        plans.push(Plan {
-            case,
-            request,
-            checks,
-            read_only,
-        });
+        if let Some(request) = &request { account_prepared(request, &mut prepared_bytes)?; }
+        let (setup, teardown) = if request.is_some() {
+            (prepare_steps(fixture.setup, &endpoints, services, &credentials, &mut prepared_bytes).await?,
+             prepare_steps(fixture.teardown, &endpoints, services, &credentials, &mut prepared_bytes).await?)
+        } else { (Vec::new(), Vec::new()) };
+        plans.push(Plan { case, request, checks, read_only, setup, teardown });
     }
     let deadline = Duration::from_millis(options.timeout_ms);
     let mut cases = Vec::with_capacity(plans.len());
-    let isolation = if factory.is_some() {
+    let isolation = if services.live.is_some() {
+        "remote_unverified"
+    } else if factory.is_some() {
         "per_case"
     } else {
         "shared"
     };
-    if let Some(factory) = factory {
+    if let Some(target) = &services.live {
+        // This app supplies only route metadata. No local Resource::start or
+        // factory setup is evidence about the remote deployment.
+        drop(api);
+        for mut plan in plans {
+            if let Some(request) = plan.request.take() {
+                let result = target.dispatch(request.request, deadline).await;
+                record_response(&mut plan.case, &plan.checks, result, &request.redactor);
+            }
+            cases.push(plan.case);
+        }
+    } else if let Some(factory) = factory {
         // The inventory-only instance was never started. Every case starts fresh.
         drop(api);
         for mut plan in plans {
@@ -412,15 +517,13 @@ pub(crate) async fn run_with_api(
             match case_api.build().await {
                 Ok(running) => {
                     let running = Arc::new(running);
-                    execute_plan(
-                        &mut plan.case,
-                        &plan.checks,
-                        &running,
-                        request,
-                        options.local,
-                        deadline,
-                    )
-                    .await;
+                    let setup_ok = execute_steps(&mut plan.case, std::mem::take(&mut plan.setup), &running, options.local, deadline, true).await;
+                    if setup_ok {
+                        execute_plan(&mut plan.case, &plan.checks, &running, request, options.local, deadline).await;
+                    }
+                    // Teardown is best-effort through every declared step even
+                    // after setup, assertion or earlier cleanup-step failure.
+                    execute_steps(&mut plan.case, std::mem::take(&mut plan.teardown), &running, options.local, deadline, false).await;
                     if transport::shutdown(running).await.is_err() {
                         plan.case.runtime_error("resource shutdown failed");
                     }
@@ -471,13 +574,12 @@ pub(crate) async fn run_with_api(
     } else {
         cases.extend(plans.into_iter().map(|plan| plan.case));
     }
-    Ok(TestReport::new(
-        cases,
-        options.local,
-        isolation,
-        inventory_total,
-        selection,
-    ))
+    let mut report = TestReport::new(cases, options.local, isolation, inventory_total, selection);
+    if let Some(target) = &services.live {
+        report.mode = "live_http";
+        report.target = Some(target.name().into());
+    }
+    Ok(report)
 }
 
 async fn execute_plan(
@@ -488,38 +590,83 @@ async fn execute_plan(
     local: bool,
     deadline: Duration,
 ) {
-    match transport::dispatch(
-        running.router(),
-        prepared.request,
-        local,
-        deadline,
-        Some(running.clone()),
-    )
-    .await
-    {
+    let result = transport::dispatch(running.router(), prepared.request, local, deadline, Some(running.clone())).await;
+    record_response(case, checks, result, &prepared.redactor);
+}
+
+fn record_response(
+    case: &mut CaseReport,
+    checks: &PreparedChecks,
+    result: Result<transport::ResponseData, String>,
+    redactor: &inputs::Redactor,
+) {
+    match result {
         Ok(response) => {
             case.actual = Some(response.status);
             case.duration_ms = Some(response.ms);
-            case.request_id = response
-                .headers
-                .get("x-request-id")
-                .and_then(|value| value.to_str().ok())
-                .map(|value| prepared.redactor.redact_str(value));
-            case.failures = checks.failures(
-                response.status,
-                case.expected,
-                &response.headers,
-                &response.body,
-                response.ms,
-            );
-            case.result = if case.failures.is_empty() {
-                CaseResult::Passed
-            } else {
-                CaseResult::Failed
-            };
+            case.request_id = response.headers.get("x-request-id").and_then(|value| value.to_str().ok()).map(|value| redactor.redact_str(value));
+            case.failures = checks.failures(response.status, case.expected, &response.headers, &response.body, response.ms)
+                .into_iter().map(|failure| redactor.redact_str(&failure)).collect();
+            case.result = if case.failures.is_empty() { CaseResult::Passed } else { CaseResult::Failed };
+            if !case.failures.is_empty() {
+                case.error_code = Some("assertion_failed");
+                case.hint = Some("Review expected status/schema/assertions; status success alone does not prove business behavior.");
+            }
             case.reason = case.failures.first().cloned();
             case.trace = response.trace;
         }
         Err(error) => case.runtime_error(error),
     }
+}
+
+fn account_prepared(prepared: &PreparedRequest, total: &mut usize) -> Result<(), RunnerError> {
+    use hyper::body::Body as _;
+    let body = prepared.request.body().size_hint().upper().unwrap_or(inputs::MAX_INPUT as u64) as usize;
+    let headers = prepared.request.headers().iter().map(|(name, value)| name.as_str().len() + value.as_bytes().len()).sum::<usize>();
+    *total = total.saturating_add(body).saturating_add(headers);
+    if *total > MAX_PREPARED_BYTES {
+        return Err(RunnerError::usage("prepared fixture requests exceed the 16 MiB suite limit; narrow the selected cases"));
+    }
+    Ok(())
+}
+
+async fn prepare_steps(
+    steps: Vec<FixtureStep>, endpoints: &[Endpoint], services: &RunnerServices,
+    context: &apikit::core::OperationContext, total: &mut usize,
+) -> Result<Vec<StepPlan>, RunnerError> {
+    let mut plans = Vec::with_capacity(steps.len());
+    for step in steps {
+        let endpoint = find_endpoint(endpoints, &step.request.method, &step.request.path)
+            .filter(|_| step.request.method != "HEAD");
+        let checks = PreparedChecks::for_endpoint(&step.checks, endpoint, step.expected).map_err(RunnerError::usage)?;
+        let request = step.request.prepare_with_provider(true, true, services.secret_provider.as_ref(), context)
+            .await.map_err(RunnerError::usage)?;
+        account_prepared(&request, total)?;
+        plans.push(StepPlan { expected: step.expected, request, checks });
+    }
+    Ok(plans)
+}
+
+async fn execute_steps(
+    parent: &mut CaseReport, steps: Vec<StepPlan>, running: &Arc<apikit::RunningApi>,
+    local: bool, deadline: Duration, setup: bool,
+) -> bool {
+    let mut ok = true;
+    for (index, step) in steps.into_iter().enumerate() {
+        let mut case = CaseReport::pending(String::new(), step.request.request.method().to_string(), "<fixture-step>".into(), step.expected);
+        if !setup || ok {
+            execute_plan(&mut case, &step.checks, running, step.request, local, deadline).await;
+            if case.result != CaseResult::Passed {
+                ok = false;
+                parent.runtime_error(if setup { "fixture setup step failed; main request was not executed" } else { "fixture teardown step failed" });
+                parent.error_code = Some(if setup { "fixture_setup_failed" } else { "fixture_teardown_failed" });
+                parent.hint = Some("Inspect setup/teardown step results; resource shutdown is still attempted.");
+            }
+        } else {
+            case.reason = Some("earlier setup step failed".into());
+        }
+        let report = StepReport::from_case(index + 1, case);
+        if setup { parent.setup.push(report); } else { parent.teardown.push(report); }
+    }
+    ok
 }

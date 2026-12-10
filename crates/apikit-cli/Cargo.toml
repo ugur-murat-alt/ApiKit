@@ -12,6 +12,12 @@ name = "apikit_cli"
 name = "apikit"
 path = "src/bin/apikit.rs"
 
+[features]
+default = []
+migrate-sqlite = ["apikit/sqlite", "apikit/sql-migrate"]
+migrate-postgres = ["apikit/postgres", "apikit/sql-migrate"]
+migrate-mysql = ["apikit/mysql", "apikit/sql-migrate"]
+
 [dependencies]
 apikit.workspace = true
 clap.workspace = true

@@ -9,6 +9,8 @@ use apikit::{
         http::{header, HeaderMap, HeaderName, HeaderValue, Method, Request},
     },
     origin_uri,
+    core::OperationContext,
+    secrets::{resolve_secret, SecretProvider, SecretRef, SecretValue},
 };
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
@@ -34,6 +36,8 @@ const REDACTED: &str = "[REDACTED]";
 pub enum HeaderSource {
     Literal(String),
     Env { env: String },
+    Secret { secret: SecretRef },
+    BearerSecret { bearer_secret: SecretRef },
 }
 
 impl fmt::Debug for HeaderSource {
@@ -41,6 +45,8 @@ impl fmt::Debug for HeaderSource {
         f.write_str(match self {
             Self::Literal(_) => "Literal([REDACTED])",
             Self::Env { .. } => "Env([REDACTED])",
+            Self::Secret { .. } => "Secret([REDACTED])",
+            Self::BearerSecret { .. } => "BearerSecret([REDACTED])",
         })
     }
 }
@@ -110,6 +116,45 @@ impl RequestSpec {
 
     pub fn prepare(&self, isolated: bool, allow_write: bool) -> Result<PreparedRequest, String> {
         self.prepare_with(isolated, allow_write, |name| std::env::var(name).ok())
+    }
+
+    /// Resolve credentials through the existing provider under one caller-owned
+    /// deadline. All inputs are structurally checked before provider I/O.
+    pub async fn prepare_with_provider(
+        &self,
+        isolated: bool,
+        allow_write: bool,
+        provider: &dyn SecretProvider,
+        context: &OperationContext,
+    ) -> Result<PreparedRequest, String> {
+        self.validate()?;
+        if !self.read_only() && !(isolated && allow_write) {
+            return Err("write requests require --allow-write and application-selected isolated test resources".into());
+        }
+        let mut references = BTreeMap::new();
+        for source in self.headers.values() {
+            match source {
+                HeaderSource::Literal(_) => {}
+                HeaderSource::Env { env } => {
+                    references.insert(env.clone(), SecretRef::parse(&format!("env:{env}"))
+                        .map_err(|_| "invalid provider environment reference; use an uppercase environment name")?);
+                }
+                HeaderSource::Secret { secret } | HeaderSource::BearerSecret { bearer_secret: secret } => {
+                    references.insert(reference_key(secret), secret.clone());
+                }
+            }
+        }
+        if let Some(env) = &self.bearer_env {
+            references.insert(env.clone(), SecretRef::parse(&format!("env:{env}"))
+                .map_err(|_| "invalid provider environment reference; use an uppercase environment name")?);
+        }
+        let mut resolved: BTreeMap<String, SecretValue> = BTreeMap::new();
+        for (key, reference) in references {
+            let value = resolve_secret(provider, &reference, context).await
+                .map_err(|_| "credential resolution failed or exceeded deadline")?;
+            resolved.insert(key, value);
+        }
+        self.prepare_with(isolated, allow_write, |name| resolved.get(name).map(|value| value.expose().to_owned()))
     }
 
     fn prepare_with(
@@ -188,6 +233,22 @@ impl RequestSpec {
                     redactor.capture_header(name.as_str(), &value);
                     value
                 }
+                HeaderSource::Secret { secret } | HeaderSource::BearerSecret { bearer_secret: secret } => {
+                    let value = resolve(&reference_key(secret))
+                        .ok_or("secret provider references require asynchronous provider resolution")?;
+                    if value.is_empty() || value.len() > MAX_HEADER_VALUE {
+                        return Err("secret value is empty or exceeds the header limit".into());
+                    }
+                    let value = if matches!(source, HeaderSource::BearerSecret { .. }) {
+                        if name != header::AUTHORIZATION || !value.bytes().all(|byte| byte.is_ascii_graphic()) {
+                            return Err("bearer secret requires authorization and a single ASCII token".into());
+                        }
+                        redactor.add(value.clone());
+                        format!("Bearer {value}")
+                    } else { value };
+                    redactor.capture_header(name.as_str(), &value);
+                    value
+                }
             };
             let mut value = checked_header_value(&value)?;
             // http's Debug output also honors this, including custom credential headers.
@@ -228,6 +289,33 @@ impl RequestSpec {
         *request.headers_mut() = headers;
         Ok(PreparedRequest { request, redactor })
     }
+}
+
+fn reference_key(reference: &SecretRef) -> String {
+    format!("{}:{}", reference.provider(), reference.key())
+}
+
+/// Add provider-backed header references without echoing values in diagnostics.
+pub fn add_secret_headers(
+    headers: &mut BTreeMap<String, HeaderSource>,
+    references: &[String],
+    bearer: Option<&str>,
+) -> Result<(), String> {
+    for value in references {
+        let (name, reference) = value.split_once('=').ok_or("secret header must be NAME=PROVIDER:KEY")?;
+        let name = checked_header_name(name)?.as_str().to_owned();
+        let secret = SecretRef::parse(reference).map_err(|_| "invalid secret provider reference")?;
+        if headers.insert(name, HeaderSource::Secret { secret }).is_some() {
+            return Err("duplicate request header (names are case-insensitive)".into());
+        }
+    }
+    if let Some(reference) = bearer {
+        let bearer_secret = SecretRef::parse(reference).map_err(|_| "invalid secret provider reference")?;
+        if headers.insert("authorization".into(), HeaderSource::BearerSecret { bearer_secret }).is_some() {
+            return Err("duplicate authorization credential".into());
+        }
+    }
+    Ok(())
 }
 
 fn checked_header_name(name: &str) -> Result<HeaderName, String> {

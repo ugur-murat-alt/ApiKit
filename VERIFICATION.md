@@ -1,6 +1,14 @@
 # APIKit 0.2 verification
 
-## Current integration — PRs #9, #10 and #11
+## Current CLI development workflow — ADR 0014
+
+Base main: `6c45df09cc0177f2991fa6bca8173c607a760b07` (merged PR #12). Branch: `feat/cli-daily-workflow`. This increment stays in apikit-cli, bundled templates, CI and related documents; SDK generation, contract compatibility and core performance are not changed. See [ADR 0014](docs/adr/0014-cli-development-workflows.md) and [CLI-RUNNER](docs/CLI-RUNNER.md).
+
+Source implements new/add/generate, minimal/SQL/enterprise applications, exact-artifact build/dev, named authorized read-only live tests, shared SecretProvider credentials, bounded isolated fixture setup/teardown, additive machine reports and optional SQLx migration drivers. The existing 42 baseline quality gates are retained; generated-project Linux/Windows and three independent CLI driver checks add five jobs (47 total).
+
+Authoring checks: source/API review, preserved workflow gates, TOML/JSON/YAML parsing, Python syntax and git diff inspection. Cargo/rustfmt are unavailable locally, so no local Rust compile/test/clippy result is claimed. Comprehensive compilation, execution, formatting and locked resolution belong to the PR's GitHub CI. Initial CI is pending; declarations and source tests are not passing evidence. No merge or package publication is performed.
+
+## Historical integration — PRs #9, #10 and #11
 
 Base main: `82c80d3b99e07bc6f110a76e2e79f4282f157c5d`. Branch: `integration/pr-9-10-11`. Source histories are preserved; no merge to main or package publication is performed. [Integration decisions and regression mapping](docs/INTEGRATION-PRS-9-10-11.md).
 
@@ -158,7 +166,7 @@ This is retained historical evidence from [that main report](https://github.com/
 - Async cleanup needs a live Tokio runtime and cooperative adapters. Raw `RunningResources` drop is not explicit shutdown. The facade retains ownership, but callers should await shutdown to inspect errors; runtime/process exit and non-yielding/blocking work cannot receive a cleanup guarantee.
 - The resource cleanup budget starts when cleanup begins. Total graceful HTTP/server/response-stream drain and total CLI suite duration remain separate, unimplemented bounds. Cancellation cannot undo committed external effects.
 - Recovery is explicit/in-place and probes the whole graph; it cannot recover a failed-start handle, replace registry handles, retry writes or create a monitor/backoff policy. TaskSupervisor does not discover arbitrary detached tasks or establish a process-memory limit.
-- Factories must choose disposable dependencies; shared external stores are not reset automatically. Remote live/TLS/proxy tests, automatic property/fault generation, shared typed secret provider and complete contract generation/compatibility remain pending.
+- Factories must choose disposable dependencies; shared external stores are not reset automatically. Named authorized read-only live tests and shared CLI SecretProvider integration are implemented in ADR 0014. Production TLS/proxy acceptance, automatic property/fault generation, transactional fixture adapters and complete contract generation/compatibility remain pending.
 - MIT OR Apache-2.0 is inherited from main. Publication/package-name decisions and a stable release remain outside this integration; all packages remain unpublished.
 
 ## ADR 0009 data/cache adapter increment
