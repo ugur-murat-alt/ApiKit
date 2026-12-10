@@ -17,9 +17,19 @@ substitutes for passing the committed revision.
 
 Local work consists of source/ownership review, Python/JSON/TOML validation and
 git whitespace checks. Rust/Cargo/rustfmt are unavailable in this execution
-environment; no local Rust build/test/clippy is claimed. Exact observed CI results
-will be added here after execution. Initial source-size output is provisional
-until common formatting and per-file measurement drift checks pass.
+environment; no local Rust build/test/clippy is claimed.
+
+Initial reference run [48565245430](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48565245430)
+on `b9355bd` failed the standalone lock/format gates, before application jobs.
+The actual Cargo/rustfmt output was downloaded from artifact `16413719814` and
+its SHA-256 verified as
+`11a48e3e1e01f81c98e566d2e9447ab697a5cdd407ee3fb4e0a5a25412d758b5`.
+The independent workspace prunes unused root-only feature packages and includes
+its actual three members and the raw Redis script dependency. The root lockfile
+is unchanged. Source corrections are applied and the classified measurement is
+regenerated after the same rustfmt, while compilation and behavior evidence
+remain pending the subsequent committed revision. Skipped reference jobs in
+that initial run are not successful tests.
 
 The 80% reduction target, full product parity and production readiness remain
 open. [Reference composition/findings](docs/REFERENCE-API.md),

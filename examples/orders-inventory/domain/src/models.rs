@@ -88,7 +88,9 @@ pub struct CreateOrder {
 impl CreateOrder {
     pub fn validate(&self) -> Result<(), DomainError> {
         if self.items.is_empty() || self.items.len() > MAX_ITEMS {
-            return Err(DomainError::Invalid("an order requires 1 to 20 distinct items"));
+            return Err(DomainError::Invalid(
+                "an order requires 1 to 20 distinct items",
+            ));
         }
         let mut products = BTreeSet::new();
         for item in &self.items {
@@ -147,7 +149,9 @@ pub struct AdjustStock {
 impl AdjustStock {
     pub fn validate(&self) -> Result<(), DomainError> {
         if self.delta == 0 || !(-MAX_STOCK..=MAX_STOCK).contains(&self.delta) {
-            return Err(DomainError::Invalid("stock delta must be nonzero and bounded"));
+            return Err(DomainError::Invalid(
+                "stock delta must be nonzero and bounded",
+            ));
         }
         Ok(())
     }
@@ -175,7 +179,9 @@ pub fn validate_id(value: &str) -> Result<(), DomainError> {
 
 pub fn validate_request_key(value: &str) -> Result<(), DomainError> {
     if value.is_empty() || value.len() > 128 || !value.bytes().all(|b| b.is_ascii_graphic()) {
-        return Err(DomainError::Invalid("Idempotency-Key must contain 1 to 128 visible ASCII bytes"));
+        return Err(DomainError::Invalid(
+            "Idempotency-Key must contain 1 to 128 visible ASCII bytes",
+        ));
     }
     Ok(())
 }
@@ -203,16 +209,34 @@ mod tests {
 
     #[test]
     fn canonical_business_key_ignores_line_order_but_preserves_quantity() {
-        let input = CreateOrder { items: vec![item(2, 1), item(1, 2)] };
-        let reversed = CreateOrder { items: vec![item(1, 2), item(2, 1)] };
-        let changed = CreateOrder { items: vec![item(1, 3), item(2, 1)] };
-        assert_eq!(input.canonical_request().unwrap(), reversed.canonical_request().unwrap());
-        assert_ne!(input.canonical_request().unwrap(), changed.canonical_request().unwrap());
+        let input = CreateOrder {
+            items: vec![item(2, 1), item(1, 2)],
+        };
+        let reversed = CreateOrder {
+            items: vec![item(1, 2), item(2, 1)],
+        };
+        let changed = CreateOrder {
+            items: vec![item(1, 3), item(2, 1)],
+        };
+        assert_eq!(
+            input.canonical_request().unwrap(),
+            reversed.canonical_request().unwrap()
+        );
+        assert_ne!(
+            input.canonical_request().unwrap(),
+            changed.canonical_request().unwrap()
+        );
     }
 
     #[test]
     fn invalid_orders_never_reach_database() {
-        for items in [vec![], vec![item(1, 0)], vec![item(1, 1001)], vec![item(1, 1), item(1, 2)], vec![item(1, 1); 21]] {
+        for items in [
+            vec![],
+            vec![item(1, 0)],
+            vec![item(1, 1001)],
+            vec![item(1, 1), item(1, 2)],
+            vec![item(1, 1); 21],
+        ] {
             assert!(CreateOrder { items }.validate().is_err());
         }
         assert!(validate_request_key(" ").is_err());

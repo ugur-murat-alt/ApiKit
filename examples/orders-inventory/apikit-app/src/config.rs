@@ -16,8 +16,14 @@ impl Settings {
         if !valid_schema(&schema) {
             return Err("ORDER_SCHEMA must contain 1-48 lowercase letters, digits or underscores, starting with a letter");
         }
-        let namespace = env::var("ORDER_CACHE_NAMESPACE").unwrap_or_else(|_| "orders-reference-v1".into());
-        if namespace.is_empty() || namespace.len() > 56 || !namespace.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_')) {
+        let namespace =
+            env::var("ORDER_CACHE_NAMESPACE").unwrap_or_else(|_| "orders-reference-v1".into());
+        if namespace.is_empty()
+            || namespace.len() > 56
+            || !namespace
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+        {
             return Err("ORDER_CACHE_NAMESPACE must be a bounded deployment-owned identifier");
         }
         let isolated = flag("ORDER_TEST_ISOLATION")?;
@@ -26,7 +32,10 @@ impl Settings {
             return Err("ORDER_TEST_ISOLATION requires ORDER_ALLOW_TEST_DATABASE=1 and disposable loopback services");
         }
         Ok(Self {
-            schema, namespace, isolated, allow_test,
+            schema,
+            namespace,
+            isolated,
+            allow_test,
             rate_limit: number("ORDER_RATE_LIMIT", 120, 1, 10_000)?,
             rate_window: Duration::from_secs(number("ORDER_RATE_WINDOW_SECONDS", 60, 1, 3600)?),
         })
@@ -44,9 +53,12 @@ impl Settings {
 }
 
 pub fn valid_schema(value: &str) -> bool {
-    !value.is_empty() && value.len() <= 48
+    !value.is_empty()
+        && value.len() <= 48
         && value.as_bytes()[0].is_ascii_lowercase()
-        && value.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
+        && value
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
 }
 
 fn flag(name: &str) -> Result<bool, &'static str> {
@@ -58,8 +70,14 @@ fn flag(name: &str) -> Result<bool, &'static str> {
 }
 
 fn number(name: &str, default: u64, min: u64, max: u64) -> Result<u64, &'static str> {
-    let value = env::var(name).map_or(Ok(default), |v| v.parse().map_err(|_| "invalid numeric configuration"))?;
-    if (min..=max).contains(&value) { Ok(value) } else { Err("numeric configuration outside supported bounds") }
+    let value = env::var(name).map_or(Ok(default), |v| {
+        v.parse().map_err(|_| "invalid numeric configuration")
+    })?;
+    if (min..=max).contains(&value) {
+        Ok(value)
+    } else {
+        Err("numeric configuration outside supported bounds")
+    }
 }
 
 /// This guard is deliberately run at resource startup, keeping contract export offline.
@@ -72,6 +90,9 @@ pub fn require_loopback(name: &str) -> Result<(), apikit::core::ResourceError> {
         Some(url::Host::Domain("localhost")) => true,
         _ => false,
     };
-    if loopback { Ok(()) } else { Err(apikit::core::ResourceError) }
+    if loopback {
+        Ok(())
+    } else {
+        Err(apikit::core::ResourceError)
+    }
 }
-

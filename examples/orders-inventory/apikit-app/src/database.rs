@@ -1,14 +1,28 @@
 use crate::resources::{select_schema, Services};
-use apikit::{integrations::{sql::{self, SqlError}, OperationBudget}, prelude::*};
+use apikit::{
+    integrations::{
+        sql::{self, SqlError},
+        OperationBudget,
+    },
+    prelude::*,
+};
 use orders_domain::DomainError;
-use std::{future::Future, pin::Pin, sync::{Arc, Mutex}};
+use std::{
+    future::Future,
+    pin::Pin,
+    sync::{Arc, Mutex},
+};
 
 pub type DomainFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, DomainError>> + Send + 'a>>;
 
 /// Adapter for the current SQL helper's fixed SqlError callback.
 /// A domain error escapes only after the helper confirms rollback. Unknown
 /// commit/rollback results always take precedence over the original business error.
-pub async fn transaction<T, F>(services: &Services, budget: &OperationBudget, action: F) -> ApiResult<T>
+pub async fn transaction<T, F>(
+    services: &Services,
+    budget: &OperationBudget,
+    action: F,
+) -> ApiResult<T>
 where
     T: Send,
     F: for<'a> FnOnce(&'a mut sqlx::PgConnection) -> DomainFuture<'a, T> + Send + 'static,
@@ -48,14 +62,27 @@ where
 pub fn domain_error(error: DomainError) -> ApiError {
     match error {
         DomainError::Invalid(message) => ApiError::invalid(message),
-        DomainError::NotFound => ApiError::new(StatusCode::NOT_FOUND, "not_found", "Resource not found."),
-        DomainError::InsufficientStock => ApiError::new(StatusCode::CONFLICT, "insufficient_stock", "Insufficient available stock."),
-        DomainError::IdempotencyConflict => ApiError::new(StatusCode::CONFLICT, "idempotency_conflict", "This business request key already identifies different order items."),
+        DomainError::NotFound => {
+            ApiError::new(StatusCode::NOT_FOUND, "not_found", "Resource not found.")
+        }
+        DomainError::InsufficientStock => ApiError::new(
+            StatusCode::CONFLICT,
+            "insufficient_stock",
+            "Insufficient available stock.",
+        ),
+        DomainError::IdempotencyConflict => ApiError::new(
+            StatusCode::CONFLICT,
+            "idempotency_conflict",
+            "This business request key already identifies different order items.",
+        ),
         DomainError::Database => unavailable(),
     }
 }
 
 pub fn unavailable() -> ApiError {
-    ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "dependency_unavailable", "A required dependency is unavailable.")
+    ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "dependency_unavailable",
+        "A required dependency is unavailable.",
+    )
 }
-

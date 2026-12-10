@@ -6,12 +6,19 @@ type ProductRow = (String, String, i32, i32);
 type OrderRow = (String, String, i32, String, i32, i32);
 
 fn product((id, name, price_minor, available): ProductRow) -> Product {
-    Product { id, name, price_minor, available }
+    Product {
+        id,
+        name,
+        price_minor,
+        available,
+    }
 }
 
 fn validate_fetch_limit(limit: u32) -> Result<(), DomainError> {
     if !(1..=201).contains(&limit) {
-        return Err(DomainError::Invalid("fetch limit must be between 1 and 201"));
+        return Err(DomainError::Invalid(
+            "fetch limit must be between 1 and 201",
+        ));
     }
     Ok(())
 }
@@ -62,7 +69,11 @@ pub async fn catalog_product(
     .await
     .map_err(|_| DomainError::Database)?
     .ok_or(DomainError::NotFound)?;
-    Ok(CatalogProduct { id, name, price_minor })
+    Ok(CatalogProduct {
+        id,
+        name,
+        price_minor,
+    })
 }
 
 /// SQL predicates and the complete key order agree with APIKit's app-supplied
@@ -78,7 +89,9 @@ pub async fn list_products(
     validate_identity(tenant, None)?;
     validate_fetch_limit(fetch_limit)?;
     if min_price.is_some_and(|value| !(0..=MAX_PRICE_MINOR).contains(&value)) {
-        return Err(DomainError::Invalid("minimum price is outside the allowed range"));
+        return Err(DomainError::Invalid(
+            "minimum price is outside the allowed range",
+        ));
     }
     if let Some(key) = after {
         key.validate()?;
@@ -180,7 +193,9 @@ pub async fn create_order(
         total_minor = price
             .checked_mul(item.quantity)
             .and_then(|line| total_minor.checked_add(line))
-            .ok_or(DomainError::Invalid("order total exceeds the supported minor-unit range"))?;
+            .ok_or(DomainError::Invalid(
+                "order total exceeds the supported minor-unit range",
+            ))?;
         items.push(OrderLine {
             product_id: item.product_id.clone(),
             quantity: item.quantity,
@@ -225,17 +240,31 @@ pub async fn create_order(
     .await
     .map_err(|_| DomainError::Database)?;
     append_audit(connection, tenant, actor, "order.created", &id, &audit).await?;
-    Ok(Order { id, status: "confirmed".into(), total_minor, items })
+    Ok(Order {
+        id,
+        status: "confirmed".into(),
+        total_minor,
+        items,
+    })
 }
 
 fn orders_from_rows(rows: Vec<OrderRow>) -> Vec<Order> {
     let mut orders: Vec<Order> = Vec::new();
     for (id, status, total_minor, product_id, quantity, unit_price_minor) in rows {
-        let item = OrderLine { product_id, quantity, unit_price_minor };
+        let item = OrderLine {
+            product_id,
+            quantity,
+            unit_price_minor,
+        };
         if let Some(order) = orders.last_mut().filter(|order| order.id == id) {
             order.items.push(item);
         } else {
-            orders.push(Order { id, status, total_minor, items: vec![item] });
+            orders.push(Order {
+                id,
+                status,
+                total_minor,
+                items: vec![item],
+            });
         }
     }
     orders
@@ -316,7 +345,10 @@ pub async fn adjust_stock(
     .map_err(|_| DomainError::Database)?
     .ok_or(DomainError::NotFound)?;
     let mut result = product(existing);
-    let available = result.available.checked_add(delta).ok_or(DomainError::Database)?;
+    let available = result
+        .available
+        .checked_add(delta)
+        .ok_or(DomainError::Database)?;
     if available < 0 {
         return Err(DomainError::InsufficientStock);
     }
@@ -383,7 +415,12 @@ pub async fn list_audit(
     rows.into_iter()
         .map(|(id, action, resource_id, record)| {
             let record = serde_json::from_str(&record).map_err(|_| DomainError::Database)?;
-            Ok(AuditEntry { id, action, resource_id, record })
+            Ok(AuditEntry {
+                id,
+                action,
+                resource_id,
+                record,
+            })
         })
         .collect()
 }

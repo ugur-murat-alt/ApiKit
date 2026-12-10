@@ -14,12 +14,16 @@ mod tests {
         let base_path = std::env::var("ORDER_SDK_BASE_URL").expect("owned SDK server");
         assert!(base_path.starts_with("http://127.0.0.1:"));
         let mut headers = HeaderMap::new();
-        let mut credential = HeaderValue::from_str(&std::env::var(key).expect("explicit test key")).unwrap();
+        let mut credential =
+            HeaderValue::from_str(&std::env::var(key).expect("explicit test key")).unwrap();
         credential.set_sensitive(true);
         headers.insert("x-api-key", credential);
         // ADR 0019 records the missing Contract header-parameter API. Consumers
         // explicitly configure this required runtime header; no spec is patched.
-        headers.insert("idempotency-key", HeaderValue::from_static("rust-sdk-order"));
+        headers.insert(
+            "idempotency-key",
+            HeaderValue::from_static("rust-sdk-order"),
+        );
         Configuration {
             base_path,
             client: reqwest::Client::builder()
@@ -39,23 +43,47 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(25), async {
             let before = default_api::get_product(&config, PRODUCT).await.unwrap();
             assert_eq!(before.id, PRODUCT);
-            let input = serde_json::from_value(json!({"items":[{"product_id":PRODUCT,"quantity":2}]})).unwrap();
+            let input =
+                serde_json::from_value(json!({"items":[{"product_id":PRODUCT,"quantity":2}]}))
+                    .unwrap();
             let created = default_api::create_order(&config, input).await.unwrap();
             assert_eq!(created.total_minor, 200);
             assert_eq!(created.status, "confirmed");
             let read = default_api::get_order(&config, &created.id).await.unwrap();
             assert_eq!(read.id, created.id);
-            let again = serde_json::from_value(json!({"items":[{"product_id":PRODUCT,"quantity":2}]})).unwrap();
+            let again =
+                serde_json::from_value(json!({"items":[{"product_id":PRODUCT,"quantity":2}]}))
+                    .unwrap();
             let replay = default_api::create_order(&config, again).await.unwrap();
             assert_eq!(replay.id, created.id);
-            assert_eq!(default_api::get_product(&config, PRODUCT).await.unwrap().available, before.available - 2);
+            assert_eq!(
+                default_api::get_product(&config, PRODUCT)
+                    .await
+                    .unwrap()
+                    .available,
+                before.available - 2
+            );
 
             let other = configuration("ORDER_TENANT_B_ADMIN_KEY");
-            assert_http(default_api::get_order(&other, &created.id).await.unwrap_err(), 404);
+            assert_http(
+                default_api::get_order(&other, &created.id)
+                    .await
+                    .unwrap_err(),
+                404,
+            );
             let reader = configuration("ORDER_TENANT_A_READER_KEY");
-            let forbidden = serde_json::from_value(json!({"items":[{"product_id":PRODUCT,"quantity":1}]})).unwrap();
-            assert_http(default_api::create_order(&reader, forbidden).await.unwrap_err(), 403);
-        }).await.expect("generated Rust SDK acceptance exceeded deadline");
+            let forbidden =
+                serde_json::from_value(json!({"items":[{"product_id":PRODUCT,"quantity":1}]}))
+                    .unwrap();
+            assert_http(
+                default_api::create_order(&reader, forbidden)
+                    .await
+                    .unwrap_err(),
+                403,
+            );
+        })
+        .await
+        .expect("generated Rust SDK acceptance exceeded deadline");
     }
 
     fn assert_http<T: std::fmt::Debug>(error: Error<T>, status: u16) {

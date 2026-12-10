@@ -3,9 +3,15 @@ use apikit::{prelude::*, CursorToken};
 use orders_domain::{Product, ProductKey};
 use serde::{Deserialize, Serialize};
 
-fn page_size() -> u32 { 50 }
-fn record_page_size() -> u32 { 20 }
-fn ascending() -> SortDirection { SortDirection::Asc }
+fn page_size() -> u32 {
+    50
+}
+fn record_page_size() -> u32 {
+    20
+}
+fn ascending() -> SortDirection {
+    SortDirection::Asc
+}
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -22,7 +28,11 @@ pub struct ProductQuery {
 
 impl Validate for ProductQuery {
     fn validate(&self) -> ApiResult<()> {
-        CursorQuery { limit: self.limit, after: self.cursor.clone() }.validate()?;
+        CursorQuery {
+            limit: self.limit,
+            after: self.cursor.clone(),
+        }
+        .validate()?;
         let filters = self.min_price.map(MinimumPrice).into_iter().collect();
         FilterSet::new(filters).map(|_: FilterSet<MinimumPrice>| ())
     }
@@ -32,24 +42,36 @@ impl Validate for ProductQuery {
 pub struct MinimumPrice(i32);
 impl Validate for MinimumPrice {
     fn validate(&self) -> ApiResult<()> {
-        if (0..=orders_domain::MAX_PRICE_MINOR).contains(&self.0) { Ok(()) }
-        else { Err(ApiError::invalid("minimum price must be between 0 and 1000000")) }
+        if (0..=orders_domain::MAX_PRICE_MINOR).contains(&self.0) {
+            Ok(())
+        } else {
+            Err(ApiError::invalid(
+                "minimum price must be between 0 and 1000000",
+            ))
+        }
     }
 }
 impl TypedFilter for MinimumPrice {
     type Key = &'static str;
-    fn key(&self) -> Self::Key { "minimum-price" }
+    fn key(&self) -> Self::Key {
+        "minimum-price"
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-enum ProductSort { Price, Id }
+enum ProductSort {
+    Price,
+    Id,
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct ProductCursor(pub ProductKey);
 impl Validate for ProductCursor {
-    fn validate(&self) -> ApiResult<()> { self.0.validate().map_err(domain_error) }
+    fn validate(&self) -> ApiResult<()> {
+        self.0.validate().map_err(domain_error)
+    }
 }
 
 pub fn product_codec(tenant: &str, query: &ProductQuery) -> ApiResult<CursorCodec<ProductCursor>> {
@@ -57,11 +79,17 @@ pub fn product_codec(tenant: &str, query: &ProductQuery) -> ApiResult<CursorCode
         vec![SortTerm::new(ProductSort::Price, query.sort)],
         SortTerm::new(ProductSort::Id, query.sort),
     )?;
-    CursorCodec::new(&serde_json::json!({"route":"products-v1", "tenant":tenant, "min_price":query.min_price}), &sort)
+    CursorCodec::new(
+        &serde_json::json!({"route":"products-v1", "tenant":tenant, "min_price":query.min_price}),
+        &sort,
+    )
 }
 
 pub fn product_key(value: &Product) -> ProductCursor {
-    ProductCursor(ProductKey { price_minor: value.price_minor, id: value.id.clone() })
+    ProductCursor(ProductKey {
+        price_minor: value.price_minor,
+        id: value.id.clone(),
+    })
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -74,8 +102,16 @@ pub struct PageParams {
 }
 impl Validate for PageParams {
     fn validate(&self) -> ApiResult<()> {
-        if self.limit > 20 { return Err(ApiError::invalid("order and audit pages are limited to 20 records")); }
-        CursorQuery { limit: self.limit, after: self.cursor.clone() }.validate()
+        if self.limit > 20 {
+            return Err(ApiError::invalid(
+                "order and audit pages are limited to 20 records",
+            ));
+        }
+        CursorQuery {
+            limit: self.limit,
+            after: self.cursor.clone(),
+        }
+        .validate()
     }
 }
 
@@ -83,13 +119,17 @@ impl Validate for PageParams {
 #[serde(transparent)]
 pub struct IdCursor(pub String);
 impl Validate for IdCursor {
-    fn validate(&self) -> ApiResult<()> { orders_domain::validate_id(&self.0).map_err(domain_error) }
+    fn validate(&self) -> ApiResult<()> {
+        orders_domain::validate_id(&self.0).map_err(domain_error)
+    }
 }
 
 pub fn id_codec(tenant: &str, route: &str) -> ApiResult<CursorCodec<IdCursor>> {
     CursorCodec::new(
         &serde_json::json!({"route":route,"tenant":tenant}),
-        &StableSort::new(Vec::<SortTerm<ProductSort>>::new(), SortTerm::new(ProductSort::Id, SortDirection::Asc))?,
+        &StableSort::new(
+            Vec::<SortTerm<ProductSort>>::new(),
+            SortTerm::new(ProductSort::Id, SortDirection::Asc),
+        )?,
     )
 }
-

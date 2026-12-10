@@ -13,70 +13,70 @@
       ]
     },
     "apikit_infrastructure": {
-      "code_lines": 679,
+      "code_lines": 1302,
       "files": [
         {
-          "code_lines": 39,
+          "code_lines": 69,
           "excluded_trailing_test_lines": 0,
           "path": "apikit-app/src/audit.rs",
-          "physical_lines": 46,
-          "sha256": "415ea217b11d01bcd414f3c5b71e54f6a41314c7b2e1834dcd309842c4231df2"
-        },
-        {
-          "code_lines": 33,
-          "excluded_trailing_test_lines": 0,
-          "path": "apikit-app/src/authentication.rs",
-          "physical_lines": 36,
-          "sha256": "c7074d2be9a7412ba46d91c566753b75c9594738d37689be4b7fee0b73484c1f"
-        },
-        {
-          "code_lines": 68,
-          "excluded_trailing_test_lines": 0,
-          "path": "apikit-app/src/config.rs",
-          "physical_lines": 77,
-          "sha256": "31d666256f0a240afef8182d60bdf0d83503c9543b64ddf6c88197a7d3bbeeb6"
-        },
-        {
-          "code_lines": 51,
-          "excluded_trailing_test_lines": 0,
-          "path": "apikit-app/src/database.rs",
-          "physical_lines": 61,
-          "sha256": "ebb6318f023bc68b28e5aa410e626b786a6242f9f2eeb579221fc0e93658642b"
-        },
-        {
-          "code_lines": 137,
-          "excluded_trailing_test_lines": 0,
-          "path": "apikit-app/src/handlers.rs",
-          "physical_lines": 157,
-          "sha256": "e831fa8f1ffb9266e8d2c2bf5d37a7cc727869fc342084cd406bf10c7c37dd53"
-        },
-        {
-          "code_lines": 144,
-          "excluded_trailing_test_lines": 0,
-          "path": "apikit-app/src/lib.rs",
-          "physical_lines": 153,
-          "sha256": "cb1d20d7e2ca24e6be5195e6ec7408293b0ff44357f780399d86563626df825e"
-        },
-        {
-          "code_lines": 16,
-          "excluded_trailing_test_lines": 0,
-          "path": "apikit-app/src/main.rs",
-          "physical_lines": 18,
-          "sha256": "28066861f0d0e0ce60b91093b37bccaaf26846e0b4fded9a429f899cad2ca244"
+          "physical_lines": 75,
+          "sha256": "0847a25b32175ae95a784588a018dea951a7178b5f14e912bdf3edbccbcc5af7"
         },
         {
           "code_lines": 83,
           "excluded_trailing_test_lines": 0,
-          "path": "apikit-app/src/queries.rs",
-          "physical_lines": 95,
-          "sha256": "0d009ed0eca402d20164f860a4df50025cc78eb291a9d343cfb4e21c1828bf10"
+          "path": "apikit-app/src/authentication.rs",
+          "physical_lines": 85,
+          "sha256": "e3af652d7dd064563b5e9b54babc18573c4e1ef6bfc245358e180ad67147a9e6"
         },
         {
-          "code_lines": 108,
+          "code_lines": 90,
+          "excluded_trailing_test_lines": 0,
+          "path": "apikit-app/src/config.rs",
+          "physical_lines": 98,
+          "sha256": "10336d2421d53a150a2e7211f74814a9c20803d4dff2e2f4cef6ac7440c4b7f5"
+        },
+        {
+          "code_lines": 79,
+          "excluded_trailing_test_lines": 0,
+          "path": "apikit-app/src/database.rs",
+          "physical_lines": 88,
+          "sha256": "bb6949afc6b3377bfb1a659bc88fa51031e72a31a3a6dcbd88c93d44af107cdc"
+        },
+        {
+          "code_lines": 302,
+          "excluded_trailing_test_lines": 0,
+          "path": "apikit-app/src/handlers.rs",
+          "physical_lines": 321,
+          "sha256": "87d8b7b7bf133c4efc335b1b2f5902e17f93172dcd865a2b946eefa24121d2a0"
+        },
+        {
+          "code_lines": 354,
+          "excluded_trailing_test_lines": 0,
+          "path": "apikit-app/src/lib.rs",
+          "physical_lines": 362,
+          "sha256": "99a73a7785814415a78fdaecd7f159111d85cfceba3f1bf78c55d1ba01cabef7"
+        },
+        {
+          "code_lines": 23,
+          "excluded_trailing_test_lines": 0,
+          "path": "apikit-app/src/main.rs",
+          "physical_lines": 24,
+          "sha256": "d0bcad3c413cf7bd63a97ecda7ca61b9af51798437ae556308011c123ea99bec"
+        },
+        {
+          "code_lines": 124,
+          "excluded_trailing_test_lines": 0,
+          "path": "apikit-app/src/queries.rs",
+          "physical_lines": 135,
+          "sha256": "9ccc1d09face0fa8bfe006b5a0a92904ca23a7bfc21dd3e80f1ee0e84cb1e628"
+        },
+        {
+          "code_lines": 178,
           "excluded_trailing_test_lines": 0,
           "path": "apikit-app/src/resources.rs",
-          "physical_lines": 134,
-          "sha256": "e307cc377dfc88ca6180a81f64ac19cf198e4fe148892201a2b92ba6f4842406"
+          "physical_lines": 203,
+          "sha256": "80c059aa22ed56a3aa421fbc520b322353b63206fa3a426ee208b7e391b84253"
         }
       ]
     },
@@ -93,68 +93,68 @@
       ]
     },
     "axum_infrastructure": {
-      "code_lines": 804,
+      "code_lines": 1433,
       "files": [
         {
-          "code_lines": 54,
+          "code_lines": 83,
           "excluded_trailing_test_lines": 0,
           "path": "axum-app/src/auth.rs",
-          "physical_lines": 57,
-          "sha256": "d40f796ffdf0d5f0d552dc20e1cd6b3a328ad0f7d52fe2de21eabbcfd592b354"
+          "physical_lines": 86,
+          "sha256": "f4ce67e22ae1471966d98ba7fd775c63d68638c3e9f2ddd319ed9ca582c8e74a"
         },
         {
-          "code_lines": 53,
+          "code_lines": 80,
           "excluded_trailing_test_lines": 0,
           "path": "axum-app/src/error.rs",
-          "physical_lines": 55,
-          "sha256": "2936134c25654f9281984c0d3d6103ffb33e6a2640deba6adb4881c7656afe5b"
+          "physical_lines": 82,
+          "sha256": "216c0671af2347428ce165cf2f663c900d5b4fcd8a51d3fb196c5f24ebf9f8b5"
         },
         {
-          "code_lines": 122,
+          "code_lines": 311,
           "excluded_trailing_test_lines": 0,
           "path": "axum-app/src/handlers.rs",
-          "physical_lines": 124,
-          "sha256": "57e16750b525568a47de85edac6e9667dc46a691793a6ccb4c213faf462a98b6"
+          "physical_lines": 313,
+          "sha256": "4ee324659c9c8353ab60e98133a59eb5b6b9fd3efe44c5ed9d50bcd4d4e794b3"
         },
         {
-          "code_lines": 76,
+          "code_lines": 111,
           "excluded_trailing_test_lines": 0,
           "path": "axum-app/src/main.rs",
-          "physical_lines": 80,
-          "sha256": "2c86586b963b12012dda6cd6bc97b1e90970d7a212de5c95f519b9748ce49633"
+          "physical_lines": 115,
+          "sha256": "f729b8844246a885e08be0c00c3c5468a12a6e25aab29e4c35e8455d731bb89d"
         },
         {
-          "code_lines": 112,
+          "code_lines": 193,
           "excluded_trailing_test_lines": 0,
           "path": "axum-app/src/middleware.rs",
-          "physical_lines": 116,
-          "sha256": "6783f0ae9d31378b22b01f4a7021614582377b6294eaec4d0f06312a2d253bc7"
+          "physical_lines": 197,
+          "sha256": "efa8f3faff36948e4ed3d64756a3b1cd397eb43b8c12ea8bb1fc72e42f834955"
         },
         {
-          "code_lines": 90,
+          "code_lines": 137,
           "excluded_trailing_test_lines": 0,
           "path": "axum-app/src/pagination.rs",
-          "physical_lines": 92,
-          "sha256": "1df53579e13df9b1dcaf10c0537f8047d358bd58974948b787e1558b9921e6ca"
+          "physical_lines": 139,
+          "sha256": "966268beeeda90a29af9683c66bdae340be3c83005405c0aa9171e5dd051feb0"
         },
         {
-          "code_lines": 126,
+          "code_lines": 219,
           "excluded_trailing_test_lines": 0,
           "path": "axum-app/src/state.rs",
-          "physical_lines": 131,
-          "sha256": "1dac12c78e382986f82490f69f7970a4c47f402d3502b2ad54e6bcc7ccd15a93"
+          "physical_lines": 224,
+          "sha256": "3fcb9455f8edea7a26bdc2a3540e37d278cf86c87591d0e83d2bb60047585500"
         },
         {
-          "code_lines": 171,
+          "code_lines": 299,
           "excluded_trailing_test_lines": 0,
           "path": "axum-app/src/traffic.rs",
-          "physical_lines": 182,
-          "sha256": "b917fbf6144a92a2b182d43032479832331075a86b62d16b689a013c0664f90f"
+          "physical_lines": 310,
+          "sha256": "8b8117d1fdfe0a36dc793ba923a78ff376461d5ada3dca91ed77ee8b2a7e2236"
         }
       ]
     },
     "shared_business": {
-      "code_lines": 584,
+      "code_lines": 627,
       "files": [
         {
           "code_lines": 12,
@@ -164,18 +164,18 @@
           "sha256": "834a5b953b6d05e24b018f8cc16090b2524710a01e77002d13a6ca1caa14c4cb"
         },
         {
-          "code_lines": 164,
-          "excluded_trailing_test_lines": 37,
+          "code_lines": 170,
+          "excluded_trailing_test_lines": 55,
           "path": "domain/src/models.rs",
-          "physical_lines": 229,
-          "sha256": "8dcdcbec4039423c6a4cb7b1cabe75b71c72157a0a0fb22a0d25088bf0c40b96"
+          "physical_lines": 253,
+          "sha256": "933c5c4a2867a1d04374e0b4a3adbda5185655bc48718f434fdd544f288bfa56"
         },
         {
-          "code_lines": 363,
+          "code_lines": 400,
           "excluded_trailing_test_lines": 0,
           "path": "domain/src/repository.rs",
-          "physical_lines": 389,
-          "sha256": "a2d1f789da6b1593553ec5c7e5c8ac327efccef9c38fa496423074f8ffe39ff6"
+          "physical_lines": 426,
+          "sha256": "4e6a7359b43567371d53a5df10cf6ecbb2806129459c40629a1ab981da33d0ee"
         },
         {
           "code_lines": 45,
@@ -187,7 +187,7 @@
       ]
     },
     "verification_and_fixtures": {
-      "code_lines": 1318,
+      "code_lines": 1338,
       "files": [
         {
           "code_lines": 18,
@@ -204,18 +204,18 @@
           "sha256": "9de1ac3c0947319608d021ab29facdc4b611da3c9d708439a9f3cdf5066ac22b"
         },
         {
-          "code_lines": 290,
+          "code_lines": 295,
           "excluded_trailing_test_lines": 0,
           "path": "scripts/acceptance.py",
-          "physical_lines": 342,
-          "sha256": "f047287e14cdff4620627d4fa808e64fb90214ee21fa52b2a29e7bf269510c58"
+          "physical_lines": 347,
+          "sha256": "29bf8be5fb3f461a5174128836a3a042bc0ffeb496ea10d6c44df9ddb913b837"
         },
         {
-          "code_lines": 181,
+          "code_lines": 196,
           "excluded_trailing_test_lines": 0,
           "path": "scripts/harness.py",
-          "physical_lines": 205,
-          "sha256": "cd9e1d9a14501592fd38866f860d4481f620b3f439232595cbaa58062c57dbff"
+          "physical_lines": 222,
+          "sha256": "3f9e3fa98add1628e1c24ade4bf8acf715431a99c8b89f8199d8710339c3b50e"
         },
         {
           "code_lines": 119,
@@ -254,10 +254,10 @@
         },
         {
           "code_lines": 0,
-          "excluded_trailing_test_lines": 70,
+          "excluded_trailing_test_lines": 98,
           "path": "sdk/rust/src/lib.rs",
-          "physical_lines": 72,
-          "sha256": "e326115c0156eb0097e0964b464585ec2e3eb44c0e60836e3de94cd525473daf"
+          "physical_lines": 100,
+          "sha256": "c3289dc20e895fab0bd21cf8a5a3b8b89185d0bb44710e833894ae34a470bbde"
         },
         {
           "code_lines": 44,
@@ -270,12 +270,12 @@
     }
   },
   "comparison": {
-    "apikit_infrastructure_lines": 679,
+    "apikit_infrastructure_lines": 1302,
     "arithmetic_80_percent_threshold_met": false,
-    "axum_infrastructure_lines": 804,
-    "infrastructure_reduction_percent": 15.55,
-    "shared_business_lines_counted_for_each": 584,
-    "total_runtime_reduction_percent": 9.01,
+    "axum_infrastructure_lines": 1433,
+    "infrastructure_reduction_percent": 9.14,
+    "shared_business_lines_counted_for_each": 627,
+    "total_runtime_reduction_percent": 6.36,
     "verdict_reason": "Source size is measured honestly, but unequal framework/tooling/lifecycle scope prevents treating a numerical ratio alone as the roadmap acceptance result. The same owned-server acceptance is required for the explicitly bounded common profile.",
     "whole_product_target_verdict": "not_established"
   },

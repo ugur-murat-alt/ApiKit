@@ -26,8 +26,25 @@ SEED_ORDER = "00000000-0000-4000-8000-000000000100"
 
 
 def run(command, *, env=None, cwd=EXAMPLE, timeout=60, expected=0):
-    result = subprocess.run([str(value) for value in command], env=env, cwd=cwd,
-                            capture_output=True, text=True, timeout=timeout, check=False)
+    process = subprocess.Popen([str(value) for value in command], env=env, cwd=cwd,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                               start_new_session=True)
+    try:
+        output, errors = process.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        # Cargo/CLI tools can own a child process. Reap the owned process group
+        # as well as the direct child; a timeout must not leave test servers alive.
+        try:
+            os.killpg(process.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        try:
+            process.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.communicate(timeout=5)
+        raise TimeoutError(f"{Path(str(command[0])).name} exceeded its acceptance deadline") from None
+    result = subprocess.CompletedProcess(command, process.returncode, output, errors)
     if expected is not None and result.returncode != expected:
         # Native tools may include DSNs or SQL data in diagnostics. Keep failure
         # evidence to an exit code; server logs have the same app redaction rules.

@@ -176,14 +176,19 @@ def domain_acceptance(server, env):
 
 def cli_acceptance(binary, env, reports):
     factory_env = dict(env, ORDER_TEST_ISOLATION="1")
-    for mode, extra in [("inprocess", []), ("loopback", ["--local"])]:
-        report = cli(binary, ["test", "--all", "--allow-write", *extra], reports / f"fixtures-{mode}.json",
-                     env=factory_env, timeout=180)
-        assert report.get("skipped", 0) == 0
-        assert report.get("failed", 0) == 0
-        assert report.get("passed", 0) >= 20
-    # Factory schemas must not leak after successful teardown. Normal fixture
-    # schemas use a separate prefix and have not yet been created here.
+    query = "SELECT nspname FROM pg_namespace WHERE nspname ~ '^fixture_[0-9a-f]{32}$' ORDER BY nspname"
+    before = sql(query, env)
+    try:
+        for mode, extra in [("inprocess", []), ("loopback", ["--local"])]:
+            report = cli(binary, ["test", "--all", "--allow-write", *extra], reports / f"fixtures-{mode}.json",
+                         env=factory_env, timeout=180)
+            assert report.get("skipped", 0) == 0
+            assert report.get("failed", 0) == 0
+            assert report.get("passed", 0) >= 20
+    finally:
+        # Compare the exact schema inventory; do not drop unfamiliar schemas or
+        # let a CLI success conceal leaked per-case resources.
+        assert sql(query, env) == before, "CLI factory leaked disposable PostgreSQL schemas"
     return ["cli_factory_inprocess_and_loopback_full_fixtures"]
 
 
