@@ -69,7 +69,7 @@ enum Command {
     /// Capture actual in-process middleware stages without response payloads.
     Trace(CallArgs),
     /// Validate one request or a registry of positive and negative fixtures.
-    Test(TestArgs),
+    Test(Box<TestArgs>),
     /// Inspect or explicitly apply configured SQLx migrations.
     Migrate(migration::MigrationArgs),
 }
@@ -421,7 +421,7 @@ async fn execute(
         Command::Health { json: machine } => doctor(api, machine, "health").await,
         Command::Call(args) => call(api, args, false, services).await,
         Command::Trace(args) => call(api, args, true, services).await,
-        Command::Test(args) => test(api, factory, suite, args, services).await,
+        Command::Test(args) => test(api, factory, suite, *args, services).await,
         Command::Migrate(args) => migration::run(args, services.secret_provider.as_ref()).await,
     }
 }

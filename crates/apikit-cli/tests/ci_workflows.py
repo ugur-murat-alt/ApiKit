@@ -7,6 +7,7 @@ No installed service, external API or production database is used.
 
 import json
 import os
+from contextlib import closing
 from pathlib import Path
 import queue
 import signal
@@ -78,13 +79,13 @@ def migration_acceptance(app, project):
     assert applied["executed"] and applied["outcome"] == "applied", applied
     status = cli(args + ["--status"], project, env=env)
     assert all(row["state"] == "applied" for row in status["migrations"]), status
-    with sqlite3.connect(database) as connection:
+    with closing(sqlite3.connect(database)) as connection:
         assert connection.execute("SELECT COUNT(*) FROM _sqlx_migrations WHERE success").fetchone()[0] == 1
         assert connection.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='items'").fetchone()[0] == 1
 
     # Native SQLx reapplication is idempotent and does not duplicate the ledger.
     cli(args + ["--apply", "--allow-write", "--confirm-target", "local"], project, env=env)
-    with sqlite3.connect(database) as connection:
+    with closing(sqlite3.connect(database)) as connection:
         assert connection.execute("SELECT COUNT(*) FROM _sqlx_migrations").fetchone()[0] == 1
 
 
@@ -232,6 +233,12 @@ def main():
             if profile != "minimal":
                 migration_acceptance(app, project)
             if profile == "minimal":
+                watched = cli(
+                    [LAUNCHER, "--bin", name, "watch", "--once", "--", "test", "--all", "--json"],
+                    project, expected=1,
+                )
+                assert watched["watch"]["selection"] == "all", watched
+                assert watched["watch"]["cycle"] == 1 and watched["failed"] == 1, watched
                 dev_and_live_acceptance(app, project)
                 # Build failure must never report a previous executable as usable.
                 source = project / "src" / "main.rs"
