@@ -153,6 +153,66 @@ jobs:
         id: acceptance
         if: ${{ !cancelled() && steps.services.outcome == 'success' }}
         run: python3 examples/orders-inventory/scripts/acceptance.py --apikit target/debug/orders-apikit --axum target/debug/orders-axum --reports target/orders-reference/reports --compose-project "$ORDER_COMPOSE_PROJECT" --allow-write
+      - name: Capture bounded frames only after a local fixture stack overflow
+        if: ${{ !cancelled() && steps.acceptance.outcome == 'failure' }}
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib, re, shutil, sys
+          sys.path.insert(0, "examples/orders-inventory/scripts")
+          from harness import EXAMPLE, REPO, run
+          reports = pathlib.Path("target/orders-reference/reports")
+          marker = reports / "fixtures-loopback.process-failure.json"
+          if not marker.is_file() or "stack_overflow" not in json.loads(marker.read_text()).get("stderr_markers", []):
+              raise SystemExit(0)
+          assert os.environ.get("ORDER_ALLOW_TEST_DATABASE") == "1"
+          evidence = {"version": 1, "fixture": "all_registered_local_fixtures", "trigger": "stack_overflow",
+                      "frames": [], "threads": [], "truncated": False}
+          debugger = shutil.which("gdb")
+          if debugger is None:
+              evidence["diagnostic_error"] = "gdb_unavailable"
+          else:
+              # No init scripts, value printers, remote symbols, locals or arguments.
+              command = [debugger, "--batch", "--nx", "--nh", "--quiet",
+                         "-ex", "set auto-load off", "-ex", "set debuginfod enabled off",
+                         "-ex", "set pagination off", "-ex", "set confirm off",
+                         "-ex", "set startup-with-shell off",
+                         "-ex", "set print frame-arguments none", "-ex", "set print entry-values no",
+                         "-ex", "run", "-ex", "bt 40", "-ex", "kill",
+                         "--args", str(REPO / "target/debug/orders-apikit"),
+                         "test", "--all", "--local", "--allow-write", "--json"]
+              env = dict(os.environ, ORDER_TEST_ISOLATION="1", DEBUGINFOD_URLS="")
+              try:
+                  # The existing owner terminates/reaps the process group on timeout.
+                  result = run(command, env=env, cwd=EXAMPLE, timeout=80, expected=None)
+                  evidence["debugger_exit_code"] = result.returncode
+                  # Raw debugger/native output is never logged or retained as an artifact.
+                  for line in (result.stdout + "\n" + result.stderr).splitlines():
+                      thread = re.match(r'^Thread (\d+) "(main|orders-apikit|tokio-runtime-worker|tokio-runtime-w)" received signal (SIGSEGV|SIGABRT),', line)
+                      if thread:
+                          evidence["threads"].append({"number": int(thread[1]), "name": thread[2],
+                                                      "signal": thread[3]})
+                      frame = re.match(r"^#(\d+)\s+(?:0x[0-9a-fA-F]+\s+in\s+)?(.+)", line)
+                      if frame:
+                          # Keep the symbol and source position, discarding the argument list.
+                          function = frame[2].split(" (", 1)[0].split(" at ", 1)[0].split(" from ", 1)[0]
+                          if not re.fullmatch(r"[A-Za-z0-9_:<>,.&*?!\[\]{}()/ +~=#-]{1,8192}", function):
+                              continue
+                          record = {"frame": int(frame[1]), "function": function}
+                          location = re.search(r" at ([A-Za-z0-9_./\\:-]+):(\d+)\s*$", line)
+                          if location:
+                              record.update(file=location[1], line=int(location[2]))
+                          if len(json.dumps(evidence)) + len(json.dumps(record)) > 120 * 1024:
+                              evidence["truncated"] = True
+                              break
+                          evidence["frames"].append(record)
+              except Exception as error:
+                  # Exception messages/native stderr can contain connection details.
+                  evidence["diagnostic_error"] = type(error).__name__
+          encoded = json.dumps(evidence, indent=2) + "\n"
+          assert len(encoded.encode()) <= 128 * 1024
+          (reports / "fixtures-loopback-stack.json").write_text(encoded)
+          print(encoded)
+          PY
       - name: Verify existing CLI build and development lifecycle
         if: ${{ !cancelled() && steps.services.outcome == 'success' && matrix.cache == 'redis' }}
         run: python3 examples/orders-inventory/scripts/verify_dev.py --launcher target/debug/apikit --binary target/debug/orders-apikit --reports target/orders-reference/reports --allow-write
@@ -198,6 +258,18 @@ jobs:
         id: generate
         if: ${{ !cancelled() && steps.export.outcome == 'success' }}
         run: |
+          # These are disposable outputs owned by this job, restored with target/.
+          # The CLI still refuses to overwrite arbitrary pre-existing output.
+          python3 - <<'PY'
+          import pathlib, shutil
+          root = pathlib.Path("target/orders-reference/sdk")
+          for language in ("rust", "typescript"):
+              output = root / language
+              if output.is_symlink():
+                  raise SystemExit(f"Refusing a generated SDK symlink: {output}")
+              if output.exists():
+                  shutil.rmtree(output)
+          PY
           target/debug/orders-apikit contract sdk --language rust --output target/orders-reference/sdk/rust --json
           target/debug/orders-apikit contract sdk --language typescript --output target/orders-reference/sdk/typescript --json
       - name: Compile generated Rust SDK and typed consumer

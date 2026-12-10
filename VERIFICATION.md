@@ -114,6 +114,39 @@ then failed a new stable-Clippy `chunks_exact_to_as_chunks` warning in that
 test. The follow-up uses the MSRV-compatible `as_chunks` API without a lint
 allowance. Complete Rust workflow success is not claimed for the failed head.
 
+### Observed local stack abort and generated-output collision — d8cad92
+
+Head `d8cad9213e8cd61edd5e0d0e854e74098f3ab8f7` retained successful
+[Security/compatibility 48618532761](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48618532761)
+**4/4** and the independent Contract/SDK workflow. The Linux workspace tests and
+strict Clippy passed after the lint correction. Real reference acceptance still
+failed; it is not represented by those independent successes.
+
+The bounded [Valkey diagnostic](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48618532532/job/149410266750)
+reported exit **-6**, zero stdout bytes, 104 stderr bytes and the allowlisted
+`stack_overflow` marker. Redis job `149410266884` observed the same failure.
+Cleanup leakage is recorded separately rather than replacing the primary abort.
+No crypto-provider failure marker was observed; no provider initialization or
+thread-stack increase was added.
+
+The next candidate pins only the native local HTTP connection future at its
+existing owner, preserving timeout/cancellation, handler/body drop and joined
+resource shutdown. The authority/isolation regression runs on a normal
+two-worker Tokio runtime. This is a candidate fix until complete reference
+acceptance passes. If the same abort remains, a failure-only, bounded debugger
+step uses the already built binary and exact isolated local fixture command;
+only sanitized symbol/source frames are retained, never arguments, environment,
+native diagnostic text or database contents. The original acceptance failure
+remains blocking and no Cargo build is added by that diagnostic.
+
+A separate real integration error prevented the reference's generated SDK
+acceptance: cached `target/orders-reference/sdk` output caused the generator's
+correct `sdk_output_already_exists` rejection. Only the two job-owned generated
+language directories are now cleaned before regeneration, with symlink refusal.
+The general CLI no-overwrite guard, committed SDK locks and actual Rust/TypeScript
+client acceptance remain required. Dev readiness/shutdown success is not domain
+handler or SDK acceptance.
+
 ## Source PR #17 evidence — security and release stability
 
 Baseline: main `c001c292b458a05eda96ca9e6a4959d29339b39d` after merged PR #16;

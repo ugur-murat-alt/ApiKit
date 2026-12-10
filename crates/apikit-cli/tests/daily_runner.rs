@@ -126,7 +126,7 @@ async fn setup_and_teardown_share_one_isolated_case_and_reset_between_cases() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn local_fixture_authority_is_stable_through_teardown_after_main_failure() {
     use apikit::axum::http::HeaderMap;
     use std::sync::Mutex;
