@@ -1,6 +1,12 @@
 # APIKit 0.2 verification
 
-## Current integration — PRs #5, #6 and #7
+## Authentication increment — ADR 0011
+
+Base: merged PR #8, main `82c80d3b99e07bc6f110a76e2e79f4282f157c5d`. Branch: `feat/verified-principal-auth`. Principal/tenant contracts, optional verifiers, runtime/OpenAPI alignment and CORS source/regressions are implemented. CI for this revision is pending; earlier integration results do not verify these changes. The existing source gate will generate any needed Cargo.lock/rustfmt correction artifact without relaxing the failed gate. The workflow now has 29 jobs (18 feature rows, six platform jobs, four services and one source gate).
+
+No local Cargo build/check/test/clippy loop was run. Cargo and rustfmt are unavailable in the authoring environment. Local review is source/diff/TOML/YAML consistency only. Current code coverage and remaining production integration/audit/MSRV limitations are documented in [AUTHENTICATION](docs/AUTHENTICATION.md) and [ADR 0011](docs/adr/0011-authentication-authorization.md). Final CI evidence will be attached to the PR for the exact head.
+
+## Historical integration — PRs #5, #6 and #7
 
 Base main: `f2a9be87e19bfea76768e1636e1e5b45ac4b858b`. Integration branch: `integration/pr-5-6-7`. The ledger records exact source heads, behavioral fixes, preserved gates and limits: [INTEGRATION-PRS-5-6-7](docs/INTEGRATION-PRS-5-6-7.md).
 

@@ -1,10 +1,12 @@
 use crate::{
+    auth::Authenticator,
     endpoint::{matches_path, route_priority, route_shape},
     policy::{resolve_limits, RequestBudget},
     request::{self, RequestRuntime},
-    Access, ApiError, Authorizer, Endpoint, PolicyProfile, RequestLimits,
+    Access, ApiError, Authorizer, CorsPolicy, Endpoint, PolicyProfile, RequestLimits,
 };
 use apikit_core::{
+    identity::{AuthorizationPolicy, Permission},
     LifecycleError, Registry, ResourceGraph, ResourceReport, ResourceSpec, RunningResources,
     StopFailure,
 };
@@ -84,6 +86,7 @@ impl AppState {
 struct Registered {
     endpoint: Endpoint,
     limits: RequestLimits,
+    authorization: Option<AuthorizationPolicy>,
     router: MethodRouter<AppState>,
 }
 
@@ -94,6 +97,8 @@ pub struct Api {
     graph: ResourceGraph,
     routes: Vec<Registered>,
     authorizer: Option<Arc<dyn Authorizer>>,
+    authenticator: Option<Arc<dyn Authenticator>>,
+    cors: Option<CorsPolicy>,
     isolated_test: bool,
     policies: Vec<(String, PolicyProfile)>,
 }
@@ -107,6 +112,8 @@ impl Api {
             graph: ResourceGraph::default(),
             routes: Vec::new(),
             authorizer: None,
+            authenticator: None,
+            cors: None,
             isolated_test: false,
             policies: Vec::new(),
         }
@@ -129,6 +136,19 @@ impl Api {
     }
     pub fn authorizer(mut self, authorizer: impl Authorizer) -> Self {
         self.authorizer = Some(Arc::new(authorizer));
+        self
+    }
+    /// Install one credential verifier for protected routes. Its verified
+    /// PrincipalContext is shared with authorization and handler extensions.
+    /// A separately configured Authorizer adds checks; it cannot bypass this
+    /// verifier or the route's declared permission requirements.
+    pub fn authenticator(mut self, authenticator: impl Authenticator) -> Self {
+        self.authenticator = Some(Arc::new(authenticator));
+        self
+    }
+    /// Enable explicit CORS allowlists. No CORS headers are emitted by default.
+    pub fn cors(mut self, policy: CorsPolicy) -> Self {
+        self.cors = Some(policy);
         self
     }
     /// Application attestation, not a sandbox: only set after selecting test-only resources.
@@ -158,6 +178,7 @@ impl Api {
             router: on(endpoint.method.filter(), handler),
             endpoint,
             limits: RequestLimits::default(),
+            authorization: None,
         });
         self
     }
@@ -177,16 +198,100 @@ impl Api {
             router: on(endpoint.method.filter(), handler),
             endpoint,
             limits,
+            authorization: None,
         });
         self
     }
+    /// Add typed role/permission/tenant requirements to a protected endpoint.
+    /// Requires an Authenticator; legacy header-only authorizers cannot supply
+    /// verified identity. Resource-dependent rules require domain code with an
+    /// authoritative ResourceContext and are rejected at route registration.
+    pub fn route_authorized<H, T>(
+        self,
+        endpoint: Endpoint,
+        authorization: AuthorizationPolicy,
+        handler: H,
+    ) -> Self
+    where
+        H: Handler<T, AppState>,
+        T: 'static,
+    {
+        self.route_authorized_with_limits(
+            endpoint,
+            RequestLimits::default(),
+            authorization,
+            handler,
+        )
+    }
+
+    pub fn route_authorized_with_limits<H, T>(
+        mut self,
+        endpoint: Endpoint,
+        limits: RequestLimits,
+        authorization: AuthorizationPolicy,
+        handler: H,
+    ) -> Self
+    where
+        H: Handler<T, AppState>,
+        T: 'static,
+    {
+        self.routes.push(Registered {
+            router: on(endpoint.method.filter(), handler),
+            endpoint,
+            limits,
+            authorization: Some(authorization),
+        });
+        self
+    }
+
     pub fn endpoints(&self) -> Vec<Endpoint> {
-        self.routes.iter().map(|r| r.endpoint.clone()).collect()
+        self.routes
+            .iter()
+            .map(|route| {
+                let mut endpoint = route.endpoint.clone();
+                if endpoint.access != Access::Public {
+                    if let Some(authenticator) = &self.authenticator {
+                        let actual = authenticator.security_scheme();
+                        if endpoint
+                            .contract
+                            .security
+                            .as_ref()
+                            .is_none_or(|declared| declared.matches_runtime(&actual))
+                        {
+                            endpoint.contract.security = Some(actual);
+                        }
+                    }
+                }
+                endpoint
+            })
+            .collect()
+    }
+
+    pub(crate) fn has_verified_authentication(&self) -> bool {
+        self.authenticator.is_some()
+    }
+
+    pub(crate) fn authorization_for(&self, endpoint: &Endpoint) -> Option<&AuthorizationPolicy> {
+        self.routes
+            .iter()
+            .find(|route| {
+                route.endpoint.method == endpoint.method && route.endpoint.path == endpoint.path
+            })
+            .and_then(|route| route.authorization.as_ref())
     }
 
     /// Does not start resources or send requests.
     pub fn check(&self) -> Result<(), AppError> {
         self.config.check()?;
+        if let Some(authenticator) = &self.authenticator {
+            authenticator.check()?;
+            if !authenticator.security_scheme().valid() {
+                return Err(AppError::Invalid("invalid authenticator security scheme".into()));
+            }
+        }
+        if let Some(cors) = &self.cors {
+            cors.check()?;
+        }
         self.graph.order()?;
         if self.name.trim().is_empty() || self.version.trim().is_empty() {
             return Err(AppError::Invalid("empty API name or version".into()));
@@ -242,11 +347,46 @@ impl Api {
                     e.path
                 )));
             }
-            if e.access != Access::Public && self.authorizer.is_none() {
+            if e.access != Access::Public
+                && self.authorizer.is_none()
+                && self.authenticator.is_none()
+            {
                 return Err(AppError::Invalid(format!(
                     "protected endpoint without authorizer: {}",
                     e.path
                 )));
+            }
+            if route.authorization.is_some()
+                && (e.access == Access::Public || self.authenticator.is_none())
+            {
+                return Err(AppError::Invalid(
+                    "principal policy requires a protected endpoint and authenticator".into(),
+                ));
+            }
+            if route
+                .authorization
+                .as_ref()
+                .is_some_and(AuthorizationPolicy::requires_resource)
+            {
+                return Err(AppError::Invalid(
+                    "resource policy requires authoritative domain resource context".into(),
+                ));
+            }
+            if e.access != Access::Public {
+                if let Some(authenticator) = &self.authenticator {
+                    if let Some(scheme) = &e.contract.security {
+                        if !scheme.matches_runtime(&authenticator.security_scheme()) {
+                            return Err(AppError::Invalid(
+                                "endpoint security scheme does not match its authenticator".into(),
+                            ));
+                        }
+                    }
+                    if let Access::Permission(permission) = &e.access {
+                        Permission::new(permission.clone()).map_err(|_| {
+                            AppError::Invalid("invalid verified permission requirement".into())
+                        })?;
+                    }
+                }
             }
             if matches!(&e.access, Access::Permission(p) if p.trim().is_empty()) {
                 return Err(AppError::Invalid("empty permission".into()));
@@ -283,6 +423,7 @@ impl Api {
 
     pub async fn build(self) -> Result<RunningApi, AppError> {
         self.check()?;
+        let cors_layer = self.cors.as_ref().map(CorsPolicy::layer).transpose()?;
         let permits = Arc::new(Semaphore::new(self.config.max_concurrent_requests));
         let profiles: BTreeMap<_, _> = self
             .policies
@@ -297,6 +438,8 @@ impl Api {
             budget: RequestBudget::new(permits.clone(), None, None),
             access: Access::Public,
             authorizer: None,
+            authenticator: None,
+            authorization: None,
         };
         let mut router = Router::<AppState>::new();
         for route in self.routes {
@@ -316,6 +459,8 @@ impl Api {
                 ),
                 access: endpoint.access,
                 authorizer: self.authorizer.clone(),
+                authenticator: self.authenticator.clone(),
+                authorization: route.authorization,
             };
             router = router.route(&endpoint.path, managed_route(route.router, runtime));
         }
@@ -356,7 +501,12 @@ impl Api {
                 .layer(DefaultBodyLimit::max(self.config.max_body_bytes))
                 .layer(RequestBodyLimitLayer::new(self.config.max_body_bytes))
                 .layer(middleware::from_fn_with_state(default_runtime, request::manage)));
-        let router: Router = router.with_state(state);
+        let mut router: Router = router.with_state(state);
+        if let Some(cors_layer) = cors_layer {
+            // Browser preflights carry no credentials. The CORS layer handles
+            // them outside protected dispatch; actual requests still verify.
+            router = router.layer(cors_layer);
+        }
         Ok(RunningApi { router, resources })
     }
 }

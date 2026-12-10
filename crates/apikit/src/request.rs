@@ -1,8 +1,10 @@
 use crate::{
+    auth::{AuthenticationError, Authenticator},
     error::normalize_response,
     policy::{BudgetScope, RequestBudget, ResolvedLimits},
     Access, ApiError, ApiResult, TraceCapture,
 };
+use apikit_core::identity::{AuthorizationPolicy, PrincipalContext};
 use async_trait::async_trait;
 use axum::{
     extract::{MatchedPath, Request, State},
@@ -95,6 +97,8 @@ pub(crate) struct RequestRuntime {
     pub budget: RequestBudget,
     pub access: Access,
     pub authorizer: Option<Arc<dyn Authorizer>>,
+    pub authenticator: Option<Arc<dyn Authenticator>>,
+    pub authorization: Option<AuthorizationPolicy>,
 }
 
 pub(crate) async fn manage(
@@ -102,6 +106,10 @@ pub(crate) async fn manage(
     mut request: Request,
     next: Next,
 ) -> Response {
+    // A context from another dispatch must never bypass this route's verifier.
+    // HTTP headers cannot populate this extension either. Public and legacy
+    // routes deliberately execute without a PrincipalContext.
+    request.extensions_mut().remove::<PrincipalContext>();
     let started = Instant::now();
     let trace = request.extensions().get::<TraceCapture>().cloned();
     if let Some(trace) = &trace {
@@ -173,22 +181,18 @@ pub(crate) async fn manage(
                 if let Some(trace) = &trace {
                     trace.record("authorization", "started");
                 }
-                // Configuration checks reject this state; still fail closed if
-                // an internal caller ever constructs an incomplete runtime.
-                let Some(authorizer) = &runtime.authorizer else {
-                    if let Some(trace) = &trace {
-                        trace.record("authorization", "unavailable");
-                    }
-                    return ApiError::internal().into_response();
-                };
-                if let Err(error) = authorizer
-                    .authorize(request.headers(), &runtime.access)
-                    .await
-                {
+                let authorization = authorize_request(
+                    &runtime,
+                    &mut request,
+                    &cancellation,
+                    deadline_scope,
+                )
+                .await;
+                if let Err(response) = authorization {
                     if let Some(trace) = &trace {
                         trace.record("authorization", "rejected");
                     }
-                    return error.into_response();
+                    return response;
                 }
                 if let Some(trace) = &trace {
                     trace.record("authorization", "allowed");
@@ -232,6 +236,95 @@ pub(crate) async fn manage(
     );
     lifecycle.finish(&response, outcome);
     response
+}
+
+async fn authorize_request(
+    runtime: &RequestRuntime,
+    request: &mut Request,
+    cancellation: &RequestCancellation,
+    deadline_scope: BudgetScope,
+) -> Result<(), Response> {
+    let context = request
+        .extensions()
+        .get::<RequestContext>()
+        .expect("managed request owns its context")
+        .operation_context(cancellation);
+    if let Some(authenticator) = &runtime.authenticator {
+        // Enforce the caller's context even for a custom verifier that forgets
+        // to use it internally. Neither verification nor authorization renews it.
+        let principal = context
+            .run(authenticator.authenticate(request.headers(), &context))
+            .await
+            .map_err(|error| operation_response(error, deadline_scope))?
+            .map_err(|error| authentication_response(error, authenticator.security_scheme()))?;
+        principal.check_validity().map_err(|_| {
+            authentication_response(
+                AuthenticationError::InvalidCredentials,
+                authenticator.security_scheme(),
+            )
+        })?;
+        if matches!(&runtime.access, Access::Permission(permission) if !principal.has_permission(permission))
+        {
+            return Err(forbidden_response());
+        }
+        if let Some(policy) = &runtime.authorization {
+            // Object-specific policy is evaluated by app code after loading its
+            // authoritative ResourceContext. Missing resource data denies here.
+            policy
+                .authorize(&principal, None)
+                .map_err(|_| forbidden_response())?;
+        }
+        if let Some(authorizer) = &runtime.authorizer {
+            authorizer
+                .authorize_principal(&principal, request.headers(), &runtime.access)
+                .await
+                .map_err(IntoResponse::into_response)?;
+        }
+        // A slow application authorizer cannot admit a principal that expired
+        // while it was running, or dispatch after request cancellation.
+        context
+            .check()
+            .map_err(|error| operation_response(error, deadline_scope))?;
+        principal.check_validity().map_err(|_| {
+            authentication_response(
+                AuthenticationError::InvalidCredentials,
+                authenticator.security_scheme(),
+            )
+        })?;
+        request.extensions_mut().insert(principal);
+        Ok(())
+    } else if let Some(authorizer) = &runtime.authorizer {
+        // Compatibility path: an existing authorizer retains its decision
+        // contract but cannot assert that a verified principal was produced.
+        if runtime.authorization.is_some() {
+            return Err(ApiError::internal().into_response());
+        }
+        authorizer
+            .authorize(request.headers(), &runtime.access)
+            .await
+            .map_err(IntoResponse::into_response)?;
+        context
+            .check()
+            .map_err(|error| operation_response(error, deadline_scope))
+    } else {
+        // Configuration rejects this state. Internal misuse must also deny.
+        Err(ApiError::internal().into_response())
+    }
+}
+
+fn operation_response(error: crate::core::OperationError, scope: BudgetScope) -> Response {
+    match error {
+        crate::core::OperationError::Cancelled => cancelled_error().into_response(),
+        crate::core::OperationError::Deadline => scope.deadline_error().into_response(),
+    }
+}
+
+fn authentication_response(error: AuthenticationError, scheme: crate::SecurityScheme) -> Response {
+    error.into_response(&scheme)
+}
+
+fn forbidden_response() -> Response {
+    ApiError::new(StatusCode::FORBIDDEN, "forbidden", "Access is denied.").into_response()
 }
 
 fn cancelled_error() -> ApiError {
@@ -299,4 +392,18 @@ impl Drop for RequestGuard {
 #[async_trait]
 pub trait Authorizer: Send + Sync + 'static {
     async fn authorize(&self, headers: &HeaderMap, access: &Access) -> ApiResult<()>;
+
+    /// Called after credential verification and declared access requirements.
+    /// Existing implementations remain source-compatible. Override this method
+    /// to make additional decisions using the verified context; arbitrary HTTP
+    /// identity/tenant headers are never a substitute for its checked claims.
+    async fn authorize_principal(
+        &self,
+        principal: &PrincipalContext,
+        headers: &HeaderMap,
+        access: &Access,
+    ) -> ApiResult<()> {
+        let _ = principal;
+        self.authorize(headers, access).await
+    }
 }

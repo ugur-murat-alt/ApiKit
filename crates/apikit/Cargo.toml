@@ -31,6 +31,9 @@ cache-memory = ["cache", "dep:moka"]
 cache-redis = ["cache", "dep:redis", "dep:rustls"]
 cache-layered = ["cache"]
 http-client = ["dep:reqwest"]
+auth-api-key = ["dep:sha2", "dep:subtle"]
+auth-jwt = ["dep:jsonwebtoken"]
+auth-oidc = ["auth-jwt", "dep:reqwest"]
 
 [dependencies.apikit-macros]
 path = "../apikit-macros"
@@ -66,4 +69,18 @@ optional = true
 version = "0.23"
 default-features = false
 features = ["ring", "std"]
+optional = true
+
+[dependencies.sha2]
+version = "0.10"
+optional = true
+
+[dependencies.subtle]
+version = "2.6"
+optional = true
+
+[dependencies.jsonwebtoken]
+version = "12"
+default-features = false
+features = ["rust_crypto"]
 optional = true

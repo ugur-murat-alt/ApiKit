@@ -152,6 +152,10 @@ jobs:
           - http-client
           - macros
           - "macros,sqlite,sql-migrate,cache-memory,cache-layered"
+          - auth-api-key
+          - auth-jwt
+          - auth-oidc
+          - "macros,auth-api-key,auth-jwt,auth-oidc"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -163,6 +167,9 @@ jobs:
       - name: Run combined data and resilience contracts
         if: ${{ matrix.features == 'macros,sqlite,sql-migrate,cache-memory,cache-layered' }}
         run: cargo test --locked -p apikit --no-default-features --features "${{ matrix.features }}" --test data_resilience
+      - name: Run isolated authentication contracts
+        if: ${{ contains(matrix.features, 'auth-') }}
+        run: cargo test --locked -p apikit --no-default-features --features "${{ matrix.features }}" --test authentication_runtime --test auth_api_key --test auth_jwt --test auth_oidc --test auth_cors
   mysql-integration:
     needs: source-checks
     runs-on: ubuntu-latest

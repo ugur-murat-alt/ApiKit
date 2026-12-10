@@ -12,5 +12,6 @@ mod operation;
 pub use operation::*;
 
 pub mod configuration;
+pub mod identity;
 pub mod resilience;
 pub mod secrets;

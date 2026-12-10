@@ -2,8 +2,10 @@
 //! Opinionated, explicit API infrastructure over Axum; no mandatory storage.
 
 mod app;
+pub mod auth;
 pub mod configuration;
 mod contract;
+mod cors;
 mod endpoint;
 mod error;
 pub mod integrations;
@@ -19,8 +21,10 @@ mod validation;
 
 pub use apikit_core as core;
 pub use app::*;
+pub use auth::{AuthenticationError, Authenticator, PrincipalContext, PrincipalId, SubjectId, TenantId};
 pub use axum;
 pub use contract::{problem_schema, Contract, ResponseContract, SecurityScheme};
+pub use cors::CorsPolicy;
 pub use endpoint::*;
 pub use error::*;
 pub use pagination::*;
@@ -47,7 +51,8 @@ pub mod prelude {
     #[cfg(feature = "macros")]
     pub use crate::{routes, ApiModel, JsonSchema};
     pub use crate::{
-        Access, Api, ApiError, ApiResult, AppState, Contract, Endpoint, HttpMethod, Page,
+        Access, Api, ApiError, ApiResult, AppState, AuthenticationError, Authenticator, Contract,
+        CorsPolicy, Endpoint, HttpMethod, Page, PrincipalContext, TenantId,
         PageQuery, PolicyProfile, RequestCancellation, RequestContext, RequestLimits,
         SecurityScheme, Smoke, Validate, ValidatedJson, ValidatedPath, ValidatedQuery,
     };
