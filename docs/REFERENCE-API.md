@@ -77,6 +77,20 @@ composition. They are integration follow-ups, not changes to core runtime.
    DTO schemas, route grants, error bridges, fixture cleanup and transaction audit
    each add code. The committed raw counts and behavior scope are the evidence
    for the 80% hypothesis; framework convenience alone is not its proof.
+10. **CLI loopback fixture phases do not keep a stable HTTP authority.**
+    [`dispatch_local`](../crates/apikit-cli/src/transport.rs) binds a fresh
+    ephemeral loopback port for every setup/main/teardown request. APIKit's
+    [idempotency fingerprint](../crates/apikit/src/idempotency.rs) deliberately
+    includes `Host`, and the CLI's
+    [input contract](../crates/apikit-cli/src/inputs.rs) forbids overriding that
+    header. Consequently the unchanged `orders.replay` fixture expects 201 but
+    its local main phase receives 409 after a successful setup. The reference
+    keeps that actual failed report and records this capability as unavailable.
+    The other 19 local cases use explicit CLI selection and must all pass with
+    zero skips. All 20 in-process cases and fixed-authority owned HTTP/SDK calls
+    still require successful 201 replay. Integration follow-up: preserve one
+    authority across a local fixture's phases without weakening the fingerprint
+    or accepting arbitrary transport-control headers.
 
 ## Real failure semantics
 
@@ -89,6 +103,12 @@ unavailability followed by recovery, using the same business request keys where
 outcomes can be ambiguous. Process shutdown is bounded and SQL resources close
 after accepted work. Failed cleanup or a missing dependency never counts as a
 successful skipped case.
+
+`cli-capabilities.json` distinguishes 20 passing in-process cases, 19 supported
+loopback cases, and the separately observed loopback replay limitation. A CI job
+may accept that documented capability boundary; it does not report all 20 local
+cases as passed. The original failing replay assertion and expected 201 remain
+in `fixtures-loopback-replay-limitation.json` for review.
 
 The existing core idempotency mechanism remains conservative after ambiguous
 effects. This example does not install an automatic reconciliation API, delete

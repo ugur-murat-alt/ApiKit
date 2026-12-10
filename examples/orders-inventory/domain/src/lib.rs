@@ -10,13 +10,16 @@ mod repository;
 
 pub use models::*;
 pub use repository::*;
+use sqlx::Executor;
 
 /// Disposable historical data. The migration does not execute this seed.
 pub const SEED_SQL: &str = include_str!("../fixtures/seed.sql");
 
 pub async fn seed(connection: &mut sqlx::PgConnection) -> Result<(), DomainError> {
-    sqlx::raw_sql(SEED_SQL)
-        .execute(connection)
+    // The native Executor returns a boxed Send future; RawSql's opaque future
+    // in SQLx 0.8 cannot be used from the async-trait Resource startup caller.
+    connection
+        .execute(SEED_SQL)
         .await
         .map_err(|_| DomainError::Database)?;
     Ok(())

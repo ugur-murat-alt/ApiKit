@@ -75,8 +75,8 @@
           "code_lines": 178,
           "excluded_trailing_test_lines": 0,
           "path": "apikit-app/src/resources.rs",
-          "physical_lines": 203,
-          "sha256": "80c059aa22ed56a3aa421fbc520b322353b63206fa3a426ee208b7e391b84253"
+          "physical_lines": 205,
+          "sha256": "70bc7490de88c4ae0857d16cf2e1a7ef812aa4ce48eb69eaf4835b643fe94d77"
         }
       ]
     },
@@ -154,14 +154,14 @@
       ]
     },
     "shared_business": {
-      "code_lines": 627,
+      "code_lines": 628,
       "files": [
         {
-          "code_lines": 12,
+          "code_lines": 13,
           "excluded_trailing_test_lines": 0,
           "path": "domain/src/lib.rs",
-          "physical_lines": 23,
-          "sha256": "834a5b953b6d05e24b018f8cc16090b2524710a01e77002d13a6ca1caa14c4cb"
+          "physical_lines": 26,
+          "sha256": "45e5938300fae78997e38fd634453e5fe30961a91b66871090c928be95bfc722"
         },
         {
           "code_lines": 170,
@@ -187,7 +187,7 @@
       ]
     },
     "verification_and_fixtures": {
-      "code_lines": 1338,
+      "code_lines": 1366,
       "files": [
         {
           "code_lines": 18,
@@ -204,11 +204,11 @@
           "sha256": "9de1ac3c0947319608d021ab29facdc4b611da3c9d708439a9f3cdf5066ac22b"
         },
         {
-          "code_lines": 295,
+          "code_lines": 323,
           "excluded_trailing_test_lines": 0,
           "path": "scripts/acceptance.py",
-          "physical_lines": 347,
-          "sha256": "29bf8be5fb3f461a5174128836a3a042bc0ffeb496ea10d6c44df9ddb913b837"
+          "physical_lines": 380,
+          "sha256": "988aaa7a885bd68c6ec32f9bf6e24b9d27f94acf9da438083aee1d8572ec282f"
         },
         {
           "code_lines": 196,
@@ -274,7 +274,7 @@
     "arithmetic_80_percent_threshold_met": false,
     "axum_infrastructure_lines": 1433,
     "infrastructure_reduction_percent": 9.14,
-    "shared_business_lines_counted_for_each": 627,
+    "shared_business_lines_counted_for_each": 628,
     "total_runtime_reduction_percent": 6.36,
     "verdict_reason": "Source size is measured honestly, but unequal framework/tooling/lifecycle scope prevents treating a numerical ratio alone as the roadmap acceptance result. The same owned-server acceptance is required for the explicitly bounded common profile.",
     "whole_product_target_verdict": "not_established"

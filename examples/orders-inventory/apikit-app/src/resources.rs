@@ -10,7 +10,7 @@ use apikit::{
     prelude::*,
 };
 use async_trait::async_trait;
-use sqlx::PgPool;
+use sqlx::{Executor, PgPool};
 use std::sync::Arc;
 
 pub struct TargetGuard(pub bool);
@@ -145,8 +145,10 @@ impl Resource for ApplicationResource {
             select_schema(&mut tx, &self.settings.schema)
                 .await
                 .map_err(|_| ResourceError)?;
-            sqlx::raw_sql(include_str!("../../migrations/0001_orders.sql"))
-                .execute(&mut *tx)
+            // Executor's boxed Send future avoids SQLx 0.8 RawSql's
+            // async-trait lifetime issue. &str remains native batch SQL.
+            (&mut *tx)
+                .execute(include_str!("../../migrations/0001_orders.sql"))
                 .await
                 .map_err(|_| ResourceError)?;
             orders_domain::seed(&mut tx)

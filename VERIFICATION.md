@@ -31,6 +31,17 @@ regenerated after the same rustfmt, while compilation and behavior evidence
 remain pending the subsequent committed revision. Skipped reference jobs in
 that initial run are not successful tests.
 
+Reference run [48565782159](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48565782159)
+on `b042068` passed the standalone source gates. Both service jobs stopped at
+compilation: SQLx 0.8.6's opaque `RawSql` future could not satisfy the fixture
+resource's `async-trait` Send/Executor lifetime bounds. The example now invokes
+the driver's boxed `Executor::execute` for the identical migration and seed SQL
+inside the same transaction. No core lifetime, locking or cleanup contract was
+relaxed. Runtime/SDK reference evidence is still pending a subsequent revision.
+The independent existing [Contract and SDK run 48565782269](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48565782269)
+succeeded on this head; that quickstart evidence does not replace acceptance of
+the new reference application.
+
 The 80% reduction target, full product parity and production readiness remain
 open. [Reference composition/findings](docs/REFERENCE-API.md),
 [comparison](examples/orders-inventory/COMPARISON.md) and

@@ -99,7 +99,7 @@ From this directory:
 ```sh
 python3 scripts/prepare_environment.py --output .runtime/local
 . .runtime/local/reference.env
-docker compose -p orders-reference up -d --wait
+docker compose -p orders-ref-local up -d --wait
 cargo build --locked --workspace
 ```
 
@@ -115,7 +115,7 @@ python3 examples/orders-inventory/scripts/acceptance.py \
   --apikit examples/orders-inventory/target/debug/orders-apikit \
   --axum examples/orders-inventory/target/debug/orders-axum \
   --reports examples/orders-inventory/target/acceptance \
-  --compose-project orders-reference --allow-write
+  --compose-project orders-ref-local --allow-write
 ```
 
 This starts and stops its own loopback API processes, creates uniquely named
@@ -131,7 +131,7 @@ export ORDER_TEST_ISOLATION=1
 ./target/debug/orders-apikit check --json
 ./target/debug/orders-apikit routes --json
 ./target/debug/orders-apikit test --all --allow-write --json
-./target/debug/orders-apikit test --all --local --allow-write --json
+./target/debug/orders-apikit test --case products.read --local --json
 ./target/debug/orders-apikit serve --addr 127.0.0.1:8080
 ```
 
@@ -145,6 +145,16 @@ records intentionally survive resource stop; remove the disposable Compose
 volumes after a test session. Process termination can still leave a fixture
 schema; the owned test database is the final disposal boundary.
 
+The full in-process suite includes 20 cases. The current CLI opens a fresh
+loopback authority for every fixture phase, while idempotency fingerprints
+include `Host` and CLI headers cannot override it. Therefore
+`test --case orders.replay --local --allow-write --json` currently exits 1:
+setup succeeds with 201 and the unchanged main assertion observes 409 instead
+of 201. The acceptance harness retains this failed report as an explicit
+capability limitation, runs the other 19 local cases with zero skips, and
+requires successful replay through in-process and owned fixed-port HTTP/SDK
+requests. It never changes the replay fixture's expected status to make it pass.
+
 Without `ORDER_TEST_ISOLATION`, the server requires an already migrated schema
 and performs no DDL or seed writes. `apikit.migrations.json` illustrates the
 existing CLI's offline plan, read-only status and explicitly confirmed test
@@ -157,7 +167,7 @@ remain operator decisions.
 Cleanup, from this example directory with its environment still loaded:
 
 ```sh
-docker compose -p orders-reference down --volumes
+docker compose -p orders-ref-local down --volumes
 ```
 
 ## Contracts, SDKs and developer workflow
