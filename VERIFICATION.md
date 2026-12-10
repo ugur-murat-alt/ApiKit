@@ -421,8 +421,11 @@ No lock entries or checksums were synthesized by hand.
 At head `c825215b7c2f9d592d00343f1fde4cbec556b939`,
 [Security 48567532712](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48567532712)
 passed **4/4 jobs**: all three lockfile audits, product dependency/license/source
-policy and inventory, Linux/Windows Rust 1.95.0 minimal/all-target/all-feature
-checks, and the three-crate public API comparison against actual base `c001c29`.
+policy and inventory, Linux/Windows MSRV-labelled minimal/all-target/all-feature
+jobs (subject to the compiler-selection limitation recorded above), and the
+three-crate public API comparison against actual base `c001c29`. These historical
+job labels do not establish actual Rust 1.95 execution; the verified compiler-floor
+evidence is the combined `f9a826f` run above.
 [Contract/SDK 48567532827](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48567532827)
 passed **1/1**, including actual base compatibility and generated-client acceptance.
 
