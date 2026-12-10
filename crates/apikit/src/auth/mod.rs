@@ -13,7 +13,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 
-use crate::{ApiError, ApiResult, AppError, SecurityScheme};
+use crate::{ApiError, AppError, SecurityScheme};
 
 #[cfg(feature = "auth-api-key")]
 pub mod api_key;
@@ -24,7 +24,8 @@ pub mod oidc;
 
 /// Recheck the installed verified principal before deferred access or response
 /// reuse. Public and legacy paths have no principal to refresh or synthesize.
-pub(crate) fn check_principal(principal: Option<&PrincipalContext>) -> ApiResult<()> {
+#[cfg(feature = "traffic")]
+pub(crate) fn check_principal(principal: Option<&PrincipalContext>) -> crate::ApiResult<()> {
     if let Some(principal) = principal {
         principal
             .check_validity()

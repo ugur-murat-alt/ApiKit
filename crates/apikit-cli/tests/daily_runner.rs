@@ -126,6 +126,78 @@ async fn setup_and_teardown_share_one_isolated_case_and_reset_between_cases() {
     }
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn local_fixture_authority_is_stable_through_teardown_after_main_failure() {
+    use apikit::axum::http::HeaderMap;
+    use std::sync::Mutex;
+
+    for expected_phase in [2, 99] {
+        let counts = Arc::new(Counts::default());
+        let authorities = Arc::new(Mutex::new(Vec::new()));
+        let mut suite = TestSuite::new();
+        for id in ["first", "second"] {
+            let request = RequestSpec::new("GET", "/authority");
+            let mut case = TestFixture::new(id, request.clone(), 200);
+            case.checks
+                .json
+                .insert("/phase".into(), json!(expected_phase));
+            let mut setup = FixtureStep::new(request.clone(), 200);
+            setup.checks.json.insert("/phase".into(), json!(1));
+            case.setup.push(setup);
+            let mut teardown = FixtureStep::new(request, 200);
+            teardown.checks.json.insert("/phase".into(), json!(3));
+            case.teardown.push(teardown);
+            suite = suite.case(case);
+        }
+        let report = run_suite(
+            || {
+                let authorities = authorities.clone();
+                app(&counts).route(
+                    Endpoint::new(HttpMethod::Get, "/authority", Access::Public, 200),
+                    move |headers: HeaderMap, State(state): State<AppState>| {
+                        let authorities = authorities.clone();
+                        async move {
+                            let authority = headers["host"].to_str().unwrap().to_owned();
+                            let address: std::net::SocketAddr = authority.parse().unwrap();
+                            assert!(address.ip().is_loopback());
+                            assert_ne!(address.port(), 0);
+                            authorities.lock().unwrap().push(authority);
+                            let data = state.resources().get::<ResourceState>("state").unwrap();
+                            let phase = data.value.fetch_add(1, Ordering::SeqCst) + 1;
+                            Json(json!({"phase": phase}))
+                        }
+                    },
+                )
+            },
+            suite,
+            RunOptions {
+                local: true,
+                ..options()
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(report.exit_code, u8::from(expected_phase != 2));
+        assert_eq!(report.skipped, 0);
+        assert_eq!(report.runtime_errors, 0);
+        assert_eq!(counts.starts.load(Ordering::SeqCst), 2);
+        assert_eq!(counts.stops.load(Ordering::SeqCst), 2);
+        assert!(report.cases.iter().all(|case| {
+            case.setup[0].result == CaseResult::Passed
+                && case.teardown[0].result == CaseResult::Passed
+        }));
+        let authorities = authorities.lock().unwrap();
+        assert_eq!(authorities.len(), 6);
+        for phases in authorities.as_chunks::<3>().0 {
+            assert_eq!(phases[0], phases[1]);
+            assert_eq!(phases[1], phases[2]);
+        }
+        // Each factory case starts again at phase 1. Ephemeral ports may be
+        // reused after a case closes, so different port numbers are not assumed.
+        validate_report(&report);
+    }
+}
+
 #[tokio::test]
 async fn failed_setup_skips_main_and_later_setup_but_runs_every_teardown() {
     let counts = Arc::new(Counts::default());

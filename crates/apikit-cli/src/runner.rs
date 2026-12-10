@@ -562,6 +562,18 @@ pub(crate) async fn run_with_api_services(
                 cases.push(plan.case);
                 continue;
             }
+            let local_listener = if options.local {
+                match transport::local_listener().await {
+                    Ok(listener) => Some(listener),
+                    Err(error) => {
+                        plan.case.runtime_error(&error);
+                        cases.push(plan.case);
+                        continue;
+                    }
+                }
+            } else {
+                None
+            };
             match case_api.build().await {
                 Ok(running) => {
                     let running = Arc::new(running);
@@ -572,6 +584,7 @@ pub(crate) async fn run_with_api_services(
                         options.local,
                         deadline,
                         true,
+                        local_listener.as_ref(),
                     )
                     .await;
                     if setup_ok {
@@ -582,6 +595,7 @@ pub(crate) async fn run_with_api_services(
                             request,
                             options.local,
                             deadline,
+                            local_listener.as_ref(),
                         )
                         .await;
                     }
@@ -594,6 +608,7 @@ pub(crate) async fn run_with_api_services(
                         options.local,
                         deadline,
                         false,
+                        local_listener.as_ref(),
                     )
                     .await;
                     if transport::shutdown(running).await.is_err() {
@@ -617,6 +632,7 @@ pub(crate) async fn run_with_api_services(
                             request,
                             options.local,
                             deadline,
+                            None,
                         )
                         .await;
                     }
@@ -661,15 +677,27 @@ async fn execute_plan(
     prepared: PreparedRequest,
     local: bool,
     deadline: Duration,
+    local_listener: Option<&Arc<tokio::net::TcpListener>>,
 ) {
-    let result = transport::dispatch(
-        running.router(),
-        prepared.request,
-        local,
-        deadline,
-        Some(running.clone()),
-    )
-    .await;
+    let result = if let Some(listener) = local_listener {
+        transport::dispatch_local(
+            running.router(),
+            prepared.request,
+            deadline,
+            Some(running.clone()),
+            listener.clone(),
+        )
+        .await
+    } else {
+        transport::dispatch(
+            running.router(),
+            prepared.request,
+            local,
+            deadline,
+            Some(running.clone()),
+        )
+        .await
+    };
     record_response(case, checks, result, &prepared.redactor);
 }
 
@@ -773,6 +801,7 @@ async fn execute_steps(
     local: bool,
     deadline: Duration,
     setup: bool,
+    local_listener: Option<&Arc<tokio::net::TcpListener>>,
 ) -> bool {
     let mut ok = true;
     for (index, step) in steps.into_iter().enumerate() {
@@ -790,6 +819,7 @@ async fn execute_steps(
                 step.request,
                 local,
                 deadline,
+                local_listener,
             )
             .await;
             if case.result != CaseResult::Passed {

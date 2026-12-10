@@ -40,6 +40,20 @@ jobs:
       - name: Generate lock correction after failed gate
         if: ${{ failure() && steps.lock.outcome == 'failure' }}
         run: cargo update --workspace --manifest-path benchmarks/Cargo.toml
+      - name: Emit generated lock evidence after failed gate
+        if: ${{ failure() && steps.lock.outcome == 'failure' }}
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          from pathlib import Path
+          lock = Path("benchmarks/Cargo.lock").read_bytes()
+          if len(lock) > 512 * 1024:
+              raise ValueError("generated benchmark lock exceeds evidence bound")
+          print("APIKIT_BENCHMARK_LOCK_SHA256=" + hashlib.sha256(lock).hexdigest())
+          print("APIKIT_BENCHMARK_LOCK_BEGIN")
+          print(lock.decode(), end="")
+          print("APIKIT_BENCHMARK_LOCK_END")
+          PY
       - name: Generate formatting correction after failed gate
         if: ${{ failure() && steps.format.outcome == 'failure' }}
         run: cargo fmt --manifest-path benchmarks/Cargo.toml --all
@@ -56,7 +70,7 @@ jobs:
   paired-baseline:
     needs: benchmark-source
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 50
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/bench-target
     steps:
@@ -80,7 +94,7 @@ jobs:
       - name: Build raw reference and both APIKit revisions
         run: |
           python3 head/benchmarks/build.py --workspace head/benchmarks --out results/raw --raw
-          python3 head/benchmarks/prepare_baseline.py --baseline baseline/benchmarks --candidate head/benchmarks --out results/baseline-lock
+          python3 head/benchmarks/prepare_baseline.py --baseline baseline/benchmarks --candidate head/benchmarks --out results/baseline-lock --requested-baseline-ref "$BASELINE_REF"
           python3 head/benchmarks/build.py --workspace baseline/benchmarks --out results/base
           python3 head/benchmarks/build.py --workspace head/benchmarks --out results/head
       - name: Measure public contract, state clones and runtime metrics
@@ -88,17 +102,17 @@ jobs:
           python3 head/benchmarks/run.py compare
           --variant raw=results/raw/server --variant base=results/base/server
           --variant head=results/head/server
-          --out results/measurements --trials 3 --seconds 3 --warmup 1
+          --out results/measurements --trials 9 --seconds 5 --warmup 2
       - name: Measure exercised in-process metrics separately
         run: >-
           python3 head/benchmarks/run.py compare
           --variant head=results/head/server --variant head-metrics=results/head/server
-          --out results/metrics --quick --trials 3 --seconds 3 --warmup 1
+          --out results/metrics --quick --trials 8 --seconds 5 --warmup 2
       - name: Publish observed summaries
         if: ${{ !cancelled() }}
         run: |
-          test ! -f results/measurements/summary.md || cat results/measurements/summary.md >> "$GITHUB_STEP_SUMMARY"
-          test ! -f results/metrics/summary.md || cat results/metrics/summary.md >> "$GITHUB_STEP_SUMMARY"
+          test ! -f results/measurements/summary.md || tee -a "$GITHUB_STEP_SUMMARY" < results/measurements/summary.md
+          test ! -f results/metrics/summary.md || tee -a "$GITHUB_STEP_SUMMARY" < results/metrics/summary.md
       - uses: actions/upload-artifact@v4
         if: ${{ always() }}
         with:
@@ -115,12 +129,127 @@ jobs:
           --variant head=results/head/server --out allocation-results --requests 2000
       - name: Publish allocation summary
         if: ${{ !cancelled() }}
-        run: test ! -f allocation-results/summary.md || cat allocation-results/summary.md >> "$GITHUB_STEP_SUMMARY"
+        run: test ! -f allocation-results/summary.md || tee -a "$GITHUB_STEP_SUMMARY" < allocation-results/summary.md
       - uses: actions/upload-artifact@v4
         if: ${{ always() }}
         with:
           name: performance-allocations-${{ github.sha }}
           path: allocation-results
+          retention-days: 14
+          if-no-files-found: error
+      - name: Profile request instructions and concrete call targets separately
+        run: >-
+          python3 head/benchmarks/run.py instructions
+          --variant raw=results/raw/server --variant base=results/base/server
+          --variant head=results/head/server --out instruction-results --requests 500
+      - name: Publish instruction observations
+        if: ${{ !cancelled() }}
+        run: test ! -f instruction-results/summary.md || tee -a "$GITHUB_STEP_SUMMARY" < instruction-results/summary.md
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: performance-instructions-${{ github.sha }}
+          path: instruction-results
+          retention-days: 14
+          if-no-files-found: error
+  active-adapter-costs:
+    needs: benchmark-source
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/bench-target
+      ACTIVE_FEATURES: auth-api-key,cache-memory,sqlite,schema-validation
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: head
+      - uses: actions/checkout@v4
+        with:
+          # Only this historical main requires the immutable security-only control.
+          # Later PR bases remain the actual requested baseline; drift still fails.
+          ref: ${{ env.BASELINE_REF == 'c001c292b458a05eda96ca9e6a4959d29339b39d' && 'f56a625a609195d864c7de05d15f1adadcfacfe2' || env.BASELINE_REF }}
+          path: baseline
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: head/benchmarks -> ../../bench-target
+          key: performance-active-adapters
+      - name: Disclose the active SQLx comparison baseline
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+          requested = os.environ["BASELINE_REF"]
+          measured = subprocess.check_output(["git", "-C", "baseline", "rev-parse", "HEAD"], text=True).strip()
+          security_control = requested == "c001c292b458a05eda96ca9e6a4959d29339b39d"
+          if security_control and measured != "f56a625a609195d864c7de05d15f1adadcfacfe2":
+              raise ValueError("unexpected security control revision")
+          record = {"requested_baseline_ref": requested, "measured_baseline_sha": measured,
+                    "security_only_control": security_control,
+                    "reason": "PR17 upgrades SQLx 0.8.6 to 0.9.1 and bundled SQLite to libsqlite3-sys 0.40.0; active dependency pins must match",
+                    "direct_old_main_active_comparison": not security_control}
+          Path("results").mkdir(exist_ok=True)
+          Path("results/comparison-basis.json").write_text(json.dumps(record, indent=2) + "\n")
+          print(json.dumps(record, indent=2))
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              summary.write("## Active adapter comparison basis\n\n")
+              summary.write("Control product: `" + measured + "`; requested base: `" + requested + "`.\n\n")
+              if security_control:
+                  summary.write("The control is PR #17's security-only revision. Active results compare the unified product against the same patched SQLx/SQLite baseline; they do not measure the security upgrade's effect against unchanged main.\n\n")
+          PY
+      - name: Reuse the identical active harness and dependency pins
+        run: |
+          rm -rf baseline/benchmarks
+          cp -a head/benchmarks baseline/benchmarks
+          python3 head/benchmarks/prepare_baseline.py --baseline baseline/benchmarks --candidate head/benchmarks --out results/baseline-lock --features "$ACTIVE_FEATURES" --requested-baseline-ref "$BASELINE_REF"
+      - name: Build raw native adapters and both APIKit revisions
+        run: |
+          python3 head/benchmarks/build.py --workspace head/benchmarks --out results/raw --raw --features "$ACTIVE_FEATURES"
+          python3 head/benchmarks/build.py --workspace baseline/benchmarks --out results/base --features "$ACTIVE_FEATURES"
+          python3 head/benchmarks/build.py --workspace head/benchmarks --out results/head --features "$ACTIVE_FEATURES"
+      - name: Validate and measure active auth, cache, SQLite and schema
+        run: >-
+          python3 head/benchmarks/run.py compare --active
+          --variant raw=results/raw/server --variant control=results/base/server
+          --variant head=results/head/server
+          --out results/measurements --trials 9 --seconds 5 --warmup 2
+      - name: Publish active runtime observations
+        if: ${{ !cancelled() }}
+        run: test ! -f results/measurements/summary.md || tee -a "$GITHUB_STEP_SUMMARY" < results/measurements/summary.md
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: performance-active-${{ github.sha }}
+          path: results
+          retention-days: 14
+          if-no-files-found: error
+      - name: Install external profilers
+        run: sudo apt-get update && sudo apt-get install -y valgrind
+      - name: Attribute active allocations outside timing runs
+        run: >-
+          python3 head/benchmarks/run.py allocations --active
+          --variant raw=results/raw/server --variant control=results/base/server
+          --variant head=results/head/server --out active-allocations --requests 500
+      - name: Profile schema instructions separately
+        run: >-
+          python3 head/benchmarks/run.py instructions --active --quick
+          --variant raw=results/raw/server --variant control=results/base/server
+          --variant head=results/head/server --out active-instructions --requests 250
+      - name: Publish active profile observations
+        if: ${{ !cancelled() }}
+        run: |
+          test ! -f active-allocations/summary.md || tee -a "$GITHUB_STEP_SUMMARY" < active-allocations/summary.md
+          test ! -f active-instructions/summary.md || tee -a "$GITHUB_STEP_SUMMARY" < active-instructions/summary.md
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: performance-active-profiles-${{ github.sha }}
+          path: |
+            active-allocations
+            active-instructions
           retention-days: 14
           if-no-files-found: error
   optional-feature-costs:
@@ -150,10 +279,10 @@ jobs:
         run: >-
           python3 benchmarks/run.py compare
           --variant default=results/default/server --variant optional=results/optional/server
-          --out results/measurements --quick --trials 3 --seconds 3 --warmup 1
+          --out results/measurements --quick --trials 8 --seconds 5 --warmup 2
       - name: Publish runtime observations
         if: ${{ !cancelled() }}
-        run: test ! -f results/measurements/summary.md || cat results/measurements/summary.md >> "$GITHUB_STEP_SUMMARY"
+        run: test ! -f results/measurements/summary.md || tee -a "$GITHUB_STEP_SUMMARY" < results/measurements/summary.md
       - uses: actions/upload-artifact@v4
         if: ${{ always() }}
         with:

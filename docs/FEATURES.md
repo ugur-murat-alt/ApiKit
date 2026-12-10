@@ -2,15 +2,28 @@
 
 `Implemented` means the stated bounded capability exists. `Partial` means the broader area has the explicit gaps in the last column. `Planned` means roadmap only. Implementation status and CI verification are separate: see [VERIFICATION.md](../VERIFICATION.md) for exact commits and results, and [ROADMAP.md](../ROADMAP.md) for phase acceptance gates. No production-readiness or performance claim follows from this inventory.
 
+## PR #17–#19 integration
+
+The product and its benchmark/reference consumers use APIKit 0.3.0, SQLx 0.9.1,
+patched SQLite and Rust 1.95.0. The private lifecycle/schema optimizations retain
+all existing policy and ownership gates. Local fixture setup/main/teardown use
+one owned loopback address per case, with Host and tenant replay isolation intact.
+The real reference workflow must run all 20 local fixtures; historical 19/19
+supported-subset success does not satisfy the integrated gate. Five committed
+lockfiles, reference dependency licenses and Linux/Windows MSRV are included in
+the compatibility evidence. Exact results are in VERIFICATION; target completion
+is not implied by source integration.
+
 | Area | Status | Current behavior | Remaining work / limits |
 |---|---|---|---|
+| Orders/inventory reference | Implemented example; CI evidence separate | Isolated APIKit/raw Axum apps share real PostgreSQL business rules; verified tenant grants, transaction-atomic stock/order/audit, durable order key, Redis/Valkey replay/quota and metadata cache, typed pagination, registry/SDK and existing CLI acceptance | See ADR 0019 and REFERENCE-API for error/header/audit/fixture ergonomics; source-size ratio is not whole-product parity, 80% acceptance, production readiness or runtime performance |
 | HTTP runtime | Partial | Axum/Tower/Tokio managed GET/POST/PUT/PATCH/DELETE; per-method access/budgets; native HEAD and 404/405; connection capacity and bounded graceful/forced server drain | CPU isolation, complete disconnect coverage and protocol-specific stream policies |
 | Resource DAG / registry | Partial | Bounded startup waves, immutable typed registry, required/optional behavior, sibling rollback, cancellation-safe ownership, global startup/shutdown budgets and reverse cleanup | Failed-start handle replacement and production-scale stress/soak |
 | Resource state / recovery | Partial | Historical startup versus current state; explicit in-place recovery; opt-in finite automatic attempts, capped backoff, consecutive-observation hysteresis and inspectable exhaustion (ADR 0016) | Event streaming, failed-start replacement and distributed retry coordination |
 | Request lifecycle | Partial | Request ID, one absolute deadline/cancellation and permits through response-body EOF/error/drop; ordered capacity/global quota/verification/authorization/scoped traffic/extraction/response and operation trace inheritance | Complete wire-disconnect detection, detached/blocking-work ownership; post-header failures terminate the body |
 | Error handling | Partial | Correlated RFC 9457 `ApiError`; normalized 404/405/413/raw extractor errors; semantic headers preserved; readiness and explicit app problems retained | App-owned problem validation/redaction and failures after response headers remain outside normalization |
 | Validation | Partial | `Validate`, `ValidatedJson/Query/Path`, explicit model validator adapter; CLI offline Draft 2020-12 response schemas, JSON-pointer/header/content-type assertions and registered JSON/text decoding; opt-in bounded runtime request/response checks under the same lease, including cache/replay and pre-304/HEAD representations | Stream/binary/query and external/dynamic references remain unsupported |
-| Auth / authorization | Partial | Verified immutable PrincipalContext and tenant types; optional SecretProvider API key, asymmetric JWT, pinned HTTPS OIDC/JWKS; bounded rotation/deadline/cancellation; typed role/permission/resource/tenant/owner checks, PrincipalContext to TrustedScope linkage, issuer-qualified audit identity, legacy Authorizer compatibility and method/HEAD enforcement (ADR 0011) | Real issuer/TLS integration, online revocation/entitlement freshness, multi-issuer dispatch, sessions/PKCE/opaque tokens, security audit and stress |
+| Auth / authorization | Partial | Verified immutable PrincipalContext and tenant types; optional SecretProvider API key, asymmetric JWT, pinned HTTPS OIDC/JWKS; bounded rotation/deadline/cancellation; typed role/permission/resource/tenant/owner checks, PrincipalContext to TrustedScope linkage, issuer-qualified audit identity, legacy Authorizer compatibility and method/HEAD enforcement (ADR 0011) | Real issuer/TLS integration, online revocation/entitlement freshness, multi-issuer dispatch, sessions/PKCE/opaque tokens, production security acceptance and stress |
 | CORS | Implemented bounded slice | Disabled by default; explicit exact HTTPS/loopback origins, concrete methods/headers, credential opt-in, bounded preflight lifetime via Tower | Application CSRF/cookie/session policy and deployment validation |
 | Policy profiles / endpoint limits | Partial | Shared named-profile capacity/deadline/access; typed application → profile → endpoint tightening with widening rejection; route version/deprecation metadata | Full resolved-policy inventory, richer policy tiers and route versioning |
 | Configuration / secrets | Partial | Typed JSON settings and explicit dev/test/prod selection; defaults → base → selected profile → allowlisted env; secret references, deadline-bound provider contract, env provider, non-serializable zeroizing values and explicit literal redaction (ADR 0008) | Rotation, additional providers, application-specific schemas; CLI explicitly consumes the shared provider (ADR 0014); no hot reload |
@@ -20,7 +33,7 @@
 | Resilience | Partial | Opt-in per-dependency manager; bounded repeatable retry, exponential equal jitter, single half-open probe, generation-safe completion, fail-fast bulkheads, deadline/cancellation, resource-owned close/drain (ADR 0008) | Automatic adapter adoption, distributed retry budgets, degraded mode, operational stress/soak |
 | Macros | Partial | Opt-in endpoint/model derives, typed routes!, named path models, optional JSON/extensions, HTTP parts, HTML/text/header tuples, major-version metadata, Cargo alias resolver and real renamed dependency fixture (ADR 0015) | Multipart/custom extractors, arbitrary response wrappers; unsupported signatures use builder |
 | OpenAPI / compatibility | Partial | OpenAPI 3.1 inventory; Schemars type schemas, status/media alternatives, problem contracts, bearer/header-key/OIDC declarations derived from registered verifier with mismatch rejection, typed auth extensions, path/query metadata; CLI status/media validation | ADR 0015 adds deterministic snapshot/base-diff gates, URL major/deprecation policy and optional offline body checks; broader parameters, streams/binary, semantic linting and legacy custom-authorizer proof remain open |
-| SQLx | Partial | PostgreSQL/SQLite/MySQL native pools; validated aggregate configured connection allowance, request-bounded acquisition/transaction helpers, opt-in SQLx migrations | Production TLS evidence pending; driver statement-server deadlines and cluster-wide allocation remain open; explicit opt-in CLI migrate is covered by ADR 0014 |
+| SQLx | Partial | SQLx 0.9 PostgreSQL/SQLite/MySQL native pools, explicit `libsqlite3-sys 0.40` dependency and SQLite 3.54.0 version floor; validated aggregate configured connection allowance, request-bounded acquisition/transaction helpers, opt-in SQLx migrations | Production TLS evidence pending; driver statement-server deadlines and cluster-wide allocation remain open; explicit opt-in CLI migrate is covered by ADR 0014 |
 | HTTP cache | Partial | Opt-in bounded complete 200 GET/HEAD; explicit public/tenant/principal scope, configured Vary, ETag/304, Date/Age freshness, CacheAside singleflight/exact invalidation (ADR 0012) | Conservative RFC 9111 origin subset; unsupported/no-cache/streaming paths bypass, conditional processing there remains app-owned; no background revalidation/distributed coherence |
 | Memory cache | Partial | Moka TTL/TTI, weighted capacity, legacy raw API and shared scoped CacheStore; bounded cache-aside with same-instance load/invalidation serialization | Weights are not RSS; verified scope and mutation ordering remain app-owned |
 | Distributed cache | Partial | Optional Redis/Valkey standalone RESP, bounded socket slots, explicit lifecycle health/recovery, TTL, exact-key invalidation, optional L1/L2 and failure policy | Production TLS pending; no distributed lock/coherence, cluster/Sentinel, or L2-hit promotion |
@@ -34,13 +47,33 @@
 | Fixture / response runner | Partial | Strict fixture v1, shared SecretProvider and legacy env flags, negative requests through real middleware, per-case factory, bounded isolated setup/teardown request steps, schema/header/JSON assertions and retained phase/cleanup evidence | Factory must select disposable resources; legacy `run(Api)` shares resources; transactional fixtures and arbitrary hooks are not supplied |
 | Local / live / changed / watch modes | Partial | Owned loopback; named authorized read-only live HTTP(S) with origin/path bounds, no redirect/proxy/retry; in-process trace; explicit complete changed map with full fallback; serial fresh-build watch/dev | Production TLS/provider acceptance, remote writes, native file events, compiler-derived maps and dependency-aware watch narrowing |
 | CLI generator / build / dev / migrate | Implemented bounded slice | `new/add/generate`; minimal/SQL/enterprise profiles; exact Cargo-artifact build and owned dev reload; offline migration plan, read-only ledger status and explicitly confirmed dev/test apply via native SQLx | Generated-project customization beyond managed module files is app-owned; no production apply, down/reset, process-tree containment or bench |
-| Performance measurement | Implemented bounded slice | Isolated Axum/APIKit fixture workspace; paired base/head CI, public-contract parity, full-body latency/throughput/errors, CPU/RSS, allocation profiles, binary size, dependency/feature cost and raw provenance (ADR 0016) | Dedicated-runner acceptance, exercised service/auth/cache feature benchmarks, open-loop overload analysis and production-duration soak; no unmeasured improvement claim |
+| Performance measurement | Implemented bounded slice | Existing isolated Axum/APIKit workspace and paired base/head CI; balanced repeated trials and paired effect intervals, full-body latency/throughput/errors, CPU/RSS, DHAT and separate instruction profiles, build/binary/dependency provenance; active API-key, Moka data-cache, private SQLite and bounded schema fixtures (ADR 0017) | Dedicated-runner acceptance, remote DB/cache and JWT/OIDC operational scenarios, open-loop overload and production-duration soak; exact executed results in PERFORMANCE/VERIFICATION |
 | Test harness / fault simulation | Partial | Deterministic resource/request/CLI and data/resilience regressions; SQLite, explicit PostgreSQL/MySQL/Redis/Valkey service jobs, 34 facade feature configurations, three CLI driver checks and Linux/Windows generated-project acceptance, plus bounded lifecycle soak and dedicated contract/SDK and performance CI, cross-module identity/traffic/deadline/metrics, isolated authentication/telemetry regressions and trybuild | Automatic property/fault generation, transactional fixtures, comprehensive stress/soak |
 | SDK generation | Partial | Contract-scoped pinned OpenAPI Generator Rust/TypeScript adapters; CI compiles and exercises actual generated clients against owned quickstart, including IDs above i32 (ADR 0015) | Full OpenAPI 3.1 shapes, other languages, publication and consumer acceptance; TypeScript number cannot represent all u64 values |
+| Security / release stability | Implemented bounded slice | Defensive owned-source threat model; raw-JSON known-secret redaction; production live HTTPS; native TLS provider ownership; Rust 1.95.0/MSRV inheritance, strict warnings, audit/deny and Rust API compatibility CI; SemVer/deprecation/disclosure policy and explicit unpublished 0.3 native SQLx boundary (ADR 0018) | Current-head evidence in VERIFICATION; documented advisory exceptions, real TLS/issuer/proxy acceptance, behavioral compatibility and publication decision remain open |
 | WebSocket / SSE / gRPC | Planned | No stream-specific contract | Transport-specific ownership, quotas and shutdown |
 | Jobs / events / outbox / webhooks / storage | Planned | TaskSupervisor is an in-process task owner | Explicit adapter delivery/transaction guarantees |
 | Plugin interface | Planned | No runtime plugin loader | Compile-time trait registration first |
 
 ## Workspace boundary
+
+Private runtime cost reductions share the already resolved route runtime and
+pin native deadline/cancellation futures inside the existing response owner.
+Correlation formatting reserves its known size, and the coordinator reuses its
+already isolated cancellation child. These changes retain public context
+shapes, the full response lifetime and all security/ownership checks; measured
+allocation and timing effects are separate from source implementation status.
+The measured schema follow-up keeps compiler reachability behind explicit
+installation, reuses preparation within `build`, shares one immutable fallback
+problem validator per check/build pass, and removes media-key/traversal heap
+work on the request path. Deferred identity checks carry only the verified
+expiration value while retaining the complete principal extension. Public
+check freshness, document limits, explicit route schemas and expiry-after-wait
+behavior have focused regressions; measured effects remain in PERFORMANCE.
+
+`examples/orders-inventory` is a separate unpublished workspace with its own
+lockfile. It adds no root workspace member or default feature dependency. Its
+shared domain crate exists specifically to hold business logic identical for
+the APIKit and raw Axum consumers; generated SDK consumers remain separate.
 
 Current members: `apikit-core`, `apikit`, `apikit-cli`, `apikit-macros`, the `quickstart` example and an actual renamed-dependency macro fixture (`renamed-macro-fixture`). Core stays transport-independent; optional facade adapters use feature flags; CLI is an optional consumer of the same public app/router/lifecycle. Prefer modules before crates. Split only for feature isolation, compile-time macros, public API or clear ownership; do not add empty crates to match future roadmap names.

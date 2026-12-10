@@ -369,8 +369,9 @@ Only `test` accepts `--live NAME --targets FILE`. The target must exist, have
 `authorized: true` and explicitly name `development`, `test` or `production`.
 Configuration is an operator assertion, not independent ownership verification.
 At most 64 targets are accepted in the bounded, strict version-1 document.
-HTTPS uses normal certificate verification; plain HTTP is limited to literal
-loopback addresses, not arbitrary hostnames. URLs cannot contain credentials,
+HTTPS uses normal certificate verification and is required for `production`.
+Plain HTTP is limited to literal loopback addresses in explicit `development` or
+`test` targets, not arbitrary hostnames. URLs cannot contain credentials,
 query strings or fragments. A base path such as `/api/` is a fixed prefix;
 request `/items` is sent to `/api/items`. Origin/prefix escapes and ambiguous
 path separators/traversal are rejected.

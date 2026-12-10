@@ -138,30 +138,6 @@ impl Resource for MemoryCacheResource {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[tokio::test]
-    async fn cache_load_hit_and_invalidation() {
-        let cache = MemoryCacheResource(MemoryCacheConfig::default())
-            .start(&Registry::default())
-            .await
-            .unwrap();
-        let value = cache
-            .get_or_load("public:1".into(), async { Ok(Arc::from(&b"data"[..])) })
-            .await
-            .unwrap();
-        let cached = cache
-            .get_or_load("public:1".into(), async { Err(CacheError::Load) })
-            .await
-            .unwrap();
-        assert_eq!(value, cached);
-        cache.invalidate("public:1").await;
-        assert!(cache.get("public:1").await.is_none());
-        assert!(cache.insert("".into(), value).await.is_err());
-    }
-}
-
 #[async_trait]
 impl CacheStore for MemoryCache {
     fn ttl(&self) -> Duration {
@@ -191,5 +167,29 @@ impl CacheStore for MemoryCache {
         }
         MemoryCache::invalidate(self, key.as_str()).await;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[tokio::test]
+    async fn cache_load_hit_and_invalidation() {
+        let cache = MemoryCacheResource(MemoryCacheConfig::default())
+            .start(&Registry::default())
+            .await
+            .unwrap();
+        let value = cache
+            .get_or_load("public:1".into(), async { Ok(Arc::from(&b"data"[..])) })
+            .await
+            .unwrap();
+        let cached = cache
+            .get_or_load("public:1".into(), async { Err(CacheError::Load) })
+            .await
+            .unwrap();
+        assert_eq!(value, cached);
+        cache.invalidate("public:1").await;
+        assert!(cache.get("public:1").await.is_none());
+        assert!(cache.insert("".into(), value).await.is_err());
     }
 }

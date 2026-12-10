@@ -1,0 +1,14 @@
+# Expiry and dependency-parent restrictions are enforced by deny.toml and the
+# paired CI gate. Run scripts/security/check-policy.py before standalone audits.
+[advisories]
+ignore = []
+informational_warnings = ["unmaintained", "unsound", "notice"]
+
+[database]
+fetch = true
+stale = false
+
+[output]
+deny = ["warnings"]
+quiet = false
+

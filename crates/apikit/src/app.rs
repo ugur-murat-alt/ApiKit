@@ -305,7 +305,7 @@ pub struct Api {
     policies: Vec<(String, PolicyProfile)>,
     metrics: Option<Metrics>,
     #[cfg(feature = "schema-validation")]
-    schema_validation: Option<crate::SchemaValidation>,
+    schema_validation: Option<crate::schema_validation::InstalledValidation>,
     #[cfg(feature = "traffic")]
     traffic: Option<crate::traffic::TrafficConfig>,
 }
@@ -417,7 +417,7 @@ impl Api {
     /// Opt in to offline, precompiled registered body-schema validation.
     #[cfg(feature = "schema-validation")]
     pub fn schema_validation(mut self, policy: crate::SchemaValidation) -> Self {
-        self.schema_validation = Some(policy);
+        self.schema_validation = Some(crate::schema_validation::InstalledValidation::new(policy));
         self
     }
     pub fn route<H, T>(mut self, endpoint: Endpoint, handler: H) -> Self
@@ -620,6 +620,18 @@ impl Api {
 
     /// Does not start resources or send requests.
     pub fn check(&self) -> Result<(), AppError> {
+        self.check_inner(
+            #[cfg(feature = "schema-validation")]
+            None,
+        )
+    }
+
+    fn check_inner(
+        &self,
+        #[cfg(feature = "schema-validation")] mut prepared_validation: Option<
+            &mut Vec<Arc<crate::schema_validation::PreparedValidation>>,
+        >,
+    ) -> Result<(), AppError> {
         self.config.check()?;
         self.lifecycle.check()?;
         if let Some(policy) = &self.health_polling {
@@ -798,15 +810,29 @@ impl Api {
         #[cfg(feature = "schema-validation")]
         if let Some(policy) = self.schema_validation {
             policy.check()?;
+            if let Some(prepared) = &mut prepared_validation {
+                prepared.reserve(self.routes.len());
+            }
+            let mut problem = None;
             for route in &self.routes {
-                crate::schema_validation::PreparedValidation::new(&route.endpoint, policy)?;
+                let validation = policy.prepare(&route.endpoint, &mut problem)?;
+                if let Some(prepared) = &mut prepared_validation {
+                    prepared.push(Arc::new(validation));
+                }
             }
         }
         Ok(())
     }
 
     pub async fn build(self) -> Result<RunningApi, AppError> {
-        self.check()?;
+        #[cfg(feature = "schema-validation")]
+        let mut prepared_validation = Vec::new();
+        self.check_inner(
+            #[cfg(feature = "schema-validation")]
+            Some(&mut prepared_validation),
+        )?;
+        #[cfg(feature = "schema-validation")]
+        let mut prepared_validation = prepared_validation.into_iter();
         let cors_layer = self.cors.as_ref().map(CorsPolicy::layer).transpose()?;
         let default_limits = resolve_limits(&self.config, None, RequestLimits::default())?;
         let control = RequestControl::new(self.config.max_concurrent_requests);
@@ -891,13 +917,7 @@ impl Api {
                     .map(crate::Deprecation::headers)
                     .transpose()?,
                 #[cfg(feature = "schema-validation")]
-                schema_validation: self
-                    .schema_validation
-                    .map(|policy| {
-                        crate::schema_validation::PreparedValidation::new(endpoint, policy)
-                            .map(Arc::new)
-                    })
-                    .transpose()?,
+                schema_validation: prepared_validation.next(),
                 #[cfg(feature = "traffic")]
                 traffic: None,
             };
@@ -1017,13 +1037,13 @@ impl Api {
             .fallback(not_found
                 .layer(DefaultBodyLimit::max(self.config.max_body_bytes))
                 .layer(RequestBodyLimitLayer::new(self.config.max_body_bytes))
-                .layer(middleware::from_fn_with_state(not_found_runtime, request::manage)))
+                .layer(middleware::from_fn_with_state(Arc::new(not_found_runtime), request::manage)))
             // Set after every method has been registered/merged. Axum retains
             // native Allow and HEAD semantics outside our managed fallback.
             .method_not_allowed_fallback(method_not_allowed
                 .layer(DefaultBodyLimit::max(self.config.max_body_bytes))
                 .layer(RequestBodyLimitLayer::new(self.config.max_body_bytes))
-                .layer(middleware::from_fn_with_state(method_runtime, request::manage)));
+                .layer(middleware::from_fn_with_state(Arc::new(method_runtime), request::manage)));
         let mut router: Router = router.with_state(state);
         if let Some(cors_layer) = cors_layer {
             // Browser preflights carry no credentials. The CORS layer handles
@@ -1095,7 +1115,12 @@ fn managed_route(
     router
         .route_layer(DefaultBodyLimit::max(runtime.limits.max_body_bytes))
         .route_layer(RequestBodyLimitLayer::new(runtime.limits.max_body_bytes))
-        .route_layer(middleware::from_fn_with_state(runtime, request::manage))
+        // The resolved policy is immutable after construction. Native Axum
+        // service clones share it without copying claims or optional policies.
+        .route_layer(middleware::from_fn_with_state(
+            Arc::new(runtime),
+            request::manage,
+        ))
 }
 
 async fn not_found() -> ApiError {

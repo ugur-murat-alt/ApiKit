@@ -14,6 +14,7 @@ pub struct Options {
     pub timeout: Duration,
     pub metrics: bool,
     pub resources: usize,
+    pub active: bool,
 }
 
 impl Options {
@@ -25,11 +26,16 @@ impl Options {
             timeout: Duration::from_secs(2),
             metrics: false,
             resources: 0,
+            active: false,
         };
         let mut args = std::env::args().skip(1);
         while let Some(key) = args.next() {
             if key == "--metrics" {
                 options.metrics = true;
+                continue;
+            }
+            if key == "--active" {
+                options.active = true;
                 continue;
             }
             let value = args.next().ok_or("missing argument value")?;
@@ -50,6 +56,18 @@ impl Options {
         {
             return Err("benchmark requires loopback and bounded settings".into());
         }
+        if options.active
+            && !cfg!(all(
+                feature = "auth-api-key",
+                feature = "cache-memory",
+                feature = "sqlite",
+                feature = "schema-validation"
+            ))
+        {
+            return Err(
+                "--active requires auth-api-key,cache-memory,sqlite,schema-validation".into(),
+            );
+        }
         Ok(options)
     }
 }
@@ -59,6 +77,42 @@ pub struct Payload {
     pub id: u64,
     pub message: String,
     pub values: Vec<u32>,
+}
+
+#[cfg(all(
+    feature = "auth-api-key",
+    feature = "cache-memory",
+    feature = "sqlite",
+    feature = "schema-validation"
+))]
+pub const API_KEY: &str = "benchmark-only-key-000000000000000000000000";
+
+#[cfg(all(
+    feature = "auth-api-key",
+    feature = "cache-memory",
+    feature = "sqlite",
+    feature = "schema-validation"
+))]
+pub const PAYLOAD_BYTES: &[u8] = br#"{"id":42,"message":"APIKit benchmark","values":[1,2,3,5,8]}"#;
+
+#[cfg(all(
+    feature = "auth-api-key",
+    feature = "cache-memory",
+    feature = "sqlite",
+    feature = "schema-validation"
+))]
+pub fn payload_schema() -> serde_json::Value {
+    serde_json::json!({
+        "type": "object", "required": ["id", "message", "values"],
+        "additionalProperties": false,
+        "properties": {
+            "id": {"type": "integer", "minimum": 0, "maximum": u64::MAX},
+            "message": {"type": "string"},
+            "values": {"type": "array", "items": {
+                "type": "integer", "minimum": 0, "maximum": u32::MAX
+            }}
+        }
+    })
 }
 
 pub async fn plaintext() -> &'static str {

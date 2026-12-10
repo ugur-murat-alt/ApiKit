@@ -26,9 +26,15 @@ jobs:
         run: cargo fmt --all --check
       # A correction artifact never turns a failed gate green. Downstream jobs
       # require the committed sources and lockfile to pass unchanged first.
-      - name: Prepare updated lockfile
+      - name: Prepare updated lockfiles
         if: ${{ failure() && steps.lock.outcome == 'failure' }}
-        run: cargo update --workspace
+        run: |
+          cargo update --workspace
+          git diff -- Cargo.lock
+          # A raised native SQLite floor must also unlock the old benchmark
+          # links=sqlite3 choice; --workspace alone retains that incompatible pin.
+          cargo update --manifest-path benchmarks/Cargo.toml -p libsqlite3-sys
+          git diff -- benchmarks/Cargo.lock
       - name: Prepare formatted workspace
         if: ${{ failure() && steps.format.outcome == 'failure' }}
         run: cargo fmt --all
@@ -39,6 +45,7 @@ jobs:
           name: source-corrections-${{ github.sha }}
           path: |
             Cargo.lock
+            benchmarks/Cargo.lock
             crates/**/*.rs
             examples/**/*.rs
           if-no-files-found: error
@@ -74,7 +81,7 @@ jobs:
       # Preserve PR #2's independent router/policy gates after combining CI.
       - run: cargo test --locked -p apikit --all-targets
       - run: cargo test --locked -p apikit --all-targets --all-features
-      - run: cargo clippy --locked -p apikit --all-targets --all-features
+      - run: cargo clippy --locked -p apikit --all-targets --all-features -- -D warnings
   lifecycle-soak:
     needs: source-checks
     runs-on: ubuntu-latest
@@ -102,7 +109,7 @@ jobs:
       - run: cargo test --locked --workspace --all-targets
       - run: cargo check --locked -p apikit --no-default-features
       - run: cargo test --locked --workspace --all-targets --all-features
-      - run: cargo clippy --locked --workspace --all-targets --all-features
+      - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       - run: cargo run --locked -q -p quickstart -- check --json
       - run: cargo run --locked -q -p quickstart -- routes --json
       - run: cargo run --locked -q -p quickstart -- doctor --json
@@ -187,6 +194,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo check --locked -p apikit --all-targets --no-default-features --features "${{ matrix.features }}"
       # Workspace/all-feature builds can mask coupling to an unrelated adapter.
+      - name: Verify isolated Redis TLS initialization
+        if: ${{ matrix.features == 'cache-redis' }}
+        run: cargo test --locked -p apikit --no-default-features --features cache-redis --test redis_tls
       - name: Run isolated macro and trybuild contracts
         if: ${{ matrix.features == 'macros' }}
         run: cargo test --locked -p apikit --no-default-features --features macros --test macro_ui --test macro_contracts

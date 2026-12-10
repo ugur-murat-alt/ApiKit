@@ -6,6 +6,14 @@ use async_trait::async_trait;
 pub use sqlx;
 use std::{future::Future, pin::Pin, sync::Arc, time::Duration};
 
+// SQLx permits older SQLite FFI releases. The optional direct dependency and
+// this floor keep fresh consumer resolutions on the RUSTSEC-2026-0459 fix.
+#[cfg(feature = "sqlite")]
+const _: () = assert!(
+    libsqlite3_sys::SQLITE_VERSION_NUMBER >= 3_054_000,
+    "APIKit requires SQLite 3.54.0 or newer"
+);
+
 #[derive(Clone, Debug)]
 pub struct PoolBudget {
     pub max_connections: u32,
@@ -230,6 +238,18 @@ mod tests {
         graph.add(ResourceSpec::new("db", Sqlite::in_memory()));
         let running = graph.start().await.unwrap();
         let pool = running.registry().get::<sqlx::SqlitePool>("db").unwrap();
+        // Check the library actually linked into the isolated runtime as well
+        // as the compile-time headers; no untrusted database or WAL is opened.
+        let version: String = sqlx::query_scalar("SELECT sqlite_version()")
+            .fetch_one(pool.as_ref())
+            .await
+            .unwrap();
+        let version: Vec<u32> = version
+            .split('.')
+            .map(|component| component.parse().unwrap())
+            .collect();
+        assert_eq!(version.len(), 3);
+        assert!(version.as_slice() >= [3, 54, 0].as_slice());
         sqlx::query("CREATE TABLE sample (id INTEGER NOT NULL)")
             .execute(pool.as_ref())
             .await

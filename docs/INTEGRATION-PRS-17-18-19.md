@@ -1,0 +1,125 @@
+# Integration of PRs #17, #18 and #19
+
+## Revisions and purpose
+
+The integration is based on main `c001c292b458a05eda96ca9e6a4959d29339b39d`,
+after PR #16. The integration commit has that main and these three source heads
+as parents, preserving their histories without changing main or the source branches.
+
+| Source | Exact included head | Contribution |
+|---|---|---|
+| [#17](https://github.com/ugur-murat-alt/ApiKit/pull/17) | `f56a625a609195d864c7de05d15f1adadcfacfe2` | Security, SQLx/SQLite fix, 0.3.0, MSRV and release gates |
+| [#18](https://github.com/ugur-murat-alt/ApiKit/pull/18) | `80f48b94e6d4f35fa45747364d0cb1c6809087fe` | Measured lifecycle/schema allocation reductions and active benchmarks |
+| [#19](https://github.com/ugur-murat-alt/ApiKit/pull/19) | `f90e89abd96875cd2fe56a105a71cb5b51c79380` | Real multi-tenant orders/inventory reference and honest source comparison |
+
+Source workflow successes are independently verified. They do not substitute
+for the combined PR's results, which are recorded in [VERIFICATION](../VERIFICATION.md).
+
+## Dependency and compiler boundary
+
+The product remains unpublished APIKit **0.3.0**. Its native SQLx consumers use
+**0.9.1**; SQLite requires **libsqlite3-sys 0.40** and the linked version floor
+introduced by #17. The old SQLite and RSA advisory exceptions remain absent.
+No registry checksum, advisory ignore, broad license allowance or quality gate
+is invented to make the integration pass.
+
+Rust **1.95.0** is declared across product, benchmark and reference workspace
+members. The existing Linux/Windows MSRV jobs compile all three workspaces.
+Reference runtime/Clippy/SDK acceptance runs on that floor; the independent
+quickstart contract workflow retains its stable-toolchain coverage.
+All five committed Cargo locks are audited; the reference's actual dependency
+and license inventory is checked with the same policy as the product.
+
+The root lock combines #17's real Cargo-generated graph and #18's existing
+pin-project-lite dependency edge. Benchmark and reference resolutions must
+pass their unchanged committed-lock checks. If Cargo or rustfmt produces a
+correction, the failed run remains failed, the exact generated content is
+reviewed and committed, and the next revision must pass unchanged gates.
+
+The SQLx upgrade exposes a real source incompatibility in the reference's
+dynamic schema-identifier queries. Only bounded validated identifiers use
+upstream `AssertSqlSafe`; request/domain values remain bound. Identifier
+validation also protects direct resource construction, cleanup and health
+queries. Native transaction rollback, fencing and verified migration TLS remain.
+
+## Runtime and CLI decisions
+
+The request coordinator, resolved private route state, verified principal,
+absolute OperationContext, capacity lease and response-body ownership remain
+the existing owners. #18's concrete timer/cancellation futures, expiry value,
+validator preparation reuse and bounded traversal are retained. Authorization
+still precedes cache/replay; schema checks remain inside the original budget
+and validate persisted/delivered representations. No second manager or router
+is introduced.
+
+For local CLI fixtures, each isolated factory case reserves one real loopback
+listener before resource startup. Setup, main request and teardown share its
+actual authority. Each phase still owns one bounded HTTP/1 exchange, cancellation
+and joined shutdown. The listener stays owned through case cleanup and is then
+released. Bind failures remain runtime failures and no resource startup occurs.
+
+The idempotency fingerprint still includes Host; arbitrary Host/proxy overrides
+remain forbidden. No fake authority or shared transport configuration changes
+the security contract. The reference requires all 20 local fixtures including
+the original expected-201 replay, plus a single-stock-effect teardown assertion.
+Its old expected-201/actual-409 result remains historical evidence.
+
+Composed MSRV acceptance also exposed a large cache-loader poll stack. The
+existing cache owner now lends a pinned loader state through one miss/bypass
+load site, without a heap allocation or detached task; a custom !Unpin regression
+preserves Drop before storage and admission/stripe release. Both complete local
+fixture suites pass after this fix. A separate exact-millisecond native Redis/
+Valkey index cutoff is aligned without changing the quota window, retry policy
+or fail-closed missing-state checks. Historical failures and the limits of their
+causal diagnosis remain in VERIFICATION. Fresh job reports prevent stale cached
+success or failure artifacts from being attributed to the new run.
+
+## Eleven reference findings
+
+[REFERENCE-API](REFERENCE-API.md) records a separate disposition for every finding.
+
+| Finding | Combined disposition |
+|---|---|
+| Transaction body domain errors | Existing bounded bridge retained; generic API ergonomics open |
+| Typed Idempotency-Key contract | Runtime rejection and supported generated-client header configuration retained; typed registry/export work open |
+| Transactional audit preparation | Redaction and same-business-transaction SQL audit retained; public preparation ergonomics open |
+| Fixture schema owner | Existing application resource and cleanup fence retained; generic fixture support open |
+| Native pool options | Validated transaction-local schema and verified TLS retained; options ergonomics open |
+| Typed cache loader errors | Existing bounded result slot and strict failure semantics retained; API work open |
+| Disposable coordination cleanup | Owned-service disposal retained; uncertain production evidence must survive |
+| Migration TLS | Verified local certificate acceptance remains mandatory |
+| Infrastructure volume | Recomputed per-file evidence; >=80% target remains unmet |
+| Local Host/port replay | Direct integration defect fixed; all local cases must pass |
+| Referenced query scalar/enum generation | Existing typed field-level schema workaround retained; general shared SDK/export support open |
+
+The SQLx source and dependency compatibility repairs are additional integration
+work, not a claim that those broader ergonomic gaps are solved.
+
+## Performance interpretation
+
+Public raw/main/head workloads compare with actual main `c001c29`. Active
+raw/control/head workloads use security-only source #17 `f56a625` as their
+explicit immutable control for this old main. All active variants therefore
+use patched SQLx/SQLite. This measures the combined runtime changes against
+the same security dependency basis; it does **not** measure the security
+upgrade's effect against the old active graph.
+
+Only the unmeasured raw member is removed from the copied baseline workspace
+to avoid the old/new optional SQLite native-link collision. Measured executable
+sources are unchanged; native Axum is built from the candidate workspace.
+Both manifests, active dependency pins and two-way inactive differences are
+archived. Active pin or shared source/checksum drift still fails.
+
+The existing nine paired trials, balanced order, bootstrap intervals, raw
+observations and separate DHAT/Callgrind profiles remain. Hosted-runner results
+and client saturation limit capacity conclusions. Allocation savings do not
+establish throughput/P99 targets. Security-mandated SQLx, SQLite and crypto
+changes are disclosed in [PERFORMANCE](PERFORMANCE.md).
+
+## Remaining acceptance
+
+P0/P1, production TLS/issuer/proxy, deployment-specific object permissions,
+durable distributed outcomes, dedicated-load/soak and publication remain open.
+The <3% throughput loss, <5% P99 growth and >=80% infrastructure-code reduction
+targets are unchanged. There is no new advanced module, package/tag publication
+or merge in this integration.

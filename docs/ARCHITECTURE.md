@@ -47,6 +47,18 @@ All cleanup guarantees require a live Tokio runtime and cooperative async code. 
 
 The same request coordinator owns admission, authorization, deadline/cancellation and response completion for each Axum method handler and the routing fallbacks. The selected policy/runtime is bound to the method router at construction; `MatchedPath` is used only for sanitized tracing. Axum remains responsible for path/method matching, HEAD, nesting and protocol routing behavior; APIKit does not implement a second router or resolve security policy from URL text. Built-in health routes and unmatched-path/method fallbacks use the application budget; only a matched endpoint adds its profile/endpoint budgets and access checks.
 
+ADR 0017 shares that private immutable runtime through `Arc<RequestRuntime>` so
+service clones do not copy its optional policy/identity configuration. The
+existing response-body allocation contains pinned concrete Tokio timer and
+cancellation futures; no separate boxed dynamic waiter or request queue is
+introduced. The coordinator's OperationContext shares the already isolated
+request cancellation child. Public child-context helpers retain their existing
+semantics. All pre/post-poll interruption checks, pending wakeups and producer
+drop before permit release remain part of the ownership contract.
+Deferred identity checks retain only the immutable verified expiration value;
+the full principal stays in the request extension. Expiration is still checked
+after scoped waits, request validation and outgoing response validation.
+
 | Stage | Managed behavior |
 |---|---|
 | Context and policy | Generate a request ID and use the selected method's prevalidated limits. HEAD uses the GET declaration. A missing policy is rejected during configuration, never treated as implicit public access. |
@@ -87,7 +99,7 @@ The standalone launcher performs a bounded Cargo build and launches the exact em
 
 `check` and `routes` validate metadata without resource I/O. `doctor`/`health` start resources, observe live health and shut down; unprobed evidence is incomplete. Tests execute the real authorizer, extractors and handler; request-schema prevalidation must not prevent intentionally invalid input from reaching them. HTTP error normalization applies identically to CLI and served requests. Registered schemas are selected by expected status and declared media, never inherited from another status or automatically applied to HEAD. Explicit fixture schemas override the body assertion. Legacy response_json retains its JSON media behavior when no status/media alternatives exist.
 
-In-process dispatch owns the Tower `oneshot` and body future. Local transport owns one ephemeral 127.0.0.1 HTTP/1 connection through Hyper and ends that connection before resource cleanup. Neither mode is a remote scanner, TLS/proxy check or guarantee of complete business-rule correctness. Response assertions use offline Draft 2020-12 validation without fetching network/filesystem schema references. Captured inputs, bodies and reports are bounded; credentials explicitly use the shared SecretProvider through RunnerServices, retaining environment aliases and redacted diagnostics. Named authorized read-only live targets reuse the same runner and assertions without starting local resources (ADR 0014).
+In-process dispatch owns the Tower `oneshot` and body future. Local transport retains one ephemeral 127.0.0.1 listener for the fixture case, so setup/main/teardown use the same authority. Each phase still owns a bounded Hyper HTTP/1 exchange and ends its connection before resource cleanup. The listener is released with its case; caller-supplied Host overrides remain forbidden. Neither mode is a remote scanner, TLS/proxy check or guarantee of complete business-rule correctness. Response assertions use offline Draft 2020-12 validation without fetching network/filesystem schema references. Captured inputs, bodies and reports are bounded; credentials explicitly use the shared SecretProvider through RunnerServices, retaining environment aliases and redacted diagnostics. Named authorized read-only live targets reuse the same runner and assertions without starting local resources (ADR 0014).
 
 Normal machine commands emit one additive version-1 JSON envelope; continuous watch emits NDJSON. Exit precedence is runtime failure (3), assertion failure (1), incomplete/invalid scope (2), success (0). Skipped/empty tests cannot become a green result, and cleanup failures preserve prior assertion evidence. The launcher checks the report against process exit status and rejects polluted stdout.
 
@@ -105,7 +117,7 @@ The embedded migrate command resolves an explicit target under the shared operat
 
 The integrated CI runs committed-lock/source gates before core, HTTP and workspace jobs on Linux/Windows, disposable PostgreSQL/MySQL/Redis/Valkey services, 34 facade feature configurations, three isolated CLI migration-driver checks, Linux/Windows generated-project acceptance and macros-only trybuild/runtime checks. A dedicated job explicitly runs the bounded lifecycle soak; the separate performance workflow retains measurement provenance. Failed/skipped jobs are not success evidence. [TESTING.md](TESTING.md) maps behaviors; [VERIFICATION.md](../VERIFICATION.md) separates exact revisions and historical results.
 
-P0 remains incomplete. The bounded stream/drain, supervised health/recovery and measurement slice is described by ADR 0016; protocol-specific stream policies, failed-start replacement, task/process restart, production identity-provider/revocation, automatic provider adoption by native resource constructors, complete contract tooling, MSRV/publication/license decisions, dependency audits and dedicated performance/production stress acceptance remain open. Logical concurrency/cache weights are not hard process-memory limits. Route access does not replace application-specific object authorization.
+P0 remains incomplete. The bounded stream/drain, supervised health/recovery and measurement slice is described by ADR 0016; protocol-specific stream policies, failed-start replacement, task/process restart, production identity-provider/revocation, automatic provider adoption by native resource constructors, complete contract tooling, publication decisions, real deployment security and dedicated performance/production stress acceptance remain open. ADR 0018 adds the threat model, Rust 1.95.0 MSRV, audit/deny and public API release gates; candidate CI evidence and documented advisory exceptions remain separate. Logical concurrency/cache weights are not hard process-memory limits. Route access does not replace application-specific object authorization.
 
 ## Data and cache adapter boundary
 
@@ -165,6 +177,14 @@ reads authorized request bodies inside the existing OperationContext, validates
 origin responses before traffic persistence and checks returned cache/replay
 bodies. No second lifecycle or background task is introduced. Typed cursor/filter/
 sort helpers stop at application-owned query semantics. See [ADR 0015](adr/0015-contract-evolution-sdk-pagination.md) and [contract guide](CONTRACTS.md).
+
+ADR 0017 keeps the private compiler entry point behind explicit validation
+installation so enabled-unused binaries can discard compiler code. `build`
+reuses the validators produced by its validation pass, and one immutable
+canonical problem validator is shared within that pass. Public `check` still
+validates fresh builder contents without retaining route validators or starting
+resources. Status/media-specific schemas remain route-local; borrowed media
+lookup and bounded document traversal do not remove body/schema checks.
 
 ## PR #13–#15 integration boundary
 

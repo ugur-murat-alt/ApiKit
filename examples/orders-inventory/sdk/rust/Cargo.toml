@@ -1,0 +1,16 @@
+[package]
+name = "orders-sdk-acceptance"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.95.0"
+publish = false
+
+# Generated output is a disposable CI artifact, not a second route inventory.
+[workspace]
+
+[dependencies]
+apikit_client = { path = "../../../../target/orders-reference/sdk/rust" }
+# Match the actual dependency exposed by pinned OpenAPI Generator 7.20.0.
+reqwest = { version = "0.13", default-features = false }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }

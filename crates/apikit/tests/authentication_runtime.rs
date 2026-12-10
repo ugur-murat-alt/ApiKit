@@ -826,3 +826,174 @@ async fn bearer_macro_metadata_resolves_to_the_actual_oidc_verifier() {
     );
     running.shutdown().await.unwrap();
 }
+
+#[cfg(feature = "schema-validation")]
+mod deferred_expiry {
+    use super::*;
+    use apikit::{
+        axum::body::{Bytes, HttpBody},
+        SchemaValidation,
+    };
+    use http_body::Frame;
+    use std::{
+        future::Future,
+        pin::Pin,
+        sync::Mutex,
+        task::{Context, Poll},
+    };
+    use tokio::sync::oneshot;
+
+    struct ExpiringVerifier(Arc<AtomicUsize>);
+
+    #[async_trait]
+    impl Authenticator for ExpiringVerifier {
+        async fn authenticate(
+            &self,
+            headers: &HeaderMap,
+            _: &OperationContext,
+        ) -> Result<PrincipalContext, AuthenticationError> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            if bearer_token(headers)? != "fixture-token" {
+                return Err(AuthenticationError::InvalidCredentials);
+            }
+            // Start the credential lifetime after application/schema startup.
+            Ok(PrincipalContext::from_verified(
+                PrincipalId::new(
+                    IssuerId::new("https://issuer.example.test").unwrap(),
+                    SubjectId::new("verified-subject").unwrap(),
+                ),
+                None,
+                [],
+                [],
+                AuthenticationMethod::Custom,
+                Some(SystemTime::now() + Duration::from_millis(250)),
+            )
+            .unwrap())
+        }
+
+        fn security_scheme(&self) -> SecurityScheme {
+            SecurityScheme::Bearer
+        }
+    }
+
+    struct GatedJsonBody {
+        entered: Option<oneshot::Sender<()>>,
+        release: oneshot::Receiver<Bytes>,
+        done: bool,
+    }
+
+    impl HttpBody for GatedJsonBody {
+        type Data = Bytes;
+        type Error = std::io::Error;
+
+        fn poll_frame(
+            mut self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+        ) -> Poll<Option<Result<Frame<Bytes>, Self::Error>>> {
+            if self.done {
+                return Poll::Ready(None);
+            }
+            if let Some(entered) = self.entered.take() {
+                let _ = entered.send(());
+            }
+            match Pin::new(&mut self.release).poll(cx) {
+                Poll::Pending => Poll::Pending,
+                Poll::Ready(Ok(bytes)) => {
+                    self.done = true;
+                    Poll::Ready(Some(Ok(Frame::data(bytes))))
+                }
+                Poll::Ready(Err(_)) => {
+                    self.done = true;
+                    Poll::Ready(Some(Err(std::io::Error::other("test body gate closed"))))
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn schema_reads_recheck_credential_expiry_before_dispatch_and_response_return() {
+        for outgoing in [false, true] {
+            let (entered, waiting) = oneshot::channel();
+            let (release, released) = oneshot::channel();
+            let mut gated = Some(GatedJsonBody {
+                entered: Some(entered),
+                release: released,
+                done: false,
+            });
+            let response_gate = Arc::new(Mutex::new(if outgoing { gated.take() } else { None }));
+            let verifications = Arc::new(AtomicUsize::new(0));
+            let handler_calls = Arc::new(AtomicUsize::new(0));
+            let schema = json!({"type":"object", "required":["value"],
+                "properties":{"value":{"type":"integer"}}, "additionalProperties":false});
+            let running = Api::new("deferred credential expiry")
+                .authenticator(ExpiringVerifier(verifications.clone()))
+                .schema_validation(SchemaValidation::new(4096))
+                .config(Config {
+                    request_timeout: Duration::from_secs(3),
+                    ..Config::default()
+                })
+                .route(
+                    Endpoint::new(HttpMethod::Post, "/private", Access::Authenticated, 200)
+                        .contract(
+                            Contract::default()
+                                .request_json(schema.clone())
+                                .response_json(schema),
+                        ),
+                    {
+                        let handler_calls = handler_calls.clone();
+                        let response_gate = response_gate.clone();
+                        move |Extension(principal): Extension<PrincipalContext>| {
+                            let handler_calls = handler_calls.clone();
+                            let response_gate = response_gate.clone();
+                            async move {
+                                handler_calls.fetch_add(1, Ordering::SeqCst);
+                                assert_eq!(principal.subject().as_str(), "verified-subject");
+                                let body = response_gate.lock().unwrap().take();
+                                if let Some(body) = body {
+                                    (
+                                        [(header::CONTENT_TYPE, "application/json")],
+                                        Body::new(body),
+                                    )
+                                        .into_response()
+                                } else {
+                                    Json(json!({"value": 1})).into_response()
+                                }
+                            }
+                        }
+                    },
+                )
+                .build()
+                .await
+                .unwrap();
+            let input_body = gated
+                .map(Body::new)
+                .unwrap_or_else(|| Body::from("{\"value\":1}"));
+            let input = Request::builder()
+                .method("POST")
+                .uri("/private")
+                .header(header::AUTHORIZATION, "Bearer fixture-token")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(input_body)
+                .unwrap();
+            let pending = tokio::spawn(running.router().oneshot(input));
+            tokio::time::timeout(Duration::from_secs(1), waiting)
+                .await
+                .expect("the selected schema body read started")
+                .unwrap();
+            // Expire while the schema read owns the body; releasing the gate
+            // must not dispatch or return a protected successful response.
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            release.send(Bytes::from_static(b"{\"value\":1}")).unwrap();
+            let response = tokio::time::timeout(Duration::from_secs(1), pending)
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap();
+            let problem = assert_problem(response, StatusCode::UNAUTHORIZED).await;
+            assert_eq!(problem["code"], "authentication_required");
+            assert_eq!(verifications.load(Ordering::SeqCst), 1);
+            assert_eq!(handler_calls.load(Ordering::SeqCst), usize::from(outgoing));
+            running.shutdown().await.unwrap();
+        }
+    }
+}

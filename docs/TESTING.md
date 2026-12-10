@@ -1,6 +1,58 @@
 # Testing and benchmarks
 
-## PR #13–#15 integration verification
+## PR #17–#19 combined verification
+
+The combined PR retains every existing locked-source, format, strict Clippy,
+feature, MSRV, dependency/license, SemVer and SDK gate. The reference's Redis and
+Valkey profiles require the original local setup/main replay fixture to pass;
+no supported-subset filter or expected-failure capability flag is accepted.
+The CLI regression checks phase authority stability and cleanup using owned
+loopback resources, while core idempotency Host/tenant controls remain unchanged.
+
+Benchmark provenance separates public actual-main comparisons and active
+security-baseline comparisons. SQLx 0.9.1 / SQLite 0.40 / RSA 0.10 changes are
+security requirements and cannot be attributed to runtime optimization.
+Historical source-PR evidence remains below; [VERIFICATION](../VERIFICATION.md)
+and [the integration ledger](INTEGRATION-PRS-17-18-19.md) identify exact combined
+results and unresolved reference ergonomics.
+
+## Security and release-stability verification (ADR 0018)
+
+The security workflow adds declared Rust 1.95.0 checks, cargo-audit/cargo-deny
+policy and Rust public API comparisons; exact commands and exceptions are in
+[SUPPLY-CHAIN](SUPPLY-CHAIN.md). Existing stable feature/platform/service/SDK
+coverage is retained. Facade and workspace Clippy now use `-D warnings`.
+
+CLI unit regressions cover raw-JSON credential redaction without wire changes,
+malformed negative-input preservation and production HTTPS versus explicit
+local development/test transport. `apikit/tests/redis_tls.rs` owns its loopback
+listener and an isolated process: plaintext configuration must not choose the
+global TLS provider, native TLS must initialize its provider on use and failed
+handshakes must not become plaintext connections. This is not production
+certificate-chain/hostname acceptance. No external endpoints are tested.
+
+Exact source and CI evidence is in [VERIFICATION](../VERIFICATION.md); test
+source, tool installation or a documented policy is not execution success.
+
+## Orders/inventory reference acceptance
+
+The [reference example](../examples/orders-inventory/README.md) has an isolated
+workspace and a dedicated `.github/workflows/reference-api.yml`. Real PostgreSQL
+TLS and Redis/Valkey jobs exercise the same domain acceptance against APIKit and
+raw Axum: tenant/role denial, scoped cursor order, exact replay and conflict,
+concurrent command/stock invariants, and rollback after a real audit INSERT
+failure. Existing CLI fixtures, owned loopback, read-only live, migration,
+build/dev, snapshot/breaking and actual generated Rust/TypeScript consumers are
+used. Owned service outages and SQL-lock-assisted graceful shutdown remain
+bounded and report cleanup errors. No remote arbitrary API target is accepted.
+
+Initial lock/format/snapshot adoption fails its gate until genuine tool output is
+committed; correction/export artifacts never relabel a failed run as successful.
+See [VERIFICATION](../VERIFICATION.md) for exact revision evidence and
+[comparison scope](../examples/orders-inventory/COMPARISON.md) for code-volume
+interpretation. Existing framework CI gates are unchanged.
+
+## Historical PR #13–#15 integration verification
 
 The integration retains the source branch gates and adds cross-boundary assertions:
 
@@ -28,8 +80,8 @@ The combined [.github/workflows/ci.yml](../.github/workflows/ci.yml) preserves t
 |---|---|
 | `source-checks` | Verify the committed dependency solution with `cargo update --workspace --locked` and check formatting with `cargo fmt --all --check`. A failed gate remains failed; generated correction artifacts are review inputs, not validation successes. |
 | `core` on Linux/Windows | All core targets and strict Clippy (`-D warnings`), independently of CLI compilation. |
-| `http-runtime` on Linux/Windows | Facade default/all-feature tests and all-feature Clippy, preserving the HTTP PR's independent scope. |
-| `verify` on Linux/Windows | Workspace default/all-feature tests, no-default facade check, all-feature Clippy and quickstart commands. Tests compile their own targets; redundant full-workspace `check` invocations are not required. |
+| `http-runtime` on Linux/Windows | Facade default/all-feature tests and strict all-feature Clippy (`-D warnings`), preserving the HTTP PR's independent scope. |
+| `verify` on Linux/Windows | Workspace default/all-feature tests, no-default facade check, strict all-feature Clippy (`-D warnings`) and quickstart commands. Tests compile their own targets; redundant full-workspace `check` invocations are not required. |
 | `cli-generated-projects` on Linux/Windows | Generate all three profiles from the checkout, compile actual applications and execute loopback tests, registered 501 stubs, SQLite migrations, dev reload/cleanup and the same runner over a named live loopback target. |
 | `cli-migration-features` | Independently compile/test each CLI SQL driver without unrelated feature unification. |
 | `postgres-integration` | The otherwise ignored `postgres_service_smoke` explicitly runs against a disposable PostgreSQL 16 service. A default-suite ignore is not its verification. |

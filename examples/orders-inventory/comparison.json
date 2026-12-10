@@ -1,0 +1,57 @@
+{
+  "measurement_version": 1,
+  "metric": "nonblank_noncomment_physical_source_lines",
+  "target_reduction_percent": 80,
+  "categories": {
+    "shared_business": [
+      "domain/src/*.rs",
+      "migrations/*.sql"
+    ],
+    "apikit_infrastructure": [
+      "apikit-app/src/*.rs"
+    ],
+    "axum_infrastructure": [
+      "axum-app/src/*.rs"
+    ],
+    "apikit_configuration": [
+      "apikit-app/Cargo.toml"
+    ],
+    "axum_configuration": [
+      "axum-app/Cargo.toml"
+    ],
+    "verification_and_fixtures": [
+      "scripts/*.py",
+      "fixtures/*.json",
+      "domain/fixtures/*.sql",
+      "sdk/rust/src/*.rs",
+      "sdk/typescript/*.ts"
+    ]
+  },
+  "excluded_from_runtime_count": [
+    "All upstream framework and dependency sources",
+    "Generated SDK and OpenAPI output",
+    "Unit-test modules beginning at a trailing #[cfg(test)] line",
+    "Acceptance scripts, CI orchestration, fixtures, documentation, lockfiles"
+  ],
+  "equivalent_profile": [
+    "The same shared PostgreSQL business functions, schema and seed data",
+    "Server-assigned API-key tenant and admin/reader grant mapping",
+    "Parameterised tenant queries and stable bounded keyset pagination",
+    "Atomic stock/order/audit transaction and durable per-principal business request key",
+    "Bounded Redis replay with persistent uncertain claim and exact request fingerprint",
+    "Protected-route principal rate quota with fail-closed Redis dependency",
+    "Immutable catalog metadata in local and distributed TTL caches",
+    "Bounded buffered JSON requests/responses, safe errors and request correlation",
+    "Dependency readiness, native-driver recovery and signal-driven shutdown"
+  ],
+  "non_equivalent_capabilities": [
+    "APIKit single-source OpenAPI, runtime schema checks and SDK/CLI integration are additional functionality",
+    "Raw Axum metrics have a simpler Prometheus exposition and do not implement APIKit dependency/latency histogram catalogues",
+    "Raw Axum does not implement the APIKit ResourceGraph state machine, health hysteresis or finite supervised recovery records",
+    "Raw Axum buffers this example's JSON responses; it does not reproduce general streamed-body lease, force-drain or bounded transport connection semantics",
+    "Cursor tokens are private per implementation and are not interchangeable; page content and ordering are compared",
+    "Admission, backend failure and clock edge cases require broader parity evidence than the bounded acceptance suite"
+  ],
+  "whole_product_target_verdict": "not_established",
+  "verdict_reason": "Source size is measured honestly, but unequal framework/tooling/lifecycle scope prevents treating a numerical ratio alone as the roadmap acceptance result. The same owned-server acceptance is required for the explicitly bounded common profile."
+}

@@ -4,7 +4,27 @@
 
 APIKit HTTP motoru veya ORM değildir. Axum, Tower ve Tokio üzerinde uygulamanın ihtiyaç duyduğu ortak API davranışlarını tanımlar, kaynakları yönetir ve CLI üzerinden doğrular. İş mantığı ve veri modeli uygulamaya aittir.
 
-> Durum: **0.2.0 pre-alpha.** Core, HTTP, CLI, veri/cache, configuration/resilience ve macro geliştirmelerinin ayrı CI kanıtları mevcut; güncel bütünleşik dalın doğrulaması [VERIFICATION.md](VERIFICATION.md) içinde ayrı izlenir. P0 ve production-readiness kabulü tamamlanmış değildir. Mevcut `main` dalındaki ürün sahibi kararıyla lisans **MIT OR Apache-2.0**; bu entegrasyon lisans kararı değiştirmez. Paket adı/yayımlama ve MSRV kararı açık; tüm paketler `publish = false`.
+> Durum: **0.3.0 pre-alpha.** Core, HTTP, CLI, veri/cache, configuration/resilience ve macro geliştirmelerinin ayrı CI kanıtları mevcut; güncel bütünleşik dalın doğrulaması [VERIFICATION.md](VERIFICATION.md) içinde ayrı izlenir. P0 ve production-readiness kabulü tamamlanmış değildir. Mevcut `main` dalındaki ürün sahibi kararıyla lisans **MIT OR Apache-2.0**; bu entegrasyon lisans kararı değiştirmez. MSRV **Rust 1.95.0**; paket adı/yayımlama kararı açık ve tüm paketler `publish = false`. Güvenlik ve sürüm politikası [ADR 0018](docs/adr/0018-security-release-stability.md), [threat model](docs/THREAT-MODEL.md) ve [release policy](docs/RELEASE-POLICY.md) içinde tanımlıdır; yeni kapıların gerçek sonuçları doğrulama kaydında izlenir.
+
+## 0.3.0 geçiş notu
+
+Güvenlik CI'ının bulduğu gömülü SQLite açığını gidermek için SQLx 0.9.1 ve
+`libsqlite3-sys 0.40` kullanılıyor. Native SQLx tipleri dışa açık olduğu için bu,
+0.2 tüketicileri açısından açık bir sürüm sınırıdır. Doğrudan SQLx bağımlılığını
+aynı 0.9 hattına taşıyın; [geçiş notlarını](docs/MIGRATION-0.3.md) inceleyin.
+Paket yayımlanmadı; uygulamanın HTTP sürümü ve CLI rapor v1 sözleşmesi değişmedi.
+
+## Gerçek uygulama referansı
+
+[Çok kiracılı sipariş ve stok API'si](examples/orders-inventory/README.md),
+PostgreSQL transaction/migration, tenant/rol/permission, Redis/Valkey + yerel
+cache, idempotency, audit, pagination ve gözlemlenebilirliği aynı uygulamada
+birleştirir. Ayrı workspace içindeki aynı iş mantıklı Axum uygulamasıyla
+altyapı kodu miktarı açık kapsamla ölçülür; %80 hedefi otomatik olarak sağlanmış
+sayılmaz. Gerçek CLI, generated SDK ve arıza senaryolarının doğrulaması ayrı CI'da
+izlenir. [Kullanım engelleri](docs/REFERENCE-API.md),
+[ADR 0019](docs/adr/0019-orders-inventory-reference.md) ve
+[doğrulama kaydı](VERIFICATION.md).
 
 ## Sözleşme ve istemci araçları
 
@@ -50,14 +70,19 @@ Axum ve APIKit'i, aynı CI makinesinde taban ve aday commit üzerinden karşıla
 Throughput, P50/P95/P99, hata sayısı, server CPU/RSS, ayrı allocation profili,
 binary boyutu ve opsiyonel feature bağımlılık maliyeti ham verilerle raporlanır.
 Kaynak kayıtlı senaryo `AppState` kopyalama maliyetini ayrıca görünür kılar.
+Aktif API-key doğrulaması, Moka veri cache'i, izole SQLite sorgusu ve bounded
+request/response şema doğrulaması ayrı senaryolardır. Dengelenmiş tekrarlar ve
+eşleştirilmiş güven aralıklarıyla önceki main ve eşdeğer Axum karşılaştırılır;
+allocation ve instruction profilleri gecikme ölçümünden ayrı tutulur.
 Paylaşılan runner sonuçları üretim kapasitesi veya yol haritası hedeflerinin
 sağlandığı anlamına gelmez. Yöntem ve yaşam döngüsü kararı: [ADR 0016](docs/adr/0016-performance-lifecycle.md).
+Ölçülmüş runtime maliyetini azaltma kararı: [ADR 0017](docs/adr/0017-runtime-cost-reduction.md).
 
 Durum ve kalan kapsam: [ROADMAP.md](ROADMAP.md), [özellik envanteri](docs/FEATURES.md). Kullanım: [Core lifecycle](docs/CORE-LIFECYCLE.md), [HTTP/adaptör kılavuzu](docs/V0.2-GUIDE.md), [CLI/test runner](docs/CLI-RUNNER.md). PR kökenleri ve entegrasyon kararları: [#13–#15 entegrasyonu](docs/INTEGRATION-PRS-13-14-15.md), [#9–#11 entegrasyonu](docs/INTEGRATION-PRS-9-10-11.md), [#5–#7 entegrasyonu](docs/INTEGRATION-PRS-5-6-7.md), [önceki #1–#3 kaydı](docs/INTEGRATION-PRS-1-2-3.md).
 
 ## Başlangıç
 
-Rust stable + Cargo kurulu olmalıdır. Depo kökünde:
+Rust **1.95.0 veya üzeri** + Cargo kurulu olmalıdır. Depo kökünde:
 
 ```sh
 cargo run --locked -q -p quickstart -- routes
@@ -145,7 +170,11 @@ Fixture örneği aynı ürün ID'sini iki ayrı vakada oluşturur; her vakada ye
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): çalışma/derleme mimarisi
 - [docs/FEATURES.md](docs/FEATURES.md): özellik ve kapsam matrisi
 - [docs/TESTING.md](docs/TESTING.md): test ve performans stratejisi
+- [SECURITY.md](SECURITY.md): güvenlik bildirim süreci ve destek sınırı
 - [docs/SECURITY.md](docs/SECURITY.md): güvenlik varsayımları ve sınırlar
+- [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md): incelenen güven sınırları, bulgular ve kalan riskler
+- [docs/RELEASE-POLICY.md](docs/RELEASE-POLICY.md): public API, SemVer, MSRV ve deprecation
+- [docs/SUPPLY-CHAIN.md](docs/SUPPLY-CHAIN.md): bağımlılık/lisans denetimleri ve gerekçeli istisnalar
 - [docs/adr](docs/adr): mimari karar kayıtları
 - [docs/INTEGRATION-PRS-1-2-3.md](docs/INTEGRATION-PRS-1-2-3.md): PR kökenleri, sözleşme düzeltmeleri ve doğrulama kapsamı
 - [AGENTS.md](AGENTS.md): kodlama ajanlarının uyması gereken geliştirme kuralları

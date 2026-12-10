@@ -1,14 +1,437 @@
 # Performance baseline and measurement contract
 
-This increment installs a repeatable measurement system before changing hot-path
-behavior. It does not establish a throughput target, production readiness or a
-performance improvement. Exact executed revisions and observations belong in
+This document records the measurement system and measured runtime work after
+merged PR #16. Source changes alone do not establish a throughput target,
+production readiness or a performance improvement. Exact executed revisions and observations belong in
 [VERIFICATION.md](../VERIFICATION.md) and the PR's GitHub Actions artifacts.
 
 The dedicated [workflow](../.github/workflows/performance.yml) complements the
 existing correctness CI. It never replaces authorization, identity, traffic,
 resource, cancellation or platform regression gates. See [ADR 0016](adr/0016-performance-lifecycle.md)
-for the production design decisions.
+for the production design decisions and [ADR 0017](adr/0017-runtime-cost-reduction.md)
+for the current measured optimization decisions.
+
+## PR #17–#19 integration measurement boundary
+
+The combined product contains APIKit 0.3.0, Rust 1.95.0 MSRV, the runtime/schema
+optimizations and the security-required SQLx 0.9.1 update. The raw active SQLite
+fixture also uses SQLx 0.9.1 and explicitly constrains libsqlite3-sys to the
+patched 0.40 line. Benchmark member packages inherit the same MSRV; their
+`0.0.0` versions identify unpublished measurement executables, while their
+path dependencies resolve the combined APIKit 0.3.0 packages.
+
+**Earlier numbers below are historical source-PR measurements. They do not
+prove the combined revision's performance.** New combined-head measurements
+must be recorded separately with the exact run and product revision. The
+throughput/P99 acceptance targets remain open.
+
+| Measurement | Reference product | Dependency interpretation |
+|---|---|---|
+| Public/no optional adapters | Actual PR base, currently `c001c292b458a05eda96ca9e6a4959d29339b39d` | Both measured active graphs retain exact registry pins; the unused SQLx lock differences are recorded |
+| Active auth/cache/SQLite/schema | Immutable security-only PR #17 head `f56a625a609195d864c7de05d15f1adadcfacfe2` when the requested base is exactly `c001c292` | Control and combined candidate both use the patched SQLx/SQLite graph; this is not a direct unchanged-main active comparison |
+| Equivalent raw active reference | Same candidate workspace and locked SQLx 0.9.1/libsqlite3-sys 0.40.0 | Native Axum remains independent of APIKit; the same bounded workload/parity checks run |
+| Enabled-unused optional features | Combined candidate default versus selected feature | Same-job feature cost; cross-job timings are not causal speedup evidence |
+
+PR #17's control changes SQLx 0.8.6 to 0.9.1, libsqlite3-sys 0.30.1 to 0.40.0
+and the affected dependency graph, including RSA 0.10.0 on the optional MySQL
+line. Those security changes are intentionally present in both active managed
+variants. Their effect relative to old-main active SQL is **not measured** by
+this comparison. The selection is limited to that exact historical base SHA;
+later bases are used directly and unexpected active pin/source/checksum drift
+still fails. The job summary, `comparison-basis.json`, baseline audit and each
+`build.json` retain the requested and measured revisions.
+
+Only the managed baseline package is built from the copied baseline harness.
+The unmeasured copied raw workspace member is removed before Cargo resolution
+because its new optional SQLite link cannot coexist with old main's optional
+native SQLite link. The raw reference is still built and measured from the
+candidate workspace. Both workspace manifests and the narrow reconciliation
+are archived. No baseline product source or active dependency pin is rewritten.
+
+## Measured follow-up — 9bb3ef4
+
+Candidate `9bb3ef4ac1071cfce33ff582c7285d3fcb7a40d6` adds only optimizations
+supported by the first candidate's profiles below. The immutable previous main
+remains `c001c292`; [performance run 48571747822](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48571747822)
+reuses the same executable harness and dependency pins for raw/main/head.
+
+### Public request cost and runtime
+
+The completed run passes all nine performance jobs. Together with 51 Rust jobs
+and the Contract/SDK job, the measured product revision passes **61/61** checks.
+The public allocation slopes are identical for zero and 32 registered handles:
+
+| `/resources` measurement | Native Axum | Main c001c292 | Candidate 9bb3ef4 |
+|---|---:|---:|---:|
+| Allocations/request, 0 and 32 handles | 46 | 62 | 52 |
+| Allocated bytes/request, 0 and 32 handles | 13,096 | 19,220 | 16,922 |
+| Simulated instructions/request, 0 handles | 27,743.752 | 48,474.246 | 43,312.588 |
+
+The candidate removes 10 allocations (16.13%) and 2,298 allocated bytes (11.96%)
+per resource request. Separate Callgrind profiles show 10.65% fewer simulated
+instructions than main. These are allocator/instruction observations, not RSS,
+CPU cycles or release-latency estimates. The unchanged resource-count slope
+confirms that the earlier registry optimization is retained.
+
+Direct `FromFn` request-future allocation shrinks from 4,928 to 3,432 bytes in
+the public fixture and from 5,840 to 4,344 bytes in the active fixture: one
+allocation in each case. The inline managed body grows from 280 to 464 bytes
+while removing its three separately allocated timer/waiter objects. Tower
+`clone_box`-bearing stacks still account for 13 allocations/request, but their
+allocated bytes fall from 704 to 304. Native service/body dispatch remains.
+The named cancellation-tree handle increment/decrement call slopes change
+9/11 to 6/7, child creation 1 to 0, while cancellation checks/calls remain 9/2.
+These are specific call-target counts, not counts of all Arc/lock operations
+or a contention measurement.
+
+The public runtime job used AMD EPYC 9V45, four logical CPUs, two client and
+two server workers, 16 clients, two-second warmup and nine five-second trials.
+Every measured response passed validation. Maximum client-start lag was
+1.286 ms; client workers used about 99.6–99.8% of their assigned CPU budget.
+The closed-loop rates therefore do not establish maximum server capacity.
+Tables use medians of paired trial percentage changes and individual 95%
+bootstrap intervals; they are not ratios of unpaired medians.
+
+**Candidate versus previous main:**
+
+| Workload | Throughput change % [95% CI] | P99 change % [95% CI] | CPU/request change % [95% CI] |
+|---|---:|---:|---:|
+| `/plaintext` | -1.05 [-10.56, +5.82] | -2.63 [-21.26, +57.11] | -1.44 [-5.87, +5.16] |
+| `/json` | -2.88 [-6.24, +1.32] | +8.20 [-2.89, +42.18] | -1.29 [-4.72, +2.02] |
+| `/echo` | -1.02 [-4.40, +1.72] | +12.67 [-17.40, +17.01] | -2.42 [-5.80, -1.00] |
+| `/resources`, 0 handles | -0.90 [-5.84, +9.30] | -3.66 [-15.74, +24.04] | -5.22 [-8.07, +4.81] |
+| `/resources`, 32 handles | -2.68 [-7.11, +5.91] | +4.74 [-2.67, +19.53] | -2.63 [-6.87, +3.66] |
+
+All public throughput/P99 target comparisons with main are inconclusive. Only
+the echo CPU/request interval in this public sample lies wholly below zero.
+Allocation reduction must not be presented as universal throughput improvement.
+
+**Candidate versus equivalent native Axum:**
+
+| Workload | Throughput change % [95% CI] | P99 change % [95% CI] | CPU/request change % [95% CI] | Target observation |
+|---|---:|---:|---:|---|
+| `/plaintext` | -12.66 [-18.56, -8.55] | +17.52 [-12.29, +68.47] | +46.73 [+37.60, +51.98] | outside targets |
+| `/json` | -4.96 [-9.80, -1.18] | +7.18 [-20.08, +58.57] | +35.41 [+32.49, +41.66] | inconclusive |
+| `/echo` | -6.68 [-12.00, -3.75] | +21.19 [-1.79, +37.84] | +17.67 [+13.93, +21.33] | outside targets |
+| `/resources`, 0 handles | -10.90 [-19.47, -0.70] | +13.74 [-16.49, +35.71] | +38.26 [+35.67, +44.19] | inconclusive |
+| `/resources`, 32 handles | -9.51 [-13.22, -2.43] | +9.41 [+0.62, +18.74] | +41.49 [+32.80, +44.91] | inconclusive |
+
+Plaintext and echo miss the throughput target in this sample; the remaining
+public results are inconclusive. None closes the roadmap acceptance gate.
+
+### Active adapters, schema and application startup
+
+The active job compared the same raw/main/head harness on one AMD EPYC 7763,
+four-logical-CPU runner, with the same worker/client/trial settings as above.
+The four routes exercise real API-key authentication, a Moka data-cache hit,
+a private single-connection SQLite SELECT, and bounded JSON request/response
+validation. All resources coexist; each route performs its named operation.
+This is not a remote database, HTTP response cache, or JWT/OIDC benchmark.
+
+Separate DHAT N=500 / 2N=1,000 processes, after 100 warmup requests, give:
+
+| Active workload | Raw allocations / bytes per request | Main allocations / bytes per request | Candidate allocations / bytes per request |
+|---|---:|---:|---:|
+| API-key authentication | 52.996 / 13,272.740 | 82 / 21,277 | 64.990 / 18,599.992 |
+| Moka data-cache hit | 46.076 / 14,058.374 | 60.082 / 21,064.904 | 50.082 / 18,758.904 |
+| SQLite SELECT | 65.926 / 18,268.016 | 79.970 / 26,394.584 | 69.898 / 24,077.400 |
+| JSON request/response validation | 94.998 / 18,110.942 | 99.992 / 23,294.040 | 81 / 20,537 |
+
+Fractional differences retain background process noise rather than rounding it
+away. Schema simulated instructions/request are 62,981.520 / 76,342.208 /
+72,028.092 for raw/main/head: 5.65% below main, not a CPU-cycle measurement.
+
+Independent recorded-stack inspection confirms the nine targeted schema
+allocations / 464 bytes are gone for valid JSON with lowercase media: request
+and response media normalization, the response lookup-key clone and both
+heap document worklists. Mixed-case media still allocates when normalization
+requires it. Bounded body reads, JSON parsing, typed extraction and rebuilt
+response ownership remain. The coordinator's principal clone falls from four
+allocations / 328 bytes to zero; the authenticator's owned return and native
+Extension extractor each retain their four allocations / 328 bytes.
+
+**Candidate versus previous main:**
+
+| Workload | Throughput change % [95% CI] | P99 change % [95% CI] | CPU/request change % [95% CI] |
+|---|---:|---:|---:|
+| `/auth` | +2.58 [-2.35, +5.96] | -4.80 [-28.02, -1.59] | -5.07 [-8.51, +0.85] |
+| `/cache` | +6.48 [+1.84, +14.64] | -6.22 [-16.83, -0.90] | -7.05 [-16.40, -5.42] |
+| `/sql` | +1.45 [-1.30, +9.55] | -0.40 [-3.85, +3.97] | -2.33 [-9.89, -1.33] |
+| `/schema` | -5.21 [-6.40, +8.04] | -5.50 [-39.42, -0.04] | +3.15 [-8.35, +7.93] |
+
+The cache and SQLite CPU/request intervals favor the candidate. Authentication
+and schema CPU effects remain inconclusive. Schema's throughput point estimate
+is negative and its CPU/request point estimate positive; neither interval
+establishes a regression or improvement. Heap savings do not justify a universal
+schema speedup claim. All intervals are exploratory and are not corrected for
+multiple comparisons.
+
+**Candidate versus equivalent native Axum:**
+
+| Workload | Throughput change % [95% CI] | P99 change % [95% CI] | CPU/request change % [95% CI] | Target observation |
+|---|---:|---:|---:|---|
+| `/auth` | -9.91 [-13.84, -7.20] | +12.05 [+8.02, +22.36] | +38.45 [+33.89, +44.83] | outside targets |
+| `/cache` | -8.74 [-14.14, -5.04] | +10.34 [-0.71, +19.45] | +29.80 [+17.38, +35.38] | outside targets |
+| `/sql` | -5.40 [-13.75, +7.37] | +1.26 [-23.30, +7.63] | +14.09 [+2.76, +25.11] | inconclusive |
+| `/schema` | -2.26 [-12.45, +4.84] | +4.86 [-0.04, +13.33] | +14.76 [+5.22, +25.06] | inconclusive |
+
+Authentication and cache remain outside the roadmap targets; SQLite and schema
+are inconclusive. Main comparisons cannot substitute for Axum acceptance.
+All measured responses passed validation. Maximum client-start lag was 1.281 ms;
+non-SQL client workers used about 99.3–99.7% of their budget, versus about
+42.5–42.9% for SQLite. The same capacity limitation applies here.
+
+The active application is initialized 36 times per variant across the four
+scenarios. Pooled initialization/ready medians and build measurements are:
+
+| Active fixture measurement | Raw Axum | Main c001c292 | Candidate 9bb3ef4 |
+|---|---:|---:|---:|
+| Application initialization median, ms | 1.3624 | 2.1419 | 1.6481 |
+| Process-to-listen median, ms | 2.8094 | 3.5987 | 3.1099 |
+| Ready RSS median, bytes | 11,483,136 | 13,094,912 | 13,056,000 |
+| Stripped binary, bytes | 11,765,376 | 13,387,168 | 13,372,384 |
+| Normal/build package count | 175 | 184 | 184 |
+
+The application initialization median is 23.05% below main in this same job;
+there is no bootstrap startup claim. Recorded `PreparedValidation::new` stacks
+fall from 4,195 allocations / 438,435 bytes to 521 / 59,876, unchanged between
+the N and 2N processes. The canonical problem-validator initialization predicate
+falls from 3,507 / 367,115 to 187 / 24,616. These fixed startup groups overlap
+and must not be summed; recorded stack depth also limits transitive attribution.
+They support the preparation-reuse mechanism without equating allocated bytes
+with total startup RSS or all compiler work.
+
+### Optional schema compiler reachability
+
+The schema-only job excludes the active-fixture branch. The compiler is built
+as an enabled Cargo dependency but is not installed on these public routes.
+
+| Stripped binary measurement, bytes | Before factory, 6e2c7b9 | Follow-up, 9bb3ef4 |
+|---|---:|---:|
+| Default fixture | 2,825,552 | 2,821,960 |
+| `schema-validation` enabled, unused | 9,993,272 | 3,350,952 |
+| Same-job optional increment | 7,167,720 | 528,992 |
+
+The optional increment is 6,638,728 bytes (92.62%) smaller. Normal/build package
+counts remain 82 / 122 for default/schema. This is a measured linker-reachability
+benefit, not removal of supported validation or evidence of less Cargo dependency
+compilation. In the follow-up's same-job comparison, ready RSS is 4.711 / 4.801
+MiB and loaded sampled peak RSS is 5.477 / 5.535 MiB. Application initialization
+is 0.369 / 0.371 ms. Its throughput change is -1.11% [-4.35, +2.22] and P99 change
++1.93% [-19.43, +23.52], hence the runtime target observation is inconclusive.
+Cross-run timing or RSS changes are not used as a causal speedup estimate.
+
+Independent symbol inspection of the archived unstripped binaries corroborates
+that mechanism: the first binary retains `PreparedValidation::new`, the local
+schema compile entry, jsonschema's internal compiler and draft meta-validators;
+those symbols are absent from the follow-up's enabled-unused binary. Runtime
+validation/drop symbols remain. Its `.text` changes from 6,918,528 to 2,134,080
+bytes and `.rodata` from 602,836 to 139,836. This is evidence about unused-feature
+linking; active schema correctness is supplied by the separate regression and
+active-fixture runs. Both builds have identical harness/lock hashes, toolchain
+1.100.1/LLVM 23.1.5 and release flags.
+
+The schema job's cached build times are 21.507 / 25.261 seconds and maximum
+completed compiler-child RSS is 382,349,312 / 629,850,112 bytes. Those values
+retain cache/order effects and are not whole-process-tree memory or a controlled
+cold-build comparison. Cargo timing HTML and dependency graphs are archived.
+
+All six optional feature jobs passed. Their stripped bytes and package counts
+are listed independently; each job has its own default comparison and runner:
+
+| Feature | Normal/build packages | Stripped binary bytes |
+|---|---:|---:|
+| Default | 82 | 2,821,960 |
+| Prometheus | 82 | 2,825,248 |
+| Memory cache | 97 | 2,839,840 |
+| JWT | 128 | 2,849,384 |
+| HTTP client | 126 | 2,921,808 |
+| Schema validation | 122 | 3,350,952 |
+| All features | 283 | 14,549,536 |
+
+The all-feature fixture contains the explicit active-adapter branch, including
+schema compiler installation, even when launched without `--active`; its full
+size is not an unused-only library increment and is not expected to lose that
+compiler. Full manifests, locks and hashes preserve this distinction.
+
+[Schema-only artifact 16418496871](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48571747822/artifacts/16418496871)
+matched ZIP SHA-256 `5ea32f8cba441f1ff549c0e0db7298cdea0d5931656be67c5741d93e09fccab2`.
+
+### Final provenance and acceptance boundary
+
+The managed active harness SHA-256 is
+`73061a737d23a9341618a479f0ae2de958857de6fa95f1a6f136042bd2fc1f3d` on
+both product revisions; raw harness SHA-256 is
+`50e9bb6013c800dfac38154365c9a023d4efa7dc3026dbc110890c7cf1653120`.
+The candidate/raw workspace lock is
+`87bddfa0f7440c5c01e8678924ec2fbb50f34051c29c21be6562a95d353fa82e`,
+and the baseline-reconciled lock is
+`5776ba3502976300de844414a25d16e0bb51de7f238247ced2e865153b2ef7e3`.
+Common registry versions, sources and checksums are unchanged. Both real locks,
+active dependency graphs, source/binary hashes, complete samples and profiles
+are archived; no earlier runner's timing is used to estimate this code change.
+
+| Final evidence from run 48571747822 | Artifact |
+|---|---|
+| Public runtime, startup and build provenance | [16418809537](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48571747822/artifacts/16418809537) |
+| Public allocation totals and stacks | [16419961504](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48571747822/artifacts/16419961504) |
+| Public Callgrind instructions and call trees | [16420227188](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48571747822/artifacts/16420227188) |
+| Active runtime, startup and build provenance | [16419630738](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48571747822/artifacts/16419630738) |
+| Active allocation and instruction profiles | [16420200449](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48571747822/artifacts/16420200449) |
+
+All eleven final ZIP digests, including the six feature jobs, were verified
+against GitHub metadata and are recorded in [VERIFICATION](../VERIFICATION.md).
+The measured allocation, startup and unused-feature linking reductions are
+accepted for this bounded increment. The strict <3% throughput-loss / <5% P99
+increase targets against Axum remain **open**: public plaintext/echo and active
+auth/cache miss them; the remaining workloads are inconclusive. Dedicated
+hardware, an independent-capacity/open-loop load generator and longer runs
+remain necessary before a production performance acceptance claim. No gate,
+authorization, cancellation check, response owner or resource limit was relaxed.
+
+## Current runtime-cost increment — main baseline c001c292
+
+The immutable baseline is `c001c292b458a05eda96ca9e6a4959d29339b39d`, the PR #16
+merge. Its tree equals the already measured PR head `d4188c0`; allocation evidence
+was available before this increment changed product code. The newer
+[main performance run 48561074359](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48561074359)
+also completed successfully on the exact baseline and confirms the same allocation
+slopes. It used AMD EPYC 7763, four logical CPUs, two server workers, two client
+processes, 16 clients, one-second warmup and three three-second trials. All
+measured failures were zero; maximum client start lag was 1.302 ms.
+
+| Latest baseline workload | Raw Axum | Main c001c292 |
+|---|---:|---:|
+| `/resources`, zero handles, RPS median | 22,318 | 20,348 |
+| P50 / P95 / P99, ms | 0.712 / 0.859 / 0.938 | 0.788 / 0.948 / 1.123 |
+| Server CPU, microseconds/request | 48.378 | 64.364 |
+| Sampled peak RSS, MiB | 4.44 | 5.61 |
+| Allocations / allocated bytes per request | 46 / 12,872 | 62 / 19,220 |
+| `/resources`, 32 handles, RPS median | 21,553 | 19,556 |
+| P50 / P95 / P99, ms | 0.739 / 0.882 / 0.999 | 0.805 / 0.955 / 1.065 |
+| Server CPU, microseconds/request | 48.740 | 65.781 |
+| Sampled peak RSS, MiB | 4.31 | 5.64 |
+| Allocations / allocated bytes per request | 46 / 12,872 | 62 / 19,220 |
+
+These are medians from this one historical baseline run, not confidence-qualified
+candidate results. Its CPU differs from PR #16's last runner, so their timing
+tables must not be compared as a product change. The current PR compares raw,
+this immutable main and candidate again on the same runner and harness.
+
+### Measured allocation sources before optimization
+
+N=2,000 and 2N=4,000 DHAT process totals, after the same 100-request warmup,
+give these exact marginal costs at both resource counts:
+
+| Stack-attributed mechanism | Allocations/request | Allocated bytes/request | Narrow change |
+|---|---:|---:|---|
+| Boxed Tokio response timer | 1 | 112 | Pin inside the existing body owner |
+| Two boxed owned cancellation waiters | 2 | 144 | Pin concrete waiters inside that owner |
+| Outer managed response body | 1 | 280 | Retain ownership allocation; its size can change |
+| Redundant internal operation child token/tree link | 2 | 144 | Reuse the already isolated request child |
+| UUID String before RequestContext copy | 1 | 36 | Stack-encode UUID, allocate context ID once |
+| Trace-parent String formatting growth | 4 | 150 | Reserve exact 55-byte representation |
+| Trace-parent HeaderValue copy | 1 | 55 | Transfer String through checked HeaderValue conversion |
+
+Immutable `RequestRuntime` is also copied by native middleware service clones.
+Sharing it with `Arc` removes repeated configuration/optional-policy cloning;
+native Tower clone boxes remain. Stack memberships overlap, and these rows
+must not be summed as independent time or total-byte savings. Inlining waiter
+fields moves their bytes into the body allocation rather than eliminating those
+fields. RequestContext and header-owned IDs remain public/transport necessities.
+
+| Baseline evidence | Artifact | Verified ZIP SHA-256 |
+|---|---|---|
+| Runtime, release binaries and provenance | [16411594088](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48561074359/artifacts/16411594088) | `94a2ff259be9b0549ba1184b7929304a99cd9b2a0343afaf2843c22fd66b95bf` |
+| Allocation totals and call stacks | [16413905317](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48561074359/artifacts/16413905317) | `2f0caf585ea5b9ecbe913097ad9608a56cd759b1f949492b74d86a4815b51821` |
+
+The same main run still measures enabled-unused schema-validation at 122 versus
+82 normal/build packages and 10,002,128 versus 2,834,408 stripped bytes. Default
+features are already disabled on jsonschema; removing supported validation or
+regex/format behavior is not an acceptable size optimization. Active schema
+profiles, startup time, RSS and compile resource records are added to determine
+which remaining costs can safely be reduced.
+
+### First candidate public allocation and instruction evidence — 6e2c7b9
+
+The complete first-candidate workflow passed 9/9 jobs. Its public N/2N profiles
+compare the same managed harness on main and candidate:
+
+| `/resources` measurement | Native Axum | Main c001c292 | Candidate 6e2c7b9 |
+|---|---:|---:|---:|
+| Allocations/request, 0 and 32 handles | 46 | 62 | 52 |
+| Allocated bytes/request, 0 and 32 handles | 13,096 | 19,220 | 17,178 |
+| Simulated instructions/request, 0 handles | 27,726.196 | 48,684.088 | 44,287.878 |
+
+The candidate removes 10 allocations (16.13%) and 2,042 allocated bytes (10.62%)
+per resource request. The resource-count slope stays zero. Separate Callgrind
+N=500 / 2N=1,000 processes give 9.03% fewer simulated instructions; this is not a
+cycle or release-latency measurement. The raw fixture's current allocated-byte
+count belongs to the new shared harness and is not compared with its older
+public-only harness as a product change.
+
+The public runtime job used a separate Intel Xeon Platinum 8573C, four-CPU runner.
+Against native Axum, the 32-resource candidate is outside the targets in this
+sample: paired throughput -15.57% [-22.79, -6.74] and P99 +24.18% [+6.43, +27.92].
+Other public target observations are inconclusive. All response failures are
+zero; client workers consume about 99.5–99.7% of their allocated CPU budget.
+Allocation improvements alone therefore do not close the roadmap target.
+
+Call-target attribution further narrows the result: cancellation-tree handle
+increment calls fall from 9 to 6 per request, decrements from 11 to 7 and child
+creation from 1 to 0; cancellation-state checks stay 9 and cancellation calls
+stay 2. Source-attributed Arc/atomic/mutex self instruction slopes also fall,
+but those are neither lock-operation counts nor contention measurements.
+Tower `clone_box`-associated stacks remain 13 allocations/request, shrinking
+from 704 to 304 bytes; the runtime-containing box changes from 424 to 24 bytes.
+Native service/body dispatch and cancellation are retained. A general claim
+that Arc, locks or dynamic dispatch were eliminated is unsupported.
+
+| First-candidate public evidence | Artifact | Verified ZIP SHA-256 |
+|---|---|---|
+| Runtime and build provenance | [16416920668](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48564648058/artifacts/16416920668) | `40631cde8b42cb6d1538a843ffca8f691bcd4191dca3d311e87eb47ca57fd00c` |
+| DHAT totals and stack differences | [16415178997](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48564648058/artifacts/16415178997) | `52164bca7dbabf8a0991c765b18b4bdbeb7993c9455c74f416f3fae50bab00de` |
+| Callgrind instructions and call trees | [16416383847](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48564648058/artifacts/16416383847) | `7162739f7d7990a3705ae7a1ce0f2b75f759c0e5748edee16b0fb68da336b6a6` |
+
+### First candidate active evidence — 6e2c7b9
+
+Before the schema/identity follow-up, [run 48564648058](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48564648058)
+compared native Axum, immutable main `c001c292`, and candidate `6e2c7b9` on one
+Intel Xeon 6973P-C runner with four logical CPUs. Each scenario has nine paired
+five-second trials, a two-second warmup, 16 clients and two client/server
+workers. Every measured response succeeded. The managed executable harness
+SHA-256 is `73061a737d23a9341618a479f0ae2de958857de6fa95f1a6f136042bd2fc1f3d`
+on both product revisions, with 184 normal/build packages each.
+
+These are medians of paired trial percentage changes and individual 95%
+bootstrap intervals, not ratios of unpaired median values:
+
+| Candidate versus previous main | Throughput change % [95% CI] | P99 change % [95% CI] | CPU/request change % [95% CI] |
+|---|---:|---:|---:|
+| API-key authentication | +7.19 [+1.07, +16.25] | -12.14 [-27.50, -4.13] | -9.57 [-15.98, -0.93] |
+| Moka data-cache hit | -1.26 [-8.35, +12.86] | +1.30 [-9.64, +5.49] | -6.66 [-11.14, -2.68] |
+| SQLite SELECT | +1.12 [+0.29, +3.92] | +0.15 [-12.01, +6.55] | -3.20 [-4.84, -0.95] |
+| JSON request/response validation | +1.95 [-8.54, +10.50] | -2.13 [-13.21, +4.01] | -7.93 [-12.92, +5.21] |
+
+Against raw Axum, authentication remains outside the roadmap targets in this
+sample; cache, SQLite and schema are inconclusive. Client worker utilization
+is about 99.3–99.7% for the non-SQL workloads and 35–37% for SQLite. Consequently
+these closed-loop rates do not establish maximum server capacity. Three CPU
+intervals favor the candidate; schema CPU remains inconclusive. The individual
+intervals do not provide a family-wise guarantee across all scenarios.
+
+Median application initialization is 1.339 / 1.999 / 1.964 ms for raw/main/head,
+with ready RSS 10.96 / 12.52 / 12.48 MiB. These totals do not themselves attribute
+schema compilation; the separate allocation stacks are required before changing
+that path. Cached build duration and peak child RSS are archived but do not
+establish a controlled cold-compile improvement.
+
+[Active runtime artifact 16415477907](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48564648058/artifacts/16415477907)
+matched ZIP SHA-256 `f2c456cc9d847ea08ec89365e8ac7b5a0fefef3b239ce0639f0ec9764f536f82`.
+The strengthened exact negative preflight was also run once against these
+downloaded immutable raw/main/head binaries: 14/14 cases each, without Cargo
+or new performance trials. Authentication/schema status, RFC 9457 body,
+correlation, trace, no-store and sensitive-payload exclusion matched.
 
 
 ## Combined revision measurement — bb9274d
@@ -148,15 +571,16 @@ its core.
 
 The raw fixture's policy middleware exists only for these bounded measurement
 contracts. It is not a replacement policy engine, production server example or
-copy of the complete APIKit coordinator. The comparisons use valid public
+copy of the complete APIKit coordinator. The default comparisons use valid public
 requests; protected authentication, issuer/tenant policy, tracing-parent parsing,
 traffic quotas, idempotency, cache replay, external pools, live metrics export,
 TLS, HTTP/2, proxies, arbitrary streaming and overload capacity are excluded.
 APIKit retains its own extra internal machinery. Results measure the cost of
 these explicitly stated configurations, not the cost of an abstract universal
-framework. The main revision before this PR has header-phase capacity ownership;
-finite buffered response workloads do not exercise its known stream lifetime
-gap. Stream/drain correctness is checked by product regression tests.
+framework. The current main baseline `c001c292` already owns capacity through
+the complete response body, as do the candidate and raw fixture. The earlier
+pre-PR-16 baseline's header-phase ownership gap belongs only to the historical
+measurements above. Stream/drain correctness is checked by product regressions.
 
 Before timed measurement, each variant is checked for exact successful body,
 status, JSON content type, bodyless HEAD, 404/405/400/413, safe problem correlation,
@@ -173,6 +597,35 @@ cost proportional to the registry size. Adding an optimization requires actual
 allocation evidence and unchanged semantic tests; source inspection alone does
 not establish the measured magnitude.
 
+## Active fixture contracts (ADR 0017)
+
+`--active` requires `auth-api-key,cache-memory,sqlite,schema-validation` in both
+fixtures; a missing feature is an error. The raw package uses the same pinned
+native libraries and never links APIKit. All resources are private to one
+loopback process and are explicitly closed. They coexist in the active app,
+while each measured route exercises its named operation. This is an active
+application configuration, not a claim that the other compiled adapters vanish.
+
+| Route | Managed work | Native Axum reference |
+|---|---|---|
+| GET `/auth` | Actual API-key authenticator resolves a disposable SecretProvider reference, hashes/compares credentials, checks server-assigned permission and extracts verified principal | Same SHA-256/subtle checks for the one server-owned fixture credential and fixed allowed identity |
+| GET `/cache` | Real MemoryCache resource hit under the existing OperationContext; Arc-backed bytes without a payload copy | Same Moka capacity/TTL/weigher, populated value and bounded operation; same byte owner |
+| GET `/sql` | Actual single-connection private SQLite resource, bounded acquisition and `SELECT 42` using OperationBudget | Same SQLx pool and query with native deadline/cancellation checks |
+| POST `/schema` | Registered JSON request and response schemas around the same typed echo handler | Same offline Draft 2020-12 validator options, byte/depth/node budgets, typed handler and response validation |
+
+The authentication fixture is deterministic disposable test material, not an
+identity-provider benchmark. The cache fixture measures application-data hits,
+not HTTP-cache ETag/304/replay coordination. SQLite is local in-memory work,
+not PostgreSQL/MySQL network service latency. JSON request validation and the
+Axum typed extractor intentionally retain their distinct deserialization.
+
+Preflight proves missing/invalid/duplicate credential rejection, a real cache
+miss, malformed JSON, wrong media, schema mismatch, body limit and invalid
+origin-response rejection before accepting successful workload samples. The
+shared baseline transport/deadline/capacity/correlation preflights also run.
+The full product regressions continue to verify security, response ownership,
+streaming and cache/replay behavior; these short fixtures do not replace them.
+
 ## Measurements
 
 | Measurement | Method and unit | Meaning and limit |
@@ -185,7 +638,9 @@ not establish the measured magnitude.
 | Allocations | Separate Valgrind DHAT heap-instrumented processes | Allocation blocks, allocated bytes, live bytes/blocks at global peak and at exit; never reuse instrumented timings as performance timings |
 | Binary size | Release file size and a separate `strip --strip-all` copy | Debug and stripped bytes are both reported; the measured process uses the original release binary |
 | Dependencies | Locked `cargo tree` normal+build package inventory and feature graph | Unique resolved packages, including fixture; excludes dev dependencies; counts alone do not represent runtime allocation |
-| Build duration | Monotonic elapsed time of the actual release build | Cache-dependent observation, not a clean-build benchmark or a causal feature compile-time comparison |
+| Build resources | Monotonic elapsed time, aggregate child CPU, Linux maximum-child RSS, Cargo timing HTML | Cache-dependent observation, not a clean build or causal feature compile-time comparison; maximum-child RSS is not simultaneous process-tree memory |
+| Startup | Process spawn to owned LISTEN, fixture startup clock, ready RSS/HWM | Same fixture configuration/revision; separate from request timing and instrumented startup |
+| Instructions | Separate Valgrind Callgrind N/2N processes, full annotated call graphs | Simulated instruction slope, not wall cycles, release latency or exact Arc/lock/dynamic-dispatch counts |
 
 Release uses `opt-level=3`, `debug=1` for allocation stack attribution and no
 custom LTO/target-CPU override. All raw results retain rustc/Cargo versions,
@@ -201,8 +656,9 @@ warmup requests followed by N and 2N successful requests on one keepalive
 connection. `(total(2N) - total(N)) / N` is the marginal blocks/bytes-per-request
 estimate. Both complete profiles are retained, including allocation stacks.
 Subtraction reduces fixed initialization/connection/shutdown costs; background
-runtime work may still introduce noise. Negative deltas fail and require
-investigation. DHAT counts allocator activity including reallocations according
+runtime work may still introduce noise. Negative whole-process allocation slopes
+fail and require investigation; negative individual stack differences remain
+in the report as noise rather than being clamped. DHAT counts allocator activity including reallocations according
 to its own semantics. A nonzero exit-live value is an observation, not proof of a
 leak; use the full stack profile and ownership tests to classify it. The
 [Valgrind DHAT manual](https://valgrind.org/docs/manual/dh-manual.html) defines
@@ -214,22 +670,36 @@ The paired job checks out the exact PR head and PR base. It copies the candidate
 harness into the base checkout so handler/load-generator changes cannot masquerade
 as product improvements. Candidate builds use the committed lock unchanged. The
 old product remains immutable: only copied fixture feature-forwarding rows for
-features absent from that product are removed. The paired build has no default
-feature activation, and both executable Rust sources stay byte-identical. Both
+features absent from that product and the unmeasured raw workspace member are
+removed, with the original/reconciled manifests archived. Paired builds disable Cargo's
+default features and select the same explicit feature graph for the workload;
+both executable managed Rust sources stay byte-identical. Both
 fixture manifests and the removed forwarding rows are archived; their hashes
 are separate from the executable harness hash.
 
-Cargo reconciles baseline path-package dependency rows. Its registry lock pins
-must be an exact subset of the candidate's name/version/source/checksum pins;
-only candidate-only packages inactive in the paired default build may be pruned.
-Pin substitution, checksum drift or removal of a candidate-active package fails
-the audit. The complete active normal/build graphs and their additions/removals
-are recorded, so intentional new default dependencies remain visible as product
+Cargo reconciles baseline path-package dependency rows and records unused
+workspace membership and feature-forwarding changes. Optional dependency
+upgrades may require different inactive releases in the two whole lockfiles;
+both pruned candidate and restored baseline releases are recorded. Every pin
+active in either measured graph must still exist identically in both locks.
+A shared package name cannot change registry source, and a shared release
+cannot change source/checksum, including inactive releases. Active pin changes
+remain a failure requiring an explicit compatible control, never an exemption.
+The complete active normal/build graphs and their additions/removals
+are recorded, so intentional new active dependencies remain visible as product
 cost instead of being artificially enabled on the old version. Both actual locks
 and path-package differences are archived. Raw Axum, base APIKit and head APIKit execute on the same
-runner, serially, with three trials, a warmup and reversed variant ordering on
-alternate trials. Summary tables report medians and observed ranges; the
-compressed complete latency series and process samples stay in artifacts.
+runner, serially. Current public/active comparisons use nine five-second trials
+with two-second warmup; optional/metrics comparisons use eight trials. Rotating
+variant order and reversing each complete rotation block gives every variant
+every position. Scenario order also rotates. Summary tables retain medians and
+observed ranges; compressed complete latency series and process samples stay in
+artifacts. Paired trial-median throughput, P99 and CPU/request changes receive
+reproducible 10,000-resample percentile-bootstrap 95% intervals (seed 1729, at
+least six pairs). Individual requests are never counted as independent trials.
+Intervals are exploratory, assume independent trial effects and are not adjusted
+for multiple comparisons. Target status is within/outside/inconclusive; it is
+not a noisy hosted-runner merge gate.
 
 The optional-feature matrix compares the default binary with independently built
 `prometheus`, `cache-memory`, `auth-jwt`, `http-client`, `schema-validation` and
@@ -241,8 +711,10 @@ graph. This is a measured outcome, not a guarantee that active use is free.
 A separate same-binary comparison actually enables APIKit's in-process metrics
 via `.metrics(...)`. It measures that exercised path independently; it does not
 claim to measure Prometheus scraping, OTel exporting, credential cryptography,
-network cache/database calls or TLS. Further active-adapter scenarios belong in
-later focused increments with disposable service ownership.
+network cache/database calls or TLS. The active-adapter job separately exercises
+local API-key authentication, Moka, SQLite and runtime body validation. Remote
+services, asymmetric JWT/OIDC, TLS and HTTP cache coordination remain separate
+measurement scopes.
 
 The source job requires the committed benchmark lock and Rust formatting to
 pass before build/measurement jobs. If either fails, CI emits reviewable
@@ -260,10 +732,18 @@ Artifacts:
   observations for 0 and 32 resources.
 - `performance-feature-<features>-<revision>`: independent feature-disabled and
   feature-enabled build inventories and runtime observations.
+- `performance-instructions-<revision>`: separate public-path Callgrind N/2N
+  totals, self costs and inclusive call trees.
+- `performance-active-<revision>`: matched raw/base/head active fixture builds,
+  startup/memory and four workload runtime series.
+- `performance-active-profiles-<revision>`: four active DHAT N/2N profiles plus
+  separate schema Callgrind observations and full attribution.
 
 Workflow dispatch accepts an existing baseline commit/ref for a later controlled
-comparison. PR runs default to the exact PR base; main push runs use the prior
-commit. An unavailable/incompatible baseline is an error, not an automatic
+comparison. Public PR runs use the exact PR base; main push runs use the prior
+commit. Active SQLx runs use the explicitly documented PR #17 security-only
+control for the one historical `c001c292` base; all other requested baselines
+remain unchanged. An unavailable/incompatible baseline is an error, never a
 fallback to comparing the candidate with itself.
 
 ## Interpretation and next increments
@@ -281,7 +761,7 @@ The workflow provides evidence to decide whether a change reduces allocation,
 CPU work, resident memory or binary/dependency cost under the stated workload.
 A local allocation reduction does not prove an overall throughput improvement.
 Long soaks, allocator-retention analysis, Linux perf/flamegraphs, pinned hardware,
-open-loop arrival rates, active authenticated/cache/database workloads and
+open-loop arrival rates, remote authenticated/cache/database services and
 HTTP/2/TLS/streaming transport measurements remain separate work. Bounded
 fault/cancellation/resource leak regressions in this PR supplement measurements;
 they do not turn a few minutes of CI into a production-duration soak.

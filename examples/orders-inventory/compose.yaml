@@ -1,0 +1,42 @@
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: orders_ref
+      POSTGRES_PASSWORD: ${ORDER_POSTGRES_PASSWORD:?Run scripts/prepare_environment.py first}
+      POSTGRES_DB: orders_ref
+    ports:
+      - "127.0.0.1:${ORDER_PG_PORT:-55432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ${ORDER_TLS_DIR:?Run scripts/prepare_environment.py first}:/tls:ro
+    # SQLx CLI migrations require verified TLS. The key stays in the disposable
+    # container, with PostgreSQL's required ownership/mode; no insecure override.
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        cp /tls/server.key /tmp/reference-server.key
+        chown postgres:postgres /tmp/reference-server.key
+        chmod 600 /tmp/reference-server.key
+        exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tls/server.crt -c ssl_key_file=/tmp/reference-server.key
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U orders_ref -d orders_ref"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+  cache:
+    image: ${ORDER_CACHE_IMAGE:-redis:7-alpine}
+    ports:
+      - "127.0.0.1:${ORDER_REDIS_PORT:-56379}:6379"
+    command: ["${ORDER_CACHE_SERVER:-redis-server}", "--appendonly", "yes", "--save", ""]
+    volumes:
+      - cache-data:/data
+    healthcheck:
+      test: ["CMD", "${ORDER_CACHE_CLI:-redis-cli}", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+volumes:
+  postgres-data:
+  cache-data:

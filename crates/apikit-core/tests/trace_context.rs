@@ -3,6 +3,20 @@ use apikit_core::trace_context::{TraceContext, MAX_TRACEPARENT_BYTES, MAX_TRACES
 const PARENT: &str = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
 
 #[test]
+fn emitted_parent_retains_fixed_width_ids_and_both_sampling_flags() {
+    for parent in [
+        "00-00000000000000000000000000000001-0000000000000001-00",
+        "00-ffffffffffffffffffffffffffffffff-ffffffffffffffff-01",
+    ] {
+        let context = TraceContext::parse(parent, None).unwrap();
+        let emitted = context.traceparent();
+        assert_eq!(emitted.len(), 55);
+        assert_eq!(emitted, parent);
+        assert_eq!(TraceContext::parse(&emitted, None).unwrap(), context);
+    }
+}
+
+#[test]
 fn valid_parent_and_children_preserve_trace_and_change_span() {
     let parent = TraceContext::parse(PARENT, Some("rojo=one, congo=two")).unwrap();
     assert!(parent.sampled());

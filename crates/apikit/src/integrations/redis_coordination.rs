@@ -39,7 +39,8 @@ end
 if operation == 'initialize' then return {1, false} end
 local clock = redis.call('TIME')
 local now = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
-redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now)
+-- Native expiry is strict: a value is still live at its deadline millisecond.
+redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', '(' .. now)
 local current = redis.call('GET', KEYS[2])
 local indexed = redis.call('ZSCORE', KEYS[1], KEYS[2])
 if (current and not indexed) or (not current and indexed) then
@@ -351,6 +352,47 @@ mod tests {
         let registry = running.registry();
         let a = registry.get::<RedisCoordinationStore>("a").unwrap();
         let b = registry.get::<RedisCoordinationStore>("b").unwrap();
+
+        // Check the admission cutoff without racing a one-millisecond deadline.
+        // This test deliberately keeps its native value persistent: it tests
+        // the index boundary, not native TTL passage. TIME is frozen inside the
+        // same EVAL; no production clock override or retry is introduced.
+        let boundary_key = ScopedKey::public("coordination", "expiry-boundary").unwrap();
+        let at_boundary = format!(
+            r#"
+local clock = redis.call('TIME')
+local cutoff = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
+redis.call('SET', KEYS[2], ARGV[5])
+redis.call('ZADD', KEYS[1], cutoff, KEYS[2])
+local function coordinate()
+{COORDINATE}
+end
+local result = coordinate()
+redis.call('DEL', KEYS[2])
+redis.call('ZREM', KEYS[1], KEYS[2])
+return result
+"#
+        );
+        let mut boundary = redis::cmd("EVAL");
+        boundary
+            .arg(at_boundary)
+            .arg(3)
+            .arg(format!("{}:index", a.prefix))
+            .arg(format!("{}:value:{}", a.prefix, boundary_key.as_str()))
+            .arg(format!("{}:config", a.prefix))
+            .arg(&a.signature)
+            .arg(a.config.max_keys)
+            .arg("get")
+            .arg("0")
+            .arg("still-live")
+            .arg("0")
+            .arg("")
+            .arg("keep")
+            .arg(0);
+        let result: (i64, Option<Vec<u8>>) = a.backend.command(boundary).await.unwrap();
+        assert_eq!(result, (1, Some(b"still-live".to_vec())));
+        assert!(a.get(&boundary_key).await.unwrap().is_none());
+
         let key = ScopedKey::principal("idem", "tenant-a", "user", "same").unwrap();
         let foreign = ScopedKey::principal("idem", "tenant-b", "user", "same").unwrap();
         let extra = ScopedKey::principal("idem", "tenant-c", "user", "same").unwrap();

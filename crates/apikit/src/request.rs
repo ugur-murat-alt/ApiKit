@@ -15,6 +15,7 @@ use axum::{
     middleware::Next,
     response::{IntoResponse, Response},
 };
+use pin_project_lite::pin_project;
 use std::{
     future::Future,
     pin::Pin,
@@ -23,7 +24,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::sync::{Notify, Semaphore};
-use tokio_util::sync::CancellationToken;
+use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 use tracing::Instrument;
 
 #[derive(Clone, Debug)]
@@ -122,7 +123,7 @@ pub(crate) struct RequestMetricHandles {
 }
 
 pub(crate) async fn manage(
-    State(runtime): State<RequestRuntime>,
+    State(runtime): State<Arc<RequestRuntime>>,
     mut request: Request,
     next: Next,
 ) -> Response {
@@ -145,7 +146,10 @@ pub(crate) async fn manage(
         trace.record("request", "received");
     }
     // Correlation is generated here; untrusted client IDs are never logged.
-    let id = uuid::Uuid::new_v4().to_string();
+    let mut id_buffer = [0; uuid::fmt::Hyphenated::LENGTH];
+    let id: &str = uuid::Uuid::new_v4()
+        .hyphenated()
+        .encode_lower(&mut id_buffer);
     let trace_context = crate::extract_trace_context(request.headers())
         .map(|parent| parent.child())
         .unwrap_or_else(crate::TraceContext::new_root);
@@ -192,14 +196,15 @@ pub(crate) async fn manage(
         }),
         finished: false,
         lease: None,
-        control: runtime.control.clone(),
+        settled: Some(runtime.control.settled.clone()),
     };
     let context = RequestContext {
-        id: id.clone(),
+        id: id.to_owned(),
         deadline,
     };
-    let operation = context
-        .operation_context(&cancellation)
+    // This is the request's own operation, so share its already-isolated
+    // cancellation token. Public dependency contexts still create children.
+    let operation = OperationContext::new(deadline.into(), cancellation.token.clone())
         .with_trace_context(trace_context.clone());
     request.extensions_mut().insert(context);
     request.extensions_mut().insert(operation.clone());
@@ -229,7 +234,7 @@ pub(crate) async fn manage(
         #[cfg(feature = "traffic")]
         let budget = crate::integrations::OperationBudget::from_context(&operation);
         let dispatch = async {
-            let mut principal = None;
+            let mut principal_expiry = None;
             #[cfg(feature = "schema-validation")]
             let method = request.method().clone();
             let response = async {
@@ -255,7 +260,12 @@ pub(crate) async fn manage(
                         trace.record("authorization", "allowed");
                     }
                 }
-                principal = request.extensions().get::<PrincipalContext>().cloned();
+                // Deferred checks need only the immutable credential lifetime.
+                // Keep the full verified identity in the request extension.
+                principal_expiry = request
+                    .extensions()
+                    .get::<PrincipalContext>()
+                    .and_then(PrincipalContext::expires_at);
                 #[cfg(feature = "traffic")]
                 if let Some(traffic) = &runtime.traffic {
                     // Axum Body is Send, not Sync. Never retain &Request across
@@ -268,7 +278,7 @@ pub(crate) async fn manage(
                         return response;
                     }
                 }
-                if let Err(error) = crate::auth::check_principal(principal.as_ref()) {
+                if let Err(error) = check_principal_expiry(principal_expiry) {
                     return error.into_response();
                 }
                 #[cfg(feature = "schema-validation")]
@@ -281,7 +291,7 @@ pub(crate) async fn manage(
                         Err(error) => return error.into_response(),
                     };
                 }
-                if let Err(error) = crate::auth::check_principal(principal.as_ref()) {
+                if let Err(error) = check_principal_expiry(principal_expiry) {
                     return error.into_response();
                 }
                 if let Some(trace) = &trace {
@@ -315,13 +325,13 @@ pub(crate) async fn manage(
             #[cfg(feature = "schema-validation")]
             let response = if let Some(validation) = &runtime.schema_validation {
                 validation
-                    .response(&method, normalize_response(response, &id))
+                    .response(&method, normalize_response(response, id))
                     .await
             } else {
                 response
             };
             // Store waits and schema body reads may outlive the credential.
-            if let Err(error) = crate::auth::check_principal(principal.as_ref()) {
+            if let Err(error) = check_principal_expiry(principal_expiry) {
                 return error.into_response();
             }
             response
@@ -353,7 +363,7 @@ pub(crate) async fn manage(
     .instrument(span)
     .await;
 
-    let mut response = normalize_response(response, &id);
+    let mut response = normalize_response(response, id);
     if let Some(deprecation) = &runtime.deprecation {
         deprecation.apply(response.headers_mut());
     }
@@ -375,13 +385,13 @@ pub(crate) async fn manage(
     }
     response.headers_mut().insert(
         HeaderName::from_static("x-request-id"),
-        HeaderValue::from_str(&id).expect("UUID is a valid header"),
+        HeaderValue::from_str(id).expect("UUID is a valid header"),
     );
     // A trace identifier is correlation data, never identity or an access grant.
     // Do not echo the remote tracestate or arbitrary baggage into the response.
     response.headers_mut().insert(
         HeaderName::from_static("traceparent"),
-        HeaderValue::from_str(&trace_context.traceparent())
+        HeaderValue::try_from(trace_context.traceparent())
             .expect("validated trace context is a valid header"),
     );
     let status = response.status();
@@ -408,11 +418,9 @@ pub(crate) async fn manage(
         response.map(|body| {
             Body::new(ManagedBody {
                 body,
-                deadline: Box::pin(tokio::time::sleep_until(tokio::time::Instant::from_std(
-                    deadline,
-                ))),
-                cancelled: Box::pin(cancellation.token.clone().cancelled_owned()),
-                forced: Box::pin(runtime.control.forced.clone().cancelled_owned()),
+                deadline: tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)),
+                cancelled: cancellation.token.clone().cancelled_owned(),
+                forced: runtime.control.forced.clone().cancelled_owned(),
                 lifecycle,
                 status,
                 done: false,
@@ -420,6 +428,15 @@ pub(crate) async fn manage(
             })
         })
     }
+}
+
+fn check_principal_expiry(expiry: Option<std::time::SystemTime>) -> ApiResult<()> {
+    // Match PrincipalContext::is_current_at: equality is already expired.
+    // No principal or a credential without expiration needs no clock read.
+    if expiry.is_some_and(|expiry| std::time::SystemTime::now() >= expiry) {
+        return Err(crate::auth::AuthorizationError::Expired.into());
+    }
+    Ok(())
 }
 
 async fn authorize_request(
@@ -528,7 +545,7 @@ struct RequestGuard {
     metrics: Option<OperationObservation>,
     finished: bool,
     lease: Option<BudgetLease>,
-    control: RequestControl,
+    settled: Option<Arc<Notify>>,
 }
 
 impl RequestGuard {
@@ -562,7 +579,12 @@ impl RequestGuard {
 
     fn release(&mut self) {
         drop(self.lease.take());
-        self.control.settled.notify_waiters();
+        // Notify even after rejected partial admission: it may have released
+        // the last global permit while a drain caller was already waiting.
+        // Taking the notification owner also avoids notifying twice on Drop.
+        if let Some(settled) = self.settled.take() {
+            settled.notify_waiters();
+        }
     }
 }
 
@@ -656,25 +678,45 @@ impl RequestControl {
     }
 }
 
-/// Preserve every frame (including trailers), the inner size hint and backpressure.
-/// The wrapper allocates no queue and never eagerly buffers an application body.
-struct ManagedBody {
-    body: Body,
-    deadline: Pin<Box<tokio::time::Sleep>>,
-    cancelled: Pin<Box<dyn Future<Output = ()> + Send>>,
-    forced: Pin<Box<dyn Future<Output = ()> + Send>>,
-    lifecycle: RequestGuard,
-    status: StatusCode,
-    done: bool,
-    finish_on_drop: bool,
+pin_project! {
+    /// Preserve every frame, size hint and backpressure without a queue or
+    /// eager buffering. The native timer and cancellation waiters share the
+    /// body's existing allocation instead of three separate future boxes.
+    struct ManagedBody {
+        body: Body,
+        #[pin]
+        deadline: tokio::time::Sleep,
+        #[pin]
+        cancelled: WaitForCancellationFutureOwned,
+        #[pin]
+        forced: WaitForCancellationFutureOwned,
+        lifecycle: RequestGuard,
+        status: StatusCode,
+        done: bool,
+        finish_on_drop: bool,
+    }
+
+    impl PinnedDrop for ManagedBody {
+        fn drop(this: Pin<&mut Self>) {
+            if this.finish_on_drop && !this.done {
+                // Axum removes HEAD bodies without polling; preserve its
+                // native Content-Length and drop the producer first.
+                this.finish("completed");
+            }
+        }
+    }
 }
 
 impl ManagedBody {
-    fn interruption(&mut self, cx: &mut Context<'_>) -> Option<(&'static str, std::io::ErrorKind)> {
-        if self.cancelled.as_mut().poll(cx).is_ready() || self.forced.as_mut().poll(cx).is_ready() {
+    fn interruption(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Option<(&'static str, std::io::ErrorKind)> {
+        let mut this = self.project();
+        if this.cancelled.as_mut().poll(cx).is_ready() || this.forced.as_mut().poll(cx).is_ready() {
             Some(("cancelled", std::io::ErrorKind::Interrupted))
-        } else if tokio::time::Instant::now() >= self.deadline.deadline()
-            || self.deadline.as_mut().poll(cx).is_ready()
+        } else if tokio::time::Instant::now() >= this.deadline.deadline()
+            || this.deadline.as_mut().poll(cx).is_ready()
         {
             Some(("deadline_exceeded", std::io::ErrorKind::TimedOut))
         } else {
@@ -683,7 +725,7 @@ impl ManagedBody {
     }
 
     fn fail(
-        &mut self,
+        self: Pin<&mut Self>,
         outcome: &'static str,
         kind: std::io::ErrorKind,
     ) -> Poll<Option<Result<http_body::Frame<Bytes>, axum::Error>>> {
@@ -694,21 +736,12 @@ impl ManagedBody {
         )))))
     }
 
-    fn finish(&mut self, outcome: &'static str) {
-        self.done = true;
+    fn finish(self: Pin<&mut Self>, outcome: &'static str) {
+        let this = self.project();
+        *this.done = true;
         // Drop the producer before releasing the resource admission lease.
-        self.body = Body::empty();
-        self.lifecycle.finish(self.status, outcome);
-    }
-}
-
-impl Drop for ManagedBody {
-    fn drop(&mut self) {
-        if self.finish_on_drop && !self.done {
-            // Axum removes HEAD bodies without polling; preserve its native
-            // Content-Length calculation while dropping the producer first.
-            self.finish("completed");
-        }
+        *this.body = Body::empty();
+        this.lifecycle.finish(*this.status, outcome);
     }
 }
 
@@ -717,36 +750,35 @@ impl HttpBody for ManagedBody {
     type Error = axum::Error;
 
     fn poll_frame(
-        self: Pin<&mut Self>,
+        mut self: Pin<&mut Self>,
         cx: &mut Context<'_>,
     ) -> Poll<Option<Result<http_body::Frame<Bytes>, Self::Error>>> {
-        let this = self.get_mut();
-        if this.done {
+        if self.done {
             return Poll::Ready(None);
         }
-        if let Some((outcome, kind)) = this.interruption(cx) {
-            return this.fail(outcome, kind);
+        if let Some((outcome, kind)) = self.as_mut().interruption(cx) {
+            return self.fail(outcome, kind);
         }
-        let frame = Pin::new(&mut this.body).poll_frame(cx);
+        let frame = Pin::new(self.as_mut().project().body).poll_frame(cx);
         // A ready producer may cancel its token or spend the remaining budget
         // during its poll. Ready output never wins over those terminal signals.
         if frame.is_ready() {
-            if let Some((outcome, kind)) = this.interruption(cx) {
-                return this.fail(outcome, kind);
+            if let Some((outcome, kind)) = self.as_mut().interruption(cx) {
+                return self.fail(outcome, kind);
             }
         }
         match frame {
             Poll::Ready(None) => {
-                this.finish("completed");
+                self.finish("completed");
                 Poll::Ready(None)
             }
             Poll::Ready(Some(Err(error))) => {
-                this.finish("body_error");
+                self.finish("body_error");
                 Poll::Ready(Some(Err(error)))
             }
             Poll::Ready(Some(Ok(frame))) => {
-                if this.body.is_end_stream() {
-                    this.finish("completed");
+                if self.body.is_end_stream() {
+                    self.finish("completed");
                 }
                 Poll::Ready(Some(Ok(frame)))
             }

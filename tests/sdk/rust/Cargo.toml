@@ -2,6 +2,7 @@
 name = "apikit-sdk-contract-tests"
 version = "0.0.0"
 edition = "2021"
+rust-version = "1.95.0"
 publish = false
 
 # The generated client is a disposable CI artifact, not a workspace package.
