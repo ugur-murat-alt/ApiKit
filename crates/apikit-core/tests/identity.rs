@@ -33,7 +33,15 @@ fn invoice() -> ResourceContext {
 
 #[test]
 fn identity_validation_is_bounded_exact_and_does_not_normalize() {
-    for invalid in ["", " leading", "trailing ", "a b", "line\nfeed", "nul\0", "é"] {
+    for invalid in [
+        "",
+        " leading",
+        "trailing ",
+        "a b",
+        "line\nfeed",
+        "nul\0",
+        "é",
+    ] {
         assert_eq!(
             SubjectId::new(invalid).unwrap_err(),
             IdentityError::InvalidIdentifier
@@ -58,12 +66,18 @@ fn identity_validation_is_bounded_exact_and_does_not_normalize() {
     assert!(TenantId::new("t".repeat(129)).is_err());
     assert!(Role::new("r".repeat(129)).is_err());
     assert!(Permission::new("p".repeat(129)).is_err());
-    assert_ne!(TenantId::new("Acme").unwrap(), TenantId::new("acme").unwrap());
+    assert_ne!(
+        TenantId::new("Acme").unwrap(),
+        TenantId::new("acme").unwrap()
+    );
     assert_ne!(
         IssuerId::new("https://issuer.example").unwrap(),
         IssuerId::new("https://issuer.example/").unwrap()
     );
-    assert_eq!(Permission::new("invoices:read").unwrap().as_str(), "invoices:read");
+    assert_eq!(
+        Permission::new("invoices:read").unwrap().as_str(),
+        "invoices:read"
+    );
 }
 
 #[test]
@@ -314,7 +328,9 @@ fn owner_authorization_checks_issuer_subject_and_tenant_together() {
     let invoice = invoice()
         .tenant(TenantId::new("acme").unwrap())
         .owner(alice.identity().clone());
-    let policy = AuthorizationPolicy::authenticated().same_tenant().owner_only();
+    let policy = AuthorizationPolicy::authenticated()
+        .same_tenant()
+        .owner_only();
     assert_eq!(policy.authorize(&alice, Some(&invoice)), Ok(()));
     assert_eq!(
         policy.authorize(&same_subject_other_issuer, Some(&invoice)),
@@ -357,7 +373,15 @@ fn debug_and_errors_do_not_disclose_identity_resource_or_claim_values() {
         principal.identity(),
         AuthorizationError::TenantMismatch
     );
-    for private in [subject, tenant, issuer, role, permission, "private-kind", "private-resource"] {
+    for private in [
+        subject,
+        tenant,
+        issuer,
+        role,
+        permission,
+        "private-kind",
+        "private-resource",
+    ] {
         assert!(!diagnostic.contains(private));
     }
     assert!(diagnostic.contains("[REDACTED]"));

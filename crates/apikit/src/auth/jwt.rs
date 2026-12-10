@@ -5,8 +5,8 @@
 //! Identity claims are mapped only after successful signature verification.
 
 use super::{
-    bearer_token, AuthenticationError, AuthenticationMethod, Authenticator, IssuerId,
-    Permission, PrincipalContext, PrincipalId, Role, SubjectId, TenantId,
+    bearer_token, AuthenticationError, AuthenticationMethod, Authenticator, IssuerId, Permission,
+    PrincipalContext, PrincipalId, Role, SubjectId, TenantId,
 };
 use crate::{core::OperationContext, AppError, SecurityScheme};
 use async_trait::async_trait;
@@ -79,7 +79,11 @@ impl JwtAlgorithm {
             Self::Es256 | Self::Es384 => {
                 jwk.get("kty").and_then(Value::as_str) == Some("EC")
                     && jwk.get("crv").and_then(Value::as_str)
-                        == Some(if self == Self::Es256 { "P-256" } else { "P-384" })
+                        == Some(if self == Self::Es256 {
+                            "P-256"
+                        } else {
+                            "P-384"
+                        })
             }
             Self::EdDsa => {
                 jwk.get("kty").and_then(Value::as_str) == Some("OKP")
@@ -93,7 +97,10 @@ impl JwtAlgorithm {
 enum AccessTokenDiscriminator {
     /// RFC 9068 token type; this is not a claim of full RFC 9068 conformance.
     AtJwt,
-    Claim { name: String, value: String },
+    Claim {
+        name: String,
+        value: String,
+    },
 }
 
 /// Trusted verification settings. No setting disables signature, issuer,
@@ -115,7 +122,8 @@ impl JwtConfig {
         audience: impl Into<String>,
         algorithms: impl IntoIterator<Item = JwtAlgorithm>,
     ) -> Result<Self, AuthenticationError> {
-        let issuer = IssuerId::new(issuer).map_err(|_| AuthenticationError::InvalidConfiguration)?;
+        let issuer =
+            IssuerId::new(issuer).map_err(|_| AuthenticationError::InvalidConfiguration)?;
         let audience = audience.into();
         if !bounded_text(&audience, 2048) {
             return Err(AuthenticationError::InvalidConfiguration);
@@ -242,8 +250,7 @@ impl JwtConfig {
         }
         if matches!(self.discriminator, AccessTokenDiscriminator::AtJwt)
             && !header.typ.as_deref().is_some_and(|typ| {
-                typ.eq_ignore_ascii_case("at+jwt")
-                    || typ.eq_ignore_ascii_case("application/at+jwt")
+                typ.eq_ignore_ascii_case("at+jwt") || typ.eq_ignore_ascii_case("application/at+jwt")
             })
         {
             return Err(AuthenticationError::InvalidCredentials);
@@ -285,7 +292,9 @@ impl JwtConfig {
             .as_secs();
         if claims.iss != self.issuer.as_str()
             || !claims.aud.matches(&self.audience)
-            || claims.nbf.is_some_and(|nbf| nbf > now_seconds || nbf >= claims.exp)
+            || claims
+                .nbf
+                .is_some_and(|nbf| nbf > now_seconds || nbf >= claims.exp)
         {
             return Err(AuthenticationError::InvalidCredentials);
         }
@@ -294,15 +303,19 @@ impl JwtConfig {
                 return Err(AuthenticationError::InvalidCredentials);
             }
         }
-        let subject = SubjectId::new(claims.sub)
-            .map_err(|_| AuthenticationError::InvalidCredentials)?;
+        let subject =
+            SubjectId::new(claims.sub).map_err(|_| AuthenticationError::InvalidCredentials)?;
         let tenant = self
             .tenant_claim
             .as_ref()
             .and_then(|name| claims.attributes.get(name))
             .map(|value| {
-                TenantId::new(value.as_str().ok_or(AuthenticationError::InvalidCredentials)?)
-                    .map_err(|_| AuthenticationError::InvalidCredentials)
+                TenantId::new(
+                    value
+                        .as_str()
+                        .ok_or(AuthenticationError::InvalidCredentials)?,
+                )
+                .map_err(|_| AuthenticationError::InvalidCredentials)
             })
             .transpose()?;
         let roles = mapped_claims(&claims.attributes, self.roles_claim.as_deref())?
@@ -311,7 +324,9 @@ impl JwtConfig {
             .collect::<Result<Vec<_>, _>>()?;
         let permissions = mapped_claims(&claims.attributes, self.permissions_claim.as_deref())?
             .into_iter()
-            .map(|value| Permission::new(value).map_err(|_| AuthenticationError::InvalidCredentials))
+            .map(|value| {
+                Permission::new(value).map_err(|_| AuthenticationError::InvalidCredentials)
+            })
             .collect::<Result<Vec<_>, _>>()?;
         let principal = PrincipalContext::from_verified(
             PrincipalId::new(self.issuer.clone(), subject),
@@ -322,7 +337,9 @@ impl JwtConfig {
             Some(expiration),
         )
         .map_err(|_| AuthenticationError::InvalidCredentials)?;
-        principal.check_validity().map_err(|_| AuthenticationError::InvalidCredentials)?;
+        principal
+            .check_validity()
+            .map_err(|_| AuthenticationError::InvalidCredentials)?;
         Ok(principal)
     }
 }
@@ -353,13 +370,19 @@ fn mapped_claims<'a>(
     let Some(value) = name.and_then(|name| claims.get(name)) else {
         return Ok(Vec::new());
     };
-    let values = value.as_array().ok_or(AuthenticationError::InvalidCredentials)?;
+    let values = value
+        .as_array()
+        .ok_or(AuthenticationError::InvalidCredentials)?;
     if values.len() > super::MAX_PRINCIPAL_CLAIMS {
         return Err(AuthenticationError::InvalidCredentials);
     }
     values
         .iter()
-        .map(|value| value.as_str().ok_or(AuthenticationError::InvalidCredentials))
+        .map(|value| {
+            value
+                .as_str()
+                .ok_or(AuthenticationError::InvalidCredentials)
+        })
         .collect()
 }
 
@@ -419,22 +442,29 @@ impl VerificationKeys {
         if bytes.is_empty() || bytes.len() > MAX_JWKS_BYTES {
             return Err(AuthenticationError::InvalidConfiguration);
         }
-        let document: Value = serde_json::from_slice(bytes)
-            .map_err(|_| AuthenticationError::InvalidConfiguration)?;
-        let entries = document.get("keys").and_then(Value::as_array)
+        let document: Value =
+            serde_json::from_slice(bytes).map_err(|_| AuthenticationError::InvalidConfiguration)?;
+        let entries = document
+            .get("keys")
+            .and_then(Value::as_array)
             .filter(|keys| !keys.is_empty() && keys.len() <= MAX_JWKS_KEYS)
             .ok_or(AuthenticationError::InvalidConfiguration)?;
         let mut keys = BTreeMap::new();
         let mut seen = BTreeSet::new();
         for entry in entries {
-            let kid = entry.get("kid").and_then(Value::as_str)
+            let kid = entry
+                .get("kid")
+                .and_then(Value::as_str)
                 .filter(|kid| bounded_text(kid, 128))
                 .ok_or(AuthenticationError::InvalidConfiguration)?;
             if !seen.insert(kid) {
                 return Err(AuthenticationError::InvalidConfiguration);
             }
             // Never retain private/symmetric key material in a public key set.
-            if ["d", "p", "q", "dp", "dq", "qi", "oth", "k"].iter().any(|name| entry.get(name).is_some()) {
+            if ["d", "p", "q", "dp", "dq", "qi", "oth", "k"]
+                .iter()
+                .any(|name| entry.get(name).is_some())
+            {
                 return Err(AuthenticationError::InvalidConfiguration);
             }
             if let Some(usage) = entry.get("use") {
@@ -443,15 +473,23 @@ impl VerificationKeys {
                 }
             }
             if let Some(operations) = entry.get("key_ops") {
-                let operations = operations.as_array().ok_or(AuthenticationError::InvalidConfiguration)?;
+                let operations = operations
+                    .as_array()
+                    .ok_or(AuthenticationError::InvalidConfiguration)?;
                 if operations.len() != 1 || operations[0].as_str() != Some("verify") {
                     continue;
                 }
             }
-            let candidates: Vec<_> = config.algorithms.iter().copied()
+            let candidates: Vec<_> = config
+                .algorithms
+                .iter()
+                .copied()
                 .filter(|algorithm| algorithm.fits_jwk(entry))
                 .filter(|algorithm| match entry.get("alg") {
-                    Some(value) => serde_json::from_value::<Algorithm>(value.clone()).ok() == Some(algorithm.native()),
+                    Some(value) => {
+                        serde_json::from_value::<Algorithm>(value.clone()).ok()
+                            == Some(algorithm.native())
+                    }
                     None => true,
                 })
                 .collect();
@@ -468,7 +506,9 @@ impl VerificationKeys {
             let key = DecodingKey::from_jwk(&jwk)
                 .map_err(|_| AuthenticationError::InvalidConfiguration)?;
             if let DecodingKeyKind::RsaModulusExponent { n, e } = key.kind() {
-                let significant = n.iter().position(|byte| *byte != 0)
+                let significant = n
+                    .iter()
+                    .position(|byte| *byte != 0)
                     .ok_or(AuthenticationError::InvalidConfiguration)?;
                 let bits = (n.len() - significant) * 8 - n[significant].leading_zeros() as usize;
                 if !(2048..=8192).contains(&bits) || e.is_empty() || e.len() > 8 {
@@ -482,7 +522,13 @@ impl VerificationKeys {
                 .ok_or(AuthenticationError::InvalidConfiguration)?;
             (provider.verifier_factory)(&candidates[0].native(), &key)
                 .map_err(|_| AuthenticationError::InvalidConfiguration)?;
-            keys.insert(kid.to_owned(), VerificationKey { key, algorithm: candidates[0] });
+            keys.insert(
+                kid.to_owned(),
+                VerificationKey {
+                    key,
+                    algorithm: candidates[0],
+                },
+            );
         }
         if keys.is_empty() {
             return Err(AuthenticationError::InvalidConfiguration);
@@ -527,7 +573,9 @@ impl Authenticator for JwtAuthenticator {
         context.check()?;
         let token = bearer_token(headers)?;
         let header = self.config.header(token)?;
-        let principal = self.config.verify(token, &header, &self.keys, AuthenticationMethod::Jwt)?;
+        let principal =
+            self.config
+                .verify(token, &header, &self.keys, AuthenticationMethod::Jwt)?;
         context.check()?;
         Ok(principal)
     }
@@ -537,6 +585,8 @@ impl Authenticator for JwtAuthenticator {
     }
 
     fn check(&self) -> Result<(), AppError> {
-        self.config.check().map_err(|_| AppError::Invalid("invalid JWT configuration".into()))
+        self.config
+            .check()
+            .map_err(|_| AppError::Invalid("invalid JWT configuration".into()))
     }
 }

@@ -37,7 +37,9 @@ fn principal(tenant: Option<&str>, permissions: &[&str], roles: &[&str]) -> Prin
         ),
         tenant.map(|value| TenantId::new(value).unwrap()),
         roles.iter().map(|value| Role::new(*value).unwrap()),
-        permissions.iter().map(|value| Permission::new(*value).unwrap()),
+        permissions
+            .iter()
+            .map(|value| Permission::new(*value).unwrap()),
         AuthenticationMethod::Custom,
         None,
     )
@@ -112,7 +114,10 @@ async fn never_called() -> &'static str {
 
 async fn assert_problem(response: Response, status: StatusCode) -> Value {
     assert_eq!(response.status(), status);
-    assert_eq!(response.headers()[header::CONTENT_TYPE], "application/problem+json");
+    assert_eq!(
+        response.headers()[header::CONTENT_TYPE],
+        "application/problem+json"
+    );
     assert!(response.headers().contains_key("x-request-id"));
     if status == StatusCode::UNAUTHORIZED {
         assert_eq!(response.headers()[header::WWW_AUTHENTICATE], "Bearer");
@@ -144,9 +149,15 @@ async fn verified_principal_replaces_incoming_context_and_ignores_identity_heade
         .await
         .unwrap();
     let mut input = request("/private", true);
-    input.headers_mut().insert("x-user-id", HeaderValue::from_static("spoofed"));
-    input.headers_mut().insert("x-tenant-id", HeaderValue::from_static("tenant-b"));
-    input.extensions_mut().insert(principal(Some("tenant-b"), &["admin"], &[]));
+    input
+        .headers_mut()
+        .insert("x-user-id", HeaderValue::from_static("spoofed"));
+    input
+        .headers_mut()
+        .insert("x-tenant-id", HeaderValue::from_static("tenant-b"));
+    input
+        .extensions_mut()
+        .insert(principal(Some("tenant-b"), &["admin"], &[]));
     let response = running.router().oneshot(input).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let body = to_bytes(response.into_body(), 4096).await.unwrap();
@@ -166,10 +177,20 @@ async fn identity_headers_or_injected_principal_do_not_satisfy_authentication() 
         .await
         .unwrap();
     let mut input = request("/private", false);
-    input.headers_mut().insert("x-user-id", HeaderValue::from_static("admin"));
-    input.headers_mut().insert("x-tenant-id", HeaderValue::from_static("tenant-a"));
-    input.extensions_mut().insert(principal(Some("tenant-a"), &[], &[]));
-    assert_problem(running.router().oneshot(input).await.unwrap(), StatusCode::UNAUTHORIZED).await;
+    input
+        .headers_mut()
+        .insert("x-user-id", HeaderValue::from_static("admin"));
+    input
+        .headers_mut()
+        .insert("x-tenant-id", HeaderValue::from_static("tenant-a"));
+    input
+        .extensions_mut()
+        .insert(principal(Some("tenant-a"), &[], &[]));
+    assert_problem(
+        running.router().oneshot(input).await.unwrap(),
+        StatusCode::UNAUTHORIZED,
+    )
+    .await;
     running.shutdown().await.unwrap();
 }
 
@@ -179,16 +200,22 @@ async fn public_routes_have_no_principal_and_do_not_attempt_authentication() {
     let calls = verifier.calls.clone();
     let running = Api::new("public")
         .authenticator(verifier)
-        .route(endpoint("/public", Access::Public), |principal: Option<Extension<PrincipalContext>>| async move {
-            assert!(principal.is_none());
-            "public"
-        })
+        .route(
+            endpoint("/public", Access::Public),
+            |principal: Option<Extension<PrincipalContext>>| async move {
+                assert!(principal.is_none());
+                "public"
+            },
+        )
         .build()
         .await
         .unwrap();
     let mut input = request("/public", true);
     input.extensions_mut().insert(principal(None, &[], &[]));
-    assert_eq!(running.router().oneshot(input).await.unwrap().status(), StatusCode::OK);
+    assert_eq!(
+        running.router().oneshot(input).await.unwrap().status(),
+        StatusCode::OK
+    );
     assert_eq!(calls.load(Ordering::SeqCst), 0);
     running.shutdown().await.unwrap();
 }
@@ -197,31 +224,67 @@ async fn public_routes_have_no_principal_and_do_not_attempt_authentication() {
 async fn malformed_ambiguous_or_missing_credentials_are_401_not_authorization_success() {
     let running = Api::new("invalid")
         .authenticator(FixtureVerifier::new(principal(None, &[], &[])))
-        .route(endpoint("/private", Access::Authenticated), || async { "private" })
+        .route(endpoint("/private", Access::Authenticated), || async {
+            "private"
+        })
         .build()
         .await
         .unwrap();
-    for header in [None, Some("Basic fixture-token"), Some("Bearer unknown"), Some("Bearer fixture-token,other"), Some("Bearer  fixture-token")] {
+    for header in [
+        None,
+        Some("Basic fixture-token"),
+        Some("Bearer unknown"),
+        Some("Bearer fixture-token,other"),
+        Some("Bearer  fixture-token"),
+    ] {
         let mut input = request("/private", false);
         if let Some(header) = header {
-            input.headers_mut().insert(header::AUTHORIZATION, HeaderValue::from_static(header));
+            input
+                .headers_mut()
+                .insert(header::AUTHORIZATION, HeaderValue::from_static(header));
         }
-        assert_problem(running.router().oneshot(input).await.unwrap(), StatusCode::UNAUTHORIZED).await;
+        assert_problem(
+            running.router().oneshot(input).await.unwrap(),
+            StatusCode::UNAUTHORIZED,
+        )
+        .await;
     }
     let mut input = request("/private", true);
-    input.headers_mut().append(header::AUTHORIZATION, HeaderValue::from_static("Bearer fixture-token"));
-    assert_problem(running.router().oneshot(input).await.unwrap(), StatusCode::UNAUTHORIZED).await;
+    input.headers_mut().append(
+        header::AUTHORIZATION,
+        HeaderValue::from_static("Bearer fixture-token"),
+    );
+    assert_problem(
+        running.router().oneshot(input).await.unwrap(),
+        StatusCode::UNAUTHORIZED,
+    )
+    .await;
     running.shutdown().await.unwrap();
 }
 
 #[tokio::test]
 async fn verified_identity_still_requires_permission_role_and_exact_tenant() {
     for (identity, expected) in [
-        (principal(Some("tenant-a"), &["records:read"], &["reader"]), StatusCode::OK),
-        (principal(Some("tenant-b"), &["records:read"], &["reader"]), StatusCode::FORBIDDEN),
-        (principal(None, &["records:read"], &["reader"]), StatusCode::FORBIDDEN),
-        (principal(Some("tenant-a"), &[], &["reader"]), StatusCode::FORBIDDEN),
-        (principal(Some("tenant-a"), &["records:read"], &[]), StatusCode::FORBIDDEN),
+        (
+            principal(Some("tenant-a"), &["records:read"], &["reader"]),
+            StatusCode::OK,
+        ),
+        (
+            principal(Some("tenant-b"), &["records:read"], &["reader"]),
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            principal(None, &["records:read"], &["reader"]),
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            principal(Some("tenant-a"), &[], &["reader"]),
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            principal(Some("tenant-a"), &["records:read"], &[]),
+            StatusCode::FORBIDDEN,
+        ),
     ] {
         let running = Api::new("typed policy")
             .authenticator(FixtureVerifier::new(identity))
@@ -232,8 +295,14 @@ async fn verified_identity_still_requires_permission_role_and_exact_tenant() {
                     .tenant(TenantId::new("tenant-a").unwrap()),
                 || async { "allowed" },
             )
-            .build().await.unwrap();
-        let response = running.router().oneshot(request("/private", true)).await.unwrap();
+            .build()
+            .await
+            .unwrap();
+        let response = running
+            .router()
+            .oneshot(request("/private", true))
+            .await
+            .unwrap();
         if expected == StatusCode::OK {
             assert_eq!(response.status(), expected);
         } else {
@@ -246,7 +315,11 @@ async fn verified_identity_still_requires_permission_role_and_exact_tenant() {
 #[tokio::test]
 async fn authoritative_resource_policy_prevents_cross_tenant_and_owner_reuse() {
     let running = Api::new("resource authorization")
-        .authenticator(FixtureVerifier::new(principal(Some("tenant-a"), &["records:read"], &[])))
+        .authenticator(FixtureVerifier::new(principal(
+            Some("tenant-a"),
+            &["records:read"],
+            &[],
+        )))
         .route(
             endpoint("/record", Access::Permission("records:read".into())),
             |Extension(principal): Extension<PrincipalContext>| async move {
@@ -255,22 +328,33 @@ async fn authoritative_resource_policy_prevents_cross_tenant_and_owner_reuse() {
                 let record = ResourceContext::new(
                     ResourceKind::new("record").unwrap(),
                     ResourceId::new("row-1").unwrap(),
-                ).tenant(TenantId::new("tenant-b").unwrap())
-                    .owner(principal.identity().clone());
+                )
+                .tenant(TenantId::new("tenant-b").unwrap())
+                .owner(principal.identity().clone());
                 let result = AuthorizationPolicy::authenticated()
                     .resource_kind(ResourceKind::new("record").unwrap())
-                    .same_tenant().owner_only()
+                    .same_tenant()
+                    .owner_only()
                     .authorize(&principal, Some(&record));
                 if result.is_err() {
-                    return ApiError::new(StatusCode::FORBIDDEN, "forbidden", "Access is denied.").into_response();
+                    return ApiError::new(StatusCode::FORBIDDEN, "forbidden", "Access is denied.")
+                        .into_response();
                 }
                 "private record".into_response()
             },
         )
-        .build().await.unwrap();
+        .build()
+        .await
+        .unwrap();
     let mut input = request("/record", true);
-    input.headers_mut().insert("x-tenant-id", HeaderValue::from_static("tenant-b"));
-    assert_problem(running.router().oneshot(input).await.unwrap(), StatusCode::FORBIDDEN).await;
+    input
+        .headers_mut()
+        .insert("x-tenant-id", HeaderValue::from_static("tenant-b"));
+    assert_problem(
+        running.router().oneshot(input).await.unwrap(),
+        StatusCode::FORBIDDEN,
+    )
+    .await;
     running.shutdown().await.unwrap();
 }
 
@@ -289,29 +373,80 @@ async fn legacy_authorizer_is_compatible_but_does_not_create_principals_or_bypas
     let calls = Arc::new(AtomicUsize::new(0));
     let running = Api::new("legacy")
         .authorizer(ExistingAuthorizer(calls.clone()))
-        .route(endpoint("/private", Access::Authenticated), |principal: Option<Extension<PrincipalContext>>| async move {
-            assert!(principal.is_none());
-            "legacy"
-        })
-        .build().await.unwrap();
+        .route(
+            endpoint("/private", Access::Authenticated),
+            |principal: Option<Extension<PrincipalContext>>| async move {
+                assert!(principal.is_none());
+                "legacy"
+            },
+        )
+        .build()
+        .await
+        .unwrap();
     let mut input = request("/private", false);
     input.extensions_mut().insert(principal(None, &[], &[]));
-    assert_eq!(running.router().oneshot(input).await.unwrap().status(), StatusCode::OK);
+    assert_eq!(
+        running.router().oneshot(input).await.unwrap().status(),
+        StatusCode::OK
+    );
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     running.shutdown().await.unwrap();
 
     let running = Api::new("combined")
         .authorizer(ExistingAuthorizer(calls.clone()))
         .authenticator(FixtureVerifier::new(principal(None, &[], &[])))
-        .route(endpoint("/private", Access::Authenticated), || async { "verified" })
-        .route(endpoint("/permission", Access::Permission("admin".into())), never_called)
-        .build().await.unwrap();
-    assert_problem(running.router().oneshot(request("/private", false)).await.unwrap(), StatusCode::UNAUTHORIZED).await;
-    assert_eq!(calls.load(Ordering::SeqCst), 1, "invalid credentials must not reach the legacy grant");
-    assert_eq!(running.router().oneshot(request("/private", true)).await.unwrap().status(), StatusCode::OK);
-    assert_eq!(calls.load(Ordering::SeqCst), 2, "verified path must retain the existing additional check");
-    assert_problem(running.router().oneshot(request("/permission", true)).await.unwrap(), StatusCode::FORBIDDEN).await;
-    assert_eq!(calls.load(Ordering::SeqCst), 2, "legacy grant cannot bypass the declared permission");
+        .route(endpoint("/private", Access::Authenticated), || async {
+            "verified"
+        })
+        .route(
+            endpoint("/permission", Access::Permission("admin".into())),
+            never_called,
+        )
+        .build()
+        .await
+        .unwrap();
+    assert_problem(
+        running
+            .router()
+            .oneshot(request("/private", false))
+            .await
+            .unwrap(),
+        StatusCode::UNAUTHORIZED,
+    )
+    .await;
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        1,
+        "invalid credentials must not reach the legacy grant"
+    );
+    assert_eq!(
+        running
+            .router()
+            .oneshot(request("/private", true))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        2,
+        "verified path must retain the existing additional check"
+    );
+    assert_problem(
+        running
+            .router()
+            .oneshot(request("/permission", true))
+            .await
+            .unwrap(),
+        StatusCode::FORBIDDEN,
+    )
+    .await;
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        2,
+        "legacy grant cannot bypass the declared permission"
+    );
     running.shutdown().await.unwrap();
 }
 
@@ -320,7 +455,11 @@ struct PrincipalAuthorizer;
 #[async_trait]
 impl Authorizer for PrincipalAuthorizer {
     async fn authorize(&self, _: &HeaderMap, _: &Access) -> ApiResult<()> {
-        Err(ApiError::new(StatusCode::FORBIDDEN, "forbidden", "Verified context required."))
+        Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "Verified context required.",
+        ))
     }
 
     async fn authorize_principal(
@@ -329,24 +468,40 @@ impl Authorizer for PrincipalAuthorizer {
         _: &HeaderMap,
         _: &Access,
     ) -> ApiResult<()> {
-        if principal.tenant().is_some_and(|tenant| tenant.as_str() == "tenant-a") {
+        if principal
+            .tenant()
+            .is_some_and(|tenant| tenant.as_str() == "tenant-a")
+        {
             Ok(())
         } else {
-            Err(ApiError::new(StatusCode::FORBIDDEN, "forbidden", "Access is denied."))
+            Err(ApiError::new(
+                StatusCode::FORBIDDEN,
+                "forbidden",
+                "Access is denied.",
+            ))
         }
     }
 }
 
 #[tokio::test]
 async fn additional_authorizer_uses_the_verified_context_and_can_still_deny() {
-    for (tenant, expected) in [("tenant-a", StatusCode::OK), ("tenant-b", StatusCode::FORBIDDEN)] {
+    for (tenant, expected) in [
+        ("tenant-a", StatusCode::OK),
+        ("tenant-b", StatusCode::FORBIDDEN),
+    ] {
         let running = Api::new("principal authorizer")
             .authenticator(FixtureVerifier::new(principal(Some(tenant), &[], &[])))
             .authorizer(PrincipalAuthorizer)
-            .route(endpoint("/private", Access::Authenticated), || async { "private" })
-            .build().await.unwrap();
+            .route(endpoint("/private", Access::Authenticated), || async {
+                "private"
+            })
+            .build()
+            .await
+            .unwrap();
         let mut input = request("/private", true);
-        input.headers_mut().insert("x-tenant-id", HeaderValue::from_static("tenant-a"));
+        input
+            .headers_mut()
+            .insert("x-tenant-id", HeaderValue::from_static("tenant-a"));
         let response = running.router().oneshot(input).await.unwrap();
         assert_eq!(response.status(), expected);
         running.shutdown().await.unwrap();
@@ -356,22 +511,48 @@ async fn additional_authorizer_uses_the_verified_context_and_can_still_deny() {
 #[tokio::test]
 async fn default_typed_policy_denies_a_verified_principal() {
     let running = Api::new("deny by default")
-        .authenticator(FixtureVerifier::new(principal(Some("tenant-a"), &["admin"], &["admin"])))
-        .route_authorized(endpoint("/private", Access::Authenticated), AuthorizationPolicy::default(), never_called)
-        .build().await.unwrap();
-    assert_problem(running.router().oneshot(request("/private", true)).await.unwrap(), StatusCode::FORBIDDEN).await;
+        .authenticator(FixtureVerifier::new(principal(
+            Some("tenant-a"),
+            &["admin"],
+            &["admin"],
+        )))
+        .route_authorized(
+            endpoint("/private", Access::Authenticated),
+            AuthorizationPolicy::default(),
+            never_called,
+        )
+        .build()
+        .await
+        .unwrap();
+    assert_problem(
+        running
+            .router()
+            .oneshot(request("/private", true))
+            .await
+            .unwrap(),
+        StatusCode::FORBIDDEN,
+    )
+    .await;
     running.shutdown().await.unwrap();
 }
 
 #[tokio::test]
 async fn provider_outage_or_expired_principal_never_reaches_handler() {
     let expired = PrincipalContext::from_verified(
-        principal(None, &[], &[]).identity().clone(), None, [], [],
+        principal(None, &[], &[]).identity().clone(),
+        None,
+        [],
+        [],
         AuthenticationMethod::Custom,
         Some(SystemTime::now() - Duration::from_secs(60)),
-    ).unwrap();
+    )
+    .unwrap();
     for (failure, identity, status) in [
-        (Some(AuthenticationError::Unavailable), principal(None, &[], &[]), StatusCode::SERVICE_UNAVAILABLE),
+        (
+            Some(AuthenticationError::Unavailable),
+            principal(None, &[], &[]),
+            StatusCode::SERVICE_UNAVAILABLE,
+        ),
         (None, expired, StatusCode::UNAUTHORIZED),
     ] {
         let mut verifier = FixtureVerifier::new(identity);
@@ -379,8 +560,18 @@ async fn provider_outage_or_expired_principal_never_reaches_handler() {
         let running = Api::new("unavailable")
             .authenticator(verifier)
             .route(endpoint("/private", Access::Authenticated), never_called)
-            .build().await.unwrap();
-        assert_problem(running.router().oneshot(request("/private", true)).await.unwrap(), status).await;
+            .build()
+            .await
+            .unwrap();
+        assert_problem(
+            running
+                .router()
+                .oneshot(request("/private", true))
+                .await
+                .unwrap(),
+            status,
+        )
+        .await;
         running.shutdown().await.unwrap();
     }
 }
@@ -394,15 +585,24 @@ async fn verifier_cannot_renew_request_budget_or_admit_a_cancelled_ready_result(
     cancel_ready.cancel = Some(cancellation.clone());
     for (verifier, parent) in [(pending, None), (cancel_ready, Some(cancellation))] {
         let running = Api::new("budget")
-            .config(Config { request_timeout: Duration::from_millis(20), ..Config::default() })
+            .config(Config {
+                request_timeout: Duration::from_millis(20),
+                ..Config::default()
+            })
             .authenticator(verifier)
             .route(endpoint("/private", Access::Authenticated), never_called)
-            .build().await.unwrap();
+            .build()
+            .await
+            .unwrap();
         let mut input = request("/private", true);
         if let Some(parent) = parent {
             input.extensions_mut().insert(parent);
         }
-        let response = tokio::time::timeout(Duration::from_secs(2), running.router().oneshot(input)).await.unwrap().unwrap();
+        let response =
+            tokio::time::timeout(Duration::from_secs(2), running.router().oneshot(input))
+                .await
+                .unwrap()
+                .unwrap();
         assert_problem(response, StatusCode::SERVICE_UNAVAILABLE).await;
         running.shutdown().await.unwrap();
     }
@@ -412,12 +612,29 @@ async fn verifier_cannot_renew_request_budget_or_admit_a_cancelled_ready_result(
 async fn head_uses_get_authentication_and_returns_a_bodyless_challenge() {
     let running = Api::new("head")
         .authenticator(FixtureVerifier::new(principal(None, &[], &[])))
-        .route(endpoint("/private", Access::Authenticated), || async { "private" })
-        .build().await.unwrap();
-    let response = running.router().oneshot(Request::builder().method("HEAD").uri("/private").body(Body::empty()).unwrap()).await.unwrap();
+        .route(endpoint("/private", Access::Authenticated), || async {
+            "private"
+        })
+        .build()
+        .await
+        .unwrap();
+    let response = running
+        .router()
+        .oneshot(
+            Request::builder()
+                .method("HEAD")
+                .uri("/private")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(response.headers()[header::WWW_AUTHENTICATE], "Bearer");
-    assert!(to_bytes(response.into_body(), 4096).await.unwrap().is_empty());
+    assert!(to_bytes(response.into_body(), 4096)
+        .await
+        .unwrap()
+        .is_empty());
     running.shutdown().await.unwrap();
 }
 
@@ -425,21 +642,41 @@ async fn head_uses_get_authentication_and_returns_a_bodyless_challenge() {
 fn registration_rejects_policy_without_verified_identity_and_scheme_drift() {
     assert!(Api::new("no verifier")
         .authorizer(ExistingAuthorizer(Arc::new(AtomicUsize::new(0))))
-        .route_authorized(endpoint("/private", Access::Authenticated), AuthorizationPolicy::authenticated(), || async { "private" })
-        .check().is_err());
+        .route_authorized(
+            endpoint("/private", Access::Authenticated),
+            AuthorizationPolicy::authenticated(),
+            || async { "private" }
+        )
+        .check()
+        .is_err());
     assert!(Api::new("public policy")
         .authenticator(FixtureVerifier::new(principal(None, &[], &[])))
-        .route_authorized(endpoint("/public", Access::Public), AuthorizationPolicy::authenticated(), || async { "public" })
-        .check().is_err());
+        .route_authorized(
+            endpoint("/public", Access::Public),
+            AuthorizationPolicy::authenticated(),
+            || async { "public" }
+        )
+        .check()
+        .is_err());
     assert!(Api::new("resource policy without resource loader")
         .authenticator(FixtureVerifier::new(principal(None, &[], &[])))
-        .route_authorized(endpoint("/private", Access::Authenticated), AuthorizationPolicy::authenticated().same_tenant(), never_called)
-        .check().is_err());
-    let wrong = endpoint("/private", Access::Authenticated)
-        .contract(Contract::default().security(SecurityScheme::ApiKeyHeader { name:"x-api-key".into() }));
+        .route_authorized(
+            endpoint("/private", Access::Authenticated),
+            AuthorizationPolicy::authenticated().same_tenant(),
+            never_called
+        )
+        .check()
+        .is_err());
+    let wrong = endpoint("/private", Access::Authenticated).contract(Contract::default().security(
+        SecurityScheme::ApiKeyHeader {
+            name: "x-api-key".into(),
+        },
+    ));
     assert!(Api::new("mismatch")
         .authenticator(FixtureVerifier::new(principal(None, &[], &[])))
-        .route(wrong, || async { "private" }).check().is_err());
+        .route(wrong, || async { "private" })
+        .check()
+        .is_err());
 }
 
 #[test]
@@ -448,19 +685,35 @@ fn openapi_derives_runtime_security_and_exports_principal_policy_without_tenant_
         .authenticator(FixtureVerifier::new(principal(None, &[], &[])))
         .route_authorized(
             endpoint("/private", Access::Permission("records:read".into())),
-            AuthorizationPolicy::authenticated().require_role(Role::new("reader").unwrap())
+            AuthorizationPolicy::authenticated()
+                .require_role(Role::new("reader").unwrap())
                 .tenant(TenantId::new("private-tenant-identifier").unwrap()),
             || async { "private" },
         )
         .route(endpoint("/public", Access::Public), || async { "public" });
     let doc = api.openapi().unwrap();
-    assert_eq!(doc["paths"]["/private"]["get"]["security"], json!([{"bearerAuth":[]} ]));
-    assert_eq!(doc["paths"]["/private"]["get"]["x-apikit-verified-principal"], true);
-    assert_eq!(doc["paths"]["/private"]["get"]["x-apikit-authorization"]["roles_all"], json!(["reader"]));
-    assert_eq!(doc["paths"]["/private"]["get"]["x-apikit-authorization"]["fixed_tenant"], true);
+    assert_eq!(
+        doc["paths"]["/private"]["get"]["security"],
+        json!([{"bearerAuth":[]} ])
+    );
+    assert_eq!(
+        doc["paths"]["/private"]["get"]["x-apikit-verified-principal"],
+        true
+    );
+    assert_eq!(
+        doc["paths"]["/private"]["get"]["x-apikit-authorization"]["roles_all"],
+        json!(["reader"])
+    );
+    assert_eq!(
+        doc["paths"]["/private"]["get"]["x-apikit-authorization"]["fixed_tenant"],
+        true
+    );
     assert_eq!(doc["paths"]["/public"]["get"]["security"], json!([]));
     assert!(!doc.to_string().contains("private-tenant-identifier"));
-    assert_eq!(api.endpoints()[0].contract.security, Some(SecurityScheme::Bearer));
+    assert_eq!(
+        api.endpoints()[0].contract.security,
+        Some(SecurityScheme::Bearer)
+    );
 }
 
 #[test]
@@ -474,28 +727,50 @@ fn oidc_metadata_requires_fixed_https_discovery_and_matches_runtime() {
         "https://issuer.example.test:99999/discovery",
     ] {
         let mut verifier = FixtureVerifier::new(principal(None, &[], &[]));
-        verifier.scheme = SecurityScheme::OpenIdConnect { discovery_url: url.into() };
-        assert!(Api::new("unsafe metadata").authenticator(verifier)
-            .route(endpoint("/private", Access::Authenticated), || async { "private" })
-            .check().is_err());
+        verifier.scheme = SecurityScheme::OpenIdConnect {
+            discovery_url: url.into(),
+        };
+        assert!(Api::new("unsafe metadata")
+            .authenticator(verifier)
+            .route(endpoint("/private", Access::Authenticated), || async {
+                "private"
+            })
+            .check()
+            .is_err());
     }
     let discovery_url = "https://issuer.example.test/.well-known/openid-configuration";
     let mut verifier = FixtureVerifier::new(principal(None, &[], &[]));
-    verifier.scheme = SecurityScheme::OpenIdConnect { discovery_url: discovery_url.into() };
-    let api = Api::new("oidc").authenticator(verifier)
-        .route(endpoint("/private", Access::Authenticated), || async { "private" });
+    verifier.scheme = SecurityScheme::OpenIdConnect {
+        discovery_url: discovery_url.into(),
+    };
+    let api = Api::new("oidc")
+        .authenticator(verifier)
+        .route(endpoint("/private", Access::Authenticated), || async {
+            "private"
+        });
     let doc = api.openapi().unwrap();
-    assert_eq!(doc["components"]["securitySchemes"]["oidcAuth"], json!({"type":"openIdConnect","openIdConnectUrl":discovery_url}));
-    assert_eq!(doc["paths"]["/private"]["get"]["security"], json!([{"oidcAuth":[]}]));
+    assert_eq!(
+        doc["components"]["securitySchemes"]["oidcAuth"],
+        json!({"type":"openIdConnect","openIdConnectUrl":discovery_url})
+    );
+    assert_eq!(
+        doc["paths"]["/private"]["get"]["security"],
+        json!([{"oidcAuth":[]}])
+    );
     let mut verifier = FixtureVerifier::new(principal(None, &[], &[]));
-    verifier.scheme = SecurityScheme::OpenIdConnect { discovery_url: discovery_url.into() };
+    verifier.scheme = SecurityScheme::OpenIdConnect {
+        discovery_url: discovery_url.into(),
+    };
     let mismatch = endpoint("/private", Access::Authenticated).contract(
         Contract::default().security(SecurityScheme::OpenIdConnect {
             discovery_url: "https://different.example.test/.well-known/openid-configuration".into(),
         }),
     );
-    assert!(Api::new("different issuer metadata").authenticator(verifier)
-        .route(mismatch, never_called).check().is_err());
+    assert!(Api::new("different issuer metadata")
+        .authenticator(verifier)
+        .route(mismatch, never_called)
+        .check()
+        .is_err());
 }
 
 #[cfg(feature = "macros")]
@@ -513,12 +788,37 @@ async fn bearer_macro_metadata_resolves_to_the_actual_oidc_verifier() {
     verifier.scheme = SecurityScheme::OpenIdConnect {
         discovery_url: "https://issuer.example.test/.well-known/openid-configuration".into(),
     };
-    let api = apikit::routes!(Api::new("macro oidc").authenticator(verifier), macro_private);
+    let api = apikit::routes!(
+        Api::new("macro oidc").authenticator(verifier),
+        macro_private
+    );
     let spec = api.openapi().unwrap();
-    assert_eq!(spec["paths"]["/macro-private"]["get"]["security"], json!([{"oidcAuth":[]}]));
-    assert!(matches!(api.endpoints()[0].contract.security, Some(SecurityScheme::OpenIdConnect { .. })));
+    assert_eq!(
+        spec["paths"]["/macro-private"]["get"]["security"],
+        json!([{"oidcAuth":[]}])
+    );
+    assert!(matches!(
+        api.endpoints()[0].contract.security,
+        Some(SecurityScheme::OpenIdConnect { .. })
+    ));
     let running = api.build().await.unwrap();
-    assert_problem(running.router().oneshot(request("/macro-private", false)).await.unwrap(), StatusCode::UNAUTHORIZED).await;
-    assert_eq!(running.router().oneshot(request("/macro-private", true)).await.unwrap().status(), StatusCode::OK);
+    assert_problem(
+        running
+            .router()
+            .oneshot(request("/macro-private", false))
+            .await
+            .unwrap(),
+        StatusCode::UNAUTHORIZED,
+    )
+    .await;
+    assert_eq!(
+        running
+            .router()
+            .oneshot(request("/macro-private", true))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
     running.shutdown().await.unwrap();
 }

@@ -11,19 +11,32 @@ pub const JWKS_A: &[u8] = include_bytes!("../fixtures/auth/jwks-a.json");
 pub const JWKS_B: &[u8] = include_bytes!("../fixtures/auth/jwks-b.json");
 
 pub fn config() -> JwtConfig {
-    JwtConfig::new("https://issuer.example", "apikit-resource", [JwtAlgorithm::Rs256])
-        .unwrap()
-        .tenant_claim("tenant_id").unwrap()
-        .roles_claim("roles").unwrap()
-        .permissions_claim("permissions").unwrap()
+    JwtConfig::new(
+        "https://issuer.example",
+        "apikit-resource",
+        [JwtAlgorithm::Rs256],
+    )
+    .unwrap()
+    .tenant_claim("tenant_id")
+    .unwrap()
+    .roles_claim("roles")
+    .unwrap()
+    .permissions_claim("permissions")
+    .unwrap()
 }
 
 pub fn context() -> OperationContext {
-    OperationContext::new(tokio::time::Instant::now() + Duration::from_secs(30), CancellationToken::new())
+    OperationContext::new(
+        tokio::time::Instant::now() + Duration::from_secs(30),
+        CancellationToken::new(),
+    )
 }
 
 pub fn claims() -> Value {
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
     json!({
         "iss": "https://issuer.example",
         "aud": "apikit-resource",
@@ -54,6 +67,9 @@ pub fn signed_with_header(claims: &Value, header: &Header, key: char) -> String 
 
 pub fn headers(token: &str) -> HeaderMap {
     let mut headers = HeaderMap::new();
-    headers.insert(header::AUTHORIZATION, HeaderValue::from_str(&format!("Bearer {token}")).unwrap());
+    headers.insert(
+        header::AUTHORIZATION,
+        HeaderValue::from_str(&format!("Bearer {token}")).unwrap(),
+    );
     headers
 }

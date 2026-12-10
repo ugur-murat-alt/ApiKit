@@ -31,7 +31,10 @@ pub struct ApiKeyCredential {
 
 impl ApiKeyCredential {
     pub fn new(reference: SecretRef, principal: PrincipalContext) -> Self {
-        Self { reference, principal }
+        Self {
+            reference,
+            principal,
+        }
     }
 }
 
@@ -64,9 +67,13 @@ impl ApiKeyAuthenticator {
         provider: Arc<dyn SecretProvider>,
         credentials: Vec<ApiKeyCredential>,
     ) -> Result<Self, AppError> {
-        let header = HeaderName::from_bytes(header.as_ref().as_bytes())
-            .map_err(|_| invalid_config())?;
-        let authenticator = Self { header, provider, credentials };
+        let header =
+            HeaderName::from_bytes(header.as_ref().as_bytes()).map_err(|_| invalid_config())?;
+        let authenticator = Self {
+            header,
+            provider,
+            credentials,
+        };
         authenticator.check()?;
         Ok(authenticator)
     }
@@ -78,17 +85,31 @@ fn invalid_config() -> AppError {
 
 fn valid_key(value: &str) -> bool {
     (MIN_KEY_BYTES..=MAX_KEY_BYTES).contains(&value.len())
-        && value.bytes().all(|byte| (0x21..=0x7e).contains(&byte) && byte != b',')
+        && value
+            .bytes()
+            .all(|byte| (0x21..=0x7e).contains(&byte) && byte != b',')
 }
 
 #[async_trait]
 impl Authenticator for ApiKeyAuthenticator {
     fn check(&self) -> Result<(), AppError> {
-        if self.credentials.is_empty() || self.credentials.len() > MAX_CREDENTIALS
-            || matches!(self.header.as_str(),
-                "authorization" | "proxy-authorization" | "cookie" | "set-cookie"
-                | "host" | "origin" | "referer" | "content-length" | "content-type"
-                | "connection" | "transfer-encoding" | "forwarded")
+        if self.credentials.is_empty()
+            || self.credentials.len() > MAX_CREDENTIALS
+            || matches!(
+                self.header.as_str(),
+                "authorization"
+                    | "proxy-authorization"
+                    | "cookie"
+                    | "set-cookie"
+                    | "host"
+                    | "origin"
+                    | "referer"
+                    | "content-length"
+                    | "content-type"
+                    | "connection"
+                    | "transfer-encoding"
+                    | "forwarded"
+            )
             || self.header.as_str().starts_with("access-control-")
             || self.header.as_str().starts_with("x-forwarded-")
         {
@@ -96,7 +117,9 @@ impl Authenticator for ApiKeyAuthenticator {
         }
         for (index, credential) in self.credentials.iter().enumerate() {
             if credential.principal.authentication_method() != super::AuthenticationMethod::ApiKey
-                || self.credentials[..index].iter().any(|other| other.reference == credential.reference)
+                || self.credentials[..index]
+                    .iter()
+                    .any(|other| other.reference == credential.reference)
             {
                 return Err(invalid_config());
             }
@@ -105,7 +128,9 @@ impl Authenticator for ApiKeyAuthenticator {
     }
 
     fn security_scheme(&self) -> SecurityScheme {
-        SecurityScheme::ApiKeyHeader { name: self.header.as_str().into() }
+        SecurityScheme::ApiKeyHeader {
+            name: self.header.as_str().into(),
+        }
     }
 
     async fn authenticate(
@@ -125,7 +150,8 @@ impl Authenticator for ApiKeyAuthenticator {
         let mut matched = None;
         let mut matches = 0usize;
         for (index, credential) in self.credentials.iter().enumerate() {
-            let expected = resolve_secret(self.provider.as_ref(), &credential.reference, context).await?;
+            let expected =
+                resolve_secret(self.provider.as_ref(), &credential.reference, context).await?;
             if !valid_key(expected.expose()) {
                 return Err(AuthenticationError::Unavailable);
             }
@@ -140,7 +166,8 @@ impl Authenticator for ApiKeyAuthenticator {
             // Duplicate key material must never ambiguously select an identity.
             return Err(AuthenticationError::Unavailable);
         }
-        let principal = &self.credentials[matched.ok_or(AuthenticationError::InvalidCredentials)?].principal;
+        let principal =
+            &self.credentials[matched.ok_or(AuthenticationError::InvalidCredentials)?].principal;
         if !principal.is_current_at(SystemTime::now()) {
             return Err(AuthenticationError::InvalidCredentials);
         }

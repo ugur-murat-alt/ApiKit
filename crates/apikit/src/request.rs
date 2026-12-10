@@ -181,13 +181,8 @@ pub(crate) async fn manage(
                 if let Some(trace) = &trace {
                     trace.record("authorization", "started");
                 }
-                let authorization = authorize_request(
-                    &runtime,
-                    &mut request,
-                    &cancellation,
-                    deadline_scope,
-                )
-                .await;
+                let authorization =
+                    authorize_request(&runtime, &mut request, &cancellation, deadline_scope).await;
                 if let Err(response) = authorization {
                     if let Some(trace) = &trace {
                         trace.record("authorization", "rejected");

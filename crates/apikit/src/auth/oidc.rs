@@ -59,7 +59,8 @@ impl OidcConfig {
         if origin.path() != "/" || self.jwks_origins.len() >= 8 {
             return Err(AuthenticationError::InvalidConfiguration);
         }
-        self.jwks_origins.insert(origin.origin().ascii_serialization());
+        self.jwks_origins
+            .insert(origin.origin().ascii_serialization());
         Ok(self)
     }
 
@@ -95,7 +96,8 @@ impl fmt::Debug for OidcConfig {
 }
 
 fn https_url(value: &str) -> Result<Url, AuthenticationError> {
-    if value.is_empty() || value.len() > 2048 || !value.bytes().all(|byte| byte.is_ascii_graphic()) {
+    if value.is_empty() || value.len() > 2048 || !value.bytes().all(|byte| byte.is_ascii_graphic())
+    {
         return Err(AuthenticationError::InvalidConfiguration);
     }
     let url = Url::parse(value).map_err(|_| AuthenticationError::InvalidConfiguration)?;
@@ -158,15 +160,26 @@ impl OidcDocumentSource for HttpsDocumentSource {
             .run(async {
                 // Construct only a GET to a previously validated public document
                 // URL. No request HeaderMap, cookie or token reaches this client.
-                let mut response = self.client.get(url.clone())
-                    .header(reqwest::header::ACCEPT, "application/json, application/jwk-set+json")
-                    .send().await.map_err(|_| AuthenticationError::Unavailable)?;
+                let mut response = self
+                    .client
+                    .get(url.clone())
+                    .header(
+                        reqwest::header::ACCEPT,
+                        "application/json, application/jwk-set+json",
+                    )
+                    .send()
+                    .await
+                    .map_err(|_| AuthenticationError::Unavailable)?;
                 if !response.status().is_success()
-                    || response.content_length().is_some_and(|size| size > max_bytes as u64)
+                    || response
+                        .content_length()
+                        .is_some_and(|size| size > max_bytes as u64)
                 {
                     return Err(AuthenticationError::Unavailable);
                 }
-                let content_type = response.headers().get(reqwest::header::CONTENT_TYPE)
+                let content_type = response
+                    .headers()
+                    .get(reqwest::header::CONTENT_TYPE)
                     .and_then(|value| value.to_str().ok())
                     .and_then(|value| value.split(';').next())
                     .map(str::trim);
@@ -177,7 +190,11 @@ impl OidcDocumentSource for HttpsDocumentSource {
                     return Err(AuthenticationError::Unavailable);
                 }
                 let mut bytes = Vec::new();
-                while let Some(chunk) = response.chunk().await.map_err(|_| AuthenticationError::Unavailable)? {
+                while let Some(chunk) = response
+                    .chunk()
+                    .await
+                    .map_err(|_| AuthenticationError::Unavailable)?
+                {
                     if chunk.len() > max_bytes.saturating_sub(bytes.len()) {
                         return Err(AuthenticationError::Unavailable);
                     }
@@ -240,11 +257,17 @@ impl OidcAuthenticator {
     }
 
     fn current(&self, kid: Option<&str>) -> Result<Option<Arc<KeySnapshot>>, AuthenticationError> {
-        let snapshot = self.snapshot.read().map_err(|_| AuthenticationError::Unavailable)?;
-        Ok(snapshot.as_ref().filter(|snapshot| {
-            Instant::now() < snapshot.expires_at
-                && kid.is_none_or(|kid| snapshot.keys.contains(kid))
-        }).cloned())
+        let snapshot = self
+            .snapshot
+            .read()
+            .map_err(|_| AuthenticationError::Unavailable)?;
+        Ok(snapshot
+            .as_ref()
+            .filter(|snapshot| {
+                Instant::now() < snapshot.expires_at
+                    && kid.is_none_or(|kid| snapshot.keys.contains(kid))
+            })
+            .cloned())
     }
 
     async fn keys_for(
@@ -256,12 +279,18 @@ impl OidcAuthenticator {
         if let Some(snapshot) = self.current(kid)? {
             return Ok(snapshot);
         }
-        let mut refresh = self.refresh.try_lock().map_err(|_| AuthenticationError::Unavailable)?;
+        let mut refresh = self
+            .refresh
+            .try_lock()
+            .map_err(|_| AuthenticationError::Unavailable)?;
         if let Some(snapshot) = self.current(kid)? {
             return Ok(snapshot);
         }
         let now = Instant::now();
-        if refresh.last_attempt.is_some_and(|last| now.duration_since(last) < self.config.refresh_interval) {
+        if refresh
+            .last_attempt
+            .is_some_and(|last| now.duration_since(last) < self.config.refresh_interval)
+        {
             return Err(if self.current(None)?.is_some() {
                 AuthenticationError::InvalidCredentials
             } else {
@@ -276,30 +305,48 @@ impl OidcAuthenticator {
             keys,
             expires_at: Instant::now() + self.config.key_ttl,
         });
-        *self.snapshot.write().map_err(|_| AuthenticationError::Unavailable)? = Some(snapshot.clone());
+        *self
+            .snapshot
+            .write()
+            .map_err(|_| AuthenticationError::Unavailable)? = Some(snapshot.clone());
         if kid.is_some_and(|kid| !snapshot.keys.contains(kid)) {
             return Err(AuthenticationError::InvalidCredentials);
         }
         Ok(snapshot)
     }
 
-    async fn fetch_keys(&self, context: &OperationContext) -> Result<VerificationKeys, AuthenticationError> {
-        let discovery = self.source.fetch(&self.config.discovery_url, MAX_JWKS_BYTES, context).await?;
+    async fn fetch_keys(
+        &self,
+        context: &OperationContext,
+    ) -> Result<VerificationKeys, AuthenticationError> {
+        let discovery = self
+            .source
+            .fetch(&self.config.discovery_url, MAX_JWKS_BYTES, context)
+            .await?;
         if discovery.len() > MAX_JWKS_BYTES {
             return Err(AuthenticationError::Unavailable);
         }
-        let metadata: Discovery = serde_json::from_slice(&discovery)
-            .map_err(|_| AuthenticationError::Unavailable)?;
+        let metadata: Discovery =
+            serde_json::from_slice(&discovery).map_err(|_| AuthenticationError::Unavailable)?;
         if metadata.issuer != self.config.jwt.issuer() {
             return Err(AuthenticationError::Unavailable);
         }
-        let jwks_url = https_url(&metadata.jwks_uri).map_err(|_| AuthenticationError::Unavailable)?;
-        if !self.config.jwks_origins.contains(&jwks_url.origin().ascii_serialization()) {
+        let jwks_url =
+            https_url(&metadata.jwks_uri).map_err(|_| AuthenticationError::Unavailable)?;
+        if !self
+            .config
+            .jwks_origins
+            .contains(&jwks_url.origin().ascii_serialization())
+        {
             return Err(AuthenticationError::Unavailable);
         }
         context.check()?;
-        let jwks = self.source.fetch(&jwks_url, MAX_JWKS_BYTES, context).await?;
-        VerificationKeys::parse(&jwks, &self.config.jwt).map_err(|_| AuthenticationError::Unavailable)
+        let jwks = self
+            .source
+            .fetch(&jwks_url, MAX_JWKS_BYTES, context)
+            .await?;
+        VerificationKeys::parse(&jwks, &self.config.jwt)
+            .map_err(|_| AuthenticationError::Unavailable)
     }
 }
 
@@ -327,7 +374,10 @@ impl Authenticator for OidcAuthenticator {
         // Reject wrong type/algorithm or malformed tokens before any remote I/O.
         let header = self.config.jwt.header(token)?;
         let snapshot = self.keys_for(Some(&header.kid), context).await?;
-        let principal = self.config.jwt.verify(token, &header, &snapshot.keys, AuthenticationMethod::Oidc)?;
+        let principal =
+            self.config
+                .jwt
+                .verify(token, &header, &snapshot.keys, AuthenticationMethod::Oidc)?;
         context.check()?;
         // A refresh snapshot has a separate hard lifetime from token expiration.
         if Instant::now() >= snapshot.expires_at {
@@ -337,10 +387,15 @@ impl Authenticator for OidcAuthenticator {
     }
 
     fn security_scheme(&self) -> SecurityScheme {
-        SecurityScheme::OpenIdConnect { discovery_url: self.config.discovery_url().to_owned() }
+        SecurityScheme::OpenIdConnect {
+            discovery_url: self.config.discovery_url().to_owned(),
+        }
     }
 
     fn check(&self) -> Result<(), AppError> {
-        self.config.jwt.check().map_err(|_| AppError::Invalid("invalid OIDC configuration".into()))
+        self.config
+            .jwt
+            .check()
+            .map_err(|_| AppError::Invalid("invalid OIDC configuration".into()))
     }
 }

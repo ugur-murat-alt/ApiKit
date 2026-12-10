@@ -32,9 +32,18 @@ async fn verifies_signature_then_maps_only_signed_identity_claims() {
     assert!(!format!("{principal:?} {verifier:?}").contains("user-7"));
 
     let unmapped = JwtAuthenticator::from_jwks(
-        JwtConfig::new("https://issuer.example", "apikit-resource", [JwtAlgorithm::Rs256]).unwrap(),
+        JwtConfig::new(
+            "https://issuer.example",
+            "apikit-resource",
+            [JwtAlgorithm::Rs256],
+        )
+        .unwrap(),
         JWKS_A,
-    ).unwrap().authenticate(&request, &context()).await.unwrap();
+    )
+    .unwrap()
+    .authenticate(&request, &context())
+    .await
+    .unwrap();
     assert!(unmapped.tenant().is_none());
     assert!(unmapped.roles().is_empty());
     assert!(unmapped.permissions().is_empty());
@@ -60,17 +69,30 @@ async fn issuer_audience_subject_expiration_and_nbf_are_mandatory_or_checked() {
     ] {
         let mut invalid = claims();
         invalid[claim] = value;
-        assert_eq!(verifier.authenticate(&headers(&signed(&invalid, 'a')), &context()).await.unwrap_err(), AuthenticationError::InvalidCredentials, "claim {claim}");
+        assert_eq!(
+            verifier
+                .authenticate(&headers(&signed(&invalid, 'a')), &context())
+                .await
+                .unwrap_err(),
+            AuthenticationError::InvalidCredentials,
+            "claim {claim}"
+        );
     }
     for missing in ["iss", "sub", "aud", "exp"] {
         let mut invalid = claims();
         invalid.as_object_mut().unwrap().remove(missing);
-        assert!(verifier.authenticate(&headers(&signed(&invalid, 'a')), &context()).await.is_err());
+        assert!(verifier
+            .authenticate(&headers(&signed(&invalid, 'a')), &context())
+            .await
+            .is_err());
     }
     let mut valid = claims();
     valid.as_object_mut().unwrap().remove("nbf");
     valid["aud"] = json!(["another-resource", "apikit-resource"]);
-    assert!(verifier.authenticate(&headers(&signed(&valid, 'a')), &context()).await.is_ok());
+    assert!(verifier
+        .authenticate(&headers(&signed(&valid, 'a')), &context())
+        .await
+        .is_ok());
 }
 
 #[tokio::test]
@@ -82,11 +104,17 @@ async fn invalid_mapped_claims_and_unbounded_grants_fail_closed() {
         ("roles", json!("reader")),
         ("roles", json!(["*"])),
         ("permissions", json!([7])),
-        ("permissions", json!(vec!["orders:read";129])),
+        ("permissions", json!(vec!["orders:read"; 129])),
     ] {
         let mut invalid = claims();
         invalid[name] = value;
-        assert_eq!(verifier.authenticate(&headers(&signed(&invalid, 'a')), &context()).await.unwrap_err(), AuthenticationError::InvalidCredentials);
+        assert_eq!(
+            verifier
+                .authenticate(&headers(&signed(&invalid, 'a')), &context())
+                .await
+                .unwrap_err(),
+            AuthenticationError::InvalidCredentials
+        );
     }
 }
 
@@ -97,19 +125,49 @@ async fn tokens_cannot_choose_an_algorithm_key_or_remote_key_source() {
     header.typ = Some("at+jwt".into());
     header.kid = Some("key-a".into());
     let wrong_signature = signed_with_header(&claims(), &header, 'b');
-    assert!(verifier.authenticate(&headers(&wrong_signature), &context()).await.is_err());
-    assert!(verifier.authenticate(&headers(&signed(&claims(), 'b')), &context()).await.is_err());
+    assert!(verifier
+        .authenticate(&headers(&wrong_signature), &context())
+        .await
+        .is_err());
+    assert!(verifier
+        .authenticate(&headers(&signed(&claims(), 'b')), &context())
+        .await
+        .is_err());
     header.alg = Algorithm::RS512;
-    assert!(verifier.authenticate(&headers(&signed_with_header(&claims(), &header, 'a')), &context()).await.is_err());
+    assert!(verifier
+        .authenticate(
+            &headers(&signed_with_header(&claims(), &header, 'a')),
+            &context()
+        )
+        .await
+        .is_err());
     header.alg = Algorithm::RS256;
     header.jku = Some("https://untrusted.example/keys".into());
-    assert!(verifier.authenticate(&headers(&signed_with_header(&claims(), &header, 'a')), &context()).await.is_err());
+    assert!(verifier
+        .authenticate(
+            &headers(&signed_with_header(&claims(), &header, 'a')),
+            &context()
+        )
+        .await
+        .is_err());
     header.jku = None;
     header.x5u = Some("https://untrusted.example/certificate".into());
-    assert!(verifier.authenticate(&headers(&signed_with_header(&claims(), &header, 'a')), &context()).await.is_err());
+    assert!(verifier
+        .authenticate(
+            &headers(&signed_with_header(&claims(), &header, 'a')),
+            &context()
+        )
+        .await
+        .is_err());
     header.x5u = None;
     header.kid = None;
-    assert!(verifier.authenticate(&headers(&signed_with_header(&claims(), &header, 'a')), &context()).await.is_err());
+    assert!(verifier
+        .authenticate(
+            &headers(&signed_with_header(&claims(), &header, 'a')),
+            &context()
+        )
+        .await
+        .is_err());
 }
 
 #[tokio::test]
@@ -117,23 +175,56 @@ async fn id_tokens_are_not_resource_server_credentials() {
     let verifier = JwtAuthenticator::from_jwks(config(), JWKS_A).unwrap();
     let mut header = Header::new(Algorithm::RS256);
     header.kid = Some("key-a".into()); // default typ is JWT, not at+jwt
-    assert!(verifier.authenticate(&headers(&signed_with_header(&claims(), &header, 'a')), &context()).await.is_err());
-    let verifier = JwtAuthenticator::from_jwks(config().access_token_claim("token_use", "access").unwrap(), JWKS_A).unwrap();
+    assert!(verifier
+        .authenticate(
+            &headers(&signed_with_header(&claims(), &header, 'a')),
+            &context()
+        )
+        .await
+        .is_err());
+    let verifier = JwtAuthenticator::from_jwks(
+        config().access_token_claim("token_use", "access").unwrap(),
+        JWKS_A,
+    )
+    .unwrap();
     let mut access = claims();
     access["token_use"] = json!("access");
-    assert!(verifier.authenticate(&headers(&signed_with_header(&access, &header, 'a')), &context()).await.is_ok());
+    assert!(verifier
+        .authenticate(
+            &headers(&signed_with_header(&access, &header, 'a')),
+            &context()
+        )
+        .await
+        .is_ok());
     access["token_use"] = json!("id");
-    assert!(verifier.authenticate(&headers(&signed_with_header(&access, &header, 'a')), &context()).await.is_err());
+    assert!(verifier
+        .authenticate(
+            &headers(&signed_with_header(&access, &header, 'a')),
+            &context()
+        )
+        .await
+        .is_err());
     access.as_object_mut().unwrap().remove("token_use");
-    assert!(verifier.authenticate(&headers(&signed_with_header(&access, &header, 'a')), &context()).await.is_err());
+    assert!(verifier
+        .authenticate(
+            &headers(&signed_with_header(&access, &header, 'a')),
+            &context()
+        )
+        .await
+        .is_err());
 }
 
 #[test]
 fn jwks_is_bounded_public_unambiguous_and_pinned_to_one_algorithm_per_key() {
     let original: Value = serde_json::from_slice(JWKS_A).unwrap();
     let mut duplicate = original.clone();
-    duplicate["keys"].as_array_mut().unwrap().push(original["keys"][0].clone());
-    assert!(JwtAuthenticator::from_jwks(config(), &serde_json::to_vec(&duplicate).unwrap()).is_err());
+    duplicate["keys"]
+        .as_array_mut()
+        .unwrap()
+        .push(original["keys"][0].clone());
+    assert!(
+        JwtAuthenticator::from_jwks(config(), &serde_json::to_vec(&duplicate).unwrap()).is_err()
+    );
     for (name, value) in [
         ("use", json!("enc")),
         ("key_ops", json!(["sign"])),
@@ -146,23 +237,37 @@ fn jwks_is_bounded_public_unambiguous_and_pinned_to_one_algorithm_per_key() {
     ] {
         let mut invalid = original.clone();
         invalid["keys"][0][name] = value;
-        assert!(JwtAuthenticator::from_jwks(config(), &serde_json::to_vec(&invalid).unwrap()).is_err(), "JWK field {name}");
+        assert!(
+            JwtAuthenticator::from_jwks(config(), &serde_json::to_vec(&invalid).unwrap()).is_err(),
+            "JWK field {name}"
+        );
     }
     let mut oversized = original.clone();
     oversized["padding"] = json!("a".repeat(256 * 1024));
-    assert!(JwtAuthenticator::from_jwks(config(), &serde_json::to_vec(&oversized).unwrap()).is_err());
+    assert!(
+        JwtAuthenticator::from_jwks(config(), &serde_json::to_vec(&oversized).unwrap()).is_err()
+    );
     let mut too_many = original.clone();
-    too_many["keys"] = json!((0..65).map(|index| {
-        let mut key = original["keys"][0].clone();
-        key["kid"] = json!(format!("key-{index}"));
-        key
-    }).collect::<Vec<_>>());
-    assert!(JwtAuthenticator::from_jwks(config(), &serde_json::to_vec(&too_many).unwrap()).is_err());
+    too_many["keys"] = json!((0..65)
+        .map(|index| {
+            let mut key = original["keys"][0].clone();
+            key["kid"] = json!(format!("key-{index}"));
+            key
+        })
+        .collect::<Vec<_>>());
+    assert!(
+        JwtAuthenticator::from_jwks(config(), &serde_json::to_vec(&too_many).unwrap()).is_err()
+    );
     let mut unlabelled = original;
     unlabelled["keys"][0].as_object_mut().unwrap().remove("alg");
     let jwks = serde_json::to_vec(&unlabelled).unwrap();
     assert!(JwtAuthenticator::from_jwks(config(), &jwks).is_ok());
-    let ambiguous = JwtConfig::new("https://issuer.example", "apikit-resource", [JwtAlgorithm::Rs256,JwtAlgorithm::Rs512]).unwrap();
+    let ambiguous = JwtConfig::new(
+        "https://issuer.example",
+        "apikit-resource",
+        [JwtAlgorithm::Rs256, JwtAlgorithm::Rs512],
+    )
+    .unwrap();
     assert!(JwtAuthenticator::from_jwks(ambiguous, &jwks).is_err());
     assert!(JwtAuthenticator::from_jwks(config(), JWKS_B).is_ok());
     assert!(JwtConfig::new("https://issuer.example", "", [JwtAlgorithm::Rs256]).is_err());
@@ -175,10 +280,31 @@ fn jwks_is_bounded_public_unambiguous_and_pinned_to_one_algorithm_per_key() {
 async fn cancellation_and_deadline_take_precedence_over_valid_ready_credentials() {
     let verifier = JwtAuthenticator::from_jwks(config(), JWKS_A).unwrap();
     let cancellation = CancellationToken::new();
-    let cancelled = OperationContext::new(tokio::time::Instant::now() + Duration::from_secs(30), cancellation.clone());
+    let cancelled = OperationContext::new(
+        tokio::time::Instant::now() + Duration::from_secs(30),
+        cancellation.clone(),
+    );
     cancellation.cancel();
-    assert_eq!(verifier.authenticate(&headers(&signed(&claims(), 'a')), &cancelled).await.unwrap_err(), AuthenticationError::Operation(OperationError::Cancelled));
+    assert_eq!(
+        verifier
+            .authenticate(&headers(&signed(&claims(), 'a')), &cancelled)
+            .await
+            .unwrap_err(),
+        AuthenticationError::Operation(OperationError::Cancelled)
+    );
     let expired = OperationContext::new(tokio::time::Instant::now(), CancellationToken::new());
-    assert_eq!(verifier.authenticate(&headers(&signed(&claims(), 'a')), &expired).await.unwrap_err(), AuthenticationError::Operation(OperationError::Deadline));
-    assert_eq!(verifier.authenticate(&HeaderMap::new(), &context()).await.unwrap_err(), AuthenticationError::MissingCredentials);
+    assert_eq!(
+        verifier
+            .authenticate(&headers(&signed(&claims(), 'a')), &expired)
+            .await
+            .unwrap_err(),
+        AuthenticationError::Operation(OperationError::Deadline)
+    );
+    assert_eq!(
+        verifier
+            .authenticate(&HeaderMap::new(), &context())
+            .await
+            .unwrap_err(),
+        AuthenticationError::MissingCredentials
+    );
 }

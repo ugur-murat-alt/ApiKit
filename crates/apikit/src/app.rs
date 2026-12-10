@@ -286,7 +286,9 @@ impl Api {
         if let Some(authenticator) = &self.authenticator {
             authenticator.check()?;
             if !authenticator.security_scheme().valid() {
-                return Err(AppError::Invalid("invalid authenticator security scheme".into()));
+                return Err(AppError::Invalid(
+                    "invalid authenticator security scheme".into(),
+                ));
             }
         }
         if let Some(cors) = &self.cors {

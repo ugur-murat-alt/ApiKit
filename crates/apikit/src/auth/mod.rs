@@ -142,7 +142,8 @@ pub fn bearer_token(headers: &HeaderMap) -> Result<&str, AuthenticationError> {
     if !scheme.eq_ignore_ascii_case("Bearer")
         || token.is_empty()
         || !token.bytes().all(|byte| {
-            byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~' | b'+' | b'/' | b'=')
+            byte.is_ascii_alphanumeric()
+                || matches!(byte, b'-' | b'.' | b'_' | b'~' | b'+' | b'/' | b'=')
         })
     {
         return Err(AuthenticationError::InvalidCredentials);
@@ -174,17 +175,46 @@ mod tests {
     #[test]
     fn bearer_credentials_are_unambiguous_and_bounded() {
         let mut headers = HeaderMap::new();
-        assert_eq!(bearer_token(&headers), Err(AuthenticationError::MissingCredentials));
-        for value in ["Basic abc", "Bearer", "Bearer ", "Bearer  abc", "Bearer a,b", "Bearer a b", "Bearer abc\t"] {
+        assert_eq!(
+            bearer_token(&headers),
+            Err(AuthenticationError::MissingCredentials)
+        );
+        for value in [
+            "Basic abc",
+            "Bearer",
+            "Bearer ",
+            "Bearer  abc",
+            "Bearer a,b",
+            "Bearer a b",
+            "Bearer abc\t",
+        ] {
             headers.insert(header::AUTHORIZATION, HeaderValue::from_str(value).unwrap());
-            assert_eq!(bearer_token(&headers), Err(AuthenticationError::InvalidCredentials));
+            assert_eq!(
+                bearer_token(&headers),
+                Err(AuthenticationError::InvalidCredentials)
+            );
         }
-        headers.insert(header::AUTHORIZATION, HeaderValue::from_static("bEaReR abc.def.ghi"));
+        headers.insert(
+            header::AUTHORIZATION,
+            HeaderValue::from_static("bEaReR abc.def.ghi"),
+        );
         assert_eq!(bearer_token(&headers).unwrap(), "abc.def.ghi");
-        headers.append(header::AUTHORIZATION, HeaderValue::from_static("Bearer another"));
-        assert_eq!(bearer_token(&headers), Err(AuthenticationError::InvalidCredentials));
+        headers.append(
+            header::AUTHORIZATION,
+            HeaderValue::from_static("Bearer another"),
+        );
+        assert_eq!(
+            bearer_token(&headers),
+            Err(AuthenticationError::InvalidCredentials)
+        );
         headers.clear();
-        headers.insert(header::AUTHORIZATION, HeaderValue::from_str(&format!("Bearer {}", "a".repeat(16 * 1024))).unwrap());
-        assert_eq!(bearer_token(&headers), Err(AuthenticationError::InvalidCredentials));
+        headers.insert(
+            header::AUTHORIZATION,
+            HeaderValue::from_str(&format!("Bearer {}", "a".repeat(16 * 1024))).unwrap(),
+        );
+        assert_eq!(
+            bearer_token(&headers),
+            Err(AuthenticationError::InvalidCredentials)
+        );
     }
 }

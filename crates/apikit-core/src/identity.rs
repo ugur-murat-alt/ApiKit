@@ -31,9 +31,7 @@ pub enum IdentityError {
 }
 
 fn visible_ascii(value: &str, limit: usize) -> bool {
-    !value.is_empty()
-        && value.len() <= limit
-        && value.bytes().all(|byte| byte.is_ascii_graphic())
+    !value.is_empty() && value.len() <= limit && value.bytes().all(|byte| byte.is_ascii_graphic())
 }
 
 fn identifier(value: &str, limit: usize) -> bool {
@@ -209,8 +207,10 @@ impl PrincipalContext {
         method: AuthenticationMethod,
         expires_at: Option<SystemTime>,
     ) -> Result<Self, IdentityError> {
-        if (matches!(method, AuthenticationMethod::Jwt | AuthenticationMethod::Oidc)
-            && expires_at.is_none())
+        if (matches!(
+            method,
+            AuthenticationMethod::Jwt | AuthenticationMethod::Oidc
+        ) && expires_at.is_none())
             || expires_at.is_some_and(|expiration| expiration <= UNIX_EPOCH)
         {
             return Err(IdentityError::InvalidExpiration);
@@ -542,7 +542,11 @@ impl AuthorizationPolicy {
             if self.same_tenant && resource.tenant_id().is_none() {
                 return Err(AuthorizationError::MissingTenant);
             }
-            if self.kind.as_ref().is_some_and(|kind| resource.kind() != kind) {
+            if self
+                .kind
+                .as_ref()
+                .is_some_and(|kind| resource.kind() != kind)
+            {
                 return Err(AuthorizationError::ResourceMismatch);
             }
             if self.owner_only && resource.owner_id() != Some(principal.identity()) {

@@ -49,9 +49,13 @@ impl SecurityScheme {
                 };
                 uri.scheme_str() == Some("https")
                     && uri.host().is_some_and(|host| !host.is_empty())
-                    && uri.authority().is_some_and(|authority| !authority.as_str().contains('@'))
+                    && uri
+                        .authority()
+                        .is_some_and(|authority| !authority.as_str().contains('@'))
                     && uri.query().is_none()
-                    && !uri.port().is_some_and(|_| uri.port_u16().is_none_or(|port| port == 0))
+                    && !uri
+                        .port()
+                        .is_some_and(|_| uri.port_u16().is_none_or(|port| port == 0))
             }
         }
     }
@@ -398,7 +402,9 @@ pub(crate) fn check_contracts(
                 .insert(scheme.key(), definition.clone())
                 .is_some_and(|previous| previous != definition)
             {
-                return Err(AppError::Invalid("conflicting security declarations".into()));
+                return Err(AppError::Invalid(
+                    "conflicting security declarations".into(),
+                ));
             }
         }
         let mut pairs = BTreeSet::new();
