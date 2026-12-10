@@ -110,6 +110,7 @@ async fn registered_routes_correlate_traces_without_identity_or_uri_metric_label
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        to_bytes(response.into_body(), 4096).await.unwrap();
     }
     let snapshot = metrics.snapshot();
     // Six fixed health/routing series, plus GET and native HEAD for one route.
@@ -257,6 +258,7 @@ async fn deadline_and_error_normalization_feed_metrics_and_invalid_parent_starts
     assert_eq!(failed.status(), StatusCode::INTERNAL_SERVER_ERROR);
     assert_eq!(failed.headers()["content-type"], "application/problem+json");
     assert!(TraceContext::parse(failed.headers()["traceparent"].to_str().unwrap(), None).is_ok());
+    to_bytes(failed.into_body(), 4096).await.unwrap();
     let failed_metrics = metrics
         .operation(OperationKind::Inbound, "GET /fail")
         .unwrap()

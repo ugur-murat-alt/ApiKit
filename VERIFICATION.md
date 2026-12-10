@@ -1,6 +1,39 @@
 # APIKit 0.2 verification
 
-## Current integration — PRs #9, #10 and #11
+## Current increment — performance and bounded lifecycle (ADR 0016)
+
+Base: merged PR #12, main `6c45df09cc0177f2991fa6bca8173c607a760b07`.
+Branch: `perf/benchmarks-lifecycle`. Measurement infrastructure is the first
+commit; lifecycle changes follow, with allocation optimization conditional on
+the initial CI evidence. This increment does not inherit PR #12's green status.
+
+Local checks are source/contract review, whitespace/TOML/YAML inspection and the
+benchmark's seven Python measurement regressions. Cargo/rustfmt are unavailable
+in this authoring environment; no local Rust build/check/test/clippy is claimed.
+The first CI source gates generate the reviewed lock/format corrections while
+remaining failed. Generated corrections are not passing test results.
+
+Correctness gates retain all existing 42 Rust CI jobs and add one explicitly
+executed 20-second bounded lifecycle soak (43 jobs). A separate performance
+workflow has one source gate, one paired Axum/base/head measurement/allocation
+job and five optional-feature jobs. Exact execution evidence and raw artifacts
+are tracked on the branch's PR/Actions; until those jobs complete, new regression
+sources and benchmark declarations are unverified.
+
+New behavior coverage: 12 automatic recovery cases, six response-body cases,
+seven application task/server ownership cases and the explicit sustained-load
+fixture. Existing tests consume/drop response bodies before asserting terminal
+accounting or shutdown, retaining their authentication/traffic/cleanup assertions.
+Recovery tests include finite backoff, flapping, failed admission, resupervision,
+cancelled attempts and 512 polling cycles; these are bounded regressions, not
+production-duration operational acceptance.
+
+[PERFORMANCE](docs/PERFORMANCE.md) defines measurement scope and uncertainty.
+Registry-state cloning is a measured optimization candidate, not a claimed
+speedup. No throughput target, RSS ceiling or production-readiness claim is made.
+No merge or publication is performed.
+
+## Historical integration — PRs #9, #10 and #11
 
 Base main: `82c80d3b99e07bc6f110a76e2e79f4282f157c5d`. Branch: `integration/pr-9-10-11`. Source histories are preserved; no merge to main or package publication is performed. [Integration decisions and regression mapping](docs/INTEGRATION-PRS-9-10-11.md).
 

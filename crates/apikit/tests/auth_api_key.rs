@@ -157,6 +157,7 @@ async fn real_runtime_installs_only_server_assigned_identity_and_denies_bad_keys
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    drop(response);
     running.shutdown().await.unwrap();
 }
 

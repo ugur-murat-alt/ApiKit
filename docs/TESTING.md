@@ -65,6 +65,31 @@ Complete combined CI before accepting the integration. Broader P0/P1 work still 
 
 ## Benchmark design
 
+### ADR 0016 implementation
+
+The [isolated benchmark workspace](PERFORMANCE.md) now implements paired
+raw-Axum/base/head release measurement, exact successful RTT quantiles,
+CPU/RSS sampling, separate allocation profiles, binary size and feature/dependency
+inventory. Correctness/parity and committed-source gates precede measurement.
+Its seven Python regressions cover quantiles/empty samples, HTTP framing, DHAT
+aggregation, labels, exact problem parity and bounded worker cleanup. Broad Rust
+validation and measurements run in GitHub Actions; failed/skipped jobs remain
+visible. Shared-runner numbers do not close the acceptance targets below.
+
+| Added source | Behavioral risk |
+|---|---|
+| `apikit-core/tests/automatic_recovery.rs` | Pre-I/O validation, explicit opt-in, capped backoff/finite attempts, hysteresis, unsupported hooks, dependencies/failed-start handles, duplicate/failed admission, cancellation/cycle timeout, 512-cycle ownership, incident preservation across resupervision/abort |
+| `apikit/tests/response_streams.rs` | Global/profile/endpoint permits through body lifetime, trailers/size hints, pending-body deadline wake, parent cancellation/error accounting, ready-frame cancellation and native HEAD |
+| `apikit/tests/application_lifecycle.rs` | Existing supervisor shared with app/poller, early closed admission, task-before-resource order, failure/force reporting, configuration validation, real loopback connection capacity and forced stream drain |
+| `apikit/tests/lifecycle_soak.rs` | Up to 20 seconds/16 workers of consumed/dropped/cancelled/failing bodies, permit reuse, fixed metric cardinality, terminal counters, every producer dropped before one resource stop, no retained fixture handles |
+
+The soak has an explicit ordinary-suite ignore because it is sustained work.
+The dedicated `lifecycle-soak` Rust CI job runs it with `--ignored`; a normal
+suite's ignored result is not its evidence. Its deadline/iteration caps keep
+memory and work bounded. It validates ownership, not a process-RSS ceiling or a
+multi-day production soak. Body completion is now required before asserting
+terminal metrics or shutdown; existing tests retain prior security assertions.
+
 Compare bare Axum and APIKit with equivalent handlers, payloads, auth, logging, size/concurrency limits and workload. Measure minimal abstraction overhead separately. Use release builds and report rustc/dependency versions, hardware/runtime threads, warm-up, repeated trials, p50/p95/p99, throughput/errors, CPU/RSS/peak, allocation counts where practical, binary size, compile time and dependency graph. Include cache hit/miss, pool pressure and failure behavior; control logging and connection reuse. Publish raw results and uncertainty.
 
 No roadmap performance target is currently measured. CLI `--max-ms` measures dispatch plus bounded body capture, excluding resource startup/shutdown; in-process trace and loopback network overhead differ. It is an assertion threshold, not a production benchmark. Any load test must be opt-in, use authorized test instances and bound concurrency/duration.

@@ -9,6 +9,7 @@ license.workspace = true
 apikit-core.workspace = true
 async-trait.workspace = true
 axum.workspace = true
+http-body = "1"
 tokio.workspace = true
 tokio-util.workspace = true
 tower.workspace = true

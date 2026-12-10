@@ -1,7 +1,7 @@
 use crate::{
     auth::{AuthenticationError, Authenticator},
     error::normalize_response,
-    policy::{BudgetScope, RequestBudget, ResolvedLimits},
+    policy::{BudgetLease, BudgetScope, RequestBudget, ResolvedLimits},
     Access, ApiError, ApiResult, TraceCapture,
 };
 use apikit_core::identity::{AuthorizationPolicy, PrincipalContext};
@@ -9,6 +9,7 @@ use apikit_core::metrics::{OperationMetrics, OperationObservation, OperationOutc
 use apikit_core::OperationContext;
 use async_trait::async_trait;
 use axum::{
+    body::{Body, Bytes, HttpBody},
     extract::{MatchedPath, Request, State},
     http::{header::HeaderName, HeaderMap, HeaderValue, StatusCode},
     middleware::Next,
@@ -16,9 +17,12 @@ use axum::{
 };
 use std::{
     future::Future,
-    sync::Arc,
+    pin::Pin,
+    sync::{Arc, Mutex},
+    task::{Context, Poll},
     time::{Duration, Instant},
 };
+use tokio::sync::{Notify, Semaphore};
 use tokio_util::sync::CancellationToken;
 use tracing::Instrument;
 
@@ -52,10 +56,10 @@ impl RequestContext {
     }
 }
 
-/// Cooperative cancellation for the handler phase, available as an Axum extension.
+/// Cooperative cancellation through response-body completion, available as an extension.
 ///
-/// Cancellation is signalled on response headers, deadline, or request-future drop.
-/// It does not own detached tasks or cover streaming response bodies. An incoming
+/// Cancellation is signalled on body completion, deadline, or request/body drop.
+/// It does not own detached tasks. An incoming
 /// in-process extension is treated as a parent; completing a request never cancels
 /// that parent or its other requests. HTTP headers cannot set this signal.
 #[derive(Clone, Debug, Default)]
@@ -97,6 +101,7 @@ impl RequestCancellation {
 pub(crate) struct RequestRuntime {
     pub limits: ResolvedLimits,
     pub budget: RequestBudget,
+    pub control: RequestControl,
     pub access: Access,
     pub authorizer: Option<Arc<dyn Authorizer>>,
     pub authenticator: Option<Arc<dyn Authenticator>>,
@@ -130,6 +135,7 @@ pub(crate) async fn manage(
             .extensions_mut()
             .remove::<crate::traffic::TrustedScope>();
     }
+    let is_head = request.method() == axum::http::Method::HEAD;
     let started = Instant::now();
     let trace = request.extensions().get::<TraceCapture>().cloned();
     if let Some(trace) = &trace {
@@ -182,6 +188,8 @@ pub(crate) async fn manage(
             handle.start()
         }),
         finished: false,
+        lease: None,
+        control: runtime.control.clone(),
     };
     let context = RequestContext {
         id: id.clone(),
@@ -211,10 +219,10 @@ pub(crate) async fn manage(
                 "deadline_exceeded",
             );
         }
-        let _lease = match runtime.budget.try_acquire(trace.as_ref()) {
+        lifecycle.lease = Some(match runtime.budget.try_acquire(trace.as_ref()) {
             Ok(lease) => lease,
             Err(error) => return (error.into_response(), "rejected"),
-        };
+        });
         #[cfg(feature = "traffic")]
         let budget = crate::integrations::OperationBudget::from_context(&operation);
         let dispatch = async {
@@ -266,7 +274,12 @@ pub(crate) async fn manage(
             }
             response
         };
-        match operation.run(dispatch).await {
+        let result = tokio::select! {
+            biased;
+            _ = runtime.control.forced.cancelled() => Err(crate::core::OperationError::Cancelled),
+            result = operation.run(dispatch) => result,
+        };
+        match result {
             Err(crate::core::OperationError::Cancelled) => {
                 if let Some(trace) = &trace {
                     trace.record("cancellation", "requested");
@@ -316,8 +329,31 @@ pub(crate) async fn manage(
         HeaderValue::from_str(&trace_context.traceparent())
             .expect("validated trace context is a valid header"),
     );
-    lifecycle.finish(&response, outcome);
-    response
+    let status = response.status();
+    if let Some(trace) = &trace {
+        trace.record("response_headers", if status.is_success() { "success" } else { "non_success" });
+    }
+    // An already failed dispatch must still deliver its bounded problem body.
+    // HEAD and known-empty responses have no application body lifetime to own.
+    if outcome != "completed" {
+        lifecycle.finish(status, outcome);
+        response
+    } else if response.body().is_end_stream() {
+        drop(std::mem::replace(response.body_mut(), Body::empty()));
+        lifecycle.finish(status, outcome);
+        response
+    } else {
+        response.map(|body| Body::new(ManagedBody {
+            body,
+            deadline: Box::pin(tokio::time::sleep_until(tokio::time::Instant::from_std(deadline))),
+            cancelled: Box::pin(cancellation.token.clone().cancelled_owned()),
+            forced: Box::pin(runtime.control.forced.clone().cancelled_owned()),
+            lifecycle,
+            status,
+            done: false,
+            finish_on_drop: is_head,
+        }))
+    }
 }
 
 async fn authorize_request(
@@ -425,10 +461,12 @@ struct RequestGuard {
     span: tracing::Span,
     metrics: Option<OperationObservation>,
     finished: bool,
+    lease: Option<BudgetLease>,
+    control: RequestControl,
 }
 
 impl RequestGuard {
-    fn finish(&mut self, response: &Response, outcome: &'static str) {
+    fn finish(&mut self, status: StatusCode, outcome: &'static str) {
         self.finished = true;
         self.cancellation.cancel();
         if let Some(metrics) = self.metrics.take() {
@@ -436,30 +474,29 @@ impl RequestGuard {
                 "cancelled" => OperationOutcome::Cancelled,
                 "deadline_exceeded" => OperationOutcome::Deadline,
                 "rejected" => OperationOutcome::Rejected,
-                _ if response.status().is_server_error() => OperationOutcome::ServerError,
-                _ if response.status().is_client_error() => OperationOutcome::ClientError,
+                "body_error" => OperationOutcome::ServerError,
+                _ if status.is_server_error() => OperationOutcome::ServerError,
+                _ if status.is_client_error() => OperationOutcome::ClientError,
                 _ => OperationOutcome::Success,
             };
             metrics.finish(measured);
         }
         if let Some(trace) = &self.trace {
-            trace.record(
-                "response_headers",
-                if response.status().is_success() {
-                    "success"
-                } else {
-                    "non_success"
-                },
-            );
             trace.record("request", outcome);
         }
         tracing::info!(
             parent: &self.span,
-            status = response.status().as_u16(),
+            status = status.as_u16(),
             elapsed_ms = self.started.elapsed().as_millis() as u64,
             outcome,
             "api_request_finished",
         );
+        self.release();
+    }
+
+    fn release(&mut self) {
+        drop(self.lease.take());
+        self.control.settled.notify_waiters();
     }
 }
 
@@ -467,6 +504,9 @@ impl Drop for RequestGuard {
     fn drop(&mut self) {
         self.cancellation.cancel();
         if !self.finished {
+            if let Some(metrics) = self.metrics.take() {
+                metrics.finish(OperationOutcome::Cancelled);
+            }
             if let Some(trace) = &self.trace {
                 trace.record("request", "dropped");
             }
@@ -477,6 +517,158 @@ impl Drop for RequestGuard {
                 "api_request_finished",
             );
         }
+        self.release();
+    }
+}
+
+/// The existing global admission semaphore also owns in-flight response bodies.
+/// All drain callers share the first absolute cutoff; no caller renews it.
+#[derive(Clone)]
+pub(crate) struct RequestControl {
+    pub(crate) permits: Arc<Semaphore>,
+    capacity: usize,
+    settled: Arc<Notify>,
+    pub(crate) forced: CancellationToken,
+    deadlines: Arc<Mutex<Option<(tokio::time::Instant, tokio::time::Instant)>>>,
+}
+
+impl RequestControl {
+    pub(crate) fn new(capacity: usize) -> Self {
+        Self {
+            permits: Arc::new(Semaphore::new(capacity)),
+            capacity,
+            settled: Arc::new(Notify::new()),
+            forced: CancellationToken::new(),
+            deadlines: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    pub(crate) fn begin_drain(&self, grace: Duration, abort: Duration) -> (tokio::time::Instant, tokio::time::Instant) {
+        self.permits.close();
+        let mut deadlines = self.deadlines.lock().unwrap_or_else(|error| error.into_inner());
+        *deadlines.get_or_insert_with(|| {
+            let now = tokio::time::Instant::now();
+            let grace = now.checked_add(grace).unwrap_or(now);
+            (grace, grace.checked_add(abort).unwrap_or(now))
+        })
+    }
+
+    pub(crate) fn active(&self) -> usize {
+        self.capacity.saturating_sub(self.permits.available_permits())
+    }
+
+    async fn settled(&self) {
+        loop {
+            let notified = self.settled.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if self.active() == 0 {
+                return;
+            }
+            notified.await;
+        }
+    }
+
+    pub(crate) async fn drain(&self, grace: Duration, abort: Duration) -> bool {
+        let (grace, deadline) = self.begin_drain(grace, abort);
+        if self.active() == 0 || tokio::time::timeout_at(grace, self.settled()).await.is_ok() {
+            return true;
+        }
+        self.forced.cancel();
+        self.active() == 0 || tokio::time::timeout_at(deadline, self.settled()).await.is_ok()
+    }
+}
+
+/// Preserve every frame (including trailers), the inner size hint and backpressure.
+/// The wrapper allocates no queue and never eagerly buffers an application body.
+struct ManagedBody {
+    body: Body,
+    deadline: Pin<Box<tokio::time::Sleep>>,
+    cancelled: Pin<Box<dyn Future<Output = ()> + Send>>,
+    forced: Pin<Box<dyn Future<Output = ()> + Send>>,
+    lifecycle: RequestGuard,
+    status: StatusCode,
+    done: bool,
+    finish_on_drop: bool,
+}
+
+impl ManagedBody {
+    fn interruption(&mut self, cx: &mut Context<'_>) -> Option<(&'static str, std::io::ErrorKind)> {
+        if self.cancelled.as_mut().poll(cx).is_ready() || self.forced.as_mut().poll(cx).is_ready() {
+            Some(("cancelled", std::io::ErrorKind::Interrupted))
+        } else if tokio::time::Instant::now() >= self.deadline.deadline() || self.deadline.as_mut().poll(cx).is_ready() {
+            Some(("deadline_exceeded", std::io::ErrorKind::TimedOut))
+        } else { None }
+    }
+
+    fn fail(&mut self, outcome: &'static str, kind: std::io::ErrorKind) -> Poll<Option<Result<http_body::Frame<Bytes>, axum::Error>>> {
+        self.finish(outcome);
+        Poll::Ready(Some(Err(axum::Error::new(std::io::Error::new(kind, "response body interrupted")))))
+    }
+
+    fn finish(&mut self, outcome: &'static str) {
+        self.done = true;
+        // Drop the producer before releasing the resource admission lease.
+        self.body = Body::empty();
+        self.lifecycle.finish(self.status, outcome);
+    }
+}
+
+impl Drop for ManagedBody {
+    fn drop(&mut self) {
+        if self.finish_on_drop && !self.done {
+            // Axum removes HEAD bodies without polling; preserve its native
+            // Content-Length calculation while dropping the producer first.
+            self.finish("completed");
+        }
+    }
+}
+
+impl HttpBody for ManagedBody {
+    type Data = Bytes;
+    type Error = axum::Error;
+
+    fn poll_frame(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Result<http_body::Frame<Bytes>, Self::Error>>> {
+        let this = self.get_mut();
+        if this.done {
+            return Poll::Ready(None);
+        }
+        if let Some((outcome, kind)) = this.interruption(cx) {
+            return this.fail(outcome, kind);
+        }
+        let frame = Pin::new(&mut this.body).poll_frame(cx);
+        // A ready producer may cancel its token or spend the remaining budget
+        // during its poll. Ready output never wins over those terminal signals.
+        if frame.is_ready() {
+            if let Some((outcome, kind)) = this.interruption(cx) {
+                return this.fail(outcome, kind);
+            }
+        }
+        match frame {
+            Poll::Ready(None) => {
+                this.finish("completed");
+                Poll::Ready(None)
+            }
+            Poll::Ready(Some(Err(error))) => {
+                this.finish("body_error");
+                Poll::Ready(Some(Err(error)))
+            }
+            Poll::Ready(Some(Ok(frame))) => {
+                if this.body.is_end_stream() {
+                    this.finish("completed");
+                }
+                Poll::Ready(Some(Ok(frame)))
+            }
+            Poll::Pending => Poll::Pending,
+        }
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.done
+    }
+
+    fn size_hint(&self) -> http_body::SizeHint {
+        if self.done { http_body::SizeHint::with_exact(0) } else { self.body.size_hint() }
     }
 }
 

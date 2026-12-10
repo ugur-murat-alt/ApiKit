@@ -305,6 +305,7 @@ async fn verified_identity_still_requires_permission_role_and_exact_tenant() {
             .unwrap();
         if expected == StatusCode::OK {
             assert_eq!(response.status(), expected);
+            drop(response);
         } else {
             assert_problem(response, expected).await;
         }
@@ -504,6 +505,7 @@ async fn additional_authorizer_uses_the_verified_context_and_can_still_deny() {
             .insert("x-tenant-id", HeaderValue::from_static("tenant-a"));
         let response = running.router().oneshot(input).await.unwrap();
         assert_eq!(response.status(), expected);
+        drop(response);
         running.shutdown().await.unwrap();
     }
 }

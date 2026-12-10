@@ -553,6 +553,7 @@ mod idempotency {
             .unwrap();
         assert_eq!(original.status(), StatusCode::CREATED);
         let original_id = original.headers()["x-request-id"].clone();
+        drop(original);
         let replay = send(&router, post("order", "tenant", "user")).await;
         assert_eq!(replay.status(), StatusCode::CREATED);
         assert_eq!(replay.headers()["idempotency-replayed"], "true");
@@ -815,6 +816,7 @@ mod cache {
             .starts_with("private"));
         let etag = first.headers()[header::ETAG].clone();
         let first_id = first.headers()["x-request-id"].clone();
+        drop(first);
         let hit = send(&router, scoped(request("GET", "/data", ""), "a", "u")).await;
         assert_eq!(hit.status(), StatusCode::OK);
         assert_ne!(hit.headers()["x-request-id"], first_id);

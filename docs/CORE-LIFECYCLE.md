@@ -1,9 +1,12 @@
 # Core lifecycle and supervised tasks
 
-This increment belongs to `apikit-core`. It preserves the immutable typed
-registry, existing Resource adapters and existing `start`/`shutdown` entry
-points. No new runtime dependency, transport integration or recovery daemon is
-introduced. See [ADR 0006](adr/0006-core-lifecycle-supervision.md).
+The transport-independent core preserves the immutable typed registry, existing
+Resource adapters and existing `start`/`shutdown` entry points. The facade now
+connects that lifecycle to the existing TaskSupervisor and bounded HTTP drain;
+there is no additional scheduler or recovery daemon. The original core contract
+is recorded in [ADR 0006](adr/0006-core-lifecycle-supervision.md), with the current
+application integration and measurement boundary in
+[ADR 0016](adr/0016-performance-lifecycle.md).
 
 ## Startup, cancellation and cleanup budgets
 
@@ -74,10 +77,12 @@ no unbounded event history.
 
 `HealthView::probe()` is an on-demand observation with at most four concurrent
 adapter probes. It propagates unavailable dependencies in topological order.
-It returns `None` when the shared gate is busy or shutdown has started. No
-poller is created. Ordinary probe time is bounded per adapter; there is no
-separate public whole-graph probe deadline in this increment. Shutdown can
-cancel an active probe rather than waiting through all of its remaining waves.
+It returns `None` when the shared gate is busy or shutdown has started. Calling
+it does not create a poller. Ordinary probe time is bounded per adapter; an
+explicitly supervised poll adds a whole-cycle OperationContext deadline.
+Shutdown can cancel an active probe rather than waiting through all of its
+remaining waves. On-demand probes still report actual unhealthy evidence
+immediately; automatic-recovery hysteresis does not smooth readiness results.
 
 `Unprobed` means the adapter supplied no live evidence. It can retain initial
 startup availability but must not erase a known failed recovery. A positive
@@ -100,15 +105,121 @@ required for `RecoveryStatus::Recovered`.
 
 The implementation currently probes the entire graph before/after recovery.
 An unrelated slow probe can therefore consume the attempt's budget. Narrowing
-this to the target's dependency closure is deferred. Callers can decide when
-another attempt is appropriate; APIKit adds no schedule, cooldown, backoff or
-automatic retries. Cancelled attempts leave an explicit unhealthy/cancelled
-state rather than a stuck recovering state.
+this to the target's dependency closure is deferred. Callers can request another
+manual attempt, or separately opt into the automatic policy below. Cancelled
+attempts leave an explicit unhealthy/cancelled state rather than a stuck
+recovering state. Manual operator requests are separate from the automatic
+attempt allowance.
 
 Recovery operates on the existing `Arc` handle; published handles and registry
 snapshots are never replaced. A resource that failed to start has no handle and
 cannot be recovered by this API. Drivers still own pool reconnection and native
 recovery. A hook must not replay application writes implicitly.
+
+## Opt-in health polling and automatic recovery
+
+Two explicit choices are required for automatic repair: a per-resource
+`RecoveryPolicy` alongside `recovery_timeout`, and a graph health job registered
+in an existing TaskSupervisor. Merely starting the graph, implementing the
+recovery hook or cloning HealthView starts no background work. The facade's
+`.health_polling(policy)` wires that job into its application owner:
+
+```rust
+use apikit::{Api, LifecycleConfig};
+use apikit::core::{HealthPollingPolicy, RecoveryPolicy, Resource, ResourceSpec};
+use std::time::Duration;
+
+fn configured_api(adapter: impl Resource) -> Api {
+    Api::new("managed-service")
+        .lifecycle(LifecycleConfig {
+            startup_timeout: Duration::from_secs(20),
+            shutdown_timeout: Duration::from_secs(10),
+            max_background_tasks: 8,
+            ..LifecycleConfig::default()
+        })
+        .resource(ResourceSpec::new("primary", adapter)
+            .recovery_timeout(Duration::from_secs(2))
+            .automatic_recovery(RecoveryPolicy {
+                initial_backoff: Duration::from_secs(1),
+                max_backoff: Duration::from_secs(30),
+                max_attempts: 5,
+            }))
+        .health_polling(HealthPollingPolicy {
+            interval: Duration::from_secs(5),
+            cycle_timeout: Duration::from_secs(10),
+            unhealthy_threshold: 3,
+            healthy_threshold: 2,
+        })
+}
+```
+
+The example does not implement adapter recovery; the adapter must supply a
+cancellation-safe in-place hook and truthful live health. For direct core use,
+attach to the caller's existing task owner without transferring resource ownership:
+
+```rust
+use apikit_core::{
+    HealthPollingPolicy, HealthSupervisionError, RunningResources, TaskId,
+    TaskSupervisor,
+};
+
+fn attach_health(
+    resources: &RunningResources,
+    tasks: &mut TaskSupervisor,
+) -> Result<TaskId, HealthSupervisionError> {
+    resources.health_view().supervise(tasks, HealthPollingPolicy::default())
+}
+```
+
+Drain that supervisor before calling `RunningResources::shutdown`. Registration
+is synchronous and consumes one ordinary task slot named `resource-health`.
+All HealthView instances for one running graph share the same admission flag;
+a second active monitor returns `AlreadyRunning`. Capacity/closed-owner failures
+release the registration lease without clearing existing recovery evidence.
+`HealthPollingPolicy::validate()` can run before resource I/O. The facade does
+so as part of `Api::check`.
+
+Each cycle has one absolute `OperationContext` budget across its health poll and
+all recovery work. Probes and repairs retain the existing shared shutdown gate.
+Missed ticks are skipped rather than replayed in a burst. The poller ends when
+its supervisor cancellation token or the resource lifecycle closes. A busy gate,
+missing handle, unavailable dependency or initial `Unprobed` result does not
+become permission to repair. Failed-start resources have no replacement path.
+
+`unhealthy_threshold` consecutive failing polling observations are required
+before repair. Attempts have capped exponential delays measured from attempt
+completion and a finite allowance per failure episode. Only
+`healthy_threshold` consecutive positive polling observations re-arm that
+allowance; a successful hook, one intermittent healthy sample, or an `Unprobed`
+result cannot reset it. Live health remains independent of these counters.
+Unsupported hooks remain automatically suppressed for the lifetime of that
+running graph. Driver reconnection and application-write repeatability remain
+with the adapter and application.
+
+`HealthView::automatic_recovery()` exposes one bounded diagnostic record per
+automatically recoverable resource that actually started. States are
+`Observing`, `Recovering`, `Backoff`, `Exhausted` and `Unsupported`; records include
+reserved attempts, consecutive observations, the last completed recovery result
+and the last selected delay. The delay is not a countdown or timestamp.
+`is_supervised()` tells whether the monitoring job remains active. There is no
+transition-event queue or growing per-attempt history.
+
+Episode state belongs to the running graph, not to a particular task instance.
+Stopping/resubmitting the monitor and failed resubmission retain counters,
+backoff and exhaustion. An attempt is reserved before its await; dropping or
+aborting the supervisor cannot erase it. While it runs, the automatic state is
+`Recovering` without a terminal result. An interrupted attempt records cancellation
+when it ends; resource state cannot remain stuck recovering or overwrite terminal
+shutdown. A whole-cycle timeout does not invent positive observations for targets
+that could not be evaluated. Automatic retries never replace a published handle
+or replay a business handler.
+
+Policy durations must be nonzero and representable by the monotonic clock;
+poll intervals and initial backoff must be at least 1 ms. Initial backoff cannot
+exceed its cap. Automatic attempt count is `1..=1024`, and both hysteresis
+thresholds are `1..=65_536`. An unrepresentable later backoff fails closed rather
+than becoming an immediate retry. Scheduling fairness across graphs and
+fleet-wide retry coordination are not provided.
 
 ## Task Supervisor
 
@@ -170,6 +281,49 @@ resume using the same deadlines to preserve the total budget. `unfinished`
 records tasks not joined by the cutoff. The legacy consuming shutdown uses
 one fixed grace-plus-abort cutoff and returns aggregate counters only.
 
+## Application owner and bounded HTTP drain
+
+`Api::lifecycle(LifecycleConfig)` applies resource startup/cleanup budgets through
+the existing ResourceGraph setters and supplies separate request/connection
+drain and application-task shutdown limits. Defaults are 30 s startup, 30 s
+resource cleanup, 10 s graceful HTTP drain plus 1 s forced completion, and 5 s
+task grace plus 1 s abort completion. The default application capacities are
+1,024 accepted connection slots and 64 supervised task slots. The facade accepts
+nonzero durations up to one hour, a connection count within Tokio's semaphore
+limit, and task capacity within TaskSupervisor's existing limit. These are
+separate sequential phase budgets, not a single 30 s whole-application cutoff.
+
+`RunningApi::tasks()` and `AppState::tasks()` return handles to the same existing
+TaskSupervisor. `AppTasks::spawn_named`, `spawn_until` and `report` retain its
+bounded admission, deadline and outcome semantics. The health job shares this
+capacity with application jobs. Factories run synchronously under a short
+admission lock; they must not block or reenter that handle. Arbitrary
+`tokio::spawn` calls are not automatically adopted.
+
+Shutdown closes task and request admission before draining accepted work.
+Existing global/profile/endpoint request leases, cancellation and terminal
+metrics now follow the response body through completion, failure or drop.
+Response bodies retain native frames, trailers and backpressure. A timeout after
+headers terminates the stream; it cannot rewrite an already emitted HTTP status.
+HEAD and empty bodies require no artificial consumer polling. Consumers of the
+in-process router must consume or drop responses: retaining an unconsumed body
+also retains its lease.
+
+The first HTTP drain cutoff is reused throughout cleanup. Axum continues to own
+HTTP protocol and connection tasks; bounded listener/socket adapters retain
+connection permits and wake pending I/O when forced cancellation is necessary.
+The task owner is then cancelled and drained before resources stop in reverse
+order. Drain, task and adapter cleanup failures remain visible, including combined
+errors. A dropped RunningApi/shutdown waiter retains a cleanup coordinator while
+its Tokio runtime remains alive.
+
+These limits apply to cooperative work. An external holder of an unpolled body
+can force a drain error; a logical permit does not impose a process-memory limit
+or prove delivery to the remote client. Blocking/non-yielding work, runtime
+termination and arbitrary detached tasks retain the limitations stated above.
+See [ADR 0016](adr/0016-performance-lifecycle.md) and
+[PERFORMANCE](PERFORMANCE.md) for measurement methodology and deferred acceptance.
+
 ## Compatibility and remaining work
 
 - ResourceStatus and existing resource report/stop report fields are retained.
@@ -182,9 +336,12 @@ one fixed grace-plus-abort cutoff and returns aggregate counters only.
   RunningApi/unpolled facade shutdown schedules bounded cleanup while Tokio
   remains alive. CLI loopback holds an application lease until its handler/body
   future is dropped. Raw RunningResources direct-drop semantics above are unchanged.
-- New core budget/recovery APIs do not yet have facade builder or CLI controls.
-  Facade resource startup/cleanup therefore use the current core defaults; they
-  do not impose a whole-suite or total HTTP-server drain deadline.
-- Automatic recovery/restarts, hysteresis/polling, transition-event streams,
-  whole-app task discovery, server/stream drain budgets and stress/performance
-  acceptance remain open in ROADMAP.
+- Facade lifecycle and polling builders now expose the bounded integration
+  above. No standalone CLI recovery/restart controls or whole-suite deadline
+  are implied by these programmatic APIs.
+- Failed-start replacement, automatic process/task restart, transition-event
+  streams, arbitrary-task discovery, blocking/CPU isolation and hard memory
+  limits remain open. Deterministic lifecycle regressions and bounded repeated
+  polling are source coverage; current CI evidence is recorded separately in
+  [VERIFICATION](../VERIFICATION.md). Production-scale soak, dedicated-hardware
+  performance acceptance and the wider ROADMAP gates remain open.

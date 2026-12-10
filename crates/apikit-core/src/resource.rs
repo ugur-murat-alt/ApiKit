@@ -1,3 +1,4 @@
+use crate::{OperationContext, OperationError, SpawnError, TaskId, TaskSupervisor};
 use async_trait::async_trait;
 use futures_util::{future::join_all, FutureExt};
 use serde::Serialize;
@@ -328,6 +329,236 @@ fn operation_deadline(timeout: Duration, global: Instant) -> Instant {
         .map_or(global, |local| local.min(global))
 }
 
+/// Opt-in automatic repair of an already published handle. A failure episode
+/// has a finite attempt budget. Only consecutive positive polling observations
+/// re-arm it; one successful hook or intermittent health cannot reset backoff.
+#[derive(Debug, Clone, Copy)]
+pub struct RecoveryPolicy {
+    pub initial_backoff: Duration,
+    pub max_backoff: Duration,
+    pub max_attempts: u32,
+}
+
+impl Default for RecoveryPolicy {
+    fn default() -> Self {
+        Self {
+            initial_backoff: Duration::from_secs(1),
+            max_backoff: Duration::from_secs(30),
+            max_attempts: 5,
+        }
+    }
+}
+
+impl RecoveryPolicy {
+    fn valid(&self) -> bool {
+        valid_timeout(self.initial_backoff)
+            && valid_timeout(self.max_backoff)
+            && self.initial_backoff >= Duration::from_millis(1)
+            && self.initial_backoff <= self.max_backoff
+            && (1..=1024).contains(&self.max_attempts)
+    }
+
+    fn delay(&self, attempts: u32) -> Duration {
+        let mut delay = self.initial_backoff;
+        for _ in 1..attempts {
+            delay = delay.checked_mul(2).unwrap_or(self.max_backoff).min(self.max_backoff);
+            if delay == self.max_backoff {
+                break;
+            }
+        }
+        delay
+    }
+}
+
+/// Scheduling policy for one graph's supervised health job. Hysteresis applies
+/// to automatic-repair decisions and re-arming, not to truthful live readiness:
+/// `probe()` still reports an unhealthy observation immediately.
+#[derive(Debug, Clone, Copy)]
+pub struct HealthPollingPolicy {
+    pub interval: Duration,
+    /// One absolute budget for a poll and all recovery work in that cycle.
+    pub cycle_timeout: Duration,
+    pub unhealthy_threshold: u32,
+    pub healthy_threshold: u32,
+}
+
+impl Default for HealthPollingPolicy {
+    fn default() -> Self {
+        Self {
+            interval: Duration::from_secs(5),
+            cycle_timeout: Duration::from_secs(10),
+            unhealthy_threshold: 3,
+            healthy_threshold: 2,
+        }
+    }
+}
+
+impl HealthPollingPolicy {
+    /// Validate before resource I/O. No task is started by validation.
+    pub fn validate(&self) -> Result<(), HealthSupervisionError> {
+        if !valid_timeout(self.interval)
+            || self.interval < Duration::from_millis(1)
+            || !valid_timeout(self.cycle_timeout)
+            || !(1..=65_536).contains(&self.unhealthy_threshold)
+            || !(1..=65_536).contains(&self.healthy_threshold)
+        {
+            return Err(HealthSupervisionError::InvalidPolicy);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Error)]
+pub enum HealthSupervisionError {
+    #[error("invalid health polling policy")]
+    InvalidPolicy,
+    #[error("resource health is already supervised")]
+    AlreadyRunning,
+    #[error("resource lifecycle is closing")]
+    Closed,
+    #[error(transparent)]
+    Spawn(#[from] SpawnError),
+}
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum AutomaticRecoveryStatus {
+    Observing,
+    Recovering,
+    Backoff,
+    Exhausted,
+    /// An unsupported hook is never automatically invoked again for this graph.
+    Unsupported,
+}
+
+/// Bounded diagnostic state, one record per enabled, successfully started
+/// resource. There is no event history and no failed-start handle replacement.
+#[derive(Debug, Clone, Serialize)]
+pub struct AutomaticRecoverySnapshot {
+    pub name: String,
+    pub status: AutomaticRecoveryStatus,
+    pub attempts: u32,
+    pub consecutive_failures: u32,
+    pub consecutive_successes: u32,
+    /// Last selected capped delay, not a wall-clock timestamp or countdown.
+    pub backoff_millis: u64,
+    pub last_recovery: Option<RecoveryStatus>,
+}
+
+#[derive(Default)]
+struct HealthSupervision {
+    active: AtomicBool,
+    // The existing graph owns episode state across task admission/restarts.
+    // No separate snapshot cache or background coordinator is needed.
+    trackers: Mutex<Vec<RecoveryTracker>>,
+}
+
+struct HealthSupervisionLease(Arc<HealthSupervision>);
+impl Drop for HealthSupervisionLease {
+    fn drop(&mut self) {
+        {
+            let mut trackers = self.0.trackers.lock().unwrap_or_else(|error| error.into_inner());
+            for tracker in trackers.iter_mut() {
+                if tracker.snapshot.status == AutomaticRecoveryStatus::Recovering {
+                    tracker.record_attempt(RecoveryStatus::Cancelled);
+                }
+            }
+        }
+        self.0.active.store(false, Ordering::Release);
+    }
+}
+
+struct RecoveryTracker {
+    policy: RecoveryPolicy,
+    next_attempt: Option<Instant>,
+    snapshot: AutomaticRecoverySnapshot,
+}
+
+struct RecoveryReservation {
+    attempts: u32,
+    status: AutomaticRecoveryStatus,
+    next_attempt: Option<Instant>,
+    backoff_millis: u64,
+}
+
+impl RecoveryTracker {
+    fn observe(
+        &mut self,
+        status: ProbeStatus,
+        polling: HealthPollingPolicy,
+    ) -> Option<RecoveryReservation> {
+        if status == ProbeStatus::Healthy {
+            self.snapshot.consecutive_failures = 0;
+            self.snapshot.consecutive_successes = self.snapshot.consecutive_successes.saturating_add(1);
+            if self.snapshot.consecutive_successes >= polling.healthy_threshold
+                && self.snapshot.status != AutomaticRecoveryStatus::Unsupported
+            {
+                self.snapshot.attempts = 0;
+                self.snapshot.status = AutomaticRecoveryStatus::Observing;
+                self.snapshot.backoff_millis = 0;
+                self.next_attempt = None;
+            }
+            return None;
+        }
+        self.snapshot.consecutive_successes = 0;
+        if !matches!(status, ProbeStatus::Unhealthy | ProbeStatus::TimedOut) {
+            // Dependency failure, failed start or missing probe evidence does
+            // not permit replaying a recovery hook.
+            self.snapshot.consecutive_failures = 0;
+            return None;
+        }
+        self.snapshot.consecutive_failures = self.snapshot.consecutive_failures.saturating_add(1);
+        if self.snapshot.consecutive_failures < polling.unhealthy_threshold
+            || self.snapshot.attempts >= self.policy.max_attempts
+            || matches!(self.snapshot.status, AutomaticRecoveryStatus::Recovering | AutomaticRecoveryStatus::Exhausted | AutomaticRecoveryStatus::Unsupported)
+            || self.next_attempt.is_some_and(|next| Instant::now() < next)
+        {
+            return None;
+        }
+        let previous = RecoveryReservation {
+            attempts: self.snapshot.attempts,
+            status: self.snapshot.status,
+            next_attempt: self.next_attempt,
+            backoff_millis: self.snapshot.backoff_millis,
+        };
+        // Reserve before awaiting the hook. Aborting/dropping the supervisor
+        // cannot erase an in-flight attempt and re-arm an exhausted incident.
+        self.snapshot.attempts = self.snapshot.attempts.saturating_add(1);
+        self.snapshot.status = AutomaticRecoveryStatus::Recovering;
+        self.snapshot.last_recovery = None;
+        Some(previous)
+    }
+
+    fn record_attempt(&mut self, recovery: RecoveryStatus) {
+        self.snapshot.last_recovery = Some(recovery);
+        let delay = self.policy.delay(self.snapshot.attempts);
+        self.snapshot.backoff_millis = delay.as_millis().min(u128::from(u64::MAX)) as u64;
+        self.next_attempt = Instant::now().checked_add(delay);
+        self.snapshot.status = if recovery == RecoveryStatus::Unsupported {
+            AutomaticRecoveryStatus::Unsupported
+        } else if self.snapshot.attempts >= self.policy.max_attempts || self.next_attempt.is_none() {
+            // Unrepresentable time must not silently become immediate retry.
+            AutomaticRecoveryStatus::Exhausted
+        } else {
+            AutomaticRecoveryStatus::Backoff
+        };
+    }
+
+    fn complete(&mut self, previous: RecoveryReservation, recovery: RecoveryStatus) {
+        if matches!(recovery, RecoveryStatus::Healthy | RecoveryStatus::Busy | RecoveryStatus::DependencyUnavailable | RecoveryStatus::Closed | RecoveryStatus::Disabled | RecoveryStatus::NotRunning) {
+            self.snapshot.attempts = previous.attempts;
+            self.snapshot.status = previous.status;
+            self.snapshot.backoff_millis = previous.backoff_millis;
+            self.next_attempt = previous.next_attempt;
+            self.snapshot.last_recovery = Some(recovery);
+        } else {
+            // Normal backoff begins at attempt completion. Drop/abort keeps
+            // the reserved attempt and its conservative cancellation evidence.
+            self.record_attempt(recovery);
+        }
+    }
+}
+
 pub struct ResourceSpec {
     name: String,
     dependencies: Vec<String>,
@@ -336,6 +567,7 @@ pub struct ResourceSpec {
     stop_timeout: Duration,
     health_timeout: Duration,
     recovery_timeout: Option<Duration>,
+    automatic_recovery: Option<RecoveryPolicy>,
     adapter: Arc<dyn ErasedResource>,
 }
 
@@ -349,6 +581,7 @@ impl ResourceSpec {
             stop_timeout: Duration::from_secs(5),
             health_timeout: Duration::from_secs(2),
             recovery_timeout: None,
+            automatic_recovery: None,
             adapter: Arc::new(Adapter(adapter)),
         }
     }
@@ -373,6 +606,13 @@ impl ResourceSpec {
     /// dependency checks, the hook and post-recovery health verification together.
     pub fn recovery_timeout(mut self, timeout: Duration) -> Self {
         self.recovery_timeout = Some(timeout);
+        self
+    }
+    /// Enable automatic, in-place repair when a health job is explicitly
+    /// registered with `HealthView::supervise`. Also requires a recovery timeout.
+    /// This never retries domain operations or replaces registry handles.
+    pub fn automatic_recovery(mut self, policy: RecoveryPolicy) -> Self {
+        self.automatic_recovery = Some(policy);
         self
     }
 }
@@ -431,6 +671,13 @@ impl ResourceGraph {
             {
                 return Err(LifecycleError::InvalidGraph(
                     "empty name or invalid timeout".into(),
+                ));
+            }
+            if spec.automatic_recovery.is_some_and(|policy| {
+                spec.recovery_timeout.is_none() || !policy.valid()
+            }) {
+                return Err(LifecycleError::InvalidGraph(
+                    "automatic recovery requires a valid policy and recovery timeout".into(),
                 ));
             }
             if index.insert(spec.name.clone(), spec).is_some() {
@@ -622,6 +869,7 @@ impl ResourceGraph {
                             timeout: spec.stop_timeout,
                             health_timeout: spec.health_timeout,
                             recovery_timeout: spec.recovery_timeout,
+                            automatic_recovery: spec.automatic_recovery,
                             dependencies: spec.dependencies,
                             needs_verification: Arc::new(AtomicBool::new(false)),
                         });
@@ -690,6 +938,7 @@ struct Started {
     timeout: Duration,
     health_timeout: Duration,
     recovery_timeout: Option<Duration>,
+    automatic_recovery: Option<RecoveryPolicy>,
     dependencies: Vec<String>,
     // Local adapter evidence survives the dependency status overlay. Only a
     // positive probe clears a known failure or unverified recovery attempt.
@@ -703,6 +952,7 @@ pub struct RunningResources {
     reports: Vec<ResourceReport>,
     started: Vec<Started>,
     health_gate: Arc<tokio::sync::Semaphore>,
+    supervision: Arc<HealthSupervision>,
     closing: CancellationToken,
     states: States,
     shutdown_timeout: Duration,
@@ -715,6 +965,7 @@ impl Default for RunningResources {
             reports: Vec::new(),
             started: Vec::new(),
             health_gate: Arc::new(tokio::sync::Semaphore::new(1)),
+            supervision: Arc::new(HealthSupervision::default()),
             closing: CancellationToken::new(),
             states: Arc::new(Mutex::new(BTreeMap::new())),
             shutdown_timeout: Duration::from_secs(30),
@@ -737,6 +988,7 @@ impl RunningResources {
             started: Arc::new(self.started.clone()),
             reports: Arc::new(self.reports.clone()),
             gate: self.health_gate.clone(),
+            supervision: self.supervision.clone(),
             closing: self.closing.clone(),
             states: self.states.clone(),
         }
@@ -816,6 +1068,7 @@ pub struct HealthView {
     started: Arc<Vec<Started>>,
     reports: Arc<Vec<ResourceReport>>,
     gate: Arc<tokio::sync::Semaphore>,
+    supervision: Arc<HealthSupervision>,
     closing: CancellationToken,
     states: States,
 }
@@ -823,6 +1076,111 @@ pub struct HealthView {
 impl HealthView {
     pub fn states(&self) -> Vec<ResourceSnapshot> {
         snapshots(&self.states)
+    }
+
+    /// Install one bounded polling job in the application's existing task
+    /// owner. Starting resources or cloning HealthView does not start this job.
+    /// The caller must drain that supervisor before releasing resources.
+    pub fn supervise(
+        &self,
+        supervisor: &mut TaskSupervisor,
+        policy: HealthPollingPolicy,
+    ) -> Result<TaskId, HealthSupervisionError> {
+        policy.validate()?;
+        if self.closing.is_cancelled() {
+            return Err(HealthSupervisionError::Closed);
+        }
+        self.supervision
+            .active
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .map_err(|_| HealthSupervisionError::AlreadyRunning)?;
+        let lease = HealthSupervisionLease(self.supervision.clone());
+        {
+            let mut trackers = self.supervision.trackers.lock().unwrap_or_else(|error| error.into_inner());
+            if trackers.is_empty() {
+                trackers.extend(self.started.iter().filter_map(|resource| {
+                    let policy = resource.automatic_recovery?;
+                    Some(RecoveryTracker {
+                        policy,
+                        next_attempt: None,
+                        snapshot: AutomaticRecoverySnapshot {
+                            name: resource.name.clone(),
+                            status: AutomaticRecoveryStatus::Observing,
+                            attempts: 0,
+                            consecutive_failures: 0,
+                            consecutive_successes: 0,
+                            backoff_millis: 0,
+                            last_recovery: None,
+                        },
+                    })
+                }));
+            }
+        }
+        let health = self.clone();
+        Ok(supervisor.spawn_named("resource-health", move |cancellation| async move {
+            let _lease = lease;
+            health.poll_supervised(policy, cancellation).await;
+            Ok(())
+        })?)
+    }
+
+    pub fn is_supervised(&self) -> bool {
+        self.supervision.active.load(Ordering::Acquire)
+    }
+
+    /// Episode state survives task shutdown, resupervision and failed task
+    /// admission. Only stable positive polling re-arms exhausted attempts.
+    pub fn automatic_recovery(&self) -> Vec<AutomaticRecoverySnapshot> {
+        self.supervision.trackers.lock().unwrap_or_else(|error| error.into_inner())
+            .iter().map(|tracker| tracker.snapshot.clone()).collect()
+    }
+
+    async fn poll_supervised(
+        &self,
+        policy: HealthPollingPolicy,
+        cancellation: CancellationToken,
+    ) {
+        let mut ticks = tokio::time::interval(policy.interval);
+        ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            tokio::select! {
+                biased;
+                _ = cancellation.cancelled() => break,
+                _ = self.closing.cancelled() => break,
+                _ = ticks.tick() => {}
+            }
+            let Some(deadline) = Instant::now().checked_add(policy.cycle_timeout) else {
+                break;
+            };
+            let operation = OperationContext::new(deadline, cancellation.clone());
+            let reports = match operation.run(self.probe()).await {
+                Ok(Some(reports)) => reports,
+                Err(OperationError::Cancelled) => break,
+                _ => continue,
+            };
+            for (index, resource) in self.started.iter().filter(|resource| resource.automatic_recovery.is_some()).enumerate() {
+                if operation.check().is_err() {
+                    break;
+                }
+                let Some(report) = reports.iter().find(|report| report.name == resource.name) else {
+                    continue;
+                };
+                let previous = {
+                    let mut trackers = self.supervision.trackers.lock().unwrap_or_else(|error| error.into_inner());
+                    trackers[index].observe(report.status, policy)
+                };
+                let Some(previous) = previous else {
+                    continue;
+                };
+                let recovery = match operation.run(self.recover(&resource.name)).await {
+                    Ok(report) => report.status,
+                    Err(OperationError::Deadline) => RecoveryStatus::TimedOut,
+                    Err(OperationError::Cancelled) => RecoveryStatus::Cancelled,
+                };
+                self.supervision.trackers.lock().unwrap_or_else(|error| error.into_inner())[index]
+                    .complete(previous, recovery);
+            }
+        }
     }
 
     /// None means another probe/recovery is active or shutdown has begun.

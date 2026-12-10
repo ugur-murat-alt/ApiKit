@@ -282,7 +282,7 @@ async fn parent_cancellation_stops_work_and_success_does_not_cancel_parent() {
     let second_child = within(receiver.recv()).await.unwrap();
     assert!(
         second_child.is_cancelled(),
-        "response headers end handler work"
+        "bodyless response completion ends request work"
     );
     assert!(
         !other_parent.is_cancelled(),

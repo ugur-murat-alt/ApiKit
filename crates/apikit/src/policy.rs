@@ -1,7 +1,7 @@
 use crate::{Access, ApiError, AppError, Config, TraceCapture};
 use axum::http::StatusCode;
 use std::{sync::Arc, time::Duration};
-use tokio::sync::{Semaphore, SemaphorePermit};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 /// Explicit policy, shared by all endpoints referring to its name.
 /// Access must match the endpoint declaration. Limits can only tighten the app budget.
@@ -211,7 +211,7 @@ impl RequestBudget {
     pub(crate) fn try_acquire(
         &self,
         trace: Option<&TraceCapture>,
-    ) -> Result<BudgetLease<'_>, ApiError> {
+    ) -> Result<BudgetLease, ApiError> {
         let global = acquire(&self.global, BudgetScope::Global, trace)?;
         let policy = self
             .policy
@@ -231,12 +231,12 @@ impl RequestBudget {
     }
 }
 
-fn acquire<'a>(
-    semaphore: &'a Semaphore,
+fn acquire(
+    semaphore: &Arc<Semaphore>,
     scope: BudgetScope,
     trace: Option<&TraceCapture>,
-) -> Result<SemaphorePermit<'a>, ApiError> {
-    match semaphore.try_acquire() {
+) -> Result<OwnedSemaphorePermit, ApiError> {
+    match semaphore.clone().try_acquire_owned() {
         Ok(permit) => {
             if let Some(trace) = trace {
                 trace.record(scope.capacity_stage(), "accepted");
@@ -252,11 +252,11 @@ fn acquire<'a>(
     }
 }
 
-/// Held until response headers, timeout, or cancellation; not a stream budget.
-pub(crate) struct BudgetLease<'a> {
-    _global: SemaphorePermit<'a>,
-    _policy: Option<SemaphorePermit<'a>>,
-    _endpoint: Option<SemaphorePermit<'a>>,
+/// Held through response-body completion, failure or drop.
+pub(crate) struct BudgetLease {
+    _global: OwnedSemaphorePermit,
+    _policy: Option<OwnedSemaphorePermit>,
+    _endpoint: Option<OwnedSemaphorePermit>,
 }
 
 #[cfg(test)]
