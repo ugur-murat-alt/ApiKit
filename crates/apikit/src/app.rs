@@ -1097,7 +1097,10 @@ fn managed_route(
         .route_layer(RequestBodyLimitLayer::new(runtime.limits.max_body_bytes))
         // The resolved policy is immutable after construction. Native Axum
         // service clones share it without copying claims or optional policies.
-        .route_layer(middleware::from_fn_with_state(Arc::new(runtime), request::manage))
+        .route_layer(middleware::from_fn_with_state(
+            Arc::new(runtime),
+            request::manage,
+        ))
 }
 
 async fn not_found() -> ApiError {

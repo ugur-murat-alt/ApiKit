@@ -1,6 +1,4 @@
 #![forbid(unsafe_code)]
-#[path = "../../common.rs"]
-mod common;
 #[cfg(all(
     feature = "auth-api-key",
     feature = "cache-memory",
@@ -8,6 +6,8 @@ mod common;
     feature = "schema-validation"
 ))]
 mod active;
+#[path = "../../common.rs"]
+mod common;
 
 use axum::{
     body::{Body, Bytes},

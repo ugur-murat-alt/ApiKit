@@ -64,7 +64,9 @@ impl Options {
                 feature = "schema-validation"
             ))
         {
-            return Err("--active requires auth-api-key,cache-memory,sqlite,schema-validation".into());
+            return Err(
+                "--active requires auth-api-key,cache-memory,sqlite,schema-validation".into(),
+            );
         }
         Ok(options)
     }
@@ -91,8 +93,7 @@ pub const API_KEY: &str = "benchmark-only-key-000000000000000000000000";
     feature = "sqlite",
     feature = "schema-validation"
 ))]
-pub const PAYLOAD_BYTES: &[u8] =
-    br#"{"id":42,"message":"APIKit benchmark","values":[1,2,3,5,8]}"#;
+pub const PAYLOAD_BYTES: &[u8] = br#"{"id":42,"message":"APIKit benchmark","values":[1,2,3,5,8]}"#;
 
 #[cfg(all(
     feature = "auth-api-key",

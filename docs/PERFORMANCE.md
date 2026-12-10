@@ -53,6 +53,7 @@ give these exact marginal costs at both resource counts:
 | Redundant internal operation child token/tree link | 2 | 144 | Reuse the already isolated request child |
 | UUID String before RequestContext copy | 1 | 36 | Stack-encode UUID, allocate context ID once |
 | Trace-parent String formatting growth | 4 | 150 | Reserve exact 55-byte representation |
+| Trace-parent HeaderValue copy | 1 | 55 | Transfer String through checked HeaderValue conversion |
 
 Immutable `RequestRuntime` is also copied by native middleware service clones.
 Sharing it with `Arc` removes repeated configuration/optional-policy cloning;

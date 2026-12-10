@@ -122,7 +122,9 @@ pub fn configure(api: Api) -> Result<Api, Box<dyn std::error::Error>> {
         ))
 }
 
-async fn authenticated(Extension(_principal): Extension<PrincipalContext>) -> Json<common::Payload> {
+async fn authenticated(
+    Extension(_principal): Extension<PrincipalContext>,
+) -> Json<common::Payload> {
     common::json().await
 }
 

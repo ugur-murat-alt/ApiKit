@@ -147,7 +147,9 @@ pub(crate) async fn manage(
     }
     // Correlation is generated here; untrusted client IDs are never logged.
     let mut id_buffer = [0; uuid::fmt::Hyphenated::LENGTH];
-    let id: &str = uuid::Uuid::new_v4().hyphenated().encode_lower(&mut id_buffer);
+    let id: &str = uuid::Uuid::new_v4()
+        .hyphenated()
+        .encode_lower(&mut id_buffer);
     let trace_context = crate::extract_trace_context(request.headers())
         .map(|parent| parent.child())
         .unwrap_or_else(crate::TraceContext::new_root);
@@ -384,7 +386,7 @@ pub(crate) async fn manage(
     // Do not echo the remote tracestate or arbitrary baggage into the response.
     response.headers_mut().insert(
         HeaderName::from_static("traceparent"),
-        HeaderValue::from_str(&trace_context.traceparent())
+        HeaderValue::try_from(trace_context.traceparent())
             .expect("validated trace context is a valid header"),
     );
     let status = response.status();

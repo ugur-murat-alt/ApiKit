@@ -51,7 +51,13 @@ measurement and narrowly justified implementation changes are needed.
   of cloning the whole admission control. Notify once after release, including
   partial admission rejection that may have released the last global permit.
 - Reserve the exact 55-byte emitted W3C v00 trace-parent representation before
-  formatting. Preserve the existing identifier Display and sampling semantics.
+  formatting, then transfer that String into the checked HeaderValue conversion
+  instead of copying it into another 55-byte allocation. Preserve the existing
+  identifier Display, header validation and sampling semantics.
+- Reuse the request's already isolated cancellation token in the private
+  OperationContext rather than creating another child/tree link. Public child
+  helpers are unchanged. Stack-encode the UUID and allocate only the owned
+  public RequestContext ID and transport header.
 
 Public `RequestContext`, `PrincipalContext`, resource and router APIs remain
 unchanged. Request IDs, verified identity, resource limits and successful

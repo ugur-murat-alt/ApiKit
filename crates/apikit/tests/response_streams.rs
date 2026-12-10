@@ -7,8 +7,8 @@ use apikit::{
         Router,
     },
     core::metrics::{Metrics, OperationKind, OperationOutcome},
-    Access, Api, Config, Endpoint, HttpMethod, LifecycleConfig, PolicyProfile,
-    RequestCancellation, RequestLimits,
+    Access, Api, Config, Endpoint, HttpMethod, LifecycleConfig, PolicyProfile, RequestCancellation,
+    RequestLimits,
 };
 use http_body::{Frame, SizeHint};
 use std::{
@@ -351,7 +351,10 @@ async fn parked_body_is_woken_by_parent_cancellation_and_forced_drain() {
                 .unwrap()
                 .unwrap()
                 .unwrap();
-            assert!(!parent.is_cancelled(), "drain cancels only the request child");
+            assert!(
+                !parent.is_cancelled(),
+                "drain cancels only the request child"
+            );
         } else {
             parent.cancel();
             assert!(tokio::time::timeout(Duration::from_secs(1), consumer)
@@ -368,7 +371,10 @@ async fn parked_body_is_woken_by_parent_cancellation_and_forced_drain() {
         }
         assert!(dropped.load(Ordering::SeqCst));
         let snapshot = handle.snapshot();
-        assert_eq!((snapshot.started, snapshot.completed, snapshot.active), (1, 1, 0));
+        assert_eq!(
+            (snapshot.started, snapshot.completed, snapshot.active),
+            (1, 1, 0)
+        );
         assert_eq!(snapshot.outcome_count(OperationOutcome::Cancelled), 1);
         assert_eq!(snapshot.outcome_count(OperationOutcome::Success), 0);
     }

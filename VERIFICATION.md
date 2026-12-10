@@ -23,6 +23,26 @@ formatting, tests, Clippy, platform/SDK acceptance and raw/base/head profiling
 are assigned to the existing CI workflows. Exact new run evidence is recorded
 here as it completes; prior-head success never verifies a new revision.
 
+### Initial PR #18 source gates
+
+Head `5f391e09ceacf49620597e9e40191c5bc84257a8` opened
+[PR #18](https://github.com/ugur-murat-alt/ApiKit/pull/18).
+[Rust 48564070502](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48564070502)
+passed the locked dependency gate and failed only rustfmt; dependent Rust jobs
+were skipped. [Performance 48564070531](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48564070531)
+passed all 19 Python measurement tests and the unchanged benchmark lock gate,
+then failed only rustfmt; no timing or allocation result was produced.
+
+The exact generated formatting was reviewed and applied to eight Rust files.
+Source artifact `16412009953` matched SHA-256
+`2900d57aeb639ebe5ec2e11874797127f02073c95fce101f748e5fc2de7fbf26`;
+benchmark artifact `16414156124` matched
+`1994eb522cb9ca86068ee3e3358908851fd411ea402c06a6aa06be3a83d0a5b1`.
+Both lockfiles were already correct. No assertion or gate was relaxed. The
+follow-up also removes the separately measured 55-byte trace-header copy using
+the native checked String-to-HeaderValue conversion. Current-head runtime
+verification remains distinct from this source-only failed attempt.
+
 ## Historical integration — PRs #13, #14 and #15
 
 Base: `6c45df09cc0177f2991fa6bca8173c607a760b07`; branch: `integration/pr-13-14-15`. All source histories are preserved. No merge to main or package publication is performed. [Integration decisions and regression map](docs/INTEGRATION-PRS-13-14-15.md).

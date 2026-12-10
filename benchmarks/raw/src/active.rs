@@ -80,10 +80,9 @@ impl Failure {
     pub fn response(&self, id: &str) -> Response {
         let mut response = crate::problem(self.status, self.code, self.detail, id);
         if self.status == StatusCode::UNAUTHORIZED {
-            response.headers_mut().insert(
-                header::WWW_AUTHENTICATE,
-                HeaderValue::from_static("ApiKey"),
-            );
+            response
+                .headers_mut()
+                .insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("ApiKey"));
         }
         if self.status == StatusCode::INTERNAL_SERVER_ERROR {
             response
@@ -343,7 +342,9 @@ async fn validate(State(fixture): State<Arc<Fixture>>, request: Request, next: N
                 "Request body does not match the registered schema.",
             ));
         }
-        let response = next.run(Request::from_parts(parts, Body::from(bytes))).await;
+        let response = next
+            .run(Request::from_parts(parts, Body::from(bytes)))
+            .await;
         if response.status() != StatusCode::OK {
             return Ok(response);
         }
