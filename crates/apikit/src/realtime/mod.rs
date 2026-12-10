@@ -760,23 +760,34 @@ mod tests {
 
     #[test]
     fn policy_rejects_unbounded_queues_and_non_origin_allowlists() {
-        let mut policy = ConnectionPolicy::default();
-        policy.queue_capacity = 0;
-        assert!(policy.check().is_err());
-        policy = ConnectionPolicy::default();
-        policy.max_message_bytes = 16 * 1024 * 1024;
-        assert!(policy.check().is_err());
-        policy = ConnectionPolicy::default();
+        for policy in [
+            ConnectionPolicy {
+                queue_capacity: 0,
+                ..ConnectionPolicy::default()
+            },
+            ConnectionPolicy {
+                max_message_bytes: 16 * 1024 * 1024,
+                ..ConnectionPolicy::default()
+            },
+        ] {
+            assert!(policy.check().is_err());
+        }
         for invalid in [
             "*",
             "null",
             "https://example.test/path",
             "https://user@example.test",
         ] {
-            policy.allowed_origins = vec![invalid.into()];
+            let policy = ConnectionPolicy {
+                allowed_origins: vec![invalid.into()],
+                ..ConnectionPolicy::default()
+            };
             assert!(policy.check().is_err());
         }
-        policy.allowed_origins = vec!["https://example.test:443".into()];
+        let policy = ConnectionPolicy {
+            allowed_origins: vec!["https://example.test:443".into()],
+            ..ConnectionPolicy::default()
+        };
         assert!(policy.check().is_ok());
     }
 

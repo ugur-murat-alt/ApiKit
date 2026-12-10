@@ -43,6 +43,34 @@ check stopped at the separate lock drift above
 ([MSRV job](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48637520565/job/149477819382)).
 Compilation is not a substitute for executed behavioral tests.
 
+### Executed realtime behavior — `9f87233`
+
+The committed source/lock gate and security/compatibility workflow passed,
+including both Rust 1.95 platforms, advisory/license policy and public API
+compatibility. Contract/SDK also completed successfully:
+[security](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48638225463),
+[contract/SDK](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48638225586).
+
+[Linux facade job](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48638225409/job/149480615430)
+passed both default and all-feature test commands, including **20 new realtime
+behavior tests** (six unit, ten route/wire, one busy-queue fairness and three
+resource/supervisor tests). The job then failed its strict Clippy step solely on
+`field_reassign_with_default` in the negative-policy unit-test setup.
+The setup is rewritten with struct initializers; assertions and production
+behavior are unchanged, and no lint allowance is added.
+
+[SSE-only CLI job](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48638225409/job/149480616867)
+also passed its independent facade check and CLI unit/real-exchange tests.
+The [WS-only CLI job](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48638225409/job/149480616912)
+passed as well. The [Linux workspace job](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48638225409/job/149480615494)
+passed default and all-feature tests, including ten realtime CLI integration
+tests and both exchange parser/decoder unit tests. Its Clippy step reported the
+same test-initializer lint; the subsequent example acceptance step was skipped,
+not counted as passed. The [reference workflow](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48638225504)
+completed successfully for both Redis and Valkey.
+
+Remaining/current candidate outcomes are attached to PR #23 by exact head.
+
 The acceptance surface includes owned native WS/SSE message exchange,
 HTTP/session deadline separation, verified tenant scope, credential expiry,
 queue backpressure, fair heartbeat/input scheduling, HEAD/Origin handling,
