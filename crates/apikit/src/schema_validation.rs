@@ -246,8 +246,7 @@ impl PreparedValidation {
         let is_problem = media == "application/problem+json";
         let is_json = json_media(&media);
         let is_text = text_media(&media);
-        let response_limit = if is_problem
-            && (status.is_client_error() || status.is_server_error())
+        let response_limit = if is_problem && (status.is_client_error() || status.is_server_error())
         {
             self.max_body_bytes.max(MIN_PROBLEM_BODY_BYTES)
         } else {
@@ -374,7 +373,11 @@ mod tests {
     #[tokio::test]
     async fn media_lookup_preserves_case_parameters_and_duplicate_rejection() {
         for (declared, mixed, body) in [
-            ("application/json", "Application/JSON; charset=UTF-8", "\"hello\""),
+            (
+                "application/json",
+                "Application/JSON; charset=UTF-8",
+                "\"hello\"",
+            ),
             (
                 "application/vnd.apikit+json",
                 "Application/Vnd.Apikit+Json; charset=UTF-8",
@@ -421,7 +424,10 @@ mod tests {
             .body(Body::from("\"hello\""))
             .unwrap();
         let error = validation.request(request, 32).await.unwrap_err();
-        assert_eq!(error.into_response().status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+        assert_eq!(
+            error.into_response().status(),
+            StatusCode::UNSUPPORTED_MEDIA_TYPE
+        );
     }
 
     #[tokio::test]
@@ -431,27 +437,17 @@ mod tests {
         restricted["properties"]["code"]["const"] = json!("only_this_route");
         let endpoint = Endpoint::new(HttpMethod::Get, "/restricted", Access::Public, 200)
             .contract(Contract::default().response(400, "application/problem+json", restricted));
-        let restricted = PreparedValidation::new(
-            &endpoint,
-            SchemaValidation::default(),
-            &mut common_problem,
-        )
-        .unwrap();
-        let endpoint = Endpoint::new(HttpMethod::Get, "/ordinary", Access::Public, 200)
-            .contract(Contract::default().response(
-                422,
-                "application/json",
-                json!({"type":"string"}),
-            ));
-        let ordinary = PreparedValidation::new(
-            &endpoint,
-            SchemaValidation::default(),
-            &mut common_problem,
-        )
-        .unwrap();
-        let unrelated = || {
-            ApiError::new(StatusCode::BAD_REQUEST, "ordinary", "Ordinary.").into_response()
-        };
+        let restricted =
+            PreparedValidation::new(&endpoint, SchemaValidation::default(), &mut common_problem)
+                .unwrap();
+        let endpoint = Endpoint::new(HttpMethod::Get, "/ordinary", Access::Public, 200).contract(
+            Contract::default().response(422, "application/json", json!({"type":"string"})),
+        );
+        let ordinary =
+            PreparedValidation::new(&endpoint, SchemaValidation::default(), &mut common_problem)
+                .unwrap();
+        let unrelated =
+            || ApiError::new(StatusCode::BAD_REQUEST, "ordinary", "Ordinary.").into_response();
         assert_rejected(restricted.response(&Method::GET, unrelated()).await).await;
         assert_eq!(
             ordinary.response(&Method::GET, unrelated()).await.status(),
@@ -460,7 +456,10 @@ mod tests {
         // Explicit alternatives for 422 do not permit the generic problem fallback.
         assert_rejected(
             ordinary
-                .response(&Method::GET, ApiError::invalid("Wrong representation.").into_response())
+                .response(
+                    &Method::GET,
+                    ApiError::invalid("Wrong representation.").into_response(),
+                )
                 .await,
         )
         .await;

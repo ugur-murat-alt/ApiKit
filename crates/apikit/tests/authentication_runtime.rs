@@ -950,7 +950,10 @@ mod deferred_expiry {
                                 assert_eq!(principal.subject().as_str(), "verified-subject");
                                 let body = response_gate.lock().unwrap().take();
                                 if let Some(body) = body {
-                                    ([(header::CONTENT_TYPE, "application/json")], Body::new(body))
+                                    (
+                                        [(header::CONTENT_TYPE, "application/json")],
+                                        Body::new(body),
+                                    )
                                         .into_response()
                                 } else {
                                     Json(json!({"value": 1})).into_response()
@@ -962,7 +965,9 @@ mod deferred_expiry {
                 .build()
                 .await
                 .unwrap();
-            let input_body = gated.map(Body::new).unwrap_or_else(|| Body::from("{\"value\":1}"));
+            let input_body = gated
+                .map(Body::new)
+                .unwrap_or_else(|| Body::from("{\"value\":1}"));
             let input = Request::builder()
                 .method("POST")
                 .uri("/private")

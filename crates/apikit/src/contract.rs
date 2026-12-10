@@ -1035,8 +1035,14 @@ mod document_budget_tests {
             }
         }
         // The root counts as one node, independently of a container's width.
-        assert!(document_within_budget(&json!(vec![Value::Null; 16_383]), usize::MAX));
-        assert!(!document_within_budget(&json!(vec![Value::Null; 16_384]), usize::MAX));
+        assert!(document_within_budget(
+            &json!(vec![Value::Null; 16_383]),
+            usize::MAX
+        ));
+        assert!(!document_within_budget(
+            &json!(vec![Value::Null; 16_384]),
+            usize::MAX
+        ));
     }
 
     #[test]

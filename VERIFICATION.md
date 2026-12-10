@@ -83,6 +83,24 @@ otherwise-unused complete principal copy. These measurements precede the
 corresponding schema/identity optimizations. Their new behavior is verified
 on the next candidate, not by reusing the 61 passing jobs above.
 
+### Schema/identity follow-up source gate — 332d223
+
+Head `332d223257141f343ec5c8fb78298650fdf87969` contains the measured follow-up.
+[Rust 48571112712](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48571112712)
+and [Performance 48571112758](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48571112758)
+both passed their unchanged locked dependency gates and failed rustfmt only.
+The performance source gate passed all 20 measurement regressions; dependent
+Rust tests and all performance measurements were skipped. No benchmark result
+or product test success is claimed for this attempt.
+
+Workspace correction artifact `16417452595` matched ZIP SHA-256
+`e4c870dc77f3072dafd12fa4726693b3bfefdcb0d75bd89251fe0f6ae31ed222`.
+Its exact line-layout changes were reviewed and applied to `contract.rs`,
+`schema_validation.rs` and `authentication_runtime.rs`. No assertion,
+configuration, dependency or runtime behavior changed. Benchmark formatting
+also includes these local path dependencies; its separate correction archive
+contains no different benchmark source to apply.
+
 ## Historical integration — PRs #13, #14 and #15
 
 Base: `6c45df09cc0177f2991fa6bca8173c607a760b07`; branch: `integration/pr-13-14-15`. All source histories are preserved. No merge to main or package publication is performed. [Integration decisions and regression map](docs/INTEGRATION-PRS-13-14-15.md).

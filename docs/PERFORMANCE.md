@@ -99,6 +99,16 @@ Other public target observations are inconclusive. All response failures are
 zero; client workers consume about 99.5–99.7% of their allocated CPU budget.
 Allocation improvements alone therefore do not close the roadmap target.
 
+Call-target attribution further narrows the result: cancellation-tree handle
+increment calls fall from 9 to 6 per request, decrements from 11 to 7 and child
+creation from 1 to 0; cancellation-state checks stay 9 and cancellation calls
+stay 2. Source-attributed Arc/atomic/mutex self instruction slopes also fall,
+but those are neither lock-operation counts nor contention measurements.
+Tower `clone_box`-associated stacks remain 13 allocations/request, shrinking
+from 704 to 304 bytes; the runtime-containing box changes from 424 to 24 bytes.
+Native service/body dispatch and cancellation are retained. A general claim
+that Arc, locks or dynamic dispatch were eliminated is unsupported.
+
 | First-candidate public evidence | Artifact | Verified ZIP SHA-256 |
 |---|---|---|
 | Runtime and build provenance | [16416920668](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48564648058/artifacts/16416920668) | `40631cde8b42cb6d1538a843ffca8f691bcd4191dca3d311e87eb47ca57fd00c` |
