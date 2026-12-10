@@ -339,6 +339,43 @@ async fn privacy_and_origin_restrictions_bypass_without_losing_headers_or_body()
 }
 
 #[tokio::test]
+async fn public_response_setting_cookie_cannot_be_cached_downstream() {
+    let (cache, store) = setup(HttpCacheScope::Public).await;
+    let headers = HeaderMap::new();
+    let key = public_key(&cache, &headers);
+    let calls = AtomicUsize::new(0);
+    for expected in 1..=2 {
+        let result = cache
+            .respond(&key, &Method::GET, &headers, &budget(), async {
+                calls.fetch_add(1, Ordering::SeqCst);
+                let mut origin = response("personalized");
+                origin.headers_mut().insert(
+                    header::SET_COOKIE,
+                    HeaderValue::from_static("sid=opaque; HttpOnly"),
+                );
+                origin.headers_mut().insert(
+                    header::CACHE_CONTROL,
+                    HeaderValue::from_static("public, max-age=86400, no-transform"),
+                );
+                origin
+            })
+            .await
+            .unwrap();
+        assert_eq!(calls.load(Ordering::SeqCst), expected);
+        assert_eq!(
+            result.headers()[header::CACHE_CONTROL],
+            "private, no-store, no-transform"
+        );
+        assert_eq!(result.headers()[header::SET_COOKIE], "sid=opaque; HttpOnly");
+        assert_eq!(body(result).await, b"personalized");
+        assert!(CacheStore::get(store.as_ref(), &key)
+            .await
+            .unwrap()
+            .is_none());
+    }
+}
+
+#[tokio::test]
 async fn private_bypass_cannot_emit_a_public_downstream_policy() {
     let (cache, store) = setup(HttpCacheScope::Tenant).await;
     let key = ScopedKey::tenant("http:v1", "trusted-tenant", "profile").unwrap();

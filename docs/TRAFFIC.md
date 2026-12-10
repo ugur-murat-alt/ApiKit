@@ -192,8 +192,9 @@ absent/repeated distinctions. Default Vary dimensions are Accept, Accept-Encodin
 and Accept-Language. A response naming any additional Vary field or `Vary: *` is
 not stored. Public cache is rejected for a protected route and bypassed for a
 verified scope or Authorization/Cookie request; private caches require trusted
-scope and emit `private`. Cookies bypass all scopes by default. Scope/body
-bypasses emit `private, no-store`, retaining `no-transform` when present.
+scope and emit `private`. Cookies bypass all scopes by default. Scope/body bypasses and responses containing Set-Cookie emit `private, no-store`,
+retaining `no-transform` when present. This also prevents downstream caches from
+reusing personalized responses even when a handler emitted `public`.
 
 Cache-eligible responses receive or preserve a valid ETag, Date, Age,
 Cache-Control and Vary. If-None-Match supports weak comparison, lists and `*`.

@@ -299,6 +299,7 @@ impl HttpCache {
         if self.policy.scope != HttpCacheScope::Public
             || request.contains_key(header::AUTHORIZATION)
             || request.contains_key(header::COOKIE)
+            || response.headers().contains_key(header::SET_COOKIE)
         {
             private_response(response)
         } else {

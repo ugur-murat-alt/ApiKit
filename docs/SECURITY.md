@@ -73,7 +73,8 @@ Standards to follow: RFC 9110 HTTP semantics, RFC 9111 caching, RFC 9457 problem
 - HTTP cache is opt-in and scoped; protected routes cannot select public cache.
   Public authenticated/scoped and cookie requests bypass with private/no-store;
   unknown Vary, no-cache/no-store, Set-Cookie and streaming representations are not
-  stored. Only fresh complete representations can generate cached 304/HEAD.
+  stored. Set-Cookie responses also force private/no-store downstream, preserving
+  the cookie and no-transform directive. Only fresh complete representations can generate cached 304/HEAD.
   Tenant scope requires that all authorized tenant members may share the result.
   CacheAside invalidation is exact and instance-local; failed invalidation cannot
   trigger repetition of the completed write. See [TRAFFIC](TRAFFIC.md).
