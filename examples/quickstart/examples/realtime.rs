@@ -123,9 +123,12 @@ fn factory() -> Api {
                     )?;
                     connection
                         .send_event(
-                            SseEvent::new(Notification { sequence, message: "ready" })
-                                .event("notification")?
-                                .id(sequence.to_string())?,
+                            SseEvent::new(Notification {
+                                sequence,
+                                message: "ready",
+                            })
+                            .event("notification")?
+                            .id(sequence.to_string())?,
                         )
                         .await?;
                     tokio::time::sleep(Duration::from_millis(250)).await;
@@ -139,7 +142,9 @@ fn authenticated_request(path: &str) -> RequestSpec {
     let mut request = RequestSpec::new("GET", path);
     request.headers.insert(
         "x-api-key".into(),
-        HeaderSource::Env { env: "APIKIT_REALTIME_KEY".into() },
+        HeaderSource::Env {
+            env: "APIKIT_REALTIME_KEY".into(),
+        },
     );
     request
 }
@@ -147,7 +152,11 @@ fn authenticated_request(path: &str) -> RequestSpec {
 #[tokio::main]
 async fn main() -> std::process::ExitCode {
     let suite = TestSuite::new()
-        .case(TestFixture::new("echo", authenticated_request("/v1/echo"), 101))
+        .case(TestFixture::new(
+            "echo",
+            authenticated_request("/v1/echo"),
+            101,
+        ))
         .case(TestFixture::new(
             "notifications",
             authenticated_request("/v1/notifications"),

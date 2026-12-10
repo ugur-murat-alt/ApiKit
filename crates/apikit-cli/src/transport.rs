@@ -176,11 +176,12 @@ fn spawn_local_server(
                 .keep_alive(false)
                 .header_read_timeout(None)
                 .max_buf_size(128 * 1024);
-            let connection = protocol
-                .serve_connection(TokioIo::new(stream), TowerToHyperService::new(router));
+            let connection =
+                protocol.serve_connection(TokioIo::new(stream), TowerToHyperService::new(router));
             #[cfg(feature = "websocket")]
             let connection = connection.with_upgrades();
-            connection.await
+            connection
+                .await
                 .map_err(|_| "loopback HTTP connection failed".to_string())
         };
         tokio::select! {
@@ -222,7 +223,6 @@ async fn finish_local_server(
     }
 }
 
-
 #[cfg(any(feature = "websocket", feature = "sse"))]
 pub(crate) async fn dispatch_exchange(
     router: Router,
@@ -232,15 +232,17 @@ pub(crate) async fn dispatch_exchange(
     listener: Arc<tokio::net::TcpListener>,
     exchange: &crate::RealtimeExchange,
 ) -> Result<ResponseData, String> {
-    let address = listener.local_addr()
+    let address = listener
+        .local_addr()
         .map_err(|_| "could not read loopback listener address")?;
     let (server, stop) = spawn_local_server(router, deadline, resources, listener);
     let result = tokio::time::timeout(
         deadline,
         crate::exchange::dispatch(request, address, exchange),
-    ).await
-        .map_err(|_| "realtime exchange deadline exceeded".to_string())
-        .and_then(|result| result);
+    )
+    .await
+    .map_err(|_| "realtime exchange deadline exceeded".to_string())
+    .and_then(|result| result);
     finish_local_server(server, stop, result).await
 }
 

@@ -173,12 +173,9 @@ async fn task_capacity_rejection_releases_the_connection_slot_without_running_ca
 
     let rejected = within(running.router().oneshot(request())).await.unwrap();
     assert_eq!(rejected.status(), StatusCode::SERVICE_UNAVAILABLE);
-    let problem: Value = serde_json::from_slice(
-        &within(to_bytes(rejected.into_body(), 4096))
-            .await
-            .unwrap(),
-    )
-    .unwrap();
+    let problem: Value =
+        serde_json::from_slice(&within(to_bytes(rejected.into_body(), 4096)).await.unwrap())
+            .unwrap();
     assert_eq!(problem["code"], "realtime_task_capacity");
     assert_eq!(callbacks.load(Ordering::SeqCst), 0);
     assert_eq!(tasks.report().unfinished, 1);

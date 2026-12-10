@@ -1,16 +1,12 @@
 //! Realtime ownership regressions. All network traffic stays on owned loopback.
 #![cfg(any(feature = "websocket", feature = "sse"))]
 
-use apikit::{
-    axum::{
-        http::StatusCode,
-    },
-    realtime::ConnectionPolicy,
-    Access, Api, Config, Endpoint, HttpMethod,
-};
-use std::time::Duration;
 #[cfg(feature = "sse")]
 use apikit::axum::{body::Body, http::Request};
+use apikit::{
+    axum::http::StatusCode, realtime::ConnectionPolicy, Access, Api, Config, Endpoint, HttpMethod,
+};
+use std::time::Duration;
 #[cfg(feature = "sse")]
 use tower::ServiceExt;
 
@@ -124,12 +120,30 @@ mod sse {
     #[test]
     fn invalid_connection_limits_fail_before_resource_start() {
         for invalid in [
-            ConnectionPolicy { queue_capacity: 0, ..policy() },
-            ConnectionPolicy { max_connections: 0, ..policy() },
-            ConnectionPolicy { max_message_bytes: 0, ..policy() },
-            ConnectionPolicy { idle_timeout: Duration::ZERO, ..policy() },
-            ConnectionPolicy { max_lifetime: Duration::ZERO, ..policy() },
-            ConnectionPolicy { allowed_origins: vec!["*".into()], ..policy() },
+            ConnectionPolicy {
+                queue_capacity: 0,
+                ..policy()
+            },
+            ConnectionPolicy {
+                max_connections: 0,
+                ..policy()
+            },
+            ConnectionPolicy {
+                max_message_bytes: 0,
+                ..policy()
+            },
+            ConnectionPolicy {
+                idle_timeout: Duration::ZERO,
+                ..policy()
+            },
+            ConnectionPolicy {
+                max_lifetime: Duration::ZERO,
+                ..policy()
+            },
+            ConnectionPolicy {
+                allowed_origins: vec!["*".into()],
+                ..policy()
+            },
         ] {
             assert!(Api::new("invalid")
                 .sse::<Value, _, _>(endpoint("/events", 200), invalid, |_, _| async { Ok(()) })
@@ -146,23 +160,39 @@ mod sse {
                 max_concurrent_requests: 1,
                 ..Config::default()
             })
-            .sse::<Value, _, _>(endpoint("/events", 200), policy(), |_, connection| async move {
-                tokio::time::sleep(Duration::from_millis(65)).await;
-                connection.send(json!({"sequence": 1})).await
-            })
+            .sse::<Value, _, _>(
+                endpoint("/events", 200),
+                policy(),
+                |_, connection| async move {
+                    tokio::time::sleep(Duration::from_millis(65)).await;
+                    connection.send(json!({"sequence": 1})).await
+                },
+            )
             .route(endpoint("/ordinary", 200), || async { "available" })
             .build()
             .await
             .unwrap();
         let router = running.router();
-        let response = router.clone().oneshot(request("GET", "/events")).await.unwrap();
+        let response = router
+            .clone()
+            .oneshot(request("GET", "/events"))
+            .await
+            .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
-        assert!(response.headers()["content-type"].to_str().unwrap().starts_with("text/event-stream"));
+        assert!(response.headers()["content-type"]
+            .to_str()
+            .unwrap()
+            .starts_with("text/event-stream"));
         let ordinary = router.oneshot(request("GET", "/ordinary")).await.unwrap();
         assert_eq!(ordinary.status(), StatusCode::OK);
-        let bytes = tokio::time::timeout(Duration::from_secs(2), to_bytes(response.into_body(), 4096))
-            .await.unwrap().unwrap();
-        assert!(String::from_utf8(bytes.to_vec()).unwrap().contains(r#""sequence":1"#));
+        let bytes =
+            tokio::time::timeout(Duration::from_secs(2), to_bytes(response.into_body(), 4096))
+                .await
+                .unwrap()
+                .unwrap();
+        assert!(String::from_utf8(bytes.to_vec())
+            .unwrap()
+            .contains(r#""sequence":1"#));
         running.shutdown().await.unwrap();
     }
 
@@ -173,7 +203,10 @@ mod sse {
         let running = Api::new("sse-head")
             .sse::<Value, _, _>(
                 endpoint("/events", 200),
-                ConnectionPolicy { max_connections: 1, ..policy() },
+                ConnectionPolicy {
+                    max_connections: 1,
+                    ..policy()
+                },
                 move |_, connection| {
                     let calls = observed.clone();
                     async move {
@@ -182,23 +215,38 @@ mod sse {
                     }
                 },
             )
-            .build().await.unwrap();
+            .build()
+            .await
+            .unwrap();
         let router = running.router();
-        let head = router.clone().oneshot(request("HEAD", "/events")).await.unwrap();
+        let head = router
+            .clone()
+            .oneshot(request("HEAD", "/events"))
+            .await
+            .unwrap();
         assert_eq!(head.status(), StatusCode::METHOD_NOT_ALLOWED);
         assert_eq!(head.headers()["allow"], "GET");
         assert!(to_bytes(head.into_body(), 4096).await.unwrap().is_empty());
         assert_eq!(calls.load(Ordering::SeqCst), 0);
-        let denied = router.clone().oneshot(
-            Request::builder().uri("/events").header("origin", "https://unlisted.example")
-                .body(Body::empty()).unwrap(),
-        ).await.unwrap();
+        let denied = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/events")
+                    .header("origin", "https://unlisted.example")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
         assert_eq!(denied.status(), StatusCode::FORBIDDEN);
         assert_eq!(calls.load(Ordering::SeqCst), 0);
         let accepted = router.oneshot(request("GET", "/events")).await.unwrap();
         assert_eq!(accepted.status(), StatusCode::OK);
         let bytes = to_bytes(accepted.into_body(), 4096).await.unwrap();
-        assert!(String::from_utf8(bytes.to_vec()).unwrap().contains(r#""ok":true"#));
+        assert!(String::from_utf8(bytes.to_vec())
+            .unwrap()
+            .contains(r#""ok":true"#));
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         running.shutdown().await.unwrap();
     }
@@ -210,7 +258,10 @@ mod sse {
         let running = Api::new("sse-capacity")
             .sse::<Value, _, _>(
                 endpoint("/events", 200),
-                ConnectionPolicy { max_connections: 1, ..policy() },
+                ConnectionPolicy {
+                    max_connections: 1,
+                    ..policy()
+                },
                 move |_, connection| {
                     let calls = observed.clone();
                     async move {
@@ -219,17 +270,32 @@ mod sse {
                         std::future::pending::<Result<(), ConnectionError>>().await
                     }
                 },
-            ).build().await.unwrap();
+            )
+            .build()
+            .await
+            .unwrap();
         let router = running.router();
-        let first = router.clone().oneshot(request("GET", "/events")).await.unwrap();
+        let first = router
+            .clone()
+            .oneshot(request("GET", "/events"))
+            .await
+            .unwrap();
         assert_eq!(first.status(), StatusCode::OK);
-        let denied = router.clone().oneshot(request("GET", "/events")).await.unwrap();
+        let denied = router
+            .clone()
+            .oneshot(request("GET", "/events"))
+            .await
+            .unwrap();
         assert_eq!(denied.status(), StatusCode::SERVICE_UNAVAILABLE);
         drop(first);
         // Reap cooperatively cancelled supervisor work; bounded and independent of wall-clock load.
         tokio::time::timeout(Duration::from_secs(1), async {
             loop {
-                let next = router.clone().oneshot(request("GET", "/events")).await.unwrap();
+                let next = router
+                    .clone()
+                    .oneshot(request("GET", "/events"))
+                    .await
+                    .unwrap();
                 if next.status() == StatusCode::OK {
                     drop(next);
                     break;
@@ -237,7 +303,9 @@ mod sse {
                 assert_eq!(next.status(), StatusCode::SERVICE_UNAVAILABLE);
                 tokio::task::yield_now().await;
             }
-        }).await.unwrap();
+        })
+        .await
+        .unwrap();
         running.shutdown().await.unwrap();
     }
 
@@ -255,45 +323,78 @@ mod sse {
                     let calls = observed.clone();
                     async move {
                         calls.fetch_add(1, Ordering::SeqCst);
-                        let resource = |tenant| ResourceContext::new(
-                            ResourceKind::new("notification").unwrap(),
-                            ResourceId::new("notice-1").unwrap(),
-                        ).tenant(TenantId::new(tenant).unwrap());
+                        let resource = |tenant| {
+                            ResourceContext::new(
+                                ResourceKind::new("notification").unwrap(),
+                                ResourceId::new("notice-1").unwrap(),
+                            )
+                            .tenant(TenantId::new(tenant).unwrap())
+                        };
                         let authorization = AuthorizationPolicy::authenticated().same_tenant();
-                        assert!(connection.context().authorize(&authorization, &resource("tenant-a")).is_ok());
-                        assert!(connection.context().authorize(&authorization, &resource("tenant-b")).is_err());
+                        assert!(connection
+                            .context()
+                            .authorize(&authorization, &resource("tenant-a"))
+                            .is_ok());
+                        assert!(connection
+                            .context()
+                            .authorize(&authorization, &resource("tenant-b"))
+                            .is_err());
                         assert_eq!(connection.context().tenant().unwrap().as_str(), "tenant-a");
                         connection.send(json!({"authorized": true})).await
                     }
                 },
-            ).build().await.unwrap();
+            )
+            .build()
+            .await
+            .unwrap();
         let router = running.router();
         let mut forged = request("GET", "/events");
         forged.extensions_mut().insert(principal("tenant-b", None));
         let denied = router.clone().oneshot(forged).await.unwrap();
         assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
         assert_eq!(calls.load(Ordering::SeqCst), 0);
-        let response = router.oneshot(authenticated_request("/events")).await.unwrap();
+        let response = router
+            .oneshot(authenticated_request("/events"))
+            .await
+            .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         let bytes = to_bytes(response.into_body(), 4096).await.unwrap();
-        assert!(String::from_utf8(bytes.to_vec()).unwrap().contains(r#""authorized":true"#));
+        assert!(String::from_utf8(bytes.to_vec())
+            .unwrap()
+            .contains(r#""authorized":true"#));
         running.shutdown().await.unwrap();
     }
 
     #[tokio::test]
     async fn silent_authenticated_stream_ends_when_credential_expires() {
         let running = Api::new("sse-expiry")
-            .authenticator(Verifier(principal("tenant-a", Some(SystemTime::now() + Duration::from_millis(150)))))
+            .authenticator(Verifier(principal(
+                "tenant-a",
+                Some(SystemTime::now() + Duration::from_millis(150)),
+            )))
             .sse::<Value, _, _>(
                 Endpoint::new(HttpMethod::Get, "/events", Access::Authenticated, 200),
                 policy(),
                 |_, _| async { std::future::pending::<Result<(), ConnectionError>>().await },
-            ).build().await.unwrap();
-        let response = running.router().oneshot(authenticated_request("/events")).await.unwrap();
+            )
+            .build()
+            .await
+            .unwrap();
+        let response = running
+            .router()
+            .oneshot(authenticated_request("/events"))
+            .await
+            .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
-        let result = tokio::time::timeout(Duration::from_millis(700), to_bytes(response.into_body(), 4096))
-            .await;
-        assert!(result.is_ok(), "credential expiry must terminate an otherwise silent stream");
+        let result = tokio::time::timeout(
+            Duration::from_millis(700),
+            to_bytes(response.into_body(), 4096),
+        )
+        .await;
+        assert!(
+            result.is_ok(),
+            "credential expiry must terminate an otherwise silent stream"
+        );
         running.shutdown().await.unwrap();
     }
 
@@ -309,14 +410,38 @@ mod sse {
                     ..policy()
                 },
                 |_, _| async { std::future::pending::<Result<(), ConnectionError>>().await },
-            ).build().await.unwrap();
-        let response = running.router().oneshot(request("GET", "/events")).await.unwrap();
+            )
+            .build()
+            .await
+            .unwrap();
+        let response = running
+            .router()
+            .oneshot(request("GET", "/events"))
+            .await
+            .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
-        assert!(tokio::time::timeout(Duration::from_millis(500), to_bytes(response.into_body(), 4096)).await.is_ok());
-        let second = running.router().oneshot(request("GET", "/events")).await.unwrap();
+        assert!(tokio::time::timeout(
+            Duration::from_millis(500),
+            to_bytes(response.into_body(), 4096)
+        )
+        .await
+        .is_ok());
+        let second = running
+            .router()
+            .oneshot(request("GET", "/events"))
+            .await
+            .unwrap();
         assert_eq!(second.status(), StatusCode::OK);
-        tokio::time::timeout(Duration::from_secs(1), running.shutdown()).await.unwrap().unwrap();
-        assert!(tokio::time::timeout(Duration::from_millis(100), to_bytes(second.into_body(), 4096)).await.is_ok());
+        tokio::time::timeout(Duration::from_secs(1), running.shutdown())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(tokio::time::timeout(
+            Duration::from_millis(100),
+            to_bytes(second.into_body(), 4096)
+        )
+        .await
+        .is_ok());
     }
 }
 
@@ -331,13 +456,23 @@ mod websocket {
     #[tokio::test]
     async fn real_websocket_exchanges_after_http_deadline_and_closes_on_shutdown() {
         let running = Api::new("ws-wire")
-            .config(Config { request_timeout: Duration::from_millis(25), ..Config::default() })
-            .websocket::<Value, Value, _, _>(endpoint("/socket", 101), policy(), |_, mut connection| async move {
-                while let Some(value) = connection.recv().await? {
-                    connection.send(value).await?;
-                }
-                Ok(())
-            }).build().await.unwrap();
+            .config(Config {
+                request_timeout: Duration::from_millis(25),
+                ..Config::default()
+            })
+            .websocket::<Value, Value, _, _>(
+                endpoint("/socket", 101),
+                policy(),
+                |_, mut connection| async move {
+                    while let Some(value) = connection.recv().await? {
+                        connection.send(value).await?;
+                    }
+                    Ok(())
+                },
+            )
+            .build()
+            .await
+            .unwrap();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let stop = CancellationToken::new();
@@ -345,12 +480,18 @@ mod websocket {
         let router = running.router();
         let server = tokio::spawn(async move {
             apikit::axum::serve(listener, router)
-                .with_graceful_shutdown(signal.cancelled_owned()).await
+                .with_graceful_shutdown(signal.cancelled_owned())
+                .await
         });
-        let (mut socket, handshake) = connect_async(format!("ws://{address}/socket")).await.unwrap();
+        let (mut socket, handshake) = connect_async(format!("ws://{address}/socket"))
+            .await
+            .unwrap();
         assert_eq!(handshake.status(), StatusCode::SWITCHING_PROTOCOLS);
         tokio::time::sleep(Duration::from_millis(70)).await;
-        socket.send(Message::Text(json!({"sequence": 7}).to_string().into())).await.unwrap();
+        socket
+            .send(Message::Text(json!({"sequence": 7}).to_string().into()))
+            .await
+            .unwrap();
         let received = tokio::time::timeout(Duration::from_secs(1), async {
             loop {
                 match socket.next().await.unwrap().unwrap() {
@@ -359,9 +500,14 @@ mod websocket {
                     message => panic!("unexpected websocket message: {message:?}"),
                 }
             }
-        }).await.unwrap();
+        })
+        .await
+        .unwrap();
         assert_eq!(received, json!({"sequence": 7}));
-        tokio::time::timeout(Duration::from_secs(1), running.shutdown()).await.unwrap().unwrap();
+        tokio::time::timeout(Duration::from_secs(1), running.shutdown())
+            .await
+            .unwrap()
+            .unwrap();
         let closed = tokio::time::timeout(Duration::from_secs(1), async {
             while let Some(message) = socket.next().await {
                 match message {
@@ -369,10 +515,15 @@ mod websocket {
                     _ => {}
                 }
             }
-        }).await;
+        })
+        .await;
         assert!(closed.is_ok());
         stop.cancel();
-        tokio::time::timeout(Duration::from_secs(1), server).await.unwrap().unwrap().unwrap();
+        tokio::time::timeout(Duration::from_secs(1), server)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
     }
 
     #[tokio::test]
@@ -380,15 +531,22 @@ mod websocket {
         let delivered = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let observed = delivered.clone();
         let running = Api::new("ws-invalid")
-            .websocket::<Value, Value, _, _>(endpoint("/socket", 101), policy(), move |_, mut connection| {
-                let delivered = observed.clone();
-                async move {
-                    while connection.recv().await?.is_some() {
-                        delivered.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            .websocket::<Value, Value, _, _>(
+                endpoint("/socket", 101),
+                policy(),
+                move |_, mut connection| {
+                    let delivered = observed.clone();
+                    async move {
+                        while connection.recv().await?.is_some() {
+                            delivered.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        }
+                        Ok(())
                     }
-                    Ok(())
-                }
-            }).build().await.unwrap();
+                },
+            )
+            .build()
+            .await
+            .unwrap();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let stop = CancellationToken::new();
@@ -396,9 +554,12 @@ mod websocket {
         let router = running.router();
         let server = tokio::spawn(async move {
             apikit::axum::serve(listener, router)
-                .with_graceful_shutdown(signal.cancelled_owned()).await
+                .with_graceful_shutdown(signal.cancelled_owned())
+                .await
         });
-        let (mut socket, _) = connect_async(format!("ws://{address}/socket")).await.unwrap();
+        let (mut socket, _) = connect_async(format!("ws://{address}/socket"))
+            .await
+            .unwrap();
         socket.send(Message::Text("{invalid".into())).await.unwrap();
         tokio::time::timeout(Duration::from_secs(1), async {
             loop {
@@ -408,11 +569,17 @@ mod websocket {
                     message => panic!("unexpected response to invalid JSON: {message:?}"),
                 }
             }
-        }).await.unwrap();
+        })
+        .await
+        .unwrap();
         drop(socket);
         running.shutdown().await.unwrap();
         assert_eq!(delivered.load(std::sync::atomic::Ordering::SeqCst), 0);
         stop.cancel();
-        tokio::time::timeout(Duration::from_secs(1), server).await.unwrap().unwrap().unwrap();
+        tokio::time::timeout(Duration::from_secs(1), server)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
     }
 }

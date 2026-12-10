@@ -2,8 +2,8 @@
 //! Actual loopback exchanges share the existing fixture lifecycle and reports.
 use apikit::{prelude::*, realtime::ConnectionPolicy};
 use apikit_cli::{
-    run_suite_with_services, RealtimeExchange, RealtimeSuite,
-    RequestSpec, RunOptions, RunnerServices, TestFixture, TestSuite,
+    run_suite_with_services, RealtimeExchange, RealtimeSuite, RequestSpec, RunOptions,
+    RunnerServices, TestFixture, TestSuite,
 };
 #[cfg(feature = "websocket")]
 use apikit_cli::{CaseResult, FixtureStep};
@@ -129,14 +129,20 @@ fn options() -> RunOptions {
 }
 
 fn services(id: &str, exchange: RealtimeExchange) -> RunnerServices {
-    RunnerServices::new().with_realtime_exchange(id, exchange).unwrap()
+    RunnerServices::new()
+        .with_realtime_exchange(id, exchange)
+        .unwrap()
 }
 
 #[cfg(feature = "websocket")]
 fn websocket_case() -> TestFixture {
     let mut case = TestFixture::new("echo", RequestSpec::new("GET", "/socket"), 101);
-    case.setup.push(FixtureStep::new(RequestSpec::new("POST", "/setup"), 204));
-    case.teardown.push(FixtureStep::new(RequestSpec::new("DELETE", "/teardown"), 204));
+    case.setup
+        .push(FixtureStep::new(RequestSpec::new("POST", "/setup"), 204));
+    case.teardown.push(FixtureStep::new(
+        RequestSpec::new("DELETE", "/teardown"),
+        204,
+    ));
     case
 }
 
@@ -153,21 +159,36 @@ fn echo_exchange(expected: Value) -> RealtimeExchange {
 async fn real_websocket_exchange_preserves_fixture_phases_and_redacted_failures() {
     for matches in [true, false] {
         let counts = Arc::new(Counts::default());
-        let expected = if matches { json!({"value":"private-message"}) } else { json!(null) };
+        let expected = if matches {
+            json!({"value":"private-message"})
+        } else {
+            json!(null)
+        };
         let report = run_suite_with_services(
             || app(&counts, true, false),
             TestSuite::new().case(websocket_case()),
             options(),
             services("echo", echo_exchange(expected)),
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
         assert_eq!(report.runtime_errors, 0);
-        assert_eq!(report.cases[0].result, if matches { CaseResult::Passed } else { CaseResult::Failed });
+        assert_eq!(
+            report.cases[0].result,
+            if matches {
+                CaseResult::Passed
+            } else {
+                CaseResult::Failed
+            }
+        );
         assert_eq!(report.cases[0].actual, Some(101));
         assert_eq!(counts.starts.load(Ordering::SeqCst), 1);
         assert_eq!(counts.stops.load(Ordering::SeqCst), 1);
         assert_eq!(counts.setup.load(Ordering::SeqCst), 1);
         assert_eq!(counts.teardown.load(Ordering::SeqCst), 1);
-        assert!(!serde_json::to_string(&report).unwrap().contains("private-message"));
+        assert!(!serde_json::to_string(&report)
+            .unwrap()
+            .contains("private-message"));
     }
 }
 
@@ -180,9 +201,14 @@ async fn websocket_get_requires_write_opt_in_and_isolation_before_start() {
         let report = run_suite_with_services(
             || app(&counts, isolated, false),
             TestSuite::new().case(case),
-            RunOptions { allow_write, ..options() },
+            RunOptions {
+                allow_write,
+                ..options()
+            },
             services("echo", echo_exchange(json!(null))),
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
         assert_eq!(report.skipped, 1);
         assert_eq!(report.exit_code, 2);
         assert_eq!(counts.starts.load(Ordering::SeqCst), 0);
@@ -195,10 +221,24 @@ async fn real_sse_message_does_not_wait_for_stream_eof_and_shutdown_joins_produc
     let counts = Arc::new(Counts::default());
     let report = run_suite_with_services(
         || app(&counts, false, false),
-        TestSuite::new().case(TestFixture::new("events", RequestSpec::new("GET", "/events"), 200)),
-        RunOptions { allow_write: false, ..options() },
-        services("events", RealtimeExchange::Sse { receive: vec![json!({"value":7})] }),
-    ).await.unwrap();
+        TestSuite::new().case(TestFixture::new(
+            "events",
+            RequestSpec::new("GET", "/events"),
+            200,
+        )),
+        RunOptions {
+            allow_write: false,
+            ..options()
+        },
+        services(
+            "events",
+            RealtimeExchange::Sse {
+                receive: vec![json!({"value":7})],
+            },
+        ),
+    )
+    .await
+    .unwrap();
     assert_eq!(report.exit_code, 0);
     assert_eq!(report.cases[0].actual, Some(200));
     assert_eq!(counts.starts.load(Ordering::SeqCst), 1);
@@ -211,7 +251,9 @@ fn selected_fixture() -> (TestFixture, RealtimeExchange) {
     {
         (
             TestFixture::new("selected", RequestSpec::new("GET", "/events"), 200),
-            RealtimeExchange::Sse { receive: vec![json!({"value":7})] },
+            RealtimeExchange::Sse {
+                receive: vec![json!({"value":7})],
+            },
         )
     }
     #[cfg(all(feature = "websocket", not(feature = "sse")))]
@@ -230,9 +272,14 @@ async fn exchange_deadline_retains_runtime_failure_and_cleans_resources() {
     let report = run_suite_with_services(
         || app(&counts, true, true),
         TestSuite::new().case(case),
-        RunOptions { timeout_ms: 50, ..options() },
+        RunOptions {
+            timeout_ms: 50,
+            ..options()
+        },
         services("selected", exchange),
-    ).await.unwrap();
+    )
+    .await
+    .unwrap();
     assert_eq!(report.runtime_errors, 1);
     assert_eq!(report.exit_code, 3);
     assert_eq!(counts.starts.load(Ordering::SeqCst), 1);
@@ -256,9 +303,13 @@ async fn exchanges_reject_in_process_and_live_modes_before_resource_start() {
         let result = run_suite_with_services(
             || app(&counts, true, false),
             TestSuite::new().case(case),
-            RunOptions { local: false, ..options() },
+            RunOptions {
+                local: false,
+                ..options()
+            },
             services,
-        ).await;
+        )
+        .await;
         assert_eq!(result.unwrap_err().exit_code, 2);
         assert_eq!(counts.starts.load(Ordering::SeqCst), 0);
     }
@@ -279,19 +330,95 @@ fn exchange_documents_keep_v1_strictness_and_bound_messages() {
     assert!(format!("{services:?}").contains("REDACTED"));
     #[cfg(feature = "sse")]
     {
-        assert!(RunnerServices::new().with_realtime_exchange(
-            "oversized",
-            RealtimeExchange::Sse { receive: vec![json!("x".repeat(65_536))] },
-        ).is_err());
+        assert!(RunnerServices::new()
+            .with_realtime_exchange(
+                "oversized",
+                RealtimeExchange::Sse {
+                    receive: vec![json!("x".repeat(65_536))]
+                },
+            )
+            .is_err());
         assert!(RealtimeSuite::from_slice(
             br#"{"fixture_version":1,"cases":[],"exchanges":{"x":{"transport":"sse","receive":[1]},"x":{"transport":"sse","receive":[2]}}}"#,
         ).is_err());
     }
     #[cfg(feature = "websocket")]
-    assert!(RunnerServices::new().with_realtime_exchange(
-        "empty",
-        RealtimeExchange::WebSocket { send: Vec::new(), receive: Vec::new() },
-    ).is_err());
+    assert!(RunnerServices::new()
+        .with_realtime_exchange(
+            "empty",
+            RealtimeExchange::WebSocket {
+                send: Vec::new(),
+                receive: Vec::new()
+            },
+        )
+        .is_err());
+}
+
+#[tokio::test]
+async fn successful_stream_without_exchange_is_incomplete_before_resource_start() {
+    for local in [false, true] {
+        let counts = Arc::new(Counts::default());
+        let (case, _) = selected_fixture();
+        let report = run_suite_with_services(
+            || app(&counts, true, false),
+            TestSuite::new().case(case),
+            RunOptions { local, ..options() },
+            RunnerServices::new(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(report.exit_code, 2);
+        assert_eq!(report.skipped, 1);
+        assert_eq!(report.cases[0].error_code, Some("realtime_exchange_required"));
+        assert_eq!(counts.starts.load(Ordering::SeqCst), 0);
+        assert_eq!(counts.active.load(Ordering::SeqCst), 0);
+    }
+}
+
+#[tokio::test]
+async fn autogenerated_stream_smoke_cannot_claim_message_coverage() {
+    let counts = Arc::new(Counts::default());
+    let report = run_suite_with_services(
+        || app(&counts, true, false),
+        TestSuite::new(),
+        RunOptions {
+            include_smoke: true,
+            ..options()
+        },
+        RunnerServices::new(),
+    )
+    .await
+    .unwrap();
+    let streams = usize::from(cfg!(feature = "websocket")) + usize::from(cfg!(feature = "sse"));
+    assert_eq!(
+        report
+            .cases
+            .iter()
+            .filter(|case| case.error_code == Some("realtime_exchange_required"))
+            .count(),
+        streams,
+    );
+    assert_eq!(report.exit_code, 2);
+    assert_eq!(counts.starts.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn negative_http_fixture_for_stream_still_exercises_middleware() {
+    let counts = Arc::new(Counts::default());
+    let (mut case, _) = selected_fixture();
+    case.request.method = "HEAD".into();
+    case.expected = 405;
+    let report = run_suite_with_services(
+        || app(&counts, true, false),
+        TestSuite::new().case(case),
+        options(),
+        RunnerServices::new(),
+    ).await.unwrap();
+    assert_eq!(report.exit_code, 0);
+    assert_eq!(report.cases[0].actual, Some(405));
+    assert_eq!(counts.starts.load(Ordering::SeqCst), 1);
+    assert_eq!(counts.stops.load(Ordering::SeqCst), 1);
+    assert_eq!(counts.active.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test]
@@ -314,15 +441,21 @@ async fn embedded_cli_reads_additive_exchange_document_and_uses_same_runner() {
             let _ = std::fs::remove_file(&self.0);
         }
     }
-    let file = FixtureFile(std::env::temp_dir().join(format!(
-        "apikit-realtime-{}.json", uuid::Uuid::new_v4(),
-    )));
+    let file = FixtureFile(
+        std::env::temp_dir().join(format!("apikit-realtime-{}.json", uuid::Uuid::new_v4(),)),
+    );
     std::fs::write(&file.0, serde_json::to_vec(&document).unwrap()).unwrap();
     let counts = Arc::new(Counts::default());
     let args = vec![
-        "fixture".to_owned(), "test".into(), "--case".into(), "selected".into(),
-        "--local".into(), "--allow-write".into(), "--fixtures".into(),
-        file.0.to_str().unwrap().into(), "--json".into(),
+        "fixture".to_owned(),
+        "test".into(),
+        "--case".into(),
+        "selected".into(),
+        "--local".into(),
+        "--allow-write".into(),
+        "--fixtures".into(),
+        file.0.to_str().unwrap().into(),
+        "--json".into(),
     ];
     let (builtin, exchange) = selected_fixture();
     let mut unused_builtin = builtin.clone();
@@ -330,7 +463,8 @@ async fn embedded_cli_reads_additive_exchange_document_and_uses_same_runner() {
     let wrong_exchange = match exchange {
         #[cfg(feature = "websocket")]
         RealtimeExchange::WebSocket { send, .. } => RealtimeExchange::WebSocket {
-            send, receive: vec![json!("built-in expectation must be replaced")],
+            send,
+            receive: vec![json!("built-in expectation must be replaced")],
         },
         #[cfg(feature = "sse")]
         RealtimeExchange::Sse { .. } => RealtimeExchange::Sse {
@@ -338,13 +472,15 @@ async fn embedded_cli_reads_additive_exchange_document_and_uses_same_runner() {
         },
     };
     let builtin_services = services("selected", wrong_exchange.clone())
-        .with_realtime_exchange("unused_builtin", wrong_exchange).unwrap();
+        .with_realtime_exchange("unused_builtin", wrong_exchange)
+        .unwrap();
     let code = apikit_cli::run_with_factory_services_from(
         || app(&counts, true, false),
         TestSuite::new().case(builtin).case(unused_builtin),
         builtin_services,
         args,
-    ).await;
+    )
+    .await;
     assert_eq!(code, 0);
     assert_eq!(counts.starts.load(Ordering::SeqCst), 1);
     assert_eq!(counts.stops.load(Ordering::SeqCst), 1);

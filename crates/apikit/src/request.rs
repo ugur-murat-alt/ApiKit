@@ -313,10 +313,9 @@ pub(crate) async fn manage(
                             "Real-time connections require GET.",
                         )
                         .into_response();
-                        response.headers_mut().insert(
-                            axum::http::header::ALLOW,
-                            HeaderValue::from_static("GET"),
-                        );
+                        response
+                            .headers_mut()
+                            .insert(axum::http::header::ALLOW, HeaderValue::from_static("GET"));
                         return response;
                     }
                     let principal = request.extensions().get::<PrincipalContext>().cloned();
@@ -463,9 +462,7 @@ pub(crate) async fn manage(
         .extensions_mut()
         .remove::<crate::realtime::Connected>()
     {
-        if outcome == "completed"
-            && runtime.connection_success == Some(status.as_u16())
-            && !is_head
+        if outcome == "completed" && runtime.connection_success == Some(status.as_u16()) && !is_head
         {
             // The private handoff marker cannot be supplied through HTTP. Its
             // commit opens the already-owned worker after every handshake check

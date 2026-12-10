@@ -33,7 +33,7 @@ impl<I: Send, O: Serialize + Send> WebSocketConnection<I, O> {
         self.context.check()?;
         tokio::select! {
             biased;
-            _ = self.context.cancellation.cancelled() => Err(ConnectionError::Cancelled),
+            _ = self.context.cancellation.cancelled() => Err(self.context.cancellation_error()),
             _ = tokio::time::sleep_until(self.context.deadline) => Err(ConnectionError::Expired),
             message = self.incoming.recv() => {
                 self.context.check()?;
@@ -81,12 +81,18 @@ where
             let _cancel_on_drop = cancel_on_drop;
             let result = async {
                 admission.wait_accepted(&task).await?;
+                // The response is committed: native upgrade gets a separate,
+                // finite handoff budget within the connection lifetime.
+                let upgrade_deadline = admission
+                    .context
+                    .deadline
+                    .min(Instant::now() + admission.policy.send_timeout);
                 let socket = tokio::select! {
                     biased;
-                    _ = admission.context.cancellation.cancelled() => return Err(ConnectionError::Cancelled),
+                    _ = admission.context.cancellation.cancelled() => return Err(admission.context.cancellation_error()),
                     _ = task.cancelled() => return Err(ConnectionError::Cancelled),
-                    _ = tokio::time::sleep_until(admission.handshake_deadline) => return Err(ConnectionError::Expired),
                     socket = receiver => socket.map_err(|_| ConnectionError::Closed)?,
+                    _ = tokio::time::sleep_until(upgrade_deadline) => return Err(ConnectionError::Expired),
                 };
                 run(socket, state, &admission, &task, handler).await
             }
@@ -177,7 +183,7 @@ where
             // IO is selected fairly so a busy sender cannot starve reads or Ping.
             let event = tokio::select! {
                 biased;
-                _ = admission.context.cancellation.cancelled() => return Err(ConnectionError::Cancelled),
+                _ = admission.context.cancellation.cancelled() => return Err(admission.context.cancellation_error()),
                 _ = task.cancelled() => return Err(ConnectionError::Cancelled),
                 _ = tokio::time::sleep_until(admission.context.deadline) => return Err(ConnectionError::Expired),
                 _ = tokio::time::sleep_until(flushing_deadline), if drain_deadline.is_some() => {
@@ -274,7 +280,13 @@ where
     drop(application);
     drop(incoming);
     outgoing.close();
-    close_socket(&mut socket, result.as_ref().err().copied(), peer_closed, admission.policy.send_timeout).await;
+    close_socket(
+        &mut socket,
+        result.as_ref().err().copied(),
+        peer_closed,
+        admission.policy.send_timeout,
+    )
+    .await;
     result
 }
 
@@ -299,13 +311,17 @@ async fn io_budget(
         .min(Instant::now() + admission.policy.send_timeout);
     tokio::select! {
         biased;
-        _ = admission.context.cancellation.cancelled() => Err(ConnectionError::Cancelled),
+        _ = admission.context.cancellation.cancelled() => Err(admission.context.cancellation_error()),
         _ = task.cancelled() => Err(ConnectionError::Cancelled),
         result = tokio::time::timeout_at(deadline, operation) => {
             match result {
                 Ok(Ok(())) => admission.context.check(),
                 Ok(Err(_)) => Err(ConnectionError::Closed),
-                Err(_) => Err(ConnectionError::Backpressure),
+                Err(_) => Err(if Instant::now() >= admission.context.deadline {
+                    ConnectionError::Expired
+                } else {
+                    ConnectionError::Backpressure
+                }),
             }
         }
     }
@@ -334,7 +350,14 @@ async fn close_socket(
             _ => 1008,
         };
         let reason = error.map_or("realtime_complete", ConnectionError::code);
-        if socket.send(Message::Close(Some(CloseFrame { code, reason: reason.into() }))).await.is_ok() {
+        if socket
+            .send(Message::Close(Some(CloseFrame {
+                code,
+                reason: reason.into(),
+            })))
+            .await
+            .is_ok()
+        {
             while let Some(Ok(message)) = socket.recv().await {
                 if matches!(message, Message::Close(_)) {
                     break;

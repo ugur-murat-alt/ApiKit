@@ -1,8 +1,6 @@
 //! Bounded real-connection exchanges for the existing fixture runner.
 //! Exchange payloads are assertions, never report or tracing content.
-use crate::{
-    inputs, transport::ResponseData, RequestSpec, RunnerError, RunnerServices, TestSuite,
-};
+use crate::{inputs, transport::ResponseData, RequestSpec, RunnerError, RunnerServices, TestSuite};
 use apikit::axum::{
     body::Body,
     http::{HeaderMap, Request},
@@ -100,9 +98,11 @@ impl RealtimeExchange {
                 "use exchange receive values for message assertions; HTTP body assertions do not describe a stream",
             ));
         }
-        if request.headers.keys().any(|name| {
-            name.to_ascii_lowercase().starts_with("sec-websocket-")
-        }) {
+        if request
+            .headers
+            .keys()
+            .any(|name| name.to_ascii_lowercase().starts_with("sec-websocket-"))
+        {
             return Err(RunnerError::usage(
                 "WebSocket handshake headers are owned by the native test client",
             ));
@@ -114,7 +114,9 @@ impl RealtimeExchange {
 fn check_json_bounds(value: &Value, depth: usize, nodes: &mut usize) -> Result<(), RunnerError> {
     *nodes += 1;
     if depth > 64 || *nodes > 4096 {
-        return Err(RunnerError::usage("realtime JSON exceeds nesting or node limits"));
+        return Err(RunnerError::usage(
+            "realtime JSON exceeds nesting or node limits",
+        ));
     }
     match value {
         Value::Array(values) => {
@@ -164,15 +166,29 @@ impl RealtimeSuite {
         if bytes.len() > inputs::MAX_INPUT {
             return Err(RunnerError::usage("fixture file exceeds CLI limit"));
         }
-        let document: FixtureDocument = serde_json::from_slice(bytes)
-            .map_err(|_| RunnerError::usage("invalid fixture document or unavailable exchange transport"))?;
-        let FixtureDocument { fixture_version, dependency_map_complete, cases, exchanges } = document;
+        let document: FixtureDocument = serde_json::from_slice(bytes).map_err(|_| {
+            RunnerError::usage("invalid fixture document or unavailable exchange transport")
+        })?;
+        let FixtureDocument {
+            fixture_version,
+            dependency_map_complete,
+            cases,
+            exchanges,
+        } = document;
         let replaces_registered = exchanges.is_some();
         let exchanges = exchanges.unwrap_or_default();
-        let suite = TestSuite { fixture_version, dependency_map_complete, cases };
+        let suite = TestSuite {
+            fixture_version,
+            dependency_map_complete,
+            cases,
+        };
         suite.validate()?;
         validate_inventory(&suite, &exchanges)?;
-        Ok(Self { suite, exchanges, replaces_registered })
+        Ok(Self {
+            suite,
+            exchanges,
+            replaces_registered,
+        })
     }
 
     pub(crate) fn replaces_registered(&self) -> bool {
@@ -210,7 +226,10 @@ fn optional_unique_exchanges<'de, D: serde::Deserializer<'de>>(
         fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
             formatter.write_str("a bounded map of unique fixture IDs")
         }
-        fn visit_map<M: serde::de::MapAccess<'de>>(self, mut map: M) -> Result<Self::Value, M::Error> {
+        fn visit_map<M: serde::de::MapAccess<'de>>(
+            self,
+            mut map: M,
+        ) -> Result<Self::Value, M::Error> {
             let mut values = BTreeMap::new();
             while let Some((id, exchange)) = map.next_entry::<String, RealtimeExchange>()? {
                 if values.len() >= MAX_EXCHANGES || values.insert(id, exchange).is_some() {
@@ -232,8 +251,13 @@ pub(crate) fn validate_inventory(
     }
     let mut bytes = 0usize;
     for (id, exchange) in exchanges {
-        let case = suite.cases.iter().find(|case| case.id == *id)
-            .ok_or_else(|| RunnerError::usage("realtime exchange refers to an unknown fixture ID"))?;
+        let case = suite
+            .cases
+            .iter()
+            .find(|case| case.id == *id)
+            .ok_or_else(|| {
+                RunnerError::usage("realtime exchange refers to an unknown fixture ID")
+            })?;
         bytes = bytes.saturating_add(exchange.validate()?);
         if bytes > 16 * 1024 * 1024 {
             return Err(RunnerError::usage("realtime suite payloads exceed 16 MiB"));
@@ -256,9 +280,7 @@ pub(crate) async fn dispatch(
             websocket(parts, address, send, receive, started).await
         }
         #[cfg(feature = "sse")]
-        RealtimeExchange::Sse { receive } => {
-            sse(parts, address, receive, started).await
-        }
+        RealtimeExchange::Sse { receive } => sse(parts, address, receive, started).await,
     }
 }
 
@@ -269,8 +291,11 @@ fn response(
     failures: Vec<String>,
 ) -> Result<ResponseData, String> {
     if headers.len() > 128
-        || headers.iter().map(|(name, value)| name.as_str().len() + value.as_bytes().len())
-            .sum::<usize>() > 64 * 1024
+        || headers
+            .iter()
+            .map(|(name, value)| name.as_str().len() + value.as_bytes().len())
+            .sum::<usize>()
+            > 64 * 1024
     {
         return Err("realtime handshake headers exceed CLI limit".into());
     }
@@ -318,7 +343,12 @@ async fn websocket(
         match tokio_tungstenite::connect_async_with_config(request, Some(config), true).await {
             Ok(connection) => connection,
             Err(Error::Http(handshake)) => {
-                return response(handshake.status().as_u16(), handshake.headers().clone(), started, Vec::new());
+                return response(
+                    handshake.status().as_u16(),
+                    handshake.headers().clone(),
+                    started,
+                    Vec::new(),
+                );
             }
             Err(_) => return Err("loopback WebSocket handshake failed".into()),
         };
@@ -328,7 +358,9 @@ async fn websocket(
     for value in send {
         let text = serde_json::to_string(value)
             .map_err(|_| "could not encode WebSocket fixture message")?;
-        socket.send(Message::Text(text.into())).await
+        socket
+            .send(Message::Text(text.into()))
+            .await
             .map_err(|_| "loopback WebSocket send failed")?;
     }
     let mut messages = 0usize;
@@ -349,7 +381,10 @@ async fn websocket(
                 messages += 1;
             }
             Some(Ok(Message::Binary(_))) => {
-                failures.push(format!("realtime message {} was not JSON text", messages + 1));
+                failures.push(format!(
+                    "realtime message {} was not JSON text",
+                    messages + 1
+                ));
                 messages += 1;
             }
             Some(Ok(Message::Ping(_) | Message::Pong(_))) => {
@@ -357,7 +392,10 @@ async fn websocket(
                 if controls > 128 {
                     return Err("WebSocket control-frame limit exceeded".into());
                 }
-                socket.flush().await.map_err(|_| "WebSocket control response failed")?;
+                socket
+                    .flush()
+                    .await
+                    .map_err(|_| "WebSocket control response failed")?;
             }
             Some(Ok(Message::Close(_))) | None => {
                 closed = true;
@@ -383,7 +421,8 @@ async fn websocket(
                 }
             }
             match message {
-                None | Some(Ok(Message::Close(_)))
+                None
+                | Some(Ok(Message::Close(_)))
                 | Some(Err(Error::ConnectionClosed | Error::AlreadyClosed)) => break,
                 Some(Ok(_)) => {
                     controls += 1;
@@ -391,7 +430,9 @@ async fn websocket(
                         return Err("WebSocket close-frame limit exceeded".into());
                     }
                 }
-                Some(Err(_)) => return Err("loopback WebSocket close acknowledgement failed".into()),
+                Some(Err(_)) => {
+                    return Err("loopback WebSocket close acknowledgement failed".into())
+                }
             }
         }
     } else {
@@ -425,7 +466,8 @@ async fn sse(
     let mut received = client
         .get(format!("http://{address}{}", parts.uri))
         .headers(parts.headers)
-        .send().await
+        .send()
+        .await
         .map_err(|_| "loopback SSE handshake failed")?;
     let status = received.status().as_u16();
     let headers = received.headers().clone();
@@ -433,10 +475,12 @@ async fn sse(
     if status != 200 {
         return response(status, headers, started, failures);
     }
-    let media = headers.get("content-type")
+    let media = headers
+        .get("content-type")
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.split(';').next())
-        .unwrap_or("").trim();
+        .unwrap_or("")
+        .trim();
     if !media.eq_ignore_ascii_case("text/event-stream") {
         failures.push("SSE handshake did not declare text/event-stream".into());
         return response(status, headers, started, failures);
@@ -444,7 +488,11 @@ async fn sse(
     let mut parser = SseMessages::default();
     let mut bytes = 0usize;
     while parser.received < receive.len() {
-        let Some(chunk) = received.chunk().await.map_err(|_| "loopback SSE body failed")? else {
+        let Some(chunk) = received
+            .chunk()
+            .await
+            .map_err(|_| "loopback SSE body failed")?
+        else {
             failures.push("SSE stream ended before all expected messages".into());
             break;
         };
@@ -474,7 +522,12 @@ struct SseMessages {
 
 #[cfg(feature = "sse")]
 impl SseMessages {
-    fn feed(&mut self, bytes: &[u8], expected: &[Value], failures: &mut Vec<String>) -> Result<(), String> {
+    fn feed(
+        &mut self,
+        bytes: &[u8],
+        expected: &[Value],
+        failures: &mut Vec<String>,
+    ) -> Result<(), String> {
         for &byte in bytes {
             if self.received == expected.len() {
                 break;
@@ -498,7 +551,11 @@ impl SseMessages {
         Ok(())
     }
 
-    fn finish_line(&mut self, expected: &[Value], failures: &mut Vec<String>) -> Result<(), String> {
+    fn finish_line(
+        &mut self,
+        expected: &[Value],
+        failures: &mut Vec<String>,
+    ) -> Result<(), String> {
         let mut line = std::mem::take(&mut self.line);
         if !self.first_line {
             self.first_line = true;
@@ -509,7 +566,12 @@ impl SseMessages {
         if line.is_empty() {
             if !self.data.is_empty() {
                 self.data.pop();
-                compare_message(&self.data, &expected[self.received], self.received, failures);
+                compare_message(
+                    &self.data,
+                    &expected[self.received],
+                    self.received,
+                    failures,
+                );
                 self.received += 1;
                 self.data.clear();
             }
@@ -522,7 +584,8 @@ impl SseMessages {
                 value = &value[1..];
             }
             if field == b"data" {
-                if value.len().saturating_add(1) > MAX_MESSAGE_BYTES.saturating_sub(self.data.len()) {
+                if value.len().saturating_add(1) > MAX_MESSAGE_BYTES.saturating_sub(self.data.len())
+                {
                     return Err("SSE message exceeds 64 KiB".into());
                 }
                 self.data.extend_from_slice(value);
@@ -548,8 +611,12 @@ mod tests {
             let mut parser = SseMessages::default();
             let mut failures = Vec::new();
             let expected = [json!({"value": 7}), json!(9)];
-            parser.feed(&wire[..split], &expected, &mut failures).unwrap();
-            parser.feed(&wire[split..], &expected, &mut failures).unwrap();
+            parser
+                .feed(&wire[..split], &expected, &mut failures)
+                .unwrap();
+            parser
+                .feed(&wire[split..], &expected, &mut failures)
+                .unwrap();
             assert_eq!(parser.received, 2);
             assert!(failures.is_empty());
         }

@@ -2,9 +2,9 @@
 use crate::LiveTarget;
 #[cfg(any(feature = "websocket", feature = "sse"))]
 use crate::{RealtimeExchange, RunnerError};
+use apikit::secrets::{EnvironmentSecretProvider, SecretProvider};
 #[cfg(any(feature = "websocket", feature = "sse"))]
 use std::collections::BTreeMap;
-use apikit::secrets::{EnvironmentSecretProvider, SecretProvider};
 use std::sync::Arc;
 
 #[derive(Clone)]
@@ -43,11 +43,17 @@ impl RunnerServices {
         exchange: RealtimeExchange,
     ) -> Result<Self, RunnerError> {
         let id = id.into();
-        if id.is_empty() || id.len() > 128 || self.exchanges.len() >= 1024
-            || !id.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"._:-/{}".contains(&byte))
+        if id.is_empty()
+            || id.len() > 128
+            || self.exchanges.len() >= 1024
+            || !id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"._:-/{}".contains(&byte))
             || self.exchanges.contains_key(&id)
         {
-            return Err(RunnerError::usage("invalid or duplicate realtime fixture ID"));
+            return Err(RunnerError::usage(
+                "invalid or duplicate realtime fixture ID",
+            ));
         }
         exchange.validate()?;
         self.exchanges.insert(id, exchange);

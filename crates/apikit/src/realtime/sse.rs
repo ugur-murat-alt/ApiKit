@@ -97,7 +97,7 @@ where
                     tokio::select! {
                         biased;
                         _ = body_done.cancelled() => return Ok(()),
-                        _ = admission.context.cancellation.cancelled() => return Err(ConnectionError::Cancelled),
+                        _ = admission.context.cancellation.cancelled() => return Err(admission.context.cancellation_error()),
                         _ = task.cancelled() => return Err(ConnectionError::Cancelled),
                         _ = tokio::time::sleep_until(admission.context.deadline) => return Err(ConnectionError::Expired),
                         _ = tokio::time::sleep_until(flushing_deadline), if drain_deadline.is_some() => {
@@ -134,7 +134,7 @@ where
             }
             let result = tokio::select! {
                 biased;
-                _ = state.admission.context.cancellation.cancelled() => Err(ConnectionError::Cancelled),
+                _ = state.admission.context.cancellation.cancelled() => Err(state.admission.context.cancellation_error()),
                 _ = tokio::time::sleep_until(state.admission.context.deadline) => Err(ConnectionError::Expired),
                 _ = state.activity.idle(state.admission.policy.idle_timeout) => Err(ConnectionError::IdleTimeout),
                 _ = state.producer_done.cancelled(), if !state.draining => {

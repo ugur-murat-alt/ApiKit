@@ -662,11 +662,11 @@ impl Api {
             + 'static,
         Fut: Future<Output = Result<(), crate::realtime::ConnectionError>> + Send + 'static,
     {
-        let handler = move |
-            axum::extract::State(state): axum::extract::State<AppState>,
-            axum::Extension(admission): axum::Extension<crate::realtime::ConnectionAdmission>,
-            upgrade: axum::extract::ws::WebSocketUpgrade,
-        | {
+        let handler = move |axum::extract::State(state): axum::extract::State<AppState>,
+                            axum::Extension(admission): axum::Extension<
+            crate::realtime::ConnectionAdmission,
+        >,
+                            upgrade: axum::extract::ws::WebSocketUpgrade| {
             let callback = callback.clone();
             async move {
                 crate::realtime::websocket::upgrade::<I, O, F, Fut>(
@@ -730,21 +730,15 @@ impl Api {
     ) -> Self
     where
         O: serde::Serialize + Send + 'static,
-        F: Fn(AppState, crate::realtime::SseConnection<O>) -> Fut
-            + Clone
-            + Send
-            + Sync
-            + 'static,
+        F: Fn(AppState, crate::realtime::SseConnection<O>) -> Fut + Clone + Send + Sync + 'static,
         Fut: Future<Output = Result<(), crate::realtime::ConnectionError>> + Send + 'static,
     {
-        let handler = move |
-            axum::extract::State(state): axum::extract::State<AppState>,
-            axum::Extension(admission): axum::Extension<crate::realtime::ConnectionAdmission>,
-        | {
+        let handler = move |axum::extract::State(state): axum::extract::State<AppState>,
+                            axum::Extension(admission): axum::Extension<
+            crate::realtime::ConnectionAdmission,
+        >| {
             let callback = callback.clone();
-            async move {
-                crate::realtime::sse::connect::<O, F, Fut>(state, admission, callback)
-            }
+            async move { crate::realtime::sse::connect::<O, F, Fut>(state, admission, callback) }
         };
         self.routes.push(Registered {
             router: on(endpoint.method.filter(), handler),
@@ -774,11 +768,7 @@ impl Api {
     ) -> Self
     where
         O: serde::Serialize + Send + 'static,
-        F: Fn(AppState, crate::realtime::SseConnection<O>) -> Fut
-            + Clone
-            + Send
-            + Sync
-            + 'static,
+        F: Fn(AppState, crate::realtime::SseConnection<O>) -> Fut + Clone + Send + Sync + 'static,
         Fut: Future<Output = Result<(), crate::realtime::ConnectionError>> + Send + 'static,
     {
         let mut api = self.sse(endpoint, policy, callback);
@@ -905,8 +895,7 @@ impl Api {
             #[cfg(any(feature = "websocket", feature = "sse"))]
             if let Some(connection) = &route.connection {
                 connection.policy.check()?;
-                if e.method != crate::HttpMethod::Get
-                    || e.success != connection.transport.success()
+                if e.method != crate::HttpMethod::Get || e.success != connection.transport.success()
                 {
                     return Err(AppError::Invalid(
                         "realtime endpoint requires GET and its declared transport success status"

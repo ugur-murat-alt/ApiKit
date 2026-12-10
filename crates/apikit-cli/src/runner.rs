@@ -375,6 +375,8 @@ pub(crate) async fn run_with_api_services(
     }
     api.check().map_err(|_| RunnerError::configuration())?;
     let endpoints = api.endpoints();
+    #[cfg(any(feature = "websocket", feature = "sse"))]
+    let connections = api.connection_contracts();
     let expected_inventory =
         serde_json::to_value(&endpoints).map_err(|_| RunnerError::configuration())?;
     #[cfg(any(feature = "websocket", feature = "sse"))]
@@ -436,6 +438,14 @@ pub(crate) async fn run_with_api_services(
             ));
         }
         let endpoint = find_endpoint(&endpoints, &fixture.request.method, &fixture.request.path);
+        #[cfg(any(feature = "websocket", feature = "sse"))]
+        let successful_realtime = endpoint.is_some_and(|endpoint| {
+            fixture.expected == endpoint.success
+                && connections.iter().any(|connection| {
+                    connection.endpoint.method == endpoint.method
+                        && connection.endpoint.path == endpoint.path
+                })
+        });
         let path = endpoint
             .map(|endpoint| endpoint.path.clone())
             .unwrap_or_else(|| "<unmatched>".into());
@@ -459,7 +469,8 @@ pub(crate) async fn run_with_api_services(
             PreparedChecks::new(&checks, None)
         } else {
             PreparedChecks::for_endpoint(&checks, endpoint, fixture.expected)
-        }.map_err(RunnerError::usage)?;
+        }
+        .map_err(RunnerError::usage)?;
         let has_steps = !fixture.setup.is_empty() || !fixture.teardown.is_empty();
         if has_steps && (services.live.is_some() || factory.is_none()) {
             return Err(RunnerError::usage("fixture setup/teardown requires a local per-case factory; live and shared modes cannot execute steps"));
@@ -470,11 +481,22 @@ pub(crate) async fn run_with_api_services(
                 .map_err(RunnerError::usage)?;
         }
         #[cfg(any(feature = "websocket", feature = "sse"))]
-        let sends = exchange.as_ref().is_some_and(crate::RealtimeExchange::requires_write);
+        let sends = exchange
+            .as_ref()
+            .is_some_and(crate::RealtimeExchange::requires_write);
         #[cfg(not(any(feature = "websocket", feature = "sse")))]
         let sends = false;
         let read_only = fixture.request.read_only() && !has_steps && !sends;
         case.reason = fixture.skip;
+        #[cfg(any(feature = "websocket", feature = "sse"))]
+        if case.reason.is_none() && successful_realtime && exchange.is_none() {
+            case.reason =
+                Some("successful realtime coverage requires an explicit message exchange".into());
+            case.error_code = Some("realtime_exchange_required");
+            case.hint = Some(
+                "Add a RealtimeExchange for this fixture and run with --local; WebSocket also requires isolated resources and --allow-write.",
+            );
+        }
         if case.reason.is_none() && services.live.is_some() && !fixture.request.read_only() {
             case.reason = Some("live tests are read-only; mutating methods are blocked".into());
             case.error_code = Some("live_write_blocked");
@@ -713,7 +735,8 @@ async fn execute_case_plan(
     #[cfg(any(feature = "websocket", feature = "sse"))]
     if let Some(exchange) = &plan.exchange {
         let Some(listener) = listener else {
-            plan.case.runtime_error("realtime fixture has no owned loopback listener");
+            plan.case
+                .runtime_error("realtime fixture has no owned loopback listener");
             return;
         };
         let result = transport::dispatch_exchange(
@@ -723,13 +746,21 @@ async fn execute_case_plan(
             Some(running.clone()),
             listener.clone(),
             exchange,
-        ).await;
+        )
+        .await;
         record_response(&mut plan.case, &plan.checks, result, &request.redactor);
         return;
     }
     execute_plan(
-        &mut plan.case, &plan.checks, running, request, local, deadline, listener,
-    ).await;
+        &mut plan.case,
+        &plan.checks,
+        running,
+        request,
+        local,
+        deadline,
+        listener,
+    )
+    .await;
 }
 
 async fn execute_plan(

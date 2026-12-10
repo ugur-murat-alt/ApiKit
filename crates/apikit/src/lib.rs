@@ -21,9 +21,9 @@ mod pagination;
 mod policy;
 #[cfg(feature = "rate-limit")]
 pub mod rate_limit;
-mod request;
 #[cfg(any(feature = "websocket", feature = "sse"))]
 pub mod realtime;
+mod request;
 pub mod resilience;
 #[cfg(feature = "schema-validation")]
 mod schema_validation;

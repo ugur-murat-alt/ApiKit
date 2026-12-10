@@ -534,3 +534,5 @@ Live and in-process modes reject exchanges before setup. Actual native handshake
 and bounded messages are checked without payloads in reports. Existing public
 fixture structs and report v1 remain compatible. See [the complete example and
 JSON shape](REALTIME.md#executable-example-and-cli-tests).
+
+A successful realtime route fixture (including generated smoke) without an explicit exchange is reported as skipped with `realtime_exchange_required`, an actionable hint, and incomplete exit code 2 before credentials or resources start. Negative handshake HTTP fixtures still exercise the normal middleware path.

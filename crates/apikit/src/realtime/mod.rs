@@ -88,7 +88,9 @@ impl ConnectionPolicy {
                 };
                 !matches!(uri.scheme_str(), Some("http" | "https"))
                     || uri.authority().is_none()
-                    || uri.path_and_query().is_some_and(|value| value.as_str() != "/")
+                    || uri
+                        .path_and_query()
+                        .is_some_and(|value| value.as_str() != "/")
                     || origin.ends_with('/')
             });
         if invalid_duration
@@ -104,7 +106,9 @@ impl ConnectionPolicy {
                 .is_none_or(|bytes| bytes > 64 * 1024 * 1024)
             || invalid_origin
         {
-            return Err(AppError::Invalid("invalid realtime connection policy".into()));
+            return Err(AppError::Invalid(
+                "invalid realtime connection policy".into(),
+            ));
         }
         Ok(())
     }
@@ -168,12 +172,16 @@ impl ConnectionError {
         match self {
             Self::Closed => OperationOutcome::Success,
             Self::Cancelled => OperationOutcome::Cancelled,
-            Self::Expired | Self::IdleTimeout | Self::HeartbeatTimeout => OperationOutcome::Deadline,
+            Self::Expired | Self::IdleTimeout | Self::HeartbeatTimeout => {
+                OperationOutcome::Deadline
+            }
             Self::Capacity | Self::Backpressure => OperationOutcome::Rejected,
             Self::MessageTooLarge | Self::InvalidMessage | Self::Unauthorized | Self::Protocol => {
                 OperationOutcome::ClientError
             }
-            Self::Serialization | Self::Application | Self::InvalidBudget => OperationOutcome::Failure,
+            Self::Serialization | Self::Application | Self::InvalidBudget => {
+                OperationOutcome::Failure
+            }
         }
     }
 }
@@ -189,6 +197,7 @@ pub struct ConnectionContext {
     request_id: Arc<str>,
     deadline: Instant,
     cancellation: CancellationToken,
+    terminal: Arc<Mutex<Option<ConnectionError>>>,
     last_event_id: Option<Arc<str>>,
 }
 
@@ -218,13 +227,32 @@ impl ConnectionContext {
         self.cancellation.cancel();
     }
 
+    fn cancellation_error(&self) -> ConnectionError {
+        self.terminal
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .unwrap_or(ConnectionError::Cancelled)
+    }
+
+    fn fail(&self, error: ConnectionError) {
+        let mut terminal = self
+            .terminal
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if terminal.is_none() {
+            *terminal = Some(error);
+        }
+        drop(terminal);
+        self.cancellation.cancel();
+    }
+
     pub async fn cancelled(&self) {
         self.cancellation.cancelled().await;
     }
 
     pub fn check(&self) -> Result<(), ConnectionError> {
         if self.cancellation.is_cancelled() {
-            Err(ConnectionError::Cancelled)
+            Err(self.cancellation_error())
         } else if Instant::now() >= self.deadline
             || self
                 .principal
@@ -356,7 +384,10 @@ impl ConnectionRuntime {
                 "Invalid event cursor.",
             ));
         }
-        let observation = self.metrics.as_ref().map(|metrics| metrics.connection.start());
+        let observation = self
+            .metrics
+            .as_ref()
+            .map(|metrics| metrics.connection.start());
         let reject = |observation: Option<OperationObservation>| {
             if let Some(observation) = observation {
                 observation.finish(OperationOutcome::Rejected);
@@ -388,6 +419,7 @@ impl ConnectionRuntime {
             request_id: request_id.into(),
             deadline,
             cancellation: self.drain.child_token(),
+            terminal: Arc::new(Mutex::new(None)),
             last_event_id,
         };
         if context.check().is_err() {
@@ -460,12 +492,21 @@ impl ConnectionAdmission {
             biased;
             _ = self.context.cancellation.cancelled() => Err(ConnectionError::Cancelled),
             _ = task.cancelled() => Err(ConnectionError::Cancelled),
-            _ = tokio::time::sleep_until(self.handshake_deadline) => Err(ConnectionError::Expired),
+            // Only the request finalizer can accept, after checking its deadline.
+            // Scheduling the owned job later must not revive the HTTP budget.
             _ = self.accepted.cancelled() => self.context.check(),
+            _ = tokio::time::sleep_until(self.handshake_deadline) => Err(ConnectionError::Expired),
         }
     }
 
     fn finish(&self, result: &Result<(), ConnectionError>) {
+        let result = result.map_err(|error| {
+            if error == ConnectionError::Cancelled {
+                self.context.cancellation_error()
+            } else {
+                error
+            }
+        });
         let next = result.map_or_else(ConnectionError::outcome, |_| OperationOutcome::Success);
         let mut outcome = self
             .lease
@@ -583,14 +624,19 @@ impl<T: Serialize + Send> MessageSender<T> {
             .min(Instant::now() + self.policy.send_timeout);
         let permit = tokio::select! {
             biased;
-            _ = self.context.cancellation.cancelled() => return Err(ConnectionError::Cancelled),
+            _ = self.context.cancellation.cancelled() => return Err(self.context.cancellation_error()),
             result = tokio::time::timeout_at(deadline, self.sender.reserve()) => {
                 match result {
                     Ok(Ok(permit)) => permit,
                     Ok(Err(_)) => return Err(ConnectionError::Closed),
                     Err(_) => {
-                        self.context.cancel();
-                        return Err(ConnectionError::Backpressure);
+                        let error = if Instant::now() >= self.context.deadline {
+                            ConnectionError::Expired
+                        } else {
+                            ConnectionError::Backpressure
+                        };
+                        self.context.fail(error);
+                        return Err(error);
                     }
                 }
             }
@@ -706,7 +752,10 @@ mod tests {
     fn encoding_is_bounded_during_serialization_and_preserves_json() {
         assert_eq!(encode(&"hello", 7).unwrap(), "\"hello\"");
         assert_eq!(encode(&"hello", 6), Err(ConnectionError::MessageTooLarge));
-        assert_eq!(encode(&vec![0_u8; 1024], 32), Err(ConnectionError::MessageTooLarge));
+        assert_eq!(
+            encode(&vec![0_u8; 1024], 32),
+            Err(ConnectionError::MessageTooLarge)
+        );
     }
 
     #[test]
@@ -718,7 +767,12 @@ mod tests {
         policy.max_message_bytes = 16 * 1024 * 1024;
         assert!(policy.check().is_err());
         policy = ConnectionPolicy::default();
-        for invalid in ["*", "null", "https://example.test/path", "https://user@example.test"] {
+        for invalid in [
+            "*",
+            "null",
+            "https://example.test/path",
+            "https://user@example.test",
+        ] {
             policy.allowed_origins = vec![invalid.into()];
             assert!(policy.check().is_err());
         }
@@ -733,6 +787,77 @@ mod tests {
         assert!(SseEvent::new(1).event("change\r").is_err());
         assert!(SseEvent::new(1).id("x".repeat(257)).is_err());
         assert!(SseEvent::new(1).event("change").is_ok());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn committed_handoff_does_not_reuse_expired_http_deadline() {
+        let runtime = ConnectionRuntime::new(
+            ConnectionPolicy::default(),
+            CancellationToken::new(),
+            None,
+            "/handoff",
+        )
+        .unwrap();
+        let admission = runtime
+            .admit(
+                &HeaderMap::new(),
+                None,
+                TraceContext::new_root(),
+                "accepted".into(),
+                Instant::now() + Duration::from_millis(10),
+            )
+            .unwrap();
+        Connected::new(&admission).commit();
+        tokio::time::advance(Duration::from_millis(20)).await;
+        assert!(admission
+            .wait_accepted(&CancellationToken::new())
+            .await
+            .is_ok());
+        let pending = runtime
+            .admit(
+                &HeaderMap::new(),
+                None,
+                TraceContext::new_root(),
+                "pending".into(),
+                Instant::now() + Duration::from_millis(10),
+            )
+            .unwrap();
+        tokio::time::advance(Duration::from_millis(20)).await;
+        assert_eq!(
+            pending.wait_accepted(&CancellationToken::new()).await,
+            Err(ConnectionError::Expired),
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn queued_send_timeout_preserves_backpressure_reason() {
+        let policy = ConnectionPolicy {
+            queue_capacity: 1,
+            send_timeout: Duration::from_millis(10),
+            ..ConnectionPolicy::default()
+        };
+        let runtime =
+            ConnectionRuntime::new(policy, CancellationToken::new(), None, "/queue").unwrap();
+        let admission = runtime
+            .admit(
+                &HeaderMap::new(),
+                None,
+                TraceContext::new_root(),
+                "test".into(),
+                Instant::now() + Duration::from_secs(1),
+            )
+            .unwrap();
+        let (queue, _receiver) = mpsc::channel(1);
+        let sender = MessageSender {
+            sender: queue,
+            context: admission.context.clone(),
+            policy: admission.policy.clone(),
+            activity: Activity::new(),
+            marker: PhantomData,
+        };
+        sender.send(1_u8).await.unwrap();
+        assert_eq!(sender.send(2_u8).await, Err(ConnectionError::Backpressure));
+        assert_eq!(sender.context.check(), Err(ConnectionError::Backpressure));
     }
 
     #[test]
