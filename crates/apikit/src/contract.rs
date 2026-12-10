@@ -457,38 +457,49 @@ pub(crate) fn document_within_bounds(document: &Value) -> bool {
 }
 
 pub(crate) fn document_within_budget(document: &Value, byte_limit: usize) -> bool {
-    let mut pending = vec![(document, 0usize)];
-    let mut nodes = 0usize;
-    let mut bytes = 0usize;
-    while let Some((value, depth)) = pending.pop() {
-        nodes += 1;
-        if nodes > 16_384 || depth > 64 {
+    // The fixed depth bound limits this traversal to 65 nested visits. Walking one
+    // child at a time avoids allocating a work list proportional to the width
+    // of every validated request/response, without changing any document limit.
+    fn visit(
+        value: &Value,
+        depth: usize,
+        nodes: &mut usize,
+        bytes: &mut usize,
+        byte_limit: usize,
+    ) -> bool {
+        *nodes += 1;
+        if *nodes > 16_384 || depth > 64 {
             return false;
         }
         match value {
             Value::Object(object) => {
-                if object.len() > 16_384 {
+                if object.len() > 16_384 || (depth == 64 && !object.is_empty()) {
                     return false;
                 }
                 for (key, child) in object {
-                    bytes = bytes.saturating_add(key.len());
-                    pending.push((child, depth + 1));
+                    *bytes = bytes.saturating_add(key.len());
+                    if *bytes > byte_limit || !visit(child, depth + 1, nodes, bytes, byte_limit) {
+                        return false;
+                    }
                 }
             }
             Value::Array(array) => {
-                if array.len() > 16_384 {
+                if array.len() > 16_384 || (depth == 64 && !array.is_empty()) {
                     return false;
                 }
-                pending.extend(array.iter().map(|child| (child, depth + 1)));
+                if !array
+                    .iter()
+                    .all(|child| visit(child, depth + 1, nodes, bytes, byte_limit))
+                {
+                    return false;
+                }
             }
-            Value::String(value) => bytes = bytes.saturating_add(value.len()),
-            _ => bytes = bytes.saturating_add(32),
+            Value::String(value) => *bytes = bytes.saturating_add(value.len()),
+            _ => *bytes = bytes.saturating_add(32),
         }
-        if bytes > byte_limit {
-            return false;
-        }
+        *bytes <= byte_limit
     }
-    true
+    visit(document, 0, &mut 0, &mut 0, byte_limit)
 }
 
 fn valid_media(media: &str) -> bool {
@@ -999,5 +1010,51 @@ impl Api {
             "paths":paths, "components":{"schemas":components,"securitySchemes":schemes},
             "x-apikit-contract-status":"registered_metadata_only"}),
         )
+    }
+}
+
+#[cfg(test)]
+mod document_budget_tests {
+    use super::document_within_budget;
+    use serde_json::{json, Value};
+
+    #[test]
+    fn document_depth_and_node_boundaries_remain_inclusive() {
+        for object_layers in [false, true] {
+            for leaf in [Value::Null, json!([]), json!({})] {
+                let mut value = leaf;
+                for _ in 0..64 {
+                    value = if object_layers {
+                        json!({"x": value})
+                    } else {
+                        json!([value])
+                    };
+                }
+                assert!(document_within_budget(&value, usize::MAX));
+                assert!(!document_within_budget(&json!([value]), usize::MAX));
+            }
+        }
+        // The root counts as one node, independently of a container's width.
+        assert!(document_within_budget(
+            &json!(vec![Value::Null; 16_383]),
+            usize::MAX
+        ));
+        assert!(!document_within_budget(
+            &json!(vec![Value::Null; 16_384]),
+            usize::MAX
+        ));
+    }
+
+    #[test]
+    fn document_byte_budget_counts_sibling_keys_strings_and_scalars() {
+        let value = json!({"a": [true, "xy"], "bbbb": null});
+        // Five key bytes, two string bytes and two 32-byte scalar charges.
+        assert!(!document_within_budget(&value, 70));
+        assert!(document_within_budget(&value, 71));
+        assert!(!document_within_budget(&Value::Null, 31));
+        assert!(document_within_budget(&Value::Null, 32));
+        assert!(document_within_budget(&json!({}), 0));
+        assert!(document_within_budget(&json!([]), 0));
+        assert!(document_within_budget(&json!(""), 0));
     }
 }

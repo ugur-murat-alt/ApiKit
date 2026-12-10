@@ -1,0 +1,150 @@
+# APIKit threat model and defensive source review
+
+Review baseline: `c001c292b458a05eda96ca9e6a4959d29339b39d`, main after PR #16.
+Updated by the security/release-stability change, 2026-12-10.
+Scope: owned repository source, configuration and CI; existing and added isolated
+regressions. No production endpoint, external issuer, credential or third-party
+system was probed. This is a bounded source review, not certification or a claim
+that every vulnerability has been excluded. Exact CI evidence belongs in
+[VERIFICATION](../VERIFICATION.md).
+
+## Assets, actors and trust assumptions
+
+Assets are protected application data and effects; verified identity/tenant
+membership; provider credentials; cache/replay representations and uncertain
+idempotency evidence; finite request/resource capacity; release integrity and
+consumer compatibility. Application data classification, retention and business
+authorization remain deployment responsibilities.
+
+An untrusted HTTP caller can choose method, URL, headers, body and timing, reuse
+their own valid credentials, and originate concurrent requests. A credential for
+one principal or tenant does not grant another tenant's data. Remote dependency
+responses and DNS results are untrusted inputs inside administrator-approved
+origins. Repository contributions and dependency updates require review before
+becoming trusted build inputs.
+
+Application code, configured authenticators/authorizers, SecretProvider, custom
+OIDC document sources, authoritative resource-policy lookups and deployment
+configuration are trusted. `from_verified` and legacy `TrustedScope` are trusted
+application assertions, not cryptographic verifiers. This model does not promise
+isolation against malicious in-process application code, a compromised host,
+OS administrator, runtime termination or unauthorized production configuration.
+
+## Runtime boundaries
+
+```mermaid
+flowchart TD
+    Client["Untrusted HTTP caller"] --> Edge["Deployment TLS and ingress"]
+    Edge --> Request["APIKit request coordinator"]
+    CLI["Authorized CLI and isolated fixtures"] --> Request
+    Request --> Identity["Configured verifier and domain policy"]
+    Identity --> Providers["Secret and identity providers"]
+    Request --> Traffic["Scoped cache and idempotency"]
+    Traffic --> Stores["Owned Moka or Redis namespace"]
+    Request --> Domain["Application handler"]
+    Domain --> Adapters["Managed native adapters"]
+    Adapters --> Services["Approved data and HTTP services"]
+```
+
+The graph shows ownership, not an alternative request scheduler. The existing
+coordinator applies admission/global quota, verified identity, authorization,
+scoped quota, cache/idempotency, extraction and handler execution under one
+absolute deadline. The response retains its capacity lease until EOF/error/drop.
+TLS terminates outside the built-in plaintext listener. The deployment must
+restrict access to that listener; HTTP headers are never proof of a trusted
+proxy, principal, tenant or deadline.
+
+## Reviewed controls and remaining assumptions
+
+| Boundary / threat | Enforced control and source evidence | Remaining responsibility or limit |
+|---|---|---|
+| Forged identity or stale injected extensions | `request.rs` removes previous principals and verifier-managed scope. Verification, expiry, declared permission, typed policy, extra legacy hook and final expiry must all succeed. `app.rs` rejects protected routes without providers and incompatible metadata. | Custom verifier correctness and provider availability; no anonymous fallback after failure. |
+| Cross-tenant/object access | `crates/apikit-core/src/identity.rs` checks exact tenant and issuer-qualified owner identity, all-of permissions/roles and required resource context. `app.rs` rejects resource-dependent route policies; application domain code must load authoritative `ResourceContext` and evaluate the object policy. | A multi-issuer application must map issuer-local tenants to an application-wide TenantId; the library cannot infer object ownership or load its authoritative resource automatically. |
+| Token/key confusion | `auth/jwt.rs`, `auth/api_key.rs`, `auth/oidc.rs` bound inputs, pin algorithms/issuer/audience/token kind, validate public keys and use existing crypto libraries. OIDC pins HTTPS origins and bounds refresh concurrency/TTL/cooldown. | Key TTL is not instant revocation. Authentication is checked before response delivery, not by online lookup on each stream frame. |
+| Cached data or replay crossing authorization | `request.rs`, `traffic.rs`, `http_cache.rs`, `idempotency.rs` authorize before reuse; canonical issuer/subject and separate tenant scope partition keys. Protected routes cannot use public cache. Schema-enabled reuse checks the complete representation before HEAD/304. | Tenant-shared representations must be valid for all authorized members. Correct domain invalidation and permitted Vary fields remain explicit application policy. |
+| Duplicate effects after uncertain completion | Atomic claim/CAS, fenced reconciliation, persistent pending/unknown evidence and Once-only resilience are implemented by `idempotency.rs` and coordination backends. | TTL bounds completed replay, not exactly-once execution. Process/Redis state loss and business effects are not one durable transaction. Never erase uncertain evidence to permit an automatic retry. |
+| Credential/identity disclosure | SecretValue lacks plaintext Debug/Serialize, uses zeroize, and provider errors are categorical. CLI uses bounded known-value/common-field redaction; audit identifiers are redacted by default. | Redaction does not cover unknown/transformed secrets, arbitrary app logs, OS environment, memory dumps or driver copies. Trusted ApiError details must already be safe. |
+| Cleartext or unverified service transport | SQL resources force PostgreSQL VerifyFull/MySQL VerifyIdentity. Redis requires verified `rediss` by default and always rejects URL fragments; the explicit unencrypted test option additionally accepts `redis`. Managed public outbound/default OIDC require approved HTTPS origins; CLI production live targets require HTTPS. | Incoming TLS/proxy, real CA/hostname/expiry acceptance and custom raw-client/private-service policy require deployment validation. No new TLS/HTTP implementation is introduced. |
+| Unsafe outbound destination/redirect | `integrations/http/managed.rs` checks approved exact origins, public DNS addresses or explicit pinned private services, and same-origin redirects. Proxy/native retry/decompression are disabled in managed transport. | Network egress policy and custom/raw adapters; allowed origins do not make all returned data trustworthy. |
+| Resource exhaustion | Existing request/body/concurrency, connection, startup/shutdown, key cardinality, capture, token and schema bounds. Offline schemas reject external retrieval. Tasks use the existing supervisor. | Async timeout cannot preempt crypto/CPU/blocking code. Logical bounds are not hard process RAM, global socket or cross-process quotas; CORS preflight is outside managed request accounting. |
+| CLI writes or production test impact | One runner, explicit named live authorization, read-only live methods, write opt-in plus isolated factory assertion, and production migration-apply rejection. | A factory pointing to production is not isolation; a misbehaving GET can still cause effects. Local filesystem/code execution permissions remain trusted. |
+| Dependency/release drift | Committed locks, audit/deny policy, explicit MSRV, strict Clippy, Rust public API and existing OpenAPI/SDK/feature CI checks. | Advisory databases and static compatibility tools are incomplete. Reviewed exceptions, upstream notices, distribution obligations and behavioral review remain necessary. |
+
+Paths in the table are under `crates/apikit/src` unless qualified. The core
+architecture and ADRs 0008–0016 remain authoritative for existing owners and
+bounded behavior; [ADR 0018](adr/0018-security-release-stability.md) records this
+increment.
+
+## Findings and disposition
+
+1. **Known-value redaction gap in raw JSON CLI input.** The typed JSON input path
+   registered sensitive field values for later diagnostic redaction; valid JSON
+   supplied as raw bytes did not. The raw path now contributes the same bounded
+   inventory without altering the sent bytes or preventing malformed negative
+   tests. Regression checks cover echoed secret values and raw-byte preservation.
+2. **Production live-target transport policy was not enforced by environment.**
+   The environment was parsed but discarded, leaving the development HTTP
+   loopback exception available to a production target. Production now requires
+   HTTPS at configuration validation, before dispatch; development/test keep
+   explicit literal-loopback HTTP. This is a configuration hardening change,
+   not evidence of an authentication bypass or a remote exploit.
+3. **Release gates were incomplete.** MSRV and dependency/license policy were
+   unspecified; facade/workspace Clippy permitted warnings, including deprecated
+   provider initialization. This change adds enforceable gates and removes the
+   observed warnings. Tool success cannot substitute for source or deployment
+   review; the package-specific license exception remains documented. Both
+   advisory ignore lists are empty after the SQLx update.
+4. **The first dependency gate found affected bundled SQLite.**
+   [CI job 149213728941](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48564022056/job/149213728941)
+   reported `libsqlite3-sys 0.30.1` under
+   [RUSTSEC-2026-0459 / CVE-2026-119375](https://rustsec.org/advisories/RUSTSEC-2026-0459.html).
+   The advisory marks `libsqlite3-sys >=0.39.0` patched. The remediation uses
+   published SQLx 0.9.1 and an optional direct `libsqlite3-sys 0.40` dependency
+   floor, instead of suppressing the advisory or patching SQLite locally.
+   SQLx native types are public consumer API, so this deliberately moves the
+   unpublished workspace to 0.3.0; native SQLx consumers must align dependencies.
+   The SQLite feature checks the compile-time version floor, and its existing
+   isolated in-memory regression also checks the linked version with
+   `SELECT sqlite_version()`. Exact candidate CI evidence and the earlier failed
+   dependency check are recorded separately in VERIFICATION. The regenerated
+   root and benchmark graphs also select `rsa 0.10.0`, and the former
+   RUSTSEC-2023-0071 advisory exception has been removed.
+
+The review found no confirmed broken auth/tenant/cache/idempotency isolation
+control in the inspected paths. This statement covers those paths and the
+baseline above; it is not a repository-wide absence-of-vulnerability guarantee.
+
+## Regression and coverage map
+
+| Invariant | Existing or added isolated verification |
+|---|---|
+| Identity/tenant/owner/expiry | `crates/apikit-core/tests/identity.rs`; facade `authentication_runtime.rs`, `auth_api_key.rs`, `auth_jwt.rs`, `auth_oidc.rs`, `auth_cors.rs` |
+| Authorization before cached/replayed output | Facade `traffic_runtime.rs`, `integration_identity_traffic.rs`, `schema_traffic.rs`, `http_cache.rs` and `request_lifecycle.rs` |
+| Persistent uncertain claims, fencing and capacity | Facade `idempotency.rs`, `rate_limits.rs`; owned Redis/Valkey namespace tests in `integrations/redis_coordination.rs`; no flush or production endpoint |
+| Secret input and bounded diagnostics | `crates/apikit-core/tests/configuration_secrets.rs` and unit regressions in `crates/apikit-cli/src/inputs.rs` |
+| TLS policy and handshake boundary | Production/development/test matrix in `crates/apikit-cli/src/live.rs`; facade `redis_tls.rs` covers provider ownership and rejection of an incomplete TLS handshake on owned loopback. SQL verification modes were source-reviewed; certificate-chain/hostname acceptance is not established by these tests. |
+| Patched SQLite dependency and linked library | Cargo-audit scans the regenerated root and benchmark lockfiles; cargo-deny checks the all-feature product graph. `integrations/sql.rs` has a SQLite 3.54.0 compile-time floor and checks `SELECT sqlite_version()` in `managed_sqlite_pool_is_ready_and_closes`. No untrusted database/WAL fixture or vulnerability reproduction is used. |
+| Public/release contracts | Existing stable CI and `.github/workflows/security.yml`: minimal facade plus all-feature/all-target workspace MSRV checks on Linux/Windows, strict Clippy, dependency audit/deny and Rust SemVer; `contracts.yml` retains OpenAPI/SDK acceptance. Facade `macro_ui.rs`/`macro_contracts.rs` and `examples/renamed-macros` cover macro consumers. |
+
+Facade test filenames refer to `crates/apikit/tests`; unqualified source files
+refer to `crates/apikit/src`. Current job results belong in VERIFICATION; a test's
+presence is not a claim that it ran successfully.
+
+## Residual production gates
+
+Before a stable public release, validate the actual TLS terminator, certificate
+chain/hostname/expiry and proxy reachability, production identity-provider/key
+rotation, application object policies, namespace ACL/noeviction/persistence,
+secret rotation/access and audit retention. Dedicated-load/CPU/memory/soak
+acceptance remains the performance workstream. Benchmark workloads and acceptance
+criteria are unchanged. Only the dependency reconciliation needed for the SQLx
+upgrade permits inactive version differences, retaining exact active pins and
+shared-release source/checksum integrity in recorded baseline evidence.
+
+SQLite database and companion WAL files remain application-controlled inputs.
+Deployments overriding native linkage must verify the actual deployed SQLite
+version; a lockfile or compile-time header check alone does not establish the
+version of an externally supplied system library.
+
+Repository: https://github.com/ugur-murat-alt/ApiKit
+Version: c001c292b458a05eda96ca9e6a4959d29339b39d plus the security/release-stability changes described above

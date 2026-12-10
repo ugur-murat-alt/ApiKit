@@ -7,13 +7,18 @@ use apikit::{
         Router,
     },
     core::metrics::{Metrics, OperationKind, OperationOutcome},
-    Access, Api, Config, Endpoint, HttpMethod, PolicyProfile, RequestCancellation, RequestLimits,
+    Access, Api, Config, Endpoint, HttpMethod, LifecycleConfig, PolicyProfile, RequestCancellation,
+    RequestLimits,
 };
 use http_body::{Frame, SizeHint};
 use std::{
     collections::VecDeque,
     future::poll_fn,
     pin::Pin,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
     task::{Context, Poll},
     time::Duration,
 };
@@ -256,6 +261,123 @@ async fn parent_cancellation_and_body_error_are_terminal_exactly_once() {
         assert_eq!(snapshot.outcome_count(outcome), 1);
     }
     running.shutdown().await.unwrap();
+}
+
+struct SleepingProducer {
+    polled: Arc<tokio::sync::Notify>,
+    dropped: Arc<AtomicBool>,
+}
+
+impl HttpBody for SleepingProducer {
+    type Data = Bytes;
+    type Error = std::io::Error;
+
+    fn poll_frame(
+        self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, Self::Error>>> {
+        self.polled.notify_one();
+        // The producer never wakes the consumer. Only the managed request's
+        // registered cancellation/forced-drain waiters can make progress.
+        Poll::Pending
+    }
+}
+
+impl Drop for SleepingProducer {
+    fn drop(&mut self) {
+        self.dropped.store(true, Ordering::SeqCst);
+    }
+}
+
+#[tokio::test]
+async fn parked_body_is_woken_by_parent_cancellation_and_forced_drain() {
+    for forced in [false, true] {
+        let polled = Arc::new(tokio::sync::Notify::new());
+        let dropped = Arc::new(AtomicBool::new(false));
+        let metrics = Metrics::new(16).unwrap();
+        let running = Api::new("parked-cancellation")
+            .metrics(metrics.clone())
+            .config(Config {
+                max_concurrent_requests: 1,
+                ..Config::default()
+            })
+            .lifecycle(LifecycleConfig {
+                drain_timeout: Duration::from_millis(10),
+                abort_timeout: Duration::from_secs(1),
+                ..LifecycleConfig::default()
+            })
+            .route(
+                Endpoint::new(HttpMethod::Get, "/parked", Access::Public, 200),
+                {
+                    let polled = polled.clone();
+                    let dropped = dropped.clone();
+                    move || {
+                        let polled = polled.clone();
+                        let dropped = dropped.clone();
+                        async move { Body::new(SleepingProducer { polled, dropped }) }
+                    }
+                },
+            )
+            .route(
+                Endpoint::new(HttpMethod::Get, "/ready", Access::Public, 204),
+                || async { StatusCode::NO_CONTENT },
+            )
+            .build()
+            .await
+            .unwrap();
+        let parent = RequestCancellation::new();
+        let mut incoming = request("GET", "/parked");
+        incoming.extensions_mut().insert(parent.clone());
+        let response = running.router().oneshot(incoming).await.unwrap();
+        let consumer = tokio::spawn(to_bytes(response.into_body(), 4096));
+        tokio::time::timeout(Duration::from_secs(1), polled.notified())
+            .await
+            .unwrap();
+        assert!(!dropped.load(Ordering::SeqCst));
+        let handle = metrics
+            .operation(OperationKind::Inbound, "GET /parked")
+            .unwrap();
+        assert_eq!(handle.snapshot().active, 1);
+
+        if forced {
+            let shutdown = tokio::spawn(running.shutdown());
+            assert!(tokio::time::timeout(Duration::from_secs(1), consumer)
+                .await
+                .unwrap()
+                .unwrap()
+                .is_err());
+            tokio::time::timeout(Duration::from_secs(1), shutdown)
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap();
+            assert!(
+                !parent.is_cancelled(),
+                "drain cancels only the request child"
+            );
+        } else {
+            parent.cancel();
+            assert!(tokio::time::timeout(Duration::from_secs(1), consumer)
+                .await
+                .unwrap()
+                .unwrap()
+                .is_err());
+            assert_eq!(
+                send(&running.router(), "GET", "/ready").await.status(),
+                StatusCode::NO_CONTENT,
+                "interrupted body releases the only admission permit"
+            );
+            running.shutdown().await.unwrap();
+        }
+        assert!(dropped.load(Ordering::SeqCst));
+        let snapshot = handle.snapshot();
+        assert_eq!(
+            (snapshot.started, snapshot.completed, snapshot.active),
+            (1, 1, 0)
+        );
+        assert_eq!(snapshot.outcome_count(OperationOutcome::Cancelled), 1);
+        assert_eq!(snapshot.outcome_count(OperationOutcome::Success), 0);
+    }
 }
 
 struct CancellingBody(RequestCancellation);

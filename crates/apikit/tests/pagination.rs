@@ -63,7 +63,7 @@ fn envelope(cursor: &CursorToken) -> serde_json::Value {
 #[test]
 fn tied_primary_values_resume_after_last_emitted_row_without_gaps() {
     let codec = codec("tenant-a");
-    let rows = vec![
+    let rows = [
         Key { price: 10, id: 1 },
         Key { price: 10, id: 2 },
         Key { price: 10, id: 3 },

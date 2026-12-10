@@ -11,7 +11,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde_json::Value;
-use std::{collections::BTreeMap, sync::Arc};
+use std::{borrow::Cow, collections::BTreeMap, sync::Arc};
 
 const MIN_PROBLEM_BODY_BYTES: usize = 4 * 1024;
 
@@ -47,13 +47,50 @@ impl SchemaValidation {
     }
 }
 
+/// The compiler is reachable only when the application installs validation.
+/// Keeping its entry point in this construction-time registration allows an
+/// enabled-but-unused build to discard compiler code. Request validation still
+/// uses the same concrete PreparedValidation; this adds no request dispatch.
+#[derive(Clone, Copy)]
+pub(crate) struct InstalledValidation {
+    policy: SchemaValidation,
+    prepare: PrepareValidation,
+}
+
+type PrepareValidation = fn(
+    &Endpoint,
+    SchemaValidation,
+    &mut Option<Arc<jsonschema::Validator>>,
+) -> Result<PreparedValidation, AppError>;
+
+impl InstalledValidation {
+    pub(crate) fn new(policy: SchemaValidation) -> Self {
+        Self {
+            policy,
+            prepare: PreparedValidation::new,
+        }
+    }
+
+    pub(crate) fn check(self) -> Result<(), AppError> {
+        self.policy.check()
+    }
+
+    pub(crate) fn prepare(
+        self,
+        endpoint: &Endpoint,
+        problem: &mut Option<Arc<jsonschema::Validator>>,
+    ) -> Result<PreparedValidation, AppError> {
+        (self.prepare)(endpoint, self.policy, problem)
+    }
+}
+
 pub(crate) struct PreparedValidation {
     max_body_bytes: usize,
     success: u16,
     request: Option<jsonschema::Validator>,
     request_optional: bool,
-    responses: BTreeMap<(u16, String), jsonschema::Validator>,
-    problem: jsonschema::Validator,
+    responses: BTreeMap<u16, BTreeMap<String, jsonschema::Validator>>,
+    problem: Arc<jsonschema::Validator>,
 }
 
 fn compile(schema: &Value) -> Result<jsonschema::Validator, AppError> {
@@ -76,15 +113,19 @@ fn compile(schema: &Value) -> Result<jsonschema::Validator, AppError> {
 }
 
 impl PreparedValidation {
-    pub(crate) fn new(endpoint: &Endpoint, policy: SchemaValidation) -> Result<Self, AppError> {
+    pub(crate) fn new(
+        endpoint: &Endpoint,
+        policy: SchemaValidation,
+        problem: &mut Option<Arc<jsonschema::Validator>>,
+    ) -> Result<Self, AppError> {
         policy.check()?;
-        let mut responses = BTreeMap::new();
+        let mut responses: BTreeMap<u16, BTreeMap<String, jsonschema::Validator>> = BTreeMap::new();
         let contract = &endpoint.contract;
         if let Some(schema) = &contract.response_schema {
-            responses.insert(
-                (endpoint.success, "application/json".into()),
-                compile(schema)?,
-            );
+            responses
+                .entry(endpoint.success)
+                .or_default()
+                .insert("application/json".into(), compile(schema)?);
         }
         for response in &contract.responses {
             if !json_media(&response.content_type) && !text_media(&response.content_type) {
@@ -92,18 +133,29 @@ impl PreparedValidation {
                     "runtime schema validation supports only JSON and UTF-8 text media".into(),
                 ));
             }
-            responses.insert(
-                (response.status, response.content_type.clone()),
-                compile(&response.schema)?,
-            );
+            responses
+                .entry(response.status)
+                .or_default()
+                .insert(response.content_type.clone(), compile(&response.schema)?);
         }
+        let request = contract.request_schema.as_ref().map(compile).transpose()?;
+        // This holder belongs to one check/build pass. Explicit route error
+        // schemas remain in responses; only the immutable fallback is shared.
+        let problem = match problem {
+            Some(problem) => problem.clone(),
+            slot @ None => {
+                let validator = Arc::new(compile(&crate::problem_schema())?);
+                *slot = Some(validator.clone());
+                validator
+            }
+        };
         Ok(Self {
             max_body_bytes: policy.max_body_bytes,
             success: endpoint.success,
-            request: contract.request_schema.as_ref().map(compile).transpose()?,
+            request,
             request_optional: contract.request_body_optional,
             responses,
-            problem: compile(&crate::problem_schema())?,
+            problem,
         })
     }
 
@@ -161,11 +213,8 @@ impl PreparedValidation {
         if status == StatusCode::NOT_MODIFIED && (method == Method::GET || method == Method::HEAD) {
             return response;
         }
-        let alternatives = self
-            .responses
-            .keys()
-            .any(|(code, _)| *code == status.as_u16());
-        if !alternatives && status.as_u16() == self.success {
+        let alternatives = self.responses.get(&status.as_u16());
+        if alternatives.is_none() && status.as_u16() == self.success {
             // An untyped contract declares status only. Never pretend it
             // provides a body schema or buffer an undeclared stream.
             return response;
@@ -174,13 +223,13 @@ impl PreparedValidation {
             return response_error();
         };
         let validator =
-            if let Some(validator) = self.responses.get(&(status.as_u16(), media.clone())) {
+            if let Some(validator) = alternatives.and_then(|schemas| schemas.get(media.as_ref())) {
                 validator
-            } else if !alternatives
+            } else if alternatives.is_none()
                 && (status.is_client_error() || status.is_server_error())
                 && media == "application/problem+json"
             {
-                &self.problem
+                self.problem.as_ref()
             } else {
                 return response_error();
             };
@@ -194,20 +243,25 @@ impl PreparedValidation {
         // merely because the framework's problem envelope is larger. This is a
         // bounded allowance, not a trust bypass for handler-supplied problems:
         // their selected schema, HTTP status and document bounds still apply.
-        let response_limit = if media == "application/problem+json"
-            && (status.is_client_error() || status.is_server_error())
+        let is_problem = media == "application/problem+json";
+        let is_json = json_media(&media);
+        let is_text = text_media(&media);
+        let response_limit = if is_problem && (status.is_client_error() || status.is_server_error())
         {
             self.max_body_bytes.max(MIN_PROBLEM_BODY_BYTES)
         } else {
             self.max_body_bytes
         };
+        // End the header borrow (or release normalization storage) before the
+        // response moves into its bounded body read.
+        drop(media);
         let (parts, body) = response.into_parts();
         let Ok(bytes) = to_bytes(body, response_limit).await else {
             return response_error();
         };
-        let value = if json_media(&media) {
+        let value = if is_json {
             serde_json::from_slice::<Value>(&bytes).ok()
-        } else if text_media(&media) {
+        } else if is_text {
             std::str::from_utf8(&bytes)
                 .ok()
                 .map(|text| Value::String(text.into()))
@@ -220,7 +274,7 @@ impl PreparedValidation {
         if !document_within_budget(&value, usize::MAX) || !validator.is_valid(&value) {
             return response_error();
         }
-        if media == "application/problem+json"
+        if is_problem
             && value.get("status").and_then(Value::as_u64) != Some(u64::from(status.as_u16()))
         {
             return response_error();
@@ -243,13 +297,18 @@ fn response_error() -> Response {
     response
 }
 
-fn media(headers: &HeaderMap) -> Option<String> {
+fn media(headers: &HeaderMap) -> Option<Cow<'_, str>> {
     let mut values = headers.get_all(header::CONTENT_TYPE).iter();
     let first = values.next()?.to_str().ok()?;
     if values.next().is_some() {
         return None;
     }
-    Some(first.split(';').next()?.trim().to_ascii_lowercase())
+    let media = first.split(';').next()?.trim();
+    Some(if media.bytes().any(|byte| byte.is_ascii_uppercase()) {
+        Cow::Owned(media.to_ascii_lowercase())
+    } else {
+        Cow::Borrowed(media)
+    })
 }
 
 fn json_media(media: &str) -> bool {
@@ -289,7 +348,7 @@ mod tests {
     fn prepared(contract: Contract) -> PreparedValidation {
         let endpoint = Endpoint::new(HttpMethod::Post, "/items", Access::Public, 200);
         let endpoint = endpoint.contract(contract);
-        PreparedValidation::new(&endpoint, SchemaValidation::new(32)).unwrap()
+        PreparedValidation::new(&endpoint, SchemaValidation::new(32), &mut None).unwrap()
     }
 
     fn app_problem(status: StatusCode, body: Value) -> Response {
@@ -309,6 +368,101 @@ mod tests {
             .unwrap();
         let problem: Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(problem["code"], "response_contract_violation");
+    }
+
+    #[tokio::test]
+    async fn media_lookup_preserves_case_parameters_and_duplicate_rejection() {
+        for (declared, mixed, body) in [
+            (
+                "application/json",
+                "Application/JSON; charset=UTF-8",
+                "\"hello\"",
+            ),
+            (
+                "application/vnd.apikit+json",
+                "Application/Vnd.Apikit+Json; charset=UTF-8",
+                "\"hello\"",
+            ),
+            ("text/plain", "Text/Plain; charset=UTF-8", "hello"),
+        ] {
+            let schema = json!({"type":"string", "const":"hello"});
+            let validation = prepared(
+                Contract::default()
+                    .request_json(schema.clone())
+                    .response(200, declared, schema),
+            );
+            for content_type in [declared, mixed] {
+                if json_media(declared) {
+                    let request = Request::builder()
+                        .header(header::CONTENT_TYPE, content_type)
+                        .body(Body::from(body))
+                        .unwrap();
+                    let request = validation.request(request, 32).await.unwrap();
+                    assert_eq!(
+                        &to_bytes(request.into_body(), 32).await.unwrap()[..],
+                        body.as_bytes(),
+                    );
+                }
+                let response = ([(header::CONTENT_TYPE, content_type)], body).into_response();
+                let response = validation.response(&Method::POST, response).await;
+                assert_eq!(response.status(), StatusCode::OK);
+                assert_eq!(
+                    &to_bytes(response.into_body(), 32).await.unwrap()[..],
+                    body.as_bytes(),
+                );
+            }
+            let mut response = ([(header::CONTENT_TYPE, declared)], body).into_response();
+            response
+                .headers_mut()
+                .append(header::CONTENT_TYPE, "application/json".parse().unwrap());
+            assert_rejected(validation.response(&Method::POST, response).await).await;
+        }
+        let validation = prepared(Contract::default().request_json(json!({"type":"string"})));
+        let request = Request::builder()
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from("\"hello\""))
+            .unwrap();
+        let error = validation.request(request, 32).await.unwrap_err();
+        assert_eq!(
+            error.into_response().status(),
+            StatusCode::UNSUPPORTED_MEDIA_TYPE
+        );
+    }
+
+    #[tokio::test]
+    async fn shared_problem_fallback_does_not_replace_status_or_route_constraints() {
+        let mut common_problem = None;
+        let mut restricted = crate::problem_schema();
+        restricted["properties"]["code"]["const"] = json!("only_this_route");
+        let endpoint = Endpoint::new(HttpMethod::Get, "/restricted", Access::Public, 200)
+            .contract(Contract::default().response(400, "application/problem+json", restricted));
+        let restricted =
+            PreparedValidation::new(&endpoint, SchemaValidation::default(), &mut common_problem)
+                .unwrap();
+        let endpoint = Endpoint::new(HttpMethod::Get, "/ordinary", Access::Public, 200).contract(
+            Contract::default().response(422, "application/json", json!({"type":"string"})),
+        );
+        let ordinary =
+            PreparedValidation::new(&endpoint, SchemaValidation::default(), &mut common_problem)
+                .unwrap();
+        let unrelated =
+            || ApiError::new(StatusCode::BAD_REQUEST, "ordinary", "Ordinary.").into_response();
+        assert_rejected(restricted.response(&Method::GET, unrelated()).await).await;
+        assert_eq!(
+            ordinary.response(&Method::GET, unrelated()).await.status(),
+            StatusCode::BAD_REQUEST,
+        );
+        // Explicit alternatives for 422 do not permit the generic problem fallback.
+        assert_rejected(
+            ordinary
+                .response(
+                    &Method::GET,
+                    ApiError::invalid("Wrong representation.").into_response(),
+                )
+                .await,
+        )
+        .await;
     }
 
     #[tokio::test]

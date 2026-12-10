@@ -30,7 +30,8 @@ pub(crate) async fn dispatch(
     resources: Option<Arc<apikit::RunningApi>>,
 ) -> Result<ResponseData, String> {
     if local {
-        return dispatch_local(router, request, deadline, resources).await;
+        let listener = local_listener().await?;
+        return dispatch_local(router, request, deadline, resources, listener).await;
     }
     let trace = apikit::TraceCapture::default();
     request.extensions_mut().insert(trace.clone());
@@ -78,11 +79,21 @@ impl Drop for OwnedServer {
     }
 }
 
-async fn dispatch_local(
+/// Reserve the real authority for all requests in one isolated fixture case.
+/// Holding the listener prevents a bind/rebind race between fixture phases.
+pub(crate) async fn local_listener() -> Result<Arc<tokio::net::TcpListener>, String> {
+    tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .map(Arc::new)
+        .map_err(|_| "could not bind loopback test listener".into())
+}
+
+pub(crate) async fn dispatch_local(
     router: Router,
     request: Request<Body>,
     deadline: Duration,
     resources: Option<Arc<apikit::RunningApi>>,
+    listener: Arc<tokio::net::TcpListener>,
 ) -> Result<ResponseData, String> {
     let (parts, body) = request.into_parts();
     let body = to_bytes(body, MAX_INPUT)
@@ -95,9 +106,6 @@ async fn dispatch_local(
         .timeout(deadline)
         .build()
         .map_err(|_| "could not create local client")?;
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .map_err(|_| "could not bind loopback test listener")?;
     let address = listener
         .local_addr()
         .map_err(|_| "could not read loopback listener address")?;
@@ -106,9 +114,9 @@ async fn dispatch_local(
         // Declare the lease before the connection so cancellation drops its
         // handler/body first. The caller may already have dropped its owner.
         let _resources = resources;
-        // A case issues exactly one local request. Hyper owns protocol handling;
-        // the CLI owns the connection future, with no detached accept/request
-        // tasks. No second connection or keep-alive request is accepted.
+        // A dispatch accepts exactly one local request. The fixture owner may
+        // retain the listener for its next phase, but this task owns only one
+        // connection future, with no detached accept/request tasks or keep-alive.
         let connection = async move {
             let (stream, _) = listener
                 .accept()

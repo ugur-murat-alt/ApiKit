@@ -1,0 +1,56 @@
+# Dependency policy for the supported product targets. See docs/SUPPLY-CHAIN.md.
+[graph]
+targets = ["x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
+all-features = true
+
+[advisories]
+unmaintained = "all"
+unsound = "all"
+yanked = "deny"
+patched = "deny"
+unused-ignored-advisory = "deny"
+ignore = []
+
+[licenses]
+confidence-threshold = 0.93
+include-dev = true
+include-build = true
+allow = [
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "Unicode-3.0",
+    "Zlib",
+]
+# https://docs.rs/crate/borrow-or-share/0.2.4/source/Cargo.toml.orig
+# The schema dependency declares MIT No Attribution, not SPDX MIT.
+exceptions = [{ crate = "borrow-or-share@0.2.4", allow = ["MIT-0"] }]
+
+[licenses.private]
+ignore = false
+
+[bans]
+# Multiple crypto/platform generations are upstream compatibility boundaries;
+# report them for review instead of imposing a disruptive driver migration.
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[bans.workspace-dependencies]
+duplicates = "deny"
+include-path-dependencies = false
+unused = "deny"
+
+[[bans.features]]
+crate = "jsonschema"
+deny = ["resolve-http", "resolve-file"]
+reason = "Registered schemas are offline; validation must not fetch arbitrary resources."
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+

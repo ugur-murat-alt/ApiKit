@@ -483,9 +483,9 @@ mod native {
                     if exists == 0 { return report(args, migrator, Some(&[])); }
                     let count: i64 = budget.run(sqlx::query_scalar("SELECT COUNT(*) FROM _sqlx_migrations").fetch_one(&mut *connection)).await.map_err(|_| ledger_error())?.map_err(|_| ledger_error())?;
                     if !(0..=MAX_MIGRATIONS as i64).contains(&count) { return Err(ledger_error()); }
-                    let dirty = budget.run(connection.dirty_version()).await.map_err(|_| ledger_error())?.map_err(|_| ledger_error())?;
+                    let dirty = budget.run(connection.dirty_version("_sqlx_migrations")).await.map_err(|_| ledger_error())?.map_err(|_| ledger_error())?;
                     if dirty.is_some() { return Err(ledger_error()); }
-                    let applied = budget.run(connection.list_applied_migrations()).await.map_err(|_| ledger_error())?.map_err(|_| ledger_error())?;
+                    let applied = budget.run(connection.list_applied_migrations("_sqlx_migrations")).await.map_err(|_| ledger_error())?.map_err(|_| ledger_error())?;
                     report(args, migrator, Some(&applied))
                 }.await;
                 // Cleanup gets its own finite grace, including after operation expiry.

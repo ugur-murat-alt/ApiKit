@@ -1,0 +1,235 @@
+name: Orders reference API
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'examples/orders-inventory/**'
+      - 'crates/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/reference-api.yml'
+      - 'scripts/contract-tools/**'
+  pull_request:
+    paths:
+      - 'examples/orders-inventory/**'
+      - 'crates/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/reference-api.yml'
+      - 'scripts/contract-tools/**'
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+        with:
+          toolchain: stable
+          components: rustfmt
+      - name: Check standalone lockfile
+        id: lock
+        run: cargo update --workspace --manifest-path examples/orders-inventory/Cargo.toml --locked
+      - name: Check reference formatting
+        id: format
+        if: ${{ !cancelled() }}
+        run: |
+          cargo fmt --manifest-path examples/orders-inventory/Cargo.toml --all --check
+          rustfmt --edition 2021 --check examples/orders-inventory/sdk/rust/src/lib.rs
+      - name: Check acceptance sources
+        if: ${{ !cancelled() }}
+        run: |
+          python3 -m py_compile examples/orders-inventory/scripts/*.py
+          python3 -c 'import json,pathlib; [json.loads(p.read_text()) for p in pathlib.Path("examples/orders-inventory/fixtures").glob("*.json")]'
+      - name: Check reproducible source measurement
+        id: measurement
+        if: ${{ !cancelled() }}
+        run: python3 examples/orders-inventory/scripts/measure_code.py --check examples/orders-inventory/measurements/code-volume.json
+      - name: Materialize a genuine lock correction after a failed gate
+        if: ${{ failure() && steps.lock.outcome == 'failure' }}
+        # Unlock the old links=sqlite3 pin as required by the patched native floor.
+        run: cargo update --manifest-path examples/orders-inventory/Cargo.toml -p libsqlite3-sys
+      - name: Materialize source formatting after a failed gate
+        if: ${{ failure() && steps.format.outcome == 'failure' }}
+        run: |
+          cargo fmt --manifest-path examples/orders-inventory/Cargo.toml --all
+          rustfmt --edition 2021 examples/orders-inventory/sdk/rust/src/lib.rs
+      - name: Preserve reproducible source corrections without changing the failed result
+        if: ${{ failure() && (steps.lock.outcome == 'failure' || steps.format.outcome == 'failure' || steps.measurement.outcome == 'failure') }}
+        run: |
+          python3 examples/orders-inventory/scripts/measure_code.py --output examples/orders-inventory/measurements/code-volume.json
+          python3 - <<'PY'
+          import base64, hashlib, pathlib, subprocess, textwrap
+          root = pathlib.Path("examples/orders-inventory")
+          paths = {root / "Cargo.lock", root / "measurements/code-volume.json"}
+          changed = subprocess.check_output(["git", "diff", "--name-only", "--", str(root)], text=True).splitlines()
+          paths.update(pathlib.Path(name) for name in changed if name.endswith(".rs"))
+          for path in sorted(paths):
+              data = path.read_bytes()
+              if len(data) > 512 * 1024:
+                  raise SystemExit(f"Source correction exceeds evidence bound: {path}")
+              print(f"APIKIT_SOURCE_CORRECTION_BEGIN {path} {hashlib.sha256(data).hexdigest()}")
+              print("\n".join(textwrap.wrap(base64.b64encode(data).decode(), 120)))
+              print(f"APIKIT_SOURCE_CORRECTION_END {path}")
+          PY
+      - name: Upload corrections without changing the failed result
+        if: ${{ failure() && (steps.lock.outcome == 'failure' || steps.format.outcome == 'failure' || steps.measurement.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: orders-source-corrections-${{ github.sha }}
+          path: |
+            examples/orders-inventory/Cargo.lock
+            examples/orders-inventory/**/*.rs
+            examples/orders-inventory/measurements/code-volume.json
+          retention-days: 3
+          if-no-files-found: error
+  reference:
+    needs: source
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        cache: [redis, valkey]
+        include:
+          - cache: redis
+            image: redis:7-alpine
+          - cache: valkey
+            image: valkey/valkey:8-alpine
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+      APIKIT_GENERATOR_JAR: ${{ github.workspace }}/target/orders-reference/tools/openapi-generator-cli-7.20.0.jar
+      ORDER_COMPOSE_PROJECT: orders-ref-${{ github.run_id }}-${{ strategy.job-index }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+        with:
+          toolchain: '1.95.0'
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: orders-reference-${{ matrix.cache }}
+          workspaces: |
+            . -> target
+            examples/orders-inventory -> ../../target
+          cache-on-failure: true
+      - name: Build reference binaries once
+        id: build
+        run: |
+          cargo build --locked --manifest-path examples/orders-inventory/Cargo.toml --workspace --bins
+          cargo build --locked -p apikit-cli --bin apikit
+      - name: Unit and lint checks on the composed applications
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          cargo test --locked --manifest-path examples/orders-inventory/Cargo.toml --workspace --all-targets
+          cargo clippy --locked --manifest-path examples/orders-inventory/Cargo.toml --workspace --all-targets -- -D warnings
+      - name: Prepare ephemeral credentials and verified TLS
+        id: environment
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          command -v psql >/dev/null || (sudo apt-get update && sudo apt-get install --yes postgresql-client)
+          python3 examples/orders-inventory/scripts/prepare_environment.py --output target/orders-reference/private --github-env "$GITHUB_ENV" --cache-image '${{ matrix.image }}'
+      - name: Start owned PostgreSQL and cache services
+        id: services
+        if: ${{ !cancelled() && steps.environment.outcome == 'success' }}
+        run: docker compose -f examples/orders-inventory/compose.yaml --project-name "$ORDER_COMPOSE_PROJECT" up --detach --wait --wait-timeout 90
+      - name: Verify shared business semantics, CLI, rollback, failures and drain
+        id: acceptance
+        if: ${{ !cancelled() && steps.services.outcome == 'success' }}
+        run: python3 examples/orders-inventory/scripts/acceptance.py --apikit target/debug/orders-apikit --axum target/debug/orders-axum --reports target/orders-reference/reports --compose-project "$ORDER_COMPOSE_PROJECT" --allow-write
+      - name: Verify existing CLI build and development lifecycle
+        if: ${{ !cancelled() && steps.services.outcome == 'success' && matrix.cache == 'redis' }}
+        run: python3 examples/orders-inventory/scripts/verify_dev.py --launcher target/debug/apikit --binary target/debug/orders-apikit --reports target/orders-reference/reports --allow-write
+      - name: Measure classified source without changing the target
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python3 examples/orders-inventory/scripts/measure_code.py --check examples/orders-inventory/measurements/code-volume.json
+      - uses: actions/setup-go@v5
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.cache == 'redis' }}
+        with:
+          go-version: stable
+          cache: false
+      - uses: actions/setup-java@v4
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.cache == 'redis' }}
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.cache == 'redis' }}
+        with:
+          node-version: '22'
+      - name: Install pinned existing contract tools
+        id: tools
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.cache == 'redis' }}
+        run: |
+          go install github.com/oasdiff/oasdiff@v1.42.0
+          mkdir -p target/orders-reference/tools target/orders-reference/contracts target/orders-reference/sdk
+          curl --fail --location --retry 2 --max-time 180 --output "$APIKIT_GENERATOR_JAR" https://repo.maven.apache.org/maven2/org/openapitools/openapi-generator-cli/7.20.0/openapi-generator-cli-7.20.0.jar
+          chmod +x scripts/contract-tools/openapi-generator-cli
+          printf '%s\n' "$GITHUB_WORKSPACE/scripts/contract-tools" >> "$GITHUB_PATH"
+      - name: Export the actual route registry
+        id: export
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        run: target/debug/orders-apikit contract snapshot --output target/orders-reference/contracts/orders.openapi.json --json
+      - name: Check committed snapshot drift
+        if: ${{ !cancelled() && steps.export.outcome == 'success' }}
+        run: target/debug/orders-apikit contract snapshot --output examples/orders-inventory/contracts/orders.openapi.json --check --json
+      - name: Verify real compatibility gates
+        if: ${{ !cancelled() && steps.export.outcome == 'success' }}
+        run: |
+          python3 examples/orders-inventory/scripts/verify_contract.py --binary target/debug/orders-apikit --snapshot target/orders-reference/contracts/orders.openapi.json --reports target/orders-reference/contracts --base-sha "$BASE_SHA"
+          python3 scripts/contract-tools/check-gate.py --binary target/debug/orders-apikit --snapshot target/orders-reference/contracts/orders.openapi.json
+      - name: Generate unmodified Rust and TypeScript SDKs
+        id: generate
+        if: ${{ !cancelled() && steps.export.outcome == 'success' }}
+        run: |
+          target/debug/orders-apikit contract sdk --language rust --output target/orders-reference/sdk/rust --json
+          target/debug/orders-apikit contract sdk --language typescript --output target/orders-reference/sdk/typescript --json
+      - name: Compile generated Rust SDK and typed consumer
+        id: rust-sdk
+        if: ${{ !cancelled() && steps.generate.outcome == 'success' }}
+        run: |
+          test -f examples/orders-inventory/sdk/rust/Cargo.lock
+          cargo test --locked --manifest-path examples/orders-inventory/sdk/rust/Cargo.toml --no-run
+      - name: Compile generated TypeScript SDK and typed consumer
+        id: typescript-sdk
+        if: ${{ !cancelled() && steps.generate.outcome == 'success' }}
+        run: |
+          npm ci --prefix examples/orders-inventory/sdk/typescript --ignore-scripts --no-audit --no-fund
+          examples/orders-inventory/sdk/typescript/node_modules/.bin/tsc --project examples/orders-inventory/sdk/typescript/tsconfig.json
+      - name: Exercise both generated SDKs against the owned SQL application
+        if: ${{ !cancelled() && steps.rust-sdk.outcome == 'success' && steps.typescript-sdk.outcome == 'success' && steps.services.outcome == 'success' }}
+        run: python3 examples/orders-inventory/scripts/verify_sdk.py --binary target/debug/orders-apikit --reports target/orders-reference/reports --allow-write
+      - name: Collect bounded service evidence and remove owned containers
+        if: ${{ always() && steps.environment.outcome == 'success' }}
+        run: |
+          mkdir -p target/orders-reference/reports
+          docker compose -f examples/orders-inventory/compose.yaml --project-name "$ORDER_COMPOSE_PROJECT" logs --no-color --tail 120 > target/orders-reference/reports/services.log
+          docker compose -f examples/orders-inventory/compose.yaml --project-name "$ORDER_COMPOSE_PROJECT" down --volumes --timeout 10
+      - name: Remove ephemeral credentials before cache upload
+        if: ${{ always() && steps.environment.outcome == 'success' }}
+        run: python3 -c 'import pathlib,shutil; shutil.rmtree(pathlib.Path("target/orders-reference/private"))'
+      - name: Upload real reference evidence (credentials excluded)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: orders-reference-${{ matrix.cache }}-${{ github.sha }}
+          path: |
+            target/orders-reference/reports/
+            target/orders-reference/contracts/
+            target/orders-reference/sdk/
+            examples/orders-inventory/sdk/rust/Cargo.lock
+            examples/orders-inventory/sdk/typescript/package-lock.json
+            examples/orders-inventory/measurements/
+          if-no-files-found: warn
+          retention-days: 7

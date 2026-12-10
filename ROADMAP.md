@@ -1,6 +1,111 @@
 # APIKit roadmap
 
-## Current integration — PRs #13, #14 and #15
+## Current integration — PRs #17, #18 and #19
+
+Base main: `c001c292b458a05eda96ca9e6a4959d29339b39d` (merged PR #16).
+The separate `integration/pr-17-18-19` branch preserves source heads
+`f56a625` (security), `80f48b9` (runtime costs) and `f90e89a`
+(real orders/inventory reference). Their independent green workflows do not
+verify the combined revision; [VERIFICATION](VERIFICATION.md) records that evidence.
+
+APIKit 0.3.0, Rust 1.95.0, SQLx 0.9.1 and the patched SQLite floor apply to the
+product, benchmark and reference dependency graphs. The existing request
+coordinator, response ownership, offline bounded schema validation, authorization
+and tenant-scoped cache/replay contracts remain shared. Local CLI fixture phases
+own one loopback address per case, preserving Host in the idempotency fingerprint.
+The reference uses upstream SQLx's checked SQL contract for validated schema
+identifiers and keeps values bound.
+
+The unchanged acceptance targets remain open: <3% throughput loss, <5% P99
+increase and >=80% recurring infrastructure reduction. New paired measurements
+distinguish actual-main public workloads from an explicitly identified
+security-only control for active SQLx workloads; the latter is PR #17's exact
+head, not old main. Security-mandated SQLx/SQLite/crypto dependency changes are
+reported with provenance. No advanced module, release or production-readiness
+claim is introduced.
+
+[Integration decisions and remaining issues](docs/INTEGRATION-PRS-17-18-19.md),
+[performance evidence](docs/PERFORMANCE.md), [reference findings](docs/REFERENCE-API.md)
+and ADRs [0017](docs/adr/0017-runtime-cost-reduction.md),
+[0018](docs/adr/0018-security-release-stability.md),
+[0019](docs/adr/0019-orders-inventory-reference.md).
+
+## Source PR #17 — security and release stability (ADR 0018)
+
+Baseline main is `c001c292b458a05eda96ca9e6a4959d29339b39d`, after merged PR #16.
+The [threat model](docs/THREAT-MODEL.md) records the defensive owned-source review
+of identity/tenant, secrets, reuse, transport and release boundaries. Concrete
+fixes cover CLI raw-JSON credential redaction, production live-target HTTPS and
+native TLS provider ownership; observed compiler/Clippy warnings are removed.
+CI exposed a bundled SQLite advisory with no compatible old-line fix; official
+SQLx 0.9.1 plus a direct patched SQLite floor removes it. The unpublished version
+is 0.3.0 because native SQLx types cross a public dependency boundary;
+[migration notes](docs/MIGRATION-0.3.md) describe it.
+Rust 1.95.0 is declared across the workspace. Dependency audit/license/source,
+MSRV and Rust public API gates complement existing platform/feature/contract CI.
+[Release policy](docs/RELEASE-POLICY.md), [supply-chain policy](docs/SUPPLY-CHAIN.md)
+and [ADR 0018](docs/adr/0018-security-release-stability.md) define the supported
+slice and exception policy. Current advisory ignore lists are empty. Exact
+candidate results remain in VERIFICATION.
+
+The review does not close production TLS/issuer, domain-policy, durable-outcome,
+load/soak or publication acceptance. Existing performance implementation and
+acceptance targets remain the performance workstream. No merge, license change
+or publication is authorized by this increment.
+
+## Source PR #18 — measured runtime cost after PR #16
+
+Baseline: merged `main`, `c001c292b458a05eda96ca9e6a4959d29339b39d`.
+The existing DHAT evidence identifies response timer/cancellation boxes,
+immutable middleware-state cloning, redundant cancellation descendants and
+trace/request-ID formatting as concrete request costs. The private optimizations
+retain the existing coordinator, absolute deadline, verified identity, scoped
+capacity and response ownership; public context contracts remain compatible.
+The final measured product revision `9bb3ef4` passed all 61 CI jobs. Public
+resource requests fall from 62 to 52 allocations and 19,220 to 16,922 allocated
+bytes, with unchanged zero/32-handle slope. Active authentication falls from
+82 to about 65 allocations/request and schema validation from about 100 to 81.
+The active application initialization median changes from 2.142 to 1.648 ms on
+the same runner. Enabled-unused schema's stripped binary increment falls from
+7,167,720 to 528,992 bytes; its dependency count is unchanged. Fresh `check`,
+validation bounds and credential expiry checks after awaits remain verified.
+
+The same benchmark workflow now measures active API-key authentication, Moka
+data-cache hits, private SQLite queries and bounded request/response schema
+validation alongside equivalent native Axum and the immutable previous main.
+Balanced repeated trials, paired uncertainty intervals, allocation stacks and
+separate instruction profiles support attribution. Compile-only optional costs
+and active behavior remain distinct. Exact results and remaining limits belong
+in [PERFORMANCE](docs/PERFORMANCE.md), [VERIFICATION](VERIFICATION.md) and
+[ADR 0017](docs/adr/0017-runtime-cost-reduction.md).
+
+The <3% throughput-loss / <5% P99-increase acceptance targets below remain
+unchanged and open. Final head/Axum public plaintext/echo and active auth/cache
+are outside those targets; the other comparisons are inconclusive. Shared-runner
+observations do not close the dedicated-hardware,
+open-loop, production-duration soak or P0/P1 gates. No validation, cancellation,
+authorization or resource limit may be removed to meet a target.
+
+## Source PR #19 — reference application after PR #16
+
+The isolated [orders/inventory example](examples/orders-inventory/README.md)
+composes existing PostgreSQL, verified tenant permissions, Redis/Valkey and local
+cache, idempotency, audit, typed pagination, metrics/tracing and generated-client
+contracts on merged main `c001c292b458a05eda96ca9e6a4959d29339b39d`.
+Business state and mandatory audit commit in one transaction; a durable scoped
+order key supplements bounded HTTP replay. Real service/CLI/SDK/fault acceptance
+lives in the focused reference workflow. Implementation and exact-head execution
+remain separate in [VERIFICATION](VERIFICATION.md).
+
+The raw Axum application calls the same domain functions. Per-file infrastructure
+and shared business counts are reproducible, with tooling/lifecycle differences
+explicitly disclosed. **The >=80% recurring infrastructure reduction target stays
+open** until the measured ratio and adequate behavioral equivalence support it.
+[ADR 0019](docs/adr/0019-orders-inventory-reference.md) and
+[confirmed integration findings](docs/REFERENCE-API.md) record application-facing
+contract/ergonomics gaps; this increment makes no core runtime changes.
+
+## Historical integration — PRs #13, #14 and #15
 
 Base main: `6c45df09cc0177f2991fa6bca8173c607a760b07` (merged PR #12). The separate `integration/pr-13-14-15` branch preserves the three source histories and combines CLI development workflows (ADR 0014), contract/SDK evolution (ADR 0015), and measured performance/bounded lifecycle (ADR 0016). The route registry, request OperationContext, Resource lifecycle and TaskSupervisor remain the existing owners; no new product workstream is introduced.
 
@@ -30,7 +135,7 @@ The earlier integration combined PRs #5 (data/cache), #6 (configuration/secrets/
 | CLI/test runner | One runner for in-process, owned loopback and named authorized read-only live targets; per-case factory with bounded setup/teardown requests; shared SecretProvider credentials; response assertions; additive v1 reports/stable exits; new/add/generate profiles, build/dev/watch and explicit SQLx migrate | Compiler-derived dependency maps, dependency-aware watch narrowing, production TLS/proxy acceptance, transactional fixtures, automatic property/fault generation and bench |
 | Contract | Optional endpoint/model macros; typed Draft 2020-12 schemas and status/media registry; OpenAPI 3.1 security metadata; CLI registered response checks | Complete stream/binary/query schema enforcement and broader client schema/media coverage; ADR 0015 adds bounded runtime body checks and breaking gates |
 | Optional adapters | Integrated PostgreSQL/SQLite/MySQL, SQLx migration/transactions, Moka/Redis/Valkey scoped cache-aside/L1-L2; legacy reqwest plus explicit managed outbound egress, body/capacity/deadline and resilience binding | Automatic native-resource provider adoption, production TLS/DNS/failure acceptance and HTTP2/live-socket pooling |
-| Verification | Linux/Windows/default/all-feature/no-default/Clippy, source/lock, CLI, 34 feature combinations plus CLI migration combinations and generated-project jobs and isolated services; paired measurement workflow and explicitly executed bounded lifecycle soak | Exact head results in VERIFICATION; MSRV, dependency/license audit, dedicated hardware/production-scale performance acceptance and publication decision |
+| Verification | Linux/Windows/default/all-feature/no-default/Clippy, source/lock, CLI, 34 feature combinations plus CLI migration combinations and generated-project jobs and isolated services; paired measurement workflow and explicitly executed bounded lifecycle soak | Exact head results in VERIFICATION; ADR 0018 adds declared MSRV and dependency/license gates; production-scale performance acceptance and publication decision remain open |
 
 ### Historical completed implementation slices
 
@@ -56,7 +161,7 @@ The integration additionally checks the boundaries between these capabilities: f
 
 ## Phase 0: foundation and verification (P0)
 
-- [ ] Verification and release baseline (`partial`): combined Linux/Windows/default/all-feature/no-default checks, Clippy, locked resolution, formatting, CLI scenarios and PostgreSQL service tests passed. The independent optional-feature matrix and service gates are present; current combined-head results remain separate. Supported MSRV, dependency/license audit, performance baseline and package-name/publication decision remain open. Combined CI success does not establish release readiness.
+- [ ] Verification and release baseline (`partial`): the prior 0.2 integration passed combined Linux/Windows/default/all-feature/no-default checks, Clippy, locked resolution, formatting, CLI scenarios and PostgreSQL service tests. The independent optional-feature matrix and service gates are present; current candidate results remain separate. ADR 0018 declares MSRV and dependency/license/public API gates; candidate verification, future advisory review, performance acceptance and package-name/publication decisions remain open. Combined CI success does not establish release readiness.
 - [ ] Resource lifecycle (`partial`): DAG validation, typed handles, bounded waves, cancellation-safe startup, global startup/shutdown budgets, rollback and current state are implemented. ADR 0016 adds opt-in automatic in-place recovery/polling, finite attempts/backoff and hysteresis. Failed-start replacement/process restart, event delivery and production-scale stress/soak remain open.
 - [ ] Request lifecycle (`partial`): request IDs, single deadline, authorization, scoped capacity, input limits, validated extractors, normalized errors and bounded traces are implemented. ADR 0016 extends ownership/deadline/cancellation through response EOF/error/drop. Complete disconnect coverage, response byte quotas and blocking/CPU isolation remain open.
 - [ ] API builder/policy (`partial`): explicit access, fail-closed missing-provider/profile checks, typed restrictive overrides, route inventory, version/deprecation and contract validation are implemented. Complete resolved-policy export and an audited Axum escape-hatch contract remain open; lower-scope limits never relax authorization.
@@ -68,7 +173,7 @@ The integration additionally checks the boundaries between these capabilities: f
 - [ ] OpenAPI (`partial`): single route/schema inventory exports OpenAPI 3.1 with typed request/response schemas, named path and object-query metadata, explicit error/status/media and bearer/header-key schemes; CLI consumes standalone Draft 2020-12 schemas. ADR 0015 adds optional offline JSON/text runtime checks, snapshots and compatibility gates. Streams/binary/parameter encodings, broader auth schemes and semantic linting remain open.
 - [ ] CLI/test runner (`partial`): `routes`, `check`, `doctor`, `health`, `call`, `test`, `trace`, `openapi`, `serve`, fixture inventory, per-case factory isolation, credential references, negative cases, body/header/schema checks and report/exit semantics are implemented. Loopback, conservative `--changed` selection and bounded serial launcher `watch` exist. ADR 0014 adds explicit read-only live transport, provider-backed credentials, bounded isolated setup/teardown requests, generators, `dev`, standalone `build` and `migrate`. Compiler-derived dependencies, transactional fixture adapters and `bench` remain planned. Skipped/empty/failed runs must remain non-green.
 
-**Exit gate remains open:** earlier revisions have build/lifecycle/CLI evidence; current combined-head evidence is recorded separately in VERIFICATION. The remaining P0 workstreams, MSRV/release decisions and benchmark acceptance still require completion. Source completeness, package count or CI success alone cannot substitute for the whole gate.
+**Exit gate remains open:** earlier revisions have build/lifecycle/CLI evidence; current combined-head evidence is recorded separately in VERIFICATION. The remaining P0 workstreams, declared MSRV/gate verification, release decisions and benchmark acceptance still require completion. Source completeness, package count or CI success alone cannot substitute for the whole gate.
 
 ## Phase 1: integrations and production behavior (P1)
 
@@ -103,8 +208,8 @@ Adapter increment: see [ADR 0009](docs/adr/0009-data-cache-adapters.md) and [dat
 
 ## Phase 3: stable 1.0
 
-- [ ] API/semver and MSRV policy, release automation, signed/reproducible artifacts where practical, license and name checks, changelog, migration guides and stable public docs.
-- [ ] Security review and dependency audits; threat model, safe configuration examples, responsible disclosure channel.
+- [ ] Release maturity (`partial`): ADR 0018 implements public API/SemVer/MSRV/deprecation policy and dependency/license/API CI gates. Release automation, signed/reproducible artifacts, publication/name decision, complete release changelog/migration guides and stable public docs remain open.
+- [ ] Security maturity (`partial`): owned-source defensive review and threat model, safe production live transport, redaction/TLS provider fixes, audit/deny policy and disclosure instructions are present (ADR 0018). Exact candidate execution, reviewed advisory exceptions, verified private-reporting availability and real deployment acceptance remain explicit.
 - [ ] Stress/soak and dependency-failure scenarios; CPU/RAM/binary-size/dependency graph measurements. Publish raw benchmark methodology and results.
 - [ ] Public APIs audited for explicit failure states and optional module isolation. Fix or document every known blocker before claiming production-ready.
 
