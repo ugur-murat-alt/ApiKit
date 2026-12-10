@@ -1,6 +1,7 @@
 # ADR 0016: Measured performance and bounded application lifecycle
 
-Status: implementation increment on the PR #12 main baseline, `6c45df09`.
+Status: implemented in PR #14; integrated with PR #13 and PR #15 on the
+PR #12 main baseline, `6c45df09`.
 Execution evidence belongs in [VERIFICATION](../../VERIFICATION.md); source
 coverage and roadmap hypotheses are not measured results.
 
@@ -57,6 +58,22 @@ its `resources() -> &Registry` contract, core registry snapshots, dependency
 visibility and resource ownership remain unchanged. Paired CI must verify the
 candidate; the initial profile alone is not a speedup result. No lock-free
 rewrite, custom allocator or new concurrency engine follows from this decision.
+
+The #13–#15 integration retains this optimization and runs a new paired
+comparison. Contract/pagination dependencies remain in the default candidate;
+their cost must not be erased by adding them to the baseline's active graph.
+The copied benchmark facade forwards every candidate product feature, including
+`schema-validation`. Only unavailable, inactive feature-forwarding declarations
+are removed from the baseline fixture; the baseline product and executable
+harness sources are unchanged. Common registry version/source/checksum pins
+cannot drift. Candidate-only inactive packages may disappear from the baseline
+lock, with both manifests, locks, active graphs and the audit retained.
+
+`schema-validation` and the combined all-feature profile compile the optional
+validator without enabling it on measured routes. This distinguishes unused
+dependency cost from actual validation work. Prior PR timings and roadmap
+targets are not evidence for the combined candidate. Allocation, runtime and
+feature observations must retain their own revision and runner provenance.
 
 ### One request lifetime through the response body
 

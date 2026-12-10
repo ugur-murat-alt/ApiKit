@@ -1,5 +1,23 @@
 # Testing and benchmarks
 
+## PR #13–#15 integration verification
+
+The integration retains the source branch gates and adds cross-boundary assertions:
+
+| Boundary | Evidence target |
+|---|---|
+| Schema buffering and outgoing response ownership | `schema_stream_lifecycle`: bounded buffering, scoped capacity until terminal response, deadline/cancellation and resource drain |
+| Cache/replay and current contract | `schema_traffic`: origin validation before persistence, cached representation validation before HEAD/304, replay validity, pending/unknown idempotency outcomes and capacity ownership |
+| CLI fixture/task/resource lifetime | CLI daily-runner regressions use the real router, owned body completion, opt-in health/recovery, TaskSupervisor and ordered resource cleanup |
+| Launcher/template compatibility | Linux/Windows generated-project jobs compile and execute all three profiles, contract snapshot commands, setup/teardown, live tests, dev/watch and SQLite migrations |
+| Generated clients | The independent Contract and SDK workflow builds both actual generated SDKs and tests them against one owned combined quickstart server |
+| Performance and feature coverage | Raw Axum/previous-main/combined-head pairs, separate DHAT profiles, six feature profiles including schema-validation, identical common pins and recorded active dependency changes |
+
+The Rust workflow has 51 jobs; Contract and SDK has one; Performance has eight.
+These are configured gates, not an assertion that an unobserved revision passed.
+Exact commits, outcomes, correction artifacts and limitations remain in
+[VERIFICATION.md](../VERIFICATION.md) and the [integration ledger](INTEGRATION-PRS-13-14-15.md).
+
 ## Verification ownership
 
 Broad workspace/default/all-feature and platform verification belongs in GitHub CI. Use a targeted local check only to answer a concrete remaining question when the toolchain is available; do not repeat build/check/test/clippy loops without new evidence. The integration session does not claim local Rust execution. [VERIFICATION.md](../VERIFICATION.md) records observed runs for the exact source revisions; a test declaration or skipped downstream step is not a passing result.

@@ -1,33 +1,14 @@
 # APIKit roadmap
 
-## Contract evolution increment — after merged PR #12
+## Current integration — PRs #13, #14 and #15
 
-Base main: `6c45df0`. [ADR 0015](docs/adr/0015-contract-evolution-sdk-pagination.md) records deterministic OpenAPI snapshots, pinned oasdiff compatibility checks and existing-tool Rust/TypeScript SDK generation with real quickstart acceptance gates. Typed cursor/filter/sort helpers, Cargo alias-aware macros, named path/optional JSON/text response coverage, explicit path-major/deprecation policy and opt-in offline runtime body validation are implemented in source. Route registry remains the single source; no SDK compiler, ORM, query language or new CLI workstream is introduced.
+Base main: `6c45df09cc0177f2991fa6bca8173c607a760b07` (merged PR #12). The separate `integration/pr-13-14-15` branch preserves the three source histories and combines CLI development workflows (ADR 0014), contract/SDK evolution (ADR 0015), and measured performance/bounded lifecycle (ADR 0016). The route registry, request OperationContext, Resource lifecycle and TaskSupervisor remain the existing owners; no new product workstream is introduced.
 
-This is an implemented bounded slice, not completion of all P0/P1 work. [VERIFICATION.md](VERIFICATION.md) separates authored tests, current CI evidence and remaining production/MSRV/tooling limits. [Contract guide](docs/CONTRACTS.md), [tooling](docs/CONTRACT-TOOLING.md), [pagination](docs/PAGINATION.md).
+Runtime schema checks and traffic persistence execute inside the original request deadline/cancellation and capacity lease. The outgoing response retains ownership through EOF/error/drop. Cached representations must satisfy the current contract before HEAD/304 transformation; authorization and trusted tenant scope still precede cache/replay. CLI development, fixtures, generated projects and SDK acceptance use the combined lifecycle and report cleanup failures.
 
-## Current increment — measurement and bounded lifecycle (ADR 0016)
+The private `Arc<Registry>` optimization is retained. The independent Performance workflow reruns matched raw Axum/base/head fixtures with common dependency pins, recorded active dependency differences, full-body latency/throughput, CPU/RSS, allocation, binary and feature costs. Measurements from source PR #14 are historical evidence and cannot stand in for this combined revision. Shared runners and closed-loop load do not establish the acceptance targets below.
 
-Base: PR #12 merged main `6c45df09`. The [benchmark harness](docs/PERFORMANCE.md)
-compares immutable base/head revisions and behavior-matched public Axum/APIKit
-fixtures, retaining raw latency/throughput/error, CPU/RSS, allocation, binary and
-feature/dependency evidence. The first optimization is conditional on observed
-registered-resource state-clone measurements. Shared-runner results do not close
-the performance acceptance targets below.
-
-The existing request coordinator now owns response-body completion and capacity.
-The facade adds bounded connection/server drain and shares TaskSupervisor with
-application jobs and opt-in health polling. Automatic in-place resource recovery
-has finite attempts, capped backoff and stable-health hysteresis; it does not
-replace handles or replay application writes. [ADR 0016](docs/adr/0016-performance-lifecycle.md)
-defines the bounded slice and [VERIFICATION.md](VERIFICATION.md) records exact CI
-evidence. No P0/P1 checkbox is closed by implementation alone.
-
-## Current CLI increment — ADR 0014
-
-Base: main `6c45df0`, after PR #12. The existing launcher and embedded runner now cover project/module/endpoint generation, minimal/SQL/enterprise templates, explicit build and development reload, named authorized read-only live tests, shared SecretProvider credentials, isolated fixture setup/teardown and opt-in SQLx migration commands. [ADR 0014](docs/adr/0014-cli-development-workflows.md) records decisions and limits; [CLI-RUNNER](docs/CLI-RUNNER.md) documents use. Generated projects are compiled and executed in dedicated Linux/Windows CI jobs. Current-head results are separate from the successful PR #12 baseline and are recorded in [VERIFICATION.md](VERIFICATION.md).
-
-SDK generation, contract compatibility and core performance are deliberately outside this increment. Production writes remain blocked by default; live writes and production migration apply are rejected. P0/P1 acceptance and package publication remain open.
+[Integration decisions](docs/INTEGRATION-PRS-13-14-15.md), [verification evidence](VERIFICATION.md), [contract tooling](docs/CONTRACT-TOOLING.md), [CLI guide](docs/CLI-RUNNER.md), and [performance methodology](docs/PERFORMANCE.md). Source implementation, observed CI results and unmet production acceptance remain separate. P0/P1 and performance targets stay open.
 
 ## Historical integration — PRs #9, #10 and #11
 
@@ -51,11 +32,11 @@ The earlier integration combined PRs #5 (data/cache), #6 (configuration/secrets/
 | Optional adapters | Integrated PostgreSQL/SQLite/MySQL, SQLx migration/transactions, Moka/Redis/Valkey scoped cache-aside/L1-L2; legacy reqwest plus explicit managed outbound egress, body/capacity/deadline and resilience binding | Automatic native-resource provider adoption, production TLS/DNS/failure acceptance and HTTP2/live-socket pooling |
 | Verification | Linux/Windows/default/all-feature/no-default/Clippy, source/lock, CLI, 34 feature combinations plus CLI migration combinations and generated-project jobs and isolated services; paired measurement workflow and explicitly executed bounded lifecycle soak | Exact head results in VERIFICATION; MSRV, dependency/license audit, dedicated hardware/production-scale performance acceptance and publication decision |
 
-### Completed implementation slices
+### Historical completed implementation slices
 
 These capabilities are implemented and have upstream regression evidence; their integration results are tracked separately in [VERIFICATION.md](VERIFICATION.md):
 
-- [x] Combine all three increments and verify cross-crate cancellation/cleanup, protocol/schema inference, locked dependencies and existing regression suites in Linux/Windows CI. This closes the integration slice, not the wider P0 phase.
+- [x] Combine all three increments and verify cross-crate cancellation/cleanup, protocol/schema inference, locked dependencies and existing regression suites in Linux/Windows CI. This records the earlier #1–#7 integration slice, not the current #13–#15 verification or wider P0 phase.
 
 - Core startup cancellation/result ownership, global deadlines, successful-sibling rollback, shutdown continuation and state/recovery races; bounded task identities, outcomes and shutdown ownership. See [CORE-LIFECYCLE.md](docs/CORE-LIFECYCLE.md) and ADR 0006.
 - Restrictive endpoint limits and shared profile capacity; method/HEAD/nested-router policy binding; request cancellation and dependency-future deadlines; safe RFC 9457 normalization. See [V0.2-GUIDE.md](docs/V0.2-GUIDE.md) and ADR 0007.
@@ -87,7 +68,7 @@ The integration additionally checks the boundaries between these capabilities: f
 - [ ] OpenAPI (`partial`): single route/schema inventory exports OpenAPI 3.1 with typed request/response schemas, named path and object-query metadata, explicit error/status/media and bearer/header-key schemes; CLI consumes standalone Draft 2020-12 schemas. ADR 0015 adds optional offline JSON/text runtime checks, snapshots and compatibility gates. Streams/binary/parameter encodings, broader auth schemes and semantic linting remain open.
 - [ ] CLI/test runner (`partial`): `routes`, `check`, `doctor`, `health`, `call`, `test`, `trace`, `openapi`, `serve`, fixture inventory, per-case factory isolation, credential references, negative cases, body/header/schema checks and report/exit semantics are implemented. Loopback, conservative `--changed` selection and bounded serial launcher `watch` exist. ADR 0014 adds explicit read-only live transport, provider-backed credentials, bounded isolated setup/teardown requests, generators, `dev`, standalone `build` and `migrate`. Compiler-derived dependencies, transactional fixture adapters and `bench` remain planned. Skipped/empty/failed runs must remain non-green.
 
-**Exit gate remains open:** combined builds, lifecycle/policy regressions, service-free quickstart, in-process/loopback checks and versioned JSON reports are now verified. The remaining P0 workstreams, MSRV/release decisions and benchmark acceptance still require completion. Source completeness, package count or CI success alone cannot substitute for the whole gate.
+**Exit gate remains open:** earlier revisions have build/lifecycle/CLI evidence; current combined-head evidence is recorded separately in VERIFICATION. The remaining P0 workstreams, MSRV/release decisions and benchmark acceptance still require completion. Source completeness, package count or CI success alone cannot substitute for the whole gate.
 
 ## Phase 1: integrations and production behavior (P1)
 
@@ -118,7 +99,7 @@ Adapter increment: see [ADR 0009](docs/adr/0009-data-cache-adapters.md) and [dat
 - [ ] Transactional outbox: atomically persist business change and outbox event in the same DB transaction, at-least-once dispatcher, deduplication.
 - [ ] Object storage adapter with resource lifecycle, upload bounds and presigned access via existing clients.
 - [ ] Plugin interface: Rust traits + explicit registration/feature flags first. No unstable Rust ABI dynamic libraries or arbitrary runtime code loading without a separately reviewed protocol.
-- [ ] Advanced tooling (`partial`): minimal/SQL/enterprise scaffold profiles and generated-project CI are implemented (ADR 0014). SDK integration, contract diff, JUnit, measured incremental/watch workflow and benchmark regression detection remain open.
+- [ ] Advanced tooling (`partial`): minimal/SQL/enterprise scaffold profiles and generated-project CI are implemented (ADR 0014). Pinned SDK integration and contract diff are implemented by ADR 0015; JUnit, measured incremental/watch workflow and statistical benchmark regression detection remain open.
 
 ## Phase 3: stable 1.0
 
@@ -127,7 +108,7 @@ Adapter increment: see [ADR 0009](docs/adr/0009-data-cache-adapters.md) and [dat
 - [ ] Stress/soak and dependency-failure scenarios; CPU/RAM/binary-size/dependency graph measurements. Publish raw benchmark methodology and results.
 - [ ] Public APIs audited for explicit failure states and optional module isolation. Fix or document every known blocker before claiming production-ready.
 
-## Performance acceptance targets (hypotheses, not measured)
+## Performance acceptance targets (not established by CI measurements)
 
 - Reduce recurring infrastructure code by >=80% on comparable reference apps.
 - <3% throughput loss and <5% P99 latency increase versus equivalent bare Axum; also publish minimal baseline overhead and confidence/variance. Do not compare feature-rich APIKit against a behaviorless handler as proof of equivalence.

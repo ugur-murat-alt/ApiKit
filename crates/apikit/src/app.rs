@@ -1063,10 +1063,28 @@ fn managed_route(
     router: MethodRouter<AppState>,
     runtime: RequestRuntime,
 ) -> MethodRouter<AppState> {
-    // Validate origin responses before traffic policies persist them. Cache and
-    // replay responses are independently checked by the outer coordinator.
+    // Ordinary responses are checked once by the outer coordinator. Only
+    // traffic that can persist an origin needs a pre-persistence check as well.
     #[cfg(feature = "schema-validation")]
-    let router = if let Some(validation) = &runtime.schema_validation {
+    let validate_origin = {
+        #[cfg(feature = "traffic")]
+        {
+            runtime
+                .traffic
+                .as_ref()
+                .is_some_and(crate::traffic::RouteTraffic::captures_responses)
+        }
+        #[cfg(not(feature = "traffic"))]
+        {
+            false
+        }
+    };
+    #[cfg(feature = "schema-validation")]
+    let router = if let Some(validation) = runtime
+        .schema_validation
+        .as_ref()
+        .filter(|_| validate_origin)
+    {
         router.route_layer(middleware::from_fn_with_state(
             validation.clone(),
             crate::schema_validation::origin_response,

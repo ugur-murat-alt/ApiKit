@@ -16,8 +16,9 @@ introducing another application lifecycle or test runner.
 1. **Keep the two existing responsibilities.** Project generation, Cargo builds
    and file watching belong to the launcher. Route inventory, requests,
    assertions, fixtures and migrations belong to the embedded CLI. Both use the
-   existing version-1 report envelope and exit codes. OpenAPI, SDK generation,
-   contract compatibility and core performance remain separate workstreams.
+   existing version-1 report envelope and exit codes. The PR #13–#15 integration
+   composes the existing ADR 0015 contract/SDK commands and ADR 0016 lifecycle
+   owners with this launcher; it introduces no second runner or generator.
 
 2. **Generate runnable applications.** `new` supplies minimal, SQL and enterprise
    profiles. `add module` and `generate endpoint` extend the generated module
@@ -35,8 +36,14 @@ introducing another application lifecycle or test runner.
    one server child at a time and stops/reaps it before replacement. A failed
    build never launches a stale artifact. Existing full-suite `watch` semantics,
    conservative changed selection and superseded-result handling are retained.
-   Process termination does not prove rollback of application side effects;
-   arbitrary descendants and external dependency watching remain out of scope.
+   In the integrated revision, Unix server cleanup has a configurable bounded
+   grace (60 seconds by default), covering default server/request drain, task and
+   resource budgets. Stdout remains drained while cleanup runs. Forced cutoff,
+   failed exit or signal termination is visible and does not authorize a clean
+   restart. Windows reload retains forced termination with explicit incomplete
+   cleanup evidence; it does not report graceful adapter cleanup. Process
+   termination does not prove rollback of application side effects; arbitrary
+   descendants and external dependency watching remain out of scope.
 
 4. **Live is an explicit transport of the same runner.** A strict versioned
    configuration names authorized targets and their fixed origins and path
@@ -101,4 +108,15 @@ The CLI reports the requested evidence and does not establish production
 readiness, complete business-rule correctness, transactional rollback, remote
 ownership or performance improvements. MSRV/publication, TLS/provider deployment
 acceptance, process-tree containment, transactional fixture adapters, remote
-mutation policy and SDK/contract tooling remain separate acceptance work.
+mutation policy and broader SDK/contract coverage remain separate acceptance work.
+
+## PR #13–#15 integration evidence
+
+Generated-project acceptance retains all three compiled/running profiles and
+adds real registry snapshot/check commands through the combined launcher.
+The existing SDK workflow tests generated clients against the combined owned
+quickstart server. CLI regressions exercise body completion and timeout together
+with fixture teardown, automatic recovery, supervised polling and app-task cleanup
+in both transports. Shutdown failure and forced cleanup stay visible in machine
+reports. Exact combined commit and CI/benchmark results remain in VERIFICATION.md;
+source-PR successes are not substituted for integration evidence.

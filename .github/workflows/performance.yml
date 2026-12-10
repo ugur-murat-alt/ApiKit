@@ -128,7 +128,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        features: [prometheus, cache-memory, auth-jwt, http-client, all]
+        features: [prometheus, cache-memory, auth-jwt, http-client, schema-validation, all]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:

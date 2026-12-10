@@ -230,7 +230,7 @@ Continuous JSON output is NDJSON: a non-success pending event and completed appl
 Build failure reports 3 without running a stale binary; continuous watch waits for a new change, while `--once` exits 3.
 Timing flags are `--poll-ms` (500; 50..60000), `--debounce-ms` (250; 0..60000), `--build-timeout-ms` (600000) and `--run-timeout-ms` (120000); the last two accept 1..3600000.
 Timeout/interruption stops watch with exit 3; forced process termination is not resource rollback.
-On interruption the direct child has a five-second grace period for its own signal cleanup, followed by kill/reap if needed; arbitrary descendant processes are not contained.
+On application interruption the launcher requests owned shutdown and allows 60 seconds for the combined default drain/task/resource budgets, while Cargo retains its five-second process grace. Timeout or failed cleanup remains exit 3; arbitrary descendant processes are not contained.
 Polling hashes regular files under the current directory, ignores `.git`, `target`, `node_modules`, `.venv` and explicit `CARGO_TARGET_DIR`, and rejects unsupported/symlinked paths.
 Limits are 20000 entries, 4 MiB/file, 64 MiB/scan and depth 32; scan failures are errors, never partial-success watches.
 Redirect watch reports outside the watched directory to avoid output-triggered reruns. Custom Cargo target directories configured only in Cargo configuration are not automatically excluded.
@@ -244,7 +244,7 @@ Core global startup/cleanup deadlines and cancellation-safe ownership now apply 
 |---|---|---|
 | HTTP routing | Shared canonical method/path resolver remains planned | CLI uses static precedence/HEAD fallback and reserves built-in health paths before user capture inference; schema/status inference must remain aligned with Axum |
 | Contract registry | Response schemas indexed by status and media type | Existing status/media contracts are reused by every test transport; explicit fixture schemas can override body checks |
-| Core/facade lifecycle | Core global budgets and cleanup owner are integrated; public facade budget/recovery controls remain absent | CLI explicitly awaits shutdown; cancelled callers retain cleanup ownership. Loopback handler drop precedes resource stop. There is no total-suite/server-drain deadline or rollback of committed effects |
+| Core/facade lifecycle | `LifecycleConfig`, opt-in supervised health polling/recovery and body ownership share the application owner (ADR 0016) | CLI consumes or drops each body before teardown, then awaits task/poller and resource shutdown. Factory cases receive separate owners; no total-suite deadline or rollback of committed effects is implied |
 | Shared configuration | Typed SecretRef/SecretProvider with redacted values and shared OperationContext | Runtime CLI credentials and migration DSNs consume this contract through RunnerServices; native resource adoption remains explicit |
 
 Transactional fixture adapters, arbitrary async hooks, property/fault generation
@@ -326,11 +326,21 @@ Machine output is NDJSON. `building`, `started`, `restarting` and `superseded`
 are non-success events; `started` explicitly says `readiness: "not_probed"`.
 Application stdout is forwarded to stderr so it cannot pollute this channel.
 `--build-timeout-ms` bounds compilation; optional `--run-timeout-ms` bounds each
-server session and exits 3 after owned cleanup. Normal requested shutdown can
-complete with 0. Unix requests SIGTERM and allows five seconds before forcing
-termination; Windows uses Tokio's forced termination and reap. Neither provides
-transaction rollback or containment of arbitrary descendant processes. Existing
-full-suite `watch` selection/report semantics remain unchanged.
+server session and exits 3 after owned cleanup. `--shutdown-timeout-ms` supplies
+1..3600000 ms of shutdown grace, default 60000 ms. The default covers the combined
+server/request drain, task and resource budgets in `LifecycleConfig`; select a
+larger explicit value for longer application budgets. Unix requests SIGTERM and
+keeps stdout draining during cleanup. Exceeding this grace forces and reaps the
+child, reports `dev_cleanup_deadline_exceeded` (3), and prevents replacement;
+a nonzero or signal exit also fails cleanup instead of authorizing a restart.
+A successful Unix restart reports `cleanup: "graceful"`.
+
+Windows retains portable forced termination and reap, reports `cleanup: "forced"`
+on restart, and cannot certify graceful adapter cleanup. Requested shutdown after
+forced cleanup exits 2 rather than claiming clean success; a session deadline
+still exits 3. Normal requested graceful shutdown can complete with 0. Neither
+path provides transaction rollback or containment of arbitrary descendant
+processes. Existing full-suite `watch` selection/report semantics remain unchanged.
 
 ## Named read-only live targets
 
@@ -494,3 +504,20 @@ connection and native work under the existing operation budget. Pool cleanup
 has a separate five-second grace. A failed/interrupted apply reports an
 unconfirmed outcome: inspect the native ledger before deciding what to do next.
 This command is not a production deploy coordinator or rollback guarantee.
+
+## Integration with contracts and lifecycle (PRs #13–#15)
+
+The launcher preserves `contract snapshot`, `contract breaking` and `contract sdk`
+alongside generation/build/dev/migration commands. Generated minimal, SQL and
+enterprise projects execute the same current checkout's embedded contract
+command; CI snapshots their actual route registries through the launcher and
+checks them again through the emitted application. The independent Contract and
+SDK workflow compiles generated Rust/TypeScript clients and exercises the owned
+quickstart API from the combined revision.
+
+`tests/lifecycle_integration.rs` checks both in-process and loopback fixtures with
+a pending response body, automatic resource repair, a supervised health poller
+and an application task. EOF or body timeout precedes fixture teardown; task and
+poller shutdown precede resource stop. A body timeout remains a runtime failure
+even when teardown succeeds. Named live mode still starts no local resources,
+and migrations keep their separate explicit operation budget and write gates.

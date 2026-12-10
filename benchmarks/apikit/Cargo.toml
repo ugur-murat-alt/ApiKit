@@ -16,6 +16,7 @@ async-trait = "0.1"
 [features]
 default = []
 macros = ["apikit/macros"]
+schema-validation = ["apikit/schema-validation"]
 postgres = ["apikit/postgres"]
 sqlite = ["apikit/sqlite"]
 mysql = ["apikit/mysql"]

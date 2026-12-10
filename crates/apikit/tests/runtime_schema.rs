@@ -178,6 +178,10 @@ async fn authorization_precedes_body_inspection() {
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let body: Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap();
+    assert_eq!(body["code"], "denied");
+    assert_eq!(body["status"], 401);
     running.shutdown().await.unwrap();
 }
 

@@ -59,7 +59,9 @@ def main():
             if server.poll() is None:
                 os.killpg(server.pid, signal.SIGINT)
                 try:
-                    server.wait(timeout=10)
+                    # Match the combined default server/request drain, task
+                    # shutdown and resource cleanup budgets (at most 58s).
+                    server.wait(timeout=60)
                 except subprocess.TimeoutExpired:
                     os.killpg(server.pid, signal.SIGKILL)
                     server.wait(timeout=5)

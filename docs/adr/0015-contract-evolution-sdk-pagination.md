@@ -52,6 +52,10 @@ registry, an SDK compiler, an ORM or a general query language.
    OperationContext. Authorization comes first; origin responses are checked
    before cache/idempotency persistence, and returned cached/replayed bodies are
    checked again. Invalid responses become redacted, non-cacheable 500 problems.
+   During PR #13–#15 integration, origin checking is installed only for routes
+   with response persistence; ordinary responses are buffered/validated once.
+   Stored cache entities are checked before conditional GET/HEAD discards their
+   bodies, so an invalid old entity cannot produce a schema-approved 304.
    Error problem bodies have a bounded 4 KiB minimum allowance so a tiny payload
    limit cannot turn framework 413 responses into 500; schema/status checks remain.
    Typed extractors retain query/path decoding and application validation.
@@ -90,6 +94,19 @@ schema references. Metadata validation is not a CPU sandbox for arbitrary
 hostile schemas. Framework deadline/capacity failures still use the trusted
 problem generator; no extra deadline or lifecycle is created. A failed response
 validation never rolls back a handler's completed external effects.
+
+The response-stream coordinator from ADR 0016 owns the admission lease outside
+the schema buffers and cache/replay capture. Successful validation does not
+signal request completion: the returned buffered body still retains global,
+profile and endpoint capacity, the original OperationContext deadline, terminal
+metrics and cancellation until EOF/error/drop. Untyped streams remain lazy and
+retain frames/trailers. Forced drain also interrupts schema request/response
+reads before resource shutdown; it never starts a new deadline or task owner.
+Invalid idempotent origin responses leave the claim outcome unknown rather
+than replaying a possibly committed write. Stored invalid entries are not
+silently overwritten or retried; explicit application invalidation/reconciliation
+remains required. `schema_stream_lifecycle` and `schema_traffic` exercise these
+combined boundaries; run outcomes belong in VERIFICATION.md.
 
 References: [OpenAPI 3.1](https://spec.openapis.org/oas/v3.1.0),
 [oasdiff](https://github.com/oasdiff/oasdiff),

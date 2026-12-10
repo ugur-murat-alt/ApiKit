@@ -124,6 +124,9 @@ def dev_and_live_acceptance(app, project):
             if event.get("event") == "started":
                 return event
             assert event.get("event") in ("building", "restarting", "superseded"), event
+            if event.get("event") == "restarting":
+                assert event["cleanup"] == ("forced" if os.name == "nt" else "graceful"), event
+                assert not event["ok"], event
 
     def wait_bound():
         expires = time.monotonic() + 5
@@ -164,7 +167,9 @@ def dev_and_live_acceptance(app, project):
         wait_bound()
         cli([app, "test", "GET", "/v1/hello", "--live", "owned", "--targets", targets,
              "--assert-json", '/message="Reloaded by APIKit"', "--json"], project, timeout=5)
-        assert process.wait(timeout=45) == 3, "dev deadline must remain a failed/incomplete outcome"
+        # Per-server runtime (30s) plus the launcher's 60s graceful cleanup and
+        # final bounded reap; an outer harness must not preempt valid cleanup.
+        assert process.wait(timeout=100) == 3, "dev deadline must remain a failed/incomplete outcome"
         collector.join(timeout=2)
         completed = []
         while not lines.empty():
@@ -185,7 +190,7 @@ def dev_and_live_acceptance(app, project):
             else:
                 os.killpg(process.pid, signal.SIGTERM)
             try:
-                process.wait(timeout=12)
+                process.wait(timeout=70)
             except subprocess.TimeoutExpired:
                 if os.name != "nt":
                     os.killpg(process.pid, signal.SIGKILL)
@@ -210,6 +215,18 @@ def main():
             app = Path(built["executable"])
             assert app.is_file(), built
             cli([app, "check", "--json"], project)
+            # The combined launcher must forward the embedded contract command
+            # into each actual generated application, retaining its report.
+            snapshot = project / "ci-contract.openapi.json"
+            exported = cli([LAUNCHER, "--bin", name, "contract", "snapshot",
+                            "--output", snapshot, "--json"], project)
+            assert exported["command"] == "contract.snapshot", exported
+            checked = cli([app, "contract", "snapshot", "--output", snapshot,
+                           "--check", "--json"], project)
+            assert checked["unchanged"], checked
+            document = json.loads(snapshot.read_text())
+            assert "/v1/orders" in document["paths"], document
+            assert "/v1/hello" in document["paths"], document
             routes = cli([app, "routes", "--json"], project)
             assert any(row["path"] == "/v1/orders" for row in routes["routes"]), routes
 
@@ -245,7 +262,7 @@ def main():
                 source.write_text(source.read_text() + "\nthis cannot compile\n")
                 failed = cli([LAUNCHER, "build", "--locked", "--json"], project, expected=3)
                 assert failed["reason"] == "build_failed", failed
-            results.append({"template": profile, "compiled": True, "cases": len(cases), "generated_route": True})
+            results.append({"template": profile, "compiled": True, "cases": len(cases), "generated_route": True, "contract_snapshot": True})
         print(json.dumps({"generated_projects": results, "platform": sys.platform}))
 
 

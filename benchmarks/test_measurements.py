@@ -8,6 +8,7 @@ import multiprocessing
 import unittest
 import run
 import prepare_baseline
+import build
 
 
 class MeasurementTests(unittest.TestCase):
@@ -43,6 +44,39 @@ class MeasurementTests(unittest.TestCase):
             path.write_text('[[package]]\nname="local"\nversion="0.1.0"\n\n[[package]]\nname="remote"\nversion="1.0.0"\nsource="registry+test"\nchecksum="abc"\n')
             self.assertEqual(prepare_baseline.registry_solution(path), [("remote", "1.0.0", "registry+test", "abc")])
             self.assertEqual(set(prepare_baseline.path_packages(path)), {"local"})
+
+    def test_benchmark_all_features_covers_combined_product(self):
+        build.validate_forwarded_features(Path(__file__).resolve().parent)
+
+    def test_baseline_audit_only_prunes_candidate_inactive_pins(self):
+        common = ("common", "1.0.0", "registry+test", "abc")
+        schema = ("schema", "2.0.0", "registry+test", "def")
+        self.assertEqual(prepare_baseline.audit_registry_pins([common], [common, schema], [common]), [schema])
+        with self.assertRaises(ValueError):
+            prepare_baseline.audit_registry_pins([common], [common, schema], [common, schema])
+        for changed in (("common", "1.0.1", "registry+test", "abc"),
+                        ("common", "1.0.0", "registry+test", "changed"),
+                        ("common", "1.0.0", "registry+other", "abc")):
+            with self.assertRaises(ValueError):
+                prepare_baseline.audit_registry_pins([changed], [common, schema], [common])
+
+    def test_baseline_reconciles_only_unavailable_feature_forwarding(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            product = root / "crates/apikit/Cargo.toml"
+            fixture = root / "benchmarks/apikit/Cargo.toml"
+            product.parent.mkdir(parents=True)
+            fixture.parent.mkdir(parents=True)
+            product_source = '[features]\ndefault = []\nmacros = ["dep:macros"]\n'
+            product.write_text(product_source)
+            fixture.write_text('[features]\ndefault = []\nmacros = ["apikit/macros"]\nschema-validation = ["apikit/schema-validation"]\n')
+            removed = prepare_baseline.reconcile_forwarded_features(root / "benchmarks")
+            self.assertEqual(removed, {"schema-validation": ["apikit/schema-validation"]})
+            self.assertEqual(product.read_text(), product_source)
+            build.validate_forwarded_features(root / "benchmarks")
+            fixture.write_text('[features]\ndefault = ["schema-validation"]\nmacros = ["apikit/macros"]\nschema-validation = ["apikit/schema-validation"]\n')
+            with self.assertRaises(ValueError):
+                prepare_baseline.reconcile_forwarded_features(root / "benchmarks")
 
     def test_problem_equivalence_requires_exact_static_fields(self):
         headers = {"x-request-id": "fixture", "content-type": "application/problem+json"}

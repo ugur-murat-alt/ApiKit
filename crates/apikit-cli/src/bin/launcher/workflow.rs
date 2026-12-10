@@ -3,6 +3,10 @@
 use super::*;
 use clap::{Args, Parser};
 
+// Covers both server/request drain phases, task drain and resource shutdown
+// under LifecycleConfig defaults. Applications with longer budgets opt in.
+pub(super) const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(60);
+
 #[derive(Args, Debug, Default)]
 pub(super) struct CargoOptions {
     #[arg(long)]
@@ -76,6 +80,9 @@ struct DevArgs {
     /// Optional per-server deadline for bounded sessions and CI. Timeout exits 3.
     #[arg(long, value_parser = clap::value_parser!(u64).range(1..=3_600_000))]
     run_timeout_ms: Option<u64>,
+    /// Grace for server drain, supervised tasks and resources before forced reap.
+    #[arg(long, default_value_t = 60_000, value_parser = clap::value_parser!(u64).range(1..=3_600_000))]
+    shutdown_timeout_ms: u64,
     #[arg(long)]
     json: bool,
     /// Embedded serve arguments, after --. No alternate command is executed.
@@ -238,20 +245,25 @@ async fn dev(launch: &Launch, args: &DevArgs, shutdown: &mut Shutdown) -> Result
             }
             continue;
         }
-        let outcome = serve(&executable, args, &mut observer, shutdown, cycle).await?;
+        let (outcome, cleanup) = serve(&executable, args, &mut observer, shutdown, cycle).await?;
         match outcome {
-            ServerEnd::Changed => {
-                event(args.json, "restarting", cycle, 2, json!({"executed":true}))
-            }
+            ServerEnd::Changed => event(
+                args.json,
+                "restarting",
+                cycle,
+                2,
+                json!({"executed":true,"cleanup":cleanup}),
+            ),
             ServerEnd::Interrupted => {
+                let code = if cleanup == "graceful" { 0 } else { 2 };
                 event(
                     args.json,
                     "stopped",
                     cycle,
-                    0,
-                    json!({"executed":true,"reason":"requested_shutdown"}),
+                    code,
+                    json!({"executed":true,"reason":"requested_shutdown","cleanup":cleanup}),
                 );
-                return Ok(0);
+                return Ok(code);
             }
             ServerEnd::Exited(code) => {
                 event(
@@ -279,7 +291,16 @@ enum ServerEnd {
 /// On Unix request the embedded server's normal SIGTERM cleanup first. On
 /// Windows the portable Tokio API provides forced termination only. Both paths
 /// await the old direct child's exit before another build/server may start.
-async fn stop_server(child: &mut Child) -> Result<(), LaunchError> {
+pub(super) async fn stop_server(
+    child: &mut Child,
+    grace: Duration,
+) -> Result<&'static str, LaunchError> {
+    if let Some(status) = child.try_wait().map_err(|_| {
+        LaunchError::runtime("dev_cleanup_failed", "could not inspect application exit")
+    })? {
+
+        return clean_exit(status);
+    }
     #[cfg(unix)]
     if let Some(id) = child.id() {
         let mut signal = Command::new("kill");
@@ -291,23 +312,44 @@ async fn stop_server(child: &mut Child) -> Result<(), LaunchError> {
             .stderr(Stdio::null())
             .kill_on_drop(true);
         let _ = tokio::time::timeout(Duration::from_secs(1), signal.status()).await;
-        if let Ok(Ok(status)) = tokio::time::timeout(Duration::from_secs(5), child.wait()).await {
-            if status.code().is_some_and(|code| code != 0) {
-                return Err(LaunchError::runtime(
-                    "dev_cleanup_failed",
-                    "development server reported a failure while shutting down",
-                ));
-            }
-            return Ok(());
+        if let Ok(Ok(status)) = tokio::time::timeout(grace, child.wait()).await {
+            return clean_exit(status);
         }
     }
+    #[cfg(not(unix))]
+    let _ = grace;
     let _ = child.start_kill();
     match tokio::time::timeout(Duration::from_secs(5), child.wait()).await {
-        Ok(Ok(_)) => Ok(()),
+        Ok(Ok(_)) => {
+            #[cfg(unix)]
+            {
+                Err(LaunchError::runtime(
+                    "dev_cleanup_deadline_exceeded",
+                    "application exceeded its shutdown grace and was forcibly stopped; no replacement was launched",
+                ))
+            }
+            // Portable Windows termination cannot prove adapter cleanup. Keep
+            // reload available but expose the forced result as incomplete.
+            #[cfg(not(unix))]
+            {
+                Ok("forced")
+            }
+        }
         _ => Err(LaunchError::runtime(
             "dev_cleanup_failed",
-            "could not confirm server exit; no replacement process was launched",
+            "could not confirm application exit; no replacement process was launched",
         )),
+    }
+}
+
+fn clean_exit(status: ExitStatus) -> Result<&'static str, LaunchError> {
+    if status.success() {
+        Ok("graceful")
+    } else {
+        Err(LaunchError::runtime(
+            "dev_cleanup_failed",
+            "application did not complete cleanup successfully; no replacement was launched",
+        ))
     }
 }
 
@@ -317,7 +359,7 @@ async fn serve(
     observer: &mut Observation,
     shutdown: &mut Shutdown,
     cycle: u64,
-) -> Result<ServerEnd, LaunchError> {
+) -> Result<(ServerEnd, &'static str), LaunchError> {
     let mut command = Command::new(executable);
     command
         .arg("serve")
@@ -382,9 +424,11 @@ async fn serve(
             },
             _ = shutdown.cancelled() => break Ok(ServerEnd::Interrupted),
             _ = &mut deadline => break Err(LaunchError::runtime("process_deadline_exceeded","development server deadline exceeded; inspect completed side effects before restarting")),
-            result = &mut output, if !output_done => match result {
-                Ok(()) => output_done = true,
-                Err(()) => break Err(LaunchError::runtime("process_output_failed","development server output exceeded its limit or could not be read")),
+            result = &mut output, if !output_done => {
+                output_done = true;
+                if result.is_err() {
+                    break Err(LaunchError::runtime("process_output_failed","development server output exceeded its limit or could not be read"));
+                }
             },
             _ = tokio::time::sleep_until(next_scan), if !args.once => {
                 if let Err(error) = observer.observe() { break Err(error); }
@@ -393,10 +437,32 @@ async fn serve(
             },
         }
     };
-    if !already_exited {
-        stop_server(&mut child).await?;
-    }
-    result
+    let cleanup = if already_exited {
+        "application_exit"
+    } else {
+        // Keep draining bounded stdout while the child runs resource cleanup;
+        // an unpolled pipe must not turn graceful shutdown into a deadlock.
+        let stopped = stop_server(&mut child, Duration::from_millis(args.shutdown_timeout_ms));
+        tokio::pin!(stopped);
+        let mut output_failed = false;
+        let cleanup = loop {
+            tokio::select! {
+                result = &mut stopped => break result?,
+                result = &mut output, if !output_done => {
+                    output_done = true;
+                    output_failed = result.is_err();
+                },
+            }
+        };
+        if output_failed {
+            return Err(LaunchError::runtime(
+                "process_output_failed",
+                "application cleanup output exceeded its limit or could not be read",
+            ));
+        }
+        cleanup
+    };
+    result.map(|outcome| (outcome, cleanup))
 }
 
 #[cfg(test)]
@@ -471,28 +537,110 @@ mod tests {
     }
 
     #[test]
-    fn development_child_fixture() {
-        if std::env::var_os("APIKIT_DEV_TEST_CHILD").is_some() {
-            std::thread::sleep(Duration::from_secs(30));
+    fn shutdown_default_covers_combined_application_budgets() {
+        let parsed = DevArgs::try_parse_from(["dev"]).unwrap();
+        let lifecycle = apikit::LifecycleConfig::default();
+        let required = lifecycle.drain_timeout * 2
+            + lifecycle.abort_timeout * 2
+            + lifecycle.task_grace_timeout
+            + lifecycle.task_abort_timeout
+            + lifecycle.shutdown_timeout;
+        assert!(SHUTDOWN_TIMEOUT >= required);
+        assert_eq!(
+            Duration::from_millis(parsed.shutdown_timeout_ms),
+            SHUTDOWN_TIMEOUT
+        );
+        for value in ["0", "3600001"] {
+            assert!(DevArgs::try_parse_from(["dev", "--shutdown-timeout-ms", value]).is_err());
         }
     }
 
     #[tokio::test]
-    async fn stopping_a_development_child_confirms_exit_before_returning() {
+    async fn development_child_fixture() {
+        let Ok(mode) = std::env::var("APIKIT_DEV_TEST_CHILD") else {
+            return;
+        };
+        #[cfg(unix)]
+        let mut terminate =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).unwrap();
+        println!("ready-for-cleanup");
+        std::io::stdout().flush().unwrap();
+        if mode == "fail" {
+            std::process::exit(3);
+        }
+        #[cfg(unix)]
+        if mode == "graceful" {
+            terminate.recv().await;
+            // Model cooperative task/resource cleanup after the shutdown signal.
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            return;
+        }
+        std::future::pending::<()>().await;
+    }
+
+    async fn child(mode: &str) -> Child {
+        use tokio::io::{AsyncBufReadExt, BufReader};
         let mut child = Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
                 "launcher::workflow::tests::development_child_fixture",
                 "--nocapture",
             ])
-            .env("APIKIT_DEV_TEST_CHILD", "1")
+            .env("APIKIT_DEV_TEST_CHILD", mode)
             .stdin(Stdio::null())
-            .stdout(Stdio::null())
+            .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .kill_on_drop(true)
             .spawn()
             .unwrap();
-        stop_server(&mut child).await.unwrap();
+        let mut stdout = BufReader::new(child.stdout.take().unwrap());
+        tokio::time::timeout(Duration::from_secs(5), async {
+            let mut line = String::new();
+            loop {
+                assert_ne!(stdout.read_line(&mut line).await.unwrap(), 0);
+                if line.contains("ready-for-cleanup") {
+                    return;
+                }
+                line.clear();
+            }
+        })
+        .await
+        .unwrap();
+        // Retain stdout until the child exits: libtest writes its final outcome.
+        child.stdout = Some(stdout.into_inner());
+        child
+    }
+
+    #[tokio::test]
+    async fn stopping_a_development_child_confirms_exit_before_returning() {
+        let mut child = child("graceful").await;
+        let outcome = stop_server(&mut child, Duration::from_secs(2))
+            .await
+            .unwrap();
+        assert_eq!(outcome, if cfg!(unix) { "graceful" } else { "forced" });
         assert!(child.try_wait().unwrap().is_some());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn forced_cleanup_is_reaped_and_never_authorizes_a_clean_restart() {
+        let mut child = child("ignore").await;
+        let error = stop_server(&mut child, Duration::from_millis(30))
+            .await
+            .unwrap_err();
+        assert_eq!(error.kind, "dev_cleanup_deadline_exceeded");
+        assert_eq!(error.code, 3);
+        assert!(child.try_wait().unwrap().is_some());
+    }
+
+    #[tokio::test]
+    async fn failed_cleanup_exit_is_not_mistaken_for_a_stopped_server() {
+        let mut child = child("fail").await;
+        child.wait().await.unwrap();
+        let error = stop_server(&mut child, Duration::from_secs(1))
+            .await
+            .unwrap_err();
+        assert_eq!(error.kind, "dev_cleanup_failed");
+        assert_eq!(error.code, 3);
     }
 }

@@ -10,6 +10,25 @@ existing correctness CI. It never replaces authorization, identity, traffic,
 resource, cancellation or platform regression gates. See [ADR 0016](adr/0016-performance-lifecycle.md)
 for the production design decisions.
 
+## PR #13–#15 integration measurement boundary
+
+The integration preserves the private `Arc<Registry>` optimization from PR #14.
+The combined candidate must be measured again against immutable main
+`6c45df09cc0177f2991fa6bca8173c607a760b07` and the raw Axum reference; neither
+PR #14's timings nor its allocation observations are the combined revision's
+results. The new unconditional cursor/deprecation dependencies remain in the
+candidate default build and their dependency/binary cost is retained.
+
+The benchmark facade now forwards `schema-validation`, including in its `all`
+profile. A source/build gate checks the complete facade feature mapping against
+the product manifest so a new optional feature cannot silently disappear from
+an all-feature cost report. Schema validation is **compiled but not enabled on
+the benchmark routes**; the separate `schema-validation` matrix row measures
+that enabled-unused dependency cost. Runtime validation and stream/cache/replay
+ownership are exercised by product integration regressions, not inferred from
+these public unvalidated benchmark routes. New executed results and any observed
+regressions are recorded separately in [VERIFICATION](../VERIFICATION.md).
+
 ## Fixtures and equivalence
 
 `benchmarks/` is an isolated, unpublished Cargo workspace. The normal APIKit
@@ -98,17 +117,28 @@ its total, global-peak and exit-live measurements.
 
 The paired job checks out the exact PR head and PR base. It copies the candidate
 harness into the base checkout so handler/load-generator changes cannot masquerade
-as product improvements. Candidate builds use the committed lock unchanged. Cargo
-reconciles the baseline path-package dependency rows (for example a new direct
-edge to the already-present `http-body` crate); an audit rejects any registry
-name/version/source/checksum drift. Both actual locks and the allowed local-edge
-differences are archived. Raw Axum, base APIKit and head APIKit execute on the same
+as product improvements. Candidate builds use the committed lock unchanged. The
+old product remains immutable: only copied fixture feature-forwarding rows for
+features absent from that product are removed. The paired build has no default
+feature activation, and both executable Rust sources stay byte-identical. Both
+fixture manifests and the removed forwarding rows are archived; their hashes
+are separate from the executable harness hash.
+
+Cargo reconciles baseline path-package dependency rows. Its registry lock pins
+must be an exact subset of the candidate's name/version/source/checksum pins;
+only candidate-only packages inactive in the paired default build may be pruned.
+Pin substitution, checksum drift or removal of a candidate-active package fails
+the audit. The complete active normal/build graphs and their additions/removals
+are recorded, so intentional new default dependencies remain visible as product
+cost instead of being artificially enabled on the old version. Both actual locks
+and path-package differences are archived. Raw Axum, base APIKit and head APIKit execute on the same
 runner, serially, with three trials, a warmup and reversed variant ordering on
 alternate trials. Summary tables report medians and observed ranges; the
 compressed complete latency series and process samples stay in artifacts.
 
 The optional-feature matrix compares the default binary with independently built
-`prometheus`, `cache-memory`, `auth-jwt`, `http-client` and all-feature binaries.
+`prometheus`, `cache-memory`, `auth-jwt`, `http-client`, `schema-validation` and
+all-feature binaries.
 It measures dependency graph, release/stripped binary size and the **enabled but
 unused** feature impact on the public JSON workload. Linker dead-code elimination
 may make binary/runtime changes small despite a much larger compile dependency

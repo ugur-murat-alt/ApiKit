@@ -79,20 +79,32 @@ JSON'da Content-Type yokluğu yokluk sayılır; JSON header'ı ile boş/bozuk g�
 geçerli bir optional değer sayılmaz.
 
 Origin yanıtı cache/idempotency kaydından önce kontrol edilir; cache/replay'den
-dönen gövde de mevcut sözleşmeyle kontrol edilir. Declared JSON, `text/plain` ve
+dönen gövde de mevcut sözleşmeyle kontrol edilir. Kalıcı yanıt politikası olmayan
+route'larda aynı origin gövdesi iki kez okunup doğrulanmaz. Cache'deki tam GET
+temsili, koşullu GET/HEAD gövdeyi çıkarmadan önce denetlenir; eski sözleşmeye ait
+geçersiz bir kayıt 304 ile yeniden geçerli ilan edilemez. Declared JSON, `text/plain` ve
 `text/html` kendi decoder'larıyla denetlenir. Yanlış status/media/gövde, içeriği
 ifşa etmeyen `response_contract_violation` kodlu 500 ve `Cache-Control: no-store`
 üretir. Açık gövde şeması olmayan başarı yalnız status sözleşmesidir; otomatik
-şema tahmini yapılmaz. HEAD gövde kontrolü uygulanmaz; GET/HEAD 304 yanıtı
-protokol gereği gövdesizdir. Framework'ün deadline/admission hataları mevcut
+şema tahmini yapılmaz. Origin HEAD gövde kontrolü uygulanmaz; cache'de bulunan
+GET temsili kontrol edilir ve GET/HEAD 304 yanıtı protokol gereği gövdesizdir.
+Framework'ün deadline/admission hataları mevcut
 kontrollü RFC 9457 üreticisinden gelir.
 
-Bütün body okumaları mevcut OperationContext içindedir. Yeni task, kuyruk veya
-süre bütçesi yoktur; yanıt doğrulaması dahil son aşamada principal süresi tekrar
-kontrol edilir. Query/path dönüştürmesi ve iş kuralı doğrulaması mevcut tipli
+Bütün body okumaları mevcut OperationContext içindedir. Doğrulanan buffer'ın
+istemciye döndürülmesi isteği tamamlamaz: global/profile/endpoint kapasitesi,
+orijinal deadline, iptal ve metrik sahipliği son gövde tüketilene veya düşürülene
+kadar sürer. Server drain'in zorunlu kesme sinyali şema gövde okumalarını da
+durdurur; kaynak cleanup'ı üretici gövde düşürüldükten sonra yürür. Gövde şeması
+olmayan stream'ler önceden toplanmaz; frame/trailer ve backpressure korunur.
+Yeni task, kuyruk veya süre bütçesi yoktur; yanıt doğrulaması dahil son aşamada
+principal süresi tekrar kontrol edilir. Query/path dönüştürmesi ve iş kuralı doğrulaması mevcut tipli
 extractor'ların ve uygulamanın sorumluluğundadır. Stream/binary/compressed body,
 harici/dynamic schema referansı ve uygulama iş kuralları bu dilimin dışındadır.
 Bu özellik, tamamlanmış veritabanı/yazma etkilerini geri almaz.
+Idempotent yazmanın yanıtı geçersizse claim'in sonucu belirsiz kalır; aynı anahtar
+handler'ı otomatik yeniden çalıştırmaz. Geçersiz cache/replay kayıtları sessizce
+değiştirilmez; uygulamanın açık invalidation/reconciliation kararı gerekir.
 
 ## İstemci sınırları
 

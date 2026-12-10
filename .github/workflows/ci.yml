@@ -195,7 +195,7 @@ jobs:
         run: cargo test --locked -p renamed-macro-fixture
       - name: Run isolated runtime schema contracts
         if: ${{ matrix.features == 'schema-validation' }}
-        run: cargo test --locked -p apikit --no-default-features --features schema-validation --test runtime_schema --test contract_lifecycle
+        run: cargo test --locked -p apikit --no-default-features --features schema-validation --test runtime_schema --test contract_lifecycle --test schema_stream_lifecycle
       - name: Run schema and traffic integration contracts
         if: ${{ matrix.features == 'schema-validation,http-cache,idempotency,cache-memory' }}
         run: cargo test --locked -p apikit --no-default-features --features "${{ matrix.features }}" --test schema_traffic

@@ -33,7 +33,7 @@ use apikit::{
         CacheBackend, CoordinationBackend, HttpCacheRule, IdempotencyRule, IdempotencyScope,
         TrafficConfig, TrafficPolicy, TrustedScope,
     },
-    Access, Api, Contract, Endpoint, HttpMethod, SchemaValidation, SecurityScheme,
+    Access, Api, Config, Contract, Endpoint, HttpMethod, SchemaValidation, SecurityScheme,
 };
 use async_trait::async_trait;
 use serde_json::{json, Value};
@@ -478,6 +478,7 @@ async fn stored_cache_and_replay_from_an_older_contract_are_checked_without_disp
         .unwrap();
     assert_eq!(seeded.status(), StatusCode::OK);
     assert!(seeded.headers().contains_key(header::ETAG));
+    let stale_etag = seeded.headers()[header::ETAG].clone();
     let rejected = send(&router, cached_request).await;
     assert_eq!(rejected.headers()[header::CACHE_CONTROL], "no-store");
     problem(
@@ -486,6 +487,33 @@ async fn stored_cache_and_replay_from_an_older_contract_are_checked_without_disp
         "response_contract_violation",
     )
     .await;
+
+    // Conditional GET and HEAD still refer to the stored GET entity. Its
+    // schema must be checked before the cache strips that entity from a 304
+    // or HEAD response, and rejection must never retry the business handler.
+    let mut conditional = get("GET", true);
+    conditional
+        .headers_mut()
+        .insert(header::IF_NONE_MATCH, stale_etag.clone());
+    problem(
+        send(&router, conditional).await,
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "response_contract_violation",
+    )
+    .await;
+    for conditional in [false, true] {
+        let mut request = get("HEAD", true);
+        if conditional {
+            request
+                .headers_mut()
+                .insert(header::IF_NONE_MATCH, stale_etag.clone());
+        }
+        let response = send(&router, request).await;
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        assert!(!response.headers().contains_key(header::ETAG));
+        assert!(to_bytes(response.into_body(), 8192).await.unwrap().is_empty());
+    }
 
     let replay_request = post("{\"value\":1}");
     let replay = running
@@ -553,6 +581,133 @@ async fn stored_cache_and_replay_from_an_older_contract_are_checked_without_disp
         0,
         "invalid stored data must not trigger handler retries"
     );
+    drop(router);
+    running.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn validated_cache_hits_and_replays_keep_admission_until_the_returned_body_finishes() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let running = base("schema stored response ownership", FixtureVerifier::default())
+        .config(Config {
+            max_concurrent_requests: 1,
+            ..Config::default()
+        })
+        .route_with_traffic(
+            endpoint(HttpMethod::Get, Access::Authenticated),
+            cached(HttpCacheScope::Principal),
+            {
+                let calls = calls.clone();
+                move || {
+                    let calls = calls.clone();
+                    async move {
+                        calls.fetch_add(1, Ordering::SeqCst);
+                        Json(json!({"value":7}))
+                    }
+                }
+            },
+        )
+        .route_with_traffic(
+            endpoint(HttpMethod::Post, Access::Authenticated),
+            idempotent(),
+            {
+                let calls = calls.clone();
+                move |Json(value): Json<Value>| {
+                    let calls = calls.clone();
+                    async move {
+                        calls.fetch_add(1, Ordering::SeqCst);
+                        (StatusCode::CREATED, Json(value))
+                    }
+                }
+            },
+        )
+        .build()
+        .await
+        .unwrap();
+    let router = running.router();
+    json_body(send(&router, get("GET", true)).await, StatusCode::OK, 7).await;
+    json_body(
+        send(&router, post("{\"value\":7}")).await,
+        StatusCode::CREATED,
+        7,
+    )
+    .await;
+    for replay in [false, true] {
+        let response = if replay {
+            send(&router, post("{\"value\":7}")).await
+        } else {
+            send(&router, get("GET", true)).await
+        };
+        if replay {
+            assert_eq!(response.headers()["idempotency-replayed"], "true");
+        } else {
+            assert!(response.headers().contains_key(header::ETAG));
+        }
+        problem(
+            send(&router, get("GET", true)).await,
+            StatusCode::SERVICE_UNAVAILABLE,
+            "capacity_exceeded",
+        )
+        .await;
+        json_body(
+            response,
+            if replay { StatusCode::CREATED } else { StatusCode::OK },
+            7,
+        )
+        .await;
+        json_body(send(&router, get("GET", true)).await, StatusCode::OK, 7).await;
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    drop(router);
+    running.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn invalid_idempotent_origin_retains_unknown_outcome_and_never_reexecutes_the_write() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let running = base("schema failed write result", FixtureVerifier::default())
+        .route_with_traffic(
+            endpoint(HttpMethod::Post, Access::Authenticated),
+            idempotent(),
+            {
+                let calls = calls.clone();
+                move || {
+                    let calls = calls.clone();
+                    async move {
+                        calls.fetch_add(1, Ordering::SeqCst);
+                        (StatusCode::CREATED, Json(json!({"value":0})))
+                    }
+                }
+            },
+        )
+        .build()
+        .await
+        .unwrap();
+    let router = running.router();
+    let rejected = send(&router, post("{\"value\":1}")).await;
+    assert_eq!(rejected.headers()["idempotency-status"], "outcome-unknown");
+    problem(
+        rejected,
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "response_contract_violation",
+    )
+    .await;
+    let handle = running.traffic().idempotency(HttpMethod::Post, "/orders").unwrap();
+    let key = handle
+        .key(&TrustedScope::from_principal(&principal()).unwrap(), "schema-operation")
+        .unwrap();
+    let budget = OperationBudget::standalone(Duration::from_secs(2)).unwrap();
+    assert_eq!(
+        handle.engine().inspect(&key, &budget).await.unwrap().unwrap().state,
+        InspectionState::OutcomeUnknown
+    );
+    problem(
+        send(&router, post("{\"value\":1}")).await,
+        StatusCode::CONFLICT,
+        "idempotency_outcome_unknown",
+    )
+    .await;
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
     drop(router);
     running.shutdown().await.unwrap();
 }

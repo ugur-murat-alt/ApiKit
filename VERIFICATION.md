@@ -1,6 +1,20 @@
 # APIKit 0.2 verification
 
-## Current increment — contract evolution after PR #12
+## Current integration — PRs #13, #14 and #15
+
+Base: `6c45df09cc0177f2991fa6bca8173c607a760b07`; branch: `integration/pr-13-14-15`. All source histories are preserved. No merge to main or package publication is performed. [Integration decisions and regression map](docs/INTEGRATION-PRS-13-14-15.md).
+
+| Source | Immutable head | Independently successful workflows |
+|---|---|---|
+| #13 — contract/SDK/schema | `a49f32112643e4442eff39215b001f4dcd2fb7fb` | [Rust 48545374138](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48545374138), [Contract/SDK 48545374249](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48545374249) |
+| #14 — performance/lifecycle | `b583bfd115ae3efc5e63345161fef640d78f36fe` | [Rust 48545011613](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48545011613), [Performance 48545011624](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48545011624) |
+| #15 — CLI workflows | `338374cd6056a22276d18b7e8a6bff0f5b7b67cc` | [Rust 48544568008](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48544568008) |
+
+The combined Rust workflow retains every source job, feature-matrix row and command: **51 jobs**, including 34 facade feature combinations, three independent CLI migration-driver jobs, generated-project acceptance on Linux/Windows, the explicit bounded lifecycle soak, and four database/cache service jobs. Contract and SDK and Performance remain independent workflows. The gate inventory is compared to all three source refs; no source gate is removed or weakened.
+
+Local validation is source/ownership review, TOML/JSON/YAML parsing, workflow union, Python harness regressions and `git diff --check`. Cargo, rustc and rustfmt are unavailable locally; no local Rust build/check/test/clippy is claimed. Broad checks and raw Axum/base/head benchmarks belong to the integration PR's GitHub CI. Exact combined revision, failed attempts, correction artifacts and final outcomes are recorded here after execution; the source successes above do not verify the combined revision.
+
+## Historical source increment — contract evolution, PR #13
 
 Base main: `6c45df09cc0177f2991fa6bca8173c607a760b07`; branch `feat/contract-sdk-pagination`. ADR 0015 covers the implemented source. Previous integration successes are not verification of this revision.
 
@@ -18,7 +32,7 @@ At `6593ab2`, [Rust CI 48542675859](https://github.com/ugur-murat-alt/ApiKit/act
 
 At `5cf9339`, the complete [Contract and SDK workflow 48543827318](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48543827318) passed, including committed snapshot drift, actual base comparison, real diff fixtures, both locked generated-client builds, live API acceptance and artifact upload. The [Rust workflow 48543827319](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48543827319) passed source/lock formatting, core gates, the isolated macro/trybuild/renamed-dependency gate and default pagination tests. It exposed two defects: scoped quota retained a non-Sync request reference across await, and a tiny schema byte limit rewrote a framework 413 problem as 500. The follow-up passes only an owned trusted-scope snapshot across quota awaits and gives validated error problems a bounded 4 KiB minimum allowance, retaining request/success limits and malformed/oversized response rejection. Assertions are preserved; dedicated problem-limit regressions are added. This partial Rust run is not whole-head success; final combined results and tested commit are tracked in [PR #13 checks](https://github.com/ugur-murat-alt/ApiKit/pull/13/checks).
 
-## Current increment — performance and bounded lifecycle (ADR 0016)
+## Historical source increment — performance and bounded lifecycle, PR #14
 
 Base: merged PR #12, main `6c45df09cc0177f2991fa6bca8173c607a760b07`.
 Branch: `perf/benchmarks-lifecycle`, [PR #14](https://github.com/ugur-murat-alt/ApiKit/pull/14).
@@ -93,7 +107,7 @@ the isolated benchmark lock removes unrelated CLI/dev packages and adds its two
 local fixtures. Its registry solution remains a subset of main's. No assertion
 or quality gate was relaxed; these failed runs are not Rust-test evidence.
 
-## Current CLI development workflow — ADR 0014
+## Historical source increment — CLI development workflow, PR #15
 
 Base main: `6c45df09cc0177f2991fa6bca8173c607a760b07` (merged PR #12). Branch: `feat/cli-daily-workflow`. This increment stays in apikit-cli, bundled templates, CI and related documents; SDK generation, contract compatibility and core performance are not changed. See [ADR 0014](docs/adr/0014-cli-development-workflows.md) and [CLI-RUNNER](docs/CLI-RUNNER.md).
 

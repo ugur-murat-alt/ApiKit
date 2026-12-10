@@ -204,7 +204,7 @@ fn parse(args: Vec<OsString>) -> Result<Option<Launch>, LaunchError> {
 }
 
 fn help() {
-    println!("apikit new NAME --template minimal|sql|enterprise [--path DIR] [--apikit-path REPO | --apikit-rev SHA] [--dry-run]\napikit add module NAME [--path PROJECT]\napikit generate endpoint NAME --module MODULE --method GET --route /path --access public\napikit [--bin APP] build [--release] [--locked] [--features CSV] [--json]\napikit [--bin APP] dev [--once] [--json] [--run-timeout-ms N] -- --addr 127.0.0.1:8080\napikit [--bin APP] <command> [args]\nEmbedded commands: serve, routes, check, doctor, health, openapi, contract, call, trace, test, migrate\n\napikit [--bin APP] watch [--once] [--poll-ms N] [--debounce-ms N]\n    [--build-timeout-ms N] [--run-timeout-ms N] -- test --all [args]\n\nWatch uses a fresh Cargo build, serial execution and conservative full-suite selection.\nDefault poll/debounce: 500/250 ms; build/run deadlines: 600000/120000 ms.\nDev reuses the same watcher and Cargo artifact selection, stopping the old server before rebuilding.\nRun from the workspace root. Supply --bin when more than one app binary exists.\nMachine watch/dev output is NDJSON. Generation and build emit one versioned JSON report.\nExample: apikit --bin quickstart watch --once -- test --all --json");
+    println!("apikit new NAME --template minimal|sql|enterprise [--path DIR] [--apikit-path REPO | --apikit-rev SHA] [--dry-run]\napikit add module NAME [--path PROJECT]\napikit generate endpoint NAME --module MODULE --method GET --route /path --access public\napikit [--bin APP] build [--release] [--locked] [--features CSV] [--json]\napikit [--bin APP] dev [--once] [--json] [--run-timeout-ms N] [--shutdown-timeout-ms N] -- --addr 127.0.0.1:8080\napikit [--bin APP] <command> [args]\nEmbedded commands: serve, routes, check, doctor, health, openapi, contract, call, trace, test, migrate\n\napikit [--bin APP] watch [--once] [--poll-ms N] [--debounce-ms N]\n    [--build-timeout-ms N] [--run-timeout-ms N] -- test --all [args]\n\nWatch uses a fresh Cargo build, serial execution and conservative full-suite selection.\nDefault poll/debounce: 500/250 ms; build/run deadlines: 600000/120000 ms.\nDev reuses the same watcher and Cargo artifact selection, stopping the old server before rebuilding.\nRun from the workspace root. Supply --bin when more than one app binary exists.\nMachine watch/dev output is NDJSON. Generation and build emit one versioned JSON report.\nExample: apikit --bin quickstart watch --once -- test --all --json");
 }
 
 fn error_report(machine: bool, command: &str, error: &LaunchError) {
@@ -368,6 +368,7 @@ async fn process(
     timeout: Option<Duration>,
     shutdown: &mut Shutdown,
     mut observation: Option<&mut Observation>,
+    application: bool,
 ) -> Result<ProcessOutput, LaunchError> {
     let mut child = command
         .stdin(Stdio::null())
@@ -431,8 +432,23 @@ async fn process(
         }
     };
     if let Err(error) = &result {
-        // Console Ctrl-C also reaches the child; give its cleanup a bounded
-        // grace period before forcing termination. A timeout is not rollback.
+        if application && error.kind == "interrupted" {
+            let stopped = workflow::stop_server(&mut child, workflow::SHUTDOWN_TIMEOUT);
+            tokio::pin!(stopped);
+            let mut output_complete = output.is_some();
+            loop {
+                tokio::select! {
+                    result = &mut stopped => {
+                        result?;
+                        break;
+                    },
+                    _ = &mut collect, if !output_complete => output_complete = true,
+                }
+            }
+            return result;
+        }
+        // Cargo interruption retains its short process grace; application
+        // interruption above allows bounded server/task/resource cleanup.
         if error.kind == "interrupted"
             && matches!(
                 tokio::time::timeout(Duration::from_secs(5), child.wait()).await,
@@ -490,6 +506,7 @@ async fn build_with_options(
         Some(timeout),
         shutdown,
         observation,
+        false,
     )
     .await
     .map_err(|error| error.phase("build"))?;
@@ -574,6 +591,7 @@ async fn run_app(
         timeout,
         shutdown,
         observation,
+        true,
     )
     .await
     .map_err(|error| error.phase("application"))
@@ -1090,6 +1108,7 @@ mod tests {
             Some(Duration::from_millis(50)),
             &mut Shutdown::new().unwrap(),
             None,
+            false,
         )
         .await
         .err()

@@ -8,10 +8,20 @@ from pathlib import Path
 import shutil
 import subprocess
 import time
+import tomllib
 
 
 def capture(command, **kwargs):
     return subprocess.check_output(command, text=True, **kwargs).strip()
+
+
+def validate_forwarded_features(workspace):
+    product = tomllib.loads((workspace.parent / "crates/apikit/Cargo.toml").read_text())["features"]
+    fixture = tomllib.loads((workspace / "apikit/Cargo.toml").read_text())["features"]
+    expected = {name: [f"apikit/{name}"] for name in product if name != "default"}
+    expected["default"] = []
+    if fixture != expected:
+        raise ValueError("benchmark facade must forward every product feature exactly; review missing or changed features")
 
 
 def main():
@@ -22,6 +32,7 @@ def main():
     parser.add_argument("--features", default="")
     args = parser.parse_args()
     workspace, out = args.workspace.resolve(), args.out.resolve()
+    validate_forwarded_features(workspace)
     out.mkdir(parents=True, exist_ok=True)
     package = "apikit-bench-raw" if args.raw else "apikit-bench-managed"
     feature_args = ["--all-features"] if args.features == "all" else (["--features", args.features] if args.features else [])
@@ -47,6 +58,7 @@ def main():
         "schema_version": 1, "package": package, "features": args.features or "none",
         "revision": capture(["git", "rev-parse", "HEAD"], cwd=workspace),
         "harness_sha256": hashlib.sha256((workspace / "common.rs").read_bytes() + (workspace / ("raw" if args.raw else "apikit") / "src/main.rs").read_bytes()).hexdigest(),
+        "fixture_manifest_sha256": hashlib.sha256((workspace / ("raw" if args.raw else "apikit") / "Cargo.toml").read_bytes()).hexdigest(),
         "lock_sha256": hashlib.sha256((workspace / "Cargo.lock").read_bytes()).hexdigest(),
         "rustc": capture(["rustc", "-Vv"]), "cargo": capture(["cargo", "-V"]),
         "profile": "release; debug=1; default opt-level=3; no target-cpu override; no LTO override",

@@ -855,6 +855,19 @@ pub(crate) struct RouteTraffic {
 }
 
 impl RouteTraffic {
+    #[cfg(feature = "schema-validation")]
+    pub(crate) fn captures_responses(&self) -> bool {
+        #[cfg(feature = "http-cache")]
+        if self.cache.is_some() {
+            return true;
+        }
+        #[cfg(feature = "idempotency")]
+        if self.idempotency.is_some() {
+            return true;
+        }
+        false
+    }
+
     pub(crate) fn register_handles(&self, endpoint: &Endpoint, handles: &mut TrafficHandles) {
         let _ = (endpoint, &handles);
         #[cfg(feature = "http-cache")]
@@ -977,6 +990,8 @@ impl RouteTraffic {
         next: Next,
         budget: &OperationBudget,
         max_body_bytes: usize,
+        #[cfg(all(feature = "schema-validation", feature = "http-cache"))]
+        validation: Option<&crate::schema_validation::PreparedValidation>,
     ) -> Response {
         let _ = (budget, max_body_bytes);
         let identity = request.extensions().get::<TrustedScope>();
@@ -1039,7 +1054,21 @@ impl RouteTraffic {
                         &request_id,
                     )
                 };
-                return match cache.respond(&key, &method, &headers, budget, origin).await {
+                #[cfg(feature = "schema-validation")]
+                let response = cache
+                    .respond_checked(&key, &method, &headers, budget, origin, |response| async move {
+                        if let Some(validation) = validation {
+                            // A cached HEAD/304 still refers to a stored GET
+                            // entity. Validate that entity before stripping it.
+                            validation.response(&axum::http::Method::GET, response).await
+                        } else {
+                            response
+                        }
+                    })
+                    .await;
+                #[cfg(not(feature = "schema-validation"))]
+                let response = cache.respond(&key, &method, &headers, budget, origin).await;
+                return match response {
                     Ok(response) => response,
                     Err(error) => cache_error(error).into_response(),
                 };

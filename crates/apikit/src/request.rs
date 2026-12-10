@@ -292,7 +292,14 @@ pub(crate) async fn manage(
                 #[cfg(feature = "traffic")]
                 let response = if let Some(traffic) = &runtime.traffic {
                     traffic
-                        .dispatch(request, next, &budget, runtime.limits.max_body_bytes)
+                        .dispatch(
+                            request,
+                            next,
+                            &budget,
+                            runtime.limits.max_body_bytes,
+                            #[cfg(all(feature = "schema-validation", feature = "http-cache"))]
+                            runtime.schema_validation.as_deref(),
+                        )
                         .await
                 } else {
                     next.run(request).await
