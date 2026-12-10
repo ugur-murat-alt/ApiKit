@@ -36,7 +36,8 @@ On Windows, use the corresponding `target\debug\quickstart.exe` path and shell q
 The CLI owns one connection and its handler/body future, disables redirects/proxies/keep-alive, and joins cleanup before normal return.
 The connection retains an application lease until its handler/body future is dropped, including asynchronous abort, so resource shutdown cannot race active loopback work. Explicit normal cleanup still reports failures. These guarantees need a live Tokio runtime and cooperative async code.
 In-process mode needs no listening socket. `trace --local` is rejected because remote stage capture is not implemented.
-Absolute URLs and external live targets are unsupported.
+Absolute request URLs are unsupported. Explicit named live targets are a separate
+transport of the same `test` runner, described below; `call` and `trace` stay local.
 
 ## Register fixtures and own isolation
 
@@ -142,7 +143,12 @@ Sensitive authorization/cookie/API-key/token headers require environment referen
 Host, content-length, connection and other transport-control headers are rejected.
 References for runnable cases resolve during preflight, before any selected test starts resources; missing secrets prevent earlier writes in that run.
 Skipped cases still receive structural validation, but their credentials are not resolved.
-There is no file interpolation, shell evaluation, recursive environment expansion or remote secret lookup.
+The asynchronous CLI resolves these references through the existing
+`EnvironmentSecretProvider` and `resolve_secret`, under one bounded credential
+preflight context. Shared `SecretRef` environment names are uppercase identifiers.
+There is no file interpolation, shell evaluation, recursive environment expansion
+or implicit remote secret lookup. Applications may explicitly install their own
+existing `SecretProvider` through `RunnerServices`.
 
 Test reports omit request bodies, header values, query strings and captured path values.
 Assertions and runtime diagnostics omit actual/expected payload values.
@@ -237,8 +243,254 @@ Core global startup/cleanup deadlines and cancellation-safe ownership now apply 
 | Owner | Needed public contract | Current CLI boundary |
 |---|---|---|
 | HTTP routing | Shared canonical method/path resolver remains planned | CLI uses static precedence/HEAD fallback and reserves built-in health paths before user capture inference; schema/status inference must remain aligned with Axum |
-| Contract registry | Response schemas indexed by status and media type | One success schema exists; error fixtures provide their own schema explicitly |
+| Contract registry | Response schemas indexed by status and media type | Existing status/media contracts are reused by every test transport; explicit fixture schemas can override body checks |
 | Core/facade lifecycle | Core global budgets and cleanup owner are integrated; public facade budget/recovery controls remain absent | CLI explicitly awaits shutdown; cancelled callers retain cleanup ownership. Loopback handler drop precedes resource stop. There is no total-suite/server-drain deadline or rollback of committed effects |
-| Shared configuration | Typed secret references/resolver with redacted Debug/error contracts | CLI currently resolves only named environment variables and redacts its own output |
+| Shared configuration | Typed SecretRef/SecretProvider with redacted values and shared OperationContext | Runtime CLI credentials and migration DSNs consume this contract through RunnerServices; native resource adoption remains explicit |
 
-Async setup/teardown beyond managed resources, transactional fixture adapters, property/fault generation, external live testing and a stable remote-trace protocol are not implemented.
+Transactional fixture adapters, arbitrary async hooks, property/fault generation
+and a stable remote-trace protocol are not implemented. The bounded setup/teardown
+request sequences and read-only live transport below reuse the existing runner.
+
+## Project creation and code generation
+
+The launcher owns file generation; the generated application embeds the same
+router and runner. It does not require a second project runtime or published
+APIKit crates.
+
+```sh
+apikit new catalog --template minimal --apikit-path /path/to/ApiKit --json
+cd catalog
+apikit add module products --json
+apikit generate endpoint list --module products --method GET --route /v1/products --access public --json
+```
+
+`new` accepts `--template minimal|sql|enterprise` (default minimal) and `--path`
+for the destination. Without `--apikit-path`, it uses the source checkout owning
+the compiled launcher when available. Alternatively, `--apikit-rev` selects an
+explicit 40-digit Git commit in the official repository. Both APIKit dependencies
+use the same source; no floating branch or unpublished registry version is
+silently selected. `--dry-run` validates inputs and reports planned files without
+writing. After the first build, commit the generated `Cargo.lock`.
+
+| Profile | Emitted working behavior |
+|---|---|
+| `minimal` | Public `/v1/hello`, real response assertion and factory-based runner; no persistent dependency or write-isolation attestation |
+| `sql` | Minimal profile plus a case-owned in-memory SQLite pool, bounded `SELECT 1` endpoint and explicit file-based migration example; no startup migration |
+| `enterprise` | SQL profile plus the existing API-key authenticator, shared environment SecretProvider, declared authenticated policy, operator-assigned service identity/tenant, positive and negative auth fixtures |
+
+Enterprise requires `APIKIT_API_KEY` from the operator's secret facility, with at
+least 32 printable characters and adequate entropy. No default key or test-auth
+bypass is generated. Missing credentials fail closed. In-memory SQLite proves
+the generated lifecycle; it is not an enterprise deployment configuration.
+
+`add module` and `generate endpoint` operate on generated projects identified by
+`.apikit-project.json`. They validate identifiers, method/route collisions,
+registered modules and unique source markers before modification. Generation
+rejects traversal, symlinks, unsupported paths and existing new-file destinations;
+concurrent generators are serialized. Existing hand edits outside registration
+markers are preserved. `--path` selects a project explicitly.
+
+A newly generated endpoint returns **501 `not_implemented`** until domain code is
+written, while its declared success remains 200. The normal test therefore fails
+visibly; scaffolding cannot manufacture a passing business operation. Implement
+the handler and positive/negative fixtures, then run the existing tests. Public
+versus authenticated access must be supplied explicitly. SDK generation and
+contract compatibility are separate commands/workstreams, not aliases for this
+source generator.
+
+## Build and development server
+
+```sh
+apikit build --json
+apikit build --locked --release --json
+apikit --bin catalog dev -- --addr 127.0.0.1:8080
+apikit dev --once --run-timeout-ms 15000 --json -- --addr 127.0.0.1:8080
+```
+
+Both commands use the existing bounded Cargo artifact parser. `build` emits the
+exact `executable`, Cargo `profile` (`dev` or `release`) and `executed: false`.
+No binary executes on build failure. Shared Cargo flags are `--locked`,
+`--offline`, `--release`, repeatable `--features CSV` and `--no-default-features`.
+Run from the project/workspace root; use the launcher's existing `--bin APP`
+selection when more than one binary exists.
+
+`dev` builds and runs only embedded `serve`; the supported passthrough is
+`-- --addr IP:PORT`. It uses the same bounded content snapshots and debounce
+mechanism as `watch`, with defaults of 500/250 ms. It stops and reaps the old
+direct server child before replacement, discards builds superseded by edits and
+never serves a stale artifact after a failed build. Continuous mode waits for a
+new edit after compilation failure. `--once` serves one build without reload;
+it does not turn a server spawn into a test result.
+
+Machine output is NDJSON. `building`, `started`, `restarting` and `superseded`
+are non-success events; `started` explicitly says `readiness: "not_probed"`.
+Application stdout is forwarded to stderr so it cannot pollute this channel.
+`--build-timeout-ms` bounds compilation; optional `--run-timeout-ms` bounds each
+server session and exits 3 after owned cleanup. Normal requested shutdown can
+complete with 0. Unix requests SIGTERM and allows five seconds before forcing
+termination; Windows uses Tokio's forced termination and reap. Neither provides
+transaction rollback or containment of arbitrary descendant processes. Existing
+full-suite `watch` selection/report semantics remain unchanged.
+
+## Named read-only live targets
+
+Create an operator-reviewed configuration such as `apikit.targets.json`:
+
+```json
+{
+  "target_version": 1,
+  "targets": {
+    "local": {
+      "base_url": "http://127.0.0.1:8080/",
+      "authorized": true,
+      "environment": "development"
+    }
+  }
+}
+```
+
+```sh
+apikit test GET /v1/hello --live local --targets apikit.targets.json --json
+apikit test --case hello.read --live local --targets apikit.targets.json --json
+apikit test GET /v1/private --live local --targets apikit.targets.json --header-secret x-api-key=env:APIKIT_API_KEY --json
+```
+
+Only `test` accepts `--live NAME --targets FILE`. The target must exist, have
+`authorized: true` and explicitly name `development`, `test` or `production`.
+Configuration is an operator assertion, not independent ownership verification.
+At most 64 targets are accepted in the bounded, strict version-1 document.
+HTTPS uses normal certificate verification; plain HTTP is limited to literal
+loopback addresses, not arbitrary hostnames. URLs cannot contain credentials,
+query strings or fragments. A base path such as `/api/` is a fixed prefix;
+request `/items` is sent to `/api/items`. Origin/prefix escapes and ambiguous
+path separators/traversal are rejected.
+
+GET, HEAD and OPTIONS are the only permitted live methods. `--allow-write` never
+unlocks remote writes. Fixture setup/teardown and `--local` cannot combine with
+live mode. There are no redirects, ambient proxies, automatic retries or target
+discovery. Request/body work uses the existing timeout; response capture is at
+most 1 MiB, with at most 128 headers and 64 KiB total header bytes. GET side
+effects in an application remain its responsibility.
+
+The same fixture selection, status/header/JSON/schema assertions, redaction and
+exit precedence apply. Local application metadata supplies expected contracts;
+local resources are never started for a live test. Reports use `mode:
+"live_http"`, `isolation: "remote_unverified"` and the target alias, omitting the
+raw URL. Live results do not prove that the remote deployment matches every
+local contract or that it has isolated resources. Use the real remote credentials;
+the runner provides no authentication bypass or remote trace mechanism.
+
+## Shared credential providers
+
+```sh
+apikit test GET /private --bearer-secret env:APIKIT_TEST_TOKEN --json
+apikit test GET /private --header-secret x-api-key=env:APIKIT_TEST_KEY --json
+```
+
+`--header-env` and `--bearer-env` remain compatible aliases through the default
+environment provider. A fixture can use `{"secret":"env:APIKIT_TEST_KEY"}` as a
+header source, or `{"bearer_secret":"env:APIKIT_TEST_TOKEN"}` specifically for
+Authorization. Sensitive literals remain rejected. `SecretRef` identifiers,
+provider errors and resolved values are excluded from Debug and diagnostics;
+known plaintext credentials are redacted from captured output.
+
+Applications can call `run_with_factory_services(factory, suite, services)` or
+the explicit-arguments `_from` variant, with
+`RunnerServices::new().with_secret_provider(Arc::new(provider))`. Rust callers use
+`run_suite_with_services(factory, suite, options, services)` for typed reports.
+The original entry points still install the shared environment provider. This
+does not automatically configure native SQL/Redis resource constructors or add a
+vault, secret cache or rotation worker. The synchronous low-level
+`RequestSpec::prepare` remains a compatibility API; actual CLI execution uses
+the bounded asynchronous provider path.
+
+## Fixture setup and teardown phases
+
+Optional `setup` and `teardown` arrays add request phases inside one existing
+factory-owned case:
+
+```json
+{
+  "id": "items.read-seeded",
+  "setup": [{"request": {"method": "POST", "path": "/items", "body": {"id": 7}}, "expected": 201}],
+  "request": {"method": "GET", "path": "/items/7"},
+  "expected": 200,
+  "checks": {"json": {"/id": 7}},
+  "teardown": [{"request": {"method": "DELETE", "path": "/items/7"}, "expected": 204}]
+}
+```
+
+Each phase accepts at most 16 steps, using `request`, `expected` and optional
+`checks`. Rust registration uses `FixtureStep::new`. The selected runnable suite
+is fully preflighted, including all step schemas and secrets, before any
+resources or requests start. Prepared bodies and headers are capped at 16 MiB
+for the selected suite. Narrow the selected cases when this bound is exceeded.
+Credential resolution shares one absolute `--timeout-ms` preflight budget;
+each request/step then has its own bounded transport operation.
+
+Steps require a per-case factory, isolated-resource attestation and
+`--allow-write`, even when their methods are read-only. Shared `run(Api)` and
+live mode reject phases. After startup, setup runs in order; a failure marks
+later setup steps skipped and prevents the main request. Every teardown step is
+still attempted after setup/main failure, and managed-resource shutdown follows.
+Resource startup failure cannot execute HTTP teardown because no router exists.
+Cancellation/process loss relies on disposable Resource cleanup, not guaranteed
+execution of HTTP teardown steps or rollback of committed effects.
+
+Reports add per-phase `setup`/`teardown` results, stable `error_code` and an
+actionable `hint`. Setup/teardown failures are lifecycle errors (exit 3), while
+their assertion evidence remains visible in `assertion_failed`. Main assertion
+and resource-shutdown errors are retained together. Human summaries include
+failed phase details. Fixture/report version 1 and existing JSON remain valid;
+exhaustive Rust literals for the public fixture/report structs may need the new
+fields in this pre-alpha release, so prefer constructors.
+
+## Explicit SQLx migration commands
+
+Enable `migrate-sqlite`, `migrate-postgres` or `migrate-mysql` on the application's
+`apikit-cli` dependency. These only enable the existing facade driver and
+`sql-migrate` features. The standalone launcher delegates to that embedded app;
+enabling a driver on the launcher alone cannot configure another executable.
+
+```json
+{
+  "migration_version": 1,
+  "targets": {
+    "local": {
+      "driver": "sqlite",
+      "database": "env:DATABASE_URL",
+      "migrations": "migrations",
+      "environment": "development",
+      "authorized": true,
+      "allow_write": true
+    }
+  }
+}
+```
+
+```sh
+apikit migrate --config apikit.migrations.json --target local --json
+apikit migrate --target local --status --json
+apikit migrate --target local --apply --allow-write --confirm-target local --json
+```
+
+The default is an offline native SQLx plan: no secret resolution, connection,
+ledger creation or applied-state claim. `--status` connects only to inspect the
+existing ledger/checksums; it does not create a missing SQLite file or ledger.
+`--apply` requires matching target confirmation, explicit CLI/config write
+permissions, authorization and a `development` or `test` environment. Production
+apply is rejected even when all other acknowledgements are supplied. The target
+must be chosen explicitly and DSNs must use SecretProvider references.
+
+Migration paths are relative to the configuration directory. The source is
+bounded to 256 regular files, 4 MiB per file and 16 MiB total; symlinks and
+out-of-directory components are rejected. SQLx owns migration parsing, checksums,
+locking and its ledger. PostgreSQL/MySQL use verified TLS and the facade's
+session cleanup; native statement logging is disabled. No down/reset/drop
+operation, automatic repair or automatic retry is supplied.
+
+`--timeout-ms` defaults to 60000 and bounds secret resolution, migration loading,
+connection and native work under the existing operation budget. Pool cleanup
+has a separate five-second grace. A failed/interrupted apply reports an
+unconfirmed outcome: inspect the native ledger before deciding what to do next.
+This command is not a production deploy coordinator or rollback guarantee.

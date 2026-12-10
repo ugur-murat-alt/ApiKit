@@ -263,3 +263,35 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo test --locked -p apikit --features cache-redis,cache-memory,cache-layered,rate-limit,idempotency,http-cache redis_service_ -- --ignored
+
+  cli-generated-projects:
+    needs: source-checks
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build the current launcher once
+        run: cargo build --locked -p apikit-cli --bin apikit
+      - name: Compile and execute minimal, SQL and enterprise projects
+        run: python crates/apikit-cli/tests/ci_workflows.py
+
+  cli-migration-features:
+    needs: source-checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        features: [migrate-sqlite, migrate-postgres, migrate-mysql]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Verify each CLI driver without unrelated feature unification
+        run: >-
+          cargo test --locked -p apikit-cli --lib --no-default-features
+          --features "${{ matrix.features }}" migration::

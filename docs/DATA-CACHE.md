@@ -54,6 +54,10 @@ Attach `CacheAside::with_metrics(cache_handle)?` using a pre-registered `Operati
 
 Configuration/secret integration remains explicit: Settings references are not plaintext DSNs. PostgreSQL/MySQL and Redis constructors keep env-based startup/recovery resolution and do not accept an arbitrary SecretProvider automatically; only pass an env key after checking the reference provider is env. Custom provider adoption and rotation remain separate work. No production writes or migrations are performed by ordinary tests. See ADR 0009 and VERIFICATION for verification status.
 
+## Explicit CLI migration workflow
+
+ADR 0014 adds `migrate` to the embedded CLI without changing these native helper contracts. Applications enable `apikit-cli/migrate-sqlite`, `migrate-postgres` or `migrate-mysql`; the standalone launcher forwards the command to the built app. Versioned configuration names an authorized target and a SecretProvider DSN reference. Offline plan performs no provider/network work; status only reads the native ledger; apply requires a development/test target, configuration write permission, `--allow-write` and matching `--confirm-target`. Production apply and down/reset operations are not supplied. Operation and cleanup deadlines remain finite, native SQL statement logging is disabled and uncertain apply outcomes require ledger inspection. See [CLI-RUNNER](CLI-RUNNER.md#explicit-sqlx-migration-commands).
+
 ## Traffic coordination and HTTP representations
 
 [ADR 0012](adr/0012-traffic-idempotency-http-cache.md) adds a stronger optional atomic coordination contract over the same Moka/Redis engines and opt-in origin HTTP caching over CacheStore/CacheAside. Ordinary evicting data caches and LayeredCache must not hold idempotency claims or quota state. See [TRAFFIC](TRAFFIC.md) for resource registration, trusted scope, explicit expiry/reconciliation and exact response invalidation.

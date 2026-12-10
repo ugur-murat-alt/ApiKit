@@ -1,6 +1,9 @@
 //! Build the embedded application and run the artifact Cargo actually produced.
 //! Watch owns one child at a time and never runs an old binary after build failure.
 
+mod scaffold;
+mod workflow;
+
 use serde_json::{json, Value};
 use std::{
     collections::{hash_map::DefaultHasher, BTreeMap, BTreeSet},
@@ -201,7 +204,7 @@ fn parse(args: Vec<OsString>) -> Result<Option<Launch>, LaunchError> {
 }
 
 fn help() {
-    println!("apikit [--bin APP] <command> [args]\nCommands: serve, routes, check, doctor, health, openapi, contract, call, trace, test\n\napikit [--bin APP] watch [--once] [--poll-ms N] [--debounce-ms N]\n    [--build-timeout-ms N] [--run-timeout-ms N] -- test --all [args]\n\nWatch uses a fresh Cargo build, serial execution and conservative full-suite selection.\nDefault poll/debounce: 500/250 ms; build/run deadlines: 600000/120000 ms.\nRun from the workspace root. Supply --bin when more than one app binary exists.\nMachine watch output is NDJSON: pending events and completed application reports.\nExample: apikit --bin quickstart watch --once -- test --all --json");
+    println!("apikit new NAME --template minimal|sql|enterprise [--path DIR] [--apikit-path REPO | --apikit-rev SHA] [--dry-run]\napikit add module NAME [--path PROJECT]\napikit generate endpoint NAME --module MODULE --method GET --route /path --access public\napikit [--bin APP] build [--release] [--locked] [--features CSV] [--json]\napikit [--bin APP] dev [--once] [--json] [--run-timeout-ms N] -- --addr 127.0.0.1:8080\napikit [--bin APP] <command> [args]\nEmbedded commands: serve, routes, check, doctor, health, openapi, contract, call, trace, test, migrate\n\napikit [--bin APP] watch [--once] [--poll-ms N] [--debounce-ms N]\n    [--build-timeout-ms N] [--run-timeout-ms N] -- test --all [args]\n\nWatch uses a fresh Cargo build, serial execution and conservative full-suite selection.\nDefault poll/debounce: 500/250 ms; build/run deadlines: 600000/120000 ms.\nDev reuses the same watcher and Cargo artifact selection, stopping the old server before rebuilding.\nRun from the workspace root. Supply --bin when more than one app binary exists.\nMachine watch/dev output is NDJSON. Generation and build emit one versioned JSON report.\nExample: apikit --bin quickstart watch --once -- test --all --json");
 }
 
 fn error_report(machine: bool, command: &str, error: &LaunchError) {
@@ -231,6 +234,68 @@ pub(super) async fn main() -> ExitCode {
             return ExitCode::from(error.code);
         }
     };
+    if launch
+        .args
+        .first()
+        .is_some_and(|command| scaffold::handles(command))
+    {
+        if launch.args.iter().any(|arg| arg == "--help" || arg == "-h") {
+            help();
+            return ExitCode::SUCCESS;
+        }
+        match scaffold::run(&launch.args) {
+            Ok(report) => {
+                if launch.machine() {
+                    println!("{report}");
+                } else {
+                    println!(
+                        "{} {}: {}",
+                        report["command"].as_str().unwrap_or("generation"),
+                        if report["dry_run"] == true {
+                            "planned"
+                        } else {
+                            "written"
+                        },
+                        report["path"].as_str().unwrap_or("")
+                    );
+                    if let Some(files) = report["files"].as_array() {
+                        for file in files {
+                            println!("  {}", file.as_str().unwrap_or(""));
+                        }
+                    }
+                    if let Some(next) = report["next"].as_str() {
+                        println!("{next}");
+                    }
+                }
+                return ExitCode::SUCCESS;
+            }
+            Err(error) => {
+                error_report(
+                    launch.machine(),
+                    launch.args[0].to_str().unwrap_or("generate"),
+                    &error,
+                );
+                return ExitCode::from(error.code);
+            }
+        }
+    }
+    if launch
+        .args
+        .first()
+        .is_some_and(|command| workflow::handles(command))
+    {
+        return match workflow::run(&launch).await {
+            Ok(code) => ExitCode::from(code),
+            Err(error) => {
+                error_report(
+                    launch.machine(),
+                    launch.args[0].to_str().unwrap_or("workflow"),
+                    &error,
+                );
+                ExitCode::from(error.code)
+            }
+        };
+    }
     let command = if launch.watch.is_some() {
         "watch"
     } else {
@@ -392,12 +457,30 @@ async fn build(
     shutdown: &mut Shutdown,
     observation: Option<&mut Observation>,
 ) -> Result<PathBuf, LaunchError> {
+    build_with_options(
+        launch,
+        &workflow::CargoOptions::default(),
+        timeout,
+        shutdown,
+        observation,
+    )
+    .await
+}
+
+async fn build_with_options(
+    launch: &Launch,
+    options: &workflow::CargoOptions,
+    timeout: Duration,
+    shutdown: &mut Shutdown,
+    observation: Option<&mut Observation>,
+) -> Result<PathBuf, LaunchError> {
     let mut cargo = Command::new("cargo");
     cargo.args([
         "build",
         "--quiet",
         "--message-format=json-render-diagnostics",
     ]);
+    options.configure(&mut cargo);
     if let Some(binary) = &launch.binary {
         cargo.arg("--bin").arg(binary);
     }
