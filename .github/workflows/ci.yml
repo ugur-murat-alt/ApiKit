@@ -75,6 +75,16 @@ jobs:
       - run: cargo test --locked -p apikit --all-targets
       - run: cargo test --locked -p apikit --all-targets --all-features
       - run: cargo clippy --locked -p apikit --all-targets --all-features
+  lifecycle-soak:
+    needs: source-checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      # Ordinary suites retain the explicit ignore; this job executes the
+      # sustained fixture against owned resources, never an external endpoint.
+      - run: cargo test --locked -p apikit --test lifecycle_soak -- --ignored
   verify:
     needs: source-checks
     strategy:
@@ -154,6 +164,9 @@ jobs:
           - opentelemetry
           - "http-client,prometheus,opentelemetry"
           - macros
+          - schema-validation
+          - "macros,schema-validation"
+          - "schema-validation,http-cache,idempotency,cache-memory"
           - "macros,sqlite,sql-migrate,cache-memory,cache-layered"
           - auth-api-key
           - auth-jwt
@@ -177,6 +190,15 @@ jobs:
       - name: Run isolated macro and trybuild contracts
         if: ${{ matrix.features == 'macros' }}
         run: cargo test --locked -p apikit --no-default-features --features macros --test macro_ui --test macro_contracts
+      - name: Run renamed dependency macro contracts
+        if: ${{ matrix.features == 'macros' }}
+        run: cargo test --locked -p renamed-macro-fixture
+      - name: Run isolated runtime schema contracts
+        if: ${{ matrix.features == 'schema-validation' }}
+        run: cargo test --locked -p apikit --no-default-features --features schema-validation --test runtime_schema --test contract_lifecycle --test schema_stream_lifecycle
+      - name: Run schema and traffic integration contracts
+        if: ${{ matrix.features == 'schema-validation,http-cache,idempotency,cache-memory' }}
+        run: cargo test --locked -p apikit --no-default-features --features "${{ matrix.features }}" --test schema_traffic
       - name: Run combined data and resilience contracts
         if: ${{ matrix.features == 'macros,sqlite,sql-migrate,cache-memory,cache-layered' }}
         run: cargo test --locked -p apikit --no-default-features --features "${{ matrix.features }}" --test data_resilience --test data_observability
@@ -241,3 +263,35 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo test --locked -p apikit --features cache-redis,cache-memory,cache-layered,rate-limit,idempotency,http-cache redis_service_ -- --ignored
+
+  cli-generated-projects:
+    needs: source-checks
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build the current launcher once
+        run: cargo build --locked -p apikit-cli --bin apikit
+      - name: Compile and execute minimal, SQL and enterprise projects
+        run: python crates/apikit-cli/tests/ci_workflows.py
+
+  cli-migration-features:
+    needs: source-checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        features: [migrate-sqlite, migrate-postgres, migrate-mysql]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Verify each CLI driver without unrelated feature unification
+        run: >-
+          cargo test --locked -p apikit-cli --lib --no-default-features
+          --features "${{ matrix.features }}" migration::

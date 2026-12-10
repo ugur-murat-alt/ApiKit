@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""Build one locked release fixture and retain its exact dependency/cost inputs."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import time
+import tomllib
+
+
+def capture(command, **kwargs):
+    return subprocess.check_output(command, text=True, **kwargs).strip()
+
+
+def validate_forwarded_features(workspace):
+    product = tomllib.loads((workspace.parent / "crates/apikit/Cargo.toml").read_text())["features"]
+    fixture = tomllib.loads((workspace / "apikit/Cargo.toml").read_text())["features"]
+    expected = {name: [f"apikit/{name}"] for name in product if name != "default"}
+    expected["default"] = []
+    if fixture != expected:
+        raise ValueError("benchmark facade must forward every product feature exactly; review missing or changed features")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--workspace", type=Path, required=True)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--raw", action="store_true")
+    parser.add_argument("--features", default="")
+    args = parser.parse_args()
+    workspace, out = args.workspace.resolve(), args.out.resolve()
+    validate_forwarded_features(workspace)
+    out.mkdir(parents=True, exist_ok=True)
+    package = "apikit-bench-raw" if args.raw else "apikit-bench-managed"
+    feature_args = ["--all-features"] if args.features == "all" else (["--features", args.features] if args.features else [])
+    common = ["--locked", "--manifest-path", str(workspace / "Cargo.toml"), "-p", package, "--no-default-features"] + feature_args
+    command = ["cargo", "build", "--release"] + common
+    started = time.monotonic()
+    with (out / "build.log").open("w") as log:
+        subprocess.run(command, check=True, stdout=log, stderr=subprocess.STDOUT)
+    duration = time.monotonic() - started
+    target = Path(os.environ.get("CARGO_TARGET_DIR", workspace / "target"))
+    binary = out / "server"
+    shutil.copy2(target / "release" / package, binary)
+    stripped = out / "server.stripped"
+    shutil.copy2(binary, stripped)
+    subprocess.run(["strip", "--strip-all", str(stripped)], check=True)
+    tree = capture(["cargo", "tree"] + common + ["--edges", "normal,build", "--prefix", "none", "--format", "{p}"])
+    (out / "dependencies.txt").write_text(tree + "\n")
+    unique = sorted(set(line.removesuffix(" (*)") for line in tree.splitlines() if line))
+    features = capture(["cargo", "tree"] + common + ["--edges", "features"])
+    (out / "features.txt").write_text(features + "\n")
+    shutil.copy2(workspace / "Cargo.lock", out / "Cargo.lock")
+    metadata = {
+        "schema_version": 1, "package": package, "features": args.features or "none",
+        "revision": capture(["git", "rev-parse", "HEAD"], cwd=workspace),
+        "harness_sha256": hashlib.sha256((workspace / "common.rs").read_bytes() + (workspace / ("raw" if args.raw else "apikit") / "src/main.rs").read_bytes()).hexdigest(),
+        "fixture_manifest_sha256": hashlib.sha256((workspace / ("raw" if args.raw else "apikit") / "Cargo.toml").read_bytes()).hexdigest(),
+        "lock_sha256": hashlib.sha256((workspace / "Cargo.lock").read_bytes()).hexdigest(),
+        "rustc": capture(["rustc", "-Vv"]), "cargo": capture(["cargo", "-V"]),
+        "profile": "release; debug=1; default opt-level=3; no target-cpu override; no LTO override",
+        "build_seconds": duration,
+        "build_cache_caveat": "observed cached build duration, not a controlled cold-build comparison",
+        "binary_bytes": binary.stat().st_size, "stripped_binary_bytes": stripped.stat().st_size,
+        "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
+        "resolved_normal_build_package_count": len(unique),
+        "dependency_scope": "unique cargo-tree normal+build packages; includes the fixture; excludes dev dependencies",
+        "command": command,
+    }
+    (out / "build.json").write_text(json.dumps(metadata, indent=2) + "\n")
+    print(json.dumps(metadata, indent=2))
+
+
+if __name__ == "__main__":
+    main()

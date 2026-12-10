@@ -7,6 +7,15 @@ Numbers 0011/0012 are not used or renumbered by this work.
 
 ## Context
 
+**ADR 0016 amendment:** inbound accounting now remains active through admitted
+response-body EOF/error/drop, cancellation or the original deadline. Header
+creation stays a separate trace event. Early admission rejection and generated
+terminal deadline/cancellation problem bodies complete at the terminal decision
+so they remain readable. This supersedes the original header-only boundary below;
+it does not measure remote receipt or TCP lifetime. Optional metrics remain
+opt-in, and their exercised overhead is measured separately from feature-enabled
+but unused binaries. See [ADR 0016](0016-performance-lifecycle.md).
+
 Request spans and bounded stage capture already exist, as do ResourceGraph,
 TaskSupervisor, OperationContext and explicit dependency resilience. The native
 reqwest resource has safe seed defaults but cannot enforce application egress,

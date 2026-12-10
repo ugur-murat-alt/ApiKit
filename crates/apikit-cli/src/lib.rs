@@ -2,16 +2,25 @@
 //! Embedded CLI and fixture runner using the application's real router.
 //! Use run_with_factory to rebuild managed test resources for every case.
 
+mod contracts;
 pub mod inputs;
+pub mod live;
+pub mod migration;
 pub mod report;
 pub mod runner;
 pub mod selection;
+mod services;
 mod transport;
 pub mod validation;
 
 pub use inputs::{HeaderSource, RequestSpec};
-pub use report::{CaseReport, CaseResult, TestReport, REPORT_VERSION};
-pub use runner::{run_suite, RunOptions, RunnerError, TestFixture, TestSuite, FIXTURE_VERSION};
+pub use live::LiveTarget;
+pub use report::{CaseReport, CaseResult, StepReport, TestReport, REPORT_VERSION};
+pub use runner::{
+    run_suite, run_suite_with_services, FixtureStep, RunOptions, RunnerError, TestFixture,
+    TestSuite, FIXTURE_VERSION,
+};
+pub use services::RunnerServices;
 pub use validation::ResponseChecks;
 
 use apikit::Api;
@@ -56,12 +65,16 @@ enum Command {
         #[arg(long)]
         pretty: bool,
     },
+    /// Snapshot, compare and generate clients from the canonical route registry.
+    Contract(contracts::ContractArgs),
     /// Execute a real router request and print a bounded, redacted response.
     Call(CallArgs),
     /// Capture actual in-process middleware stages without response payloads.
     Trace(CallArgs),
     /// Validate one request or a registry of positive and negative fixtures.
-    Test(TestArgs),
+    Test(Box<TestArgs>),
+    /// Inspect or explicitly apply configured SQLx migrations.
+    Migrate(migration::MigrationArgs),
 }
 
 #[derive(Args, Debug, Default)]
@@ -77,6 +90,10 @@ struct RequestArgs {
     header_env: Vec<String>,
     #[arg(long, value_name = "ENV")]
     bearer_env: Option<String>,
+    #[arg(long = "header-secret", value_name = "NAME=PROVIDER:KEY")]
+    header_secret: Vec<String>,
+    #[arg(long, value_name = "PROVIDER:KEY", conflicts_with = "bearer_env")]
+    bearer_secret: Option<String>,
 }
 
 #[derive(Args, Debug)]
@@ -126,6 +143,16 @@ struct TestArgs {
     max_ms: Option<u64>,
     #[arg(long, default_value_t = 15_000)]
     timeout_ms: u64,
+    /// Named, explicitly authorized read-only HTTP target.
+    #[arg(
+        long,
+        value_name = "NAME",
+        requires = "targets",
+        conflicts_with = "local"
+    )]
+    live: Option<String>,
+    #[arg(long, value_name = "FILE", requires = "live")]
+    targets: Option<PathBuf>,
     #[arg(long)]
     local: bool,
     #[arg(long)]
@@ -151,7 +178,14 @@ where
         Ok(command) => command,
         Err(exit) => return exit,
     };
-    execute(api, None, TestSuite::new(), command).await
+    execute(
+        api,
+        None,
+        TestSuite::new(),
+        command,
+        &RunnerServices::default(),
+    )
+    .await
 }
 
 /// Factory construction must perform no I/O, use the same route contracts on
@@ -169,12 +203,38 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
+    run_with_factory_services_from(factory, suite, RunnerServices::default(), args).await
+}
+
+/// Configure the existing credential provider/transport for embedded commands.
+pub async fn run_with_factory_services<F>(
+    factory: F,
+    suite: TestSuite,
+    services: RunnerServices,
+) -> u8
+where
+    F: Fn() -> Api,
+{
+    run_with_factory_services_from(factory, suite, services, std::env::args_os()).await
+}
+
+pub async fn run_with_factory_services_from<F, I, T>(
+    factory: F,
+    suite: TestSuite,
+    services: RunnerServices,
+    args: I,
+) -> u8
+where
+    F: Fn() -> Api,
+    I: IntoIterator<Item = T>,
+    T: Into<OsString> + Clone,
+{
     init_logging();
     let command = match parse(args) {
         Ok(command) => command,
         Err(exit) => return exit,
     };
-    execute(factory(), Some(&factory), suite, command).await
+    execute(factory(), Some(&factory), suite, command, &services).await
 }
 
 fn init_logging() {
@@ -231,7 +291,18 @@ fn emit(machine: bool, command: &str, exit: u8, mut value: Value, human: impl As
 
 fn fail(machine: bool, command: &str, message: impl AsRef<str>, exit: u8) -> u8 {
     if machine {
-        emit(true, command, exit, json!({"error": message.as_ref()}), "")
+        let (code, hint) = match exit {
+            1 => ("validation_failed", "Inspect the declared contract and assertion results."),
+            2 => ("invalid_or_incomplete_input", "Check command options, fixture coverage and credential references; use --help."),
+            _ => ("runtime_failure", "Inspect resource, network or process availability; a timeout does not imply rollback."),
+        };
+        emit(
+            true,
+            command,
+            exit,
+            json!({"error": message.as_ref(), "error_code": code, "hint": hint}),
+            "",
+        )
     } else {
         eprintln!("error: {}", message.as_ref());
         exit
@@ -243,6 +314,7 @@ async fn execute(
     factory: Option<&dyn Fn() -> Api>,
     suite: TestSuite,
     command: Command,
+    services: &RunnerServices,
 ) -> u8 {
     match command {
         Command::Serve { addr } => match api.build().await {
@@ -348,11 +420,13 @@ async fn execute(
             }
             Err(_) => fail(false, "openapi", "invalid application contract", 1),
         },
+        Command::Contract(args) => contracts::execute(api, args).await,
         Command::Doctor { json: machine } => doctor(api, machine, "doctor").await,
         Command::Health { json: machine } => doctor(api, machine, "health").await,
-        Command::Call(args) => call(api, args, false).await,
-        Command::Trace(args) => call(api, args, true).await,
-        Command::Test(args) => test(api, factory, suite, args).await,
+        Command::Call(args) => call(api, args, false, services).await,
+        Command::Trace(args) => call(api, args, true, services).await,
+        Command::Test(args) => test(api, factory, suite, *args, services).await,
+        Command::Migrate(args) => migration::run(args, services.secret_provider.as_ref()).await,
     }
 }
 
@@ -412,6 +486,11 @@ async fn doctor(api: Api, machine: bool, command: &str) -> u8 {
 fn request_spec(method: String, path: String, args: RequestArgs) -> Result<RequestSpec, String> {
     let mut request = RequestSpec::new(method, path);
     request.headers = inputs::parse_headers(&args.headers, &args.header_env)?;
+    inputs::add_secret_headers(
+        &mut request.headers,
+        &args.header_secret,
+        args.bearer_secret.as_deref(),
+    )?;
     request.bearer_env = args.bearer_env;
     if let Some(path) = args.body {
         let bytes = inputs::read_bounded(&path)?;
@@ -429,8 +508,16 @@ fn request_spec(method: String, path: String, args: RequestArgs) -> Result<Reque
     Ok(request)
 }
 
-async fn call(api: Api, args: CallArgs, trace: bool) -> u8 {
+async fn call(api: Api, args: CallArgs, trace: bool, services: &RunnerServices) -> u8 {
     let command = if trace { "trace" } else { "call" };
+    if services.live.is_some() {
+        return fail(
+            args.json,
+            command,
+            "live transport is available only through test",
+            2,
+        );
+    }
     if !(1..=3_600_000).contains(&args.timeout_ms) {
         return fail(args.json, command, "timeout-ms must be 1..=3600000", 2);
     }
@@ -445,8 +532,22 @@ async fn call(api: Api, args: CallArgs, trace: bool) -> u8 {
     if api.check().is_err() {
         return fail(args.json, command, "invalid application configuration", 1);
     }
-    let request = match request_spec(args.method, args.path, args.request)
-        .and_then(|request| request.prepare(api.is_isolated_test(), args.allow_write))
+    let specification = match request_spec(args.method, args.path, args.request) {
+        Ok(request) => request,
+        Err(error) => return fail(args.json, command, error, 2),
+    };
+    let credentials = apikit::core::OperationContext::new(
+        tokio::time::Instant::now() + Duration::from_millis(args.timeout_ms),
+        apikit::core::CancellationToken::new(),
+    );
+    let request = match specification
+        .prepare_with_provider(
+            api.is_isolated_test(),
+            args.allow_write,
+            services.secret_provider.as_ref(),
+            &credentials,
+        )
+        .await
     {
         Ok(request) => request,
         Err(error) => return fail(args.json, command, error, 2),
@@ -530,8 +631,25 @@ async fn test(
     factory: Option<&dyn Fn() -> Api>,
     mut suite: TestSuite,
     args: TestArgs,
+    services: &RunnerServices,
 ) -> u8 {
-    if args.fixtures.is_some() && factory.is_none() {
+    let mut services = services.clone();
+    if let (Some(name), Some(path)) = (&args.live, &args.targets) {
+        let target = match LiveTarget::from_file(path, name) {
+            Ok(target) => target,
+            Err(error) => return fail(args.json, "test", error.message, error.exit_code),
+        };
+        services = services.with_live_target(target);
+    }
+    if args.list && services.live.is_some() {
+        return fail(
+            args.json,
+            "test",
+            "--list inspects local inventory; omit --live for inventory",
+            2,
+        );
+    }
+    if args.fixtures.is_some() && factory.is_none() && services.live.is_none() {
         return fail(
             args.json,
             "test",
@@ -556,7 +674,9 @@ async fn test(
         || args.request.raw_body.is_some()
         || !args.request.headers.is_empty()
         || !args.request.header_env.is_empty()
-        || args.request.bearer_env.is_some();
+        || args.request.bearer_env.is_some()
+        || args.request.bearer_secret.is_some()
+        || !args.request.header_secret.is_empty();
     if suite_mode {
         if args.method.is_some()
             || args.path.is_some()
@@ -682,7 +802,7 @@ async fn test(
         changed: args.changed,
         include_smoke: suite_mode,
     };
-    match runner::run_with_api(api, factory, suite, options).await {
+    match runner::run_with_api_services(api, factory, suite, options, &services).await {
         Ok(report) => {
             if args.json {
                 match serde_json::to_string(&report) {
@@ -701,6 +821,63 @@ async fn test(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cli_accepts_contract_commands_without_changing_existing_command_flags() {
+        for arguments in [
+            vec![
+                "app",
+                "contract",
+                "snapshot",
+                "--output",
+                "contract.json",
+                "--check",
+                "--json",
+            ],
+            vec![
+                "app",
+                "contract",
+                "breaking",
+                "--baseline",
+                "base.json",
+                "--timeout-ms",
+                "1000",
+                "--json",
+            ],
+            vec![
+                "app",
+                "contract",
+                "sdk",
+                "--language",
+                "rust",
+                "--output",
+                "sdk/rust",
+                "--json",
+            ],
+            vec![
+                "app",
+                "contract",
+                "sdk",
+                "--language",
+                "typescript",
+                "--output",
+                "sdk/ts",
+            ],
+        ] {
+            assert!(matches!(parse(arguments), Ok(Command::Contract(_))));
+        }
+        assert!(Cli::try_parse_from([
+            "app",
+            "contract",
+            "sdk",
+            "--language",
+            "custom",
+            "--output",
+            "sdk"
+        ])
+        .is_err());
+        assert!(Cli::try_parse_from(["app", "contract", "breaking"]).is_err());
+    }
 
     #[test]
     fn cli_accepts_fixture_headers_schema_and_negative_inputs() {
@@ -740,6 +917,51 @@ mod tests {
             "a",
             "--raw-body",
             "b"
+        ])
+        .is_err());
+    }
+
+    #[test]
+    fn live_targets_and_provider_credentials_require_explicit_complete_options() {
+        assert!(Cli::try_parse_from([
+            "app",
+            "test",
+            "GET",
+            "/value",
+            "--live",
+            "dev",
+            "--targets",
+            "targets.json",
+            "--bearer-secret",
+            "vault:token"
+        ])
+        .is_ok());
+        assert!(Cli::try_parse_from(["app", "test", "GET", "/value", "--live", "dev"]).is_err());
+        assert!(
+            Cli::try_parse_from(["app", "test", "GET", "/value", "--targets", "targets.json"])
+                .is_err()
+        );
+        assert!(Cli::try_parse_from([
+            "app",
+            "test",
+            "GET",
+            "/value",
+            "--live",
+            "dev",
+            "--targets",
+            "targets.json",
+            "--local"
+        ])
+        .is_err());
+        assert!(Cli::try_parse_from([
+            "app",
+            "call",
+            "GET",
+            "/value",
+            "--bearer-secret",
+            "vault:token",
+            "--bearer-env",
+            "TOKEN"
         ])
         .is_err());
     }

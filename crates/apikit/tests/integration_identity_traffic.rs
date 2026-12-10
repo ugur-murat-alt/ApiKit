@@ -402,6 +402,7 @@ async fn expiry_during_a_cache_lookup_denies_dispatch_without_reverifying_creden
         .unwrap()
         .unwrap();
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    body(response).await;
     assert_eq!(verifier.calls.load(Ordering::SeqCst), 1);
     assert_eq!(calls.load(Ordering::SeqCst), 0);
     drop(router);
@@ -524,6 +525,7 @@ async fn cache_hits_conditional_304_and_head_preserve_both_authentication_and_au
     let first = send(&router, request("GET", "/representation", Some("alice-a"))).await;
     let etag = first.headers()[header::ETAG].clone();
     assert_eq!(first.status(), StatusCode::OK);
+    assert_eq!(body(first).await, "private representation");
     assert_eq!(
         send(&router, request("GET", "/representation", Some("alice-a")))
             .await
@@ -628,6 +630,7 @@ async fn concurrent_duplicates_execute_once_and_completed_replay_reauthorizes() 
         .unwrap();
     assert_eq!(original.status(), StatusCode::CREATED);
     let request_id = original.headers()["x-request-id"].clone();
+    assert_eq!(body(original).await, "recorded once");
     let replay = send(&router, post(Some("alice-a"))).await;
     assert_eq!(replay.status(), StatusCode::CREATED);
     assert_eq!(replay.headers()["idempotency-replayed"], "true");
@@ -737,6 +740,9 @@ async fn ingress_quota_and_auth_rejections_are_observed_once_before_any_shortcut
         assert!(
             TraceContext::parse(response.headers()["traceparent"].to_str().unwrap(), None).is_ok()
         );
+        // Inbound completion now includes the response body, including cached
+        // representations and early authorization/quota problem responses.
+        body(response).await;
     }
     assert_eq!(verifier.calls.load(Ordering::SeqCst), 3);
     assert_eq!(gate.calls.load(Ordering::SeqCst), 1);
@@ -1005,6 +1011,7 @@ async fn verified_audit_actor_keeps_redaction_trace_and_original_operation_conte
         auth_context.trace_context().unwrap().traceparent(),
         audit_context.trace_context().unwrap().traceparent()
     );
+    assert_eq!(body(response).await, "audited");
     assert_eq!(audit_context.check(), Err(OperationError::Cancelled));
     audit.close();
     drop(router);

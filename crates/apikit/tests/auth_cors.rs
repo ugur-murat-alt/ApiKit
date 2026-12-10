@@ -37,6 +37,7 @@ async fn cors_is_disabled_until_explicitly_configured() {
     assert!(!response
         .headers()
         .contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN));
+    drop(response);
     running.shutdown().await.unwrap();
 }
 

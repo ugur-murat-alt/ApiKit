@@ -201,6 +201,34 @@ impl HttpCache {
     where
         F: Future<Output = Response>,
     {
+        self.respond_checked(
+            key,
+            method,
+            request_headers,
+            budget,
+            origin,
+            std::future::ready,
+        )
+        .await
+    }
+
+    /// Inspect the complete stored representation before conditional/HEAD
+    /// handling discards its body. The origin retains its separate check before
+    /// persistence; this hook never retries a handler or modifies a stored entry.
+    pub(crate) async fn respond_checked<F, V, Checked>(
+        &self,
+        key: &ScopedKey,
+        method: &Method,
+        request_headers: &HeaderMap,
+        budget: &OperationBudget,
+        origin: F,
+        validate_cached: V,
+    ) -> Result<Response, CacheError>
+    where
+        F: Future<Output = Response>,
+        V: FnOnce(Response) -> Checked,
+        Checked: Future<Output = Response>,
+    {
         budget.check()?;
         if header_size(request_headers) > self.policy.max_header_bytes {
             return Err(CacheError::Oversized);
@@ -249,11 +277,20 @@ impl HttpCache {
                     // stale or rerun a possibly consumed origin future here.
                     return Err(CacheError::Load);
                 }
-                Ok(conditional(
-                    record.response(SystemTime::now())?,
-                    request_headers,
-                    head,
-                ))
+                let response = record.response(SystemTime::now())?;
+                let response = if head || request_headers.contains_key(header::IF_NONE_MATCH) {
+                    budget.run(validate_cached(response)).await?
+                } else {
+                    // The outer coordinator validates ordinary cache-hit GET
+                    // bodies. Inspect here only before they may be discarded.
+                    response
+                };
+                // A failed schema check is a fresh non-cacheable error, never
+                // evidence that the client's stored representation is current.
+                if response.status() != StatusCode::OK {
+                    return Ok(response);
+                }
+                Ok(conditional(response, request_headers, head))
             }
             Ok(None) if only_cached => Ok(cache_miss_response()),
             Ok(None) if head => Ok(self.bypass_privacy(

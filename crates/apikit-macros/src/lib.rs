@@ -1,7 +1,8 @@
 #![forbid(unsafe_code)]
 //! Compile-time registration sugar. The generated code calls Api::route.
 use proc_macro::TokenStream;
-use proc_macro2::TokenStream as Tokens;
+use proc_macro2::{Span, TokenStream as Tokens};
+use proc_macro_crate::{crate_name, FoundCrate};
 use quote::{quote, ToTokens};
 use std::collections::BTreeSet;
 use syn::{
@@ -12,6 +13,28 @@ use syn::{
     PathArguments, ReturnType, Token, Type,
 };
 
+// Resolve Cargo's dependency key, including `package = "apikit"` aliases and
+// workspace inheritance. Itself uses the facade's self-alias so expansion also
+// works in an integration-test target, where `crate` is the test crate.
+fn facade_path() -> syn::Result<Tokens> {
+    match crate_name("apikit") {
+        Ok(FoundCrate::Itself) => Ok(quote!(::apikit)),
+        Ok(FoundCrate::Name(name)) => {
+            // Cargo aliases may be Rust keywords, imported as raw identifiers.
+            let ident = dependency_ident(&name)?;
+            Ok(quote!(::#ident))
+        }
+        Err(_) => Err(Error::new(
+            Span::call_site(),
+            "APIKit macros require a direct apikit dependency (renamed dependencies are supported)",
+        )),
+    }
+}
+
+fn dependency_ident(name: &str) -> syn::Result<Ident> {
+    syn::parse_str(name).or_else(|_| syn::parse_str(&format!("r#{name}")))
+}
+
 #[derive(Default)]
 struct Options {
     method: Option<Ident>,
@@ -19,6 +42,7 @@ struct Options {
     access: Option<Ident>,
     permission: Option<LitStr>,
     status: Option<LitInt>,
+    version: Option<LitInt>,
     operation_id: Option<LitStr>,
     summary: Option<LitStr>,
     policy: Option<LitStr>,
@@ -46,6 +70,7 @@ impl Options {
                 "access" => options.access = Some(meta.value()?.parse()?),
                 "permission" => options.permission = Some(meta.value()?.parse()?),
                 "status" => options.status = Some(meta.value()?.parse()?),
+                "version" => options.version = Some(meta.value()?.parse()?),
                 "operation_id" => options.operation_id = Some(meta.value()?.parse()?),
                 "summary" => options.summary = Some(meta.value()?.parse()?),
                 "policy" => options.policy = Some(meta.value()?.parse()?),
@@ -157,13 +182,38 @@ fn response_type(output: &ReturnType) -> syn::Result<Option<&Type>> {
     }
 }
 
-fn response_steps(output: &ReturnType, status: u16, span: &Ident) -> syn::Result<Tokens> {
+fn is_text_type(ty: &Type) -> bool {
+    type_name(ty).as_deref() == Some("String")
+        || matches!(ty, Type::Reference(reference)
+            if reference.mutability.is_none()
+                && reference.lifetime.as_ref().is_some_and(|lifetime| lifetime.ident == "static")
+                && type_name(&reference.elem).as_deref() == Some("str"))
+}
+
+fn response_steps(
+    output: &ReturnType,
+    status: u16,
+    span: &Ident,
+    facade: &Tokens,
+) -> syn::Result<Tokens> {
     let mut ty = response_type(output)?;
     let mut dynamic = false;
     if let Some(Type::Tuple(tuple)) = ty {
-        if tuple.elems.len() == 2 && type_name(&tuple.elems[0]).as_deref() == Some("StatusCode") {
-            dynamic = true;
-            ty = Some(&tuple.elems[1]);
+        match tuple.elems.len() {
+            2 if type_name(&tuple.elems[0]).as_deref() == Some("StatusCode") => {
+                dynamic = true;
+                ty = Some(&tuple.elems[1]);
+            }
+            2 if type_name(&tuple.elems[0]).as_deref() == Some("HeaderMap") => {
+                ty = Some(&tuple.elems[1]);
+            }
+            3 if type_name(&tuple.elems[0]).as_deref() == Some("StatusCode")
+                && type_name(&tuple.elems[1]).as_deref() == Some("HeaderMap") =>
+            {
+                dynamic = true;
+                ty = Some(&tuple.elems[2]);
+            }
+            _ => {}
         }
     }
     let bodyless = matches!(status, 204 | 205);
@@ -189,19 +239,30 @@ fn response_steps(output: &ReturnType, status: u16, span: &Ident) -> syn::Result
                 return Err(Error::new_spanned(ty, "Json<T> returns 200; use (StatusCode, Json<T>) for another status"));
             }
             let model = one_arg(ty)?;
-            Ok(quote!(let contract = contract.response(#status, "application/json", ::apikit::response_schema::<#model>());))
+            Ok(quote!(let contract = contract.response(#status, "application/json", #facade::response_schema::<#model>());))
         }
-        Some(ty) if type_name(ty).as_deref() == Some("String") => {
+        Some(ty) if is_text_type(ty) => {
             if bodyless || (!dynamic && status != 200) {
-                return Err(Error::new_spanned(ty, "String response requires 200 or a body-bearing status tuple"));
+                return Err(Error::new_spanned(ty, "text response requires 200 or a body-bearing status tuple"));
             }
-            Ok(quote!(let contract = contract.response(#status, "text/plain", ::apikit::response_schema::<#ty>());))
+            Ok(quote!(let contract = contract.response(#status, "text/plain", #facade::response_schema::<::std::string::String>());))
         }
-        Some(ty) => Err(Error::new_spanned(ty, "unsupported response type; use Json<T>, String, StatusCode, (), or the explicit Api builder")),
+        Some(ty) if type_name(ty).as_deref() == Some("Html") => {
+            let body = one_arg(ty)?;
+            if !is_text_type(body) {
+                return Err(Error::new_spanned(body, "Html response requires String or &'static str"));
+            }
+            if bodyless || (!dynamic && status != 200) {
+                return Err(Error::new_spanned(ty, "HTML response requires 200 or a body-bearing status tuple"));
+            }
+            Ok(quote!(let contract = contract.response(#status, "text/html", #facade::response_schema::<::std::string::String>());))
+        }
+        Some(ty) => Err(Error::new_spanned(ty, "unsupported response type; use Json<T>, text, Html, StatusCode, (), supported header/status tuples, or the explicit Api builder")),
     }
 }
 
 fn expand_endpoint(options: Options, func: ItemFn) -> syn::Result<Tokens> {
+    let facade = facade_path()?;
     let name = &func.sig.ident;
     let missing = |key: &str| Error::new_spanned(name, format!("missing endpoint metadata: {key}"));
     let method = options.method.ok_or_else(|| missing("method"))?;
@@ -250,10 +311,10 @@ fn expand_endpoint(options: Options, func: ItemFn) -> syn::Result<Tokens> {
     }
     let access_name = access.to_string();
     let access_value = match (access_name.as_str(), options.permission) {
-        ("public", None) => quote!(::apikit::Access::Public),
-        ("authenticated", None) => quote!(::apikit::Access::Authenticated),
+        ("public", None) => quote!(#facade::Access::Public),
+        ("authenticated", None) => quote!(#facade::Access::Authenticated),
         ("permission", Some(permission)) if !permission.value().trim().is_empty() => {
-            quote!(::apikit::Access::Permission(#permission.into()))
+            quote!(#facade::Access::Permission(#permission.into()))
         }
         _ => return Err(Error::new_spanned(access, "access must be public, authenticated, or permission with a nonempty permission literal")),
     };
@@ -266,7 +327,7 @@ fn expand_endpoint(options: Options, func: ItemFn) -> syn::Result<Tokens> {
             ))
         }
         (_, Some(scheme), None) if scheme == "bearer" => {
-            quote!(let contract = contract.security(::apikit::SecurityScheme::Bearer);)
+            quote!(let contract = contract.security(#facade::SecurityScheme::Bearer);)
         }
         (_, None, Some(header))
             if !header.value().is_empty()
@@ -275,7 +336,7 @@ fn expand_endpoint(options: Options, func: ItemFn) -> syn::Result<Tokens> {
                     .bytes()
                     .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') =>
         {
-            quote!(let contract = contract.security(::apikit::SecurityScheme::ApiKeyHeader { name: #header.into() });)
+            quote!(let contract = contract.security(#facade::SecurityScheme::ApiKeyHeader { name: #header.into() });)
         }
         _ => {
             return Err(Error::new_spanned(
@@ -293,7 +354,19 @@ fn expand_endpoint(options: Options, func: ItemFn) -> syn::Result<Tokens> {
         let FnArg::Typed(arg) = arg else {
             return Err(Error::new_spanned(arg, "endpoint must be a free function"));
         };
-        let ty = arg.ty.as_ref();
+        let original = arg.ty.as_ref();
+        let optional = type_name(original).as_deref() == Some("Option");
+        let ty = if optional {
+            one_arg(original)?
+        } else {
+            original
+        };
+        if optional && !matches!(type_name(ty).as_deref(), Some("Json" | "Extension")) {
+            return Err(Error::new_spanned(
+                original,
+                "only Json<T> and Extension<T> support an optional extractor in endpoint macros",
+            ));
+        }
         match type_name(ty).as_deref() {
             Some("Json" | "ValidatedJson") => {
                 if request.is_some() || index + 1 != func.sig.inputs.len() {
@@ -308,7 +381,7 @@ fn expand_endpoint(options: Options, func: ItemFn) -> syn::Result<Tokens> {
                         "GET endpoint cannot declare a JSON request body",
                     ));
                 }
-                request = Some(one_arg(ty)?);
+                request = Some((one_arg(ty)?, optional));
             }
             Some("Path" | "ValidatedPath") => {
                 if path_type.replace(one_arg(ty)?).is_some() {
@@ -320,7 +393,12 @@ fn expand_endpoint(options: Options, func: ItemFn) -> syn::Result<Tokens> {
                     return Err(Error::new_spanned(ty, "duplicate query extractor"));
                 }
             }
-            Some("State" | "Extension") => {}
+            Some("State" | "Extension") => {
+                one_arg(ty)?;
+            }
+            // Request parts are handled by Axum. Arbitrary header requirements
+            // remain an explicit application contract, never inferred here.
+            Some("HeaderMap" | "Method" | "Uri") if type_args(ty).is_empty() => {}
             _ => {
                 return Err(Error::new_spanned(
                     ty,
@@ -330,13 +408,26 @@ fn expand_endpoint(options: Options, func: ItemFn) -> syn::Result<Tokens> {
         }
     }
     let mut steps = Vec::new();
-    if let Some(model) = request {
-        steps.push(
-            quote!(let contract = contract.request_json(::apikit::request_schema::<#model>());),
-        );
+    if let Some(version) = options.version {
+        let major = version.base10_parse::<u16>()?;
+        if major == 0 || path.value().split('/').nth(1) != Some(format!("v{major}").as_str()) {
+            return Err(Error::new_spanned(
+                version,
+                "version must be a positive u16 matching the leading /vN path segment",
+            ));
+        }
+        steps.push(quote!(let contract = contract.version(#facade::ApiVersion::new(#major).expect("validated API major version"));));
+    }
+    if let Some((model, optional)) = request {
+        let method = if optional {
+            quote!(optional_request_json)
+        } else {
+            quote!(request_json)
+        };
+        steps.push(quote!(let contract = contract.#method(#facade::request_schema::<#model>());));
     }
     if let Some(model) = query {
-        steps.push(quote!(let contract = contract.query(::apikit::request_schema::<#model>());));
+        steps.push(quote!(let contract = contract.query(#facade::request_schema::<#model>());));
     }
     match (names.len(), path_type) {
         (0, None) => {}
@@ -353,9 +444,11 @@ fn expand_endpoint(options: Options, func: ItemFn) -> syn::Result<Tokens> {
             ))
         }
         (count, Some(ty)) => {
-            let types = match ty {
+            match ty {
                 Type::Tuple(tuple) if tuple.elems.len() == count => {
-                    tuple.elems.iter().collect::<Vec<_>>()
+                    for (capture, model) in names.iter().zip(&tuple.elems) {
+                        steps.push(quote!(let contract = contract.path_parameter(#capture, #facade::request_schema::<#model>());));
+                    }
                 }
                 Type::Tuple(_) => {
                     return Err(Error::new_spanned(
@@ -363,20 +456,21 @@ fn expand_endpoint(options: Options, func: ItemFn) -> syn::Result<Tokens> {
                         "path tuple arity must match route captures",
                     ))
                 }
-                _ if count == 1 => vec![ty],
                 _ => {
-                    return Err(Error::new_spanned(
-                        ty,
-                        "multiple captures require a path tuple in route order",
-                    ))
+                    // Schemars knows whether this is a scalar, transparent
+                    // newtype or named object. The canonical registry checks
+                    // property/capture correspondence before resource I/O.
+                    steps.push(quote!(let contract = contract.path_model(#facade::request_schema::<#ty>());));
                 }
-            };
-            for (capture, model) in names.iter().zip(types) {
-                steps.push(quote!(let contract = contract.path_parameter(#capture, ::apikit::request_schema::<#model>());));
             }
         }
     }
-    steps.push(response_steps(&func.sig.output, status_value, name)?);
+    steps.push(response_steps(
+        &func.sig.output,
+        status_value,
+        name,
+        &facade,
+    )?);
     let mut error_codes = BTreeSet::new();
     for code in options.errors {
         let value = code.base10_parse::<u16>()?;
@@ -412,18 +506,18 @@ fn expand_endpoint(options: Options, func: ItemFn) -> syn::Result<Tokens> {
         #visibility mod #name {
             #[allow(unused_imports)]
             use super::*;
-            pub fn metadata() -> ::apikit::Endpoint {
-                let contract = ::apikit::Contract::default().operation(#operation, #summary);
+            pub fn metadata() -> #facade::Endpoint {
+                let contract = #facade::Contract::default().operation(#operation, #summary);
                 #security
                 #(#steps)*
-                let metadata = ::apikit::Endpoint::new(
-                    ::apikit::HttpMethod::#method_variant, #path, #access_value, #status_value
+                let metadata = #facade::Endpoint::new(
+                    #facade::HttpMethod::#method_variant, #path, #access_value, #status_value
                 ).contract(contract);
                 #policy
                 #smoke
                 metadata
             }
-            pub fn register(api: ::apikit::Api) -> ::apikit::Api {
+            pub fn register(api: #facade::Api) -> #facade::Api {
                 api.route(metadata(), super::#name)
             }
         }
@@ -474,6 +568,7 @@ pub fn routes(input: TokenStream) -> TokenStream {
 }
 
 fn expand_model(input: DeriveInput) -> syn::Result<Tokens> {
+    let facade = facade_path()?;
     let name = input.ident;
     let mut generics = input.generics;
     let mut validator: Option<Path> = None;
@@ -495,19 +590,19 @@ fn expand_model(input: DeriveInput) -> syn::Result<Tokens> {
     generics
         .make_where_clause()
         .predicates
-        .push(parse_quote!(Self: ::apikit::JsonSchema));
+        .push(parse_quote!(Self: #facade::JsonSchema));
     let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
     let validate = validator.map(|path| {
         quote! {
-            impl #impl_generics ::apikit::Validate for #name #ty_generics #where_clause {
-                fn validate(&self) -> ::apikit::ApiResult<()> {
+            impl #impl_generics #facade::Validate for #name #ty_generics #where_clause {
+                fn validate(&self) -> #facade::ApiResult<()> {
                     #path(self)
                 }
             }
         }
     });
     Ok(quote! {
-        impl #impl_generics ::apikit::ApiModel for #name #ty_generics #where_clause {}
+        impl #impl_generics #facade::ApiModel for #name #ty_generics #where_clause {}
         #validate
     })
 }
@@ -517,4 +612,51 @@ pub fn api_model(input: TokenStream) -> TokenStream {
     expand_model(parse_macro_input!(input as DeriveInput))
         .unwrap_or_else(Error::into_compile_error)
         .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cargo_dependency_aliases_use_valid_rust_identifiers() {
+        assert_eq!(dependency_ident("api_v2").unwrap().to_string(), "api_v2");
+        assert_eq!(dependency_ident("type").unwrap().to_string(), "r#type");
+        assert!(dependency_ident("not an identifier").is_err());
+    }
+
+    #[test]
+    fn response_parts_preserve_body_and_declared_status_constraints() {
+        let facade = quote!(::renamed_api);
+        let name = Ident::new("handler", Span::call_site());
+        for output in [
+            parse_quote!(-> (HeaderMap, Json<String>)),
+            parse_quote!(-> (StatusCode, HeaderMap, Json<String>)),
+            parse_quote!(-> (StatusCode, HeaderMap, &'static str)),
+            parse_quote!(-> Html<&'static str>),
+        ] {
+            assert!(response_steps(&output, 200, &name, &facade).is_ok());
+            assert!(response_steps(&output, 204, &name, &facade).is_err());
+            assert!(response_steps(&output, 205, &name, &facade).is_err());
+        }
+        let static_status: ReturnType = parse_quote!(-> (HeaderMap, Json<String>));
+        assert!(response_steps(&static_status, 201, &name, &facade).is_err());
+        let dynamic_status: ReturnType = parse_quote!(-> (StatusCode, HeaderMap, Json<String>));
+        assert!(response_steps(&dynamic_status, 201, &name, &facade).is_ok());
+    }
+
+    #[test]
+    fn unknown_response_shapes_never_generate_a_success_contract() {
+        let facade = quote!(::renamed_api);
+        let name = Ident::new("handler", Span::call_site());
+        for output in [
+            parse_quote!(-> Html<Vec<u8>>),
+            parse_quote!(-> (StatusCode, Json<String>, HeaderMap)),
+            parse_quote!(-> Option<Json<String>>),
+            parse_quote!(-> Result<Json<String>, std::io::Error>),
+            parse_quote!(-> impl IntoResponse),
+        ] {
+            assert!(response_steps(&output, 200, &name, &facade).is_err());
+        }
+    }
 }

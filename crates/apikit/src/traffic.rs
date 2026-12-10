@@ -855,6 +855,19 @@ pub(crate) struct RouteTraffic {
 }
 
 impl RouteTraffic {
+    #[cfg(feature = "schema-validation")]
+    pub(crate) fn captures_responses(&self) -> bool {
+        #[cfg(feature = "http-cache")]
+        if self.cache.is_some() {
+            return true;
+        }
+        #[cfg(feature = "idempotency")]
+        if self.idempotency.is_some() {
+            return true;
+        }
+        false
+    }
+
     pub(crate) fn register_handles(&self, endpoint: &Endpoint, handles: &mut TrafficHandles) {
         let _ = (endpoint, &handles);
         #[cfg(feature = "http-cache")]
@@ -951,24 +964,39 @@ impl RouteTraffic {
         response
     }
 
+    /// Charge scoped quotas after authorization and before schema/body work.
+    /// Kept separate from replay/cache dispatch so invalid bodies still consume
+    /// their quota without creating idempotency claims.
+    pub(crate) async fn admit_scoped(
+        &self,
+        identity: Option<&TrustedScope>,
+        budget: &OperationBudget,
+    ) -> Option<Response> {
+        let _ = (identity, budget);
+        #[cfg(feature = "rate-limit")]
+        for (dimension, rate) in &self.rates {
+            if dimension != "global" {
+                if let Some(response) = self.charge(dimension, rate, identity, budget).await {
+                    return Some(response);
+                }
+            }
+        }
+        None
+    }
+
     pub(crate) async fn dispatch(
         &self,
         request: Request,
         next: Next,
         budget: &OperationBudget,
         max_body_bytes: usize,
+        #[cfg(all(feature = "schema-validation", feature = "http-cache"))] validation: Option<
+            &crate::schema_validation::PreparedValidation,
+        >,
     ) -> Response {
         let _ = (budget, max_body_bytes);
         let identity = request.extensions().get::<TrustedScope>();
         let _ = identity;
-        #[cfg(feature = "rate-limit")]
-        for (dimension, rate) in &self.rates {
-            if dimension != "global" {
-                if let Some(response) = self.charge(dimension, rate, identity, budget).await {
-                    return response;
-                }
-            }
-        }
         if let Err(error) = crate::auth::check_principal(request.extensions().get()) {
             return error.into_response();
         }
@@ -1027,7 +1055,30 @@ impl RouteTraffic {
                         &request_id,
                     )
                 };
-                return match cache.respond(&key, &method, &headers, budget, origin).await {
+                #[cfg(feature = "schema-validation")]
+                let response = cache
+                    .respond_checked(
+                        &key,
+                        &method,
+                        &headers,
+                        budget,
+                        origin,
+                        |response| async move {
+                            if let Some(validation) = validation {
+                                // A cached HEAD/304 still refers to a stored GET
+                                // entity. Validate that entity before stripping it.
+                                validation
+                                    .response(&axum::http::Method::GET, response)
+                                    .await
+                            } else {
+                                response
+                            }
+                        },
+                    )
+                    .await;
+                #[cfg(not(feature = "schema-validation"))]
+                let response = cache.respond(&key, &method, &headers, budget, origin).await;
+                return match response {
                     Ok(response) => response,
                     Err(error) => cache_error(error).into_response(),
                 };

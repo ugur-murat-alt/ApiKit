@@ -9,6 +9,7 @@ license.workspace = true
 proc-macro = true
 
 [dependencies]
+proc-macro-crate = "3.4"
 proc-macro2 = "1"
 quote = "1"
 syn = { version = "2", features = ["full"] }

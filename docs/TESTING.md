@@ -1,5 +1,23 @@
 # Testing and benchmarks
 
+## PR #13–#15 integration verification
+
+The integration retains the source branch gates and adds cross-boundary assertions:
+
+| Boundary | Evidence target |
+|---|---|
+| Schema buffering and outgoing response ownership | `schema_stream_lifecycle`: bounded buffering, scoped capacity until terminal response, deadline/cancellation and resource drain |
+| Cache/replay and current contract | `schema_traffic`: origin validation before persistence, cached representation validation before HEAD/304, replay validity, pending/unknown idempotency outcomes and capacity ownership |
+| CLI fixture/task/resource lifetime | CLI daily-runner regressions use the real router, owned body completion, opt-in health/recovery, TaskSupervisor and ordered resource cleanup |
+| Launcher/template compatibility | Linux/Windows generated-project jobs compile and execute all three profiles, contract snapshot commands, setup/teardown, live tests, dev/watch and SQLite migrations |
+| Generated clients | The independent Contract and SDK workflow builds both actual generated SDKs and tests them against one owned combined quickstart server |
+| Performance and feature coverage | Raw Axum/previous-main/combined-head pairs, separate DHAT profiles, six feature profiles including schema-validation, identical common pins and recorded active dependency changes |
+
+The Rust workflow has 51 jobs; Contract and SDK has one; Performance has eight.
+These are configured gates, not an assertion that an unobserved revision passed.
+Exact commits, outcomes, correction artifacts and limitations remain in
+[VERIFICATION.md](../VERIFICATION.md) and the [integration ledger](INTEGRATION-PRS-13-14-15.md).
+
 ## Verification ownership
 
 Broad workspace/default/all-feature and platform verification belongs in GitHub CI. Use a targeted local check only to answer a concrete remaining question when the toolchain is available; do not repeat build/check/test/clippy loops without new evidence. The integration session does not claim local Rust execution. [VERIFICATION.md](../VERIFICATION.md) records observed runs for the exact source revisions; a test declaration or skipped downstream step is not a passing result.
@@ -12,9 +30,11 @@ The combined [.github/workflows/ci.yml](../.github/workflows/ci.yml) preserves t
 | `core` on Linux/Windows | All core targets and strict Clippy (`-D warnings`), independently of CLI compilation. |
 | `http-runtime` on Linux/Windows | Facade default/all-feature tests and all-feature Clippy, preserving the HTTP PR's independent scope. |
 | `verify` on Linux/Windows | Workspace default/all-feature tests, no-default facade check, all-feature Clippy and quickstart commands. Tests compile their own targets; redundant full-workspace `check` invocations are not required. |
+| `cli-generated-projects` on Linux/Windows | Generate all three profiles from the checkout, compile actual applications and execute loopback tests, registered 501 stubs, SQLite migrations, dev reload/cleanup and the same runner over a named live loopback target. |
+| `cli-migration-features` | Independently compile/test each CLI SQL driver without unrelated feature unification. |
 | `postgres-integration` | The otherwise ignored `postgres_service_smoke` explicitly runs against a disposable PostgreSQL 16 service. A default-suite ignore is not its verification. |
 
-Test jobs depend on passing committed-source checks. All validation Cargo commands use the committed lockfile; unlocked resolution is permitted only when producing a failed-gate correction artifact for review and a follow-up commit. The independent HTTP workflow was consolidated into the shared workflow without removing its jobs. No failed test is disabled or converted to success.
+Test jobs depend on passing committed-source checks. Workspace validation Cargo commands use the committed lockfile; unlocked workspace resolution is permitted only when producing a failed-gate correction artifact for review and a follow-up commit. Fresh generated projects intentionally create their own lockfiles on first build; subsequent locked builds verify that project solution. The independent HTTP workflow was consolidated into the shared workflow without removing its jobs. No failed test is disabled or converted to success.
 
 Quickstart smoke covers static `check`/`routes`, `doctor`, positive and negative tests, loopback HTTP, trace, OpenAPI export, all cases with writes allowed, external fixture registration and listing. `test --all` without `--allow-write` intentionally remains incomplete (exit 2) because the example includes POST cases, including negative requests. All write tests also require application isolation attestation.
 
@@ -46,6 +66,16 @@ CLI unit/integration suites exercise fresh resources for repeated writes, isolat
 
 The launcher tests exact Cargo artifact selection, build-failure behavior, argument/report validation, process ownership and bounded file fingerprints. Changed selection tests exact maps and conservative full fallback. Watch always rebuilds and runs the full suite; process timeout or interruption is not transaction rollback. See [CLI-RUNNER.md](CLI-RUNNER.md) for limits and the [report schema](../crates/apikit-cli/schemas/report-v1.schema.json).
 
+### Daily workflow acceptance (ADR 0014)
+
+The new `daily_runner` suite exercises bounded setup/teardown requests through both existing local transports, per-case state reset, setup failure/main suppression, continued teardown after failure, simultaneous assertion/cleanup evidence and complete preflight of step credentials. Custom SecretProvider tests cover safe references, redaction, deadlines and cancelled contexts. Owned loopback live targets verify authorization, fixed path scope, assertions, no local resource startup, no redirects and blocked writes/remote fixture steps.
+
+Launcher regressions cover generator admission/registration and non-overwrite behavior, Cargo flag/artifact selection, build/dev bounds and child stop/reap. Migration regressions prove offline plans do not resolve credentials, read-only status creates neither database nor ledger, apply requires every acknowledgement and native SQLite apply/checksum behavior is preserved.
+
+`crates/apikit-cli/tests/ci_workflows.py` is a CI process/project owner, not a second API test runner: it invokes the emitted app's existing `test` command for every API assertion. It generates and compiles minimal/SQL/enterprise projects on Linux and Windows, checks protected fixtures with a disposable CI-only key, executes generated routes and verifies missing domain code remains a failure, including through the existing one-shot full-suite watch. It also owns a local dev server, edits its source, verifies the changed response through named live mode, and checks the old server is gone after timeout. SQL migrations use private temporary SQLite files. No third-party target is contacted or production data modified.
+
+Existing 42 baseline jobs remain; two generated-project jobs and three independent CLI migration-driver jobs bring the workflow to 47 jobs. Job declarations are not passing evidence: consult the exact revision/run in VERIFICATION.
+
 ## Integration regressions
 
 The integration adds tests at the boundaries between the three workstreams, preserving the original suites:
@@ -64,6 +94,31 @@ The exact new test names and source PR provenance are recorded in [INTEGRATION-P
 Complete combined CI before accepting the integration. Broader P0/P1 work still includes a supported MSRV/individual optional-feature matrix, long-running failure/stress/soak scenarios, response-stream/server-drain bounds, production auth/TLS/proxy verification, dependency audits, automatic property/fault generation and measured performance. None of the existing tests establishes the entire business contract of an application or makes production dependencies safe for fixture writes.
 
 ## Benchmark design
+
+### ADR 0016 implementation
+
+The [isolated benchmark workspace](PERFORMANCE.md) now implements paired
+raw-Axum/base/head release measurement, exact successful RTT quantiles,
+CPU/RSS sampling, separate allocation profiles, binary size and feature/dependency
+inventory. Correctness/parity and committed-source gates precede measurement.
+Its seven Python regressions cover quantiles/empty samples, HTTP framing, DHAT
+aggregation, labels, exact problem parity and bounded worker cleanup. Broad Rust
+validation and measurements run in GitHub Actions; failed/skipped jobs remain
+visible. Shared-runner numbers do not close the acceptance targets below.
+
+| Added source | Behavioral risk |
+|---|---|
+| `apikit-core/tests/automatic_recovery.rs` | Pre-I/O validation, explicit opt-in, capped backoff/finite attempts, hysteresis, unsupported hooks, dependencies/failed-start handles, duplicate/failed admission, cancellation/cycle timeout, 512-cycle ownership, incident preservation across resupervision/abort and post-hook dependency failure |
+| `apikit/tests/response_streams.rs` | Global/profile/endpoint permits through body lifetime, trailers/size hints, pending-body deadline wake, parent cancellation/error accounting, ready-frame cancellation and native HEAD |
+| `apikit/tests/application_lifecycle.rs` | Existing supervisor shared with app/poller, early closed admission, task-before-resource order, failure/force reporting, configuration validation, real loopback connection capacity and forced stream drain |
+| `apikit/tests/lifecycle_soak.rs` | Up to 20 seconds/16 workers of consumed/dropped/cancelled/failing bodies, permit reuse, fixed metric cardinality, terminal counters, every producer dropped before one resource stop, no retained fixture handles |
+
+The soak has an explicit ordinary-suite ignore because it is sustained work.
+The dedicated `lifecycle-soak` Rust CI job runs it with `--ignored`; a normal
+suite's ignored result is not its evidence. Its deadline/iteration caps keep
+memory and work bounded. It validates ownership, not a process-RSS ceiling or a
+multi-day production soak. Body completion is now required before asserting
+terminal metrics or shutdown; existing tests retain prior security assertions.
 
 Compare bare Axum and APIKit with equivalent handlers, payloads, auth, logging, size/concurrency limits and workload. Measure minimal abstraction overhead separately. Use release builds and report rustc/dependency versions, hardware/runtime threads, warm-up, repeated trials, p50/p95/p99, throughput/errors, CPU/RSS/peak, allocation counts where practical, binary size, compile time and dependency graph. Include cache hit/miss, pool pressure and failure behavior; control logging and connection reuse. Publish raw results and uncertainty.
 
@@ -125,6 +180,25 @@ evidence; consult the exact head/run record before treating them as verified.
 
 ## Combined PR #9–#11 verification
 
-The current union is **31 feature configurations and 42 jobs**. Earlier per-PR counts above are historical. Every old feature row/job is retained. New combined rows are `auth-api-key,rate-limit,idempotency,http-cache,cache-memory,prometheus` (executes `integration_identity_traffic`) and `auth-oidc,rate-limit,idempotency,http-cache,cache-redis,opentelemetry` (feature-isolation compilation). The existing SQLite/data row also executes `data_observability`. Full Linux/Windows all-feature jobs execute the new suites; core jobs execute identity/audit, trace and resilience observation cases. Real-service, macro/trybuild and CLI gates remain intact.
+The PR #9–#11 union was **31 feature configurations and 42 jobs**. ADR 0016 retains every row/job and adds explicit lifecycle soak, giving **43 Rust CI jobs**, plus the independent seven-job performance workflow. Combined identity/traffic rows, SQLite/data observation, Linux/Windows all-feature, core, real-service, macro/trybuild and CLI gates remain intact. Earlier per-PR counts above are historical.
 
 `integration_identity_traffic` has twelve real-router cases for principal/tenant/issuer isolation, typed authorization before cache/replay/304/HEAD, concurrent duplicate ownership, delayed expiry, global auth/quota rejection metrics, parent deadline/cancellation, pre-I/O metric registration and verified audit trace/redaction. `identity_audit_bridge`, `operation_trace`, `resilience_observability`, `data_observability`, and additions to OIDC/outbound suites complete thirty new integration cases. See the [ledger](INTEGRATION-PRS-9-10-11.md) for the mapping and VERIFICATION for execution evidence. Tests use owned local fixtures and disposable services only; passing status is never inferred from source declarations.
+
+## Contract/SDK increment after PR #12
+
+- `contract_lifecycle`: URL-major/path consistency, deprecation headers/metadata,
+  named path mapping, structural schema bounds and stable query component names.
+- `runtime_schema`: opt-in body checks, auth-before-extraction, redaction, body
+  ceilings, existing deadline, optional JSON, HEAD and text/problem media.
+- `schema_traffic`: response validation before persistence, actual cache/replay,
+  new-schema checks over stored data, auth and invalid-request claim boundaries.
+- `pagination`: bounded typed inputs, strict stable order and continuation,
+  context mismatch and actual router traversal.
+- `macro_contracts`, `macro_ui`, `renamed-macro-fixture`: supported extractor/
+  response forms, diagnostics and a Cargo-renamed facade dependency.
+- Contract and SDK workflow: actual registry snapshot/base compatibility via
+  pinned oasdiff, generated Rust and TypeScript compilation and owned loopback
+  quickstart GET/list/create/read-back plus structured negative responses.
+
+Authored test source and prior PR results are not execution evidence. Current
+head, failures and verified artifacts are tracked in `VERIFICATION.md`.

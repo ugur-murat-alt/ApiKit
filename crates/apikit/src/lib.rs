@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 //! Opinionated, explicit API infrastructure over Axum; no mandatory storage.
 
+extern crate self as apikit;
+
 mod app;
 pub mod auth;
 pub mod configuration;
@@ -21,7 +23,10 @@ mod policy;
 pub mod rate_limit;
 mod request;
 pub mod resilience;
+#[cfg(feature = "schema-validation")]
+mod schema_validation;
 pub mod secrets;
+mod server;
 pub mod telemetry;
 mod trace;
 #[cfg(feature = "traffic")]
@@ -36,13 +41,17 @@ pub use auth::{
     AuthenticationError, Authenticator, PrincipalContext, PrincipalId, SubjectId, TenantId,
 };
 pub use axum;
-pub use contract::{problem_schema, Contract, ResponseContract, SecurityScheme};
+pub use contract::{
+    problem_schema, ApiVersion, Contract, Deprecation, ResponseContract, SecurityScheme,
+};
 pub use cors::CorsPolicy;
 pub use endpoint::*;
 pub use error::*;
 pub use pagination::*;
 pub use policy::{PolicyProfile, RequestLimits};
 pub use request::{Authorizer, RequestCancellation, RequestContext};
+#[cfg(feature = "schema-validation")]
+pub use schema_validation::SchemaValidation;
 #[cfg(feature = "macros")]
 pub use schemars::JsonSchema;
 pub use trace::{extract_trace_context, inject_trace_context, TraceCapture, TraceEvent};
@@ -61,13 +70,17 @@ pub mod prelude {
         Json,
     };
     pub use crate::core::{Registry, Resource, ResourceError, ResourceSpec};
+    #[cfg(feature = "schema-validation")]
+    pub use crate::SchemaValidation;
     #[cfg(feature = "macros")]
     pub use crate::{routes, ApiModel, JsonSchema};
     pub use crate::{
-        Access, Api, ApiError, ApiResult, AppState, AuthenticationError, Authenticator, Contract,
-        CorsPolicy, Endpoint, HttpMethod, Page, PageQuery, PolicyProfile, PrincipalContext,
-        RequestCancellation, RequestContext, RequestLimits, SecurityScheme, Smoke, TenantId,
-        Validate, ValidatedJson, ValidatedPath, ValidatedQuery,
+        Access, Api, ApiError, ApiResult, ApiVersion, AppState, AuthenticationError, Authenticator,
+        Contract, CorsPolicy, CursorCodec, CursorPage, CursorQuery, CursorRequest, CursorToken,
+        Deprecation, Endpoint, FilterSet, HttpMethod, Page, PageQuery, PolicyProfile,
+        PrincipalContext, RequestCancellation, RequestContext, RequestLimits, SecurityScheme,
+        Smoke, SortDirection, SortTerm, StableSort, TenantId, TypedFilter, Validate, ValidatedJson,
+        ValidatedPath, ValidatedQuery,
     };
     #[cfg(feature = "macros")]
     pub use apikit_macros::endpoint;

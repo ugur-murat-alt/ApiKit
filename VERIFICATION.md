@@ -1,6 +1,204 @@
 # APIKit 0.2 verification
 
-## Current integration — PRs #9, #10 and #11
+## Current integration — PRs #13, #14 and #15
+
+Base: `6c45df09cc0177f2991fa6bca8173c607a760b07`; branch: `integration/pr-13-14-15`. All source histories are preserved. No merge to main or package publication is performed. [Integration decisions and regression map](docs/INTEGRATION-PRS-13-14-15.md).
+
+| Source | Immutable head | Independently successful workflows |
+|---|---|---|
+| #13 — contract/SDK/schema | `a49f32112643e4442eff39215b001f4dcd2fb7fb` | [Rust 48545374138](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48545374138), [Contract/SDK 48545374249](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48545374249) |
+| #14 — performance/lifecycle | `b583bfd115ae3efc5e63345161fef640d78f36fe` | [Rust 48545011613](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48545011613), [Performance 48545011624](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48545011624) |
+| #15 — CLI workflows | `338374cd6056a22276d18b7e8a6bff0f5b7b67cc` | [Rust 48544568008](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48544568008) |
+
+The combined Rust workflow retains every source job, feature-matrix row and command: **51 jobs**, including 34 facade feature combinations, three independent CLI migration-driver jobs, generated-project acceptance on Linux/Windows, the explicit bounded lifecycle soak, and four database/cache service jobs. Contract and SDK and Performance remain independent workflows. The gate inventory is compared to all three source refs; no source gate is removed or weakened.
+
+Local validation is source/ownership review, TOML/JSON/YAML parsing, workflow union, Python harness regressions and `git diff --check`. Cargo, rustc and rustfmt are unavailable locally; no local Rust build/check/test/clippy is claimed. Broad checks and raw Axum/base/head benchmarks belong to the integration PR's GitHub CI. Exact combined revisions, failed attempts and correction artifacts are recorded below; final workflow and measurement outcomes are also maintained on [PR #16](https://github.com/ugur-murat-alt/ApiKit/pull/16). The source successes above do not verify the combined revision.
+
+### Initial source gates and reviewed corrections
+
+Initial combined head `856127f7119bb750eb12d66fe7a5e779afa087a7` opened
+[integration PR #16](https://github.com/ugur-murat-alt/ApiKit/pull/16).
+[Rust run 48552861503](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48552861503)
+accepted the workspace lock, failed formatting and skipped downstream Rust jobs.
+Source correction artifact `16409600268` was verified against SHA-256
+`d54c1c28262840e0f948c2d5d384b22312bea1b8d245c2a27cbafd737429bafb` before applying
+its exact formatting to six Rust files. No assertion or runtime logic changed.
+
+[Performance run 48552862371](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48552862371)
+passed the ten Python measurement/audit regressions and failed the committed
+benchmark lock and formatting gates. Dependent measurements were skipped.
+Artifact `16409051668` matched SHA-256
+`74bb4bc626fd8ce71dd76dc5424d247324fea1060a9466d2bd5259b000da3dea`; its generated
+benchmark lock preserves all old registry pins and adds 35 registry packages
+for the combined optional contract/schema feature graph. These source-only runs
+are not passing Rust or benchmark evidence. The one newly resolved optional
+`ahash 0.8.17` record was reconciled to the exact workspace `ahash 0.8.16`
+record (same dependency list); every benchmark registry pin now matches the
+root lock. The next unchanged locked gate must validate this reconciliation.
+
+At the initial head, [Contract and SDK run 48552861801](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48552861801)
+passed all steps, including actual base compatibility, committed snapshot,
+real unchanged/additive/breaking fixtures, both locked generated-client builds,
+owned quickstart acceptance and cleanup. This is SDK evidence for `856127f`,
+not a whole-workflow pass for a later head. Current revision results remain
+visible in [PR #16 checks](https://github.com/ugur-murat-alt/ApiKit/pull/16/checks).
+
+### Combined revision bb9274d — measurements and fixture correction
+
+[Performance 48553403893](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48553403893)
+passed **8/8 jobs** on `bb9274d07e4fab7c7066e28b2c1b25de05a54287`.
+The reviewed benchmark lock passed unchanged. All eight downloaded artifact ZIPs
+matched their GitHub SHA-256 digests. The paired metadata verifies actual main
+`6c45df09`, actual candidate `bb9274d`, identical executable managed harness,
+unchanged common dependency pins and the explicit new default base64 dependency.
+Detailed raw/base/head, zero/32-resource, DHAT, binary/dependency and six feature
+profile tables are committed in [PERFORMANCE](docs/PERFORMANCE.md). The measured
+registry-clone slope is zero on the candidate. The zero-resource cost remains
+four allocations and 1,920 allocated bytes per request above main; the optional
+schema feature adds 7,167,720 stripped bytes in its own job. Performance targets
+remain open; measurements do not imply a universal throughput improvement.
+
+[Contract and SDK 48553403115](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48553403115)
+passed **1/1** on the same head. The actual 12,537-byte committed registry snapshot
+is unchanged; base compatibility, real negative diff fixtures, both locked SDK
+builds, shared owned quickstart acceptance and server cleanup passed.
+[SDK artifact 16409431309](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48553403115/artifacts/16409431309)
+retains the emitted clients and contract evidence.
+
+[Rust 48553403129](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48553403129)
+finished with **49 successful jobs and two failed workspace verify jobs**.
+It passed source/locked gates, both core jobs, all three isolated schema rows and
+Linux/Windows HTTP default/all-features/Clippy. Core reports 124 tests including 13 recovery
+cases per platform. Both HTTP all-features logs report application lifecycle 7/7,
+response streams 6/6, runtime schema 9/9, schema-stream integration 4/4 and
+schema-traffic 8/8; the isolated traffic row has seven tests because its feature
+set deliberately excludes rate limiting. The bounded soak and disposable service
+jobs also passed.
+
+Generated minimal/SQL/enterprise projects passed real acceptance on both Linux
+(job `149176250664`) and Windows (`149176250761`), including launcher snapshot/app
+snapshot-check, emitted-route execution, fixtures, development reload/live tests,
+watch, write denial and SQLite migration checks.
+
+Both workspace verify jobs correctly failed the new CLI `lifecycle_integration`
+fixture before resource I/O: it configured automatic recovery without the
+required explicit recovery timeout. The follow-up adds
+`recovery_timeout(Duration::from_millis(500))` inside the 1-second polling cycle.
+The existing fail-closed graph validation and all assertions remain unchanged.
+Runtime/product implementation is unchanged from the measured candidate; this
+is a fixture configuration correction, not a reason to waive either test.
+**This revision is not a whole Rust CI pass.** The follow-up has its own complete
+Rust, Contract/SDK and Performance runs; final immutable run links and exact head
+are maintained in [PR #16](https://github.com/ugur-murat-alt/ApiKit/pull/16) and
+[its checks](https://github.com/ugur-murat-alt/ApiKit/pull/16/checks), without
+promoting a skipped or failed job to success.
+
+## Historical source increment — contract evolution, PR #13
+
+Base main: `6c45df09cc0177f2991fa6bca8173c607a760b07`; branch `feat/contract-sdk-pagination`. ADR 0015 covers the implemented source. Previous integration successes are not verification of this revision.
+
+Authored regressions cover contract lifecycle, named/optional/renamed macro expansion, typed pagination, bounded runtime schema checks and real cache/replay cross-module behavior. New isolated schema feature rows and a separate Contract and SDK workflow preserve existing gates and add actual oasdiff, generated Rust/TypeScript compilation and loopback acceptance. No failing assertion is weakened.
+
+Cargo/rustfmt are unavailable in the authoring environment. Local work consists of source review, Python/TOML/JSON consistency and `git diff --check`; no local build/check/test/clippy execution is claimed. Exact current CI results and downloaded artifact digests will be recorded below after execution. The committed snapshot is taken only from the actual application's export artifact. A missing snapshot is a failed gate, not passing evidence.
+
+Initial head `05c08af` reached [Rust CI 48541970970](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48541970970). The lock/format gate failed and downstream Rust jobs were skipped. Source correction artifact `16404350428` matched SHA-256 `5955ce3144914e19c2d4b185f58d5341fa3dd10855180fd0aaf5657556b86a03`; its Cargo lock and unchanged-file formatting were applied. The lock adds proc-macro-crate 3.5.0, toml_edit 0.25.21+spec-1.1.0 and the actual renamed workspace fixture, retaining previous package versions/checksums. [Contract/SDK run 48541970935](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48541970935) installed the pinned tools, but its locked build correctly failed before export; no SDK acceptance is claimed for that attempt.
+
+The follow-up also hoists reachable OpenAPI local references into stable direct components, keeps raw standalone schemas untouched and preserves scoped quota admission before optional schema reads. Existing runtime instance limits remain independent of schema-registration document limits.
+
+At `6593ab2`, [Rust CI 48542675859](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48542675859) accepted the committed lock and stopped only on remaining formatting. Artifact `16403523022` matched SHA-256 `c74ebcddbc27a8023898cb0b14faacb958c5d403ed6069eca9cece0e9b36a6b2`; exact formatting output was applied without changing assertions.
+
+[Contract/SDK job 149138575389](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48542675869/job/149138575389) built the candidate and actual base application, exported both specs, passed oasdiff compatibility and unchanged/additive/breaking fixtures, generated both clients, compiled both typed harnesses and passed live quickstart tests. Rust: 1 passed/0 failed/0 ignored; TypeScript and owned-server cleanup passed. The only failed gate was the not-yet-committed snapshot. Artifact `16403611850` matched SHA-256 `fba89a2a9e48399374ec004156fc2b1e9d9922e943d2f3031f0342c3091ab77b`. Its exact 12,537-byte registry export is committed at `contracts/quickstart.openapi.json` (SHA-256 `4d7d753bb6c214355f114d503af950e1374c4f2a1613e130d8e2e443e3717761`). Cargo/npm acceptance-tool lockfiles from the same artifact are retained to prevent fresh dependency selection on each CI run. Current-head whole-workflow success remains separate from this partial run.
+
+At `5cf9339`, the complete [Contract and SDK workflow 48543827318](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48543827318) passed, including committed snapshot drift, actual base comparison, real diff fixtures, both locked generated-client builds, live API acceptance and artifact upload. The [Rust workflow 48543827319](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48543827319) passed source/lock formatting, core gates, the isolated macro/trybuild/renamed-dependency gate and default pagination tests. It exposed two defects: scoped quota retained a non-Sync request reference across await, and a tiny schema byte limit rewrote a framework 413 problem as 500. The follow-up passes only an owned trusted-scope snapshot across quota awaits and gives validated error problems a bounded 4 KiB minimum allowance, retaining request/success limits and malformed/oversized response rejection. Assertions are preserved; dedicated problem-limit regressions are added. This partial Rust run is not whole-head success; final combined results and tested commit are tracked in [PR #13 checks](https://github.com/ugur-murat-alt/ApiKit/pull/13/checks).
+
+## Historical source increment — performance and bounded lifecycle, PR #14
+
+Base: merged PR #12, main `6c45df09cc0177f2991fa6bca8173c607a760b07`.
+Branch: `perf/benchmarks-lifecycle`, [PR #14](https://github.com/ugur-murat-alt/ApiKit/pull/14).
+Measurement infrastructure is the first commit; lifecycle changes follow.
+The subsequent private `Arc<Registry>` change is based on executed DHAT evidence,
+not an assumed speedup. This increment does not inherit PR #12's green status.
+
+Local checks are source/contract review, whitespace/TOML/YAML inspection and the
+benchmark's seven Python measurement regressions. Cargo/rustfmt are unavailable
+in this authoring environment; no local Rust build/check/test/clippy is claimed.
+The first CI source gates generate the reviewed lock/format corrections while
+remaining failed. Generated corrections are not passing test results.
+
+Correctness gates retain all existing 42 Rust CI jobs and add one explicitly
+executed 20-second bounded lifecycle soak (43 jobs). A separate performance
+workflow has one source gate, one paired Axum/base/head measurement/allocation
+job and five optional-feature jobs. The exact candidate's execution evidence and
+raw artifacts are tracked on [PR #14 checks](https://github.com/ugur-murat-alt/ApiKit/pull/14/checks).
+The baseline measurements below do not verify a later source revision.
+
+New behavior coverage: 13 automatic recovery cases, six response-body cases,
+seven application task/server ownership cases and the explicit sustained-load
+fixture. Existing tests consume/drop response bodies before asserting terminal
+accounting or shutdown, retaining their authentication/traffic/cleanup assertions.
+Recovery tests include finite backoff, flapping, failed admission, resupervision,
+cancelled attempts, post-hook dependency failure and 512 polling cycles; these are bounded regressions, not
+production-duration operational acceptance.
+
+[PERFORMANCE](docs/PERFORMANCE.md) records methodology, initial measurements and
+artifact provenance. At `fc88f7c`, 32 registered resources added 259 allocations
+and 19,096 allocated bytes per request, exactly attributed to registry clone
+stacks. The lifecycle changes themselves cost four allocations and 880 bytes
+per request in the same experiment. Sharing only the facade's immutable registry
+addresses that measured clone cost; its post-change measurements belong to the
+exact candidate's performance run and PR report. No throughput target, RSS
+ceiling or production-readiness claim is made. No merge or publication is performed.
+
+The complete pre-optimization [performance run 48542710878](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48542710878)
+at `fc88f7c855ef8281163e70221141c0cd52d3fe3b` passed **7/7 jobs**: matched raw/base/head
+runtime, separate allocation instrumentation, exercised in-process metrics and
+five enabled-unused feature profiles. The main and candidate harness digests
+matched and the registry dependency/checksum audit passed. Downloaded paired
+artifact `16405560007` and allocation artifact `16403554751` matched their
+published SHA-256 digests; detailed tables and attribution reproduction are in
+PERFORMANCE. Whole-PR baseline/main and subsequent optimization results must
+remain distinct.
+
+At the same pre-optimization revision, [Rust run 48542710802](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48542710802)
+passed **43/43 jobs**: Linux/Windows core, HTTP and workspace/CLI, all 31 feature
+configurations, four real-service jobs and the explicit 20-second soak. The
+independent core suites passed 123 tests per platform, including all 12 recovery
+cases then present. This is baseline evidence, not validation of later changes.
+
+A final source audit identified one additional recovery-budget case: the same
+`DependencyUnavailable` result can mean either pre-hook rejection or a dependency
+degrading during post-hook verification. Refunding every such result could erase
+a consumed attempt. The follow-up conservatively retains reserved attempts for
+that ambiguous status, preserves dependency skipping before scheduling, and adds
+a paused regression proving repeated post-hook dependency failures exhaust the
+configured budget. This thirteenth recovery case requires the follow-up CI; the
+earlier 43/43 result does not cover it.
+
+Initial `c9552a4` source gates: [Rust run 48542339055](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48542339055)
+and [performance run 48542339226](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48542339226)
+failed the expected committed-lock/format checks; dependent jobs were skipped.
+The benchmark Python suite passed 7/7. Generated correction artifacts
+`16403437892` (`22e2cbb640dfe2f35b4a6e0c29df5db57ca095e5e7df8361db9fba7a779b1920`)
+and `16404890319` (`19f7f4f3b68e0f20d738453b318131a9c0ea334019ced1c72fa0112a70405270`)
+were SHA-256 verified before applying Cargo/rustfmt output. Main retains every
+package version/checksum, adding only the direct existing `http-body` edge;
+the isolated benchmark lock removes unrelated CLI/dev packages and adds its two
+local fixtures. Its registry solution remains a subset of main's. No assertion
+or quality gate was relaxed; these failed runs are not Rust-test evidence.
+
+## Historical source increment — CLI development workflow, PR #15
+
+Base main: `6c45df09cc0177f2991fa6bca8173c607a760b07` (merged PR #12). Branch: `feat/cli-daily-workflow`. This increment stays in apikit-cli, bundled templates, CI and related documents; SDK generation, contract compatibility and core performance are not changed. See [ADR 0014](docs/adr/0014-cli-development-workflows.md) and [CLI-RUNNER](docs/CLI-RUNNER.md).
+
+Source implements new/add/generate, minimal/SQL/enterprise applications, exact-artifact build/dev, named authorized read-only live tests, shared SecretProvider credentials, bounded isolated fixture setup/teardown, additive machine reports and optional SQLx migration drivers. The existing 42 baseline quality gates are retained; generated-project Linux/Windows and three independent CLI driver checks add five jobs (47 total).
+
+Authoring checks: source/API review, preserved workflow gates, TOML/JSON/YAML parsing, Python syntax and git diff inspection. Cargo/rustfmt are unavailable locally, so no local Rust compile/test/clippy result is claimed. Comprehensive compilation, execution, formatting and locked resolution belong to the PR's GitHub CI. Initial [run 48542651635](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48542651635) at `b7e4359` passed committed-lock validation but failed formatting; downstream jobs were skipped, not passed. Artifact `16404382163` matched SHA-256 `030024dd1ec85ee6fd6dcea76fcc7cd4e32715ef89b6fbf751d10e351a6359cb` before importing its exact rustfmt output for eleven CLI Rust files. No dependency version or quality gate changed. The same follow-up improves the invalid migration-source regression to call the real offline execute path. Subsequent exact-head compile/runtime outcomes are tracked on [PR #15](https://github.com/ugur-murat-alt/ApiKit/pull/15/checks); the correction artifact itself is not passing test evidence. No merge or package publication is performed.
+
+At `81c4207`, [run 48543109194](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48543109194) passed the source gate, Linux workspace/default/all-feature/Clippy/CLI checks, all three isolated CLI migration-driver jobs and Linux generated-project acceptance. The Linux all-feature CLI suites reported 49 library, 20 launcher, 8 daily-runner, 18 existing runner and 4 runtime-contract tests passing. Both generated-project logs show all three profiles compiled and their requested API checks completed, but the Windows job correctly failed during temporary directory cleanup: the Python ledger inspection used sqlite3's transaction context without explicitly closing its connection. This is not whole-run success.
+
+The follow-up closes both CI inspection connections explicitly without ignoring cleanup errors, boxes the private large CLI argument variant as recommended by Clippy, and exercises existing `watch --once` against a generated application's intentionally failing unimplemented endpoint. Assertions and all quality gates remain intact. Final exact-head results are published in the PR description and linked checks, rather than inferred from earlier runs.
+
+## Historical integration — PRs #9, #10 and #11
 
 Base main: `82c80d3b99e07bc6f110a76e2e79f4282f157c5d`. Branch: `integration/pr-9-10-11`. Source histories are preserved; no merge to main or package publication is performed. [Integration decisions and regression mapping](docs/INTEGRATION-PRS-9-10-11.md).
 
@@ -158,7 +356,7 @@ This is retained historical evidence from [that main report](https://github.com/
 - Async cleanup needs a live Tokio runtime and cooperative adapters. Raw `RunningResources` drop is not explicit shutdown. The facade retains ownership, but callers should await shutdown to inspect errors; runtime/process exit and non-yielding/blocking work cannot receive a cleanup guarantee.
 - The resource cleanup budget starts when cleanup begins. Total graceful HTTP/server/response-stream drain and total CLI suite duration remain separate, unimplemented bounds. Cancellation cannot undo committed external effects.
 - Recovery is explicit/in-place and probes the whole graph; it cannot recover a failed-start handle, replace registry handles, retry writes or create a monitor/backoff policy. TaskSupervisor does not discover arbitrary detached tasks or establish a process-memory limit.
-- Factories must choose disposable dependencies; shared external stores are not reset automatically. Remote live/TLS/proxy tests, automatic property/fault generation, shared typed secret provider and complete contract generation/compatibility remain pending.
+- Factories must choose disposable dependencies; shared external stores are not reset automatically. Named authorized read-only live tests and shared CLI SecretProvider integration are implemented in ADR 0014. Production TLS/proxy acceptance, automatic property/fault generation, transactional fixture adapters and complete contract generation/compatibility remain pending.
 - MIT OR Apache-2.0 is inherited from main. Publication/package-name decisions and a stable release remain outside this integration; all packages remain unpublished.
 
 ## ADR 0009 data/cache adapter increment

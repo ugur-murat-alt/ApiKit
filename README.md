@@ -6,6 +6,18 @@ APIKit HTTP motoru veya ORM değildir. Axum, Tower ve Tokio üzerinde uygulaman�
 
 > Durum: **0.2.0 pre-alpha.** Core, HTTP, CLI, veri/cache, configuration/resilience ve macro geliştirmelerinin ayrı CI kanıtları mevcut; güncel bütünleşik dalın doğrulaması [VERIFICATION.md](VERIFICATION.md) içinde ayrı izlenir. P0 ve production-readiness kabulü tamamlanmış değildir. Mevcut `main` dalındaki ürün sahibi kararıyla lisans **MIT OR Apache-2.0**; bu entegrasyon lisans kararı değiştirmez. Paket adı/yayımlama ve MSRV kararı açık; tüm paketler `publish = false`.
 
+## Sözleşme ve istemci araçları
+
+`contract snapshot`, `contract breaking` ve `contract sdk` komutları aynı route
+registry üzerinden OpenAPI snapshot, sabitlenmiş oasdiff denetimi ve mevcut
+OpenAPI Generator ile Rust/TypeScript üretimi sağlar. Ayrı CI, üretilmiş iki
+istemciyi derleyip gerçek quickstart API'sinde sınar. Tipli cursor/filter/sort,
+Cargo alias destekli macro'lar, `/vN` major politikası ve deprecation/sunset
+bildirimleri eklendi. `schema-validation` feature'ı ve açık uygulama seçimi,
+kayıtlı JSON/text gövdelerini mevcut request lifecycle içinde denetler.
+[Contract kılavuzu](docs/CONTRACTS.md), [CLI/SDK](docs/CONTRACT-TOOLING.md),
+[sayfalama](docs/PAGINATION.md), [ADR 0015](docs/adr/0015-contract-evolution-sdk-pagination.md).
+
 ## Trafik ve mükerrer işlem politikaları (opsiyonel)
 
 `rate-limit`, `idempotency` ve `http-cache` feature’ları; açık global/policy/endpoint/
@@ -18,20 +30,30 @@ Belirsiz işlem sonucu otomatik tekrar edilmez; exactly-once garantisi yoktur.
 
 ## Uygulanan temel yetenekler
 
-- **Core yaşam döngüsü:** tip güvenli kaynak DAG'ı, sınırlı paralel başlangıç, required/optional davranışı, başarılı kardeşleri koruyan rollback, iptal güvenli sonuç sahipliği ve ayrı global startup/shutdown deadline'ları. Canlı durum/son geçiş kayıtları ve açıkça etkinleştirilen tek denemeli in-place recovery.
-- **HTTP ve policy:** aynı merkezi request lifecycle üzerinden global → paylaşılan profil → endpoint kapasitesi, tek mutlak deadline, işbirlikçi iptal ve `RequestLimits` ile yalnız daraltılabilen timeout/concurrency/body sınırları. Açık erişim politikası, korumalı endpoint için zorunlu authorizer; HEAD, GET'in erişim ve bütçesini kullanır.
+- **Core yaşam döngüsü:** tip güvenli kaynak DAG'ı, sınırlı paralel başlangıç, required/optional davranışı, başarılı kardeşleri koruyan rollback, iptal güvenli sonuç sahipliği ve ayrı global startup/shutdown deadline'ları. Elle tek denemeli recovery yanında açıkça etkinleştirilen, sınırlı deneme/backoff ve ardışık sağlık gözlemleri kullanan otomatik in-place recovery; aynı TaskSupervisor içinde tek sağlık görevi.
+- **HTTP ve policy:** aynı merkezi request lifecycle üzerinden global → paylaşılan profil → endpoint kapasitesi, yanıt gövdesinin sonuna kadar tek mutlak deadline ve işbirlikçi iptal; `RequestLimits` ile yalnız daraltılabilen timeout/concurrency/body sınırları. Açık erişim politikası, korumalı endpoint için zorunlu authorizer; HEAD, GET'in erişim ve bütçesini kullanır. Bağlantı kapasitesi ve süreli server drain ayrıca yapılandırılır.
 - **Kimlik ve yetki:** doğrulanmış değişmez `PrincipalContext`, tipli tenant/rol/permission/kaynak politikaları; opsiyonel SecretProvider API key, asimetrik JWT ve HTTPS OIDC/JWKS doğrulaması. Eski `Authorizer` korunur; OpenAPI gerçek doğrulayıcıdan türetilir, CORS açık allowlist ile etkinleştirilir. [Kullanım ve sınırlar](docs/AUTHENTICATION.md), [ADR 0011](docs/adr/0011-authentication-authorization.md).
 - **Hata ve doğrulama:** `ValidatedJson/Query/Path`, kontrollü `ApiError`, request ID ile ilişkili RFC 9457 yanıtları; 404/405/413 ve ham extractor hatalarının normalizasyonu. Özel problem olmayan 4xx/5xx gövdeleri artık güvenli genel hataya dönüşür; uygulama kontrollü ayrıntı için `ApiError` kullanabilir.
-- **TaskSupervisor:** sınırlı görev sahipliği, isim/ID, görünür kayıpla sınırlı tamamlanma kayıtları, panic/timeout/abort ayrımı ve isteğe bağlı kardeş görev iptali. Mutlak deadline ile durdurma sürdürülebilir; tüm uygulama görevlerini otomatik keşfetmez.
-- **CLI/test runner:** `routes`, `check`, `doctor`, `health`, `openapi`, `call`, `trace`, `test`, `serve`; pozitif/negatif fixture'lar, vaka başına factory izolasyonu, environment credential referansları, header/JSON/şema kontrolleri, sahipli loopback HTTP, sürümlü raporlar ve watch/değişiklik seçimi temeli.
+- **TaskSupervisor:** sınırlı görev sahipliği, isim/ID, görünür kayıpla sınırlı tamamlanma kayıtları, panic/timeout/abort ayrımı ve isteğe bağlı kardeş görev iptali. Uygulama facade'ı aynı supervisor'a gönderilen işleri ve sağlık görevini kaynaklar durmadan önce kapatır; rastgele oluşturulan görevleri otomatik keşfetmez.
+- **CLI/günlük geliştirme:** `new`, `add`, `generate`, `dev`, `build`, `migrate`; minimal/SQL/kurumsal şablonlar ve `contract snapshot/breaking/sdk` ve mevcut `routes/check/doctor/health/openapi/call/trace/test/serve` akışı. Tek runner içinde izole setup/teardown, ortak SecretProvider, in-process/loopback ve adıyla seçilen yetkili salt okunur live hedefler; sürümlü raporlar ve watch/değişiklik seçimi. [ADR 0014](docs/adr/0014-cli-development-workflows.md).
 - **Configuration, secrets ve resilience:** tipli JSON ayarları, açık dev/test/prod profilleri, environment önceliği, secret referansları ve deadline/cancellation uyumlu sağlayıcı. Bağımlılık başına açıkça etkinleştirilen retry, jitter, circuit breaker ve fail-fast bulkhead. Request ve adaptör bütçeleri aynı mutlak deadline/iptal sözleşmesini kullanır; retry açıkça seçilir. [Kullanım kılavuzu](docs/CONFIGURATION-RESILIENCE.md).
 - **Gözlemlenebilirlik ve audit:** sınırlı metrik kataloğu, istek/aktif/hata sayaçları, latency histogramları ve P50/P95/P99 üst-sınır tahminleri; W3C trace context; opsiyonel Prometheus ve OpenTelemetry API adaptörleri. Tipli, varsayılan redaksiyonlu Audit Trail ve isteğe bağlı persistence sözleşmesi. Zorunlu telemetry sunucusu veya kuyruk yok. [Operasyon kılavuzu](docs/OBSERVABILITY-OUTBOUND.md).
 - **Dış servis iletişimi:** mevcut native reqwest kaynağı korunur; ek yönetilen client named destination/egress, kapasite, yanıt boyutu, redirect ve ortak deadline/iptal uygular. Retry mevcut Resilience Manager ile açıkça seçilir; inbound erişim politikası ayrıdır. Yönetilen HTTP/1 kipinde idle pooling kapalıdır.
 - **Contract ve adaptörler:** OpenAPI 3.1 envanteri, açık JSON şemaları/operation ID/version/deprecation; opsiyonel SQLx PostgreSQL/SQLite/MySQL, Moka/Redis/Valkey veri cache’i ve reqwest client. Kaynak kaydı tek başına I/O başlatmaz. Sınırlı offset sayfalama `PageQuery` ve `Page::from_overfetch` ile kullanılabilir.
 
-`RunningApi`, Core'un başarılı başlangıçtan devrettiği cleanup sahipliğini korur. Açık shutdown hataları çağırana döner; düşürülen uygulama/CLI bekleyicileri canlı Tokio runtime üzerinde mevcut core cleanup'ını başlatır. HTTP serve iptalinde kaynaklar, kabul edilmiş isteklerin graceful drain süreci bitene kadar tutulur. Bu süreç için toplam server/stream drain üst sınırı henüz yoktur; iptal tamamlanmış dış yan etkileri geri almaz.
+`RunningApi`, Core'un başarılı başlangıçtan devrettiği cleanup sahipliğini korur. Açık shutdown hataları çağırana döner; düşürülen uygulama/CLI bekleyicileri canlı Tokio runtime üzerinde aynı cleanup'ı başlatır. Kapatma yeni istek/görev kabulünü durdurur; kabul edilmiş istek ve bağlantıları süreli drain, ardından iptal/force aşamasıyla kapatır. Sahipli görevler kaynaklardan önce sonlandırılır. Süre sonunda tamamlanmayan işler hata olarak görünür; iptal tamamlanmış dış yan etkileri geri almaz.
 
-Durum ve kalan kapsam: [ROADMAP.md](ROADMAP.md), [özellik envanteri](docs/FEATURES.md). Kullanım: [Core lifecycle](docs/CORE-LIFECYCLE.md), [HTTP/adaptör kılavuzu](docs/V0.2-GUIDE.md), [CLI/test runner](docs/CLI-RUNNER.md). PR kökenleri ve entegrasyon kararları: [#9–#11 entegrasyonu](docs/INTEGRATION-PRS-9-10-11.md), [#5–#7 entegrasyonu](docs/INTEGRATION-PRS-5-6-7.md), [önceki #1–#3 kaydı](docs/INTEGRATION-PRS-1-2-3.md).
+## Performans ölçümü
+
+[Benchmark altyapısı](docs/PERFORMANCE.md), aynı public-route davranışlarıyla ham
+Axum ve APIKit'i, aynı CI makinesinde taban ve aday commit üzerinden karşılaştırır.
+Throughput, P50/P95/P99, hata sayısı, server CPU/RSS, ayrı allocation profili,
+binary boyutu ve opsiyonel feature bağımlılık maliyeti ham verilerle raporlanır.
+Kaynak kayıtlı senaryo `AppState` kopyalama maliyetini ayrıca görünür kılar.
+Paylaşılan runner sonuçları üretim kapasitesi veya yol haritası hedeflerinin
+sağlandığı anlamına gelmez. Yöntem ve yaşam döngüsü kararı: [ADR 0016](docs/adr/0016-performance-lifecycle.md).
+
+Durum ve kalan kapsam: [ROADMAP.md](ROADMAP.md), [özellik envanteri](docs/FEATURES.md). Kullanım: [Core lifecycle](docs/CORE-LIFECYCLE.md), [HTTP/adaptör kılavuzu](docs/V0.2-GUIDE.md), [CLI/test runner](docs/CLI-RUNNER.md). PR kökenleri ve entegrasyon kararları: [#13–#15 entegrasyonu](docs/INTEGRATION-PRS-13-14-15.md), [#9–#11 entegrasyonu](docs/INTEGRATION-PRS-9-10-11.md), [#5–#7 entegrasyonu](docs/INTEGRATION-PRS-5-6-7.md), [önceki #1–#3 kaydı](docs/INTEGRATION-PRS-1-2-3.md).
 
 ## Başlangıç
 
@@ -63,6 +85,22 @@ apikit --bin quickstart test --all --allow-write --json
 
 Launcher uygulamayı Cargo ile derleyip doğrulanmış artifact'i çalıştırır; derleme başarısızsa eski binary'yi çalıştırmaz. Uygulama `apikit_cli::run(api)` veya vaka başına yeni kaynak kuran `apikit_cli::run_with_factory(factory, suite)` çağrısıyla komutları sunar. Daha hızlı tekrarlar için derlenmiş `./target/debug/quickstart test ...` (Windows: `target\debug\quickstart.exe`) kullanılabilir.
 
+## Günlük proje akışı
+
+```sh
+# Paketler henüz yayımlanmadığı için checkout açıkça seçilebilir.
+apikit new orders-api --template minimal --apikit-path /path/to/ApiKit
+cd orders-api
+apikit add module orders
+apikit generate endpoint list --module orders --method GET --route /orders --access public
+apikit build --json
+# Üretilen handler açıkça 501 döndürür; domain kodunu ve fixture'larını tamamla.
+apikit test --all --local --json
+apikit dev
+```
+
+`--template sql` SQLite kaynak ve migration örneği; `--template enterprise` mevcut API-key doğrulayıcısı, SecretProvider ve korumalı route örneği üretir. Şablonlar kaynak checkout'undan üretildiğinde onu path dependency olarak kullanır; `--apikit-rev` açıkça seçilen sabit resmi Git commit'ine bağlar. Yeni proje üretimi dosyaları sessizce ezmez. Ayrıntılar, migration/live hedef yapılandırması ve sınırlar [CLI kılavuzundadır](docs/CLI-RUNNER.md).
+
 ## Uygulama arayüzü (mevcut kaynak kodu)
 
 ```rust
@@ -90,7 +128,7 @@ Kaynak adaptörü, validation ve state kullanımı için [quickstart](examples/q
 - `--json`: `report_version: 1`, `command`, `ok`, `exit_code` alanları tutarlıdır. Test raporu seçim nedenini, atlanan vakaları, assertion ve lifecycle hatalarını içerir. Normal komut tek JSON, sürekli watch satır başına JSON üretir. Loglar stderr'e gider; uygulama/adaptör stdout'u rapor kanalıdır.
 - Exit code: 0 başarı, 1 doğrulama/test hatası, 2 eksik kapsam/geçersiz kullanım, 3 çalışma/derleme/kaynak hatası. Test önceliği 3 > 1 > 2 > 0. `doctor`/`health`, yalnız başlangıç kanıtı olan `Unprobed` kaynakları eksik doğrulama (2) sayar.
 
-In-process test gerçek handler/middleware ve seçili bağımlılıkları çalıştırır; tek başına iş kurallarının tamamını kanıtlamaz. `--local` sahipli tek HTTP/1 loopback bağlantısı kullanır. Uzak canlı API, TLS/proxy testleri, request şemasından otomatik test üretimi ve otomatik Rust bağımlılık analizi bu kapsamda yoktur.
+In-process test gerçek handler/middleware ve seçili bağımlılıkları çalıştırır; tek başına iş kurallarının tamamını kanıtlamaz. `--local` sahipli tek HTTP/1 loopback bağlantısı kullanır. `test --live NAME --targets FILE`, aynı runner ile açıkça yetkilendirilmiş hedefe salt okunur istek gönderir; redirect/proxy kapalıdır. Üretim TLS/proxy kabulü, request şemasından otomatik test üretimi ve otomatik Rust bağımlılık analizi bu kapsamda yoktur.
 
 ```sh
 ./target/debug/quickstart test --all --fixtures examples/quickstart/fixtures/test-suite.json --allow-write --json

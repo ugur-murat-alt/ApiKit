@@ -1,0 +1,13 @@
+{
+  "migration_version": 1,
+  "targets": {
+    "local": {
+      "driver": "sqlite",
+      "database": "env:DATABASE_URL",
+      "migrations": "migrations",
+      "environment": "development",
+      "authorized": true,
+      "allow_write": true
+    }
+  }
+}
