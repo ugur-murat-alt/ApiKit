@@ -97,30 +97,39 @@ fn direct_start_context(budget: &PoolBudget) -> Result<OperationContext, Resourc
 
 #[cfg(any(feature = "postgres", feature = "mysql"))]
 macro_rules! network_resource {
-    ($name:ident, $pool:ty, $options:ty, $pool_options:ty, $tls:expr) => {
-        /// A native SQLx pool owned by the existing resource graph.
+    ($name:ident, $configured:ident, $pool:ty, $options:ty, $pool_options:ty, $tls:expr) => {
+        /// Environment-backed native SQLx pool. Existing constructors and auto
+        /// traits are preserved; opt-in providers/hooks use a configured resource.
         pub struct $name {
-            source: ConnectionSource<$options>,
+            env: String,
             budget: PoolBudget,
             verify_tls: bool,
-            configure_connection: Option<ConfigureOptions<$options>>,
-            configure_pool: Option<ConfigureOptions<$pool_options>>,
         }
 
         impl $name {
             /// Store only the environment variable name; resolve at startup.
             pub fn from_env(name: impl Into<String>, budget: PoolBudget) -> Self {
-                Self::with_source(ConnectionSource::Environment(name.into()), budget)
+                Self {
+                    env: name.into(),
+                    budget,
+                    verify_tls: true,
+                }
+            }
+
+            /// Explicit opt-out for isolated local test infrastructure only.
+            pub fn allow_unencrypted_test_connection(mut self) -> Self {
+                self.verify_tls = false;
+                self
             }
 
             /// Resolve a reference through the supplied provider at resource startup.
-            /// No I/O occurs here. This does not rotate an already published pool.
+            /// The opt-in configured resource retains the same native pool handle.
             pub fn from_secret(
                 reference: SecretRef,
                 provider: Arc<dyn SecretProvider>,
                 budget: PoolBudget,
-            ) -> Self {
-                Self::with_source(
+            ) -> $configured {
+                $configured::with_source(
                     ConnectionSource::Secret {
                         reference,
                         provider,
@@ -129,12 +138,89 @@ macro_rules! network_resource {
                 )
             }
 
-            /// Explicit trusted native connection options, still subject to TLS
-            /// verification and disabled statement logging at startup.
-            pub fn from_options(options: $options, budget: PoolBudget) -> Self {
-                Self::with_source(ConnectionSource::Options(options), budget)
+            /// Explicit trusted native options with verified TLS and disabled
+            /// statement logging applied by the configured resource at startup.
+            pub fn from_options(options: $options, budget: PoolBudget) -> $configured {
+                $configured::with_source(ConnectionSource::Options(options), budget)
             }
 
+            /// Opt in to native connection customization without changing the
+            /// existing environment-backed resource's auto-trait guarantees.
+            pub fn with_connect_options(
+                self,
+                configure: impl Fn($options) -> $options + Send + Sync + 'static,
+            ) -> $configured {
+                self.into_configured().with_connect_options(configure)
+            }
+
+            /// Opt in to native pool hooks; PoolBudget remains authoritative.
+            pub fn with_pool_options(
+                self,
+                configure: impl Fn($pool_options) -> $pool_options + Send + Sync + 'static,
+            ) -> $configured {
+                self.into_configured().with_pool_options(configure)
+            }
+
+            fn into_configured(self) -> $configured {
+                let mut resource =
+                    $configured::with_source(ConnectionSource::Environment(self.env), self.budget);
+                resource.verify_tls = self.verify_tls;
+                resource
+            }
+
+            fn configured(&self) -> $configured {
+                let mut resource = $configured::with_source(
+                    ConnectionSource::Environment(self.env.clone()),
+                    self.budget.clone(),
+                );
+                resource.verify_tls = self.verify_tls;
+                resource
+            }
+        }
+
+        #[async_trait]
+        impl Resource for $name {
+            type Handle = $pool;
+
+            async fn start(&self, registry: &Registry) -> Result<Self::Handle, ResourceError> {
+                self.configured().start(registry).await
+            }
+
+            async fn start_with_context(
+                &self,
+                registry: &Registry,
+                context: &OperationContext,
+            ) -> Result<Self::Handle, ResourceError> {
+                self.configured()
+                    .start_with_context(registry, context)
+                    .await
+            }
+
+            async fn stop(&self, handle: Arc<Self::Handle>) -> Result<(), ResourceError> {
+                handle.close().await;
+                Ok(())
+            }
+
+            async fn health(&self, handle: Arc<Self::Handle>) -> Result<Option<()>, ResourceError> {
+                sqlx::query("SELECT 1")
+                    .fetch_one(handle.as_ref())
+                    .await
+                    .map_err(|_| ResourceError)?;
+                Ok(Some(()))
+            }
+        }
+
+        /// Opt-in provider/native configuration over the same SQLx resource
+        /// lifecycle. Arbitrary provider and hook code carries its own auto traits.
+        pub struct $configured {
+            source: ConnectionSource<$options>,
+            budget: PoolBudget,
+            verify_tls: bool,
+            configure_connection: Option<ConfigureOptions<$options>>,
+            configure_pool: Option<ConfigureOptions<$pool_options>>,
+        }
+
+        impl $configured {
             fn with_source(source: ConnectionSource<$options>, budget: PoolBudget) -> Self {
                 Self {
                     source,
@@ -202,7 +288,7 @@ macro_rules! network_resource {
         }
 
         #[async_trait]
-        impl Resource for $name {
+        impl Resource for $configured {
             type Handle = $pool;
 
             async fn start(&self, registry: &Registry) -> Result<Self::Handle, ResourceError> {
@@ -249,6 +335,7 @@ macro_rules! network_resource {
 #[cfg(feature = "postgres")]
 network_resource!(
     Postgres,
+    ConfiguredPostgres,
     sqlx::PgPool,
     sqlx::postgres::PgConnectOptions,
     sqlx::postgres::PgPoolOptions,
@@ -257,6 +344,7 @@ network_resource!(
 #[cfg(feature = "mysql")]
 network_resource!(
     Mysql,
+    ConfiguredMysql,
     sqlx::MySqlPool,
     sqlx::mysql::MySqlConnectOptions,
     sqlx::mysql::MySqlPoolOptions,
@@ -321,16 +409,14 @@ impl Sqlite {
         if let Some(configure) = &self.configure_pool {
             options = configure(options);
         }
+        if self.keep_alive {
+            options = options.max_lifetime(None);
+        }
         options
             .max_connections(self.budget.max_connections)
             .min_connections(self.budget.min_connections)
             .acquire_timeout(self.budget.acquire_timeout)
             .idle_timeout((!self.keep_alive).then_some(self.budget.idle_timeout))
-            .max_lifetime(if self.keep_alive {
-                None
-            } else {
-                Some(Duration::from_secs(1800))
-            })
     }
 }
 #[cfg(feature = "sqlite")]
@@ -779,6 +865,15 @@ mod native_configuration_tests {
     use apikit_core::secrets::{SecretError, SecretValue};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
+    #[test]
+    fn legacy_network_resources_keep_unwind_safety() {
+        fn retains_auto_traits<T: std::panic::UnwindSafe + std::panic::RefUnwindSafe>() {}
+        #[cfg(feature = "postgres")]
+        retains_auto_traits::<Postgres>();
+        #[cfg(feature = "mysql")]
+        retains_auto_traits::<Mysql>();
+    }
+
     struct Provider {
         value: &'static str,
         calls: AtomicUsize,
@@ -813,10 +908,10 @@ mod native_configuration_tests {
         assert_eq!(provider.calls.load(Ordering::SeqCst), 0);
         let context = direct_start_context(&PoolBudget::default()).unwrap();
         let options = resource.connection_options(&context).await.unwrap();
-        assert_eq!(
+        assert!(matches!(
             options.get_ssl_mode(),
             sqlx::postgres::PgSslMode::VerifyFull
-        );
+        ));
         assert_eq!(provider.calls.load(Ordering::SeqCst), 1);
         assert_eq!(resource.pool_options().get_max_connections(), 8);
         assert_eq!(
@@ -846,10 +941,10 @@ mod native_configuration_tests {
         assert_eq!(provider.calls.load(Ordering::SeqCst), 0);
         let context = direct_start_context(&PoolBudget::default()).unwrap();
         let options = resource.connection_options(&context).await.unwrap();
-        assert_eq!(
+        assert!(matches!(
             options.get_ssl_mode(),
             sqlx::mysql::MySqlSslMode::VerifyIdentity
-        );
+        ));
         assert_eq!(provider.calls.load(Ordering::SeqCst), 1);
         assert_eq!(resource.pool_options().get_max_connections(), 8);
         assert_eq!(

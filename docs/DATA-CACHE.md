@@ -70,7 +70,11 @@ owner. Callback SQL and domain-error mapping remain application code.
 `Arc<dyn SecretProvider>` at resource startup. The graph supplies the original
 resource `OperationContext` to both secret resolution and connection creation;
 resolving a secret does not renew the startup deadline. The existing `from_env`
-constructors remain available. Direct low-level `Resource::start` calls use a
+constructors remain available and retain their original concrete types and
+unwind-safety auto traits. Provider/native factories and opt-in customization
+return `ConfiguredPostgres` / `ConfiguredMysql`, which implement `Resource`
+with the same native pool handle. These explicit types contain the trusted
+provider/hook state; the old resource types are not marked unwind-safe by fiat. Direct low-level `Resource::start` calls use a
 finite `PoolBudget::acquire_timeout`; use the graph for application ownership.
 `start_with_context` is the graph's adapter entry point: the graph bounds the
 complete future and retains successful handles for shutdown/rollback, even if

@@ -48,6 +48,10 @@ native drivers and the existing ownership/security contracts.
    resolves again during its existing in-place recovery. Pool credentials are
    not hot-swapped and published handles are not replaced. Errors are categorical;
    native driver copies remain outside SecretValue's zeroization guarantee.
+   Existing environment-only Postgres/Mysql/RedisCacheResource concrete types
+   retain their original auto-trait contracts. Provider/native-hook constructors
+   return additive configured resource types, so arbitrary callback/provider
+   state does not silently weaken an existing public type's unwind guarantees.
 7. Expose trusted native SQL connection/pool customization. PostgreSQL/MySQL
    verified TLS, disabled SQL statement logging and PoolBudget are applied after
    hooks. SQLite memory lifetime and pool limits remain enforced. Native hooks

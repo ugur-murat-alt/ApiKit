@@ -48,6 +48,12 @@ remaining deadline; authentication resolves under the request's original
 OperationContext. Redis recovery uses the existing recovery budget and resolves
 the reference afresh. SQL pool credential rotation is not implemented.
 
+Provider/native-hook constructors return the additive `ConfiguredPostgres`,
+`ConfiguredMysql` and `ConfiguredRedisCacheResource` types. Existing environment
+constructors retain their original concrete types and auto-traits. Both forms
+implement the same Resource contract and publish the same native handle types;
+ResourceKey declarations and consuming handlers do not change.
+
 `infrastructure.api`/`configure` installs the same Metrics catalog for requests.
 `operation_metrics(kind, static_name)` reserves an optional adapter handle;
 `resilience(policies)` reserves that catalog's dependency metrics and returns the

@@ -167,7 +167,23 @@ async fn native_hook_executes_without_overriding_pool_budget_or_memory_lifetime(
                 })
         }),
     ));
+    graph.add(ResourceSpec::new(
+        "evicting-db",
+        Sqlite::new(
+            sqlx::sqlite::SqliteConnectOptions::new().in_memory(true),
+            PoolBudget::default(),
+        )
+        .with_pool_options(|options| options.max_lifetime(Some(Duration::from_secs(90)))),
+    ));
     let running = graph.start().await.unwrap();
+    let evicting = running
+        .registry()
+        .get::<sqlx::SqlitePool>("evicting-db")
+        .unwrap();
+    assert_eq!(
+        evicting.options().get_max_lifetime(),
+        Some(Duration::from_secs(90))
+    );
     let pool = running.registry().get::<sqlx::SqlitePool>("db").unwrap();
     assert_eq!(pool.options().get_max_connections(), 1);
     assert_eq!(pool.options().get_min_connections(), 1);

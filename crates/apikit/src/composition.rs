@@ -98,7 +98,7 @@ impl Infrastructure {
         &self,
         reference: crate::secrets::SecretRef,
         budget: crate::integrations::sql::PoolBudget,
-    ) -> crate::integrations::sql::Postgres {
+    ) -> crate::integrations::sql::ConfiguredPostgres {
         crate::integrations::sql::Postgres::from_secret(reference, self.secrets.clone(), budget)
     }
 
@@ -107,7 +107,7 @@ impl Infrastructure {
         &self,
         reference: crate::secrets::SecretRef,
         budget: crate::integrations::sql::PoolBudget,
-    ) -> crate::integrations::sql::Mysql {
+    ) -> crate::integrations::sql::ConfiguredMysql {
         crate::integrations::sql::Mysql::from_secret(reference, self.secrets.clone(), budget)
     }
 
@@ -116,7 +116,7 @@ impl Infrastructure {
         &self,
         reference: crate::secrets::SecretRef,
         config: crate::integrations::redis::RedisCacheConfig,
-    ) -> crate::integrations::redis::RedisCacheResource {
+    ) -> crate::integrations::redis::ConfiguredRedisCacheResource {
         crate::integrations::redis::RedisCacheResource::from_secret(
             reference,
             self.secrets.clone(),

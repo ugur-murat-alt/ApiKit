@@ -33,6 +33,32 @@ the post-#20 APIKit baseline, 81 infrastructure lines are removed (**6.08%**).
 Per-file hashes and unchanged scope are in the committed measurement. This
 source-only observation is not service acceptance or a runtime performance win.
 
+### Initial ergonomics candidate — d4b0d96
+
+[PR #24](https://github.com/ugur-murat-alt/ApiKit/pull/24) initially contained
+`d4b0d966e5780c15f2bd3ea6752190d6e1d33f5f`. Rust, reference and benchmark source
+gates passed their committed lock/format checks. The dependency/security gate
+[149474199311](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48636500650/job/149474199311)
+passed all committed-lock audits, license/source policy and inventory export.
+[Contract/SDK 149474199408](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48636500498/job/149474199408)
+passed generated Rust/TypeScript client acceptance. The Valkey reference profile
+[149474359399](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48636500837/job/149474359399)
+passed 33 scenario groups and 20/20 in-process plus 20/20 local cases, including
+replay 201 and a single stock effect. These are initial-revision results only.
+
+MSRV jobs failed to compile two new test assertions because SQLx's native TLS
+enums do not implement PartialEq. Exact variant matches preserve the assertions.
+The public API gate
+[149474199808](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48636500650/job/149474199808)
+also correctly rejected loss of UnwindSafe/RefUnwindSafe on three environment-only
+resource types after adding arbitrary provider/callback fields. The correction
+retains the original concrete types and uses additive configured resource types;
+no auto-trait suppression, release-type relaxation or version bump is used.
+The same correction allows SQLite's explicitly customized native max_lifetime
+for ordinary pools while preserving keep_alive's required no-eviction override.
+The corrected head must pass the unchanged gates; failed initial checks remain
+failed evidence and are not relabeled as successes.
+
 ## Previous integration — PRs #17, #18 and #19
 
 Integration branch: `integration/pr-17-18-19`; base main:
