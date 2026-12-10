@@ -6,6 +6,18 @@ APIKit HTTP motoru veya ORM değildir. Axum, Tower ve Tokio üzerinde uygulaman�
 
 > Durum: **0.2.0 pre-alpha.** Core, HTTP, CLI, veri/cache, configuration/resilience ve macro geliştirmelerinin ayrı CI kanıtları mevcut; güncel bütünleşik dalın doğrulaması [VERIFICATION.md](VERIFICATION.md) içinde ayrı izlenir. P0 ve production-readiness kabulü tamamlanmış değildir. Mevcut `main` dalındaki ürün sahibi kararıyla lisans **MIT OR Apache-2.0**; bu entegrasyon lisans kararı değiştirmez. Paket adı/yayımlama ve MSRV kararı açık; tüm paketler `publish = false`.
 
+## Sözleşme ve istemci araçları
+
+`contract snapshot`, `contract breaking` ve `contract sdk` komutları aynı route
+registry üzerinden OpenAPI snapshot, sabitlenmiş oasdiff denetimi ve mevcut
+OpenAPI Generator ile Rust/TypeScript üretimi sağlar. Ayrı CI, üretilmiş iki
+istemciyi derleyip gerçek quickstart API'sinde sınar. Tipli cursor/filter/sort,
+Cargo alias destekli macro'lar, `/vN` major politikası ve deprecation/sunset
+bildirimleri eklendi. `schema-validation` feature'ı ve açık uygulama seçimi,
+kayıtlı JSON/text gövdelerini mevcut request lifecycle içinde denetler.
+[Contract kılavuzu](docs/CONTRACTS.md), [CLI/SDK](docs/CONTRACT-TOOLING.md),
+[sayfalama](docs/PAGINATION.md), [ADR 0015](docs/adr/0015-contract-evolution-sdk-pagination.md).
+
 ## Trafik ve mükerrer işlem politikaları (opsiyonel)
 
 `rate-limit`, `idempotency` ve `http-cache` feature’ları; açık global/policy/endpoint/

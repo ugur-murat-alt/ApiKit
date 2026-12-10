@@ -2,6 +2,7 @@
 //! Embedded CLI and fixture runner using the application's real router.
 //! Use run_with_factory to rebuild managed test resources for every case.
 
+mod contracts;
 pub mod inputs;
 pub mod report;
 pub mod runner;
@@ -56,6 +57,8 @@ enum Command {
         #[arg(long)]
         pretty: bool,
     },
+    /// Snapshot, compare and generate clients from the canonical route registry.
+    Contract(contracts::ContractArgs),
     /// Execute a real router request and print a bounded, redacted response.
     Call(CallArgs),
     /// Capture actual in-process middleware stages without response payloads.
@@ -348,6 +351,7 @@ async fn execute(
             }
             Err(_) => fail(false, "openapi", "invalid application contract", 1),
         },
+        Command::Contract(args) => contracts::execute(api, args).await,
         Command::Doctor { json: machine } => doctor(api, machine, "doctor").await,
         Command::Health { json: machine } => doctor(api, machine, "health").await,
         Command::Call(args) => call(api, args, false).await,
@@ -701,6 +705,63 @@ async fn test(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cli_accepts_contract_commands_without_changing_existing_command_flags() {
+        for arguments in [
+            vec![
+                "app",
+                "contract",
+                "snapshot",
+                "--output",
+                "contract.json",
+                "--check",
+                "--json",
+            ],
+            vec![
+                "app",
+                "contract",
+                "breaking",
+                "--baseline",
+                "base.json",
+                "--timeout-ms",
+                "1000",
+                "--json",
+            ],
+            vec![
+                "app",
+                "contract",
+                "sdk",
+                "--language",
+                "rust",
+                "--output",
+                "sdk/rust",
+                "--json",
+            ],
+            vec![
+                "app",
+                "contract",
+                "sdk",
+                "--language",
+                "typescript",
+                "--output",
+                "sdk/ts",
+            ],
+        ] {
+            assert!(matches!(parse(arguments), Ok(Command::Contract(_))));
+        }
+        assert!(Cli::try_parse_from([
+            "app",
+            "contract",
+            "sdk",
+            "--language",
+            "custom",
+            "--output",
+            "sdk"
+        ])
+        .is_err());
+        assert!(Cli::try_parse_from(["app", "contract", "breaking"]).is_err());
+    }
 
     #[test]
     fn cli_accepts_fixture_headers_schema_and_negative_inputs() {

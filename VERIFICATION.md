@@ -1,6 +1,24 @@
 # APIKit 0.2 verification
 
-## Current integration — PRs #9, #10 and #11
+## Current increment — contract evolution after PR #12
+
+Base main: `6c45df09cc0177f2991fa6bca8173c607a760b07`; branch `feat/contract-sdk-pagination`. ADR 0015 covers the implemented source. Previous integration successes are not verification of this revision.
+
+Authored regressions cover contract lifecycle, named/optional/renamed macro expansion, typed pagination, bounded runtime schema checks and real cache/replay cross-module behavior. New isolated schema feature rows and a separate Contract and SDK workflow preserve existing gates and add actual oasdiff, generated Rust/TypeScript compilation and loopback acceptance. No failing assertion is weakened.
+
+Cargo/rustfmt are unavailable in the authoring environment. Local work consists of source review, Python/TOML/JSON consistency and `git diff --check`; no local build/check/test/clippy execution is claimed. Exact current CI results and downloaded artifact digests will be recorded below after execution. The committed snapshot is taken only from the actual application's export artifact. A missing snapshot is a failed gate, not passing evidence.
+
+Initial head `05c08af` reached [Rust CI 48541970970](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48541970970). The lock/format gate failed and downstream Rust jobs were skipped. Source correction artifact `16404350428` matched SHA-256 `5955ce3144914e19c2d4b185f58d5341fa3dd10855180fd0aaf5657556b86a03`; its Cargo lock and unchanged-file formatting were applied. The lock adds proc-macro-crate 3.5.0, toml_edit 0.25.21+spec-1.1.0 and the actual renamed workspace fixture, retaining previous package versions/checksums. [Contract/SDK run 48541970935](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48541970935) installed the pinned tools, but its locked build correctly failed before export; no SDK acceptance is claimed for that attempt.
+
+The follow-up also hoists reachable OpenAPI local references into stable direct components, keeps raw standalone schemas untouched and preserves scoped quota admission before optional schema reads. Existing runtime instance limits remain independent of schema-registration document limits.
+
+At `6593ab2`, [Rust CI 48542675859](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48542675859) accepted the committed lock and stopped only on remaining formatting. Artifact `16403523022` matched SHA-256 `c74ebcddbc27a8023898cb0b14faacb958c5d403ed6069eca9cece0e9b36a6b2`; exact formatting output was applied without changing assertions.
+
+[Contract/SDK job 149138575389](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48542675869/job/149138575389) built the candidate and actual base application, exported both specs, passed oasdiff compatibility and unchanged/additive/breaking fixtures, generated both clients, compiled both typed harnesses and passed live quickstart tests. Rust: 1 passed/0 failed/0 ignored; TypeScript and owned-server cleanup passed. The only failed gate was the not-yet-committed snapshot. Artifact `16403611850` matched SHA-256 `fba89a2a9e48399374ec004156fc2b1e9d9922e943d2f3031f0342c3091ab77b`. Its exact 12,537-byte registry export is committed at `contracts/quickstart.openapi.json` (SHA-256 `4d7d753bb6c214355f114d503af950e1374c4f2a1613e130d8e2e443e3717761`). Cargo/npm acceptance-tool lockfiles from the same artifact are retained to prevent fresh dependency selection on each CI run. Current-head whole-workflow success remains separate from this partial run.
+
+At `5cf9339`, the complete [Contract and SDK workflow 48543827318](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48543827318) passed, including committed snapshot drift, actual base comparison, real diff fixtures, both locked generated-client builds, live API acceptance and artifact upload. The [Rust workflow 48543827319](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48543827319) passed source/lock formatting, core gates, the isolated macro/trybuild/renamed-dependency gate and default pagination tests. It exposed two defects: scoped quota retained a non-Sync request reference across await, and a tiny schema byte limit rewrote a framework 413 problem as 500. The follow-up passes only an owned trusted-scope snapshot across quota awaits and gives validated error problems a bounded 4 KiB minimum allowance, retaining request/success limits and malformed/oversized response rejection. Assertions are preserved; dedicated problem-limit regressions are added. This partial Rust run is not whole-head success; final combined results and tested commit are tracked in [PR #13 checks](https://github.com/ugur-murat-alt/ApiKit/pull/13/checks).
+
+## Historical integration — PRs #9, #10 and #11
 
 Base main: `82c80d3b99e07bc6f110a76e2e79f4282f157c5d`. Branch: `integration/pr-9-10-11`. Source histories are preserved; no merge to main or package publication is performed. [Integration decisions and regression mapping](docs/INTEGRATION-PRS-9-10-11.md).
 

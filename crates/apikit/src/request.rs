@@ -102,6 +102,9 @@ pub(crate) struct RequestRuntime {
     pub authenticator: Option<Arc<dyn Authenticator>>,
     pub authorization: Option<AuthorizationPolicy>,
     pub metrics: Option<RequestMetricHandles>,
+    pub deprecation: Option<crate::contract::DeprecationHeaders>,
+    #[cfg(feature = "schema-validation")]
+    pub schema_validation: Option<Arc<crate::schema_validation::PreparedValidation>>,
     #[cfg(feature = "traffic")]
     pub traffic: Option<crate::traffic::RouteTraffic>,
 }
@@ -218,49 +221,91 @@ pub(crate) async fn manage(
         #[cfg(feature = "traffic")]
         let budget = crate::integrations::OperationBudget::from_context(&operation);
         let dispatch = async {
-            #[cfg(feature = "traffic")]
-            if let Some(traffic) = &runtime.traffic {
-                if let Some(response) = traffic.admit_global(&budget).await {
-                    return response;
-                }
-            }
-            if runtime.access != Access::Public {
-                if let Some(trace) = &trace {
-                    trace.record("authorization", "started");
-                }
-                let authorization =
-                    authorize_request(&runtime, &mut request, &operation, deadline_scope).await;
-                if let Err(response) = authorization {
-                    if let Some(trace) = &trace {
-                        trace.record("authorization", "rejected");
+            let mut principal = None;
+            #[cfg(feature = "schema-validation")]
+            let method = request.method().clone();
+            let response = async {
+                #[cfg(feature = "traffic")]
+                if let Some(traffic) = &runtime.traffic {
+                    if let Some(response) = traffic.admit_global(&budget).await {
+                        return response;
                     }
-                    return response;
+                }
+                if runtime.access != Access::Public {
+                    if let Some(trace) = &trace {
+                        trace.record("authorization", "started");
+                    }
+                    let authorization =
+                        authorize_request(&runtime, &mut request, &operation, deadline_scope).await;
+                    if let Err(response) = authorization {
+                        if let Some(trace) = &trace {
+                            trace.record("authorization", "rejected");
+                        }
+                        return response;
+                    }
+                    if let Some(trace) = &trace {
+                        trace.record("authorization", "allowed");
+                    }
+                }
+                principal = request.extensions().get::<PrincipalContext>().cloned();
+                #[cfg(feature = "traffic")]
+                if let Some(traffic) = &runtime.traffic {
+                    // Axum Body is Send, not Sync. Never retain &Request across
+                    // an await; scoped charging needs only the trusted identity.
+                    let scope = request
+                        .extensions()
+                        .get::<crate::traffic::TrustedScope>()
+                        .cloned();
+                    if let Some(response) = traffic.admit_scoped(scope.as_ref(), &budget).await {
+                        return response;
+                    }
+                }
+                if let Err(error) = crate::auth::check_principal(principal.as_ref()) {
+                    return error.into_response();
+                }
+                #[cfg(feature = "schema-validation")]
+                if let Some(validation) = &runtime.schema_validation {
+                    request = match validation
+                        .request(request, runtime.limits.max_body_bytes)
+                        .await
+                    {
+                        Ok(request) => request,
+                        Err(error) => return error.into_response(),
+                    };
+                }
+                if let Err(error) = crate::auth::check_principal(principal.as_ref()) {
+                    return error.into_response();
                 }
                 if let Some(trace) = &trace {
-                    trace.record("authorization", "allowed");
+                    trace.record("dispatch", "started");
                 }
+                // Native Tower/Axum body limits, extractors and the handler execute
+                // inside the same admission lease and absolute deadline as auth.
+                #[cfg(feature = "traffic")]
+                let response = if let Some(traffic) = &runtime.traffic {
+                    traffic
+                        .dispatch(request, next, &budget, runtime.limits.max_body_bytes)
+                        .await
+                } else {
+                    next.run(request).await
+                };
+                #[cfg(not(feature = "traffic"))]
+                let response = next.run(request).await;
+                if let Some(trace) = &trace {
+                    trace.record("dispatch", "completed");
+                }
+                response
             }
-            let principal = request.extensions().get::<PrincipalContext>().cloned();
-            if let Some(trace) = &trace {
-                trace.record("dispatch", "started");
-            }
-            // Native Tower/Axum body limits, extractors and the handler execute
-            // inside the same admission lease and absolute deadline as auth.
-            #[cfg(feature = "traffic")]
-            let response = if let Some(traffic) = &runtime.traffic {
-                traffic
-                    .dispatch(request, next, &budget, runtime.limits.max_body_bytes)
+            .await;
+            #[cfg(feature = "schema-validation")]
+            let response = if let Some(validation) = &runtime.schema_validation {
+                validation
+                    .response(&method, normalize_response(response, &id))
                     .await
             } else {
-                next.run(request).await
+                response
             };
-            #[cfg(not(feature = "traffic"))]
-            let response = next.run(request).await;
-            if let Some(trace) = &trace {
-                trace.record("dispatch", "completed");
-            }
-            // Cache and replay may finish after a store wait. A still-valid
-            // decision is required before releasing any protected response.
+            // Store waits and schema body reads may outlive the credential.
             if let Err(error) = crate::auth::check_principal(principal.as_ref()) {
                 return error.into_response();
             }
@@ -289,6 +334,9 @@ pub(crate) async fn manage(
     .await;
 
     let mut response = normalize_response(response, &id);
+    if let Some(deprecation) = &runtime.deprecation {
+        deprecation.apply(response.headers_mut());
+    }
     if response.status() == StatusCode::UNAUTHORIZED && runtime.access != Access::Public {
         if let Some(authenticator) = &runtime.authenticator {
             let challenge = authentication_response(

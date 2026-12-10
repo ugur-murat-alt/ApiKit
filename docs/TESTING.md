@@ -128,3 +128,22 @@ evidence; consult the exact head/run record before treating them as verified.
 The current union is **31 feature configurations and 42 jobs**. Earlier per-PR counts above are historical. Every old feature row/job is retained. New combined rows are `auth-api-key,rate-limit,idempotency,http-cache,cache-memory,prometheus` (executes `integration_identity_traffic`) and `auth-oidc,rate-limit,idempotency,http-cache,cache-redis,opentelemetry` (feature-isolation compilation). The existing SQLite/data row also executes `data_observability`. Full Linux/Windows all-feature jobs execute the new suites; core jobs execute identity/audit, trace and resilience observation cases. Real-service, macro/trybuild and CLI gates remain intact.
 
 `integration_identity_traffic` has twelve real-router cases for principal/tenant/issuer isolation, typed authorization before cache/replay/304/HEAD, concurrent duplicate ownership, delayed expiry, global auth/quota rejection metrics, parent deadline/cancellation, pre-I/O metric registration and verified audit trace/redaction. `identity_audit_bridge`, `operation_trace`, `resilience_observability`, `data_observability`, and additions to OIDC/outbound suites complete thirty new integration cases. See the [ledger](INTEGRATION-PRS-9-10-11.md) for the mapping and VERIFICATION for execution evidence. Tests use owned local fixtures and disposable services only; passing status is never inferred from source declarations.
+
+## Contract/SDK increment after PR #12
+
+- `contract_lifecycle`: URL-major/path consistency, deprecation headers/metadata,
+  named path mapping, structural schema bounds and stable query component names.
+- `runtime_schema`: opt-in body checks, auth-before-extraction, redaction, body
+  ceilings, existing deadline, optional JSON, HEAD and text/problem media.
+- `schema_traffic`: response validation before persistence, actual cache/replay,
+  new-schema checks over stored data, auth and invalid-request claim boundaries.
+- `pagination`: bounded typed inputs, strict stable order and continuation,
+  context mismatch and actual router traversal.
+- `macro_contracts`, `macro_ui`, `renamed-macro-fixture`: supported extractor/
+  response forms, diagnostics and a Cargo-renamed facade dependency.
+- Contract and SDK workflow: actual registry snapshot/base compatibility via
+  pinned oasdiff, generated Rust and TypeScript compilation and owned loopback
+  quickstart GET/list/create/read-back plus structured negative responses.
+
+Authored test source and prior PR results are not execution evidence. Current
+head, failures and verified artifacts are tracked in `VERIFICATION.md`.

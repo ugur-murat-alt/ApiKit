@@ -201,7 +201,7 @@ fn parse(args: Vec<OsString>) -> Result<Option<Launch>, LaunchError> {
 }
 
 fn help() {
-    println!("apikit [--bin APP] <command> [args]\nCommands: serve, routes, check, doctor, health, openapi, call, trace, test\n\napikit [--bin APP] watch [--once] [--poll-ms N] [--debounce-ms N]\n    [--build-timeout-ms N] [--run-timeout-ms N] -- test --all [args]\n\nWatch uses a fresh Cargo build, serial execution and conservative full-suite selection.\nDefault poll/debounce: 500/250 ms; build/run deadlines: 600000/120000 ms.\nRun from the workspace root. Supply --bin when more than one app binary exists.\nMachine watch output is NDJSON: pending events and completed application reports.\nExample: apikit --bin quickstart watch --once -- test --all --json");
+    println!("apikit [--bin APP] <command> [args]\nCommands: serve, routes, check, doctor, health, openapi, contract, call, trace, test\n\napikit [--bin APP] watch [--once] [--poll-ms N] [--debounce-ms N]\n    [--build-timeout-ms N] [--run-timeout-ms N] -- test --all [args]\n\nWatch uses a fresh Cargo build, serial execution and conservative full-suite selection.\nDefault poll/debounce: 500/250 ms; build/run deadlines: 600000/120000 ms.\nRun from the workspace root. Supply --bin when more than one app binary exists.\nMachine watch output is NDJSON: pending events and completed application reports.\nExample: apikit --bin quickstart watch --once -- test --all --json");
 }
 
 fn error_report(machine: bool, command: &str, error: &LaunchError) {

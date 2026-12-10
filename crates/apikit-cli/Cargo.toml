@@ -24,6 +24,7 @@ reqwest.workspace = true
 jsonschema.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 async-trait.workspace = true

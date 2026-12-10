@@ -107,6 +107,7 @@ struct Registered {
 pub struct Api {
     name: String,
     version: String,
+    path_versioning: bool,
     config: Config,
     graph: ResourceGraph,
     routes: Vec<Registered>,
@@ -116,6 +117,8 @@ pub struct Api {
     isolated_test: bool,
     policies: Vec<(String, PolicyProfile)>,
     metrics: Option<Metrics>,
+    #[cfg(feature = "schema-validation")]
+    schema_validation: Option<crate::SchemaValidation>,
     #[cfg(feature = "traffic")]
     traffic: Option<crate::traffic::TrafficConfig>,
 }
@@ -125,6 +128,7 @@ impl Api {
         Self {
             name: name.into(),
             version: "0.1.0".into(),
+            path_versioning: false,
             config: Config::default(),
             graph: ResourceGraph::default(),
             routes: Vec::new(),
@@ -134,6 +138,8 @@ impl Api {
             isolated_test: false,
             policies: Vec::new(),
             metrics: None,
+            #[cfg(feature = "schema-validation")]
+            schema_validation: None,
             #[cfg(feature = "traffic")]
             traffic: None,
         }
@@ -201,6 +207,18 @@ impl Api {
     }
     pub fn api_version(&self) -> &str {
         &self.version
+    }
+    /// Require every registered application endpoint to declare a matching
+    /// `/vN` major version. Built-in health routes remain unversioned.
+    pub fn path_versioning(mut self) -> Self {
+        self.path_versioning = true;
+        self
+    }
+    /// Opt in to offline, precompiled registered body-schema validation.
+    #[cfg(feature = "schema-validation")]
+    pub fn schema_validation(mut self, policy: crate::SchemaValidation) -> Self {
+        self.schema_validation = Some(policy);
+        self
     }
     pub fn route<H, T>(mut self, endpoint: Endpoint, handler: H) -> Self
     where
@@ -560,6 +578,24 @@ impl Api {
             }
         }
         crate::contract::check_contracts(self.endpoints())?;
+        if self.path_versioning
+            && self
+                .routes
+                .iter()
+                .any(|route| route.endpoint.contract.api_version.is_none())
+        {
+            return Err(AppError::Invalid(
+                "path versioning requires a declared API major version on every application route"
+                    .into(),
+            ));
+        }
+        #[cfg(feature = "schema-validation")]
+        if let Some(policy) = self.schema_validation {
+            policy.check()?;
+            for route in &self.routes {
+                crate::schema_validation::PreparedValidation::new(&route.endpoint, policy)?;
+            }
+        }
         Ok(())
     }
 
@@ -586,6 +622,9 @@ impl Api {
             authenticator: self.authenticator.clone(),
             authorization: None,
             metrics: None,
+            deprecation: None,
+            #[cfg(feature = "schema-validation")]
+            schema_validation: None,
             #[cfg(feature = "traffic")]
             traffic: None,
         };
@@ -636,6 +675,20 @@ impl Api {
                 authenticator: self.authenticator.clone(),
                 authorization: route.authorization.clone(),
                 metrics: None,
+                deprecation: endpoint
+                    .contract
+                    .deprecation
+                    .as_ref()
+                    .map(crate::Deprecation::headers)
+                    .transpose()?,
+                #[cfg(feature = "schema-validation")]
+                schema_validation: self
+                    .schema_validation
+                    .map(|policy| {
+                        crate::schema_validation::PreparedValidation::new(endpoint, policy)
+                            .map(Arc::new)
+                    })
+                    .transpose()?,
                 #[cfg(feature = "traffic")]
                 traffic: None,
             };
@@ -788,6 +841,17 @@ fn managed_route(
     router: MethodRouter<AppState>,
     runtime: RequestRuntime,
 ) -> MethodRouter<AppState> {
+    // Validate origin responses before traffic policies persist them. Cache and
+    // replay responses are independently checked by the outer coordinator.
+    #[cfg(feature = "schema-validation")]
+    let router = if let Some(validation) = &runtime.schema_validation {
+        router.route_layer(middleware::from_fn_with_state(
+            validation.clone(),
+            crate::schema_validation::origin_response,
+        ))
+    } else {
+        router
+    };
     router
         .route_layer(DefaultBodyLimit::max(runtime.limits.max_body_bytes))
         .route_layer(RequestBodyLimitLayer::new(runtime.limits.max_body_bytes))

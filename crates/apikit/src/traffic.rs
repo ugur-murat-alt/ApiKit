@@ -951,6 +951,26 @@ impl RouteTraffic {
         response
     }
 
+    /// Charge scoped quotas after authorization and before schema/body work.
+    /// Kept separate from replay/cache dispatch so invalid bodies still consume
+    /// their quota without creating idempotency claims.
+    pub(crate) async fn admit_scoped(
+        &self,
+        identity: Option<&TrustedScope>,
+        budget: &OperationBudget,
+    ) -> Option<Response> {
+        let _ = (identity, budget);
+        #[cfg(feature = "rate-limit")]
+        for (dimension, rate) in &self.rates {
+            if dimension != "global" {
+                if let Some(response) = self.charge(dimension, rate, identity, budget).await {
+                    return Some(response);
+                }
+            }
+        }
+        None
+    }
+
     pub(crate) async fn dispatch(
         &self,
         request: Request,
@@ -961,14 +981,6 @@ impl RouteTraffic {
         let _ = (budget, max_body_bytes);
         let identity = request.extensions().get::<TrustedScope>();
         let _ = identity;
-        #[cfg(feature = "rate-limit")]
-        for (dimension, rate) in &self.rates {
-            if dimension != "global" {
-                if let Some(response) = self.charge(dimension, rate, identity, budget).await {
-                    return response;
-                }
-            }
-        }
         if let Err(error) = crate::auth::check_principal(request.extensions().get()) {
             return error.into_response();
         }

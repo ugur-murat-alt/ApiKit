@@ -2,7 +2,152 @@
 use crate::{Access, Api, AppError, Endpoint};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::{Duration, UNIX_EPOCH};
+
+/// A URL major version, independent of the OpenAPI document's release version.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(transparent)]
+pub struct ApiVersion(u16);
+
+impl ApiVersion {
+    pub fn new(major: u16) -> Result<Self, AppError> {
+        if major == 0 {
+            return Err(AppError::Invalid(
+                "API major version must be positive".into(),
+            ));
+        }
+        Ok(Self(major))
+    }
+
+    pub fn major(self) -> u16 {
+        self.0
+    }
+
+    pub(crate) fn matches(self, path: &str) -> bool {
+        path.strip_prefix('/').and_then(|p| p.split('/').next())
+            == Some(format!("v{}", self.0).as_str())
+    }
+}
+
+/// Announce a migration without changing dispatch or automatically removing a route.
+/// Dates are whole Unix seconds; RFC 9745 and RFC 8594 use different wire formats.
+#[derive(Clone, Debug, Serialize)]
+pub struct Deprecation {
+    since: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sunset: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    link: Option<String>,
+}
+
+impl Deprecation {
+    pub fn new(since_unix_seconds: u64) -> Self {
+        Self {
+            since: since_unix_seconds,
+            sunset: None,
+            link: None,
+        }
+    }
+
+    pub fn sunset(mut self, unix_seconds: u64) -> Self {
+        self.sunset = Some(unix_seconds);
+        self
+    }
+
+    pub fn link(mut self, documentation_url: impl Into<String>) -> Self {
+        self.link = Some(documentation_url.into());
+        self
+    }
+
+    pub(crate) fn headers(&self) -> Result<DeprecationHeaders, AppError> {
+        use axum::http::HeaderValue;
+        let invalid =
+            || AppError::Invalid("invalid deprecation schedule or documentation URL".into());
+        // httpdate represents HTTP dates through year 9999. Validate before formatting.
+        const MAX_HTTP_DATE: u64 = 253_402_300_799;
+        if self.since > MAX_HTTP_DATE
+            || self
+                .sunset
+                .is_some_and(|date| date < self.since || date > MAX_HTTP_DATE)
+        {
+            return Err(invalid());
+        }
+        let deprecation =
+            HeaderValue::from_str(&format!("@{}", self.since)).map_err(|_| invalid())?;
+        let sunset = self
+            .sunset
+            .map(|date| {
+                HeaderValue::from_str(&httpdate::fmt_http_date(
+                    UNIX_EPOCH + Duration::from_secs(date),
+                ))
+                .map_err(|_| invalid())
+            })
+            .transpose()?;
+        let link = self
+            .link
+            .as_ref()
+            .map(|url| {
+                let uri = url.parse::<axum::http::Uri>().map_err(|_| invalid())?;
+                if url.len() > 2048
+                    || uri.scheme_str() != Some("https")
+                    || uri.host().is_none()
+                    || uri
+                        .authority()
+                        .is_some_and(|a| !valid_discovery_authority(a.as_str()))
+                    || url
+                        .bytes()
+                        .any(|b| b <= b' ' || matches!(b, b'<' | b'>' | b'"' | b'\\'))
+                {
+                    return Err(invalid());
+                }
+                HeaderValue::from_str(&format!("<{url}>; rel=\"deprecation\""))
+                    .map_err(|_| invalid())
+            })
+            .transpose()?;
+        Ok(DeprecationHeaders {
+            deprecation,
+            sunset,
+            link,
+        })
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct DeprecationHeaders {
+    deprecation: axum::http::HeaderValue,
+    sunset: Option<axum::http::HeaderValue>,
+    link: Option<axum::http::HeaderValue>,
+}
+
+impl DeprecationHeaders {
+    pub(crate) fn apply(&self, headers: &mut axum::http::HeaderMap) {
+        headers.insert("deprecation", self.deprecation.clone());
+        if let Some(sunset) = &self.sunset {
+            headers.insert("sunset", sunset.clone());
+        }
+        if let Some(link) = &self.link {
+            headers.append(axum::http::header::LINK, link.clone());
+        }
+    }
+
+    fn openapi(&self) -> Value {
+        let mut headers = Map::new();
+        headers.insert("Deprecation".into(), json!({"description":"RFC 9745 deprecation date", "schema":{"type":"string"}, "example":self.deprecation.to_str().expect("validated ASCII")}));
+        if let Some(sunset) = &self.sunset {
+            headers.insert("Sunset".into(), json!({"description":"RFC 8594 retirement date; removal remains explicit", "schema":{"type":"string"}, "example":sunset.to_str().expect("validated ASCII")}));
+        }
+        if let Some(link) = &self.link {
+            headers.insert("Link".into(), json!({"description":"Deprecation documentation link", "schema":{"type":"string"}, "example":link.to_str().expect("validated ASCII")}));
+        }
+        Value::Object(headers)
+    }
+}
+
+fn is_false(value: &bool) -> bool {
+    !value
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -112,10 +257,18 @@ pub struct Contract {
     pub operation_id: Option<String>,
     pub summary: Option<String>,
     pub request_schema: Option<Value>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub request_body_optional: bool,
     /// Backward-compatible JSON schema for Endpoint::success.
     pub response_schema: Option<Value>,
     pub path_parameters: BTreeMap<String, Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path_schema: Option<Value>,
     pub deprecated: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub api_version: Option<ApiVersion>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deprecation: Option<Deprecation>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub query_schema: Option<Value>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -131,6 +284,12 @@ impl Contract {
     }
     pub fn request_json(mut self, schema: Value) -> Self {
         self.request_schema = Some(schema);
+        self.request_body_optional = false;
+        self
+    }
+    pub fn optional_request_json(mut self, schema: Value) -> Self {
+        self.request_schema = Some(schema);
+        self.request_body_optional = true;
         self
     }
     pub fn response_json(mut self, schema: Value) -> Self {
@@ -163,9 +322,75 @@ impl Contract {
         self.path_parameters.insert(name.into(), schema);
         self
     }
+    /// A named path struct, or a scalar model for a route with one capture.
+    pub fn path_model(mut self, schema: Value) -> Self {
+        self.path_schema = Some(schema);
+        self
+    }
+    pub fn version(mut self, version: ApiVersion) -> Self {
+        self.api_version = Some(version);
+        self
+    }
+    pub fn deprecation(mut self, policy: Deprecation) -> Self {
+        self.deprecated = true;
+        self.deprecation = Some(policy);
+        self
+    }
     pub fn deprecated(mut self) -> Self {
         self.deprecated = true;
         self
+    }
+    /// Resolve schema-derived names once from the same route contract used by export.
+    pub fn resolved_path_parameters(
+        &self,
+        path: &str,
+    ) -> Result<BTreeMap<String, Value>, AppError> {
+        let Some(model) = &self.path_schema else {
+            return Ok(self.path_parameters.clone());
+        };
+        let invalid =
+            || AppError::Invalid("path model must match the route's scalar captures".into());
+        if !self.path_parameters.is_empty() || !schema_shape(model) {
+            return Err(invalid());
+        }
+        let names: BTreeSet<_> = captures(path).collect();
+        let mut result = BTreeMap::new();
+        if model.get("type").and_then(Value::as_str) == Some("object") {
+            let properties = model
+                .get("properties")
+                .and_then(Value::as_object)
+                .ok_or_else(invalid)?;
+            if properties
+                .keys()
+                .map(String::as_str)
+                .collect::<BTreeSet<_>>()
+                != names
+            {
+                return Err(invalid());
+            }
+            for (name, property) in properties {
+                let mut property = property.clone();
+                let object = property.as_object_mut().ok_or_else(invalid)?;
+                for definitions in ["$defs", "definitions"] {
+                    if let Some(value) = model.get(definitions) {
+                        object.insert(definitions.into(), value.clone());
+                    }
+                }
+                if !scalar_parameter(&property) {
+                    return Err(invalid());
+                }
+                result.insert(name.clone(), property);
+            }
+        } else {
+            if names.len() != 1 || !scalar_parameter(model) {
+                return Err(invalid());
+            }
+            result.insert(
+                names.into_iter().next().expect("one capture").to_owned(),
+                model.clone(),
+            );
+        }
+        Ok(result)
     }
     /// Standalone schemas retain local references for offline CLI validation.
     pub fn response_schemas(&self, status: u16, success: u16) -> Vec<(&str, &Value)> {
@@ -205,6 +430,65 @@ pub fn problem_schema() -> Value {
 fn captures(path: &str) -> impl Iterator<Item = &str> {
     path.split('/')
         .filter_map(|s| s.strip_prefix('{').and_then(|s| s.strip_suffix('}')))
+}
+
+fn scalar_parameter(schema: &Value) -> bool {
+    let mut node = schema;
+    // Recursive aliases do not have a finite scalar path representation.
+    for _ in 0..64 {
+        if let Some(reference) = node.get("$ref").and_then(Value::as_str) {
+            let Some(target) = reference.strip_prefix('#').and_then(|p| schema.pointer(p)) else {
+                return false;
+            };
+            node = target;
+        } else {
+            return matches!(
+                node.get("type").and_then(Value::as_str),
+                Some("string" | "integer" | "number" | "boolean")
+            );
+        }
+    }
+    false
+}
+
+/// Bound registrations before recursive traversal or compilation.
+pub(crate) fn document_within_bounds(document: &Value) -> bool {
+    document_within_budget(document, 1024 * 1024)
+}
+
+pub(crate) fn document_within_budget(document: &Value, byte_limit: usize) -> bool {
+    let mut pending = vec![(document, 0usize)];
+    let mut nodes = 0usize;
+    let mut bytes = 0usize;
+    while let Some((value, depth)) = pending.pop() {
+        nodes += 1;
+        if nodes > 16_384 || depth > 64 {
+            return false;
+        }
+        match value {
+            Value::Object(object) => {
+                if object.len() > 16_384 {
+                    return false;
+                }
+                for (key, child) in object {
+                    bytes = bytes.saturating_add(key.len());
+                    pending.push((child, depth + 1));
+                }
+            }
+            Value::Array(array) => {
+                if array.len() > 16_384 {
+                    return false;
+                }
+                pending.extend(array.iter().map(|child| (child, depth + 1)));
+            }
+            Value::String(value) => bytes = bytes.saturating_add(value.len()),
+            _ => bytes = bytes.saturating_add(32),
+        }
+        if bytes > byte_limit {
+            return false;
+        }
+    }
+    true
 }
 
 fn valid_media(media: &str) -> bool {
@@ -274,7 +558,10 @@ fn walk_schema(schema: &Value, visit: &mut impl FnMut(&Value) -> bool) -> bool {
         .all(|key| obj.get(*key).is_none_or(|child| walk_schema(child, visit)))
 }
 
-fn schema_shape(schema: &Value) -> bool {
+pub(crate) fn schema_shape(schema: &Value) -> bool {
+    if !document_within_bounds(schema) {
+        return false;
+    }
     walk_schema(schema, &mut |node| {
         let Some(obj) = node.as_object() else {
             return node.is_boolean();
@@ -364,16 +651,90 @@ pub(crate) fn map_schema(schema: &mut Value, visit: &mut impl FnMut(&mut Map<Str
     }
 }
 
-fn embedded(schema: &Value, pointer: &str) -> Value {
-    let mut schema = schema.clone();
-    map_schema(&mut schema, &mut |obj| {
-        if let Some(reference) = obj.get_mut("$ref") {
-            if let Some(local) = reference.as_str().and_then(|s| s.strip_prefix('#')) {
-                *reference = json!(format!("#{pointer}{local}"));
+fn schema_component_key(schema: &Value, origin: &str, local: &str) -> String {
+    let title = schema
+        .get("title")
+        .and_then(Value::as_str)
+        .or_else(|| local.rsplit('/').next().filter(|name| !name.is_empty()))
+        .unwrap_or("Root");
+    let title: String = title
+        .chars()
+        .take(32)
+        .map(|character| {
+            if character.is_ascii_alphanumeric() {
+                character
+            } else {
+                '_'
             }
+        })
+        .collect();
+    let mut digest = Sha256::new();
+    digest.update(b"apikit-openapi-component-v1");
+    for part in [origin, local] {
+        digest.update((part.len() as u64).to_be_bytes());
+        digest.update(part.as_bytes());
+    }
+    format!("Schema_{title}_{:x}", digest.finalize())
+}
+
+// Only definitions reachable through actual schema refs are exported. Instance
+// values under examples/default/const are not schemas and must stay byte-for-byte
+// equivalent. Removing definitions before the walker descends avoids copying
+// unreferenced definitions and never changes their original registry owner.
+fn without_definitions(schema: &Value, pending: &mut BTreeSet<String>) -> Value {
+    let mut schema = schema.clone();
+    map_schema(&mut schema, &mut |object| {
+        object.remove("$defs");
+        object.remove("definitions");
+        if let Some(reference) = object.get("$ref").and_then(Value::as_str) {
+            pending.insert(reference.to_owned());
         }
     });
     schema
+}
+
+/// Export-only normalization: local references become direct reusable OpenAPI
+/// components. Standalone registry schemas retain their own local reference root.
+fn embedded(
+    schema: &Value,
+    origin: &str,
+    components: &mut Map<String, Value>,
+) -> Result<Value, AppError> {
+    let invalid =
+        || AppError::Invalid("invalid OpenAPI schema reference or component collision".into());
+    let mut pending = BTreeSet::new();
+    let mut root = without_definitions(schema, &mut pending);
+    let mut names = BTreeMap::new();
+    let mut definitions = BTreeMap::new();
+    while let Some(reference) = pending.pop_first() {
+        if names.contains_key(&reference) {
+            continue;
+        }
+        let local = reference.strip_prefix('#').ok_or_else(invalid)?;
+        let target = schema.pointer(local).ok_or_else(invalid)?;
+        let name = schema_component_key(target, origin, local);
+        if components.contains_key(&name) || definitions.contains_key(&name) {
+            return Err(invalid());
+        }
+        names.insert(reference, name.clone());
+        definitions.insert(name, without_definitions(target, &mut pending));
+    }
+    let mut rewrite = |object: &mut Map<String, Value>| {
+        if let Some(reference) = object.get_mut("$ref") {
+            if let Some(name) = reference
+                .as_str()
+                .and_then(|reference| names.get(reference))
+            {
+                *reference = json!(format!("#/components/schemas/{name}"));
+            }
+        }
+    };
+    map_schema(&mut root, &mut rewrite);
+    for (name, mut definition) in definitions {
+        map_schema(&mut definition, &mut rewrite);
+        components.insert(name, definition);
+    }
+    Ok(root)
 }
 
 pub(crate) fn check_contracts(
@@ -391,8 +752,27 @@ pub(crate) fn check_contracts(
             }
         }
         let names: BTreeSet<_> = captures(&endpoint.path).collect();
+        if contract.request_body_optional && contract.request_schema.is_none() {
+            return Err(invalid());
+        }
         if contract
-            .path_parameters
+            .api_version
+            .is_some_and(|v| !v.matches(&endpoint.path))
+        {
+            return Err(AppError::Invalid(
+                "route path does not match its declared API major version".into(),
+            ));
+        }
+        if let Some(policy) = &contract.deprecation {
+            if !contract.deprecated {
+                return Err(AppError::Invalid(
+                    "deprecation schedule requires deprecated route".into(),
+                ));
+            }
+            policy.headers()?;
+        }
+        let path_parameters = contract.resolved_path_parameters(&endpoint.path)?;
+        if path_parameters
             .iter()
             .any(|(name, schema)| !names.contains(name.as_str()) || !schema_shape(schema))
             || contract
@@ -461,7 +841,7 @@ impl Api {
         let mut components = Map::new();
         let mut endpoints = self.endpoints();
         endpoints.sort_by(|a, b| (&a.path, a.method.as_str()).cmp(&(&b.path, b.method.as_str())));
-        for (index, endpoint) in endpoints.into_iter().enumerate() {
+        for endpoint in endpoints {
             let contract = &endpoint.contract;
             let method = endpoint.method.as_str().to_ascii_lowercase();
             let base = format!("/paths/{}/{}", pointer_token(&endpoint.path), method);
@@ -474,6 +854,12 @@ impl Api {
             }
             if contract.deprecated {
                 operation.insert("deprecated".into(), json!(true));
+            }
+            if let Some(version) = contract.api_version {
+                operation.insert("x-apikit-api-major-version".into(), json!(version.major()));
+            }
+            if let Some(policy) = &contract.deprecation {
+                operation.insert("x-apikit-deprecation".into(), json!(policy));
             }
             operation.insert("x-apikit-access".into(), json!(endpoint.access));
             if let Some(policy) = &endpoint.policy {
@@ -512,29 +898,33 @@ impl Api {
                     }),
                 );
             }
-            let mut params: Vec<_> = captures(&endpoint.path)
-                .enumerate()
-                .map(|(i, name)| {
-                    let schema = contract
-                        .path_parameters
-                        .get(name)
-                        .map(|s| embedded(s, &format!("{base}/parameters/{i}/schema")))
-                        .unwrap_or_else(|| json!({}));
-                    json!({"name": name, "in": "path", "required": true, "schema": schema})
-                })
-                .collect();
+            let path_parameters = contract.resolved_path_parameters(&endpoint.path)?;
+            let mut params = Vec::new();
+            for (i, name) in captures(&endpoint.path).enumerate() {
+                let schema = match path_parameters.get(name) {
+                    Some(schema) => embedded(
+                        schema,
+                        &format!("{base}/parameters/{i}/schema"),
+                        &mut components,
+                    )?,
+                    None => json!({}),
+                };
+                params
+                    .push(json!({"name": name, "in": "path", "required": true, "schema": schema}));
+            }
             if let Some(query) = &contract.query_schema {
-                let name = format!("Query_{index}");
-                let prefix = format!("/components/schemas/{name}");
-                components.insert(name, embedded(query, &prefix));
+                // The origin is an identity namespace, never a traversal index.
+                // Copy normalized properties inline so generators need not
+                // interpret refs into another component's /properties member.
+                let query = embedded(query, &format!("{base}/query/schema"), &mut components)?;
                 let required = query.get("required").and_then(Value::as_array);
                 if let Some(properties) = query.get("properties").and_then(Value::as_object) {
-                    for key in properties.keys() {
+                    for (key, schema) in properties {
                         let mandatory = required.is_some_and(|items| {
                             items.iter().any(|v| v.as_str() == Some(key.as_str()))
                         });
                         params.push(json!({"name":key, "in":"query", "required":mandatory,
-                            "schema":{"$ref":format!("#{prefix}/properties/{}", pointer_token(key))}}));
+                            "schema":schema}));
                     }
                 }
             }
@@ -545,10 +935,11 @@ impl Api {
                 let schema = embedded(
                     schema,
                     &format!("{base}/requestBody/content/application~1json/schema"),
-                );
+                    &mut components,
+                )?;
                 operation.insert(
                     "requestBody".into(),
-                    json!({"required":true,"content":{"application/json":{"schema":schema}}}),
+                    json!({"required":!contract.request_body_optional,"content":{"application/json":{"schema":schema}}}),
                 );
             }
             let mut responses = Map::new();
@@ -573,7 +964,10 @@ impl Api {
                         "{base}/responses/{code}/content/{}/schema",
                         pointer_token(media)
                     );
-                    content.insert(media.into(), json!({"schema":embedded(schema, &prefix)}));
+                    content.insert(
+                        media.into(),
+                        json!({"schema":embedded(schema, &prefix, &mut components)?}),
+                    );
                 }
                 if !content.is_empty() {
                     response["content"] = Value::Object(content);
@@ -586,6 +980,12 @@ impl Api {
                     "content":{"application/problem+json":{"schema":problem_schema()}}
                 }),
             );
+            if let Some(policy) = &contract.deprecation {
+                let headers = policy.headers()?.openapi();
+                for response in responses.values_mut() {
+                    response["headers"] = headers.clone();
+                }
+            }
             operation.insert("responses".into(), Value::Object(responses));
             paths
                 .entry(endpoint.path)

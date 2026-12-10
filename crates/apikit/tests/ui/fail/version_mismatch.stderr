@@ -1,0 +1,5 @@
+error: version must be a positive u16 matching the leading /vN path segment
+ --> tests/ui/fail/version_mismatch.rs:2:15
+  |
+2 |     version = 2, operation_id = "x", summary = "X")]
+  |               ^

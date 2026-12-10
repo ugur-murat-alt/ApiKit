@@ -1,0 +1,5 @@
+error: only Json<T> and Extension<T> support an optional extractor in endpoint macros
+ --> tests/ui/fail/optional_query.rs:4:21
+  |
+4 | async fn invalid(_: Option<Query<String>>) {}
+  |                     ^^^^^^^^^^^^^^^^^^^^^

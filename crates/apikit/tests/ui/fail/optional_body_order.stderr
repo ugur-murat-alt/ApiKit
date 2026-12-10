@@ -1,0 +1,5 @@
+error: JSON body extractor must be unique and last
+ --> tests/ui/fail/optional_body_order.rs:4:28
+  |
+4 | async fn invalid(_: Option<Json<String>>, _: HeaderMap) {}
+  |                            ^^^^^^^^^^^^
