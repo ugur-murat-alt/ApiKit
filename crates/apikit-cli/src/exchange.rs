@@ -267,18 +267,37 @@ pub(crate) fn validate_inventory(
     Ok(())
 }
 
+/// Retain an unfinished native client response until the owned server has
+/// stopped and joined. Closing an SSE prefix probe first can make its deliberate
+/// early disconnect look like a server I/O failure, particularly on Windows.
+pub(crate) struct ExchangeResult {
+    pub response: Result<ResponseData, String>,
+    #[cfg(feature = "sse")]
+    pub client: Option<(reqwest::Response, reqwest::Client)>,
+}
+
+impl ExchangeResult {
+    fn new(response: Result<ResponseData, String>) -> Self {
+        Self {
+            response,
+            #[cfg(feature = "sse")]
+            client: None,
+        }
+    }
+}
+
 pub(crate) async fn dispatch(
     request: Request<Body>,
     address: SocketAddr,
     exchange: &RealtimeExchange,
-) -> Result<ResponseData, String> {
+) -> Result<ExchangeResult, String> {
     let started = Instant::now();
     let (parts, _) = request.into_parts();
     match exchange {
         #[cfg(feature = "websocket")]
-        RealtimeExchange::WebSocket { send, receive } => {
-            websocket(parts, address, send, receive, started).await
-        }
+        RealtimeExchange::WebSocket { send, receive } => Ok(ExchangeResult::new(
+            websocket(parts, address, send, receive, started).await,
+        )),
         #[cfg(feature = "sse")]
         RealtimeExchange::Sse { receive } => sse(parts, address, receive, started).await,
     }
@@ -450,7 +469,7 @@ async fn sse(
     address: SocketAddr,
     receive: &[Value],
     started: Instant,
-) -> Result<ResponseData, String> {
+) -> Result<ExchangeResult, String> {
     let client = reqwest::Client::builder()
         .no_proxy()
         .no_gzip()
@@ -469,42 +488,46 @@ async fn sse(
         .send()
         .await
         .map_err(|_| "loopback SSE handshake failed")?;
-    let status = received.status().as_u16();
-    let headers = received.headers().clone();
-    let mut failures = Vec::new();
-    if status != 200 {
-        return response(status, headers, started, failures);
-    }
-    let media = headers
-        .get("content-type")
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.split(';').next())
-        .unwrap_or("")
-        .trim();
-    if !media.eq_ignore_ascii_case("text/event-stream") {
-        failures.push("SSE handshake did not declare text/event-stream".into());
-        return response(status, headers, started, failures);
-    }
-    let mut parser = SseMessages::default();
-    let mut bytes = 0usize;
-    while parser.received < receive.len() {
-        let Some(chunk) = received
-            .chunk()
-            .await
-            .map_err(|_| "loopback SSE body failed")?
-        else {
-            failures.push("SSE stream ended before all expected messages".into());
-            break;
-        };
-        bytes = bytes.saturating_add(chunk.len());
-        if bytes > MAX_EXCHANGE_BYTES {
-            return Err("SSE exchange exceeds 1 MiB".into());
+    let result = async {
+        let status = received.status().as_u16();
+        let headers = received.headers().clone();
+        let mut failures = Vec::new();
+        if status != 200 {
+            return response(status, headers, started, failures);
         }
-        parser.feed(&chunk, receive, &mut failures)?;
+        let media = headers
+            .get("content-type")
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.split(';').next())
+            .unwrap_or("")
+            .trim();
+        if !media.eq_ignore_ascii_case("text/event-stream") {
+            failures.push("SSE handshake did not declare text/event-stream".into());
+            return response(status, headers, started, failures);
+        }
+        let mut parser = SseMessages::default();
+        let mut bytes = 0usize;
+        while parser.received < receive.len() {
+            let Some(chunk) = received
+                .chunk()
+                .await
+                .map_err(|_| "loopback SSE body failed")?
+            else {
+                failures.push("SSE stream ended before all expected messages".into());
+                break;
+            };
+            bytes = bytes.saturating_add(chunk.len());
+            if bytes > MAX_EXCHANGE_BYTES {
+                return Err("SSE exchange exceeds 1 MiB".into());
+            }
+            parser.feed(&chunk, receive, &mut failures)?;
+        }
+        response(status, headers, started, failures)
     }
-    // Dropping the response closes this exclusively owned HTTP connection.
-    drop(received);
-    response(status, headers, started, failures)
+    .await;
+    let mut completed = ExchangeResult::new(result);
+    completed.client = Some((received, client));
+    Ok(completed)
 }
 
 /// Only the SSE data field is interpreted, for JSON fixture assertions. Framing

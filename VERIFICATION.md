@@ -71,6 +71,33 @@ completed successfully for both Redis and Valkey.
 
 Remaining/current candidate outcomes are attached to PR #23 by exact head.
 
+### Windows SSE example cleanup — `0f78240`
+
+On `0f78240`, 54 of the 55 Rust jobs passed. Linux workspace/facade and
+Windows facade test/Clippy jobs passed, as did every independent transport
+feature job. The Linux example accepted all three cases (echo, notifications,
+unauthorized) with no skips/runtime errors.
+
+The [Windows workspace job](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48641152758/job/149491213172)
+also passed its default/all-feature workspace tests and strict Clippy, then
+failed the standalone example: echo/unauthorized passed, while notifications
+reported `loopback HTTP connection failed` during owned-server completion
+(exit 3, two passed and one runtime error). This failure is not waived.
+
+The example receives two of four SSE notifications. The CLI dropped its native
+response before signalling its directly owned Hyper server to stop; Windows
+could observe that early connection reset before the deliberate stop. The
+client's successful parsed prefix was then correctly overridden by the server
+error. The source correction retains native response/client ownership through
+server stop and join, then drops the client. Genuine server/task/timeout errors
+remain errors; there is no platform-specific error suppression or assertion
+relaxation. Two new native loopback regressions verify that a completed prefix
+can still read a further 16 KiB event before server stop, that the server body is
+dropped while the client is retained, and that an injected native body failure
+still overrides successful prefix assertions. The existing four-produced/
+two-expected example is unchanged. Exact corrected-head outcomes are recorded
+with PR #23.
+
 The acceptance surface includes owned native WS/SSE message exchange,
 HTTP/session deadline separation, verified tenant scope, credential expiry,
 queue backpressure, fair heartbeat/input scheduling, HEAD/Origin handling,

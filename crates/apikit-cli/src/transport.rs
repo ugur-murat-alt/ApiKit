@@ -243,7 +243,19 @@ pub(crate) async fn dispatch_exchange(
     .await
     .map_err(|_| "realtime exchange deadline exceeded".to_string())
     .and_then(|result| result);
-    finish_local_server(server, stop, result).await
+    match result {
+        Ok(completed) => {
+            #[cfg(feature = "sse")]
+            let client = completed.client;
+            let result = finish_local_server(server, stop, completed.response).await;
+            // The server body/producer is now dropped or its failure reported.
+            // Only then close the intentionally unfinished native SSE response.
+            #[cfg(feature = "sse")]
+            drop(client);
+            result
+        }
+        Err(error) => finish_local_server(server, stop, Err(error)).await,
+    }
 }
 
 #[cfg(test)]
@@ -328,5 +340,176 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(2), dropped.notified())
             .await
             .unwrap();
+    }
+
+    #[cfg(feature = "sse")]
+    mod sse_ownership {
+        use super::super::*;
+        use apikit::axum::{body::Bytes, http::Response, routing::get};
+        use hyper::body::{Body as HttpBody, Frame};
+        use serde_json::json;
+        use std::{
+            pin::Pin,
+            sync::{
+                atomic::{AtomicBool, Ordering},
+                Mutex,
+            },
+            task::{Context, Poll},
+        };
+        use tokio::sync::mpsc;
+
+        type Chunk = Result<Bytes, std::io::Error>;
+
+        struct StreamBody {
+            chunks: mpsc::Receiver<Chunk>,
+            dropped: Arc<AtomicBool>,
+        }
+
+        impl HttpBody for StreamBody {
+            type Data = Bytes;
+            type Error = std::io::Error;
+
+            fn poll_frame(
+                self: Pin<&mut Self>,
+                cx: &mut Context<'_>,
+            ) -> Poll<Option<Result<Frame<Bytes>, Self::Error>>> {
+                self.get_mut()
+                    .chunks
+                    .poll_recv(cx)
+                    .map(|chunk| chunk.map(|chunk| chunk.map(Frame::data)))
+            }
+        }
+
+        impl Drop for StreamBody {
+            fn drop(&mut self) {
+                self.dropped.store(true, Ordering::SeqCst);
+            }
+        }
+
+        fn streaming_router(chunks: mpsc::Receiver<Chunk>, dropped: Arc<AtomicBool>) -> Router {
+            let chunks = Arc::new(Mutex::new(Some(chunks)));
+            Router::new().route(
+                "/stream",
+                get(move || {
+                    let chunks = chunks.clone();
+                    let dropped = dropped.clone();
+                    async move {
+                        let chunks = chunks.lock().unwrap().take().unwrap();
+                        Response::builder()
+                            .header("content-type", "text/event-stream")
+                            .body(Body::new(StreamBody { chunks, dropped }))
+                            .unwrap()
+                    }
+                }),
+            )
+        }
+
+        async fn prefix_probe(
+            chunks: mpsc::Receiver<Chunk>,
+            dropped: Arc<AtomicBool>,
+        ) -> (
+            crate::exchange::ExchangeResult,
+            OwnedServer,
+            tokio::sync::oneshot::Sender<()>,
+        ) {
+            let listener = local_listener().await.unwrap();
+            let address = listener.local_addr().unwrap();
+            let (server, stop) = spawn_local_server(
+                streaming_router(chunks, dropped),
+                Duration::from_secs(5),
+                None,
+                listener,
+            );
+            let request = Request::builder()
+                .uri("/stream")
+                .body(Body::empty())
+                .unwrap();
+            let exchange = crate::RealtimeExchange::Sse {
+                receive: vec![json!({"value": 7})],
+            };
+            let completed = tokio::time::timeout(
+                Duration::from_secs(2),
+                crate::exchange::dispatch(request, address, &exchange),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+            let response = completed.response.as_ref().unwrap();
+            assert_eq!(response.status, 200);
+            assert!(response.exchange_failures.is_empty());
+            (completed, server, stop)
+        }
+
+        #[tokio::test]
+        async fn sse_prefix_keeps_native_client_open_until_server_body_is_dropped() {
+            let (sender, receiver) = mpsc::channel(2);
+            let dropped = Arc::new(AtomicBool::new(false));
+            sender
+                .send(Ok(Bytes::from_static(b"data: {\"value\":7}\n\n")))
+                .await
+                .unwrap();
+            let (mut completed, server, stop) = prefix_probe(receiver, dropped.clone()).await;
+            assert!(!dropped.load(Ordering::SeqCst));
+
+            // The fixture already observed its expected prefix. The native peer
+            // must still be usable while the server owns a longer, open stream.
+            let tail = Bytes::from(format!("data: \"{}\"\n\n", "x".repeat(16 * 1024)));
+            let tail_len = tail.len();
+            sender.send(Ok(tail)).await.unwrap();
+            let native = &mut completed.client.as_mut().unwrap().0;
+            tokio::time::timeout(Duration::from_secs(2), async {
+                let mut bytes = 0;
+                while bytes < tail_len {
+                    bytes += native.chunk().await.unwrap().unwrap().len();
+                }
+            })
+            .await
+            .unwrap();
+            assert!(!dropped.load(Ordering::SeqCst));
+
+            let client = completed.client.take();
+            let response = finish_local_server(server, stop, completed.response)
+                .await
+                .unwrap();
+            // The producer has been dropped while the response/client lease is
+            // still held, so no client-initiated reset can race this shutdown.
+            assert!(dropped.load(Ordering::SeqCst));
+            assert!(client.is_some());
+            assert_eq!(response.status, 200);
+            drop(client);
+        }
+
+        #[tokio::test]
+        async fn owned_server_body_failure_still_overrides_a_successful_sse_prefix() {
+            let (sender, receiver) = mpsc::channel(2);
+            let dropped = Arc::new(AtomicBool::new(false));
+            sender
+                .send(Ok(Bytes::from_static(b"data: {\"value\":7}\n\n")))
+                .await
+                .unwrap();
+            let (mut completed, server, stop) = prefix_probe(receiver, dropped.clone()).await;
+            sender
+                .send(Err(std::io::Error::other("private native body failure")))
+                .await
+                .unwrap();
+            // Make the native body error precede the deliberate stop signal.
+            // is_finished observes completion without consuming the join result.
+            tokio::time::timeout(Duration::from_secs(2), async {
+                while !server.0.is_finished() {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .unwrap();
+            let client = completed.client.take();
+            let result = finish_local_server(server, stop, completed.response).await;
+            assert!(dropped.load(Ordering::SeqCst));
+            assert!(client.is_some());
+            match result {
+                Err(error) => assert_eq!(error, "loopback HTTP connection failed"),
+                Ok(_) => panic!("a real server body failure must remain a runtime error"),
+            }
+            drop(client);
+        }
     }
 }
