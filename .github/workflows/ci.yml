@@ -37,7 +37,9 @@ jobs:
           git diff -- benchmarks/Cargo.lock
       - name: Prepare formatted workspace
         if: ${{ failure() && steps.format.outcome == 'failure' }}
-        run: cargo fmt --all
+        run: |
+          cargo fmt --all
+          git diff -- crates examples
       - name: Upload source corrections
         if: ${{ failure() && (steps.lock.outcome == 'failure' || steps.format.outcome == 'failure') }}
         uses: actions/upload-artifact@v4
@@ -110,6 +112,10 @@ jobs:
       - run: cargo check --locked -p apikit --no-default-features
       - run: cargo test --locked --workspace --all-targets --all-features
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - name: Verify real WebSocket and SSE fixture exchange
+        env:
+          APIKIT_REALTIME_KEY: isolated-realtime-ci-key-at-least-32-bytes
+        run: cargo run --locked -q -p quickstart --example realtime --features realtime -- test --all --local --allow-write --json
       - run: cargo run --locked -q -p quickstart -- check --json
       - run: cargo run --locked -q -p quickstart -- routes --json
       - run: cargo run --locked -q -p quickstart -- doctor --json
@@ -155,6 +161,10 @@ jobs:
       fail-fast: false
       matrix:
         features:
+          - websocket
+          - sse
+          - "websocket,sse"
+          - "websocket,sse,auth-api-key,rate-limit,http-cache,idempotency,cache-memory,schema-validation"
           - postgres
           - sqlite
           - mysql

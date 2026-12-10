@@ -522,3 +522,15 @@ and an application task. EOF or body timeout precedes fixture teardown; task and
 poller shutdown precede resource stop. A body timeout remains a runtime failure
 even when teardown succeeds. Named live mode still starts no local resources,
 and migrations keep their separate explicit operation budget and write gates.
+
+## Optional realtime exchanges (ADR 0022)
+
+Enable CLI `websocket` and/or `sse` to bind typed RealtimeExchange assertions
+through RunnerServices or the optional fixture-document `exchanges` map.
+The existing runner owns setup/main/teardown, credentials, per-case resources,
+reports and cleanup. Exchanges require --local and a per-case factory; all WS
+exchanges additionally require --allow-write and genuine application isolation.
+Live and in-process modes reject exchanges before setup. Actual native handshake
+and bounded messages are checked without payloads in reports. Existing public
+fixture structs and report v1 remain compatible. See [the complete example and
+JSON shape](REALTIME.md#executable-example-and-cli-tests).

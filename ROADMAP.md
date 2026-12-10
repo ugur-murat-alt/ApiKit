@@ -1,5 +1,17 @@
 # APIKit roadmap
 
+## Optional realtime increment after PR #20
+
+Baseline: merged main `c59de8cda0474919a5ea8191118689716cd62321`.
+[ADR 0022](docs/adr/0022-realtime-transports.md) adds opt-in typed JSON
+WebSocket/SSE through the existing registry, verified principal, resource
+lifecycle and TaskSupervisor. HTTP admission/deadline ends at committed
+handshake; separate bounded connection/queue/idle/heartbeat/expiry policies
+own the session. Existing CLI fixtures test actual loopback exchanges.
+[Usage and limits](docs/REALTIME.md); current execution evidence stays in
+VERIFICATION. This is the initial P2 slice, not completion of P0/P1/P2,
+production readiness or performance acceptance.
+
 ## Current integration — PRs #17, #18 and #19
 
 Base main: `c001c292b458a05eda96ca9e6a4959d29339b39d` (merged PR #16).
@@ -197,7 +209,7 @@ Adapter increment: see [ADR 0009](docs/adr/0009-data-cache-adapters.md) and [dat
 
 ## Phase 2: optional advanced modules (P2)
 
-- [ ] WebSocket/SSE: connection lifetime, per-client queue and slow consumer handling, cancellation, stream-specific auth/quotas, heartbeat, shutdown; no default caching.
+- [ ] WebSocket/SSE (`partial`, ADR 0022): optional typed JSON WS/SSE, separate handshake/session budgets, verified tenant context, bounded connections/queues/serialization, slow peers, heartbeat/idle/expiry, supervised shutdown and real local CLI tests implemented. Production TLS/proxy/load, online revocation, per-message quota policy, HTTP/2 WS, replay and realtime SDK/schema export remain open. No default caching/idempotency.
 - [ ] gRPC (Tonic): share resource lifecycle/policies, preserve transport-specific semantics. REST remains first-class.
 - [ ] Background jobs: supervised bounded workers, scheduling semantics, retries/idempotency; optional persistent queue adapter only when justified.
 - [ ] Event bus/webhook adapters: delivery verification, signing via proven crypto, retries/deadlines, event versioning; explicit delivery guarantees.

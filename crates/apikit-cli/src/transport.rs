@@ -20,6 +20,8 @@ pub(crate) struct ResponseData {
     pub headers: HeaderMap,
     pub body: Vec<u8>,
     pub trace: Vec<apikit::TraceEvent>,
+    #[cfg(any(feature = "websocket", feature = "sse"))]
+    pub exchange_failures: Vec<String>,
 }
 
 pub(crate) async fn dispatch(
@@ -54,6 +56,8 @@ pub(crate) async fn dispatch(
             headers,
             body,
             trace: trace.events(),
+            #[cfg(any(feature = "websocket", feature = "sse"))]
+            exchange_failures: Vec::new(),
         })
     })
     .await;
@@ -109,40 +113,7 @@ pub(crate) async fn dispatch_local(
     let address = listener
         .local_addr()
         .map_err(|_| "could not read loopback listener address")?;
-    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-    let mut server = OwnedServer(tokio::spawn(async move {
-        // Declare the lease before the connection so cancellation drops its
-        // handler/body first. The caller may already have dropped its owner.
-        let _resources = resources;
-        // A dispatch accepts exactly one local request. The fixture owner may
-        // retain the listener for its next phase, but this task owns only one
-        // connection future, with no detached accept/request tasks or keep-alive.
-        let connection = async move {
-            let (stream, _) = listener
-                .accept()
-                .await
-                .map_err(|_| "could not accept loopback connection".to_string())?;
-            drop(listener);
-            let mut protocol = hyper::server::conn::http1::Builder::new();
-            protocol
-                .keep_alive(false)
-                .header_read_timeout(None)
-                .max_buf_size(128 * 1024);
-            protocol
-                .serve_connection(TokioIo::new(stream), TowerToHyperService::new(router))
-                .await
-                .map_err(|_| "loopback HTTP connection failed".to_string())
-        };
-        tokio::select! {
-            // Client completion or cancellation drops the owned connection,
-            // including a pending handler or a pending response-body stream.
-            _ = stopped => Ok(()),
-            result = tokio::time::timeout(deadline, connection) => match result {
-                Ok(result) => result,
-                Err(_) => Err("loopback server request deadline exceeded".into()),
-            },
-        }
-    }));
+    let (server, stop) = spawn_local_server(router, deadline, resources, listener);
     let started = Instant::now();
     let result: Result<ResponseData, String> = async {
         let mut response = client
@@ -171,10 +142,65 @@ pub(crate) async fn dispatch_local(
             headers,
             body: data,
             trace: Vec::new(),
+            #[cfg(any(feature = "websocket", feature = "sse"))]
+            exchange_failures: Vec::new(),
         })
     }
     .await;
     drop(client);
+    finish_local_server(server, stop, result).await
+}
+
+fn spawn_local_server(
+    router: Router,
+    deadline: Duration,
+    resources: Option<Arc<apikit::RunningApi>>,
+    listener: Arc<tokio::net::TcpListener>,
+) -> (OwnedServer, tokio::sync::oneshot::Sender<()>) {
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let server = OwnedServer(tokio::spawn(async move {
+        // Declare the lease before the connection so cancellation drops its
+        // handler/body first. The caller may already have dropped its owner.
+        let _resources = resources;
+        // A dispatch accepts exactly one local request. The fixture owner may
+        // retain the listener for its next phase, but this task owns only one
+        // connection future, with no detached accept/request tasks or keep-alive.
+        let connection = async move {
+            let (stream, _) = listener
+                .accept()
+                .await
+                .map_err(|_| "could not accept loopback connection".to_string())?;
+            drop(listener);
+            let mut protocol = hyper::server::conn::http1::Builder::new();
+            protocol
+                .keep_alive(false)
+                .header_read_timeout(None)
+                .max_buf_size(128 * 1024);
+            let connection = protocol
+                .serve_connection(TokioIo::new(stream), TowerToHyperService::new(router));
+            #[cfg(feature = "websocket")]
+            let connection = connection.with_upgrades();
+            connection.await
+                .map_err(|_| "loopback HTTP connection failed".to_string())
+        };
+        tokio::select! {
+            // Client completion or cancellation drops the owned connection,
+            // including a pending handler or a pending response-body stream.
+            _ = stopped => Ok(()),
+            result = tokio::time::timeout(deadline, connection) => match result {
+                Ok(result) => result,
+                Err(_) => Err("loopback server request deadline exceeded".into()),
+            },
+        }
+    }));
+    (server, stop)
+}
+
+async fn finish_local_server(
+    mut server: OwnedServer,
+    stop: tokio::sync::oneshot::Sender<()>,
+    result: Result<ResponseData, String>,
+) -> Result<ResponseData, String> {
     let _ = stop.send(());
     match tokio::time::timeout(Duration::from_secs(2), &mut server.0).await {
         Ok(Ok(Ok(()))) => result,
@@ -194,6 +220,28 @@ pub(crate) async fn dispatch_local(
             Err("loopback server shutdown failed".into())
         }
     }
+}
+
+
+#[cfg(any(feature = "websocket", feature = "sse"))]
+pub(crate) async fn dispatch_exchange(
+    router: Router,
+    request: Request<Body>,
+    deadline: Duration,
+    resources: Option<Arc<apikit::RunningApi>>,
+    listener: Arc<tokio::net::TcpListener>,
+    exchange: &crate::RealtimeExchange,
+) -> Result<ResponseData, String> {
+    let address = listener.local_addr()
+        .map_err(|_| "could not read loopback listener address")?;
+    let (server, stop) = spawn_local_server(router, deadline, resources, listener);
+    let result = tokio::time::timeout(
+        deadline,
+        crate::exchange::dispatch(request, address, exchange),
+    ).await
+        .map_err(|_| "realtime exchange deadline exceeded".to_string())
+        .and_then(|result| result);
+    finish_local_server(server, stop, result).await
 }
 
 #[cfg(test)]

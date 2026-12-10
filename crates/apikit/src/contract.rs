@@ -850,6 +850,8 @@ impl Api {
         let mut paths = Map::new();
         let mut schemes = Map::new();
         let mut components = Map::new();
+        #[cfg(any(feature = "websocket", feature = "sse"))]
+        let connections = self.connection_contracts();
         let mut endpoints = self.endpoints();
         endpoints.sort_by(|a, b| (&a.path, a.method.as_str()).cmp(&(&b.path, b.method.as_str())));
         for endpoint in endpoints {
@@ -873,6 +875,23 @@ impl Api {
                 operation.insert("x-apikit-deprecation".into(), json!(policy));
             }
             operation.insert("x-apikit-access".into(), json!(endpoint.access));
+            #[cfg(any(feature = "websocket", feature = "sse"))]
+            if let Some(connection) = connections.iter().find(|connection| {
+                connection.endpoint.method == endpoint.method
+                    && connection.endpoint.path == endpoint.path
+            }) {
+                operation.insert(
+                    "x-apikit-realtime".into(),
+                    json!({
+                        "transport": connection.transport,
+                        "incoming_rust_type": connection.incoming_type,
+                        "outgoing_rust_type": connection.outgoing_type,
+                        "encoding": "json",
+                        "http_deadline": "handshake_only",
+                        "message_schemas": "not_exported",
+                    }),
+                );
+            }
             if let Some(policy) = &endpoint.policy {
                 operation.insert("x-apikit-policy".into(), json!(policy));
             }

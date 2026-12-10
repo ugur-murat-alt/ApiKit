@@ -109,6 +109,10 @@ pub(crate) struct RequestRuntime {
     pub authorization: Option<AuthorizationPolicy>,
     pub metrics: Option<RequestMetricHandles>,
     pub deprecation: Option<crate::contract::DeprecationHeaders>,
+    #[cfg(any(feature = "websocket", feature = "sse"))]
+    pub connection: Option<Arc<crate::realtime::ConnectionRuntime>>,
+    #[cfg(any(feature = "websocket", feature = "sse"))]
+    pub connection_success: Option<u16>,
     #[cfg(feature = "schema-validation")]
     pub schema_validation: Option<Arc<crate::schema_validation::PreparedValidation>>,
     #[cfg(feature = "traffic")]
@@ -131,6 +135,10 @@ pub(crate) async fn manage(
     // HTTP headers cannot populate this extension either. Public and legacy
     // routes deliberately execute without a PrincipalContext.
     request.extensions_mut().remove::<PrincipalContext>();
+    #[cfg(any(feature = "websocket", feature = "sse"))]
+    request
+        .extensions_mut()
+        .remove::<crate::realtime::ConnectionAdmission>();
     #[cfg(feature = "traffic")]
     if runtime.authenticator.is_some() {
         // Verified applications obtain traffic scope only from this dispatch's
@@ -294,6 +302,36 @@ pub(crate) async fn manage(
                 if let Err(error) = check_principal_expiry(principal_expiry) {
                     return error.into_response();
                 }
+                #[cfg(any(feature = "websocket", feature = "sse"))]
+                if let Some(connection) = &runtime.connection {
+                    // Axum supplies automatic HEAD for GET routes; a HEAD
+                    // request must never reserve a connection or start a worker.
+                    if request.method() != axum::http::Method::GET {
+                        let mut response = ApiError::new(
+                            StatusCode::METHOD_NOT_ALLOWED,
+                            "realtime_method_not_allowed",
+                            "Real-time connections require GET.",
+                        )
+                        .into_response();
+                        response.headers_mut().insert(
+                            axum::http::header::ALLOW,
+                            HeaderValue::from_static("GET"),
+                        );
+                        return response;
+                    }
+                    let principal = request.extensions().get::<PrincipalContext>().cloned();
+                    let admission = match connection.admit(
+                        request.headers(),
+                        principal,
+                        trace_context.clone(),
+                        id.to_owned(),
+                        deadline.into(),
+                    ) {
+                        Ok(admission) => admission,
+                        Err(error) => return error.into_response(),
+                    };
+                    request.extensions_mut().insert(admission);
+                }
                 if let Some(trace) = &trace {
                     trace.record("dispatch", "started");
                 }
@@ -324,9 +362,24 @@ pub(crate) async fn manage(
             .await;
             #[cfg(feature = "schema-validation")]
             let response = if let Some(validation) = &runtime.schema_validation {
-                validation
-                    .response(&method, normalize_response(response, id))
-                    .await
+                #[cfg(any(feature = "websocket", feature = "sse"))]
+                let connected = runtime.connection_success == Some(response.status().as_u16())
+                    && response
+                        .extensions()
+                        .get::<crate::realtime::Connected>()
+                        .is_some();
+                #[cfg(not(any(feature = "websocket", feature = "sse")))]
+                let connected = false;
+                if connected {
+                    // Typed transport messages are validated by their codec.
+                    // Only this registered successful handoff avoids collecting
+                    // a long-lived response into the HTTP schema validator.
+                    response
+                } else {
+                    validation
+                        .response(&method, normalize_response(response, id))
+                        .await
+                }
             } else {
                 response
             };
@@ -404,6 +457,25 @@ pub(crate) async fn manage(
                 "non_success"
             },
         );
+    }
+    #[cfg(any(feature = "websocket", feature = "sse"))]
+    if let Some(connected) = response
+        .extensions_mut()
+        .remove::<crate::realtime::Connected>()
+    {
+        if outcome == "completed"
+            && runtime.connection_success == Some(status.as_u16())
+            && !is_head
+        {
+            // The private handoff marker cannot be supplied through HTTP. Its
+            // commit opens the already-owned worker after every handshake check
+            // has completed. HTTP cancellation ends here; connection ownership
+            // uses its independent token, capacity and lifetime policy.
+            connected.commit();
+            lifecycle.finish(status, outcome);
+            return response;
+        }
+        // Dropping an uncommitted marker cancels any reserved transport worker.
     }
     // An already failed dispatch must still deliver its bounded problem body.
     // HEAD and known-empty responses have no application body lifetime to own.
@@ -617,6 +689,8 @@ pub(crate) struct RequestControl {
     capacity: usize,
     settled: Arc<Notify>,
     pub(crate) forced: CancellationToken,
+    #[cfg(any(feature = "websocket", feature = "sse"))]
+    pub(crate) connection_drain: CancellationToken,
     deadlines: Arc<Mutex<Option<(tokio::time::Instant, tokio::time::Instant)>>>,
 }
 
@@ -627,6 +701,8 @@ impl RequestControl {
             capacity,
             settled: Arc::new(Notify::new()),
             forced: CancellationToken::new(),
+            #[cfg(any(feature = "websocket", feature = "sse"))]
+            connection_drain: CancellationToken::new(),
             deadlines: Arc::new(Mutex::new(None)),
         }
     }
@@ -637,6 +713,8 @@ impl RequestControl {
         abort: Duration,
     ) -> (tokio::time::Instant, tokio::time::Instant) {
         self.permits.close();
+        #[cfg(any(feature = "websocket", feature = "sse"))]
+        self.connection_drain.cancel();
         let mut deadlines = self
             .deadlines
             .lock()

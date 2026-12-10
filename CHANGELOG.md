@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — optional realtime (ADR 0022)
+
+- Add independent `websocket`/`sse` features, typed JSON connection API and existing verified principal/tenant policy integration.
+- Separate HTTP handshake budgets from bounded session lifetime/idle/heartbeat/queue policies; share existing TaskSupervisor and resource shutdown.
+- Add real local WS/SSE fixture exchanges, discovery metadata, finite metrics and protected notification/stream example.
+- Keep default features and existing public fixture/endpoint shapes unchanged; document HTTP/1 WS, no automatic replay/cache/idempotency and remaining production limits.
+
+
 ## Unreleased — 0.3.0 security and release stability (ADR 0018)
 
 - Record the bounded defensive source review, threat model, private disclosure

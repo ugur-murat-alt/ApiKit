@@ -191,3 +191,14 @@ lookup and bounded document traversal do not remove body/schema checks.
 Schema buffering is request work and keeps the same operation/capacity owner; rebuilding a validated body must not complete the request before its final response is consumed. Cache representations are checked before conditional HEAD/304 conversion and before replay delivery, behind the existing authorization/scope path. Persistence still validates origin responses before a successful record can be committed. The private immutable registry is shared with `Arc<Registry>`; `resources() -> &Registry` and core snapshots retain their public behavior.
 
 The launcher retains all embedded contract/SDK and migration commands while using explicit owned shutdown for development servers. Generated templates and generated clients are exercised against the integration checkout. See [the integration ledger](INTEGRATION-PRS-13-14-15.md) for exact tests, CI and remaining limits.
+
+## Realtime ownership (ADR 0022)
+
+Optional WS/SSE stays in the canonical Registered route and existing request
+coordinator. After verified auth and final completion checks, a private marker
+commits the supervised worker and ends the HTTP lease. ConnectionContext keeps
+separate lifetime/cancellation and immutable principal/trace; native Axum sockets
+or SSE bodies retain bounded transport ownership. Application drain signals the
+same supervised work before resource shutdown. No additional event bus,
+connection manager or protocol engine is introduced. [Realtime guide](REALTIME.md)
+and [ADR 0022](adr/0022-realtime-transports.md) detail the budgets and limits.

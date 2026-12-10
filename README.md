@@ -38,6 +38,17 @@ kayıtlı JSON/text gövdelerini mevcut request lifecycle içinde denetler.
 [Contract kılavuzu](docs/CONTRACTS.md), [CLI/SDK](docs/CONTRACT-TOOLING.md),
 [sayfalama](docs/PAGINATION.md), [ADR 0015](docs/adr/0015-contract-evolution-sdk-pagination.md).
 
+## Gerçek zamanlı iletişim (opsiyonel)
+
+Ayrı `websocket` ve `sse` feature'ları; tipli JSON mesajları, doğrulanmış
+PrincipalContext/tenant, sınırlı bağlantı ve gönderim kuyrukları, heartbeat,
+idle/kimlik süresi ve TaskSupervisor kapanışı sağlar. HTTP açılış bütçesi ile
+uzun bağlantı ömrü ayrıdır; cache/idempotency otomatik uygulanmaz.
+Mevcut CLI fixture runner'ı gerçek yerel bağlantı ve mesajları doğrular.
+[Kullanım ve sınırlar](docs/REALTIME.md), [çalışan örnek](examples/quickstart/examples/realtime.rs),
+[ADR 0022](docs/adr/0022-realtime-transports.md). CI kanıtı VERIFICATION'da
+ayrı kaydedilir; üretim/performance kabulü iddiası yoktur.
+
 ## Trafik ve mükerrer işlem politikaları (opsiyonel)
 
 `rate-limit`, `idempotency` ve `http-cache` feature’ları; açık global/policy/endpoint/

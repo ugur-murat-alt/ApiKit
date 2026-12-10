@@ -1,5 +1,17 @@
 # APIKit verification
 
+## Realtime increment after PR #20 — candidate verification
+
+Baseline: `c59de8cda0474919a5ea8191118689716cd62321`.
+The optional WS/SSE source, lifecycle/tenant/queue tests, real local CLI exchanges,
+example and ADR 0022 are implemented on `feat/realtime-websocket-sse`.
+The local execution environment failed before any terminal command ran;
+no local Cargo/fmt/test success is claimed. Existing GitHub source correction,
+Rust, security/MSRV/API, contract, reference and performance workflows provide
+candidate evidence. Current candidate runs are pending; failures and subsequent
+reviewed corrections will be recorded here before review readiness.
+
+
 ## Current integration — PRs #17, #18 and #19
 
 Integration branch: `integration/pr-17-18-19`; base main:

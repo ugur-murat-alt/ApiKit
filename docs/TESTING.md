@@ -254,3 +254,17 @@ The PR #9–#11 union was **31 feature configurations and 42 jobs**. ADR 0016 re
 
 Authored test source and prior PR results are not execution evidence. Current
 head, failures and verified artifacts are tracked in `VERIFICATION.md`.
+
+## Realtime first slice (ADR 0022)
+
+Facade `realtime.rs` verifies short HTTP versus session deadlines, HTTP
+admission release, GET-only/Origin behavior, connection slots/body drop,
+verified tenant and credential expiry, idle and native WS exchanges. The
+`realtime_resources.rs` tests prove callback drop before Resource.stop,
+existing-supervisor saturation recovery and panic cancellation of escaped
+handles. CLI `realtime.rs` verifies real exchanges and assertions in the same
+fixture/phase/cleanup runner, strict preflight, isolated writes, replacement
+fixture documents and no payload leakage. The executable quickstart realtime
+example is also exercised by the existing verification job. Independent
+WS-only, SSE-only and combined feature checks complement Linux/Windows all
+features. These sources are not execution evidence; see VERIFICATION.

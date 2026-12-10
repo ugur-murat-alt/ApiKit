@@ -3,6 +3,8 @@
 //! Use run_with_factory to rebuild managed test resources for every case.
 
 mod contracts;
+#[cfg(any(feature = "websocket", feature = "sse"))]
+mod exchange;
 pub mod inputs;
 pub mod live;
 pub mod migration;
@@ -13,6 +15,8 @@ mod services;
 mod transport;
 pub mod validation;
 
+#[cfg(any(feature = "websocket", feature = "sse"))]
+pub use exchange::{RealtimeExchange, RealtimeSuite};
 pub use inputs::{HeaderSource, RequestSpec};
 pub use live::LiveTarget;
 pub use report::{CaseReport, CaseResult, StepReport, TestReport, REPORT_VERSION};
@@ -361,19 +365,24 @@ async fn execute(
                 })
                 .collect::<Vec<_>>()
                 .join("\n");
-            emit(
-                machine,
-                "routes",
-                0,
-                json!({"api": api.name(), "routes": routes}),
-                human,
-            )
+            let payload = json!({"api": api.name(), "routes": routes});
+            #[cfg(any(feature = "websocket", feature = "sse"))]
+            let payload = {
+                let mut payload = payload;
+                payload["connections"] = json!(api.connection_contracts());
+                payload
+            };
+            emit(machine, "routes", 0, payload, human)
         }
         Command::Check { json: machine } => {
             if api.check().is_err() {
                 return fail(machine, "check", "invalid application configuration", 1);
             }
             if let Err(error) = suite.validate() {
+                return fail(machine, "check", error.message, error.exit_code);
+            }
+            #[cfg(any(feature = "websocket", feature = "sse"))]
+            if let Err(error) = exchange::validate_inventory(&suite, &services.exchanges) {
                 return fail(machine, "check", error.message, error.exit_code);
             }
             for endpoint in api.endpoints() {
@@ -658,16 +667,43 @@ async fn test(
         );
     }
     if let Some(path) = &args.fixtures {
-        let added = match TestSuite::from_file(path) {
-            Ok(suite) => suite,
+        #[cfg(any(feature = "websocket", feature = "sse"))]
+        let (added, replace_registered) = {
+            let document = match RealtimeSuite::from_file(path) {
+                Ok(document) => document,
+                Err(error) => return fail(args.json, "test", error.message, error.exit_code),
+            };
+            // An explicit exchange map is a complete realtime fixture document.
+            // Preserve credentials/target settings while replacing its suite and
+            // message assertions together; ordinary v1 files still add cases.
+            let replace = document.replaces_registered();
+            let mut file_services = services.clone();
+            if replace {
+                file_services.exchanges.clear();
+            }
+            match document.into_runner_parts(file_services) {
+                Ok((suite, updated_services)) => {
+                    services = updated_services;
+                    (suite, replace)
+                }
+                Err(error) => return fail(args.json, "test", error.message, error.exit_code),
+            }
+        };
+        #[cfg(not(any(feature = "websocket", feature = "sse")))]
+        let (added, replace_registered) = match TestSuite::from_file(path) {
+            Ok(suite) => (suite, false),
             Err(error) => return fail(args.json, "test", error.message, error.exit_code),
         };
-        suite.dependency_map_complete = if suite.cases.is_empty() {
-            added.dependency_map_complete
+        if replace_registered {
+            suite = added;
         } else {
-            suite.dependency_map_complete && added.dependency_map_complete
-        };
-        suite.cases.extend(added.cases);
+            suite.dependency_map_complete = if suite.cases.is_empty() {
+                added.dependency_map_complete
+            } else {
+                suite.dependency_map_complete && added.dependency_map_complete
+            };
+            suite.cases.extend(added.cases);
+        }
     }
     let suite_mode = args.all || args.list || !args.cases.is_empty();
     let request_options = args.request.body.is_some()
@@ -700,6 +736,10 @@ async fn test(
             if api.check().is_err() {
                 return fail(args.json, "test", "invalid application configuration", 1);
             }
+            #[cfg(any(feature = "websocket", feature = "sse"))]
+            if let Err(error) = exchange::validate_inventory(&suite, &services.exchanges) {
+                return fail(args.json, "test", error.message, error.exit_code);
+            }
             let inventory = match runner::inventory(&api, suite, true) {
                 Ok(suite) => suite,
                 Err(error) => return fail(args.json, "test", error.message, error.exit_code),
@@ -709,7 +749,7 @@ async fn test(
                 "id": case.id, "method": case.request.method,
                 "path": runner::find_endpoint(&endpoints, &case.request.method, &case.request.path).map(|endpoint| endpoint.path.as_str()).unwrap_or("<unmatched>"),
                 "expected": case.expected, "disabled": case.skip.is_some(),
-                "negative": !(200..300).contains(&case.expected),
+                "negative": !(200..300).contains(&case.expected) && case.expected != 101,
             })).collect::<Vec<_>>();
             let human = inventory
                 .cases
@@ -792,6 +832,8 @@ async fn test(
         let mut fixture = TestFixture::new("request", request, expected);
         fixture.checks = checks;
         suite = TestSuite::new().case(fixture);
+        #[cfg(any(feature = "websocket", feature = "sse"))]
+        services.exchanges.clear();
     }
     let options = RunOptions {
         allow_write: args.allow_write,
