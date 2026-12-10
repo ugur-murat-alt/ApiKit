@@ -33,7 +33,7 @@ pub struct SampleRevision(u64);
 impl SampleRevision {
     fn next() -> Result<Self, MetricsError> {
         NEXT_SAMPLE_REVISION
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
                 value.checked_add(1)
             })
             .map(Self)
@@ -457,7 +457,7 @@ impl Series {
                 )),
                 Ok(Ok(()))
             ) {
-                let _ = self.sink_failures.fetch_update(
+                let _ = self.sink_failures.try_update(
                     Ordering::Relaxed,
                     Ordering::Relaxed,
                     |value| Some(value.saturating_add(1)),

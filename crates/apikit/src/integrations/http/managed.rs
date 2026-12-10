@@ -1145,8 +1145,10 @@ mod tests {
             assert!(Destination::https("service", origin, 1).is_err());
         }
         assert!(Destination::https("tenant/user", "https://example.com", 1).is_err());
-        let mut policy = OutboundPolicy::default();
-        policy.max_connections = 0;
+        let policy = OutboundPolicy {
+            max_connections: 0,
+            ..OutboundPolicy::default()
+        };
         assert_eq!(policy.validate(), Err(OutboundError::InvalidPolicy));
     }
 

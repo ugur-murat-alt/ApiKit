@@ -195,7 +195,8 @@ fn decode_hex<const N: usize>(input: &[u8]) -> Result<[u8; N], TraceContextError
     if input.len() != N * 2 {
         return Err(TraceContextError::InvalidTraceParent);
     }
-    for (output, pair) in bytes.iter_mut().zip(input.chunks_exact(2)) {
+    let (pairs, _) = input.as_chunks::<2>();
+    for (output, pair) in bytes.iter_mut().zip(pairs) {
         let digit = |byte: u8| match byte {
             b'0'..=b'9' => Ok(byte - b'0'),
             b'a'..=b'f' => Ok(byte - b'a' + 10),

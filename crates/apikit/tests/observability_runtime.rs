@@ -221,7 +221,7 @@ async fn deadline_and_error_normalization_feed_metrics_and_invalid_parent_starts
         })
         .route(
             Endpoint::new(HttpMethod::Get, "/wait", Access::Public, 200),
-            || pending::<&'static str>(),
+            pending::<&'static str>,
         )
         .route(
             Endpoint::new(HttpMethod::Get, "/fail", Access::Public, 200),
