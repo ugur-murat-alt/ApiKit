@@ -8,11 +8,19 @@ The product and its benchmark/reference consumers use APIKit 0.3.0, SQLx 0.9.1,
 patched SQLite and Rust 1.95.0. The private lifecycle/schema optimizations retain
 all existing policy and ownership gates. Local fixture setup/main/teardown use
 one owned loopback address per case, with Host and tenant replay isolation intact.
-The real reference workflow must run all 20 local fixtures; historical 19/19
-supported-subset success does not satisfy the integrated gate. Five committed
+At recorded product revision `f9a826f`, the real Redis and Valkey reference
+profiles each passed all 20 in-process and all 20 local fixtures, with 201 replay,
+one stock effect and zero fixture skips/failures/runtime errors. Each passed
+the same 33 scenario groups; historical 19/19 supported-subset success does not
+satisfy this integrated gate. Five committed
 lockfiles, reference dependency licenses and Linux/Windows MSRV are included in
 the compatibility evidence. Exact results are in VERIFICATION; target completion
-is not implied by source integration.
+is not implied by source integration. The native cache loader retains one
+lexical pin owner through its existing budget; started loaders drop before cache
+storage and serialization release. Redis/Valkey index pruning matches the native
+strict expiry boundary while missing-state checks still fail closed. These
+repairs do not close the typed loader-error or other general API ergonomics gaps.
+The measured 7.43% infrastructure-code reduction remains below the 80% goal.
 
 | Area | Status | Current behavior | Remaining work / limits |
 |---|---|---|---|

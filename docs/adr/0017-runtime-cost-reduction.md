@@ -1,8 +1,9 @@
 # ADR 0017: Measured request runtime cost reduction
 
-Status: implemented and measured on `9bb3ef4` after merged PR #16; roadmap
-throughput/P99 acceptance remains open.
-Baseline: `c001c292b458a05eda96ca9e6a4959d29339b39d`.
+Status: implemented and measured in source revision `9bb3ef4` and combined
+revision `f9a826f`; roadmap throughput/P99 acceptance remains open.
+Original integration main baseline: `c001c292b458a05eda96ca9e6a4959d29339b39d`.
+Combined active security control: `f56a625a609195d864c7de05d15f1adadcfacfe2`.
 
 ## Problem and evidence
 
@@ -157,7 +158,8 @@ they do not invent exact Arc/lock/dynamic-dispatch event counts.
 
 ## Measured consequences
 
-The final product revision passes 61/61 CI jobs. Same-job previous-main/head
+The historical source-PR product revision `9bb3ef4` passed 61/61 CI jobs.
+Same-job previous-main/head
 public resource requests change from 62 allocations / 19,220 bytes to 52 /
 16,922, and simulated instructions from 48,474.246 to 43,312.588. Active auth
 changes from 82 to about 65 allocations/request and schema from about 100 to
@@ -204,8 +206,8 @@ request coordinator, verified principal, absolute operation budget and outgoing
 body owner remain the existing owners. No security check or response/persistence
 validation is removed to reproduce earlier measurements.
 
-The public benchmark still compares the actual PR main base. The active SQLx
-benchmark uses immutable PR #17 security-only revision
+The combined public measurement compares PR #20's original main base
+`c001c292`. The active SQLx benchmark uses immutable PR #17 security-only revision
 `f56a625a609195d864c7de05d15f1adadcfacfe2` as the control only when the
 requested base is `c001c292b458a05eda96ca9e6a4959d29339b39d`. This keeps
 SQLx 0.9.1 and patched native SQLite identical across raw/control/head without
@@ -228,8 +230,34 @@ The custom !Unpin Drop-order regression and unchanged complete reference gate
 protect these ownership semantics. General typed cache-loader errors remain an
 open ergonomics issue; this repair does not add that API.
 
-Combined-reference acceptance and current-head benchmark evidence are separate
-from the historical 61/61 source-PR results above. The throughput/P99 goals and
-the reference application's 80% infrastructure-reduction target remain open.
-See [PERFORMANCE](../PERFORMANCE.md)
-and [VERIFICATION](../../VERIFICATION.md) for observed integration results.
+The combined measurement revision is
+`f9a826f1b2bbada624464148f6eae1d681f0f933`.
+[Run 48627550002](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550002)
+passes all nine performance jobs, including the 23 measurement tests and strict
+lock/pin gates. These are new integrated-product results; the historical
+61/61 source-PR results above are not substituted for them.
+
+Against PR #20's original main base, public resource-request slopes change from
+62 allocations /
+19,220 bytes to 52 / 16,922 at both zero and 32 handles. Simulated instructions
+change from 48,860.2 to 43,898.8 per request (10.15% lower). Against the patched
+security control, auth allocations change from 81.992 to 65.000 and schema
+from 100.000 to 80.992. The schema instruction slope changes from 77,112.0 to
+72,182.6 (6.39% lower). These aggregate observations preserve the allocation
+benefit; they do not assert newly inspected per-call-site counts or RSS savings.
+
+The combined schema-versus-control sample improves P99 by 13.33%
+[0.80%, 25.25%] and CPU/request by 9.06% [3.89%, 9.66%]. Nevertheless, four of
+five public scenarios and active SQLite are outside the raw-Axum throughput/P99
+bounds. Public echo and raw-relative active auth/cache/schema remain
+inconclusive. Enabled-unused schema retains a nonzero 528,328-byte stripped
+increment and 40 additional normal/build packages; its current sample is not
+a universal zero-cost guarantee. Full paired tables, startup/build observations,
+negative effects and all eleven GitHub-published artifact digests are in
+[the combined PERFORMANCE section](../PERFORMANCE.md#combined-revision-measurement--f9a826f).
+
+The throughput/P99 goals and the reference application's 80%
+infrastructure-reduction target remain open. Composed real-reference acceptance,
+earlier failed attempts and the current correctness gates are recorded separately
+in [VERIFICATION](../../VERIFICATION.md). A documentation-only follow-up commit
+does not change the measured product, test or benchmark source.

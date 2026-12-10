@@ -1,6 +1,6 @@
 # ADR 0018: Security review and release stability
 
-Status: accepted for implementation; candidate CI evidence is tracked in VERIFICATION.
+Status: accepted and implemented in the integrated 0.3.0 candidate; exact-head evidence and remaining limits are recorded below and in VERIFICATION.
 Date: 2026-12-10.
 Baseline: main `c001c292b458a05eda96ca9e6a4959d29339b39d`, after PR #16.
 
@@ -32,8 +32,9 @@ do not establish a stable release or production deployment.
 4. Declare Rust 1.95.0 in the shared package metadata and inherit it in all
    members. The existing AtomicU64::try_update API sets the source floor. Verify
    minimal-facade and all-target/all-feature workspace builds on the declared
-   toolchain and supported platforms
-   in CI; keep stable runtime/feature/service verification separate.
+   toolchain and supported platforms in CI. Set `RUSTUP_TOOLCHAIN` explicitly in
+   MSRV jobs so the repository's `rust-toolchain.toml` cannot select stable
+   instead; keep stable runtime/feature/service verification separate.
 5. Use mature cargo-audit/cargo-deny tooling with committed configuration,
    explicit sources/licenses and narrowly justified, expiring advisory
    exceptions when required. Both advisory ignore lists are currently empty;
@@ -82,12 +83,13 @@ based on the newest stable runner.
 
 Dependency audit/license/MSRV/API gates add bounded CI cost. They reuse mature
 tools and existing verification rather than repeating large local builds.
-The independent performance workstream, benchmark algorithms and its acceptance
-criteria remain outside this change. The required SQLx update only changes its
-baseline dependency audit to reconcile releases inactive in both measured graphs;
-active pins and shared-release source/checksum integrity remain enforced, with
-both inactive differences recorded. Shared-runner performance results and green
-security tooling do not establish production readiness.
+Benchmark dependency checks retain active pins and shared-release source/checksum
+integrity. Measurements must identify SQLx 0.9.1 and the patched SQLite dependency
+boundary; historical main measurements do not represent the same native graph.
+The security-compatible comparison and the separate historical comparison are
+recorded in [PERFORMANCE](../PERFORMANCE.md). Green security tooling does not
+establish a performance target, the 80% infrastructure-code reduction goal, or
+production readiness.
 
 ## Verification and follow-up
 
@@ -119,7 +121,12 @@ identity and tenant scope, deadline/cancellation checks and response owner.
 Local CLI fixture phases now retain one owned loopback listener per case, so
 setup/request/teardown use one transport authority. Host remains part of the
 idempotency fingerprint, forbidden caller Host overrides remain forbidden, and
-unknown claims retain their existing fencing semantics.
+unknown claims retain their existing fencing semantics. `CacheAside` now retains
+one loader at a lexical pin boundary: it drops the started loader before cache
+storage and before releasing stripe/admission ownership. This addresses the
+observed composed-future stack failure without increasing worker stack sizes or
+adding a detached task. Budget checks, lazy cache hits and failure policy remain
+unchanged; cancellation/drop-order and real native acceptance cover the change.
 
 The reference SQLx migration uses upstream `AssertSqlSafe` only for its four
 bounded, revalidated operator-schema identifier statements. Business values stay
@@ -127,7 +134,6 @@ parameterized. The review adds no SQL builder, escaping layer, ORM or public
 transaction API. Production TLS/issuer, durable business-outcome and dedicated
 load/soak acceptance remain open. Candidate execution and historical failures
 are separately recorded in [VERIFICATION](../../VERIFICATION.md).
-
 
 ### Native coordination expiry boundary
 
@@ -137,9 +143,73 @@ equal millisecond. TIME and relative PX share the native execution-unit clock.
 Use an exclusive sorted-set upper bound without extending any quota window or
 claim TTL. Missing namespace/index state still fails closed; uncertain pending
 claims retain persistent ownership. The deterministic boundary assertion belongs
-to the existing explicitly provisioned Redis/Valkey service test.
+to the existing explicitly provisioned Redis/Valkey service test. It uses a
+persistent test value and an equal admission timestamp inside one EVAL to check
+that index cutoff deterministically; existing native expiry and `KEEPTTL`
+assertions remain separate and unchanged.
 
 The source proof and prior quota acceptance failure are recorded separately in
 VERIFICATION. That old assertion omitted actual status/implementation/time, so
 its exact causal attribution is not claimed. Updated diagnostics retain the
 same recovery bound and expected statuses.
+
+## Verified integrated candidate
+
+Evidence below belongs to code head
+[`f9a826f1b2bbada624464148f6eae1d681f0f933`](https://github.com/ugur-murat-alt/ApiKit/commit/f9a826f1b2bbada624464148f6eae1d681f0f933),
+executed on 2026-12-10. The
+[Security and compatibility workflow](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550116)
+completed all four jobs successfully.
+
+| Gate | Observed result |
+| --- | --- |
+| [Dependencies](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550116/job/149442311013) | Every tracked Rust lock passed the unchanged audit policy. Both product and reference all-feature graphs passed advisory, license, ban and source checks. Existing duplicate-version warnings remain visible. |
+| [Linux MSRV](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550116/job/149442311773) | Actual commands reported Rust/Cargo 1.95.0. Minimal facade, all product targets/features, reference workspace and benchmark workspace checks passed. |
+| [Windows MSRV](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550116/job/149442311514) | Actual commands reported Rust/Cargo 1.95.0. The same four build scopes passed on Windows. |
+| [Rust public API](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550116/job/149442311520) | The real-base comparison used Rust 1.100.1, all features and patch-level strictness for `apikit-core`, `apikit` and `apikit-cli`. Each reported 235 checks passed, 44 skipped and no SemVer update required by that tool. |
+
+The five audited locks are `Cargo.lock`, `benchmarks/Cargo.lock`,
+`examples/orders-inventory/Cargo.lock`,
+`examples/orders-inventory/sdk/rust/Cargo.lock` and
+`tests/sdk/rust/Cargo.lock`. No advisory exception, dependency-feature exclusion,
+license-policy relaxation or test suppression was introduced to obtain these
+results. The API tool result does not remove the intentional SQLx native
+dependency migration or prove all behavioral compatibility.
+
+### Effective MSRV correction
+
+The original MSRV setup changed rustup's default, while the repository's
+`rust-toolchain.toml` selected stable. Those historical green jobs alone did not
+prove execution on 1.95.0. The integrated MSRV and reference jobs explicitly set
+`RUSTUP_TOOLCHAIN=1.95.0`; the public-API job explicitly selects 1.100.1 for its
+tooling. The linked Linux, Windows and both reference logs now record
+`rustc 1.95.0 (59807616e 2026-04-14)` and
+`cargo 1.95.0 (f2d3ce0bd 2026-03-21)` before their checks. Stable jobs retain their
+separate platform/runtime/feature role.
+
+### Native acceptance and retained limits
+
+The same candidate's
+[Redis reference job](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550004/job/149442599153)
+and
+[Valkey reference job](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550004/job/149442599058)
+both reported 20/20 in-process and 20/20 local fixtures, with zero skips, failures
+or runtime errors, plus 33 explicit acceptance groups. Local replay returned 201
+and retained one stock effect. The Redis job also compiled and exercised the
+generated Rust and TypeScript SDKs against the owned PostgreSQL-backed API,
+using the same declared Rust floor for Rust commands.
+
+The existing coordination service test, including the deterministic admission
+boundary assertion, passed with
+[Redis 7.4](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550117/job/149442410534)
+and
+[Valkey 8](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550117/job/149442410631).
+Later success does not establish the exact cause of the earlier quota-recovery
+assertion, which omitted its actual status and implementation. Its history stays
+recorded; the added diagnostics preserve the same four-second polling cutoff.
+
+These results cover the owned CI services and exercised scenarios. Production
+TLS/issuer/proxy acceptance, external durable-outcome reconciliation, secret
+rotation, dedicated load/soak evidence and the performance/code-reduction
+objectives remain separate requirements. They do not follow from a green security
+or reference workflow.

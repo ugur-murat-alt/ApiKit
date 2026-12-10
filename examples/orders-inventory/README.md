@@ -1,9 +1,11 @@
 # Orders and inventory reference API
 
-This unpublished example exercises the APIKit public APIs on the post-PR-16
-`main` baseline (`c001c292b458a05eda96ca9e6a4959d29339b39d`). It is an isolated
-workspace: its real database/cache dependencies do not widen quickstart or the
-framework's default Cargo features. No core runtime source is changed.
+This unpublished example was introduced against the post-PR-16 `main` baseline
+(`c001c292b458a05eda96ca9e6a4959d29339b39d`). The #17–#19 integration uses APIKit
+0.3.0, SQLx 0.9.1 and Rust 1.95.0. It remains an isolated workspace: its real
+database/cache dependencies do not widen quickstart or the framework's default
+Cargo features. Framework changes and exact combined-source execution results
+are recorded in [VERIFICATION](../../VERIFICATION.md).
 
 | Directory | Responsibility |
 |---|---|

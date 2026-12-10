@@ -4,7 +4,8 @@
 
 The integration is based on main `c001c292b458a05eda96ca9e6a4959d29339b39d`,
 after PR #16. The integration commit has that main and these three source heads
-as parents, preserving their histories without changing main or the source branches.
+as parents, preserving their histories on the separate integration branch.
+The initial authoring operations did not merge or alter the source branches.
 
 | Source | Exact included head | Contribution |
 |---|---|---|
@@ -116,10 +117,53 @@ and client saturation limit capacity conclusions. Allocation savings do not
 establish throughput/P99 targets. Security-mandated SQLx, SQLite and crypto
 changes are disclosed in [PERFORMANCE](PERFORMANCE.md).
 
+The measured product `f9a826f` completed
+[all nine performance jobs](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550002)
+on Rust 1.100.1. Public resources DHAT falls from 62 to 52 allocations/request
+and 19,220 to 16,922 bytes/request; separate marginal instructions fall from
+48,860.2 to 43,898.8. Against actual main, the zero-resource paired throughput
+effect is +4.44% [95% interval +0.19, +8.43], P99 -8.30% [-11.90, -1.67] and CPU
+-7.49% [-9.74, -5.77]. These improvements do not close the raw-Axum target:
+four of five public head/raw cases are outside targets, echo is inconclusive,
+and active SQLite throughput is -7.31% [-10.02, -5.13] against raw. Auth/cache/schema
+head/raw conclusions remain inconclusive. The active schema/control P99
+improvement of -13.33% [-25.25, -0.80] uses the patched security control only.
+The 11 artifact digests and full positive/negative tables are retained in PERFORMANCE.
+
 ## Remaining acceptance
 
 P0/P1, production TLS/issuer/proxy, deployment-specific object permissions,
 durable distributed outcomes, dedicated-load/soak and publication remain open.
 The <3% throughput loss, <5% P99 growth and >=80% infrastructure-code reduction
-targets are unchanged. There is no new advanced module, package/tag publication
-or merge in this integration.
+targets are unchanged. There is no new advanced module or package/tag
+publication. The externally recorded repository merge is distinguished below
+from the authoring session, which did not issue a merge operation.
+
+
+## Verified product and documentation follow-up
+
+Product `f9a826f1b2bbada624464148f6eae1d681f0f933` passed the 51-job Rust
+workflow, four security/compatibility jobs, the existing Contract/SDK job and
+all three reference jobs, plus nine performance/provenance jobs: **68/68**
+in total. Measurement job success does not establish performance targets.
+Each Redis/Valkey profile passed 33 scenario groups
+and 20/20 fixtures in both modes, including 201 replay and one stock effect.
+The real generated Rust/TypeScript clients and CLI build/dev lifecycle passed.
+Exact runs and the earlier failures remain in [VERIFICATION](../VERIFICATION.md).
+
+The reference source count is 1,333 APIKit / 1,440 raw Axum infrastructure lines,
+plus 628 shared business lines per app: 7.43% infrastructure and 5.17% total
+runtime-source reduction. The 80% goal remains unmet; full product parity is
+not inferred. Performance results identify their measured product revision,
+actual compiler, public main and security-only active control separately.
+
+The final report update changes Markdown documents only. Product source,
+tests, manifests, locks, workflows, fixtures, SDK consumers and benchmark inputs
+remain the measured product's tree; the same required CI gates remain enabled.
+During report finalization GitHub recorded PR #20 as merged by
+`ugur-murat-alt` at 2026-12-10 19:52:00 UTC, producing main
+`c59de8cda0474919a5ea8191118689716cd62321`. Its Git tree is identical to measured
+product `f9a826f` (`1070cffe02a31a8ad41a97204e37ffc52af9acde`). The final documents
+are submitted separately from that main on `docs/pr-17-18-19-integration-results`.
+This follow-up changes only Markdown and is left unmerged; it does not claim
+new measurements for the documentation SHA or introduce a package release.

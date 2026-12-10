@@ -20,23 +20,24 @@ patched 0.40 line. Benchmark member packages inherit the same MSRV; their
 `0.0.0` versions identify unpublished measurement executables, while their
 path dependencies resolve the combined APIKit 0.3.0 packages.
 
-**Earlier numbers below are historical source-PR measurements. They do not
-prove the combined revision's performance.** New combined-head measurements
-must be recorded separately with the exact run and product revision. The
-throughput/P99 acceptance targets remain open.
+**The combined product is measured separately in the f9a826f section below.**
+The later source-PR sections remain historical evidence, not substitutes for
+the integrated measurement. The throughput/P99 acceptance targets remain open.
 
 | Measurement | Reference product | Dependency interpretation |
 |---|---|---|
-| Public/no optional adapters | Actual PR base, currently `c001c292b458a05eda96ca9e6a4959d29339b39d` | Both measured active graphs retain exact registry pins; the unused SQLx lock differences are recorded |
+| Public/no optional adapters | Original integration PR #20 main base, `c001c292b458a05eda96ca9e6a4959d29339b39d` | Both measured active graphs retain exact registry pins; the unused SQLx lock differences are recorded |
 | Active auth/cache/SQLite/schema | Immutable security-only PR #17 head `f56a625a609195d864c7de05d15f1adadcfacfe2` when the requested base is exactly `c001c292` | Control and combined candidate both use the patched SQLx/SQLite graph; this is not a direct unchanged-main active comparison |
 | Equivalent raw active reference | Same candidate workspace and locked SQLx 0.9.1/libsqlite3-sys 0.40.0 | Native Axum remains independent of APIKit; the same bounded workload/parity checks run |
 | Enabled-unused optional features | Combined candidate default versus selected feature | Same-job feature cost; cross-job timings are not causal speedup evidence |
 
 PR #17's control changes SQLx 0.8.6 to 0.9.1, libsqlite3-sys 0.30.1 to 0.40.0
 and the affected dependency graph, including RSA 0.10.0 on the optional MySQL
-line. Those security changes are intentionally present in both active managed
-variants. Their effect relative to old-main active SQL is **not measured** by
-this comparison. The selection is limited to that exact historical base SHA;
+line. The SQLx/SQLite security pins are identical in both active managed
+variants and raw SQLite. The MySQL/RSA change belongs to all-feature build,
+lock and audit coverage; the active SQLite workload does not exercise MySQL.
+The security update's effect relative to old-main active SQL is **not measured**
+by this comparison. The selection is limited to that exact historical base SHA;
 later bases are used directly and unexpected active pin/source/checksum drift
 still fails. The job summary, `comparison-basis.json`, baseline audit and each
 `build.json` retain the requested and measured revisions.
@@ -47,6 +48,406 @@ because its new optional SQLite link cannot coexist with old main's optional
 native SQLite link. The raw reference is still built and measured from the
 candidate workspace. Both workspace manifests and the narrow reconciliation
 are archived. No baseline product source or active dependency pin is rewritten.
+
+## Combined revision measurement — f9a826f
+
+The integrated product measured here is
+`f9a826f1b2bbada624464148f6eae1d681f0f933`, from
+[run 48627550002](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550002).
+All nine performance jobs passed, including 23 parser/math tests and the
+unchanged locked-resolution and formatting gates. A successful performance
+workflow establishes valid execution, not acceptance of the throughput/P99
+goals. The allocation reduction is retained, but four of five public
+scenarios and active SQLite are outside the raw-Axum bounds; the remaining
+raw-relative scenarios are inconclusive.
+
+The checked-out product revision is recorded in every `build.json`; artifact
+names use GitHub's synthetic PR merge SHA. A later documentation-only commit
+does not change this measured product, its tests, harness, manifests, locks or
+workflow. The incomplete earlier integration runs are not substituted for this
+run.
+
+These public results compare PR #20's original main base `c001c292`; active results compare
+the immutable security-only control `f56a625`. Both active managed variants
+and the native SQLite fixture use SQLx 0.9.1 / libsqlite3-sys 0.40.0. The
+security update's effect relative to unchanged main's SQLx 0.8.6 is not isolated
+by these active results. The comparison boundaries and rejected dependency-drift
+conditions above remain in force.
+
+These are release-profile measurements with Rust/Cargo 1.100.1, LLVM 23.1.5
+and the recorded Linux runner environment. Builds use `opt-level=3`,
+`debug=1` and no target-CPU or LTO override. Rust 1.95.0 is the separately tested
+MSRV, not the compiler used to produce these performance samples. Each public
+or active comparison uses nine paired five-second trials after two-second
+warmups, balanced variant/scenario ordering, two server workers, two client
+workers and 16 clients. Optional-feature and runtime-metrics comparisons use
+eight paired trials with the same durations. Startup/RSS figures are observed
+medians; paired throughput/P99/CPU intervals resample complete trials with
+10,000 bootstrap draws and seed 1729, rather than treating requests as
+independent experiments. Effect point estimates are medians of paired trial
+percentage changes, not ratios of the unpaired medians in the observation
+tables.
+
+The classification requires the complete throughput interval to stay above
+−3% and the complete P99 interval below +5%. `outside_targets` means at least
+one interval lies wholly beyond its limit; `inconclusive` preserves uncertainty.
+These are individual exploratory intervals without a multiple-comparison
+correction. A feature-versus-default classification does not close the
+roadmap's equivalent-Axum performance gate.
+
+
+### Public lifecycle, resources and runtime metrics
+
+`base` is PR #20's original main revision `c001c292`; `head` is the combined
+`f9a826f`. The public audit reports identical active registry graphs and
+pins, with source/checksum integrity preserved. The full registry solutions
+differ because inactive security-related packages differ: 18 candidate-only
+inactive entries and 44 restored baseline inactive entries are recorded.
+None of those inactive differences is presented as a measured SQLx effect.
+
+| Variant | Scenario | RPS median [min, max] | P50 / P95 / P99 median ms | Server CPU us/request | Peak sampled RSS MiB | Client CPU % workers |
+|---|---|---|---|---|---|---|
+| raw | /plaintext, 0 resources | 37683 [34673, 39118] | 0.419 / 0.493 / 0.541 | 27.095 | 4.41 | 99.7 |
+| base | /plaintext, 0 resources | 31650 [29928, 34572] | 0.501 / 0.597 / 0.642 | 41.400 | 5.62 | 99.6 |
+| head | /plaintext, 0 resources | 33205 [30981, 35616] | 0.477 / 0.564 / 0.616 | 37.950 | 5.43 | 99.6 |
+| raw | /json, 0 resources | 37032 [35034, 38906] | 0.430 / 0.496 / 0.544 | 27.865 | 4.39 | 99.8 |
+| base | /json, 0 resources | 31584 [29633, 32581] | 0.503 / 0.587 / 0.654 | 42.626 | 5.61 | 99.7 |
+| head | /json, 0 resources | 33437 [30517, 35125] | 0.475 / 0.559 / 0.613 | 38.203 | 5.47 | 99.6 |
+| raw | /echo, 0 resources | 32802 [32279, 35358] | 0.485 / 0.566 / 0.618 | 36.588 | 4.38 | 99.7 |
+| base | /echo, 0 resources | 29924 [28801, 32057] | 0.536 / 0.627 / 0.712 | 47.710 | 5.62 | 99.5 |
+| head | /echo, 0 resources | 31586 [29142, 32508] | 0.504 / 0.599 / 0.665 | 45.046 | 5.39 | 99.6 |
+| raw | /resources, 0 resources | 37814 [34531, 38904] | 0.422 / 0.494 / 0.547 | 27.700 | 4.39 | 99.7 |
+| base | /resources, 0 resources | 31743 [29028, 40694] | 0.501 / 0.591 / 0.657 | 41.994 | 5.59 | 99.4 |
+| head | /resources, 0 resources | 32872 [30522, 35531] | 0.482 / 0.565 / 0.619 | 38.995 | 5.46 | 99.7 |
+| raw | /resources, 32 resources | 36472 [34639, 38397] | 0.439 / 0.503 / 0.548 | 28.147 | 4.39 | 99.7 |
+| base | /resources, 32 resources | 33208 [29536, 34743] | 0.480 / 0.581 / 0.627 | 40.620 | 5.67 | 99.6 |
+| head | /resources, 32 resources | 32089 [31195, 35433] | 0.493 / 0.575 / 0.623 | 39.635 | 5.48 | 99.7 |
+
+**Paired candidate effects against main and raw Axum:**
+
+| Candidate / reference | Scenario | Throughput change % [95% CI] | P99 change % [95% CI] | CPU/request change % [95% CI] | Target observation |
+|---|---|---|---|---|---|
+| head / raw | /plaintext, 0 resources | -12.10 [-15.04, -4.45] | +12.59 [+6.33, +19.97] | +42.02 [+31.48, +43.44] | outside_targets |
+| head / base | /plaintext, 0 resources | +6.18 [-4.43, +9.89] | -4.59 [-10.84, +7.79] | -10.96 [-12.93, -1.49] | inconclusive |
+| head / raw | /json, 0 resources | -7.91 [-15.08, -5.94] | +12.56 [+8.63, +17.43] | +36.21 [+32.28, +42.19] | outside_targets |
+| head / base | /json, 0 resources | +8.45 [+3.39, +10.69] | -5.27 [-9.17, +1.97] | -10.89 [-13.59, -9.55] | within_targets |
+| head / raw | /echo, 0 resources | -3.82 [-15.45, -2.97] | +8.11 [+3.69, +19.69] | +22.92 [+17.37, +33.95] | inconclusive |
+| head / base | /echo, 0 resources | +4.03 [-1.47, +8.47] | -6.28 [-9.79, -1.76] | -7.31 [-9.41, +1.41] | within_targets |
+| head / raw | /resources, 0 resources | -11.61 [-15.51, -9.79] | +11.68 [+9.70, +17.75] | +42.07 [+35.99, +45.89] | outside_targets |
+| head / base | /resources, 0 resources | +4.44 [+0.19, +8.43] | -8.30 [-11.90, -1.67] | -7.49 [-9.74, -5.77] | within_targets |
+| head / raw | /resources, 32 resources | -8.14 [-16.86, -4.12] | +9.63 [-0.39, +19.39] | +37.65 [+32.34, +48.05] | outside_targets |
+| head / base | /resources, 32 resources | +1.28 [-6.06, +7.95] | -4.61 [-8.34, +4.63] | -3.20 [-9.54, -0.75] | inconclusive |
+
+The main-relative `/json` and zero-resource throughput intervals favor the
+candidate, and the zero-resource P99 and CPU/request intervals also favor it.
+Against raw Axum, plaintext, JSON and both resource scenarios are outside the
+strict target; echo remains inconclusive. These outcomes keep the overall
+<3% throughput-loss / <5% P99-increase acceptance **open**.
+
+**DHAT allocation slopes:**
+
+| Variant | Path | Resources | Allocations/request | Allocated bytes/request |
+|---|---|---|---|---|
+| raw | /resources | 0 | 46.000 | 13096.000 |
+| base | /resources | 0 | 62.000 | 19220.000 |
+| head | /resources | 0 | 52.000 | 16922.000 |
+| raw | /resources | 32 | 46.000 | 13096.000 |
+| base | /resources | 32 | 62.000 | 19220.000 |
+| head | /resources | 32 | 52.000 | 16922.000 |
+
+The resource request removes 10 allocations (16.13%) and 2,298 allocated bytes
+(11.96%) relative to main. The zero/32-resource slopes are identical, retaining
+the earlier registry optimization. The combined 52 allocations / 16,922 bytes
+still exceed raw Axum's 46 / 13,096, so the reductions do not imply zero
+framework cost.
+
+**Separate Callgrind instruction slopes, zero resources:**
+
+| Variant | Path | Marginal instructions/request |
+|---|---|---|
+| raw | /resources | 27736.6 |
+| base | /resources | 48860.2 |
+| head | /resources | 43898.8 |
+
+The current-head simulated-instruction slope is 10.15% below main. It remains
+58.27% above raw Axum; this profile is not a CPU-cycle or latency estimate.
+
+**Fresh-process startup observations:**
+
+| Variant | Scenario | Process to listen median ms | Application initialization median ms | Ready RSS median MiB | Ready lifetime peak median MiB |
+|---|---|---|---|---|---|
+| raw | /plaintext, 0 resources | 1.326 | 0.220 | 3.73 | 3.73 |
+| base | /plaintext, 0 resources | 1.482 | 0.351 | 4.72 | 4.72 |
+| head | /plaintext, 0 resources | 1.475 | 0.329 | 4.70 | 4.70 |
+| raw | /json, 0 resources | 1.332 | 0.221 | 3.72 | 3.72 |
+| base | /json, 0 resources | 1.481 | 0.350 | 4.70 | 4.70 |
+| head | /json, 0 resources | 1.474 | 0.338 | 4.68 | 4.68 |
+| raw | /echo, 0 resources | 1.343 | 0.212 | 3.73 | 3.73 |
+| base | /echo, 0 resources | 1.481 | 0.352 | 4.72 | 4.72 |
+| head | /echo, 0 resources | 1.472 | 0.344 | 4.68 | 4.68 |
+| raw | /resources, 0 resources | 1.322 | 0.215 | 3.72 | 3.72 |
+| base | /resources, 0 resources | 1.486 | 0.350 | 4.70 | 4.70 |
+| head | /resources, 0 resources | 1.461 | 0.337 | 4.68 | 4.68 |
+| raw | /resources, 32 resources | 1.365 | 0.229 | 3.72 | 3.72 |
+| base | /resources, 32 resources | 1.670 | 0.522 | 4.77 | 4.77 |
+| head | /resources, 32 resources | 1.637 | 0.496 | 4.76 | 4.76 |
+
+The paired job's raw/main/head stripped executables are 1,601,264 /
+2,836,152 / 2,822,840 bytes, with 59 / 82 / 82 normal/build packages.
+Independent optional-feature jobs record a 2,821,976-byte default executable;
+both observations and their binary hashes are retained. Size deltas are
+calculated within the corresponding job, not by mixing these build contexts.
+
+**Exercised in-process metrics, separate eight-pair comparison:**
+
+| Variant | Scenario | RPS median [min, max] | P50 / P95 / P99 median ms | Server CPU us/request | Peak sampled RSS MiB | Client CPU % workers |
+|---|---|---|---|---|---|---|
+| head | /json, 0 resources | 33420 [31794, 34733] | 0.476 / 0.559 / 0.601 | 38.485 | 5.41 | 99.7 |
+| head-metrics | /json, 0 resources | 32202 [29843, 35241] | 0.495 / 0.586 / 0.622 | 39.801 | 5.48 | 99.7 |
+
+| Candidate / reference | Scenario | Throughput change % [95% CI] | P99 change % [95% CI] | CPU/request change % [95% CI] | Target observation |
+|---|---|---|---|---|---|
+| head-metrics / head | /json, 0 resources | -3.49 [-6.14, +0.30] | +3.54 [-1.95, +8.04] | +4.03 [+2.06, +7.05] | inconclusive |
+
+Metrics record a +4.03% CPU/request point effect with a positive interval;
+throughput/P99 target classification remains inconclusive. This is exercised
+in-process observation cost, separate from enabling a feature without using it.
+
+
+### Active auth, cache, SQLite and schema
+
+This job passed on the exact combined product and immutable PR #17 control.
+The audit reports identical active registry graphs, registry releases,
+sources and checksums, with no active additions, removals or pin drift.
+The control/head package counts are both 189 (raw: 180). Their stripped
+executables are 13,453,088 / 13,428,256 bytes; the raw executable is
+11,773,056 bytes. Differing lock digests reflect the recorded path-package
+and unmeasured-workspace reconciliation, not permitted active dependency drift.
+
+| Variant | Scenario | RPS median [min, max] | P50 / P95 / P99 median ms | Server CPU us/request | Peak sampled RSS MiB | Client CPU % workers |
+|---|---|---|---|---|---|---|
+| raw | /auth, 0 resources | 55257 [48715, 62824] | 0.284 / 0.332 / 0.442 | 17.336 | 11.89 | 99.7 |
+| control | /auth, 0 resources | 46965 [43664, 51452] | 0.337 / 0.387 / 0.446 | 27.745 | 13.38 | 99.5 |
+| head | /auth, 0 resources | 48615 [47343, 51975] | 0.325 / 0.379 / 0.481 | 25.889 | 12.84 | 99.5 |
+| raw | /cache, 0 resources | 54731 [53798, 62975] | 0.288 / 0.336 / 0.419 | 17.006 | 11.99 | 99.7 |
+| control | /cache, 0 resources | 49646 [45519, 53144] | 0.314 / 0.378 / 0.452 | 25.518 | 13.43 | 99.6 |
+| head | /cache, 0 resources | 50836 [47092, 55142] | 0.313 / 0.361 / 0.417 | 24.110 | 13.06 | 99.6 |
+| raw | /sql, 0 resources | 13769 [13459, 14072] | 1.144 / 1.261 / 1.445 | 89.306 | 12.60 | 43.3 |
+| control | /sql, 0 resources | 12540 [12123, 13184] | 1.269 / 1.422 / 1.635 | 101.810 | 14.25 | 40.5 |
+| head | /sql, 0 resources | 12935 [12357, 13068] | 1.233 / 1.370 / 1.606 | 98.604 | 13.89 | 40.6 |
+| raw | /schema, 0 resources | 51862 [46862, 55446] | 0.306 / 0.354 / 0.407 | 23.816 | 11.96 | 99.6 |
+| control | /schema, 0 resources | 47801 [45548, 49997] | 0.331 / 0.388 / 0.489 | 28.998 | 13.30 | 99.5 |
+| head | /schema, 0 resources | 49025 [45570, 53089] | 0.323 / 0.378 / 0.427 | 26.981 | 13.04 | 99.5 |
+
+**Paired candidate effects, with the reference named explicitly:**
+
+| Candidate / reference | Scenario | Throughput change % [95% CI] | P99 change % [95% CI] | CPU/request change % [95% CI] | Target observation |
+|---|---|---|---|---|---|
+| head / raw | /auth, 0 resources | -10.28 [-20.52, -0.57] | +7.49 [-21.28, +61.80] | +47.00 [+39.51, +56.98] | inconclusive |
+| head / control | /auth, 0 resources | +3.63 [+0.01, +8.35] | +0.84 [-22.10, +20.47] | -6.69 [-7.86, -1.34] | inconclusive |
+| head / raw | /cache, 0 resources | -9.43 [-15.96, -0.70] | +8.52 [-3.65, +20.97] | +44.01 [+37.62, +48.33] | inconclusive |
+| head / control | /cache, 0 resources | +3.89 [-4.34, +19.78] | -8.74 [-23.48, +3.25] | -5.53 [-14.53, +0.33] | inconclusive |
+| head / raw | /sql, 0 resources | -7.31 [-10.02, -5.13] | +3.96 [-22.98, +22.66] | +11.54 [+8.47, +14.01] | outside_targets |
+| head / control | /sql, 0 resources | +0.78 [-0.29, +4.17] | -1.59 [-30.53, +10.84] | -1.41 [-4.49, +0.63] | inconclusive |
+| head / raw | /schema, 0 resources | -4.25 [-7.39, -2.04] | +4.07 [-1.55, +10.36] | +12.10 [+9.67, +14.69] | inconclusive |
+| head / control | /schema, 0 resources | +2.08 [-0.92, +10.86] | -13.33 [-25.25, -0.80] | -9.06 [-9.66, -3.89] | within_targets |
+
+Schema's P99 and CPU/request intervals favor the combined product over the
+patched control; authentication's CPU/request interval also favors it.
+The schema-versus-control sample lies within the observational bounds.
+Against equivalent raw Axum, SQLite throughput is outside the target and the
+other three workloads remain inconclusive. In particular, the raw-relative
+auth/cache throughput point losses are retained, not replaced by the favorable
+control-relative points. None of these results measures the SQLx security
+upgrade's cost against old main.
+
+**Allocation slopes at zero registered resources:**
+
+| Path | Raw allocations / bytes per request | Security control allocations / bytes per request | Combined allocations / bytes per request |
+|---|---:|---:|---:|
+| /auth | 52.998 / 13271.936 | 81.992 / 21264.040 | 65.000 / 18613.000 |
+| /cache | 46.078 / 14056.690 | 60.082 / 21064.904 | 50.082 / 18758.904 |
+| /sql | 61.964 / 22645.752 | 75.972 / 32621.840 | 66.010 / 30331.072 |
+| /schema | 95.000 / 18110.360 | 100.000 / 23307.000 | 80.992 / 20524.040 |
+
+**Separate schema Callgrind profile:**
+
+| Variant | Path | Marginal instructions/request |
+|---|---|---|
+| raw | /schema | 63287.1 |
+| control | /schema | 77112.0 |
+| head | /schema | 72182.6 |
+
+The schema instruction slope is 6.39% lower than the security control,
+while remaining above raw Axum. Startup observations use a fresh process for
+every trial and prepare the complete active route set:
+
+| Variant | Scenario | Process to listen median ms | Application initialization median ms | Ready RSS median MiB | Ready lifetime peak median MiB |
+|---|---|---|---|---|---|
+| raw | /auth, 0 resources | 2.606 | 1.241 | 11.20 | 11.20 |
+| control | /auth, 0 resources | 3.173 | 1.766 | 12.38 | 12.38 |
+| head | /auth, 0 resources | 2.944 | 1.532 | 12.11 | 12.11 |
+| raw | /cache, 0 resources | 2.668 | 1.246 | 11.20 | 11.20 |
+| control | /cache, 0 resources | 3.150 | 1.770 | 12.40 | 12.40 |
+| head | /cache, 0 resources | 2.866 | 1.506 | 12.18 | 12.18 |
+| raw | /sql, 0 resources | 2.570 | 1.217 | 11.18 | 11.18 |
+| control | /sql, 0 resources | 3.131 | 1.762 | 12.31 | 12.31 |
+| head | /sql, 0 resources | 2.909 | 1.494 | 12.26 | 12.26 |
+| raw | /schema, 0 resources | 2.612 | 1.233 | 11.22 | 11.22 |
+| control | /schema, 0 resources | 3.172 | 1.764 | 12.21 | 12.21 |
+| head | /schema, 0 resources | 2.923 | 1.481 | 12.15 | 12.15 |
+
+For the schema trial group, observed application initialization changes from
+1.764 to 1.481 ms and process-to-listen from 3.172 to 2.923 ms. These medians
+support reporting the preparation cost separately; no confidence-qualified
+startup or total-memory reduction is inferred from them.
+
+
+### Enabled but unused features and build cost
+
+Each row below comes from its own job's default/enabled pair. Cross-job
+throughput, startup or build-time differences are not causal comparisons.
+The schema-only fixture leaves schema compilation uninstalled on its public
+routes, while the enabled dependency is still compiled. Its 528,328-byte
+increment is nonzero. The all-feature executable also links the explicitly
+supported active-adapter branch and its schema compiler, so its complete
+11,817,416-byte increment is not an unused-only library cost.
+
+| Feature | Normal/build packages | Stripped bytes | Extra stripped bytes versus default |
+|---|---:|---:|---:|
+| Default | 82 | 2,821,976 | — |
+| prometheus | 82 | 2,826,112 | +4,136 |
+| cache-memory | 97 | 2,839,824 | +17,848 |
+| auth-jwt | 128 | 2,849,384 | +27,408 |
+| http-client | 126 | 2,921,808 | +99,832 |
+| schema-validation | 122 | 3,350,304 | +528,328 |
+| all | 269 | 14,639,392 | +11,817,416 |
+
+| Enabled feature / same-job default | Throughput change % [95% CI] | P99 change % [95% CI] | CPU/request change % [95% CI] | Sample classification |
+|---|---:|---:|---:|---|
+| prometheus | +0.39 [-5.82, +6.84] | -3.33 [-6.22, +12.04] | -2.49 [-9.00, +10.10] | inconclusive |
+| cache-memory | +2.14 [-0.28, +6.16] | -1.42 [-6.92, +0.41] | +0.93 [-1.21, +6.25] | within_targets |
+| auth-jwt | +5.08 [-9.26, +12.35] | -6.40 [-17.16, +12.25] | +1.43 [-6.92, +8.37] | inconclusive |
+| http-client | -3.28 [-8.82, -0.14] | +5.46 [+1.02, +10.71] | +3.35 [+0.48, +5.73] | inconclusive |
+| schema-validation | +1.40 [+0.11, +4.43] | -2.59 [-9.01, -0.80] | +0.73 [-2.37, +4.76] | within_targets |
+| all | -1.16 [-6.82, +2.13] | +2.63 [-0.73, +14.91] | +4.84 [-0.85, +7.90] | inconclusive |
+
+The HTTP-client sample retains its negative throughput and positive P99/CPU
+effects. The cache-memory and schema-only samples lie within the observational
+bounds against their own defaults; the other four remain inconclusive.
+No universal optional-feature speedup or zero-cost claim follows. The clients
+used about 99.5–99.7% of their assigned CPU budget in these jobs, which further
+limits capacity claims.
+
+| Enabled feature | Process-to-listen ms, default → enabled | Application initialization ms, default → enabled | Ready RSS MiB, default → enabled |
+|---|---:|---:|---:|
+| prometheus | 1.367 → 1.394 | 0.338 → 0.345 | 4.70 → 4.68 |
+| cache-memory | 1.325 → 1.346 | 0.300 → 0.309 | 4.89 → 4.84 |
+| auth-jwt | 1.422 → 1.435 | 0.373 → 0.373 | 4.70 → 4.65 |
+| http-client | 1.467 → 1.502 | 0.379 → 0.380 | 4.67 → 4.66 |
+| schema-validation | 1.324 → 1.357 | 0.323 → 0.315 | 4.90 → 4.95 |
+| all | 1.529 → 1.911 | 0.357 → 0.407 | 4.64 → 7.29 |
+
+The default/all-feature job observed loaded sampled RSS medians of 5.41 /
+9.00 MiB, in addition to the readiness figures above. Build observations below
+retain the cache and build-order effects: a default build happens before its
+optional build and can populate artifacts that the second build reuses.
+The RSS field is the maximum completed compiler child's usage, not the
+concurrent process tree or total build memory. These numbers establish neither
+a controlled cold-build improvement nor a cold-build regression.
+
+| Feature | Cached build seconds, default → enabled | Maximum completed compiler-child RSS bytes, default → enabled |
+|---|---:|---:|
+| prometheus | 24.038 → 8.705 | 382,345,216 → 398,680,064 |
+| cache-memory | 25.565 → 10.301 | 380,055,552 → 449,961,984 |
+| auth-jwt | 23.026 → 16.025 | 381,091,840 → 445,575,168 |
+| http-client | 24.761 → 14.793 | 381,181,952 → 421,285,888 |
+| schema-validation | 25.519 → 20.164 | 379,502,592 → 629,239,808 |
+| all | 25.331 → 53.088 | 381,730,816 → 1,189,556,224 |
+
+
+### Current-run provenance and artifacts
+
+The managed fixture source hash is
+`73061a737d23a9341618a479f0ae2de958857de6fa95f1a6f136042bd2fc1f3d`
+on both managed revisions; the native fixture source hash is
+`50e9bb6013c800dfac38154365c9a023d4efa7dc3026dbc110890c7cf1653120`.
+The managed/raw fixture manifest hashes are respectively
+`f1539fa067bbe3fe02d20cf5f6a3e7594c727bff2e00186424f6d7dccfef2f53` /
+`cf977fc75fd0d5c9f0fb273651f292011a17025a87077188b09ca4763a6ac503`.
+
+| Executed graph | Cargo.lock SHA-256 |
+|---|---|
+| Candidate and native reference | `fbdd3c77478ef47e52b802d467e5e718b388f79af87dfc52fd632bf9a190e7f5` |
+| Public main after recorded workspace reconciliation | `f89f1bfa800db3c540fc4a0c644030273a8d2444edae9f07c6127e924c6a76cc` |
+| Active security control after recorded workspace reconciliation | `b168bbf80888a53f13e5eacf12cf05214b6c3e6d72b6714edd886471ce67f8ac` |
+
+| Measured executable | Unstripped executable SHA-256 |
+|---|---|
+| Public raw | `561133ada57ca4722706306d844cb44eea39775598a474c3f944a06f20aeb593` |
+| Public main | `98abe9b0fc14e2b2b35478d0d80a7729e54cadbba26c1804279439c44624d837` |
+| Public combined | `d944bcbdeae4fd96eee17ab668677252373b3d196b589682079b2496a8afb87b` |
+| Active raw | `e637341cbcd8a1618d25128922690e62e3b44dd4a09744eae724e731c9a9dbf3` |
+| Active security control | `f330719706511c99ec8ef500844b6d4a856d52797574b3e64a3bdbea8c6cd63b` |
+| Active combined | `196c27f621dfb8f3f61d302b2424f134324a54d6ab743c561ee8f18b3d8a54c1` |
+
+All 11 upload-reported ZIP digests below match GitHub's artifact metadata
+for run 48627550002 and head `f9a826f`. This is a log/metadata cross-check,
+not a claim of separately downloading and rehashing the ZIP bytes.
+The artifacts retain complete trial observations, environment records, exact
+build commands and flags, dependency graphs, both baseline manifests/locks,
+allocation stacks and instruction call trees. Current-head aggregate tables
+above come from the completed job logs and generated summaries.
+
+| Current-run evidence | Artifact | GitHub-published ZIP SHA-256 |
+|---|---|---|
+| Public runtime, metrics, startup and build | [16450040435](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550002/artifacts/16450040435) | `a1bc79bece2f6f67c1375bcb997c4e251434f9e6c8ed5804d71ca9d45d8bb840` |
+| Public DHAT allocations and stacks | [16448932291](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550002/artifacts/16448932291) | `85ffa0dbe8bcff40d8859f05743956154f14f54a904fece021204e24204121a6` |
+| Public Callgrind instructions and call trees | [16450250456](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550002/artifacts/16450250456) | `1bcf6d2dbdd63e92698d75715e6c2edcbbdf9341d831795251d8dcf544b18b09` |
+| Active runtime, startup, build and baseline audit | [16448641890](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550002/artifacts/16448641890) | `707ce5772059c004a9cd2e436dfaddb93d7c05a4af9e1da2752eae3398469a65` |
+| Active DHAT and Callgrind profiles | [16447497492](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550002/artifacts/16447497492) | `a15afcee79c6c22e6b62fd8e3cfb3bcd4d20404ffe565608728925665ca83dd6` |
+| Optional Prometheus | [16445388973](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550002/artifacts/16445388973) | `1074d358a1428b6e6258e6be161436c041fc4720f9ca2ff80ab61552e608a417` |
+| Optional memory cache | [16444719841](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550002/artifacts/16444719841) | `3124baaebf4d3f449312d90c0034d21a7c34daa788087f2f79385a043428908b` |
+| Optional JWT | [16446237923](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550002/artifacts/16446237923) | `d934a6335d0669889b34287e00afb1e4fd454084601e377aa77c93bf4975b148` |
+| Optional HTTP client | [16446830667](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550002/artifacts/16446830667) | `82b16bc709b369cbc835f8bf9c728d2e5015744eacb0c57397471d08c7b08ae5` |
+| Optional schema validation | [16447475015](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550002/artifacts/16447475015) | `150a97da6340a4eacf1629bf1df37f0a47d557445eddc3bc3683ce7100e2fb7d` |
+| All features | [16446830814](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550002/artifacts/16446830814) | `b124b40bd57da63333caae73eb59cff11498d537b3fc1302efcd8f56f5c7f45e` |
+
+
+### Interpretation and remaining acceptance
+
+Allocation and simulated-instruction slopes are observations of the executed
+profiles. They are not RSS, CPU cycles or uninstrumented request latency.
+Public DHAT uses N=2,000 / 2N=4,000 requests; active DHAT uses N=500 /
+2N=1,000. Public Callgrind uses N=500 / 2N=1,000, while the active quick
+Callgrind profile covers `/schema` at N=250 / 2N=500. Every instrumented
+process uses 100 identical warmup requests and one keepalive client. Fixed
+startup allocations, cancellation-tree operations and per-stack attributions
+remain in the archived raw profiles; earlier source-PR attributions are not
+relabelled as freshly inspected current-head call graphs.
+
+The shared-runner driver is closed-loop and can be client-limited; it has
+coordinated-omission bias and does not establish an independent maximum server
+capacity or an overload SLO. CPU models and complete environment records are
+archived separately for each job. Individual intervals are exploratory, and
+the fixed trial count is retained even when a sample is unfavorable.
+
+The active performance fixture covers API-key authentication, a warmed memory
+cache, native SQLite and request/response schema validation. It does not
+benchmark the reference application's complete traffic/idempotency stack,
+live PostgreSQL/Redis load, TLS, HTTP/2 or a telemetry exporter. The separate
+real reference acceptance on this same product revision protects composed
+correctness, including ordinary-worker cache-loader drop/stack behavior; it
+does not extend these microbenchmarks' capacity claims.
+
+Dedicated hardware, an independent-capacity/open-loop generator, longer runs
+and production-duration soak remain open. Neither the combined performance
+target nor the reference application's 80% infrastructure-code-reduction
+target is declared complete. No security, cancellation, resource, schema or
+lockfile gate was weakened to obtain these measurements.
+
+The remaining sections preserve historical source-PR observations. They are
+not additional measurements of `f9a826f`.
 
 ## Measured follow-up — 9bb3ef4
 

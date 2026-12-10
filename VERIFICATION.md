@@ -11,10 +11,11 @@ Integration branch: `integration/pr-17-18-19`; base main:
 | #18 runtime costs | `80f48b94e6d4f35fa45747364d0cb1c6809087fe` | Rust, contract/SDK and performance all completed successfully |
 | #19 reference application | `f90e89abd96875cd2fe56a105a71cb5b51c79380` | Rust, reference, contract/SDK and performance all completed successfully |
 
-Those source results are not combined-head evidence. Combined locked-source,
-stable/MSRV, audit/license/SemVer, feature, SDK, real reference and benchmark
-workflows will run on the integration PR. Any failed gate and correction must
-remain recorded here; no pending, skipped or historical result counts as passed.
+Those source results are not combined-head evidence. The verified combined
+product revision is `f9a826f1b2bbada624464148f6eae1d681f0f933`. Its exact
+correctness and acceptance outcomes appear below; paired performance results
+are recorded separately in PERFORMANCE. Failed gates and corrections remain
+in the history; pending, skipped or historical results never count as passed.
 
 The execution environment could not start its terminal service. File integration
 uses reviewed source blobs and Git history; no local Cargo, rustfmt, service,
@@ -26,6 +27,126 @@ in its historical record below. The integrated reference requires all 20 local
 fixtures, including replay, with no known-limitation filtering. New results are
 recorded only after execution. Performance and >=80% infrastructure-reduction
 targets stay open.
+
+### Repository state during report finalization
+
+After the measured product completed CI, GitHub recorded
+[PR #20](https://github.com/ugur-murat-alt/ApiKit/pull/20) as merged by
+`ugur-murat-alt` at **2026-12-10 19:52:00 UTC** into
+`c59de8cda0474919a5ea8191118689716cd62321`. This authoring session did not
+issue a merge operation. The merge commit and measured product `f9a826f`
+have the exact same Git tree,
+`1070cffe02a31a8ad41a97204e37ffc52af9acde`.
+
+The final evidence update is therefore a separate Markdown-only follow-up from
+that current main, on `docs/pr-17-18-19-integration-results`. The recorded
+68-job results and measurements refer to `f9a826f`; they are not relabeled as
+a test run of the later documentation commit. Product source, tests, manifests,
+locks, workflows, fixtures, SDK consumers and benchmark inputs remain identical.
+The documentation follow-up is left unmerged.
+
+### Verified combined product — f9a826f
+
+Exact product revision:
+[`f9a826f1b2bbada624464148f6eae1d681f0f933`](https://github.com/ugur-murat-alt/ApiKit/commit/f9a826f1b2bbada624464148f6eae1d681f0f933).
+All **68/68 jobs passed**: 59 correctness, compatibility and acceptance jobs,
+plus nine performance measurement/provenance jobs. Passing the measurement
+workflow does **not** mean the throughput/P99 targets are met.
+
+| Workflow | Completed jobs | Scope |
+|---|---:|---|
+| [Rust CI 48627550117](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550117) | 51/51 | Linux/Windows workspace and independent crates, strict Clippy, feature combinations, native services, CLI drivers/generated projects and bounded lifecycle soak |
+| [Security/compatibility 48627550116](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550116) | 4/4 | Five tracked lock audits, product/reference license and source policies, actual Rust 1.95 on both platforms and three-crate Rust API comparison |
+| [Contract/SDK 48627550025](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550025) | 1/1 | Existing quickstart registry, compatibility and actual generated Rust/TypeScript clients |
+| [Orders reference 48627550004](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550004) | 3/3 | Source/lock/measurement gate plus complete Redis and Valkey application profiles |
+| [Performance 48627550002](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550002) | 9/9 | Public main/head pairs, active security-control/head pairs, six optional-feature jobs, separate allocation/instruction profiles and 11 uploaded evidence artifacts |
+
+Each reference backend reported **20/20 in-process and 20/20 local fixtures**,
+zero fixture skips/failures/runtime errors, actual local replay **201** and one
+stock effect. Each passed **33 explicit scenario groups** for the same bounded
+APIKit/raw-Axum business profile; these are not 66 distinct scenarios.
+The existing tenant/role, transactional audit/rollback, concurrency, dependency
+failure/recovery, process restart, quota and in-flight SQL graceful-drain gates
+remained enabled. The Redis job also passed real Rust/TypeScript SDK consumers,
+registry/snapshot/compatibility checks and actual CLI build/dev readiness/cleanup.
+Both reference profiles logged Rust 1.95.0. Exact reference and SDK job links
+are in [ADR 0019](docs/adr/0019-orders-inventory-reference.md).
+
+The new native authority/cleanup and cache-loader ownership regressions passed
+within the platform/feature suites. The existing explicitly provisioned
+coordination test, including the deterministic index-cutoff assertion, passed
+with [Redis 7.4](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550117/job/149442410534)
+and [Valkey 8](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550117/job/149442410631).
+Ordinary-suite service-test ignores are not successes; the dedicated jobs
+actually executed their provisioned cases.
+
+Actual Linux/Windows MSRV covers minimal facade, all product targets/features,
+reference and benchmark workspaces. Rust API tooling uses its separately pinned
+1.100.1 compiler: each of three crates reports 235 applicable checks passed and
+44 tool checks skipped. This does not erase the intentional native SQLx migration
+or prove behavioral compatibility. Duplicate-version and inherited GitHub action
+runtime deprecation warnings remain visible under existing policies; no
+warning-free dependency/tooling claim is made. See [ADR 0018](docs/adr/0018-security-release-stability.md)
+for exact compiler, audit and API evidence.
+
+| Application source | Infrastructure lines | Shared business lines | Total runtime-source lines |
+|---|---:|---:|---:|
+| APIKit reference | 1,333 | 628 | 1,961 |
+| Raw Axum reference | 1,440 | 628 | 2,068 |
+
+The arithmetic reductions are **7.43% infrastructure** and **5.17% total**.
+The **>=80% target is not met**; the comparison's explicit capability differences
+also prevent treating the ratio as full product equivalence. All eleven
+[ergonomics dispositions](docs/REFERENCE-API.md) remain explicit. Six general
+API/SDK gaps stay open, fixture/coordination cleanup remains application-owned,
+and VerifyFull migration TLS remains required.
+
+The earlier native stack aborts and Redis quota assertion failure are preserved
+below. Both current full profiles pass after the narrow fixes; the old quota
+log omitted status and implementation, so its exact causal attribution remains
+unknown. No failure is retrospectively rewritten as a passing run.
+
+### Combined performance evidence — f9a826f
+
+[Run 48627550002](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550002)
+completed all nine jobs with **Rust 1.100.1** on the exact product revision
+above. This is distinct from actual Rust 1.95 compatibility/acceptance evidence.
+The existing nine paired trials, balanced execution order, two-second warmup,
+five-second measured intervals and bootstrap effect intervals were retained.
+Full latency, CPU/RSS, allocation, instruction, binary/dependency, provenance
+and artifact-digest tables are in [PERFORMANCE](docs/PERFORMANCE.md).
+
+| Selected paired result | Throughput change, 95% interval | P99 change, 95% interval | Interpretation |
+|---|---:|---:|---|
+| Public resources, zero resources: head / actual main | +4.44% [+0.19, +8.43] | -8.30% [-11.90, -1.67] | Improvement against prior APIKit; does not establish raw-Axum target |
+| Public resources, zero resources: head / raw Axum | -11.61% [-15.51, -9.79] | +11.68% [+9.70, +17.75] | Outside targets |
+| Active SQLite: head / raw Axum | -7.31% [-10.02, -5.13] | +3.96% [-22.98, +22.66] | Outside targets on throughput |
+| Active schema: head / security-only control | +2.08% [-0.92, +10.86] | -13.33% [-25.25, -0.80] | Within targets relative to control only |
+
+Four of five public head/raw scenarios are outside targets; echo is
+inconclusive. Active SQLite is outside targets, while active auth, cache and
+schema head/raw comparisons remain inconclusive. **The <3% throughput-loss and
+<5% P99-growth goals are not closed.** Closed-loop client saturation and hosted
+runner variance limit throughput/capacity conclusions.
+
+Public DHAT resources allocations fall from **62 to 52/request**, and allocated
+bytes from **19,220 to 16,922/request**, at both zero and 32 resources. Separate
+Callgrind marginal instructions fall from **48,860.2 to 43,898.8/request**; these
+are simulated instructions, not release cycles or latency. Active control/head
+allocations fall from 81.992 to 65.000 for auth and 100.000 to 80.992 for schema.
+Unused schema feature cost remains **528,328 stripped bytes** (2,821,976 to
+3,350,304) and 40 normal/build dependency packages (82 to 122).
+
+Public comparisons use main `c001c292b458a05eda96ca9e6a4959d29339b39d`.
+Active comparisons use security-only #17
+`f56a625a609195d864c7de05d15f1adadcfacfe2` so raw/control/head share the patched
+SQLx 0.9.1 / libsqlite3-sys 0.40 graph. The security migration changes SQLx
+0.8.6 to 0.9.1, libsqlite3-sys 0.30.1 to 0.40.0 and optional MySQL RSA 0.9.10
+to 0.10.0. Active results **do not isolate the cost of that migration against
+old main**. Provenance records the baseline harness adaptation and inactive
+dependency differences; active pin drift still fails. Remote PostgreSQL,
+Redis/Valkey, JWT/OIDC and production-duration load are not covered by these
+microbenchmarks; their functional reference/service checks remain separate.
 
 ### Initial combined source gates — f908677
 
@@ -225,7 +346,7 @@ checks and the independent principal request. The old assertion recorded neither
 implementation kind nor actual status/elapsed time; it does not establish which
 side of that assertion failed. This incomplete historical diagnosis is retained,
 not rewritten as a fully passing reference run. New diagnostics preserve the
-same 4-second recovery bound, 150-ms polling and expected HTTP statuses.
+same four-second polling cutoff, 150-ms polling and expected HTTP statuses.
 
 Source inspection identified a distinct exact-millisecond inconsistency:
 the coordination sorted-set cleanup removed scores **less than or equal to**

@@ -142,3 +142,33 @@ therefore cannot substitute for all twenty local fixtures. Job-owned generated
 SDK output is reset before regeneration; symlinks and arbitrary output overwrite
 remain forbidden. Fresh job and per-invocation reports prevent cached historical
 success or failure markers from being attributed to the current candidate.
+
+### Recorded combined-source acceptance
+
+At source commit `f9a826f1b2bbada624464148f6eae1d681f0f933`,
+[reference run 48627550004](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550004)
+passed its source, Redis and Valkey jobs using the recorded Rust 1.95.0 compiler.
+Each backend passed all **20 in-process and 20 local fixtures**, with zero skips,
+failures or runtime errors, and **33 explicit scenario groups**. The local replay
+returned 201 and its teardown proved one stock effect. Both application profiles
+passed their existing dependency/quota recovery and bounded in-flight SQL drain
+assertions. These are repeated backend profiles, not 66 distinct scenarios.
+
+The Redis job also passed real generated Rust/TypeScript SDK consumers against
+the owned PostgreSQL-backed application, registry/snapshot/compatibility gates,
+and the CLI build/dev readiness and cleanup checks. This does not close the
+documented typed-header or referenced-query generator gaps.
+
+The earlier catalog stack abort and `33bfcbe` Redis quota-recovery failure remain
+in the verification history. The latter did not record its HTTP status, so its
+exact cause is unknown; success after the independently justified expiry-boundary
+correction does not prove that historical failure's cause. The original gates,
+deadlines and fail-closed behavior remain enforced.
+
+The integrated count is **1,333 APIKit / 1,440 raw Axum infrastructure lines**,
+with **628 shared business lines** counted for each: **7.43% infrastructure** and
+**5.17% total runtime-source reduction**. The 80% target is not met and the
+declared capability differences remain. Runtime performance is evaluated in
+[PERFORMANCE](../PERFORMANCE.md), independently of source size. All eleven
+ergonomics dispositions above remain unchanged; the cache ownership repair does
+not add a typed loader-error contract or a new advanced module.

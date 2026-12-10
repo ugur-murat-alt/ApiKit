@@ -2,11 +2,14 @@
 
 ## Current integration — PRs #17, #18 and #19
 
-Base main: `c001c292b458a05eda96ca9e6a4959d29339b39d` (merged PR #16).
+Original integration base: `c001c292b458a05eda96ca9e6a4959d29339b39d` (merged PR #16).
 The separate `integration/pr-17-18-19` branch preserves source heads
 `f56a625` (security), `80f48b9` (runtime costs) and `f90e89a`
 (real orders/inventory reference). Their independent green workflows do not
 verify the combined revision; [VERIFICATION](VERIFICATION.md) records that evidence.
+GitHub subsequently records maintainer merge of #20 as `c59de8c`; its tree is
+identical to measured product `f9a826f`. The final evidence documents are a
+separate unmerged Markdown-only follow-up; exact repository state is in VERIFICATION.
 
 APIKit 0.3.0, Rust 1.95.0, SQLx 0.9.1 and the patched SQLite floor apply to the
 product, benchmark and reference dependency graphs. The existing request
@@ -23,6 +26,23 @@ security-only control for active SQLx workloads; the latter is PR #17's exact
 head, not old main. Security-mandated SQLx/SQLite/crypto dependency changes are
 reported with provenance. No advanced module, release or production-readiness
 claim is introduced.
+
+The composed product revision `f9a826f1b2bbada624464148f6eae1d681f0f933`
+passed [real reference acceptance](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550004)
+on actual Rust 1.95.0: each Redis/Valkey profile passed 33 scenario groups,
+20/20 in-process and 20/20 local fixtures, including 201 replay and one stock
+effect. Real Rust/TypeScript SDK consumers and the existing CLI build/dev flow
+also passed. Native cache-loader state and coordination expiry-boundary repairs
+retain ownership, quotas, deadlines and fail-closed checks; historical failed
+runs and the unknown cause of the earlier quota assertion remain recorded.
+
+The integrated application measurement is **1,333 / 1,440** infrastructure lines,
+plus **628** shared business lines per application: **7.43%** infrastructure and
+**5.17%** total runtime-source reduction. The >=80% goal remains unmet. Of the
+eleven reference findings, the local authority defect is fixed; six general
+API/SDK ergonomics gaps remain open. Fixture and disposable namespace ownership
+remain explicit application responsibilities, and verified migration TLS remains
+required. No additional advanced framework module is introduced.
 
 [Integration decisions and remaining issues](docs/INTEGRATION-PRS-17-18-19.md),
 [performance evidence](docs/PERFORMANCE.md), [reference findings](docs/REFERENCE-API.md)

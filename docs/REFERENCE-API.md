@@ -150,7 +150,43 @@ unknown claims or retry arbitrary transactions. The business ledger prevents
 duplicate orders if a previously completed replay record is absent; this is not
 proof of exactly-once distributed execution or Redis failover durability.
 
+## Integrated acceptance results
+
+Exact source commit `f9a826f1b2bbada624464148f6eae1d681f0f933` passed
+[reference run 48627550004](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550004)
+on the recorded Rust 1.95.0 compiler:
+
+| Service profile | In-process fixtures | Local HTTP fixtures | Explicit scenario groups |
+|---|---:|---:|---:|
+| [Redis](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550004/job/149442599153) | 20/20 | 20/20 | 33 |
+| [Valkey](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550004/job/149442599058) | 20/20 | 20/20 | 33 |
+
+Both profiles recorded zero fixture skips, failures or runtime errors, actual
+201 local replay and one stock effect. The existing acceptance gates also passed
+transaction rollback, tenant/business isolation, dependency and quota recovery,
+process restart with an empty cache namespace, and bounded graceful drain of an
+in-flight SQL write. The groups are the same bounded profile repeated across
+backends, not a claim of production failover coverage.
+
+The Redis job additionally passed registry export, snapshot/compatibility gates,
+unmodified generated Rust/TypeScript SDK compilation and real SQL-backed client
+acceptance, plus CLI build/dev readiness and cleanup. These results retain the
+eleven dispositions above: typed headers, generator export shapes and the other
+general API ergonomics remain open.
+
+The earlier catalog stack abort and `33bfcbe` Redis quota-recovery failure remain
+recorded in [VERIFICATION](../VERIFICATION.md). The old quota assertion lacked
+status detail, so its exact cause remains unknown. The later successful run
+includes the independently justified Redis expiry-boundary correction; that
+sequence alone does not prove the earlier failure's cause.
+
 ## Measurement interpretation
+
+The integrated measurement records **1,333 APIKit infrastructure lines** versus
+**1,440 raw Axum lines**, plus **628 shared business lines** for each. This is
+**7.43% infrastructure reduction** and **5.17% total runtime-source reduction**.
+The **80% target is not met**. These figures measure source size, not runtime
+speed or reduced security responsibilities.
 
 Both servers call exactly the same `orders-domain` functions and use the same
 schema and seed. Infrastructure counts include handlers' wiring, public contract
