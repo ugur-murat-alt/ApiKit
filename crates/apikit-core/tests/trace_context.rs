@@ -79,16 +79,30 @@ fn state_member_byte_and_value_bounds_are_enforced() {
         .map(|n| format!("v{n}=ok"))
         .collect::<Vec<_>>()
         .join(",");
-    assert!(TraceContext::parse(PARENT, Some(&state)).unwrap().tracestate().is_some());
-    assert!(TraceContext::parse(PARENT, Some(&format!("{state},v32=ok")))
+    assert!(TraceContext::parse(PARENT, Some(&state))
+        .unwrap()
+        .tracestate()
+        .is_some());
+    assert!(
+        TraceContext::parse(PARENT, Some(&format!("{state},v32=ok")))
+            .unwrap()
+            .tracestate()
+            .is_none()
+    );
+    let state = format!("v={}", "a".repeat(257));
+    assert!(TraceContext::parse(PARENT, Some(&state))
         .unwrap()
         .tracestate()
         .is_none());
-    let state = format!("v={}", "a".repeat(257));
-    assert!(TraceContext::parse(PARENT, Some(&state)).unwrap().tracestate().is_none());
     let state = "a".repeat(MAX_TRACESTATE_BYTES + 1);
-    assert!(TraceContext::parse(PARENT, Some(&state)).unwrap().tracestate().is_none());
-    assert_eq!(TraceContext::parse(PARENT, Some("  ,\t, a=x , 1tenant@system=y"))
+    assert!(TraceContext::parse(PARENT, Some(&state))
         .unwrap()
-        .tracestate(), Some("a=x,1tenant@system=y"));
+        .tracestate()
+        .is_none());
+    assert_eq!(
+        TraceContext::parse(PARENT, Some("  ,\t, a=x , 1tenant@system=y"))
+            .unwrap()
+            .tracestate(),
+        Some("a=x,1tenant@system=y")
+    );
 }

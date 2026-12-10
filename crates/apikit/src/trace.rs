@@ -1,7 +1,7 @@
 //! Opt-in in-process request diagnostics. Never automatically exposed to clients.
-use serde::Serialize;
 use crate::core::trace_context::{TraceContext, MAX_TRACESTATE_BYTES};
 use axum::http::{HeaderMap, HeaderValue};
+use serde::Serialize;
 use std::{
     sync::{Arc, Mutex},
     time::Instant,

@@ -33,7 +33,9 @@ pub struct SampleRevision(u64);
 impl SampleRevision {
     fn next() -> Result<Self, MetricsError> {
         NEXT_SAMPLE_REVISION
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| value.checked_add(1))
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
+                value.checked_add(1)
+            })
             .map(Self)
             .map_err(|_| MetricsError::RevisionExhausted)
     }
@@ -105,7 +107,10 @@ impl OperationOutcome {
     }
     /// Availability errors exclude expected client errors and abandoned calls.
     pub const fn is_error(self) -> bool {
-        matches!(self, Self::ServerError | Self::Deadline | Self::Rejected | Self::Failure)
+        matches!(
+            self,
+            Self::ServerError | Self::Deadline | Self::Rejected | Self::Failure
+        )
     }
 }
 
@@ -122,7 +127,11 @@ pub enum CacheEvent {
 }
 impl CacheEvent {
     pub const ALL: [Self; 6] = [
-        Self::Hit, Self::Miss, Self::Stored, Self::Invalidated, Self::LoadFailure,
+        Self::Hit,
+        Self::Miss,
+        Self::Stored,
+        Self::Invalidated,
+        Self::LoadFailure,
         Self::CapacityRejected,
     ];
     pub const fn as_str(self) -> &'static str {
@@ -149,7 +158,10 @@ pub enum ResilienceEvent {
 }
 impl ResilienceEvent {
     pub const ALL: [Self; 5] = [
-        Self::Attempt, Self::Retry, Self::CircuitRejected, Self::BulkheadRejected,
+        Self::Attempt,
+        Self::Retry,
+        Self::CircuitRejected,
+        Self::BulkheadRejected,
         Self::AttemptTimeout,
     ];
     pub const fn as_str(self) -> &'static str {
@@ -287,7 +299,12 @@ pub enum MetricsError {
 /// must be synchronous and nonblocking. They must not retain an unbounded queue.
 /// Sink failures and unwinding panics are isolated and counted by the registry.
 pub trait MetricsSink: Send + Sync + 'static {
-    fn record(&self, kind: OperationKind, name: &str, event: MetricEvent) -> Result<(), MetricSinkError>;
+    fn record(
+        &self,
+        kind: OperationKind,
+        name: &str,
+        event: MetricEvent,
+    ) -> Result<(), MetricSinkError>;
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 #[error("metric sink unavailable")]
@@ -296,12 +313,25 @@ pub struct MetricSinkError;
 #[derive(Clone, Copy, Debug)]
 pub enum MetricEvent {
     Started,
-    Finished { duration: Duration, outcome: OperationOutcome },
-    Pool { sample: PoolSample, revision: SampleRevision },
+    Finished {
+        duration: Duration,
+        outcome: OperationOutcome,
+    },
+    Pool {
+        sample: PoolSample,
+        revision: SampleRevision,
+    },
     Cache(CacheEvent),
     Resilience(ResilienceEvent),
-    ResilienceState { sample: ResilienceSample, revision: SampleRevision },
-    ResourceState { state: ResourceMetricState, changed: bool, revision: SampleRevision },
+    ResilienceState {
+        sample: ResilienceSample,
+        revision: SampleRevision,
+    },
+    ResourceState {
+        state: ResourceMetricState,
+        changed: bool,
+        revision: SampleRevision,
+    },
 }
 
 #[derive(Clone)]
@@ -316,7 +346,9 @@ struct MetricsInner {
 }
 impl fmt::Debug for Metrics {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Metrics").field("capacity", &self.inner.capacity).finish_non_exhaustive()
+        f.debug_struct("Metrics")
+            .field("capacity", &self.inner.capacity)
+            .finish_non_exhaustive()
     }
 }
 impl Metrics {
@@ -341,16 +373,29 @@ impl Metrics {
     }
     /// Idempotent registration of a deployment-time name. Registration must not
     /// happen on request data; a full catalog rejects new names without eviction.
-    pub fn operation(&self, kind: OperationKind, name: &str) -> Result<OperationMetrics, MetricsError> {
-        if name.is_empty() || name.len() > MAX_METRIC_NAME_BYTES || !name.bytes().all(|byte| {
-            byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.' | b'/' | b'{' | b'}' | b':' | b'*' | b' ')
-        }) {
+    pub fn operation(
+        &self,
+        kind: OperationKind,
+        name: &str,
+    ) -> Result<OperationMetrics, MetricsError> {
+        if name.is_empty()
+            || name.len() > MAX_METRIC_NAME_BYTES
+            || !name.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric()
+                    || matches!(
+                        byte,
+                        b'_' | b'-' | b'.' | b'/' | b'{' | b'}' | b':' | b'*' | b' '
+                    )
+            })
+        {
             return Err(MetricsError::InvalidName);
         }
         let mut catalog = lock(&self.inner.series);
         let key = (kind, name.to_owned());
         if let Some(series) = catalog.get(&key) {
-            return Ok(OperationMetrics { series: series.clone() });
+            return Ok(OperationMetrics {
+                series: series.clone(),
+            });
         }
         if catalog.len() >= self.inner.capacity {
             return Err(MetricsError::Capacity);
@@ -369,7 +414,10 @@ impl Metrics {
     /// different instants; there is no global stop-the-world sampling lock.
     pub fn snapshot(&self) -> MetricsSnapshot {
         MetricsSnapshot {
-            operations: lock(&self.inner.series).values().map(|series| series.snapshot()).collect(),
+            operations: lock(&self.inner.series)
+                .values()
+                .map(|series| series.snapshot())
+                .collect(),
             sink_failures: self.inner.sink_failures.load(Ordering::Relaxed),
         }
     }
@@ -403,8 +451,17 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 impl Series {
     fn emit(&self, event: MetricEvent) {
         if let Some(sink) = &self.sink {
-            if !matches!(catch_unwind(AssertUnwindSafe(|| sink.record(self.kind, &self.name, event))), Ok(Ok(()))) {
-                let _ = self.sink_failures.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| Some(value.saturating_add(1)));
+            if !matches!(
+                catch_unwind(AssertUnwindSafe(
+                    || sink.record(self.kind, &self.name, event)
+                )),
+                Ok(Ok(()))
+            ) {
+                let _ = self.sink_failures.fetch_update(
+                    Ordering::Relaxed,
+                    Ordering::Relaxed,
+                    |value| Some(value.saturating_add(1)),
+                );
             }
         }
     }
@@ -414,7 +471,10 @@ impl Series {
             let mut state = lock(&self.state);
             state.active = state.active.saturating_sub(1);
             state.outcomes[outcome as usize] = state.outcomes[outcome as usize].saturating_add(1);
-            let bucket = LATENCY_BUCKETS_SECONDS.iter().position(|bound| seconds <= *bound).unwrap_or(LATENCY_BUCKETS_SECONDS.len());
+            let bucket = LATENCY_BUCKETS_SECONDS
+                .iter()
+                .position(|bound| seconds <= *bound)
+                .unwrap_or(LATENCY_BUCKETS_SECONDS.len());
             state.buckets[bucket] = state.buckets[bucket].saturating_add(1);
             state.sum_seconds = (state.sum_seconds + seconds).min(f64::MAX);
             state.max_seconds = state.max_seconds.max(seconds);
@@ -423,13 +483,25 @@ impl Series {
     }
     fn snapshot(&self) -> OperationSnapshot {
         let state = lock(&self.state);
-        let completed = state.outcomes.iter().fold(0_u64, |sum, count| sum.saturating_add(*count));
-        let errors = OperationOutcome::ALL.iter().filter(|outcome| outcome.is_error()).fold(0_u64, |sum, outcome| sum.saturating_add(state.outcomes[*outcome as usize]));
+        let completed = state
+            .outcomes
+            .iter()
+            .fold(0_u64, |sum, count| sum.saturating_add(*count));
+        let errors = OperationOutcome::ALL
+            .iter()
+            .filter(|outcome| outcome.is_error())
+            .fold(0_u64, |sum, outcome| {
+                sum.saturating_add(state.outcomes[*outcome as usize])
+            });
         let mut cumulative = 0_u64;
-        let cumulative_buckets = state.buckets.iter().map(|count| {
-            cumulative = cumulative.saturating_add(*count);
-            cumulative
-        }).collect();
+        let cumulative_buckets = state
+            .buckets
+            .iter()
+            .map(|count| {
+                cumulative = cumulative.saturating_add(*count);
+                cumulative
+            })
+            .collect();
         OperationSnapshot {
             kind: self.kind,
             name: self.name.to_string(),
@@ -461,12 +533,19 @@ pub struct OperationMetrics {
 }
 impl fmt::Debug for OperationMetrics {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("OperationMetrics").field("kind", &self.series.kind).field("name", &self.series.name).finish()
+        f.debug_struct("OperationMetrics")
+            .field("kind", &self.series.kind)
+            .field("name", &self.series.name)
+            .finish()
     }
 }
 impl OperationMetrics {
-    pub fn kind(&self) -> OperationKind { self.series.kind }
-    pub fn name(&self) -> &str { &self.series.name }
+    pub fn kind(&self) -> OperationKind {
+        self.series.kind
+    }
+    pub fn name(&self) -> &str {
+        &self.series.name
+    }
     pub fn start(&self) -> OperationObservation {
         let started = Instant::now();
         {
@@ -475,9 +554,15 @@ impl OperationMetrics {
             state.active = state.active.saturating_add(1);
         }
         self.series.emit(MetricEvent::Started);
-        OperationObservation { metrics: self.clone(), started, finished: false }
+        OperationObservation {
+            metrics: self.clone(),
+            started,
+            finished: false,
+        }
     }
-    pub fn snapshot(&self) -> OperationSnapshot { self.series.snapshot() }
+    pub fn snapshot(&self) -> OperationSnapshot {
+        self.series.snapshot()
+    }
     pub fn record_pool(&self, sample: PoolSample) -> Result<(), MetricsError> {
         self.require_kind(OperationKind::Sql)?;
         let sample = sample.validate()?;
@@ -517,12 +602,17 @@ impl OperationMetrics {
             state.resilience_state = Some(sample);
             revision
         };
-        self.series.emit(MetricEvent::ResilienceState { sample, revision });
+        self.series
+            .emit(MetricEvent::ResilienceState { sample, revision });
         Ok(())
     }
     /// Translate a caller-obtained native resilience snapshot without installing
     /// a sampler, changing the manager or recording request-specific labels.
-    pub fn record_dependency_snapshot(&self, sample: crate::resilience::DependencySnapshot, capacity: u64) -> Result<(), MetricsError> {
+    pub fn record_dependency_snapshot(
+        &self,
+        sample: crate::resilience::DependencySnapshot,
+        capacity: u64,
+    ) -> Result<(), MetricsError> {
         self.record_resilience_state(ResilienceSample {
             capacity,
             available: sample.available_permits as u64,
@@ -540,18 +630,28 @@ impl OperationMetrics {
         let (changed, revision) = {
             let mut state = lock(&self.series.state);
             let revision = SampleRevision::next()?;
-            let changed = state.resource_state.is_some_and(|previous| previous != value);
+            let changed = state
+                .resource_state
+                .is_some_and(|previous| previous != value);
             if changed {
                 state.resource_transitions = state.resource_transitions.saturating_add(1);
             }
             state.resource_state = Some(value);
             (changed, revision)
         };
-        self.series.emit(MetricEvent::ResourceState { state: value, changed, revision });
+        self.series.emit(MetricEvent::ResourceState {
+            state: value,
+            changed,
+            revision,
+        });
         Ok(())
     }
     fn require_kind(&self, kind: OperationKind) -> Result<(), MetricsError> {
-        if self.series.kind == kind { Ok(()) } else { Err(MetricsError::WrongKind) }
+        if self.series.kind == kind {
+            Ok(())
+        } else {
+            Err(MetricsError::WrongKind)
+        }
     }
 }
 
@@ -567,14 +667,18 @@ pub struct OperationObservation {
 impl OperationObservation {
     pub fn finish(mut self, outcome: OperationOutcome) {
         self.finished = true;
-        self.metrics.series.complete(self.started.elapsed(), outcome);
+        self.metrics
+            .series
+            .complete(self.started.elapsed(), outcome);
     }
 }
 impl Drop for OperationObservation {
     fn drop(&mut self) {
         if !self.finished {
             self.finished = true;
-            self.metrics.series.complete(self.started.elapsed(), OperationOutcome::Cancelled);
+            self.metrics
+                .series
+                .complete(self.started.elapsed(), OperationOutcome::Cancelled);
         }
     }
 }
@@ -603,7 +707,9 @@ pub struct OperationSnapshot {
     pub resource_transitions: u64,
 }
 impl OperationSnapshot {
-    pub fn outcome_count(&self, outcome: OperationOutcome) -> u64 { self.outcomes[outcome as usize] }
+    pub fn outcome_count(&self, outcome: OperationOutcome) -> u64 {
+        self.outcomes[outcome as usize]
+    }
     /// Cumulative availability-error fraction. Client errors and cancellation
     /// are separate counters and intentionally excluded from the numerator.
     pub fn error_ratio(&self) -> Option<f64> {
@@ -630,8 +736,17 @@ impl LatencyHistogram {
             return None;
         }
         let rank = ((self.count as f64 * quantile).ceil() as u64).max(1);
-        let bucket = self.cumulative_buckets.iter().position(|count| *count >= rank)?;
-        Some(self.bounds_seconds.get(bucket).copied().unwrap_or(self.max_seconds).min(self.max_seconds))
+        let bucket = self
+            .cumulative_buckets
+            .iter()
+            .position(|count| *count >= rank)?;
+        Some(
+            self.bounds_seconds
+                .get(bucket)
+                .copied()
+                .unwrap_or(self.max_seconds)
+                .min(self.max_seconds),
+        )
     }
     pub fn percentiles(&self) -> LatencyPercentiles {
         LatencyPercentiles {

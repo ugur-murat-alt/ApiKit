@@ -22,7 +22,10 @@ use tokio::{
 };
 
 fn context() -> OperationContext {
-    OperationContext::new(Instant::now() + Duration::from_secs(5), CancellationToken::new())
+    OperationContext::new(
+        Instant::now() + Duration::from_secs(5),
+        CancellationToken::new(),
+    )
 }
 
 fn event() -> AuditEvent {
@@ -83,18 +86,18 @@ async fn default_redaction_applies_before_sink_serialization() {
     assert!(serialized.contains("[REDACTED]"));
     assert!(serialized.contains("document.update"));
     assert_eq!(records[0].record_version, 1);
-    assert_eq!(records[0].correlation.unwrap().trace_id.as_bytes().len(), 16);
+    assert_eq!(
+        records[0].correlation.unwrap().trace_id.as_bytes().len(),
+        16
+    );
 }
 
 #[tokio::test]
 async fn retaining_opaque_identifiers_is_explicit_and_debug_remains_redacted() {
     let sink = Arc::new(MemorySink::default());
-    let trail = AuditTrail::with_redaction(
-        sink.clone(),
-        1,
-        AuditRedaction::PreserveOpaqueIdentifiers,
-    )
-    .unwrap();
+    let trail =
+        AuditTrail::with_redaction(sink.clone(), 1, AuditRedaction::PreserveOpaqueIdentifiers)
+            .unwrap();
     trail.record(event(), &context()).await.unwrap();
     let records = sink.records.lock().unwrap();
     assert_eq!(records[0].actor_id.as_deref(), Some("private-user"));
@@ -105,7 +108,13 @@ async fn retaining_opaque_identifiers_is_explicit_and_debug_remains_redacted() {
 
 #[test]
 fn vocabulary_identity_and_capacity_are_bounded() {
-    for invalid in ["", "unsafe\ncode", "HTTP", "query?secret", "email@example.test"] {
+    for invalid in [
+        "",
+        "unsafe\ncode",
+        "HTTP",
+        "query?secret",
+        "email@example.test",
+    ] {
         assert_eq!(AuditCode::new(invalid), Err(AuditError::InvalidField));
     }
     assert!(AuditIdentifier::new("a".repeat(129)).is_err());
@@ -164,11 +173,20 @@ async fn capacity_rejection_has_no_queue_and_cancellation_releases_permit() {
     let writer = trail.clone();
     let write = tokio::spawn(async move { writer.record(event(), &operation).await });
     sink.started.notified().await;
-    assert_eq!(trail.record(event(), &context()).await, Err(AuditError::Capacity));
+    assert_eq!(
+        trail.record(event(), &context()).await,
+        Err(AuditError::Capacity)
+    );
     token.cancel();
-    assert_eq!(write.await.unwrap(), Err(AuditError::Operation(OperationError::Cancelled)));
+    assert_eq!(
+        write.await.unwrap(),
+        Err(AuditError::Operation(OperationError::Cancelled))
+    );
     sink.release.add_permits(1);
-    assert_eq!(trail.record(event(), &context()).await.unwrap().durability, AuditDurability::Durable);
+    assert_eq!(
+        trail.record(event(), &context()).await.unwrap().durability,
+        AuditDurability::Durable
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -177,11 +195,20 @@ async fn append_obeys_original_deadline_and_shutdown_can_resume() {
     let trail = AuditTrail::new(sink.clone(), 1).unwrap();
     let operation = context();
     let deadline = operation.deadline();
-    assert_eq!(trail.record(event(), &operation).await, Err(AuditError::Operation(OperationError::Deadline)));
+    assert_eq!(
+        trail.record(event(), &operation).await,
+        Err(AuditError::Operation(OperationError::Deadline))
+    );
     assert_eq!(Instant::now(), deadline);
-    assert_eq!(trail.shutdown(&operation).await, Err(AuditError::Operation(OperationError::Deadline)));
+    assert_eq!(
+        trail.shutdown(&operation).await,
+        Err(AuditError::Operation(OperationError::Deadline))
+    );
     assert!(trail.is_closed());
-    assert_eq!(trail.record(event(), &context()).await, Err(AuditError::Closed));
+    assert_eq!(
+        trail.record(event(), &context()).await,
+        Err(AuditError::Closed)
+    );
     // A new explicit shutdown budget can finish cleanup; it cannot turn the
     // previous timeout into evidence of a successful durable append.
     trail.shutdown(&context()).await.unwrap();
@@ -200,7 +227,10 @@ async fn shutdown_waits_for_accepted_writes_then_flushes_and_rejects_new_ones() 
     tokio::task::yield_now().await;
     assert!(trail.is_closed());
     assert_eq!(sink.flushed.load(Ordering::SeqCst), 0);
-    assert_eq!(trail.record(event(), &context()).await, Err(AuditError::Closed));
+    assert_eq!(
+        trail.record(event(), &context()).await,
+        Err(AuditError::Closed)
+    );
     sink.release.add_permits(1);
     write.await.unwrap().unwrap();
     stop.await.unwrap().unwrap();
@@ -227,7 +257,10 @@ impl AuditSink for FailedSink {
 #[tokio::test]
 async fn sink_failures_and_flush_failures_are_not_silent_success() {
     let trail = AuditTrail::new(Arc::new(FailedSink), 1).unwrap();
-    assert_eq!(trail.record(event(), &context()).await, Err(AuditError::Sink(AuditSinkError::OutcomeUnknown)));
+    assert_eq!(
+        trail.record(event(), &context()).await,
+        Err(AuditError::Sink(AuditSinkError::OutcomeUnknown))
+    );
     let resource = AuditResource::new(trail.clone(), Duration::from_secs(1)).unwrap();
     let handle = resource.start(&Registry::default()).await.unwrap();
     assert!(resource.stop(Arc::new(handle)).await.is_err());
@@ -241,10 +274,16 @@ async fn task_supervisor_can_own_audit_work_with_the_exact_job_deadline() {
     let mut supervisor = TaskSupervisor::with_owner("audit-delivery", 1).unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     let writer = trail.clone();
-    supervisor.spawn_until("document-audit", deadline, move |token| async move {
-        let operation = OperationContext::new(deadline, token);
-        writer.record(event(), &operation).await.map(|_| ()).map_err(|_| TaskFailure)
-    }).unwrap();
+    supervisor
+        .spawn_until("document-audit", deadline, move |token| async move {
+            let operation = OperationContext::new(deadline, token);
+            writer
+                .record(event(), &operation)
+                .await
+                .map(|_| ())
+                .map_err(|_| TaskFailure)
+        })
+        .unwrap();
     sink.appended.notified().await;
     let report = supervisor.reap();
     assert_eq!(report.completed, 1);
@@ -262,7 +301,10 @@ async fn already_cancelled_context_never_calls_sink() {
     let token = CancellationToken::new();
     token.cancel();
     let operation = OperationContext::new(Instant::now() + Duration::from_secs(1), token);
-    assert_eq!(trail.record(event(), &operation).await, Err(AuditError::Operation(OperationError::Cancelled)));
+    assert_eq!(
+        trail.record(event(), &operation).await,
+        Err(AuditError::Operation(OperationError::Cancelled))
+    );
     assert!(sink.records.lock().unwrap().is_empty());
 }
 
@@ -297,6 +339,9 @@ async fn cancellation_after_persistence_is_not_reported_as_success_or_retried() 
     });
     let trail = AuditTrail::new(sink.clone(), 1).unwrap();
     let operation = OperationContext::new(Instant::now() + Duration::from_secs(1), token);
-    assert_eq!(trail.record(event(), &operation).await, Err(AuditError::Operation(OperationError::Cancelled)));
+    assert_eq!(
+        trail.record(event(), &operation).await,
+        Err(AuditError::Operation(OperationError::Cancelled))
+    );
     assert_eq!(sink.commits.load(Ordering::SeqCst), 1);
 }

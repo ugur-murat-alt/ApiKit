@@ -19,8 +19,8 @@ mod trace;
 mod validation;
 
 pub use apikit_core as core;
-pub use apikit_core::{audit, metrics, trace_context};
 pub use apikit_core::trace_context::TraceContext;
+pub use apikit_core::{audit, metrics, trace_context};
 pub use app::*;
 pub use axum;
 pub use contract::{problem_schema, Contract, ResponseContract, SecurityScheme};

@@ -67,7 +67,10 @@ impl fmt::Debug for TraceContext {
             .field("trace_id", &self.trace_id)
             .field("span_id", &self.span_id)
             .field("sampled", &self.sampled)
-            .field("tracestate", &self.tracestate.as_ref().map(|_| "[REDACTED]"))
+            .field(
+                "tracestate",
+                &self.tracestate.as_ref().map(|_| "[REDACTED]"),
+            )
             .finish()
     }
 }
@@ -88,10 +91,7 @@ impl TraceContext {
     /// Unknown flags/extensions are not propagated. Invalid vendor state is
     /// discarded without discarding a valid parent. Oversized input is rejected
     /// before allocation; state is limited to 512 bytes and 32 list members.
-    pub fn parse(
-        traceparent: &str,
-        tracestate: Option<&str>,
-    ) -> Result<Self, TraceContextError> {
+    pub fn parse(traceparent: &str, tracestate: Option<&str>) -> Result<Self, TraceContextError> {
         let bytes = traceparent.as_bytes();
         if !(55..=MAX_TRACEPARENT_BYTES).contains(&bytes.len())
             || !bytes.is_ascii()
@@ -244,9 +244,9 @@ fn validated_tracestate(input: &str) -> Option<String> {
             || value.is_empty()
             || value.len() > 256
             || value.ends_with(' ')
-            || !value.bytes().all(|byte| {
-                (0x20..=0x7e).contains(&byte) && !matches!(byte, b',' | b'=')
-            })
+            || !value
+                .bytes()
+                .all(|byte| (0x20..=0x7e).contains(&byte) && !matches!(byte, b',' | b'='))
         {
             return None;
         }

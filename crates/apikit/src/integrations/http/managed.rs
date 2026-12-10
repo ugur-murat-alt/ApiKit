@@ -347,7 +347,9 @@ impl Resolve for DestinationResolver {
                     // Return one vetted address; do not race extra TCP sockets.
                     selected.get_or_insert(address);
                 }
-                selected.ok_or_else(|| Box::new(OutboundError::Transport) as Box<dyn std::error::Error + Send + Sync>)?
+                selected.ok_or_else(|| {
+                    Box::new(OutboundError::Transport) as Box<dyn std::error::Error + Send + Sync>
+                })?
             };
             Ok(Box::new(std::iter::once(address)) as Addrs)
         })
@@ -367,11 +369,7 @@ pub struct OutboundRequest {
 }
 
 impl OutboundRequest {
-    pub fn new(
-        destination: impl Into<String>,
-        method: Method,
-        path: impl Into<String>,
-    ) -> Self {
+    pub fn new(destination: impl Into<String>, method: Method, path: impl Into<String>) -> Self {
         Self {
             destination: destination.into(),
             method,
@@ -694,7 +692,10 @@ impl OutboundClient {
             .checked_add(self.inner.policy.timeout)
             .ok_or(OutboundError::InvalidPolicy)?;
         let context = context.child(deadline);
-        let parent = request.parent.clone().unwrap_or_else(TraceContext::new_root);
+        let parent = request
+            .parent
+            .clone()
+            .unwrap_or_else(TraceContext::new_root);
         let span = tracing::info_span!(
             "outbound.http",
             dependency = %destination.policy.name,
@@ -702,43 +703,87 @@ impl OutboundClient {
             trace_id = %parent.trace_id(),
         );
         let result = self
-            .within(&context, async {
-                let _request_permit = self.inner.requests.try_acquire().map_err(|_| OutboundError::Capacity)?;
-                let _active_call = ActiveCall::new(&self.inner.active_requests);
-                let _destination_permit = destination.permits.try_acquire().map_err(|_| OutboundError::Capacity)?;
-                let url = self.validate_request(&request, destination)?;
-                if let Some((dependency, retry_on)) = &destination.policy.resilience {
-                    let manager = self.inner.resilience.as_ref().ok_or(OutboundError::InvalidPolicy)?;
-                    let last_error = Mutex::new(None);
-                    let mode = if *retry_on == RetryOn::Never { OperationMode::Once } else { request.mode };
-                    let result = manager.execute(dependency, &context, mode, || async {
-                        match self.attempt(&request, destination, url.clone(), &parent).await {
-                            Ok(response) if *retry_on == RetryOn::TransportAndGateway
-                                && matches!(response.status.as_u16(), 502..=504) => {
-                                *last_error.lock().unwrap_or_else(|error| error.into_inner()) = Some(OutboundError::GatewayFailure);
-                                Err(AttemptError::Transient)
-                            }
+            .within(
+                &context,
+                async {
+                    let _request_permit = self
+                        .inner
+                        .requests
+                        .try_acquire()
+                        .map_err(|_| OutboundError::Capacity)?;
+                    let _active_call = ActiveCall::new(&self.inner.active_requests);
+                    let _destination_permit = destination
+                        .permits
+                        .try_acquire()
+                        .map_err(|_| OutboundError::Capacity)?;
+                    let url = self.validate_request(&request, destination)?;
+                    if let Some((dependency, retry_on)) = &destination.policy.resilience {
+                        let manager = self
+                            .inner
+                            .resilience
+                            .as_ref()
+                            .ok_or(OutboundError::InvalidPolicy)?;
+                        let last_error = Mutex::new(None);
+                        let mode = if *retry_on == RetryOn::Never {
+                            OperationMode::Once
+                        } else {
+                            request.mode
+                        };
+                        let result = manager
+                            .execute(dependency, &context, mode, || async {
+                                match self
+                                    .attempt(&request, destination, url.clone(), &parent)
+                                    .await
+                                {
+                                    Ok(response)
+                                        if *retry_on == RetryOn::TransportAndGateway
+                                            && matches!(response.status.as_u16(), 502..=504) =>
+                                    {
+                                        *last_error
+                                            .lock()
+                                            .unwrap_or_else(|error| error.into_inner()) =
+                                            Some(OutboundError::GatewayFailure);
+                                        Err(AttemptError::Transient)
+                                    }
+                                    Ok(response) => Ok(response),
+                                    Err(error) => {
+                                        let transient = *retry_on != RetryOn::Never
+                                            && matches!(
+                                                error,
+                                                OutboundError::Transport
+                                                    | OutboundError::TransportTimeout
+                                            );
+                                        *last_error
+                                            .lock()
+                                            .unwrap_or_else(|error| error.into_inner()) =
+                                            Some(error);
+                                        Err(if transient {
+                                            AttemptError::Transient
+                                        } else {
+                                            AttemptError::Permanent
+                                        })
+                                    }
+                                }
+                            })
+                            .await;
+                        match result {
                             Ok(response) => Ok(response),
-                            Err(error) => {
-                                let transient = *retry_on != RetryOn::Never
-                                    && matches!(error, OutboundError::Transport | OutboundError::TransportTimeout);
-                                *last_error.lock().unwrap_or_else(|error| error.into_inner()) = Some(error);
-                                Err(if transient { AttemptError::Transient } else { AttemptError::Permanent })
+                            Err(ResilienceError::Transient | ResilienceError::Permanent) => {
+                                let error = last_error
+                                    .lock()
+                                    .unwrap_or_else(|error| error.into_inner())
+                                    .take()
+                                    .unwrap_or(OutboundError::Transport);
+                                Err(error)
                             }
+                            Err(error) => Err(error.into()),
                         }
-                    }).await;
-                    match result {
-                        Ok(response) => Ok(response),
-                        Err(ResilienceError::Transient | ResilienceError::Permanent) => {
-                            let error = last_error.lock().unwrap_or_else(|error| error.into_inner()).take().unwrap_or(OutboundError::Transport);
-                            Err(error)
-                        }
-                        Err(error) => Err(error.into()),
+                    } else {
+                        self.attempt(&request, destination, url, &parent).await
                     }
-                } else {
-                    self.attempt(&request, destination, url, &parent).await
                 }
-            }.instrument(span))
+                .instrument(span),
+            )
             .await;
         if let Some(observation) = observation {
             observation.finish(metric_outcome(&result));
@@ -746,12 +791,22 @@ impl OutboundClient {
         result
     }
 
-    fn validate_request(&self, request: &OutboundRequest, destination: &RuntimeDestination) -> Result<Url, OutboundError> {
+    fn validate_request(
+        &self,
+        request: &OutboundRequest,
+        destination: &RuntimeDestination,
+    ) -> Result<Url, OutboundError> {
         if request.path.len() > MAX_URL_BYTES
             || !request.path.starts_with('/')
             || request.path.starts_with("//")
-            || request.path.bytes().any(|byte| byte.is_ascii_control() || byte == b'\\')
-            || !matches!(request.method.as_str(), "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS")
+            || request
+                .path
+                .bytes()
+                .any(|byte| byte.is_ascii_control() || byte == b'\\')
+            || !matches!(
+                request.method.as_str(),
+                "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS"
+            )
             || request.body.len() > self.inner.policy.max_request_bytes
             || request.headers.len() > 64
         {
@@ -759,15 +814,37 @@ impl OutboundClient {
         }
         let mut header_bytes = 0_usize;
         for (name, value) in &request.headers {
-            header_bytes = header_bytes.saturating_add(name.as_str().len()).saturating_add(value.len());
-            if matches!(name.as_str(), "host" | "connection" | "proxy-authorization" | "proxy-connection" | "transfer-encoding" | "content-length" | "upgrade" | "te" | "trailer" | "traceparent" | "tracestate" | "baggage" | "accept-encoding" | "referer") {
+            header_bytes = header_bytes
+                .saturating_add(name.as_str().len())
+                .saturating_add(value.len());
+            if matches!(
+                name.as_str(),
+                "host"
+                    | "connection"
+                    | "proxy-authorization"
+                    | "proxy-connection"
+                    | "transfer-encoding"
+                    | "content-length"
+                    | "upgrade"
+                    | "te"
+                    | "trailer"
+                    | "traceparent"
+                    | "tracestate"
+                    | "baggage"
+                    | "accept-encoding"
+                    | "referer"
+            ) {
                 return Err(OutboundError::InvalidRequest);
             }
         }
         if header_bytes > MAX_HEADER_BYTES {
             return Err(OutboundError::InvalidRequest);
         }
-        let url = destination.policy.origin.join(&request.path).map_err(|_| OutboundError::InvalidRequest)?;
+        let url = destination
+            .policy
+            .origin
+            .join(&request.path)
+            .map_err(|_| OutboundError::InvalidRequest)?;
         if !same_origin(&url, &destination.policy.origin) || !clean_url(&url) {
             return Err(OutboundError::EgressDenied);
         }
@@ -784,7 +861,11 @@ impl OutboundClient {
         let observation = destination.attempts.as_ref().map(OperationMetrics::start);
         let result = async {
             for hop in 0..=self.inner.policy.max_redirects {
-                let _connection = self.inner.connections.try_acquire().map_err(|_| OutboundError::ConnectionCapacity)?;
+                let _connection = self
+                    .inner
+                    .connections
+                    .try_acquire()
+                    .map_err(|_| OutboundError::ConnectionCapacity)?;
                 let context = if destination.policy.forward_tracestate {
                     parent.child()
                 } else {
@@ -802,7 +883,8 @@ impl OutboundClient {
                 let mut headers = request.headers.clone();
                 inject_trace_context(&mut headers, &context);
                 headers.insert(ACCEPT_ENCODING, HeaderValue::from_static("identity"));
-                let mut response = destination.client
+                let mut response = destination
+                    .client
                     .request(request.method.clone(), url.clone())
                     .headers(headers)
                     .body(request.body.clone())
@@ -812,23 +894,33 @@ impl OutboundClient {
                     .map_err(transport_error)?;
                 let status = response.status();
                 span.record("status", status.as_u16());
-                if self.inner.policy.max_redirects > 0 && matches!(status.as_u16(), 301 | 302 | 303 | 307 | 308) {
-                    if request.method != Method::GET && request.method != Method::HEAD || !request.body.is_empty() {
+                if self.inner.policy.max_redirects > 0
+                    && matches!(status.as_u16(), 301 | 302 | 303 | 307 | 308)
+                {
+                    if request.method != Method::GET && request.method != Method::HEAD
+                        || !request.body.is_empty()
+                    {
                         return Err(OutboundError::RedirectDenied);
                     }
                     if hop == self.inner.policy.max_redirects {
                         return Err(OutboundError::RedirectLimit);
                     }
                     let mut locations = response.headers().get_all(LOCATION).iter();
-                    let location = locations.next()
+                    let location = locations
+                        .next()
                         .and_then(|value| value.to_str().ok())
                         .filter(|value| value.len() <= MAX_URL_BYTES)
                         .ok_or(OutboundError::RedirectDenied)?;
                     if locations.next().is_some() {
                         return Err(OutboundError::RedirectDenied);
                     }
-                    let next = url.join(location).map_err(|_| OutboundError::RedirectDenied)?;
-                    if !same_origin(&next, &destination.policy.origin) || !clean_url(&next) || next.as_str().len() > MAX_URL_BYTES {
+                    let next = url
+                        .join(location)
+                        .map_err(|_| OutboundError::RedirectDenied)?;
+                    if !same_origin(&next, &destination.policy.origin)
+                        || !clean_url(&next)
+                        || next.as_str().len() > MAX_URL_BYTES
+                    {
                         return Err(OutboundError::RedirectDenied);
                     }
                     url = next;
@@ -836,33 +928,63 @@ impl OutboundClient {
                     // another hop; headers never leave the configured origin.
                     continue;
                 }
-                if response.headers().get_all(CONTENT_ENCODING).iter().any(|value| !value.as_bytes().eq_ignore_ascii_case(b"identity")) {
+                if response
+                    .headers()
+                    .get_all(CONTENT_ENCODING)
+                    .iter()
+                    .any(|value| !value.as_bytes().eq_ignore_ascii_case(b"identity"))
+                {
                     return Err(OutboundError::UnsupportedEncoding);
                 }
-                if response.content_length().is_some_and(|length| length > self.inner.policy.max_response_bytes as u64) {
+                if response
+                    .content_length()
+                    .is_some_and(|length| length > self.inner.policy.max_response_bytes as u64)
+                {
                     return Err(OutboundError::ResponseTooLarge);
                 }
                 // Native parsing happens before this check; this bounds the
                 // retained headers, not the transport parser's allocation.
                 if response.headers().len() > 64
-                    || response.headers().iter().fold(0_usize, |total, (name, value)| {
-                        total.saturating_add(name.as_str().len()).saturating_add(value.len())
-                    }) > MAX_HEADER_BYTES
+                    || response
+                        .headers()
+                        .iter()
+                        .fold(0_usize, |total, (name, value)| {
+                            total
+                                .saturating_add(name.as_str().len())
+                                .saturating_add(value.len())
+                        })
+                        > MAX_HEADER_BYTES
                 {
                     return Err(OutboundError::ResponseHeadersTooLarge);
                 }
                 let headers = response.headers().clone();
                 let mut body = Vec::new();
-                while let Some(chunk) = response.chunk().instrument(span.clone()).await.map_err(transport_error)? {
-                    if chunk.len() > self.inner.policy.max_response_bytes.saturating_sub(body.len()) {
+                while let Some(chunk) = response
+                    .chunk()
+                    .instrument(span.clone())
+                    .await
+                    .map_err(transport_error)?
+                {
+                    if chunk.len()
+                        > self
+                            .inner
+                            .policy
+                            .max_response_bytes
+                            .saturating_sub(body.len())
+                    {
                         return Err(OutboundError::ResponseTooLarge);
                     }
                     body.extend_from_slice(&chunk);
                 }
-                return Ok(OutboundResponse { status, headers, body });
+                return Ok(OutboundResponse {
+                    status,
+                    headers,
+                    body,
+                });
             }
             Err(OutboundError::RedirectLimit)
-        }.await;
+        }
+        .await;
         if let Some(observation) = observation {
             observation.finish(metric_outcome(&result));
         }
@@ -903,9 +1025,30 @@ fn metric_outcome(result: &Result<OutboundResponse, OutboundError>) -> Operation
         Ok(response) if response.status.is_server_error() => OperationOutcome::ServerError,
         Ok(response) if response.status.is_client_error() => OperationOutcome::ClientError,
         Ok(_) => OperationOutcome::Success,
-        Err(OutboundError::Operation(OperationError::Cancelled) | OutboundError::Closed | OutboundError::Resilience(ResilienceError::Closed | ResilienceError::Operation(OperationError::Cancelled))) => OperationOutcome::Cancelled,
-        Err(OutboundError::Operation(OperationError::Deadline) | OutboundError::TransportTimeout | OutboundError::Resilience(ResilienceError::AttemptTimeout | ResilienceError::Operation(OperationError::Deadline))) => OperationOutcome::Deadline,
-        Err(OutboundError::Capacity | OutboundError::ConnectionCapacity | OutboundError::EgressDenied | OutboundError::InvalidRequest | OutboundError::RedirectDenied | OutboundError::RedirectLimit | OutboundError::Resilience(ResilienceError::Capacity | ResilienceError::CircuitOpen)) => OperationOutcome::Rejected,
+        Err(
+            OutboundError::Operation(OperationError::Cancelled)
+            | OutboundError::Closed
+            | OutboundError::Resilience(
+                ResilienceError::Closed | ResilienceError::Operation(OperationError::Cancelled),
+            ),
+        ) => OperationOutcome::Cancelled,
+        Err(
+            OutboundError::Operation(OperationError::Deadline)
+            | OutboundError::TransportTimeout
+            | OutboundError::Resilience(
+                ResilienceError::AttemptTimeout
+                | ResilienceError::Operation(OperationError::Deadline),
+            ),
+        ) => OperationOutcome::Deadline,
+        Err(
+            OutboundError::Capacity
+            | OutboundError::ConnectionCapacity
+            | OutboundError::EgressDenied
+            | OutboundError::InvalidRequest
+            | OutboundError::RedirectDenied
+            | OutboundError::RedirectLimit
+            | OutboundError::Resilience(ResilienceError::Capacity | ResilienceError::CircuitOpen),
+        ) => OperationOutcome::Rejected,
         Err(_) => OperationOutcome::Failure,
     }
 }
@@ -916,7 +1059,8 @@ impl From<OutboundError> for crate::ApiError {
             return error.into();
         }
         let (status, code, detail) = match error {
-            OutboundError::Operation(OperationError::Deadline) | OutboundError::TransportTimeout => (
+            OutboundError::Operation(OperationError::Deadline)
+            | OutboundError::TransportTimeout => (
                 StatusCode::GATEWAY_TIMEOUT,
                 "outbound_timeout",
                 "Outbound operation deadline exceeded.",
@@ -931,7 +1075,9 @@ impl From<OutboundError> for crate::ApiError {
                 "outbound_capacity",
                 "Outbound capacity exhausted.",
             ),
-            OutboundError::InvalidPolicy | OutboundError::UnknownDestination | OutboundError::InvalidRequest => (
+            OutboundError::InvalidPolicy
+            | OutboundError::UnknownDestination
+            | OutboundError::InvalidRequest => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "outbound_configuration",
                 "Outbound request configuration invalid.",
@@ -952,7 +1098,32 @@ mod tests {
 
     #[test]
     fn public_egress_rejects_special_use_and_tunnel_addresses() {
-        for value in ["0.0.0.0", "10.0.0.1", "100.64.0.1", "127.0.0.1", "169.254.1.1", "172.16.0.1", "192.168.1.1", "192.0.0.1", "192.0.2.1", "192.88.99.1", "198.18.0.1", "198.51.100.1", "203.0.113.1", "224.0.0.1", "255.255.255.255", "::", "::1", "::ffff:127.0.0.1", "fc00::1", "fe80::1", "64:ff9b::1", "2001:db8::1", "2002:7f00:1::", "3fff::1"] {
+        for value in [
+            "0.0.0.0",
+            "10.0.0.1",
+            "100.64.0.1",
+            "127.0.0.1",
+            "169.254.1.1",
+            "172.16.0.1",
+            "192.168.1.1",
+            "192.0.0.1",
+            "192.0.2.1",
+            "192.88.99.1",
+            "198.18.0.1",
+            "198.51.100.1",
+            "203.0.113.1",
+            "224.0.0.1",
+            "255.255.255.255",
+            "::",
+            "::1",
+            "::ffff:127.0.0.1",
+            "fc00::1",
+            "fe80::1",
+            "64:ff9b::1",
+            "2001:db8::1",
+            "2002:7f00:1::",
+            "3fff::1",
+        ] {
             assert!(!public_address(value.parse().unwrap()), "{value}");
         }
         for value in ["8.8.8.8", "1.1.1.1", "2606:4700:4700::1111"] {
@@ -962,7 +1133,15 @@ mod tests {
 
     #[test]
     fn origins_and_capacities_are_validated_without_network() {
-        for origin in ["http://example.com", "https://user:secret@example.com", "https://example.com/path", "https://example.com?secret=1", "https://example.com#fragment", "https://127.0.0.1", "https://[::1]"] {
+        for origin in [
+            "http://example.com",
+            "https://user:secret@example.com",
+            "https://example.com/path",
+            "https://example.com?secret=1",
+            "https://example.com#fragment",
+            "https://127.0.0.1",
+            "https://[::1]",
+        ] {
             assert!(Destination::https("service", origin, 1).is_err());
         }
         assert!(Destination::https("tenant/user", "https://example.com", 1).is_err());
@@ -977,8 +1156,18 @@ mod tests {
             hostname: "service.example".into(),
             address: Some("127.0.0.1".parse().unwrap()),
         };
-        let addresses: Vec<_> = resolver.resolve("service.example".parse().unwrap()).await.unwrap().collect();
-        assert_eq!(addresses, vec!["127.0.0.1:0".parse::<SocketAddr>().unwrap()]);
-        assert!(resolver.resolve("other.example".parse().unwrap()).await.is_err());
+        let addresses: Vec<_> = resolver
+            .resolve("service.example".parse().unwrap())
+            .await
+            .unwrap()
+            .collect();
+        assert_eq!(
+            addresses,
+            vec!["127.0.0.1:0".parse::<SocketAddr>().unwrap()]
+        );
+        assert!(resolver
+            .resolve("other.example".parse().unwrap())
+            .await
+            .is_err());
     }
 }

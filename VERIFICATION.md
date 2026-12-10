@@ -4,7 +4,11 @@
 
 Base main after merged PR #8: `82c80d3b99e07bc6f110a76e2e79f4282f157c5d`. Branch: `feat/observability-outbound-operations`. This slice adds ADR 0013 and the [operational guide](docs/OBSERVABILITY-OUTBOUND.md); it does not inherit green status from earlier integration runs.
 
-Source review and regression test definitions are complete enough to submit to CI; exact observed results are updated on the PR as checks finish. Local Cargo/rustfmt are unavailable, and no local build/check/test/clippy execution is claimed. The existing failed-gate correction artifact mechanism will supply any required generated lockfile/rustfmt corrections without weakening source checks. Seventeen feature configurations, all existing platform/workspace/CLI/SQL/cache gates and isolated telemetry tests remain required. No merge or package publication is authorized by this change.
+Exact-head results are tracked on [PR #10 checks](https://github.com/ugur-murat-alt/ApiKit/pull/10/checks); earlier integration results are not verification of this increment. The expanded workflow contains 28 jobs: one source gate, six Linux/Windows core/HTTP/workspace jobs, seventeen feature configurations and four PostgreSQL/MySQL/Redis/Valkey service jobs. Isolated telemetry rows execute native instrument/exposition tests; existing assertions and gates remain intact.
+
+Initial commit `4cba697` reached [run 48441072111](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48441072111). Its source gate correctly failed the new optional dependency lock and rustfmt checks; downstream jobs were skipped, not passed. CI-generated artifact `16352732056` was verified against SHA-256 `e29b389689d0cb1a37bdcf44b8e2d5eb43bc5dd5dc9da57aab55cfd950df2199` before applying its exact Cargo.lock/format corrections. The lock adds only `opentelemetry 0.31.0`; all 334 previous package versions/checksums remain, with no unrelated package changes.
+
+Local Cargo/rustfmt are unavailable, and no local build/check/test/clippy execution is claimed. Local work is source review, TOML/YAML and diff inspection, plus digest verification of CI-generated corrections. Tests/source presence, skipped jobs and the failed source gate are not passing evidence. No merge or package publication is performed; broader production/SDK/network/stress acceptance remains open.
 
 ## Historical integration — PRs #5, #6 and #7
 

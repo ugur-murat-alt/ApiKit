@@ -33,9 +33,9 @@ impl AuditIdentifier {
         let value = Zeroizing::new(value.into());
         if value.is_empty()
             || value.len() > MAX_IDENTIFIER_BYTES
-            || !value
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.' | b':'))
+            || !value.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.' | b':')
+            })
         {
             return Err(AuditError::InvalidField);
         }
@@ -246,7 +246,10 @@ impl fmt::Debug for AuditRecord {
             .field("tenant_id", &self.tenant_id.as_ref().map(|_| "[REDACTED]"))
             .field("action", &self.action)
             .field("resource_kind", &self.resource_kind)
-            .field("resource_id", &self.resource_id.as_ref().map(|_| "[REDACTED]"))
+            .field(
+                "resource_id",
+                &self.resource_id.as_ref().map(|_| "[REDACTED]"),
+            )
             .field("outcome", &self.outcome)
             .field("correlation", &self.correlation)
             .finish()
@@ -417,7 +420,12 @@ impl AuditTrail {
     pub async fn shutdown(&self, context: &OperationContext) -> Result<(), AuditError> {
         self.close();
         let drain = context
-            .run(self.inner.slots.clone().acquire_many_owned(self.inner.capacity))
+            .run(
+                self.inner
+                    .slots
+                    .clone()
+                    .acquire_many_owned(self.inner.capacity),
+            )
             .await?
             .map_err(|_| AuditError::Closed)?;
         context.run(self.inner.sink.flush(context)).await??;

@@ -12,7 +12,10 @@ fn duplicate_parents_are_ignored_and_multiple_state_fields_keep_order() {
     headers.append("traceparent", HeaderValue::from_static(PARENT));
     headers.append("tracestate", HeaderValue::from_static("rojo=one"));
     headers.append("tracestate", HeaderValue::from_static("congo=two"));
-    assert_eq!(extract_trace_context(&headers).unwrap().tracestate(), Some("rojo=one,congo=two"));
+    assert_eq!(
+        extract_trace_context(&headers).unwrap().tracestate(),
+        Some("rojo=one,congo=two")
+    );
     headers.append("traceparent", HeaderValue::from_static(PARENT));
     assert!(extract_trace_context(&headers).is_none());
 }
@@ -23,10 +26,19 @@ fn orphaned_invalid_or_oversized_state_does_not_escape_validation() {
     headers.insert("tracestate", HeaderValue::from_static("vendor=orphan"));
     assert!(extract_trace_context(&headers).is_none());
     headers.insert("traceparent", HeaderValue::from_static(PARENT));
-    headers.insert("tracestate", HeaderValue::from_str(&format!("vendor={}", "a".repeat(600))).unwrap());
-    assert!(extract_trace_context(&headers).unwrap().tracestate().is_none());
+    headers.insert(
+        "tracestate",
+        HeaderValue::from_str(&format!("vendor={}", "a".repeat(600))).unwrap(),
+    );
+    assert!(extract_trace_context(&headers)
+        .unwrap()
+        .tracestate()
+        .is_none());
     headers.insert("tracestate", HeaderValue::from_static("vendor=a,vendor=b"));
-    assert!(extract_trace_context(&headers).unwrap().tracestate().is_none());
+    assert!(extract_trace_context(&headers)
+        .unwrap()
+        .tracestate()
+        .is_none());
 }
 
 #[test]

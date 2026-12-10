@@ -310,18 +310,28 @@ impl Api {
             metrics: None,
         };
         let live_runtime = observed_runtime(
-            default_runtime.clone(), self.metrics.as_ref(),
-            "GET /health/live", Some("HEAD /health/live"),
+            default_runtime.clone(),
+            self.metrics.as_ref(),
+            "GET /health/live",
+            Some("HEAD /health/live"),
         )?;
         let ready_runtime = observed_runtime(
-            default_runtime.clone(), self.metrics.as_ref(),
-            "GET /health/ready", Some("HEAD /health/ready"),
+            default_runtime.clone(),
+            self.metrics.as_ref(),
+            "GET /health/ready",
+            Some("HEAD /health/ready"),
         )?;
         let not_found_runtime = observed_runtime(
-            default_runtime.clone(), self.metrics.as_ref(), "routing.not_found", None,
+            default_runtime.clone(),
+            self.metrics.as_ref(),
+            "routing.not_found",
+            None,
         )?;
         let method_runtime = observed_runtime(
-            default_runtime, self.metrics.as_ref(), "routing.method_not_allowed", None,
+            default_runtime,
+            self.metrics.as_ref(),
+            "routing.method_not_allowed",
+            None,
         )?;
         let mut router = Router::<AppState>::new();
         for route in self.routes {
@@ -347,7 +357,10 @@ impl Api {
             let head_label = (endpoint.method == crate::HttpMethod::Get)
                 .then(|| format!("HEAD {}", endpoint.path));
             let runtime = observed_runtime(
-                runtime, self.metrics.as_ref(), &label, head_label.as_deref(),
+                runtime,
+                self.metrics.as_ref(),
+                &label,
+                head_label.as_deref(),
             )?;
             router = router.route(&endpoint.path, managed_route(route.router, runtime));
         }
@@ -401,7 +414,8 @@ fn observed_runtime(
 ) -> Result<RequestRuntime, AppError> {
     if let Some(metrics) = metrics {
         let register = |name: &str| {
-            metrics.operation(OperationKind::Inbound, name)
+            metrics
+                .operation(OperationKind::Inbound, name)
                 .map_err(|_| AppError::Invalid("request metric catalog is invalid or full".into()))
         };
         runtime.metrics = Some(RequestMetricHandles {
