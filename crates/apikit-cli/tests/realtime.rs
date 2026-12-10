@@ -369,7 +369,10 @@ async fn successful_stream_without_exchange_is_incomplete_before_resource_start(
         .unwrap();
         assert_eq!(report.exit_code, 2);
         assert_eq!(report.skipped, 1);
-        assert_eq!(report.cases[0].error_code, Some("realtime_exchange_required"));
+        assert_eq!(
+            report.cases[0].error_code,
+            Some("realtime_exchange_required")
+        );
         assert_eq!(counts.starts.load(Ordering::SeqCst), 0);
         assert_eq!(counts.active.load(Ordering::SeqCst), 0);
     }
@@ -413,7 +416,9 @@ async fn negative_http_fixture_for_stream_still_exercises_middleware() {
         TestSuite::new().case(case),
         options(),
         RunnerServices::new(),
-    ).await.unwrap();
+    )
+    .await
+    .unwrap();
     assert_eq!(report.exit_code, 0);
     assert_eq!(report.cases[0].actual, Some(405));
     assert_eq!(counts.starts.load(Ordering::SeqCst), 1);

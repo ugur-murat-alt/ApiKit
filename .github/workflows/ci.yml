@@ -204,6 +204,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo check --locked -p apikit --all-targets --no-default-features --features "${{ matrix.features }}"
       # Workspace/all-feature builds can mask coupling to an unrelated adapter.
+      - name: Run independent realtime CLI contracts
+        if: ${{ matrix.features == 'websocket' || matrix.features == 'sse' || matrix.features == 'websocket,sse' }}
+        run: cargo test --locked -p apikit-cli --no-default-features --features "${{ matrix.features }}" --test realtime --lib
       - name: Verify isolated Redis TLS initialization
         if: ${{ matrix.features == 'cache-redis' }}
         run: cargo test --locked -p apikit --no-default-features --features cache-redis --test redis_tls

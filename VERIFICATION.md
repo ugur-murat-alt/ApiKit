@@ -1,16 +1,56 @@
 # APIKit verification
 
-## Realtime increment after PR #20 — candidate verification
+## Realtime increment after PR #20
 
 Baseline: `c59de8cda0474919a5ea8191118689716cd62321`.
 The optional WS/SSE source, lifecycle/tenant/queue tests, real local CLI exchanges,
 example and ADR 0022 are implemented on `feat/realtime-websocket-sse`.
-The local execution environment failed before any terminal command ran;
-no local Cargo/fmt/test success is claimed. Existing GitHub source correction,
-Rust, security/MSRV/API, contract, reference and performance workflows provide
-candidate evidence. Current candidate runs are pending; failures and subsequent
-reviewed corrections will be recorded here before review readiness.
+[PR #23](https://github.com/ugur-murat-alt/ApiKit/pull/23) records the current
+candidate and executed workflow outcomes; historical results below must not be
+treated as evidence for a later commit.
 
+The local execution environment failed before any terminal command ran.
+No local Cargo/fmt/test success is claimed. Existing GitHub source correction,
+Rust, security/MSRV/API, contract, reference and performance workflows provide
+candidate evidence. Generated corrections are reviewed and committed; their
+presence in an artifact never turns a failed gate green.
+
+### Reviewed source corrections
+
+Initial head `4a7630b` failed committed root-lock and formatting gates
+([Rust source](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48636291552/job/149473437576)).
+The benchmark parser also correctly rejected missing forwarding for the newly
+declared product features
+([benchmark source](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48636291754/job/149473437944)).
+The generated root lock and rustfmt output were applied together with the
+benchmark feature forwarding. Dependent skipped jobs did not count as passes.
+
+Head `02e52e7` passed the committed root-lock gate but exposed two remaining
+layouts in newly added CLI regression tests
+([source correction](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48637520542/job/149477819114)).
+Benchmark measurement regressions passed; its separate lockfile then correctly
+required the native WebSocket dependency graph
+([generated benchmark lock](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48637520360/job/149477817904)).
+The exact Cargo-produced benchmark lock and remaining rustfmt layouts were
+reviewed for the next candidate. The existing public API compatibility check
+passed on this head
+([compatibility job](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48637520565/job/149477818486));
+that result alone does not establish runtime or feature-combination correctness.
+
+The Windows Rust 1.95 MSRV job on `02e52e7` compiled the minimal facade, all
+workspace targets/features and the reference workspace; its final benchmark
+check stopped at the separate lock drift above
+([MSRV job](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48637520565/job/149477819382)).
+Compilation is not a substitute for executed behavioral tests.
+
+The acceptance surface includes owned native WS/SSE message exchange,
+HTTP/session deadline separation, verified tenant scope, credential expiry,
+queue backpressure, fair heartbeat/input scheduling, HEAD/Origin handling,
+supervisor capacity, body-drop/panic cancellation and resource shutdown order.
+The existing feature matrix also runs the CLI with WS-only, SSE-only and both
+transports so workspace feature unification cannot hide missing dependencies.
+Production TLS/proxy acceptance, online revocation, distributed delivery,
+message schema/SDK export and production-duration performance/soak remain open.
 
 ## Current integration — PRs #17, #18 and #19
 

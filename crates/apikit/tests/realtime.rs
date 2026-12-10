@@ -185,6 +185,10 @@ mod sse {
             .starts_with("text/event-stream"));
         let ordinary = router.oneshot(request("GET", "/ordinary")).await.unwrap();
         assert_eq!(ordinary.status(), StatusCode::OK);
+        assert_eq!(
+            to_bytes(ordinary.into_body(), 32).await.unwrap().as_ref(),
+            b"available"
+        );
         let bytes =
             tokio::time::timeout(Duration::from_secs(2), to_bytes(response.into_body(), 4096))
                 .await
@@ -240,6 +244,7 @@ mod sse {
             .await
             .unwrap();
         assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+        drop(denied);
         assert_eq!(calls.load(Ordering::SeqCst), 0);
         let accepted = router.oneshot(request("GET", "/events")).await.unwrap();
         assert_eq!(accepted.status(), StatusCode::OK);
@@ -287,6 +292,7 @@ mod sse {
             .await
             .unwrap();
         assert_eq!(denied.status(), StatusCode::SERVICE_UNAVAILABLE);
+        drop(denied);
         drop(first);
         // Reap cooperatively cancelled supervisor work; bounded and independent of wall-clock load.
         tokio::time::timeout(Duration::from_secs(1), async {
@@ -301,6 +307,7 @@ mod sse {
                     break;
                 }
                 assert_eq!(next.status(), StatusCode::SERVICE_UNAVAILABLE);
+                drop(next);
                 tokio::task::yield_now().await;
             }
         })
@@ -352,6 +359,7 @@ mod sse {
         forged.extensions_mut().insert(principal("tenant-b", None));
         let denied = router.clone().oneshot(forged).await.unwrap();
         assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
+        drop(denied);
         assert_eq!(calls.load(Ordering::SeqCst), 0);
         let response = router
             .oneshot(authenticated_request("/events"))
@@ -365,17 +373,24 @@ mod sse {
         running.shutdown().await.unwrap();
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn silent_authenticated_stream_ends_when_credential_expires() {
         let running = Api::new("sse-expiry")
             .authenticator(Verifier(principal(
                 "tenant-a",
-                Some(SystemTime::now() + Duration::from_millis(150)),
+                Some(SystemTime::now() + Duration::from_secs(5)),
             )))
             .sse::<Value, _, _>(
                 Endpoint::new(HttpMethod::Get, "/events", Access::Authenticated, 200),
-                policy(),
-                |_, _| async { std::future::pending::<Result<(), ConnectionError>>().await },
+                ConnectionPolicy {
+                    max_lifetime: Duration::from_secs(20),
+                    idle_timeout: Duration::from_secs(10),
+                    ..policy()
+                },
+                |_, connection| async move {
+                    let _connection = connection;
+                    std::future::pending::<Result<(), ConnectionError>>().await
+                },
             )
             .build()
             .await
@@ -386,19 +401,22 @@ mod sse {
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
-        let result = tokio::time::timeout(
-            Duration::from_millis(700),
-            to_bytes(response.into_body(), 4096),
-        )
-        .await;
+        let body = to_bytes(response.into_body(), 4096);
+        tokio::pin!(body);
         assert!(
-            result.is_ok(),
-            "credential expiry must terminate an otherwise silent stream"
+            tokio::time::timeout(Duration::from_secs(1), &mut body)
+                .await
+                .is_err(),
+            "the producer and stream must remain alive before credential expiry"
         );
+        tokio::time::timeout(Duration::from_secs(5), &mut body)
+            .await
+            .expect("credential expiry must precede the longer idle and connection limits")
+            .unwrap();
         running.shutdown().await.unwrap();
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn idle_stream_and_graceful_shutdown_are_bounded() {
         let running = Api::new("sse-idle")
             .sse::<Value, _, _>(
@@ -409,7 +427,10 @@ mod sse {
                     heartbeat_timeout: Duration::from_millis(20),
                     ..policy()
                 },
-                |_, _| async { std::future::pending::<Result<(), ConnectionError>>().await },
+                |_, connection| async move {
+                    let _connection = connection;
+                    std::future::pending::<Result<(), ConnectionError>>().await
+                },
             )
             .build()
             .await
@@ -420,12 +441,18 @@ mod sse {
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
-        assert!(tokio::time::timeout(
-            Duration::from_millis(500),
-            to_bytes(response.into_body(), 4096)
-        )
-        .await
-        .is_ok());
+        let body = to_bytes(response.into_body(), 4096);
+        tokio::pin!(body);
+        assert!(
+            tokio::time::timeout(Duration::from_millis(40), &mut body)
+                .await
+                .is_err(),
+            "a live producer must not close before the idle budget"
+        );
+        tokio::time::timeout(Duration::from_millis(200), &mut body)
+            .await
+            .expect("heartbeats must not reset the application idle timer")
+            .unwrap();
         let second = running
             .router()
             .oneshot(request("GET", "/events"))
