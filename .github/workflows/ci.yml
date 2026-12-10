@@ -30,8 +30,11 @@ jobs:
         if: ${{ failure() && steps.lock.outcome == 'failure' }}
         run: |
           cargo update --workspace
-          cargo update --manifest-path benchmarks/Cargo.toml --workspace
-          git diff -- Cargo.lock benchmarks/Cargo.lock
+          git diff -- Cargo.lock
+          # A raised native SQLite floor must also unlock the old benchmark
+          # links=sqlite3 choice; --workspace alone retains that incompatible pin.
+          cargo update --manifest-path benchmarks/Cargo.toml -p libsqlite3-sys
+          git diff -- benchmarks/Cargo.lock
       - name: Prepare formatted workspace
         if: ${{ failure() && steps.format.outcome == 'failure' }}
         run: cargo fmt --all
