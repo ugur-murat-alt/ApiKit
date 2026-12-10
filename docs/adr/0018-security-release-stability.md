@@ -36,7 +36,9 @@ do not establish a stable release or production deployment.
    in CI; keep stable runtime/feature/service verification separate.
 5. Use mature cargo-audit/cargo-deny tooling with committed configuration,
    explicit sources/licenses and narrowly justified, expiring advisory
-   exceptions. Keep dependency features narrow and locks reproducible. Do not
+   exceptions when required. Both advisory ignore lists are currently empty;
+   the SQLx update removes the former RSA exception. Keep dependency features
+   narrow and locks reproducible. Do not
    hide advisories by removing active-feature coverage or using broad ignores.
 6. Fix observed deprecated/lint usage and make facade/workspace warnings fail
    CI. Add Rust public API compatibility verification alongside existing
@@ -81,8 +83,11 @@ based on the newest stable runner.
 Dependency audit/license/MSRV/API gates add bounded CI cost. They reuse mature
 tools and existing verification rather than repeating large local builds.
 The independent performance workstream, benchmark algorithms and its acceptance
-criteria remain outside this change. Shared-runner performance results and
-green security tooling do not establish production readiness.
+criteria remain outside this change. The required SQLx update only changes its
+baseline dependency audit to reconcile releases inactive in both measured graphs;
+active pins and shared-release source/checksum integrity remain enforced, with
+both inactive differences recorded. Shared-runner performance results and green
+security tooling do not establish production readiness.
 
 ## Verification and follow-up
 

@@ -51,14 +51,39 @@ class MeasurementTests(unittest.TestCase):
     def test_baseline_audit_only_prunes_candidate_inactive_pins(self):
         common = ("common", "1.0.0", "registry+test", "abc")
         schema = ("schema", "2.0.0", "registry+test", "def")
-        self.assertEqual(prepare_baseline.audit_registry_pins([common], [common, schema], [common]), [schema])
+        self.assertEqual(prepare_baseline.audit_registry_pins([common], [common, schema], [common], [common]), ([schema], []))
         with self.assertRaises(ValueError):
-            prepare_baseline.audit_registry_pins([common], [common, schema], [common, schema])
+            prepare_baseline.audit_registry_pins([common], [common, schema], [common], [common, schema])
         for changed in (("common", "1.0.1", "registry+test", "abc"),
                         ("common", "1.0.0", "registry+test", "changed"),
                         ("common", "1.0.0", "registry+other", "abc")):
             with self.assertRaises(ValueError):
-                prepare_baseline.audit_registry_pins([changed], [common, schema], [common])
+                prepare_baseline.audit_registry_pins([changed], [common, schema], [changed], [common])
+
+    def test_inactive_driver_upgrade_keeps_both_measured_graphs_pinned(self):
+        common = ("runtime", "1.0.0", "registry+test", "abc")
+        old_driver = ("driver", "0.8.6", "registry+test", "old")
+        new_driver = ("driver", "0.9.1", "registry+test", "new")
+        baseline, candidate = [common, old_driver], [common, new_driver]
+        self.assertEqual(prepare_baseline.audit_registry_pins(baseline, candidate, [common], [common]),
+                         ([new_driver], [old_driver]))
+        active_other_major = ("driver", "1.0.0", "registry+test", "active")
+        active = [common, active_other_major]
+        self.assertEqual(prepare_baseline.audit_registry_pins(baseline + [active_other_major],
+                         candidate + [active_other_major], active, active), ([new_driver], [old_driver]))
+        for baseline_active, candidate_active in ((baseline, [common]), ([common], candidate)):
+            with self.assertRaises(ValueError):
+                prepare_baseline.audit_registry_pins(baseline, candidate, baseline_active, candidate_active)
+
+    def test_inactive_reconciliation_still_rejects_integrity_or_source_drift(self):
+        common = ("runtime", "1.0.0", "registry+test", "abc")
+        driver = ("driver", "0.9.1", "registry+test", "original")
+        for changed in (("driver", "0.9.1", "registry+test", "changed"),
+                        ("driver", "0.8.6", "registry+other", "older")):
+            with self.assertRaises(ValueError):
+                prepare_baseline.audit_registry_pins([common, changed], [common, driver], [common], [common])
+        with self.assertRaises(ValueError):
+            prepare_baseline.audit_registry_pins([common], [common], [common, driver], [common])
 
     def test_baseline_reconciles_only_unavailable_feature_forwarding(self):
         with tempfile.TemporaryDirectory() as temporary:

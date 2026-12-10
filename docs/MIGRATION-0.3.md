@@ -19,7 +19,7 @@ The native crate contains patched SQLite 3.54.1. The source checks its SQLite
 header version and the existing owned in-memory integration test checks the
 linked runtime version against the patched 3.54.0 floor. This test uses ordinary
 version queries and no malicious database/WAL fixture. The repository's bundled
-configuration is the verified target; custom system-library or SQLCipher builds
+configuration is the target of these checks; custom system-library or SQLCipher builds
 must separately verify the actually linked library and advisory status.
 
 ## Consumer changes

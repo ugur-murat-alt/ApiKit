@@ -15,7 +15,8 @@ Rust 1.95.0 is declared across the workspace. Dependency audit/license/source,
 MSRV and Rust public API gates complement existing platform/feature/contract CI.
 [Release policy](docs/RELEASE-POLICY.md), [supply-chain policy](docs/SUPPLY-CHAIN.md)
 and [ADR 0018](docs/adr/0018-security-release-stability.md) define the supported
-slice and reviewed exceptions. Exact candidate results remain in VERIFICATION.
+slice and exception policy. Current advisory ignore lists are empty. Exact
+candidate results remain in VERIFICATION.
 
 The review does not close production TLS/issuer, domain-policy, durable-outcome,
 load/soak or publication acceptance. Existing performance implementation and
@@ -78,7 +79,7 @@ The integration additionally checks the boundaries between these capabilities: f
 
 ## Phase 0: foundation and verification (P0)
 
-- [ ] Verification and release baseline (`partial`): combined Linux/Windows/default/all-feature/no-default checks, Clippy, locked resolution, formatting, CLI scenarios and PostgreSQL service tests passed. The independent optional-feature matrix and service gates are present; current combined-head results remain separate. ADR 0018 declares MSRV and dependency/license/public API gates; reviewed exceptions, candidate verification, performance acceptance and package-name/publication decisions remain open. Combined CI success does not establish release readiness.
+- [ ] Verification and release baseline (`partial`): the prior 0.2 integration passed combined Linux/Windows/default/all-feature/no-default checks, Clippy, locked resolution, formatting, CLI scenarios and PostgreSQL service tests. The independent optional-feature matrix and service gates are present; current candidate results remain separate. ADR 0018 declares MSRV and dependency/license/public API gates; candidate verification, future advisory review, performance acceptance and package-name/publication decisions remain open. Combined CI success does not establish release readiness.
 - [ ] Resource lifecycle (`partial`): DAG validation, typed handles, bounded waves, cancellation-safe startup, global startup/shutdown budgets, rollback and current state are implemented. ADR 0016 adds opt-in automatic in-place recovery/polling, finite attempts/backoff and hysteresis. Failed-start replacement/process restart, event delivery and production-scale stress/soak remain open.
 - [ ] Request lifecycle (`partial`): request IDs, single deadline, authorization, scoped capacity, input limits, validated extractors, normalized errors and bounded traces are implemented. ADR 0016 extends ownership/deadline/cancellation through response EOF/error/drop. Complete disconnect coverage, response byte quotas and blocking/CPU isolation remain open.
 - [ ] API builder/policy (`partial`): explicit access, fail-closed missing-provider/profile checks, typed restrictive overrides, route inventory, version/deprecation and contract validation are implemented. Complete resolved-policy export and an audited Axum escape-hatch contract remain open; lower-scope limits never relax authorization.

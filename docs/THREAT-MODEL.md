@@ -92,7 +92,8 @@ increment.
    unspecified; facade/workspace Clippy permitted warnings, including deprecated
    provider initialization. This change adds enforceable gates and removes the
    observed warnings. Tool success cannot substitute for source or deployment
-   review; narrowly documented dependency exceptions remain visible.
+   review; the package-specific license exception remains documented. Both
+   advisory ignore lists are empty after the SQLx update.
 4. **The first dependency gate found affected bundled SQLite.**
    [CI job 149213728941](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48564022056/job/149213728941)
    reported `libsqlite3-sys 0.30.1` under
@@ -104,9 +105,10 @@ increment.
    unpublished workspace to 0.3.0; native SQLx consumers must align dependencies.
    The SQLite feature checks the compile-time version floor, and its existing
    isolated in-memory regression also checks the linked version with
-   `SELECT sqlite_version()`. These are remediation sources and expected gates,
-   not a claim that the revised candidate has already passed CI. The earlier
-   failed dependency check remains recorded in VERIFICATION.
+   `SELECT sqlite_version()`. Exact candidate CI evidence and the earlier failed
+   dependency check are recorded separately in VERIFICATION. The regenerated
+   root and benchmark graphs also select `rsa 0.10.0`, and the former
+   RUSTSEC-2023-0071 advisory exception has been removed.
 
 The review found no confirmed broken auth/tenant/cache/idempotency isolation
 control in the inspected paths. This statement covers those paths and the
@@ -134,8 +136,10 @@ Before a stable public release, validate the actual TLS terminator, certificate
 chain/hostname/expiry and proxy reachability, production identity-provider/key
 rotation, application object policies, namespace ACL/noeviction/persistence,
 secret rotation/access and audit retention. Dedicated-load/CPU/memory/soak
-acceptance remains the performance workstream. This review did not change its
-benchmark implementation or acceptance criteria.
+acceptance remains the performance workstream. Benchmark workloads and acceptance
+criteria are unchanged. Only the dependency reconciliation needed for the SQLx
+upgrade permits inactive version differences, retaining exact active pins and
+shared-release source/checksum integrity in recorded baseline evidence.
 
 SQLite database and companion WAL files remain application-controlled inputs.
 Deployments overriding native linkage must verify the actual deployed SQLite

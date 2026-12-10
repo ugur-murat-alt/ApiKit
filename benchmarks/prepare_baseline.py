@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reconcile inactive feature declarations; forbid shared dependency pin drift."""
+"""Reconcile inactive features and versions; forbid active dependency pin drift."""
 import argparse
 import hashlib
 import json
@@ -66,18 +66,28 @@ def active_registry_solution(workspace):
     return [entry for entry in registry if entry[:2] in packages]
 
 
-def audit_registry_pins(baseline, candidate, candidate_active):
-    """Candidate lock pins are the control. Cargo may prune new inactive
-    packages unavailable on the base; it may not substitute any registry pin.
+def audit_registry_pins(baseline, candidate, baseline_active, candidate_active):
+    """Retain exact pins for both measured graphs. An optional driver upgrade
+    can require different inactive releases on the unchanged old product.
+    Shared releases still require equal source/checksum, even when inactive.
     Default graph differences are product cost, retained in separate evidence.
     """
     baseline, candidate = set(baseline), set(candidate)
-    if not baseline.issubset(candidate):
-        raise ValueError("baseline registry version/source/checksum differs from candidate")
-    pruned = candidate - baseline
-    if pruned.intersection(candidate_active):
-        raise ValueError("baseline removed candidate-active registry packages; explicit new baseline required")
-    return sorted(pruned)
+    baseline_active, candidate_active = set(baseline_active), set(candidate_active)
+    if not baseline_active.issubset(baseline) or not candidate_active.issubset(candidate):
+        raise ValueError("active dependency evidence is inconsistent with its lockfile")
+    for left, right in ((baseline, candidate), (candidate, baseline)):
+        for name, version, source, checksum in left:
+            same_name = [p for p in right if p[0] == name]
+            if same_name and source not in {p[2] for p in same_name}:
+                raise ValueError("shared registry package source differs from candidate")
+            same_release = {p for p in same_name if p[1] == version}
+            if same_release and (name, version, source, checksum) not in same_release:
+                raise ValueError("shared registry release source/checksum differs from candidate")
+    pruned, restored = candidate - baseline, baseline - candidate
+    if (pruned | restored).intersection(baseline_active | candidate_active):
+        raise ValueError("active registry pins differ; explicit new baseline required")
+    return sorted(pruned), sorted(restored)
 
 
 def main():
@@ -91,21 +101,26 @@ def main():
     validate_forwarded_features(args.candidate)
     removed_features = reconcile_forwarded_features(args.baseline)
     # Candidate lock was checked unchanged by benchmark-source. Cargo may adjust
-    # the old product's path dependency rows; existing registry pins must survive.
+    # the old product's path and inactive optional dependency rows. Pins used by
+    # either measured binary must survive, as must every shared release checksum.
     subprocess.run(["cargo", "update", "--workspace", "--manifest-path", str(args.baseline / "Cargo.toml")], check=True)
     baseline_registry, candidate_registry = registry_solution(base_lock), registry_solution(head_lock)
     baseline_active = active_registry_solution(args.baseline)
     candidate_active = active_registry_solution(args.candidate)
-    pruned = audit_registry_pins(baseline_registry, candidate_registry, candidate_active)
+    pruned, restored = audit_registry_pins(baseline_registry, candidate_registry,
+                                         baseline_active, candidate_active)
     baseline_packages, candidate_packages = path_packages(base_lock), path_packages(head_lock)
     changed = [name for name in sorted(set(baseline_packages) | set(candidate_packages))
                if baseline_packages.get(name) != candidate_packages.get(name)]
     shutil.copy2(base_lock, args.out / "Cargo.lock")
     shutil.copy2(args.baseline / "apikit/Cargo.toml", args.out / "baseline-fixture.toml")
     shutil.copy2(args.candidate / "apikit/Cargo.toml", args.out / "candidate-fixture.toml")
-    record = {"schema_version": 2, "registry_solution_identical": not pruned,
-              "common_registry_pins_identical": True,
+    record = {"schema_version": 3, "registry_solution_identical": not pruned and not restored,
+              "active_registry_pin_drift": False,
+              "shared_registry_release_integrity_identical": True,
+              "active_registry_graph_identical": baseline_active == candidate_active,
               "pruned_candidate_inactive_registry_packages": pruned,
+              "restored_baseline_inactive_registry_packages": restored,
               "removed_unavailable_baseline_feature_forwarding": removed_features,
               "baseline_active_registry_packages": baseline_active,
               "candidate_active_registry_packages": candidate_active,
