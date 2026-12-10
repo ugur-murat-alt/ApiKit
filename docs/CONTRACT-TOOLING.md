@@ -144,6 +144,13 @@ Repeated values, over-limit values and invalid present optional headers fail.
 Framework errors omit values; application rejection overrides must do so too.
 Authentication, media/transport-control headers remain in their existing APIs.
 
+Cache variation and idempotency fingerprints remain explicit policy choices.
+For a header that affects the response representation, add its `HeaderName` to
+`HttpCachePolicy::vary`; for one that affects the operation, add it to
+`IdempotencyPolicy::fingerprint_headers` before attaching the existing traffic
+policy. Header registration does not extend either list automatically. See
+[TRAFFIC](TRAFFIC.md) for the scope and key contracts.
+
 The exporter normalizes supported finite scalar/enum query aliases containing
 local references, including their optional null unions, without changing the
 runtime DTO. Bounded traversal preserves constraints and uses omission for

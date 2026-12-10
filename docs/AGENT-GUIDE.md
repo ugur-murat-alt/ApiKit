@@ -91,6 +91,13 @@ not enter framework error text. Authentication and transport-control headers
 remain with their existing mechanisms. A schema describes the HTTP string and
 the application parser must enforce its domain constraints.
 
+Choose cache and replay identity explicitly: include a representation-dependent
+header in `HttpCachePolicy::vary`, or an operation-dependent header in
+`IdempotencyPolicy::fingerprint_headers`, before attaching the existing traffic
+rule. Typed registration and pre-cache validation do not automatically add
+headers to those lists; two valid values can still require different entries.
+These are public policy fields, not fluent builder methods; see [TRAFFIC](TRAFFIC.md).
+
 See the real [`ClientLabel`, `ViewMode` and `contract_echo`
 example](../examples/quickstart/src/main.rs) and
 [runtime regressions](../crates/apikit/tests/request_headers.rs). Both generated

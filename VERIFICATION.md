@@ -81,6 +81,34 @@ Dependent runtime jobs were skipped, not passed. See
 [Rust 48642113339](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48642113339)
 and [Reference 48642112878](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48642112878).
 
+### Genuine orders export and SDK acceptance — d1c7453
+
+[Contract/SDK 48642541375](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48642541375)
+and [Security/compatibility 48642541197](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48642541197)
+completed successfully. Both [reference profiles](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48642541168)
+passed 33 real business/failure/drain checks, all 20 in-process plus 20 local
+fixtures, and the existing dev lifecycle. Redis passed both unmodified SDK
+generators, both typed consumer compilations and actual SQL application calls.
+Its compatibility gate passed with the explicitly reviewed existing-header
+correction; the raw oasdiff report remains `compatible: false`, with exactly one
+finding. The previously unintended nullable-query finding is absent.
+
+The only failing reference step was the still-old committed snapshot. The exact
+CI export is now adopted, not reconstructed: artifact ZIP SHA-256
+`c309defbf7e74b0c1da7cbb25f01ab74c7391a04b7ca6966e23c78dd653cfdf0`,
+orders snapshot SHA-256
+`cb06102296c863a26086d136851e5e48b297b7e40fba80cc4e968495e409baab`.
+The exported `min_price` parameter was independently compared with the actual
+base snapshot and is identical, including nullable metadata. Generic breaking
+rules, raw reports, base provenance and unrelated-finding rejection are retained.
+
+[Linux generated projects 149496067952](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48642541177/job/149496067952)
+and [Windows 149496068010](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48642541177/job/149496068010)
+passed the three actual templates and all seven corrected watch cycles. Full to
+partial selection, unchanged-content saves, failure retention and deletion/shared
+fallback used the original embedded test runner. Final candidate outcomes after
+the snapshot import are recorded in [PR #22](https://github.com/ugur-murat-alt/ApiKit/pull/22).
+
 ## Historical integration — PRs #17, #18 and #19
 
 Integration branch: `integration/pr-17-18-19`; base main:

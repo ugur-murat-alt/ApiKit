@@ -3427,6 +3427,22 @@
       },
       "post": {
         "operationId": "createOrder",
+        "parameters": [
+          {
+            "explode": false,
+            "in": "header",
+            "name": "idempotency-key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[!-~]+$",
+              "type": "string"
+            },
+            "style": "simple",
+            "x-apikit-single-value": true
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
