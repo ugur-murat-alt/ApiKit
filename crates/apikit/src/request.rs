@@ -250,7 +250,13 @@ pub(crate) async fn manage(
                 principal = request.extensions().get::<PrincipalContext>().cloned();
                 #[cfg(feature = "traffic")]
                 if let Some(traffic) = &runtime.traffic {
-                    if let Some(response) = traffic.admit_scoped(&request, &budget).await {
+                    // Axum Body is Send, not Sync. Never retain &Request across
+                    // an await; scoped charging needs only the trusted identity.
+                    let scope = request
+                        .extensions()
+                        .get::<crate::traffic::TrustedScope>()
+                        .cloned();
+                    if let Some(response) = traffic.admit_scoped(scope.as_ref(), &budget).await {
                         return response;
                     }
                 }

@@ -59,6 +59,10 @@ Cargo'da `apikit` için `schema-validation` feature'ını etkinleştirin ve uygu
 açılması çalışma zamanında doğrulama başlatmaz. `SchemaValidation::new(bytes)`
 1 byte–16 MiB arası gövde üst sınırı seçer; varsayılan 1 MiB'dir. Request için
 uygulama/endpoint body sınırı ayrıca daraltıcıdır.
+4xx/5xx `application/problem+json` yanıtları en az 4 KiB okuma bütçesi kullanır;
+böylece küçük payload limitlerinde framework'ün 413 gibi hata yanıtları korunur.
+Bu istisna isteklere veya başarı yanıtlarına uygulanmaz. Problem gövdesi yine
+şema, HTTP status, node/derinlik ve `max(seçili limit, 4 KiB)` byte sınırıyla denetlenir.
 
 Şemalar aynı registry'den alınarak jsonschema ile offline Draft 2020-12 olarak
 başlangıçta derlenir. Ağ/dosya schema retrieval kapalıdır; yalnız yerel JSON

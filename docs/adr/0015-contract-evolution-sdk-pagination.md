@@ -52,6 +52,8 @@ registry, an SDK compiler, an ORM or a general query language.
    OperationContext. Authorization comes first; origin responses are checked
    before cache/idempotency persistence, and returned cached/replayed bodies are
    checked again. Invalid responses become redacted, non-cacheable 500 problems.
+   Error problem bodies have a bounded 4 KiB minimum allowance so a tiny payload
+   limit cannot turn framework 413 responses into 500; schema/status checks remain.
    Typed extractors retain query/path decoding and application validation.
 8. **Add typed data helpers without persistence semantics.** Bounded cursor
    envelopes bind application-supplied scope, order, version and typed key.

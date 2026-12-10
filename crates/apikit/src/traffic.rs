@@ -956,22 +956,14 @@ impl RouteTraffic {
     /// their quota without creating idempotency claims.
     pub(crate) async fn admit_scoped(
         &self,
-        request: &Request,
+        identity: Option<&TrustedScope>,
         budget: &OperationBudget,
     ) -> Option<Response> {
-        let _ = (request, budget);
+        let _ = (identity, budget);
         #[cfg(feature = "rate-limit")]
         for (dimension, rate) in &self.rates {
             if dimension != "global" {
-                if let Some(response) = self
-                    .charge(
-                        dimension,
-                        rate,
-                        request.extensions().get::<TrustedScope>(),
-                        budget,
-                    )
-                    .await
-                {
+                if let Some(response) = self.charge(dimension, rate, identity, budget).await {
                     return Some(response);
                 }
             }

@@ -13,8 +13,13 @@ use axum::{
 use serde_json::Value;
 use std::{collections::BTreeMap, sync::Arc};
 
+const MIN_PROBLEM_BODY_BYTES: usize = 4 * 1024;
+
 /// Explicit body-buffering policy. Disabled unless installed with
 /// `Api::schema_validation`; request limits can only tighten this ceiling.
+/// Error `application/problem+json` bodies get at least 4 KiB so a small payload
+/// ceiling can still carry a validated protocol error. Request and ordinary
+/// response limits are unchanged. Problem schemas and status checks still apply.
 /// Registered streaming/binary media are unsupported in this mode.
 #[derive(Clone, Copy, Debug)]
 pub struct SchemaValidation {
@@ -185,8 +190,19 @@ impl PreparedValidation {
         if response.headers().contains_key(header::CONTENT_ENCODING) {
             return response_error();
         }
+        // A tiny payload limit must not turn a legitimate 413/401/429 into 500
+        // merely because the framework's problem envelope is larger. This is a
+        // bounded allowance, not a trust bypass for handler-supplied problems:
+        // their selected schema, HTTP status and document bounds still apply.
+        let response_limit = if media == "application/problem+json"
+            && (status.is_client_error() || status.is_server_error())
+        {
+            self.max_body_bytes.max(MIN_PROBLEM_BODY_BYTES)
+        } else {
+            self.max_body_bytes
+        };
         let (parts, body) = response.into_parts();
-        let Ok(bytes) = to_bytes(body, self.max_body_bytes).await else {
+        let Ok(bytes) = to_bytes(body, response_limit).await else {
             return response_error();
         };
         let value = if json_media(&media) {
@@ -261,4 +277,102 @@ pub(crate) async fn origin_response(
         .clone();
     let response = crate::error::normalize_response(next.run(request).await, &id);
     validation.response(&method, response).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Access, Contract, HttpMethod};
+    use axum::Json;
+    use serde_json::json;
+
+    fn prepared(contract: Contract) -> PreparedValidation {
+        let endpoint = Endpoint::new(HttpMethod::Post, "/items", Access::Public, 200);
+        let endpoint = endpoint.contract(contract);
+        PreparedValidation::new(&endpoint, SchemaValidation::new(32)).unwrap()
+    }
+
+    fn app_problem(status: StatusCode, body: Value) -> Response {
+        let mut response = (status, Json(body)).into_response();
+        response.headers_mut().insert(
+            header::CONTENT_TYPE,
+            axum::http::HeaderValue::from_static("application/problem+json"),
+        );
+        response
+    }
+
+    async fn assert_rejected(response: Response) {
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        let bytes = to_bytes(response.into_body(), MIN_PROBLEM_BODY_BYTES)
+            .await
+            .unwrap();
+        let problem: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(problem["code"], "response_contract_violation");
+    }
+
+    #[tokio::test]
+    async fn tiny_payload_budget_preserves_bounded_problems_without_trusting_handler_bodies() {
+        let validation = prepared(Contract::default().response_json(json!({"type":"string"})));
+        let response = validation
+            .response(&Method::POST, ApiError::payload_too_large().into_response())
+            .await;
+        assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        let bytes = to_bytes(response.into_body(), MIN_PROBLEM_BODY_BYTES)
+            .await
+            .unwrap();
+        assert!(bytes.len() > 32);
+        let problem: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(problem["status"], 413);
+        assert_eq!(problem["code"], "payload_too_large");
+
+        let mut wrong_status = problem.clone();
+        wrong_status["status"] = json!(401);
+        let mut oversized = problem.clone();
+        oversized["detail"] = json!("x".repeat(MIN_PROBLEM_BODY_BYTES));
+        let mut deep = problem;
+        let mut nested = Value::Null;
+        for _ in 0..70 {
+            nested = json!([nested]);
+        }
+        deep["extension"] = nested;
+        for invalid in [json!({"status":413}), wrong_status, oversized, deep] {
+            let response = app_problem(StatusCode::PAYLOAD_TOO_LARGE, invalid);
+            assert_rejected(validation.response(&Method::POST, response).await).await;
+        }
+        let malformed = (
+            StatusCode::PAYLOAD_TOO_LARGE,
+            [(header::CONTENT_TYPE, "application/problem+json")],
+            "{",
+        )
+            .into_response();
+        assert_rejected(validation.response(&Method::POST, malformed).await).await;
+
+        // A schema-valid ordinary response still obeys the original 32-byte cap.
+        let success = Json("x".repeat(40)).into_response();
+        assert_rejected(validation.response(&Method::POST, success).await).await;
+    }
+
+    #[tokio::test]
+    async fn problem_allowance_preserves_explicit_registered_error_constraints() {
+        let mut problem = crate::problem_schema();
+        problem["properties"]["code"]["const"] = json!("expected_problem");
+        let validation = prepared(Contract::default().response(
+            400,
+            "application/problem+json",
+            problem,
+        ));
+        let mismatch = ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "unexpected_problem",
+            "A framework error must still satisfy the registered error schema.",
+        )
+        .into_response();
+        assert_rejected(validation.response(&Method::POST, mismatch).await).await;
+        let expected = ApiError::new(StatusCode::BAD_REQUEST, "expected_problem", "Expected.");
+        let response = validation
+            .response(&Method::POST, expected.into_response())
+            .await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
 }
