@@ -131,7 +131,9 @@ fn diagnostics_are_actionable_and_do_not_echo_untrusted_error_text() {
     assert_eq!(diagnostics[0].code, "AK_POLICY_MISSING");
     assert_eq!(diagnostics[1].code, "AK_CLEANUP_FAILED");
     assert_eq!(diagnostics[1].subject.as_deref(), Some("database"));
-    assert!(!serde_json::to_string(&diagnostics).unwrap().contains(secret));
+    assert!(!serde_json::to_string(&diagnostics)
+        .unwrap()
+        .contains(secret));
     let rollback = vec![
         StopFailure {
             name: "fixture-owner".into(),

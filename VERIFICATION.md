@@ -69,6 +69,18 @@ Measured reference infrastructure is **1,272 / 1,440** lines (**11.67%** reducti
 with **628** shared business lines each and **8.12%** total-runtime reduction.
 The original comparison categories and >=80% target remain unchanged and unmet.
 
+The new CLI's full 135-run public measurement and its real plan/no-execution,
+stale-output rejection and deadline/descendant cleanup checks passed in
+[paired job 149476471558](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48636741764/job/149476471558).
+That superseded workflow is not counted as a complete final performance pass.
+
+Candidate `2191be9` passed the seven reference review tests and locked source
+measurement, but the workspace/reference source gates found one test assertion
+chain requiring rustfmt line wrapping. The exact emitted layout is adopted.
+Dependent runtime jobs were skipped, not passed. See
+[Rust 48642113339](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48642113339)
+and [Reference 48642112878](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48642112878).
+
 ## Historical integration — PRs #17, #18 and #19
 
 Integration branch: `integration/pr-17-18-19`; base main:
