@@ -1,6 +1,72 @@
 # APIKit 0.2 verification
 
-## Current integration — PRs #5, #6 and #7
+## Current integration — PRs #9, #10 and #11
+
+Base main: `82c80d3b99e07bc6f110a76e2e79f4282f157c5d`. Branch: `integration/pr-9-10-11`. Source histories are preserved; no merge to main or package publication is performed. [Integration decisions and regression mapping](docs/INTEGRATION-PRS-9-10-11.md).
+
+| Source head | PR | Independently successful run |
+|---|---|---|
+| `fa3354f567c0f75cd0ef19cc20e347569ff07f29` | #9 | [48441535028](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48441535028) |
+| `9e7f4fe9a45ff48378eb02b1e171508d2d8478b3` | #10 | [48442427442](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48442427442) |
+| `c0aa290335a48509632d8962b77ef3bc971d340e` | #11 | [48443324905](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48443324905) |
+
+The combined revision is verified by its own [integration workflow](https://github.com/ugur-murat-alt/ApiKit/actions?query=branch%3Aintegration%2Fpr-9-10-11), not inherited green status. The source union retains all 18 authentication, 17 observability and 22 traffic feature configurations (shared rows counted once), and adds two cross-module rows: **31 feature configurations, 42 jobs overall**. Existing Linux/Windows default/all-feature/no-default, strict core Clippy, trybuild, CLI and four disposable real-service gates remain.
+
+Thirty new targeted regression cases cover identity/audit/trace, data/resilience observations and twelve real-router cross-module invariants. All original test sources are retained. Cargo/rustfmt are unavailable in the authoring environment; local work is source review, TOML/YAML/lock consistency and whitespace/history inspection, not a build/test claim. CI-generated source corrections, failed runs and skipped jobs are reported separately and do not relax any gate. Final integration PR checks identify the exact tested head and job outcomes.
+
+## Source-PR evidence and historical correction records
+
+The sections below describe the independent source branches and earlier integrations, not the current combined head.
+
+### Authentication source PR — ADR 0011
+
+Base: merged PR #8, main `82c80d3b99e07bc6f110a76e2e79f4282f157c5d`. Branch: `feat/verified-principal-auth`. Principal/tenant contracts, optional verifiers, runtime/OpenAPI alignment and CORS source/regressions are implemented. Current revision status and the exact head/run are tracked on [PR #9](https://github.com/ugur-murat-alt/ApiKit/pull/9); earlier integration results do not verify these changes. Initial [source run48440057476](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48440057476) at `954bdc9` failed the committed lockfile and formatting gates; downstream tests were skipped. Artifact `16352195441` matched SHA-256 `230d4aab5113156f79355d0bad00c6411a8e6efdf09cfcf38ea40cc842a5dd09`; its exact Cargo-generated lockfile and 17 rustfmt outputs were applied. No gate was relaxed. The solution retains all 334 prior package versions/checksums and adds 41 required records (375 total). The correction artifact is not passing test evidence. The workflow now has 29 jobs (18 feature rows, six platform jobs, four services and one source gate).
+
+No local Cargo build/check/test/clippy loop was run. Cargo and rustfmt are unavailable in the authoring environment. Local review is source/diff/TOML/YAML consistency only. Current code coverage and remaining production integration/audit/MSRV limitations are documented in [AUTHENTICATION](docs/AUTHENTICATION.md) and [ADR 0011](docs/adr/0011-authentication-authorization.md). Exact final head and workflow evidence are maintained on PR #9.
+
+Follow-up [run48440315538](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48440315538) at `38606e3` passed source checks and 20 jobs; nine jobs failed on three new regression cases: an out-of-range OIDC metadata port, insufficient eager RSA-parameter validation, and a one-nanosecond SystemTime test instant not representable on Windows. The corrective commit preserves rejection assertions, checks raw authority ports, adds structural RSA and mature-library EC/Ed public-key validation before publishing a key snapshot, and uses a portable pre-expiry instant while retaining exact-boundary denial. Optional direct dependency edges reuse the three already Cargo-locked crypto packages; no version/checksum was invented. Later full-head CI remains separate evidence on PR #9.
+
+The correction commit `3e0c685` passed locked resolution (including the direct crypto dependency edges) in [run48441376613](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48441376613); formatting alone stopped downstream tests. Artifact `16351133070`, SHA-256 `9bc9c2a9f97d46825826a5f9e7d4244a3efef2b021e80c685c8ddff987ef53f8`, supplied exact final rustfmt corrections. The follow-up full test run is recorded on PR #9; this formatting run is not test-pass evidence.
+### Observability source PR — ADR 0013
+
+Base main after merged PR #8: `82c80d3b99e07bc6f110a76e2e79f4282f157c5d`. Branch: `feat/observability-outbound-operations`. This slice adds ADR 0013 and the [operational guide](docs/OBSERVABILITY-OUTBOUND.md); it does not inherit green status from earlier integration runs.
+
+Exact-head results are tracked on [PR #10 checks](https://github.com/ugur-murat-alt/ApiKit/pull/10/checks); earlier integration results are not verification of this increment. The expanded workflow contains 28 jobs: one source gate, six Linux/Windows core/HTTP/workspace jobs, seventeen feature configurations and four PostgreSQL/MySQL/Redis/Valkey service jobs. Isolated telemetry rows execute native instrument/exposition tests; existing assertions and gates remain intact.
+
+Initial commit `4cba697` reached [run 48441072111](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48441072111). Its source gate correctly failed the new optional dependency lock and rustfmt checks; downstream jobs were skipped, not passed. CI-generated artifact `16352732056` was verified against SHA-256 `e29b389689d0cb1a37bdcf44b8e2d5eb43bc5dd5dc9da57aab55cfd950df2199` before applying its exact Cargo.lock/format corrections. The lock adds only `opentelemetry 0.31.0`; all 334 previous package versions/checksums remain, with no unrelated package changes.
+
+Intermediate `161c6ce` reached [run 48441295490](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48441295490): the source gate, all seventeen feature configurations, four service jobs and both Linux/Windows HTTP jobs succeeded. Core tests passed on both platforms, but strict Core Clippy rejected two deprecated atomic updates and the constant-size chunk API under the current stable toolchain. The follow-up adopts the compiler-recommended APIs and removes two new facade style warnings without changing assertions or weakening gates. Inherited rustls provider/cache-test-layout warnings remain outside this workstream. Partial runs are not whole-workflow success; use the PR checks for the latest exact head.
+
+Local Cargo/rustfmt are unavailable, and no local build/check/test/clippy execution is claimed. Local work is source review, TOML/YAML and diff inspection, plus digest verification of CI-generated corrections. Tests/source presence, skipped jobs and the failed source gate are not passing evidence. No merge or package publication is performed; broader production/SDK/network/stress acceptance remains open.
+### Traffic source PR — ADR 0012
+
+Base main: `82c80d3b99e07bc6f110a76e2e79f4282f157c5d` (merged PR #8).
+Branch: `feat/traffic-idempotency-http-cache`. Scope: ADR 0012 and
+[TRAFFIC](docs/TRAFFIC.md). Exact latest-head results are published in [PR #11 checks](https://github.com/ugur-murat-alt/ApiKit/pull/11/checks) and the PR verification table. Historical revision evidence below remains separate; source presence is not passing evidence.
+
+Local work: source/contract review, targeted static TOML/YAML/lock/diff checks.
+Cargo/rustfmt are unavailable here; no local build/check/test/clippy execution is
+claimed. The optional SHA-256 and HTTP-date dependencies reuse versions/checksums
+already present in the lockfile; no package upgrade is requested. CI verifies the
+actual locked solution and supplies format corrections if needed.
+
+Initial [run 48441472257](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48441472257) at `a05616e` passed locked resolution and failed only source formatting; downstream jobs were skipped. The CI rustfmt correction artifact `16352431298` was SHA-256 verified (`a9b96e2a90876651f3f7c1e7fb19138115ef4f8c653301b7f0bc963736894086`) and its 14 formatted source/test files applied. No lockfile correction or gate relaxation was needed. This run is not test-pass evidence.
+
+[Run 48441681591](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48441681591) at `993a35c` passed source, all 22 feature jobs, both core jobs, PostgreSQL/MySQL/Redis/Valkey service jobs and Linux HTTP/workspace checks (31 completed successful jobs observed before the next revision). Windows HTTP/workspace all-feature stages were still running when the follow-up was prepared; this is not a 33-job success claim. The isolated Moka traffic row passed 44 integration tests (rate 9, idempotency 11, HTTP cache 11, runtime 13). Each Redis/Valkey service ran 5 tests, including the new shared coordination/quota/idempotency cases. The pre-existing rustls ring-provider deprecation warning appeared in all-feature trybuild output; it was not suppressed.
+
+The follow-up additionally rejects a missing Redis value while a live admission record survives, with an exact-key isolated service regression. A final HTTP regression also forces Set-Cookie responses to private/no-store downstream, even if the origin declared public caching. These are separate source changes requiring their own final-head CI. The latest PR checks are authoritative; the earlier service pass alone does not verify this follow-up.
+
+Follow-up [run 48442715145](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48442715145) at `01673d6` passed locked resolution and stopped at one newly added test-chain formatting difference. Its artifact `16353535474` was SHA-256 verified (`b5fb3a90fbcbf1f493ef1aca96d5b2c863ce3b2b32dbd216073fbf2b74987778`); the exact three-line rustfmt change was applied. Downstream jobs were skipped, so this is not hardening-test evidence.
+
+The workflow preserves existing gates and expands the independent feature matrix
+from 14 to 22 (33 total jobs). The combined local-backend traffic row runs new
+rate/idempotency/HTTP-cache/router regressions. Redis and Valkey service jobs also
+execute shared quota/claim/replay/uncertain-outcome and namespace-loss tests.
+Tests use disposable, randomized namespaces, not production services. Broader
+P0/P1, production persistence/TLS/failover, audit/MSRV and stress/performance
+acceptance remain open. No merge or package publication is authorized by this PR.
+
+## Historical integration — PRs #5, #6 and #7
 
 Base main: `f2a9be87e19bfea76768e1636e1e5b45ac4b858b`. Integration branch: `integration/pr-5-6-7`. The ledger records exact source heads, behavioral fixes, preserved gates and limits: [INTEGRATION-PRS-5-6-7](docs/INTEGRATION-PRS-5-6-7.md).
 

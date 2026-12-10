@@ -86,3 +86,45 @@ The new core integration suites cover file/profile/environment precedence, stric
 `data_resilience` checks common deadline/cancellation, configuration → bounded secret resolution → adapter context reuse, cancelled cache-hit rejection, one-connection SQL acquisition consuming the parent budget, and a committed Once transaction not replaying after cache invalidation failure. `resilience_configuration` also checks a ready request dependency cannot report success after cancellation/expiry. CLI `runtime_contracts` covers dependency 502/503/504 problem schemas, HEAD and explicit text schemas in-process and over owned loopback.
 
 The feature matrix retains the original 11 adapter configurations and adds `http-client`, `macros`, and `macros,sqlite,sql-migrate,cache-memory,cache-layered` (14 total). Macros-only runs `macro_ui` and `macro_contracts`; the combined row executes `data_resilience`. Default/all-feature Linux/Windows jobs, all source/Clippy gates and disposable PostgreSQL/MySQL/Redis/Valkey services are preserved. These are test gates, not substitute success claims; exact commits/results live in VERIFICATION and the integration PR.
+
+## Authentication and authorization increment (ADR 0011)
+
+`apikit-core/tests/identity.rs` covers bounded typed IDs/claims, issuer identity, default denial, expiration and tenant/resource/owner isolation. `authentication_runtime` uses the real router for verified principal installation, spoofed headers/extensions, legacy Authorizer compatibility, central permission/role/tenant rules, 401/403, cancellation/deadline/expiry, HEAD and OpenAPI/macro alignment. `auth_api_key` covers provider-backed mapping/rotation/failure/ambiguous material, deadline/cancellation and safe problems. `auth_jwt` signs disposable local fixtures to cover issuer/audience/alg/type/lifetime/key/claim validation. `auth_oidc` uses an injected local document source for rotation, key removal, hard TTL, cooldown, concurrent refresh, cancellation, bounded documents and origin/issuer mismatch. `auth_cors` covers disabled defaults, exact origin/credential behavior and bounded non-reflected preflights. No tests contact external identity providers.
+
+The feature matrix is extended from 14 to 18 with independent `auth-api-key`, `auth-jwt`, `auth-oidc` and `macros,auth-api-key,auth-jwt,auth-oidc`. These rows execute the authentication suites in addition to compiling all targets. Existing default/all-feature Linux/Windows, lock/fmt, strict core Clippy, macro/trybuild and all disposable service gates are unchanged. Test sources alone are not passing evidence; current revision results are recorded in VERIFICATION. Production TLS/provider behavior, MSRV and load/security acceptance remain separate.
+## Observability, audit and managed outbound (ADR 0013)
+
+- Core `metrics` tests cover concurrency/drop accounting, histogram estimates/count/+Inf invariants, finite catalogs, typed dependency samples, unknown measurements and failing sinks. Core `trace_context` tests cover W3C IDs/version/state grammar and bounds; `audit` covers default/explicit redaction, capacity, deadlines, failed/ambiguous persistence, drain/flush and existing TaskSupervisor/ResourceGraph ownership.
+- Facade `observability_runtime` exercises the real router: stable route/HEAD/404/405 labels, W3C extensions/response correlation, no identity/query labels, active-drop/rejection correctness, normalized errors and catalog failure before resource I/O. `trace_propagation` covers duplicate/orphan headers, bounded multi-value state and safe replacement.
+- `telemetry` checks read-only Prometheus rendering, native OpenTelemetry instrumentation through a recording API-provider test double, and W3C/native context conversion. It does not claim a real SDK exporter or remote collector was tested.
+- Managed HTTP regressions use owned ephemeral loopback listeners and fixed pins, not remote services. They cover response/chunk/capacity bounds, deadlines/cancellation, safe redirect/egress/header behavior, explicit retry/Once behavior, trace propagation and shutdown.
+
+The feature matrix adds `prometheus`, `opentelemetry` and `http-client,prometheus,opentelemetry` to the existing fourteen configurations (seventeen total); isolated telemetry rows execute their adapter tests. All prior Linux/Windows/core/HTTP/workspace/CLI/SQL/Redis/Valkey gates remain. Local work is source review/static configuration inspection only; exact CI results belong in VERIFICATION and the PR.
+## Traffic increment (ADR 0012)
+
+The current matrix adds eight independent/combined traffic configurations (22
+feature jobs, 33 jobs overall). Abstract `traffic`, `rate-limit`, `idempotency` and
+`http-cache` compile without a mandatory concrete storage backend. Separate Moka
+and Redis combinations check feature isolation. The combined Moka row executes
+the traffic suites, and existing Linux/Windows all-feature jobs retain coverage.
+
+| Source | Contract tested |
+|---|---|
+| `tests/rate_limits.rs` | Atomic concurrent admission, bounded cardinality without live eviction, fixed expiry/Keep, scope separation, cancellation and ambiguous-write non-retry |
+| `tests/idempotency.rs` | Concurrent ownership/replay, exact fingerprint collisions, tenant/principal/operation isolation, persistent uncertain outcomes, completed TTL, fenced reconciliation and Once-only mutation behavior |
+| `tests/http_cache.rs` and module tests | GET/HEAD/304, ETag/Vary/Date/Age, privacy, strict freshness, only-if-cached, byte/capacity bounds, same-instance singleflight/invalidation and explicit cache failure policy |
+| `tests/traffic_runtime.rs` | Actual router ordering, 429/Retry-After/correlation, trusted extension versus headers, reauthorization of replay/cache/304, timeout after side effect, handles/invalidation/reconciliation and post-start binding cleanup |
+| `integrations/redis_coordination.rs` ignored service tests | Two client owners sharing namespace CAS/quota/idempotency, TTL/capacity/config mismatch, namespace-marker loss and lost completion acknowledgement |
+
+Redis/Valkey jobs explicitly enable all traffic features and execute these
+`redis_service_` tests against disposable service containers. Other suites keep
+their service ignores visible. Native Moka expiration uses real monotonic time,
+not paused Tokio time; synchronization/positive timing margins are used where
+native expiration is the behavior under test. Test declarations are not execution
+evidence; consult the exact head/run record before treating them as verified.
+
+## Combined PR #9–#11 verification
+
+The current union is **31 feature configurations and 42 jobs**. Earlier per-PR counts above are historical. Every old feature row/job is retained. New combined rows are `auth-api-key,rate-limit,idempotency,http-cache,cache-memory,prometheus` (executes `integration_identity_traffic`) and `auth-oidc,rate-limit,idempotency,http-cache,cache-redis,opentelemetry` (feature-isolation compilation). The existing SQLite/data row also executes `data_observability`. Full Linux/Windows all-feature jobs execute the new suites; core jobs execute identity/audit, trace and resilience observation cases. Real-service, macro/trybuild and CLI gates remain intact.
+
+`integration_identity_traffic` has twelve real-router cases for principal/tenant/issuer isolation, typed authorization before cache/replay/304/HEAD, concurrent duplicate ownership, delayed expiry, global auth/quota rejection metrics, parent deadline/cancellation, pre-I/O metric registration and verified audit trace/redaction. `identity_audit_bridge`, `operation_trace`, `resilience_observability`, `data_observability`, and additions to OIDC/outbound suites complete thirty new integration cases. See the [ledger](INTEGRATION-PRS-9-10-11.md) for the mapping and VERIFICATION for execution evidence. Tests use owned local fixtures and disposable services only; passing status is never inferred from source declarations.

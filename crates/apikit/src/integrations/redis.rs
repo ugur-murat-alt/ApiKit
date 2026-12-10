@@ -120,7 +120,7 @@ impl RedisCache {
         Ok(())
     }
 
-    async fn command<T: FromRedisValue>(&self, cmd: Cmd) -> Result<T, CacheError> {
+    pub(crate) async fn command<T: FromRedisValue>(&self, cmd: Cmd) -> Result<T, CacheError> {
         if self.closed.load(Ordering::Acquire) {
             return Err(CacheError::Closed);
         }

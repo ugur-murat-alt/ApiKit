@@ -51,7 +51,7 @@ The same request coordinator owns admission, authorization, deadline/cancellatio
 |---|---|
 | Context and policy | Generate a request ID and use the selected method's prevalidated limits. HEAD uses the GET declaration. A missing policy is rejected during configuration, never treated as implicit public access. |
 | Admission | Try global, shared-profile and explicit endpoint permits in that order. Reject immediately with 503 when a scope is full; previously acquired permits are released. There is no pending queue. |
-| Authorization | Evaluate the declared access before extraction/handler execution. Protected routes require an authorizer at configuration time; errors deny the request. |
+| Authorization | Evaluate the declared access before extraction/handler execution. Protected routes require an authenticator or legacy authorizer at configuration time. The verified path establishes PrincipalContext, evaluates declared permissions and typed policy, then optionally invokes the compatible authorizer; errors deny the request. |
 | Body and handler | Reuse Tower request-body limits and Axum extractors. Authorization, reading, validation and handler execution consume the same absolute deadline. |
 | Completion | Normalize errors, correlate the response with the request ID, record a terminal outcome and release permits. Signal cooperative cancellation when the request completes, expires or its future is dropped. |
 
@@ -61,11 +61,11 @@ Admission bounds active managed request futures through response creation. Strea
 
 ### Policy precedence
 
-`Config` > optional named `PolicyProfile` > endpoint `RequestLimits`. `Api::check()` validates the entire configuration before starting resources. An unset endpoint value inherits the parent limit; zero or an explicit increase over its parent is rejected. Profile timeout/concurrency cannot exceed the application; endpoint timeout/concurrency cannot exceed its selected profile or application. Body limits inherit directly from the application because `PolicyProfile` keeps its existing public fields.
+`Config` > optional named `PolicyProfile` > endpoint `RequestLimits`. `Api::check()` validates declared policies and resource names before starting resources; typed traffic handle and actual backend-TTL compatibility are then resolved with cleanup ownership retained. A post-start binding error awaits resource shutdown and preserves a cleanup failure alongside the original error. An unset endpoint value inherits the parent limit; zero or an explicit increase over its parent is rejected. Profile timeout/concurrency cannot exceed the application; endpoint timeout/concurrency cannot exceed its selected profile or application. Body limits inherit directly from the application because `PolicyProfile` keeps its existing public fields.
 
 Every request uses the global capacity pool. All routes naming a profile also use the same profile pool; an explicit endpoint concurrency setting adds a per-endpoint pool even when numerically equal to its parent. Deadline ties retain the higher-priority scope for error attribution; only a strictly shorter budget changes the deadline error code. Endpoint overrides cannot change access, and profile access must exactly match the endpoint declaration. These rules preserve the existing `Config`, `Endpoint` and `PolicyProfile` struct shapes; `Api::route_with_limits` is additive.
 
-Environment/resource policy tiers, stream budgets and idempotency remain roadmap work. Explicit dependency retry/bulkheads and scoped data caches are optional modules; they never install themselves as request middleware. Cache must follow identity and relevant authorization; public/private scopes remain explicit. CORS/TLS are deployment policy with no permissive default.
+Environment/resource policy tiers and stream budgets remain roadmap work. Optional scoped idempotency, quotas and HTTP caching are implemented in the ADR 0012 slice below. Explicit dependency retry/bulkheads and scoped data caches are optional modules; they never install themselves as request middleware. Cache must follow identity and relevant authorization; public/private scopes remain explicit. CORS is opt-in with exact origin/method/header allowlists; TLS termination remains deployment policy.
 
 ### Error and observability boundary
 
@@ -73,7 +73,7 @@ Environment/resource policy tiers, stream budgets and idempotency remain roadmap
 
 This intentionally changes custom non-problem error bodies. Use `ApiError` for managed detail, or explicitly return `application/problem+json` when the app owns the full error representation. Explicit app problem bodies are preserved without inspection: the app owns their validity, redaction and body correlation; APIKit still adds the request-ID header. Built-in readiness JSON is preserved through a private marker, including its 503 status representation. Ordinary success and redirect bodies are untouched. An `ApiError` disguised as 1xx/2xx/3xx by a status tuple or middleware becomes a generic correlated 500; its original detail/code are discarded. Failures after response headers and arbitrary handler panics are outside this normalization contract.
 
-Request spans/logs use the route pattern, method, ID, outcome, status and elapsed time. `TraceCapture` remains an opt-in in-process extension with a bounded event list and static stage/outcome labels. It records admission, authorization, extraction and terminal decisions; it does not pretend to instrument database calls or expose diagnostics through public request headers. Metrics and distributed trace propagation remain planned. See [ADR 0007](adr/0007-http-request-lifecycle.md).
+Request spans/logs use the route pattern, method, ID, outcome, status and elapsed time. `TraceCapture` remains an opt-in in-process extension with a bounded event list and static stage/outcome labels. It records admission, authorization, extraction and terminal decisions; it does not pretend to instrument database calls or expose diagnostics through public request headers. Metrics and distributed correlation are now additive: finite build-time operation names, RAII active/outcome accounting, bounded cumulative histograms and a typed W3C TraceContext extension. Invalid remote context becomes a new local trace; raw identities/paths/vendor state do not enter labels. HTTP measurement ends at response headers. Optional Prometheus exposition and OpenTelemetry API instruments/context helpers install no global provider/server/exporter. See [ADR 0013](adr/0013-observability-audit-outbound.md) and the [operational guide](OBSERVABILITY-OUTBOUND.md); the request ownership foundation remains [ADR 0007](adr/0007-http-request-lifecycle.md).
 
 ## Contract registry and route identity
 
@@ -95,9 +95,9 @@ Watch belongs to the launcher because Rust handlers require recompilation. It de
 
 ## Verification and remaining boundaries
 
-The integrated CI runs committed-lock/source gates before independent core, HTTP and workspace jobs on Linux/Windows, plus disposable PostgreSQL/MySQL/Redis/Valkey services, 14 independent/combined feature configurations and macros-only trybuild/runtime checks. Tests disabled or skipped by earlier failure are not evidence of success. [TESTING.md](TESTING.md) maps source suites to behaviors, and [VERIFICATION.md](../VERIFICATION.md) keeps baseline, individual PR and integration evidence separate.
+The integrated CI runs committed-lock/source gates before independent core, HTTP and workspace jobs on Linux/Windows, plus disposable PostgreSQL/MySQL/Redis/Valkey services, 22 independent/combined feature configurations and macros-only trybuild/runtime checks. Tests disabled or skipped by earlier failure are not evidence of success. [TESTING.md](TESTING.md) maps source suites to behaviors, and [VERIFICATION.md](../VERIFICATION.md) keeps baseline, individual PR and integration evidence separate.
 
-P0 remains incomplete. Streaming/server drain, continuous health, automatic resource/task restart, full auth providers, automatic secret-provider adoption by drivers/CLI, complete contract tooling, MSRV/publication decisions and license inventory, dependency audits and performance/memory/stress acceptance remain open. Logical concurrency/cache weights are not hard process-memory limits. Route authorization is not application-specific tenant/object authorization.
+P0 remains incomplete. Streaming/server drain, continuous health, automatic resource/task restart, production identity-provider integration and revocation, automatic secret-provider adoption by drivers/CLI, complete contract tooling, MSRV/publication decisions and license inventory, dependency audits and performance/memory/stress acceptance remain open. Logical concurrency/cache weights are not hard process-memory limits. Route authorization is not application-specific tenant/object authorization.
 
 ## Data and cache adapter boundary
 
@@ -106,3 +106,42 @@ Driver-native SQLx pools and Moka/Redis/Valkey handles remain registered resourc
 ## Explicit configuration, secret resolution and resilience (ADR 0008)
 
 Core owns typed settings, safe secret references and the dependency-operation manager; the facade adapts settings to the existing HTTP Config and RequestContext to the same absolute OperationContext. The manager does not own driver pools, spawn background tasks or infer repeatability. Its finite named dependency registry holds one semaphore and one optional circuit state machine per dependency. Capacity is held across the entire logical operation, including backoff. ResourceGraph may own a ResilienceResource with explicit driver dependencies so reverse shutdown first closes the manager and drains cooperative operations. Supervisor jobs pass their own cancellation token and absolute deadline. Secret resolution uses the same context without implicit retries or caching. See [the guide](CONFIGURATION-RESILIENCE.md) and [ADR 0008](adr/0008-configuration-secrets-resilience.md). Native SQL/cache resources and CLI credentials retain explicit env-based startup resolution; a configured SecretRef does not automatically install a driver provider. OperationBudget can consume the same context after bounded provider resolution. Logical-operation bulkheads and physical pool/socket limits are separate controls; validate both. Mutation plus cache invalidation uses Once unless the entire sequence is demonstrably repeatable. A failed invalidation never proves transaction rollback.
+
+## Verified identity and authorization (ADR 0011)
+
+Core identity types carry exact issuer/subject, validated tenant, bounded role/permission claims and credential lifetime without HTTP or credential-verifier dependencies. Facade Authenticator verifies credentials under the same OperationContext; runtime discards earlier principal extensions, enforces declared Access and typed policies, calls the backward-compatible Authorizer hook if configured, and checks completion before handler dispatch. Public/legacy-only paths do not synthesize principals. API-key secrets use the existing provider contract; optional JWT uses jsonwebtoken/RustCrypto, and optional OIDC adds bounded request-owned managed HTTP discovery/key refresh with hard TTL/cooldown and no background worker. Object policies require authoritative application-loaded ResourceContext; route registration rejects object rules that cannot be evaluated before domain lookup.
+
+OpenAPI resolves the actual registered verifier and rejects incompatible credential declarations; a generic bearer declaration can resolve to the actual OIDC metadata. Fixed tenant identities stay private. Tower CORS is enabled only by explicit bounded allowlists and stays outside preflight dispatch; actual requests still follow the verified lifecycle. The same verified principal now supplies canonical traffic scope and redacted audit actor identity; cache/replay/304 stay behind authorization and delayed lifetime checks. See [AUTHENTICATION](AUTHENTICATION.md) and [ADR 0011](adr/0011-authentication-authorization.md) for consumer contracts, compatibility and limits.
+## Observability, audit and outbound ownership (ADR 0013)
+
+Core owns typed metrics/trace/audit contracts without an HTTP dependency. The facade binds request metric handles during router construction, before resource I/O; request guards account exactly once through rejection, timeout or future drop. SQL helpers, CacheAside/HttpCache and ResilienceManager explicitly bind those observation handles; traffic uses static route/policy bindings and no identity labels. Prometheus is a read-only renderer; OpenTelemetry accepts application-owned native API meters/tracers. No exporter, background sampler or public diagnostics endpoint is installed.
+
+AuditTrail bounds concurrent direct sink appends and uses the caller's OperationContext; raw events are not serializable, and only policy-redacted versioned records reach a sink. Optional AuditResource drains/flushes under lifecycle bounds. Applications using background work pass their existing TaskSupervisor deadline/token and own any bounded queue. Storage durability, retention/isolation and transactional coupling remain explicit adapter responsibilities.
+
+ManagedHttpClient keeps configured exact origins, validated DNS/pins, global/per-destination logical-call permits and separate HTTP/1 exchange slots. Body consumption, redirects and explicitly bound ResilienceManager attempts share the original deadline; native retries, automatic redirect/proxy/decompression and idle pooling are disabled. Drop/close releases cooperative work; OS closing sockets and DNS runtime internals are not controlled. Legacy raw HttpClient remains available with caller-owned policies. Inbound Access/Authorizer and outbound destination/redirect policies are independent.
+## Traffic coordination and response policy (ADR 0012)
+
+Optional facade traffic policies bind typed CacheStore/CoordinationStore resource
+handles without changing Endpoint, Config, PolicyProfile or Authorizer fields.
+Global ingress quota precedes authorization; all scoped quota, cache and replay
+work follows the declared access decision. TrustedScope is derived from the successful configured verifier; legacy applications without a verifier may retain their explicit trusted adapter. No HTTP-header identity fallback.
+
+Coordination adds atomic CAS and explicit expiry to CacheStore; Moka manages local
+records/expiry and RedisCache owns remote sockets. Admission rejects new keys
+instead of evicting live quota/claim state. Pending/unknown idempotency records
+persist until fenced reconciliation; completed replay alone receives TTL.
+OperationBudget preserves request deadlines throughout capture and completion.
+Optional resilience uses Once and never retries business handlers.
+
+HTTP representations use the existing CacheAside and conservative RFC 9111
+freshness/privacy rules. AppState/RunningApi TrafficHandles expose the same
+instance for exact invalidation and authoritative idempotency reconciliation.
+Typed binding errors after resource startup await shutdown; AppError::BuildCleanup
+retains both the original error and failed cleanup. Cancellation still has the
+existing fallback cleanup owner. Details and limits: [TRAFFIC](TRAFFIC.md).
+
+## PR #9–#11 integration boundary
+
+The existing coordinator creates one OperationContext, carries the validated TraceContext inside it, and installs it as a handler extension. Managed outbound uses an explicit outbound parent when supplied, otherwise this operation trace; child budgets preserve it. OIDC uses that same client and context. Inbound observation starts before every admission/rejection and finishes once at normalized response headers or drop. Native CORS preflight remains outside this scope.
+
+Metric names and request policies resolve before resource I/O; later typed backend binding failures await the existing cleanup owner. No second lifecycle, identity contract, pool, registry, task supervisor or cache engine is added. See [the integration ledger](INTEGRATION-PRS-9-10-11.md).

@@ -1,5 +1,9 @@
 //! Scoped application-data caching. Not an authorization or HTTP cache layer.
 use super::{OperationBudget, OperationError};
+use apikit_core::metrics::{
+    CacheEvent, MetricsError, OperationKind, OperationMetrics, OperationObservation,
+    OperationOutcome,
+};
 use async_trait::async_trait;
 use std::{
     collections::hash_map::RandomState, future::Future, hash::BuildHasher, sync::Arc,
@@ -107,6 +111,7 @@ pub struct CacheAside {
     stripes: Vec<Mutex<()>>,
     admission: Semaphore,
     hasher: RandomState,
+    metrics: Option<OperationMetrics>,
 }
 
 impl CacheAside {
@@ -125,7 +130,44 @@ impl CacheAside {
             stripes: (0..stripes).map(|_| Mutex::new(())).collect(),
             admission: Semaphore::new(max_inflight),
             hasher: RandomState::new(),
+            metrics: None,
         })
+    }
+
+    /// Attach a finite, deployment-time cache series. Keys and identities never
+    /// become labels; observation does not alter caching or deadline policy.
+    pub fn with_metrics(mut self, metrics: OperationMetrics) -> Result<Self, MetricsError> {
+        if metrics.kind() != OperationKind::Cache {
+            return Err(MetricsError::WrongKind);
+        }
+        self.metrics = Some(metrics);
+        Ok(self)
+    }
+
+    fn record(&self, event: CacheEvent) {
+        if let Some(metrics) = &self.metrics {
+            let _ = metrics.record_cache(event);
+        }
+    }
+
+    fn finish<T>(
+        &self,
+        observation: Option<OperationObservation>,
+        result: &Result<T, CacheError>,
+    ) {
+        if let Some(observation) = observation {
+            let outcome = match result {
+                Ok(_) => OperationOutcome::Success,
+                Err(CacheError::Budget(OperationError::Cancelled)) => OperationOutcome::Cancelled,
+                Err(CacheError::Budget(OperationError::Deadline)) => OperationOutcome::Deadline,
+                Err(CacheError::Capacity) => {
+                    self.record(CacheEvent::CapacityRejected);
+                    OperationOutcome::Rejected
+                }
+                Err(_) => OperationOutcome::Failure,
+            };
+            observation.finish(outcome);
+        }
     }
 
     fn stripe(&self, key: &ScopedKey) -> &Mutex<()> {
@@ -142,24 +184,74 @@ impl CacheAside {
     where
         F: Future<Output = Result<CacheValue, CacheError>>,
     {
-        budget.check()?;
-        let _permit = self
-            .admission
-            .try_acquire()
-            .map_err(|_| CacheError::Capacity)?;
-        let _guard = budget.run(self.stripe(key).lock()).await?;
-        match budget.run(self.store.get(key)).await? {
-            Ok(Some(value)) => return Ok(value),
-            Ok(None) => {}
-            Err(error) if self.policy.bypass(&error) => return budget.run(loader).await?,
-            Err(error) => return Err(error),
+        // The public loader always returns a value. Internal HTTP policy can
+        // decline storage without pretending a successful bypass is a failure.
+        self.get_or_load_optional(key, budget, async { loader.await.map(Some) })
+            .await?
+            .ok_or(CacheError::Load)
+    }
+
+    pub(crate) async fn get_or_load_optional<F>(
+        &self,
+        key: &ScopedKey,
+        budget: &OperationBudget,
+        loader: F,
+    ) -> Result<Option<CacheValue>, CacheError>
+    where
+        F: Future<Output = Result<Option<CacheValue>, CacheError>>,
+    {
+        let observation = self.metrics.as_ref().map(OperationMetrics::start);
+        let result = async {
+            budget.check()?;
+            let _permit = self
+                .admission
+                .try_acquire()
+                .map_err(|_| CacheError::Capacity)?;
+            let _guard = budget.run(self.stripe(key).lock()).await?;
+            match budget.run(self.store.get(key)).await? {
+                Ok(Some(value)) => {
+                    self.record(CacheEvent::Hit);
+                    return Ok(Some(value));
+                }
+                Ok(None) => self.record(CacheEvent::Miss),
+                Err(error) if self.policy.bypass(&error) => {
+                    return self.load(budget, loader).await;
+                }
+                Err(error) => return Err(error),
+            }
+            let Some(value) = self.load(budget, loader).await? else {
+                return Ok(None);
+            };
+            match budget.run(self.store.put(key, value.clone())).await? {
+                Ok(()) => {
+                    self.record(CacheEvent::Stored);
+                    Ok(Some(value))
+                }
+                Err(error) if self.policy.bypass(&error) => Ok(Some(value)),
+                Err(error) => Err(error),
+            }
         }
-        let value = budget.run(loader).await??;
-        match budget.run(self.store.put(key, value.clone())).await? {
-            Ok(()) => Ok(value),
-            Err(error) if self.policy.bypass(&error) => Ok(value),
-            Err(error) => Err(error),
+        .await;
+        self.finish(observation, &result);
+        result
+    }
+
+    async fn load<F>(
+        &self,
+        budget: &OperationBudget,
+        loader: F,
+    ) -> Result<Option<CacheValue>, CacheError>
+    where
+        F: Future<Output = Result<Option<CacheValue>, CacheError>>,
+    {
+        let result = match budget.run(loader).await {
+            Ok(result) => result,
+            Err(error) => Err(error.into()),
+        };
+        if result.is_err() {
+            self.record(CacheEvent::LoadFailure);
         }
+        result
     }
 
     /// Call after successful origin mutation, through this same shared instance.
@@ -169,13 +261,21 @@ impl CacheAside {
         key: &ScopedKey,
         budget: &OperationBudget,
     ) -> Result<(), CacheError> {
-        budget.check()?;
-        let _permit = self
-            .admission
-            .try_acquire()
-            .map_err(|_| CacheError::Capacity)?;
-        let _guard = budget.run(self.stripe(key).lock()).await?;
-        budget.run(self.store.invalidate(key)).await?
+        let observation = self.metrics.as_ref().map(OperationMetrics::start);
+        let result = async {
+            budget.check()?;
+            let _permit = self
+                .admission
+                .try_acquire()
+                .map_err(|_| CacheError::Capacity)?;
+            let _guard = budget.run(self.stripe(key).lock()).await?;
+            budget.run(self.store.invalidate(key)).await??;
+            self.record(CacheEvent::Invalidated);
+            Ok(())
+        }
+        .await;
+        self.finish(observation, &result);
+        result
     }
 }
 

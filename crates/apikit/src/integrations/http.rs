@@ -1,9 +1,15 @@
-//! Reused outbound HTTP client with explicit timeout and no automatic redirects.
-//! App owns destination allowlist, authentication and response-size limits.
+//! Outbound HTTP adapters, separate from inbound access policy.
+//!
+//! [`HttpClient`] retains the original native-client escape hatch: applications
+//! using its `reqwest::Client` handle own egress, active capacity and body limits.
+//! [`ManagedHttpClient`] adds an explicitly configured, bounded request path.
 use crate::core::{Registry, Resource, ResourceError};
 use async_trait::async_trait;
 pub use reqwest;
 use std::{sync::Arc, time::Duration};
+
+mod managed;
+pub use managed::*;
 
 pub struct HttpClient {
     pub connect_timeout: Duration,

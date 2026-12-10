@@ -2,25 +2,42 @@
 //! Opinionated, explicit API infrastructure over Axum; no mandatory storage.
 
 mod app;
+pub mod auth;
 pub mod configuration;
 mod contract;
+mod cors;
 mod endpoint;
 mod error;
+#[cfg(feature = "http-cache")]
+pub mod http_cache;
+#[cfg(feature = "idempotency")]
+pub mod idempotency;
 pub mod integrations;
 #[cfg(feature = "macros")]
 mod model;
 mod pagination;
 mod policy;
+#[cfg(feature = "rate-limit")]
+pub mod rate_limit;
 mod request;
 pub mod resilience;
 pub mod secrets;
+pub mod telemetry;
 mod trace;
+#[cfg(feature = "traffic")]
+pub mod traffic;
 mod validation;
 
 pub use apikit_core as core;
+pub use apikit_core::trace_context::TraceContext;
+pub use apikit_core::{audit, metrics, trace_context};
 pub use app::*;
+pub use auth::{
+    AuthenticationError, Authenticator, PrincipalContext, PrincipalId, SubjectId, TenantId,
+};
 pub use axum;
 pub use contract::{problem_schema, Contract, ResponseContract, SecurityScheme};
+pub use cors::CorsPolicy;
 pub use endpoint::*;
 pub use error::*;
 pub use pagination::*;
@@ -28,7 +45,7 @@ pub use policy::{PolicyProfile, RequestLimits};
 pub use request::{Authorizer, RequestCancellation, RequestContext};
 #[cfg(feature = "macros")]
 pub use schemars::JsonSchema;
-pub use trace::{TraceCapture, TraceEvent};
+pub use trace::{extract_trace_context, inject_trace_context, TraceCapture, TraceEvent};
 pub use validation::*;
 #[cfg(feature = "macros")]
 pub use {
@@ -47,9 +64,10 @@ pub mod prelude {
     #[cfg(feature = "macros")]
     pub use crate::{routes, ApiModel, JsonSchema};
     pub use crate::{
-        Access, Api, ApiError, ApiResult, AppState, Contract, Endpoint, HttpMethod, Page,
-        PageQuery, PolicyProfile, RequestCancellation, RequestContext, RequestLimits,
-        SecurityScheme, Smoke, Validate, ValidatedJson, ValidatedPath, ValidatedQuery,
+        Access, Api, ApiError, ApiResult, AppState, AuthenticationError, Authenticator, Contract,
+        CorsPolicy, Endpoint, HttpMethod, Page, PageQuery, PolicyProfile, PrincipalContext,
+        RequestCancellation, RequestContext, RequestLimits, SecurityScheme, Smoke, TenantId,
+        Validate, ValidatedJson, ValidatedPath, ValidatedQuery,
     };
     #[cfg(feature = "macros")]
     pub use apikit_macros::endpoint;

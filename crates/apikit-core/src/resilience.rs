@@ -1,5 +1,9 @@
 //! Explicit, dependency-scoped resilience for awaited operations.
 use crate::{OperationContext, OperationError};
+use crate::metrics::{
+    Metrics, MetricsError, OperationKind, OperationMetrics, OperationObservation,
+    OperationOutcome, ResilienceEvent,
+};
 use rand::Rng;
 use serde::Deserialize;
 use std::{
@@ -167,6 +171,7 @@ pub(crate) fn validate_policies(
 pub struct ResilienceManager {
     dependencies: Arc<BTreeMap<String, Dependency>>,
     closing: CancellationToken,
+    metrics: Arc<BTreeMap<String, OperationMetrics>>,
 }
 
 struct Dependency {
@@ -328,13 +333,51 @@ impl ResilienceManager {
         Ok(Self {
             dependencies: Arc::new(dependencies),
             closing: CancellationToken::new(),
+            metrics: Arc::new(BTreeMap::new()),
         })
+    }
+
+    /// Bind the finite configured dependency catalog before sharing the manager.
+    /// No request values become labels and no sampler or worker is installed.
+    pub fn with_metrics(mut self, metrics: &Metrics) -> Result<Self, MetricsError> {
+        self.metrics = Arc::new(
+            self.dependencies
+                .keys()
+                .map(|name| {
+                    metrics
+                        .operation(OperationKind::Resilience, name)
+                        .map(|metric| (name.clone(), metric))
+                })
+                .collect::<Result<_, _>>()?,
+        );
+        for name in self.dependencies.keys() {
+            self.sample(name);
+        }
+        Ok(self)
+    }
+
+    fn record(&self, name: &str, event: ResilienceEvent) {
+        if let Some(metrics) = self.metrics.get(name) {
+            let _ = metrics.record_resilience(event);
+        }
+    }
+
+    fn sample(&self, name: &str) {
+        let Some(metrics) = self.metrics.get(name) else {
+            return;
+        };
+        if let (Some(dependency), Ok(sample)) = (self.dependencies.get(name), self.snapshot(name)) {
+            let _ = metrics.record_dependency_snapshot(sample, dependency.policy.max_in_flight as u64);
+        }
     }
 
     /// Shared clones close together; in-flight awaited operations observe it.
     /// The owner is still responsible for awaiting its tasks before driver stop.
     pub fn close(&self) {
         self.closing.cancel();
+        for name in self.metrics.keys() {
+            self.sample(name);
+        }
     }
 
     /// Close admission, cancel active work and await release of every lease.
@@ -405,71 +448,128 @@ impl ResilienceManager {
         F: FnMut() -> Fut,
         Fut: Future<Output = Result<T, AttemptError>>,
     {
-        context.check()?;
-        if self.closing.is_cancelled() {
-            return Err(ResilienceError::Closed);
-        }
-        let dependency = self
-            .dependencies
-            .get(name)
-            .ok_or(ResilienceError::UnknownDependency)?;
-        let _permit = dependency
-            .permits
-            .try_acquire()
-            .map_err(|_| ResilienceError::Capacity)?;
-        let attempts = match mode {
-            OperationMode::Once => 1,
-            OperationMode::Repeatable => dependency.policy.retry.max_attempts,
+        let observation = DependencyObservation {
+            manager: self,
+            name,
+            operation: self.metrics.get(name).map(OperationMetrics::start),
         };
-        for attempt in 1..=attempts {
+        let result = async {
             context.check()?;
             if self.closing.is_cancelled() {
                 return Err(ResilienceError::Closed);
             }
-            let lease = dependency.admit()?;
-            let attempt_deadline =
-                Instant::now() + Duration::from_millis(dependency.policy.attempt_timeout_ms);
-            // Parent expiry is neutral, whereas a strictly shorter attempt
-            // timeout is a transient dependency failure.
-            let error = match self
-                .within(context, async {
-                    if attempt_deadline < context.deadline() {
-                        context
-                            .child(attempt_deadline)
-                            .run(async { operation().await })
-                            .await
-                            .map_err(|error| match error {
-                                OperationError::Deadline => ResilienceError::AttemptTimeout,
-                                OperationError::Cancelled => ResilienceError::Operation(error),
-                            })
-                    } else {
-                        Ok(operation().await)
-                    }
-                })
-                .await?
-            {
-                Ok(Ok(value)) => {
-                    lease.finish(Outcome::Success);
-                    return Ok(value);
-                }
-                Ok(Err(AttemptError::Permanent)) => {
-                    lease.finish(Outcome::Neutral);
-                    return Err(ResilienceError::Permanent);
-                }
-                Ok(Err(AttemptError::Transient)) => ResilienceError::Transient,
-                Err(error) => error,
+            let dependency = self
+                .dependencies
+                .get(name)
+                .ok_or(ResilienceError::UnknownDependency)?;
+            let _permit = dependency
+                .permits
+                .try_acquire()
+                .map_err(|_| {
+                    self.record(name, ResilienceEvent::BulkheadRejected);
+                    ResilienceError::Capacity
+                })?;
+            self.sample(name);
+            let attempts = match mode {
+                OperationMode::Once => 1,
+                OperationMode::Repeatable => dependency.policy.retry.max_attempts,
             };
-            if matches!(error, ResilienceError::Operation(_)) {
-                return Err(error);
+            for attempt in 1..=attempts {
+                context.check()?;
+                if self.closing.is_cancelled() {
+                    return Err(ResilienceError::Closed);
+                }
+                let lease = dependency.admit().inspect_err(|error| {
+                    if *error == ResilienceError::CircuitOpen {
+                        self.record(name, ResilienceEvent::CircuitRejected);
+                    }
+                })?;
+                self.sample(name);
+                if attempt > 1 {
+                    self.record(name, ResilienceEvent::Retry);
+                }
+                self.record(name, ResilienceEvent::Attempt);
+                let attempt_deadline =
+                    Instant::now() + Duration::from_millis(dependency.policy.attempt_timeout_ms);
+                // Parent expiry is neutral, whereas a strictly shorter attempt
+                // timeout is a transient dependency failure.
+                let error = match self
+                    .within(context, async {
+                        if attempt_deadline < context.deadline() {
+                            context
+                                .child(attempt_deadline)
+                                .run(async { operation().await })
+                                .await
+                                .map_err(|error| match error {
+                                    OperationError::Deadline => ResilienceError::AttemptTimeout,
+                                    OperationError::Cancelled => ResilienceError::Operation(error),
+                                })
+                        } else {
+                            Ok(operation().await)
+                        }
+                    })
+                    .await?
+                {
+                    Ok(Ok(value)) => {
+                        lease.finish(Outcome::Success);
+                        return Ok(value);
+                    }
+                    Ok(Err(AttemptError::Permanent)) => {
+                        lease.finish(Outcome::Neutral);
+                        return Err(ResilienceError::Permanent);
+                    }
+                    Ok(Err(AttemptError::Transient)) => ResilienceError::Transient,
+                    Err(error) => error,
+                };
+                if matches!(error, ResilienceError::Operation(_)) {
+                    return Err(error);
+                }
+                if error == ResilienceError::AttemptTimeout {
+                    self.record(name, ResilienceEvent::AttemptTimeout);
+                }
+                lease.finish(Outcome::Failure);
+                self.sample(name);
+                if attempt == attempts {
+                    return Err(error);
+                }
+                let delay = dependency.policy.retry.delay(attempt);
+                self.within(context, tokio::time::sleep(delay)).await?;
             }
-            lease.finish(Outcome::Failure);
-            if attempt == attempts {
-                return Err(error);
-            }
-            let delay = dependency.policy.retry.delay(attempt);
-            self.within(context, tokio::time::sleep(delay)).await?;
+            unreachable!("validated retry policy has at least one attempt")
         }
-        unreachable!("validated retry policy has at least one attempt")
+        .await;
+        observation.finish(&result);
+        result
+    }
+}
+
+/// Snapshot after the admitted operation releases its native lease, including
+/// cancellation/drop. The existing observation owns active accounting.
+struct DependencyObservation<'a> {
+    manager: &'a ResilienceManager,
+    name: &'a str,
+    operation: Option<OperationObservation>,
+}
+
+impl DependencyObservation<'_> {
+    fn finish<T>(mut self, result: &Result<T, ResilienceError>) {
+        if let Some(operation) = self.operation.take() {
+            operation.finish(match result {
+                Ok(_) => OperationOutcome::Success,
+                Err(ResilienceError::Operation(OperationError::Cancelled))
+                | Err(ResilienceError::Closed) => OperationOutcome::Cancelled,
+                Err(ResilienceError::Operation(OperationError::Deadline))
+                | Err(ResilienceError::AttemptTimeout) => OperationOutcome::Deadline,
+                Err(ResilienceError::Capacity | ResilienceError::CircuitOpen) => OperationOutcome::Rejected,
+                Err(_) => OperationOutcome::Failure,
+            });
+        }
+    }
+}
+
+impl Drop for DependencyObservation<'_> {
+    fn drop(&mut self) {
+        self.manager.sample(self.name);
     }
 }
 
@@ -477,12 +577,23 @@ impl ResilienceManager {
 /// that must outlive this manager. This adapter starts no background tasks.
 pub struct ResilienceResource {
     policies: BTreeMap<String, DependencyPolicy>,
+    metrics: Option<Metrics>,
 }
 
 impl ResilienceResource {
     pub fn new(policies: BTreeMap<String, DependencyPolicy>) -> Result<Self, ResilienceError> {
         validate_policies(&policies)?;
-        Ok(Self { policies })
+        Ok(Self { policies, metrics: None })
+    }
+
+    /// Reserve deployment-time series before resource I/O. The started manager
+    /// reuses these same handles rather than creating another metric catalog.
+    pub fn with_metrics(mut self, metrics: &Metrics) -> Result<Self, MetricsError> {
+        for name in self.policies.keys() {
+            metrics.operation(OperationKind::Resilience, name)?;
+        }
+        self.metrics = Some(metrics.clone());
+        Ok(self)
     }
 }
 
@@ -494,7 +605,11 @@ impl crate::Resource for ResilienceResource {
         &self,
         _dependencies: &crate::Registry,
     ) -> Result<Self::Handle, crate::ResourceError> {
-        ResilienceManager::new(self.policies.clone()).map_err(|_| crate::ResourceError)
+        let manager = ResilienceManager::new(self.policies.clone()).map_err(|_| crate::ResourceError)?;
+        match &self.metrics {
+            Some(metrics) => manager.with_metrics(metrics).map_err(|_| crate::ResourceError),
+            None => Ok(manager),
+        }
     }
 
     async fn stop(&self, handle: Arc<Self::Handle>) -> Result<(), crate::ResourceError> {

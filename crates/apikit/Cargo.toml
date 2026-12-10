@@ -30,7 +30,30 @@ cache = []
 cache-memory = ["cache", "dep:moka"]
 cache-redis = ["cache", "dep:redis", "dep:rustls"]
 cache-layered = ["cache"]
+traffic = ["cache", "dep:sha2"]
+rate-limit = ["traffic"]
+idempotency = ["traffic"]
+http-cache = ["traffic", "dep:httpdate"]
 http-client = ["dep:reqwest"]
+auth-api-key = ["dep:sha2", "dep:subtle"]
+auth-jwt = ["dep:jsonwebtoken", "dep:ed25519-dalek", "dep:p256", "dep:p384"]
+auth-oidc = ["auth-jwt", "http-client"]
+prometheus = []
+opentelemetry = ["dep:opentelemetry"]
+
+[dependencies.opentelemetry]
+version = "0.31"
+default-features = false
+features = ["metrics", "trace"]
+optional = true
+
+[dependencies.sha2]
+version = "0.10.9"
+optional = true
+
+[dependencies.httpdate]
+version = "1.0.3"
+optional = true
 
 [dependencies.apikit-macros]
 path = "../apikit-macros"
@@ -42,6 +65,7 @@ optional = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
+futures-util.workspace = true
 trybuild = "1"
 
 [dependencies.sqlx]
@@ -66,4 +90,32 @@ optional = true
 version = "0.23"
 default-features = false
 features = ["ring", "std"]
+optional = true
+
+
+[dependencies.subtle]
+version = "2.6"
+optional = true
+
+[dependencies.jsonwebtoken]
+version = "12"
+default-features = false
+features = ["rust_crypto"]
+optional = true
+
+[dependencies.ed25519-dalek]
+version = "3"
+default-features = false
+optional = true
+
+[dependencies.p256]
+version = "0.14"
+default-features = false
+features = ["ecdsa"]
+optional = true
+
+[dependencies.p384]
+version = "0.14"
+default-features = false
+features = ["ecdsa"]
 optional = true

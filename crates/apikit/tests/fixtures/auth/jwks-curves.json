@@ -1,0 +1,30 @@
+{
+  "keys": [
+    {
+      "kid": "ES256",
+      "kty": "EC",
+      "crv": "P-256",
+      "alg": "ES256",
+      "use": "sig",
+      "x": "3E-n6_D9777tdKNNFet_oFthgLmUiDxaQUxeN5rfNDg",
+      "y": "YMweMOWlJHKX9_Ks_sp-s9liwIC-DiF-hDFt36S70LA"
+    },
+    {
+      "kid": "ES384",
+      "kty": "EC",
+      "crv": "P-384",
+      "alg": "ES384",
+      "use": "sig",
+      "x": "NzcsEVcTcMCmO6YZprkbyzYUcW7hfVredxCPj-RQQ_WXAVYdwjR7SCVx-U_HOdDr",
+      "y": "NzsJP3r3AdAjpy7bQ-uZUBrUYQledqRp1qL11Bbp6qRPsBO7cLHCEpa3ddMwYkWX"
+    },
+    {
+      "kid": "EdDSA",
+      "kty": "OKP",
+      "crv": "Ed25519",
+      "alg": "EdDSA",
+      "use": "sig",
+      "x": "hAo4BY0vcC03k4QJlpe7JTzItjEQnZMCv_ACqhMjTG8"
+    }
+  ]
+}
