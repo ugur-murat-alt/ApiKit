@@ -31,6 +31,44 @@ This is partial workflow evidence, not a green final workflow or orders acceptan
 The performance source job passed its 23 Python regressions and locked dependency
 check, then stopped on formatting; no measurement is claimed for that run.
 
+### Composed acceptance and corrections — 61c6617
+
+[Contract/SDK 48636741775](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48636741775)
+and [Security/compatibility 48636741909](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48636741909)
+completed successfully. The latter includes actual Rust 1.95 Linux/Windows,
+locked dependency/license checks and public Rust API compatibility.
+[Linux verify 149476985894](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48636741688/job/149476985894)
+passed default/all-feature workspace tests, strict Clippy and the discovery-driven
+CLI smoke. [PostgreSQL 149476986081](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48636741688/job/149476986081)
+passed all five real disposable-fixture isolation/setup/cancellation/cleanup tests.
+
+Both [reference profiles](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48636742169)
+passed the 33 business/failure/drain checks and all **20/20 in-process plus
+20/20 local** fixtures without skips or filtered failures. Redis also passed
+real Rust/TypeScript SDK generation, consumer compilation and owned SQL API
+calls. Its genuine evidence ZIP SHA-256 is
+`3199c8150b85c6a6e8c88e84545beaef53962905840eb74486102bae862d7e56`.
+The workflow remained failed: the orders snapshot drifted and oasdiff reported
+the newly documented required header plus an unintended `min_price` nullability
+narrowing. The exporter now preserves already-inline nullable schemas. The
+header correction is explicitly reviewed in ADR 0021; the raw incompatible
+oasdiff report stays visible and extra findings remain fatal. The existing
+missing-key fixture additionally checks the unchanged error code.
+
+Generated-project acceptance failed on both platforms before watch execution:
+the test assumed `hello.rs` but the actual scaffold emits `hello/mod.rs`. The
+test now uses a genuine temporary leaf module while preserving shared-module
+full fallback and every incremental/failure-retention assertion. Windows verify
+also exposed a test-only CRLF assumption in the Cargo feature inventory check;
+the test now normalizes checkout line endings. These are observed failures,
+not successful watch/Windows evidence. The next committed candidate must pass.
+
+Local verification used the seven bounded metadata-review negative/positive Python
+tests and the unchanged source measurement script, not a Rust/service substitute.
+Measured reference infrastructure is **1,272 / 1,440** lines (**11.67%** reduction),
+with **628** shared business lines each and **8.12%** total-runtime reduction.
+The original comparison categories and >=80% target remain unchanged and unmet.
+
 ## Historical integration — PRs #17, #18 and #19
 
 Integration branch: `integration/pr-17-18-19`; base main:

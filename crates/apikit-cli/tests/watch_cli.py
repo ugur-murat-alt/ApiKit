@@ -13,13 +13,22 @@ import time
 
 def exercise(launcher, project, binary, env):
     main = project / "src/main.rs"
-    hello = project / "src/modules/hello.rs"
+    hello_module = project / "src/modules/hello/mod.rs"
+    hello = project / "src/modules/hello/watch_endpoint.rs"
     orders = project / "src/modules/orders/list.rs"
-    originals = {path: path.read_text() for path in (main, hello, orders)}
+    manifest = project / "Cargo.toml"
+    originals = {path: path.read_text() for path in (main, hello_module, orders, manifest)}
+    assert not hello.exists(), hello
+    # The generated hello handler lives in mod.rs, whose edits intentionally
+    # select the full suite. Give this disposable acceptance fixture a real leaf
+    # module so narrowing is checked without weakening that shared-file fallback.
+    hello_source = originals[hello_module]
+    hello.write_text(hello_source)
+    hello_module.write_text("mod watch_endpoint;\npub use watch_endpoint::register;\n")
     marker = project / "watch-input.txt"
     marker.write_text("owned fixture input\n")
     fixture_body = '''
-    hello.depends_on = vec!["src/modules/hello.rs".into(), "watch-input.txt".into()];
+    hello.depends_on = vec!["src/modules/hello/watch_endpoint.rs".into(), "watch-input.txt".into()];
     let mut orders = TestFixture::new("orders.read", RequestSpec::new("GET", "/v1/orders"), 200);
     orders.depends_on = vec!["src/modules/orders/list.rs".into()];
     orders.checks.json.insert("/orders".into(), serde_json::json!([]));
@@ -84,7 +93,7 @@ async fn handle() -> ApiResult<Json<serde_json::Value>> {
         try:
             initial = result()
             assert initial["selection"]["strategy"] == "all" and initial["total"] == 2, initial
-            hello.write_text(originals[hello] + "\n// observed source edit\n")
+            hello.write_text(hello_source + "\n// observed source edit\n")
             changed = result()
             assert changed["selection"]["strategy"] == "changed", changed
             assert changed["selection"]["selected"] == ["hello.read"], changed
@@ -98,21 +107,20 @@ async fn handle() -> ApiResult<Json<serde_json::Value>> {
                 pass
             else:
                 raise AssertionError(("unchanged save scheduled a new cycle", unexpected))
-            hello.write_text(originals[hello].replace("Hello from APIKit", "Changed response"))
+            hello.write_text(hello_source.replace("Hello from APIKit", "Changed response"))
             failed = result(expected=1)
             assert failed["selection"]["selected"] == ["hello.read"], failed
             orders.write_text(orders.read_text() + "\n// independent source edit\n")
             retained = result(expected=1)
             assert retained["selection"]["selected"] == ["hello.read", "orders.read"], retained
             assert retained["total"] == 2, retained
-            hello.write_text(originals[hello] + "\n// corrected response\n")
+            hello.write_text(hello_source + "\n// corrected response\n")
             recovered = result()
             assert recovered["total"] == 2, recovered
             marker.unlink()
             deleted = result()
             assert deleted["selection"]["strategy"] == "all" and deleted["total"] == 2, deleted
             assert deleted["selection"]["reason"] == "missing_or_non_regular_changed_path", deleted
-            manifest = project / "Cargo.toml"
             manifest.write_text(manifest.read_text() + "\n# shared watch input\n")
             shared = result()
             assert shared["selection"]["reason"] == "shared_dependency_changed", shared
@@ -127,6 +135,8 @@ async fn handle() -> ApiResult<Json<serde_json::Value>> {
                 raise AssertionError("watch launcher did not stop within its cleanup deadline")
             for path, content in originals.items():
                 path.write_text(content)
+            hello.unlink(missing_ok=True)
+            marker.unlink(missing_ok=True)
             for thread in threads:
                 thread.join(timeout=2)
     return {"cycles": len(observed), "full_inventory": 2, "narrowed_cases": 1,

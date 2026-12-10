@@ -144,10 +144,11 @@ Repeated values, over-limit values and invalid present optional headers fail.
 Framework errors omit values; application rejection overrides must do so too.
 Authentication, media/transport-control headers remain in their existing APIs.
 
-The exporter normalizes supported finite scalar/enum query aliases and optional
-null unions without changing the runtime DTO. It resolves local references with
-bounded traversal, preserves constraints and uses omission for absent optional
-query parameters. Unsupported complex/recursive shapes remain explicit; this is
+The exporter normalizes supported finite scalar/enum query aliases containing
+local references, including their optional null unions, without changing the
+runtime DTO. Bounded traversal preserves constraints and uses omission for
+absent referenced optional parameters. Existing inline nullable schemas and
+their annotations are preserved. Unsupported complex/recursive shapes remain explicit; this is
 not a new schema compiler. The orders reference no longer needs field-level
 `schema_with` workarounds. Shared SDK acceptance exercises the actual
 `/v1/contract-echo` operation with required/optional headers and referenced
@@ -155,6 +156,16 @@ not a new schema compiler. The orders reference no longer needs field-level
 The orders SDKs pass the already-required idempotency key as a generated method
 argument instead of a global default header. Real base compatibility findings
 for that formerly undocumented requirement remain reviewable.
+
+The reference's pre-header snapshot omitted this runtime requirement, so pinned
+oasdiff correctly reports `new-required-request-parameter`. The reference gate
+retains the original incompatible `base-breaking.json` and writes a separate
+review record only for that exact finding, exact old snapshot hash and exact
+header shape. Additional findings, tool failures or changed contracts still
+fail; the CLI's general breaking rules and removed-route checks are unchanged.
+Consumers regenerating this unpublished reference SDK pass `idempotency_key`
+through the generated method argument. No new server-side key requirement is
+introduced. See ADR 0021 for the reviewed correction.
 
 See [the executable quickstart](../examples/quickstart/src/main.rs),
 [header/cache/replay regressions](../crates/apikit/tests/request_headers.rs),

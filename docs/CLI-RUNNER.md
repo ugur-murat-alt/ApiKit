@@ -231,7 +231,7 @@ Continuous JSON output is NDJSON: a non-success pending event and completed appl
 Build failure reports 3 without running a stale binary; continuous watch waits for a new change, while `--once` exits 3.
 Timing flags are `--poll-ms` (500; 50..60000), `--debounce-ms` (250; 0..60000), `--build-timeout-ms` (600000) and `--run-timeout-ms` (120000); the last two accept 1..3600000.
 Timeout/interruption stops watch with exit 3; forced process termination is not resource rollback.
-On application interruption the launcher requests owned shutdown and allows 60 seconds for the combined default drain/task/resource budgets, while Cargo retains its five-second process grace. Timeout or failed cleanup remains exit 3; arbitrary descendant processes are not contained.
+On application interruption or deadline expiry the launcher requests owned shutdown and allows 60 seconds for the combined default drain/task/resource budgets, while Cargo retains its five-second process grace. Timeout or failed cleanup remains exit 3; arbitrary descendant processes are not contained.
 Unchanged-content saves do not rerun tests. Polling hashes regular files under the current directory, ignores `.git`, `target`, `node_modules`, `.venv` and explicit `CARGO_TARGET_DIR`, and rejects unsupported/symlinked paths.
 Limits are 20000 entries, 4 MiB/file, 64 MiB/scan and depth 32; scan failures are errors, never partial-success watches.
 Redirect watch reports outside the watched directory to avoid output-triggered reruns. Custom Cargo target directories configured only in Cargo configuration are not automatically excluded.

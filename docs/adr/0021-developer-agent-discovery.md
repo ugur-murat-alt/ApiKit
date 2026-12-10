@@ -29,9 +29,10 @@ had no CLI entry point.
    this metadata. Authorization precedes header processing; processing precedes
    cache/replay/handler effects. Input bounds and generic errors prevent header
    value disclosure. Existing public `Contract`/`Endpoint` fields are unchanged.
-4. Normalize supported finite query scalar/enum aliases in the authoritative
-   OpenAPI exporter for pinned upstream generators. Keep null omission and
-   constraints explicit; preserve complex/recursive shapes rather than guessing.
+4. Normalize supported finite referenced query scalar/enum aliases in the
+   authoritative OpenAPI exporter for pinned upstream generators. Keep null
+   omission and constraints explicit; preserve already-inline nullable schemas
+   and complex/recursive shapes rather than guessing.
    Generate and exercise actual Rust/TypeScript SDKs; never patch generated files.
 5. Provide explicit disposable PostgreSQL scope/owner/setup resources on the
    current ResourceGraph. Native SQLx transactions, a same-scope commit fence,
@@ -52,6 +53,29 @@ fields as already documented. New header contracts apply only where installed.
 The orders header declaration corrects a previously undocumented requirement
 already enforced by the base application; real base diffs remain visible and
 must not be dismissed as general compatibility success.
+
+### Reviewed reference metadata correction
+
+The PR #20 reference already enforced a single bounded Idempotency-Key through
+its idempotency policy and create-order handler, but its OpenAPI omitted the
+parameter. Exporting the typed required header causes the real pinned oasdiff
+finding `new-required-request-parameter` for POST `/v1/orders`. The generated
+reference SDK signature intentionally gains `idempotency_key`; callers replace
+the previous global-header workaround with that argument. Runtime missing-key
+rejection and its `idempotency_key_invalid` code are preserved.
+
+The reference-only acceptance script records this correction against reviewed
+base commit `c59de8cda0474919a5ea8191118689716cd62321`, its actual old snapshot
+SHA-256 `183a9d7218f4120ee0863cabf23985b93f63e00bcb36283c507a19360d0cbd2b`,
+the exact finding fingerprint and exported header shape. It preserves the raw
+`compatible: false` report and emits a separate reviewed-correction record.
+It does not edit the base, disable an oasdiff rule, change CLI exit semantics or
+accept extra findings. Negative acceptance tests reject altered baselines,
+different headers, narrowed contracts, tool failures and the observed unrelated
+`min_price` nullability regression. That regression is fixed in the exporter;
+it is not part of this correction. Actual unchanged/additive/removed-route
+oasdiff checks still run. Once the base snapshot includes the header, the normal
+zero-finding compatibility path applies and this old-snapshot review is unused.
 
 Metadata does not establish dependency health or test success. Custom header
 parsers and trusted static setup SQL remain application code. A local host is

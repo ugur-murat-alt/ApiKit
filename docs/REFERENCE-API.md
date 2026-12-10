@@ -13,6 +13,12 @@ referenced query scalar/enum normalization in the single OpenAPI exporter.
 The existing missing-key error, auth/tenant policy, commit fence, verified TLS,
 20-case in-process/local acceptance and service ownership remain required.
 The former global SDK header and query schema_with workarounds are removed.
+The generated create-order method now requires its typed `idempotency_key`
+argument; callers migrate from the global-header workaround. This corrects the
+old snapshot's omission of an already-enforced runtime requirement. The raw
+oasdiff result remains incompatible and is retained with a narrowly scoped
+review record; unrelated findings still fail the reference compatibility gate.
+Already-inline nullable query schemas, including `min_price`, remain unchanged.
 [SQL-FIXTURES](SQL-FIXTURES.md) documents the reusable boundary. Finding 7 retains
 explicit disposal of the owned Redis/Valkey service; it does not authorize
 clearing uncertain production claims. Findings 1, 3, 5, 6 and the broader
@@ -36,7 +42,7 @@ findings as historical context; they do not override this current disposition.
 | Audit | `AuditActor::from_principal`, typed event, `AuditTrail`, bounded `AuditSink` | Transactional persistence of an actually redacted record and tenant-restricted readback |
 | Observation | `Metrics`, SQL/cache metric handles, `PrometheusExporter`, W3C context | Explicit scrape authorization; no unbounded per-user labels |
 | Ownership | `ResourceSpec`, finite recovery policy, supervised health polling, bounded server drain | Fixture schema lifetime and application-owned external process acceptance |
-| Contracts | Registry JSON schemas, `SchemaValidation`, snapshots, oasdiff, existing generator adapters | UUID-string and bounded-money DTOs, generated client consumption, extra header configuration |
+| Contracts | Registry JSON schemas, typed request headers, `SchemaValidation`, snapshots, oasdiff, existing generator adapters | UUID-string and bounded-money DTOs and typed generated client consumption |
 | CLI | Existing factory fixture runner, migrations, local/live, build/dev and contract commands | Disposable targets, complete fixture inventory, explicit writes and business assertions |
 
 The reference is deliberately separate from quickstart and the minimal/SQL/

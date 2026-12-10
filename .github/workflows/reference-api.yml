@@ -47,6 +47,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           python3 -m py_compile examples/orders-inventory/scripts/*.py
+          python3 -m unittest discover -s examples/orders-inventory/scripts -p 'test_*.py'
           python3 -c 'import json,pathlib; [json.loads(p.read_text()) for p in pathlib.Path("examples/orders-inventory/fixtures").glob("*.json")]'
       - name: Check reproducible source measurement
         id: measurement

@@ -78,7 +78,7 @@ fn discovery_is_static_and_resolves_the_same_inherited_limits() {
 
 #[test]
 fn compiled_feature_inventory_tracks_every_manifest_feature() {
-    let manifest = include_str!("../Cargo.toml");
+    let manifest = include_str!("../Cargo.toml").replace("\r\n", "\n");
     let section = manifest
         .split("[features]\n")
         .nth(1)
@@ -126,8 +126,45 @@ fn diagnostics_are_actionable_and_do_not_echo_untrusted_error_text() {
             timed_out: true,
         }])),
     };
-    assert_eq!(compound.diagnostics().len(), 2);
-    assert_eq!(compound.diagnostics()[1].code, "AK_CLEANUP_FAILED");
+    let diagnostics = compound.diagnostics();
+    assert_eq!(diagnostics.len(), 2);
+    assert_eq!(diagnostics[0].code, "AK_POLICY_MISSING");
+    assert_eq!(diagnostics[1].code, "AK_CLEANUP_FAILED");
+    assert_eq!(diagnostics[1].subject.as_deref(), Some("database"));
+    assert!(!serde_json::to_string(&diagnostics).unwrap().contains(secret));
+    let rollback = vec![
+        StopFailure {
+            name: "fixture-owner".into(),
+            timed_out: true,
+        },
+        StopFailure {
+            name: "database".into(),
+            timed_out: false,
+        },
+    ];
+    for initial in [
+        LifecycleError::Startup {
+            name: "application".into(),
+            rollback: rollback.clone(),
+        },
+        LifecycleError::StartupDeadline {
+            rollback: rollback.clone(),
+        },
+        LifecycleError::StartupCancelled {
+            rollback: rollback.clone(),
+        },
+    ] {
+        let diagnostics = AppError::Lifecycle(initial).diagnostics();
+        assert_eq!(diagnostics.len(), 3);
+        assert!(matches!(
+            diagnostics[0].code,
+            "AK_RESOURCE_START" | "AK_START_INTERRUPTED"
+        ));
+        for (diagnostic, failure) in diagnostics[1..].iter().zip(&rollback) {
+            assert_eq!(diagnostic.code, "AK_CLEANUP_FAILED");
+            assert_eq!(diagnostic.subject.as_deref(), Some(failure.name.as_str()));
+        }
+    }
     assert!(discovery::health_diagnostic(ProbeStatus::Healthy).is_none());
     assert_eq!(
         discovery::health_diagnostic(ProbeStatus::Unprobed)

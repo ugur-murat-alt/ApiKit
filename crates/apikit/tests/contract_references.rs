@@ -181,7 +181,7 @@ fn optional_referenced_query_scalars_and_enums_export_as_bounded_wire_values() {
         "type":"object", "properties":{
             "cursor":{"anyOf":[{"$ref":"#/$defs/Alias"},{"type":"null"}], "default":null},
             "sort":{"$ref":"#/$defs/Sort", "default":"asc", "description":"Sort direction"},
-            "count":{"type":["integer","null"], "minimum":1, "maximum":200}
+            "count":{"type":["integer","null"], "minimum":1, "maximum":200, "title":"OptionalCount", "default":null}
         },
         "$defs":{
             "Alias":{"$ref":"#/$defs/Cursor"},
@@ -212,10 +212,9 @@ fn optional_referenced_query_scalars_and_enums_export_as_bounded_wire_values() {
         parameter("sort")["schema"],
         json!({"type":"string", "enum":["asc","desc"], "default":"asc", "description":"Sort direction"})
     );
-    assert_eq!(
-        parameter("count")["schema"],
-        json!({"type":"integer", "minimum":1, "maximum":200})
-    );
+    // An already-inline nullable parameter was supported before this change.
+    // Do not tighten that published contract while fixing referenced aliases.
+    assert_eq!(parameter("count")["schema"], query["properties"]["count"]);
     assert!(parameters.iter().all(|value| value["required"] == false));
     assert_eq!(api.endpoints()[0].contract.query_schema, Some(query));
 }

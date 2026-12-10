@@ -853,6 +853,17 @@ fn query_wire_schema(query: &Value) -> Value {
         .and_then(Value::as_object_mut)
     {
         for (name, schema) in properties {
+            // The compatibility fix is only for referenced scalar/enum models.
+            // Already-inline parameters are supported by the existing SDK
+            // generator; preserve their nullable shape and annotations exactly.
+            let mut has_reference = false;
+            walk_schema(schema, &mut |node| {
+                has_reference |= node.get("$ref").is_some();
+                true
+            });
+            if !has_reference {
+                continue;
+            }
             let optional = !required.is_some_and(|names| {
                 names
                     .iter()

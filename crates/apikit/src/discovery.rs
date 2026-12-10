@@ -1,7 +1,7 @@
 //! Read-only, versioned discovery and safe diagnostics over existing contracts.
 //! Compiled features are capabilities, not proof that an application installed them.
 use crate::AppError;
-use apikit_core::{LifecycleError, ProbeStatus};
+use apikit_core::{LifecycleError, ProbeStatus, StopFailure};
 use serde::Serialize;
 use serde_json::{json, Value};
 
@@ -89,9 +89,7 @@ impl AppError {
                     "docs/CORE-LIFECYCLE.md",
                     "Check the named resource's local configuration, credential provider and dependency availability, then rerun doctor.",
                 ).subject(name.clone())];
-                if !rollback.is_empty() {
-                    result.push(cleanup_diagnostic());
-                }
+                result.extend(resource_cleanup_diagnostics(rollback));
                 result
             }
             Self::Lifecycle(LifecycleError::StartupDeadline { rollback })
@@ -101,9 +99,7 @@ impl AppError {
                     "docs/CORE-LIFECYCLE.md",
                     "Inspect dependency availability and bounded startup work; confirm rollback before retrying a disposable environment.",
                 )];
-                if !rollback.is_empty() {
-                    result.push(cleanup_diagnostic());
-                }
+                result.extend(resource_cleanup_diagnostics(rollback));
                 result
             }
             Self::Lifecycle(LifecycleError::CoordinatorUnavailable) => vec![Diagnostic::new(
@@ -114,6 +110,9 @@ impl AppError {
                 "AK_IO", "An application I/O operation failed.", "docs/CLI-RUNNER.md",
                 "Check local filesystem permissions and listener availability. Use redacted application logs for backend details.",
             )],
+            Self::Shutdown(failures) if !failures.is_empty() => {
+                resource_cleanup_diagnostics(failures).collect()
+            }
             Self::Shutdown(_) | Self::DrainTimeout { .. } | Self::TaskShutdown(_) => {
                 vec![cleanup_diagnostic()]
             }
@@ -183,6 +182,12 @@ pub fn cleanup_diagnostic() -> Diagnostic {
         "docs/CORE-LIFECYCLE.md",
         "Inspect owned tasks and resource stop operations; confirm disposable resource cleanup before rerunning. Do not treat timed-out writes as rolled back.",
     )
+}
+
+fn resource_cleanup_diagnostics(failures: &[StopFailure]) -> impl Iterator<Item = Diagnostic> + '_ {
+    failures
+        .iter()
+        .map(|failure| cleanup_diagnostic().subject(failure.name.clone()))
 }
 
 /// A successful startup alone is not a successful health probe.
