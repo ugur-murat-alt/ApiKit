@@ -14,6 +14,7 @@ import re
 import select
 import signal
 import subprocess
+import sys
 import time
 import urllib.parse
 
@@ -179,6 +180,7 @@ def cli_acceptance(binary, env, reports):
     query = "SELECT nspname FROM pg_namespace WHERE nspname ~ '^fixture_[0-9a-f]{32}$' ORDER BY nspname"
     before = sql(query, env)
     cases = json.loads((EXAMPLE / "fixtures/suite.json").read_text())["cases"]
+    primary_failed = False
     try:
         inprocess = cli(binary, ["test", "--all", "--allow-write"], reports / "fixtures-inprocess.json",
                         env=factory_env, timeout=180)
@@ -201,10 +203,27 @@ def cli_acceptance(binary, env, reports):
             "known_limitations": [],
         }
         (reports / "cli-capabilities.json").write_text(json.dumps(capabilities, indent=2) + "\n")
+    except Exception:
+        primary_failed = True
+        raise
     finally:
-        # Compare the exact schema inventory; do not drop unfamiliar schemas or
-        # let a CLI success conceal leaked per-case resources.
-        assert sql(query, env) == before, "CLI factory leaked disposable PostgreSQL schemas"
+        # Keep primary process/test failure and cleanup evidence independently.
+        # Unknown schemas are never dropped to manufacture a successful result.
+        cleanup_error = None
+        try:
+            clean = sql(query, env) == before
+        except Exception as error:
+            clean = False
+            cleanup_error = type(error).__name__
+        cleanup = {"ok": clean, "primary_failed": primary_failed,
+                   "inventory_check_error": cleanup_error}
+        (reports / "fixtures-cleanup.json").write_text(json.dumps(cleanup, indent=2) + "\n")
+        if not clean:
+            message = "CLI factory leaked disposable PostgreSQL schemas or cleanup could not be verified"
+            if primary_failed:
+                print(message, file=sys.stderr)
+            else:
+                raise AssertionError(message)
     return ["cli_factory_inprocess_all_fixtures_including_201_replay",
             "cli_factory_loopback_all_fixtures_including_201_replay_and_single_stock_effect"]
 

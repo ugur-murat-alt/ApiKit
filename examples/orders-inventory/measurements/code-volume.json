@@ -187,7 +187,7 @@
       ]
     },
     "verification_and_fixtures": {
-      "code_lines": 1404,
+      "code_lines": 1453,
       "files": [
         {
           "code_lines": 18,
@@ -204,18 +204,18 @@
           "sha256": "c19d7356d3204e9a9d07a4d80231c5f1919b6ab1b84251aa2411dbad2d9d54f9"
         },
         {
-          "code_lines": 313,
+          "code_lines": 332,
           "excluded_trailing_test_lines": 0,
           "path": "scripts/acceptance.py",
-          "physical_lines": 365,
-          "sha256": "27add72a81855a37ab315cdf7e5da579e60f4860be7180d9841db59e7c674de0"
+          "physical_lines": 384,
+          "sha256": "d7100855649f84748320849e6b4c76bf673bb0e2c5acdf1ef0cea441e48a894d"
         },
         {
-          "code_lines": 196,
+          "code_lines": 226,
           "excluded_trailing_test_lines": 0,
           "path": "scripts/harness.py",
-          "physical_lines": 222,
-          "sha256": "3f9e3fa98add1628e1c24ade4bf8acf715431a99c8b89f8199d8710339c3b50e"
+          "physical_lines": 254,
+          "sha256": "64505700ea67a28957e9c1fab56f0117f07a2674520c1c9799babcf7218350ad"
         },
         {
           "code_lines": 119,

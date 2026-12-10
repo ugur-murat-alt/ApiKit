@@ -27,6 +27,10 @@ The jobs explicitly set `RUSTUP_TOOLCHAIN` so the root `rust-toolchain.toml`'s
 stable override cannot silently replace the declared MSRV or the public-API
 toolchain. Actual `rustc`/Cargo versions are recorded before these commands;
 installing 1.95.0 alone is not evidence that a bare Cargo command used it.
+Historical PR #17 jobs installed 1.95.0 but did not override the repository's
+stable toolchain file. Their green status is preserved as historical CI evidence,
+not accepted as proof of actual 1.95.0 compilation. The integrated jobs must
+establish that result with the explicit override and recorded compiler version.
 Source formatting remains on stable. The quickstart SDK consumer also declares
 1.95.0; its separate stable SDK workflow is not a second MSRV result. Configured
 jobs are not passing evidence until the candidate runs complete.

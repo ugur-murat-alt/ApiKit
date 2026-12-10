@@ -79,6 +79,41 @@ strengthens actual execution of the existing declared gates and changes neither
 the declared support floor nor dependency, source or compatibility assertions.
 The superseded intermediate candidate is not complete combined acceptance.
 
+### First composed runtime acceptance — 143d7f3
+
+Head `143d7f3ab033e7912f72c7fc1506ae050badcc24` passed
+[Security/compatibility 48616962724](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48616962724)
+**4/4**: all five lock audits and both product/reference license/source graphs,
+actual Rust 1.95.0 on Linux and Windows for product/reference/benchmark targets,
+and the three-crate patch-level API comparison using Rust 1.100.1.
+[Contract/SDK 48616962370](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48616962370)
+also passed. This is the first verified actual 1.95 combined execution; it does
+not retroactively prove earlier MSRV-labelled jobs selected that compiler.
+
+The [reference source gate](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48616962699/job/149404643893)
+passed, and both reference profiles built and passed unit/strict-Clippy checks
+on 1.95.0. **Real acceptance failed** in
+[Valkey 149404768135](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48616962699/job/149404768135)
+and [Redis 149404768159](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48616962699/job/149404768159):
+after the in-process suite, the full local CLI subprocess emitted no valid JSON.
+Its exit/stderr evidence was lost by the original harness, and the finally
+cleanup assertion reported remaining disposable fixture schemas. No 20/20
+local, cleanup or complete reference success is claimed for this attempt.
+
+The next candidate records only a bounded allowlist of process failure details:
+exit code, byte counts, panic source basenames/locations and known failure
+markers. Native stderr, DSNs and SQL are not dumped. Primary failure and cleanup
+failure are retained separately; either still fails acceptance. A source review
+of the actual ring-only SQLx/reqwest/Rustls graph did not support adding a global
+crypto-provider selection, so no speculative provider change was made.
+
+The new CLI authority/cleanup regression and existing Host-denial/cancellation
+tests passed in the Linux default/all-feature workspace suites. The same
+[verify job](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48616963029/job/149404737714)
+then failed a new stable-Clippy `chunks_exact_to_as_chunks` warning in that
+test. The follow-up uses the MSRV-compatible `as_chunks` API without a lint
+allowance. Complete Rust workflow success is not claimed for the failed head.
+
 ## Source PR #17 evidence — security and release stability
 
 Baseline: main `c001c292b458a05eda96ca9e6a4959d29339b39d` after merged PR #16;

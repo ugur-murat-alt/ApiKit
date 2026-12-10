@@ -188,7 +188,7 @@ async fn local_fixture_authority_is_stable_through_teardown_after_main_failure()
         }));
         let authorities = authorities.lock().unwrap();
         assert_eq!(authorities.len(), 6);
-        for phases in authorities.chunks_exact(3) {
+        for phases in authorities.as_chunks::<3>().0 {
             assert_eq!(phases[0], phases[1]);
             assert_eq!(phases[1], phases[2]);
         }

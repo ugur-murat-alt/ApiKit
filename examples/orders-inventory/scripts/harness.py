@@ -14,6 +14,7 @@ import select
 import signal
 import socket
 import subprocess
+import sys
 import time
 import urllib.parse
 
@@ -54,7 +55,38 @@ def run(command, *, env=None, cwd=EXAMPLE, timeout=60, expected=0):
 
 def cli(binary, arguments, report_path, *, env, expected=0, timeout=60):
     result = run([binary, *arguments, "--json"], env=env, timeout=timeout, expected=None)
-    report = json.loads(result.stdout)
+    try:
+        report = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        # Native panic diagnostics may also contain DSNs or SQL. Publish only
+        # known failure markers and source basenames, never arbitrary stderr.
+        errors = result.stderr[:65536]
+        locations = [
+            {"thread": match[0], "file": Path(match[1]).name,
+             "line": int(match[2]), "column": int(match[3])}
+            for match in re.findall(
+                r"thread '(main|tokio-runtime-worker)'(?: \(\d+\))? panicked at ([A-Za-z0-9_./:\\-]+):(\d+):(\d+)",
+                errors
+            )[:4]
+        ]
+        markers = []
+        if "overflowed its stack" in errors or "fatal runtime error: stack overflow" in errors:
+            markers.append("stack_overflow")
+        if "CryptoProvider" in errors and "Could not automatically determine" in errors:
+            markers.append("rustls_crypto_provider_selection")
+        diagnostic = {
+            "process_exit_code": result.returncode,
+            "stdout_bytes": len(result.stdout.encode()),
+            "stderr_bytes": len(result.stderr.encode()),
+            "stderr_markers": markers,
+            "panic_locations": locations,
+        }
+        failure_path = report_path.with_suffix(".process-failure.json")
+        failure_path.write_text(json.dumps(diagnostic, indent=2) + "\n")
+        print(json.dumps(diagnostic, sort_keys=True), file=sys.stderr)
+        raise AssertionError(
+            f"CLI exited {result.returncode} without valid JSON; see {failure_path.name}"
+        ) from None
     report_path.write_text(json.dumps(report, indent=2) + "\n")
     assert result.returncode == expected, f"CLI returned {result.returncode}, expected {expected}; see {report_path.name}"
     assert report["report_version"] == 1
