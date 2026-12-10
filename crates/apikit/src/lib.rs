@@ -20,9 +20,9 @@ mod policy;
 #[cfg(feature = "rate-limit")]
 pub mod rate_limit;
 mod request;
-mod server;
 pub mod resilience;
 pub mod secrets;
+mod server;
 pub mod telemetry;
 mod trace;
 #[cfg(feature = "traffic")]

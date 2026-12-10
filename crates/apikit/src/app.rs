@@ -8,8 +8,8 @@ use crate::{
 use apikit_core::{
     identity::{AuthorizationPolicy, Permission},
     metrics::{Metrics, OperationKind},
-    HealthPollingPolicy, LifecycleError, Registry, ResourceGraph, ResourceReport, ResourceSpec, RunningResources,
-    SpawnError, StopFailure, TaskFailure, TaskId, TaskReport, TaskSupervisor,
+    HealthPollingPolicy, LifecycleError, Registry, ResourceGraph, ResourceReport, ResourceSpec,
+    RunningResources, SpawnError, StopFailure, TaskFailure, TaskId, TaskReport, TaskSupervisor,
 };
 use axum::{
     extract::DefaultBodyLimit,
@@ -30,8 +30,8 @@ use std::{
 };
 use thiserror::Error;
 use tokio::sync::Semaphore;
-use tower_http::limit::RequestBodyLimitLayer;
 use tokio_util::sync::CancellationToken;
+use tower_http::limit::RequestBodyLimitLayer;
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -95,12 +95,25 @@ impl Default for LifecycleConfig {
 
 impl LifecycleConfig {
     fn check(&self) -> Result<(), AppError> {
-        let invalid_duration = [self.startup_timeout, self.shutdown_timeout, self.drain_timeout,
-            self.abort_timeout, self.task_grace_timeout, self.task_abort_timeout]
-            .into_iter().any(|value| value.is_zero() || value > Duration::from_secs(3600));
-        if invalid_duration || self.max_connections == 0 || self.max_connections > Semaphore::MAX_PERMITS
-            || self.max_background_tasks == 0 || self.max_background_tasks > TaskSupervisor::MAX_CAPACITY {
-            return Err(AppError::Invalid("invalid application lifecycle limits".into()));
+        let invalid_duration = [
+            self.startup_timeout,
+            self.shutdown_timeout,
+            self.drain_timeout,
+            self.abort_timeout,
+            self.task_grace_timeout,
+            self.task_abort_timeout,
+        ]
+        .into_iter()
+        .any(|value| value.is_zero() || value > Duration::from_secs(3600));
+        if invalid_duration
+            || self.max_connections == 0
+            || self.max_connections > Semaphore::MAX_PERMITS
+            || self.max_background_tasks == 0
+            || self.max_background_tasks > TaskSupervisor::MAX_CAPACITY
+        {
+            return Err(AppError::Invalid(
+                "invalid application lifecycle limits".into(),
+            ));
         }
         Ok(())
     }
@@ -120,26 +133,47 @@ struct AppTaskState {
 
 impl AppTasks {
     fn new(capacity: usize) -> Result<Self, SpawnError> {
-        Ok(Self { inner: Arc::new(Mutex::new(AppTaskState {
-            supervisor: Some(TaskSupervisor::with_owner("application", capacity)?),
-            report: TaskReport::default(),
-        })) })
+        Ok(Self {
+            inner: Arc::new(Mutex::new(AppTaskState {
+                supervisor: Some(TaskSupervisor::with_owner("application", capacity)?),
+                report: TaskReport::default(),
+            })),
+        })
     }
 
     /// Factories run synchronously under the short admission lock and must not
     /// block or reenter this handle. Work itself runs in the existing supervisor.
     pub fn spawn_named<F, Fut>(&self, name: impl Into<String>, job: F) -> Result<TaskId, SpawnError>
-    where F: FnOnce(CancellationToken) -> Fut,
-          Fut: Future<Output = Result<(), TaskFailure>> + Send + 'static {
-        self.inner.lock().unwrap_or_else(|error| error.into_inner()).supervisor.as_mut()
-            .ok_or(SpawnError::Closed)?.spawn_named(name, job)
+    where
+        F: FnOnce(CancellationToken) -> Fut,
+        Fut: Future<Output = Result<(), TaskFailure>> + Send + 'static,
+    {
+        self.inner
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .supervisor
+            .as_mut()
+            .ok_or(SpawnError::Closed)?
+            .spawn_named(name, job)
     }
 
-    pub fn spawn_until<F, Fut>(&self, name: impl Into<String>, deadline: tokio::time::Instant, job: F) -> Result<TaskId, SpawnError>
-    where F: FnOnce(CancellationToken) -> Fut,
-          Fut: Future<Output = Result<(), TaskFailure>> + Send + 'static {
-        self.inner.lock().unwrap_or_else(|error| error.into_inner()).supervisor.as_mut()
-            .ok_or(SpawnError::Closed)?.spawn_until(name, deadline, job)
+    pub fn spawn_until<F, Fut>(
+        &self,
+        name: impl Into<String>,
+        deadline: tokio::time::Instant,
+        job: F,
+    ) -> Result<TaskId, SpawnError>
+    where
+        F: FnOnce(CancellationToken) -> Fut,
+        Fut: Future<Output = Result<(), TaskFailure>> + Send + 'static,
+    {
+        self.inner
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .supervisor
+            .as_mut()
+            .ok_or(SpawnError::Closed)?
+            .spawn_until(name, deadline, job)
     }
 
     pub(crate) fn close_admission(&self) {
@@ -151,12 +185,27 @@ impl AppTasks {
 
     pub fn report(&self) -> TaskReport {
         let mut inner = self.inner.lock().unwrap_or_else(|error| error.into_inner());
-        if let Some(supervisor) = &mut inner.supervisor { supervisor.reap() } else { inner.report.clone() }
+        if let Some(supervisor) = &mut inner.supervisor {
+            supervisor.reap()
+        } else {
+            inner.report.clone()
+        }
     }
 
-    fn supervise(&self, health: apikit_core::HealthView, policy: HealthPollingPolicy) -> Result<(), AppError> {
+    fn supervise(
+        &self,
+        health: apikit_core::HealthView,
+        policy: HealthPollingPolicy,
+    ) -> Result<(), AppError> {
         let mut inner = self.inner.lock().unwrap_or_else(|error| error.into_inner());
-        health.supervise(inner.supervisor.as_mut().expect("application supervisor is open"), policy)
+        health
+            .supervise(
+                inner
+                    .supervisor
+                    .as_mut()
+                    .expect("application supervisor is open"),
+                policy,
+            )
             .map_err(|error| AppError::Invalid(format!("health supervision: {error}")))?;
         Ok(())
     }
@@ -171,7 +220,10 @@ impl AppTasks {
         };
         if let Some(supervisor) = supervisor {
             let report = supervisor.shutdown(grace, abort).await;
-            self.inner.lock().unwrap_or_else(|error| error.into_inner()).report = report.clone();
+            self.inner
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .report = report.clone();
             report
         } else {
             self.report()
@@ -190,11 +242,17 @@ pub enum AppError {
     #[error("resource shutdown failures: {0:?}")]
     Shutdown(Vec<StopFailure>),
     #[error("application drain deadline exceeded: {active_requests} requests, {active_connections} connections remain")]
-    DrainTimeout { active_requests: usize, active_connections: usize },
+    DrainTimeout {
+        active_requests: usize,
+        active_connections: usize,
+    },
     #[error("application tasks failed or required forced shutdown: {0:?}")]
     TaskShutdown(TaskReport),
     #[error("application shutdown failed: {initial}; cleanup also failed: {cleanup}")]
-    ShutdownCleanup { initial: Box<AppError>, cleanup: Box<AppError> },
+    ShutdownCleanup {
+        initial: Box<AppError>,
+        cleanup: Box<AppError>,
+    },
     #[error("API initialization failed: {initial}; cleanup also failed: {cleanup}")]
     BuildCleanup {
         initial: Box<AppError>,
@@ -210,7 +268,9 @@ pub struct AppState {
     traffic: Arc<crate::traffic::TrafficHandles>,
 }
 impl AppState {
-    pub fn tasks(&self) -> &AppTasks { &self.tasks }
+    pub fn tasks(&self) -> &AppTasks {
+        &self.tasks
+    }
     pub fn resources(&self) -> &Registry {
         &self.registry
     }
@@ -545,7 +605,9 @@ impl Api {
         self.config.check()?;
         self.lifecycle.check()?;
         if let Some(policy) = &self.health_polling {
-            policy.validate().map_err(|error| AppError::Invalid(format!("health polling: {error}")))?;
+            policy
+                .validate()
+                .map_err(|error| AppError::Invalid(format!("health polling: {error}")))?;
         }
         if let Some(authenticator) = &self.authenticator {
             authenticator.check()?;
@@ -808,7 +870,12 @@ impl Api {
         }
         let tasks = AppTasks::new(self.lifecycle.max_background_tasks)
             .map_err(|error| AppError::Invalid(format!("application tasks: {error}")))?;
-        let resources = OwnedResources::new(self.graph.start().await?, tasks.clone(), control, self.lifecycle);
+        let resources = OwnedResources::new(
+            self.graph.start().await?,
+            tasks.clone(),
+            control,
+            self.lifecycle,
+        );
         if let Some(policy) = self.health_polling {
             if let Err(error) = tasks.supervise(resources.get().health_view(), policy) {
                 return Err(build_failure(resources, error).await);
@@ -984,8 +1051,19 @@ struct OwnedResources {
 }
 
 impl OwnedResources {
-    fn new(resources: RunningResources, tasks: AppTasks, control: RequestControl, lifecycle: LifecycleConfig) -> Self {
-        Self { resources: Some(resources), runtime: tokio::runtime::Handle::current(), tasks, control, lifecycle }
+    fn new(
+        resources: RunningResources,
+        tasks: AppTasks,
+        control: RequestControl,
+        lifecycle: LifecycleConfig,
+    ) -> Self {
+        Self {
+            resources: Some(resources),
+            runtime: tokio::runtime::Handle::current(),
+            tasks,
+            control,
+            lifecycle,
+        }
     }
 
     fn get(&self) -> &RunningResources {
@@ -1006,36 +1084,68 @@ impl OwnedResources {
                 log_cleanup(&result);
             }
         }));
-        receiver.await.map_err(|_| std::io::Error::other("resource cleanup coordinator unavailable"))?
+        receiver
+            .await
+            .map_err(|_| std::io::Error::other("resource cleanup coordinator unavailable"))?
     }
 }
 
 fn log_cleanup(result: &Result<Vec<StopFailure>, AppError>) {
     match result {
-        Ok(failures) if !failures.is_empty() => tracing::error!(?failures, "resource_cleanup_failed"),
+        Ok(failures) if !failures.is_empty() => {
+            tracing::error!(?failures, "resource_cleanup_failed")
+        }
         Err(error) => tracing::error!(%error, "application_cleanup_failed"),
-        _ => {},
+        _ => {}
     }
 }
 
 fn combine_shutdown(initial: Option<AppError>, cleanup: AppError) -> AppError {
     if let Some(initial) = initial {
-        AppError::ShutdownCleanup { initial: Box::new(initial), cleanup: Box::new(cleanup) }
-    } else { cleanup }
+        AppError::ShutdownCleanup {
+            initial: Box::new(initial),
+            cleanup: Box::new(cleanup),
+        }
+    } else {
+        cleanup
+    }
 }
 
-async fn cleanup_owned(resources: RunningResources, tasks: AppTasks, control: RequestControl, lifecycle: LifecycleConfig) -> Result<Vec<StopFailure>, AppError> {
+async fn cleanup_owned(
+    resources: RunningResources,
+    tasks: AppTasks,
+    control: RequestControl,
+    lifecycle: LifecycleConfig,
+) -> Result<Vec<StopFailure>, AppError> {
     tasks.close_admission();
-    let drained = control.drain(lifecycle.drain_timeout, lifecycle.abort_timeout).await;
-    let mut error = (!drained).then(|| AppError::DrainTimeout { active_requests: control.active(), active_connections: 0 });
-    let report = tasks.shutdown(lifecycle.task_grace_timeout, lifecycle.task_abort_timeout).await;
-    if report.failed > 0 || report.panicked > 0 || report.timed_out > 0 || report.cancelled > 0 || report.unfinished > 0 {
+    let drained = control
+        .drain(lifecycle.drain_timeout, lifecycle.abort_timeout)
+        .await;
+    let mut error = (!drained).then(|| AppError::DrainTimeout {
+        active_requests: control.active(),
+        active_connections: 0,
+    });
+    let report = tasks
+        .shutdown(lifecycle.task_grace_timeout, lifecycle.task_abort_timeout)
+        .await;
+    if report.failed > 0
+        || report.panicked > 0
+        || report.timed_out > 0
+        || report.cancelled > 0
+        || report.unfinished > 0
+    {
         error = Some(combine_shutdown(error, AppError::TaskShutdown(report)));
     }
     let failures = resources.shutdown().await;
     if let Some(error) = error {
-        if failures.is_empty() { Err(error) } else { Err(combine_shutdown(Some(error), AppError::Shutdown(failures))) }
-    } else { Ok(failures) }
+        if failures.is_empty() {
+            Err(error)
+        } else {
+            Err(combine_shutdown(Some(error), AppError::Shutdown(failures)))
+        }
+    } else {
+        Ok(failures)
+    }
 }
 
 impl Drop for OwnedResources {
@@ -1062,7 +1172,9 @@ pub struct RunningApi {
 }
 
 impl RunningApi {
-    pub fn tasks(&self) -> &AppTasks { &self.resources.tasks }
+    pub fn tasks(&self) -> &AppTasks {
+        &self.resources.tasks
+    }
     /// A clone for in-process testing. Drop all clones before shutdown.
     pub fn router(&self) -> Router {
         self.router.clone()
@@ -1087,12 +1199,17 @@ impl RunningApi {
         }
     }
     pub async fn serve(self, addr: SocketAddr) -> Result<(), AppError> {
-        self.serve_with_shutdown(addr, CancellationToken::new()).await
+        self.serve_with_shutdown(addr, CancellationToken::new())
+            .await
     }
 
     /// Serve until the caller's token or an OS shutdown signal is triggered.
     /// Dropping the waiter also starts the same bounded, owned shutdown.
-    pub async fn serve_with_shutdown(self, addr: SocketAddr, shutdown: CancellationToken) -> Result<(), AppError> {
+    pub async fn serve_with_shutdown(
+        self,
+        addr: SocketAddr,
+        shutdown: CancellationToken,
+    ) -> Result<(), AppError> {
         let cancellation = shutdown.child_token();
         let _cancel_on_drop = cancellation.clone().drop_guard();
         let (sender, receiver) = tokio::sync::oneshot::channel();
@@ -1124,9 +1241,14 @@ impl RunningApi {
             Some(Ok(listener)) => {
                 tracing::info!(address = %listener.local_addr().unwrap_or(addr), "api_listening");
                 crate::server::serve(
-                    listener, self.router(), self.resources.control.clone(),
-                    &self.resources.lifecycle, &self.resources.tasks, cancellation,
-                ).await
+                    listener,
+                    self.router(),
+                    self.resources.control.clone(),
+                    &self.resources.lifecycle,
+                    &self.resources.tasks,
+                    cancellation,
+                )
+                .await
             }
             Some(Err(error)) => Err(AppError::Io(error)),
             None => Ok(()),

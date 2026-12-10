@@ -361,7 +361,10 @@ impl RecoveryPolicy {
     fn delay(&self, attempts: u32) -> Duration {
         let mut delay = self.initial_backoff;
         for _ in 1..attempts {
-            delay = delay.checked_mul(2).unwrap_or(self.max_backoff).min(self.max_backoff);
+            delay = delay
+                .checked_mul(2)
+                .unwrap_or(self.max_backoff)
+                .min(self.max_backoff);
             if delay == self.max_backoff {
                 break;
             }
@@ -457,7 +460,11 @@ struct HealthSupervisionLease(Arc<HealthSupervision>);
 impl Drop for HealthSupervisionLease {
     fn drop(&mut self) {
         {
-            let mut trackers = self.0.trackers.lock().unwrap_or_else(|error| error.into_inner());
+            let mut trackers = self
+                .0
+                .trackers
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
             for tracker in trackers.iter_mut() {
                 if tracker.snapshot.status == AutomaticRecoveryStatus::Recovering {
                     tracker.record_attempt(RecoveryStatus::Cancelled);
@@ -489,7 +496,8 @@ impl RecoveryTracker {
     ) -> Option<RecoveryReservation> {
         if status == ProbeStatus::Healthy {
             self.snapshot.consecutive_failures = 0;
-            self.snapshot.consecutive_successes = self.snapshot.consecutive_successes.saturating_add(1);
+            self.snapshot.consecutive_successes =
+                self.snapshot.consecutive_successes.saturating_add(1);
             if self.snapshot.consecutive_successes >= polling.healthy_threshold
                 && self.snapshot.status != AutomaticRecoveryStatus::Unsupported
             {
@@ -510,7 +518,12 @@ impl RecoveryTracker {
         self.snapshot.consecutive_failures = self.snapshot.consecutive_failures.saturating_add(1);
         if self.snapshot.consecutive_failures < polling.unhealthy_threshold
             || self.snapshot.attempts >= self.policy.max_attempts
-            || matches!(self.snapshot.status, AutomaticRecoveryStatus::Recovering | AutomaticRecoveryStatus::Exhausted | AutomaticRecoveryStatus::Unsupported)
+            || matches!(
+                self.snapshot.status,
+                AutomaticRecoveryStatus::Recovering
+                    | AutomaticRecoveryStatus::Exhausted
+                    | AutomaticRecoveryStatus::Unsupported
+            )
             || self.next_attempt.is_some_and(|next| Instant::now() < next)
         {
             return None;
@@ -536,7 +549,8 @@ impl RecoveryTracker {
         self.next_attempt = Instant::now().checked_add(delay);
         self.snapshot.status = if recovery == RecoveryStatus::Unsupported {
             AutomaticRecoveryStatus::Unsupported
-        } else if self.snapshot.attempts >= self.policy.max_attempts || self.next_attempt.is_none() {
+        } else if self.snapshot.attempts >= self.policy.max_attempts || self.next_attempt.is_none()
+        {
             // Unrepresentable time must not silently become immediate retry.
             AutomaticRecoveryStatus::Exhausted
         } else {
@@ -545,7 +559,15 @@ impl RecoveryTracker {
     }
 
     fn complete(&mut self, previous: RecoveryReservation, recovery: RecoveryStatus) {
-        if matches!(recovery, RecoveryStatus::Healthy | RecoveryStatus::Busy | RecoveryStatus::DependencyUnavailable | RecoveryStatus::Closed | RecoveryStatus::Disabled | RecoveryStatus::NotRunning) {
+        if matches!(
+            recovery,
+            RecoveryStatus::Healthy
+                | RecoveryStatus::Busy
+                | RecoveryStatus::DependencyUnavailable
+                | RecoveryStatus::Closed
+                | RecoveryStatus::Disabled
+                | RecoveryStatus::NotRunning
+        ) {
             self.snapshot.attempts = previous.attempts;
             self.snapshot.status = previous.status;
             self.snapshot.backoff_millis = previous.backoff_millis;
@@ -673,9 +695,10 @@ impl ResourceGraph {
                     "empty name or invalid timeout".into(),
                 ));
             }
-            if spec.automatic_recovery.is_some_and(|policy| {
-                spec.recovery_timeout.is_none() || !policy.valid()
-            }) {
+            if spec
+                .automatic_recovery
+                .is_some_and(|policy| spec.recovery_timeout.is_none() || !policy.valid())
+            {
                 return Err(LifecycleError::InvalidGraph(
                     "automatic recovery requires a valid policy and recovery timeout".into(),
                 ));
@@ -1096,7 +1119,11 @@ impl HealthView {
             .map_err(|_| HealthSupervisionError::AlreadyRunning)?;
         let lease = HealthSupervisionLease(self.supervision.clone());
         {
-            let mut trackers = self.supervision.trackers.lock().unwrap_or_else(|error| error.into_inner());
+            let mut trackers = self
+                .supervision
+                .trackers
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
             if trackers.is_empty() {
                 trackers.extend(self.started.iter().filter_map(|resource| {
                     let policy = resource.automatic_recovery?;
@@ -1117,11 +1144,13 @@ impl HealthView {
             }
         }
         let health = self.clone();
-        Ok(supervisor.spawn_named("resource-health", move |cancellation| async move {
-            let _lease = lease;
-            health.poll_supervised(policy, cancellation).await;
-            Ok(())
-        })?)
+        Ok(
+            supervisor.spawn_named("resource-health", move |cancellation| async move {
+                let _lease = lease;
+                health.poll_supervised(policy, cancellation).await;
+                Ok(())
+            })?,
+        )
     }
 
     pub fn is_supervised(&self) -> bool {
@@ -1131,15 +1160,16 @@ impl HealthView {
     /// Episode state survives task shutdown, resupervision and failed task
     /// admission. Only stable positive polling re-arms exhausted attempts.
     pub fn automatic_recovery(&self) -> Vec<AutomaticRecoverySnapshot> {
-        self.supervision.trackers.lock().unwrap_or_else(|error| error.into_inner())
-            .iter().map(|tracker| tracker.snapshot.clone()).collect()
+        self.supervision
+            .trackers
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .iter()
+            .map(|tracker| tracker.snapshot.clone())
+            .collect()
     }
 
-    async fn poll_supervised(
-        &self,
-        policy: HealthPollingPolicy,
-        cancellation: CancellationToken,
-    ) {
+    async fn poll_supervised(&self, policy: HealthPollingPolicy, cancellation: CancellationToken) {
         let mut ticks = tokio::time::interval(policy.interval);
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
@@ -1158,15 +1188,25 @@ impl HealthView {
                 Err(OperationError::Cancelled) => break,
                 _ => continue,
             };
-            for (index, resource) in self.started.iter().filter(|resource| resource.automatic_recovery.is_some()).enumerate() {
+            for (index, resource) in self
+                .started
+                .iter()
+                .filter(|resource| resource.automatic_recovery.is_some())
+                .enumerate()
+            {
                 if operation.check().is_err() {
                     break;
                 }
-                let Some(report) = reports.iter().find(|report| report.name == resource.name) else {
+                let Some(report) = reports.iter().find(|report| report.name == resource.name)
+                else {
                     continue;
                 };
                 let previous = {
-                    let mut trackers = self.supervision.trackers.lock().unwrap_or_else(|error| error.into_inner());
+                    let mut trackers = self
+                        .supervision
+                        .trackers
+                        .lock()
+                        .unwrap_or_else(|error| error.into_inner());
                     trackers[index].observe(report.status, policy)
                 };
                 let Some(previous) = previous else {
@@ -1177,7 +1217,10 @@ impl HealthView {
                     Err(OperationError::Deadline) => RecoveryStatus::TimedOut,
                     Err(OperationError::Cancelled) => RecoveryStatus::Cancelled,
                 };
-                self.supervision.trackers.lock().unwrap_or_else(|error| error.into_inner())[index]
+                self.supervision
+                    .trackers
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner())[index]
                     .complete(previous, recovery);
             }
         }

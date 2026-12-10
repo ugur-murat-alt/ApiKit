@@ -6,9 +6,7 @@ use apikit::{
         extract::State,
         http::{Request, StatusCode},
     },
-    core::{
-        metrics::Metrics, Registry, Resource, ResourceError, ResourceSpec,
-    },
+    core::{metrics::Metrics, Registry, Resource, ResourceError, ResourceSpec},
     Access, Api, AppState, Config, Endpoint, HttpMethod, RequestCancellation,
 };
 use async_trait::async_trait;
@@ -108,7 +106,10 @@ async fn sustained_load_drops_every_body_and_returns_all_capacity_before_resourc
             max_body_bytes: 1024,
         })
         .metrics(metrics.clone())
-        .resource(ResourceSpec::new("tracked", TrackedResource(counters.clone())))
+        .resource(ResourceSpec::new(
+            "tracked",
+            TrackedResource(counters.clone()),
+        ))
         .route(
             Endpoint::new(HttpMethod::Get, "/ok", Access::Public, 200),
             |State(state): State<AppState>| async move {
@@ -164,7 +165,10 @@ async fn sustained_load_drops_every_body_and_returns_all_capacity_before_resourc
                     _ => assert!(to_bytes(response.into_body(), 1024).await.is_err()),
                 }
                 if action != 2 {
-                    assert!(!parent.is_cancelled(), "child completion must not cancel its parent");
+                    assert!(
+                        !parent.is_cancelled(),
+                        "child completion must not cancel its parent"
+                    );
                 }
                 completed += 1;
                 tokio::task::yield_now().await;
@@ -180,16 +184,46 @@ async fn sustained_load_drops_every_body_and_returns_all_capacity_before_resourc
             total += count;
         }
         total
-    }).await.expect("load workers must finish within their fixed deadline");
+    })
+    .await
+    .expect("load workers must finish within their fixed deadline");
     assert_eq!(counters.active.load(Ordering::SeqCst), 0);
-    assert_eq!(counters.created.load(Ordering::SeqCst), counters.dropped.load(Ordering::SeqCst));
+    assert_eq!(
+        counters.created.load(Ordering::SeqCst),
+        counters.dropped.load(Ordering::SeqCst)
+    );
     let snapshot = metrics.snapshot();
-    assert_eq!(snapshot.operations.len(), 12, "metric cardinality stays fixed");
-    assert!(snapshot.operations.iter().all(|operation| operation.active == 0));
-    assert_eq!(snapshot.operations.iter().map(|operation| operation.started).sum::<u64>(), completed as u64);
-    assert_eq!(snapshot.operations.iter().map(|operation| operation.completed).sum::<u64>(), completed as u64);
+    assert_eq!(
+        snapshot.operations.len(),
+        12,
+        "metric cardinality stays fixed"
+    );
+    assert!(snapshot
+        .operations
+        .iter()
+        .all(|operation| operation.active == 0));
+    assert_eq!(
+        snapshot
+            .operations
+            .iter()
+            .map(|operation| operation.started)
+            .sum::<u64>(),
+        completed as u64
+    );
+    assert_eq!(
+        snapshot
+            .operations
+            .iter()
+            .map(|operation| operation.completed)
+            .sum::<u64>(),
+        completed as u64
+    );
     drop(router);
     running.shutdown().await.unwrap();
     assert_eq!(counters.stops.load(Ordering::SeqCst), 1);
-    assert_eq!(Arc::strong_count(&counters), 1, "no fixture resource handle survives cleanup");
+    assert_eq!(
+        Arc::strong_count(&counters),
+        1,
+        "no fixture resource handle survives cleanup"
+    );
 }

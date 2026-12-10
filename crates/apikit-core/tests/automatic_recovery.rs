@@ -1,7 +1,7 @@
 use apikit_core::{
     AutomaticRecoveryStatus, HealthPollingPolicy, HealthSupervisionError, LifecycleState,
-    ProbeStatus, RecoveryOutcome, RecoveryPolicy, RecoveryStatus, Registry, Resource, ResourceError, ResourceGraph,
-    ResourceSpec, SpawnError, TaskSupervisor,
+    ProbeStatus, RecoveryOutcome, RecoveryPolicy, RecoveryStatus, Registry, Resource,
+    ResourceError, ResourceGraph, ResourceSpec, SpawnError, TaskSupervisor,
 };
 use async_trait::async_trait;
 use std::sync::{
@@ -181,24 +181,46 @@ fn invalid_polling_and_recovery_are_rejected_before_io() {
             ..polling()
         },
     ] {
-        assert!(matches!(policy.validate(), Err(HealthSupervisionError::InvalidPolicy)));
+        assert!(matches!(
+            policy.validate(),
+            Err(HealthSupervisionError::InvalidPolicy)
+        ));
     }
     let state = Arc::new(State::default());
     let mut missing_budget = ResourceGraph::default();
-    missing_budget.add(ResourceSpec::new("db", Adapter::new(&state, Repair::Fail))
-        .automatic_recovery(RecoveryPolicy::default()));
+    missing_budget.add(
+        ResourceSpec::new("db", Adapter::new(&state, Repair::Fail))
+            .automatic_recovery(RecoveryPolicy::default()),
+    );
     assert!(missing_budget.order().is_err());
     for policy in [
-        RecoveryPolicy { max_attempts: 0, ..RecoveryPolicy::default() },
-        RecoveryPolicy { max_backoff: Duration::MAX, ..RecoveryPolicy::default() },
-        RecoveryPolicy { max_attempts: 1025, ..RecoveryPolicy::default() },
-        RecoveryPolicy { initial_backoff: Duration::ZERO, ..RecoveryPolicy::default() },
-        RecoveryPolicy { max_backoff: Duration::from_millis(1), ..RecoveryPolicy::default() },
+        RecoveryPolicy {
+            max_attempts: 0,
+            ..RecoveryPolicy::default()
+        },
+        RecoveryPolicy {
+            max_backoff: Duration::MAX,
+            ..RecoveryPolicy::default()
+        },
+        RecoveryPolicy {
+            max_attempts: 1025,
+            ..RecoveryPolicy::default()
+        },
+        RecoveryPolicy {
+            initial_backoff: Duration::ZERO,
+            ..RecoveryPolicy::default()
+        },
+        RecoveryPolicy {
+            max_backoff: Duration::from_millis(1),
+            ..RecoveryPolicy::default()
+        },
     ] {
         let mut graph = ResourceGraph::default();
-        graph.add(ResourceSpec::new("db", Adapter::new(&state, Repair::Fail))
-            .recovery_timeout(Duration::from_secs(1))
-            .automatic_recovery(policy));
+        graph.add(
+            ResourceSpec::new("db", Adapter::new(&state, Repair::Fail))
+                .recovery_timeout(Duration::from_secs(1))
+                .automatic_recovery(policy),
+        );
         assert!(graph.order().is_err());
     }
     assert_eq!(state.probes.load(Ordering::SeqCst), 0);
@@ -236,13 +258,22 @@ async fn automatic_recovery_caps_backoff_and_exhausts_finite_attempts() {
     for _ in 0..10 {
         next_poll().await;
     }
-    let times: Vec<_> = state.calls.lock().unwrap().iter().map(|time| *time - start).collect();
+    let times: Vec<_> = state
+        .calls
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|time| *time - start)
+        .collect();
     assert_eq!(times, [0, 1, 3, 5].map(Duration::from_secs));
     let snapshot = &health.automatic_recovery()[0];
     assert_eq!(snapshot.status, AutomaticRecoveryStatus::Exhausted);
     assert_eq!(snapshot.attempts, 4);
     assert_eq!(snapshot.backoff_millis, 2_000);
-    assert!(Arc::ptr_eq(&original, &running.registry().get::<()>("db").unwrap()));
+    assert!(Arc::ptr_eq(
+        &original,
+        &running.registry().get::<()>("db").unwrap()
+    ));
     stop_tasks(tasks).await;
     assert!(!health.is_supervised());
     assert!(running.shutdown().await.is_empty());
@@ -256,10 +287,21 @@ async fn hysteresis_requires_consecutive_failures_and_stable_positive_rearming()
     let running = graph.start().await.unwrap();
     let health = running.health_view();
     let mut tasks = TaskSupervisor::new(1).unwrap();
-    health.supervise(&mut tasks, HealthPollingPolicy { unhealthy_threshold: 3, ..polling() }).unwrap();
+    health
+        .supervise(
+            &mut tasks,
+            HealthPollingPolicy {
+                unhealthy_threshold: 3,
+                ..polling()
+            },
+        )
+        .unwrap();
     settle().await;
     // Live evidence is immediate; hysteresis must not claim healthy readiness.
-    assert_eq!(health.probe().await.unwrap()[0].status, ProbeStatus::Unhealthy);
+    assert_eq!(
+        health.probe().await.unwrap()[0].status,
+        ProbeStatus::Unhealthy
+    );
     assert!(state.calls.lock().unwrap().is_empty());
     state.healthy.store(true, Ordering::SeqCst);
     next_poll().await;
@@ -274,7 +316,10 @@ async fn hysteresis_requires_consecutive_failures_and_stable_positive_rearming()
     next_poll().await;
     state.healthy.store(false, Ordering::SeqCst);
     next_poll().await;
-    assert_eq!(health.automatic_recovery()[0].status, AutomaticRecoveryStatus::Exhausted);
+    assert_eq!(
+        health.automatic_recovery()[0].status,
+        AutomaticRecoveryStatus::Exhausted
+    );
     state.healthy.store(true, Ordering::SeqCst);
     next_poll().await;
     next_poll().await;
@@ -306,7 +351,10 @@ async fn unsupported_hook_stays_suppressed_even_after_positive_health() {
         next_poll().await;
     }
     assert_eq!(state.calls.lock().unwrap().len(), 1);
-    assert_eq!(health.automatic_recovery()[0].status, AutomaticRecoveryStatus::Unsupported);
+    assert_eq!(
+        health.automatic_recovery()[0].status,
+        AutomaticRecoveryStatus::Unsupported
+    );
     stop_tasks(tasks).await;
     assert!(running.shutdown().await.is_empty());
 }
@@ -317,11 +365,23 @@ async fn failed_start_unavailable_dependencies_and_manual_only_resources_are_not
     let child = Arc::new(State::default());
     let failed = Arc::new(State::default());
     let mut graph = ResourceGraph::default();
-    graph.add(ResourceSpec::new("parent", Adapter::new(&parent, Repair::Succeed))
-        .recovery_timeout(Duration::from_secs(1)));
+    graph.add(
+        ResourceSpec::new("parent", Adapter::new(&parent, Repair::Succeed))
+            .recovery_timeout(Duration::from_secs(1)),
+    );
     graph.add(spec("child", &child, Repair::Succeed, 3).depends_on("parent"));
-    graph.add(ResourceSpec::new("failed", Adapter { fail_start: true, ..Adapter::new(&failed, Repair::Succeed) })
-        .optional().recovery_timeout(Duration::from_secs(1)).automatic_recovery(RecoveryPolicy::default()));
+    graph.add(
+        ResourceSpec::new(
+            "failed",
+            Adapter {
+                fail_start: true,
+                ..Adapter::new(&failed, Repair::Succeed)
+            },
+        )
+        .optional()
+        .recovery_timeout(Duration::from_secs(1))
+        .automatic_recovery(RecoveryPolicy::default()),
+    );
     let running = graph.start().await.unwrap();
     let health = running.health_view();
     let mut tasks = TaskSupervisor::new(1).unwrap();
@@ -348,19 +408,32 @@ async fn shared_views_reject_duplicate_jobs_and_failed_admission_releases_lease(
     let health = running.health_view();
     let other = running.health_view();
     let mut full = TaskSupervisor::new(1).unwrap();
-    full.spawn(|token| async move { token.cancelled().await; Ok(()) }).unwrap();
-    assert!(matches!(health.supervise(&mut full, polling()), Err(HealthSupervisionError::Spawn(SpawnError::Capacity))));
+    full.spawn(|token| async move {
+        token.cancelled().await;
+        Ok(())
+    })
+    .unwrap();
+    assert!(matches!(
+        health.supervise(&mut full, polling()),
+        Err(HealthSupervisionError::Spawn(SpawnError::Capacity))
+    ));
     assert!(!health.is_supervised());
     let mut tasks = TaskSupervisor::new(1).unwrap();
     health.supervise(&mut tasks, polling()).unwrap();
-    assert!(matches!(other.supervise(&mut full, polling()), Err(HealthSupervisionError::AlreadyRunning)));
+    assert!(matches!(
+        other.supervise(&mut full, polling()),
+        Err(HealthSupervisionError::AlreadyRunning)
+    ));
     assert!(other.is_supervised());
     stop_tasks(tasks).await;
     stop_tasks(full).await;
     assert!(!other.is_supervised());
     assert!(running.shutdown().await.is_empty());
     let mut closed = TaskSupervisor::new(1).unwrap();
-    assert!(matches!(other.supervise(&mut closed, polling()), Err(HealthSupervisionError::Closed)));
+    assert!(matches!(
+        other.supervise(&mut closed, polling()),
+        Err(HealthSupervisionError::Closed)
+    ));
 }
 
 #[tokio::test(start_paused = true)]
@@ -391,10 +464,15 @@ async fn cycle_deadline_drops_slow_probe_and_releases_shared_gate() {
     let running = graph.start().await.unwrap();
     let health = running.health_view();
     let mut tasks = TaskSupervisor::new(1).unwrap();
-    health.supervise(&mut tasks, HealthPollingPolicy {
-        cycle_timeout: Duration::from_millis(100),
-        ..polling()
-    }).unwrap();
+    health
+        .supervise(
+            &mut tasks,
+            HealthPollingPolicy {
+                cycle_timeout: Duration::from_millis(100),
+                ..polling()
+            },
+        )
+        .unwrap();
     settle().await;
     assert!(health.probe().await.is_none());
     tokio::time::advance(Duration::from_millis(100)).await;
@@ -421,7 +499,10 @@ async fn extended_polling_retains_one_owned_job_and_bounded_recovery_records() {
     }
     assert_eq!(state.calls.lock().unwrap().len(), 3);
     assert_eq!(health.automatic_recovery().len(), 1);
-    assert_eq!(health.automatic_recovery()[0].status, AutomaticRecoveryStatus::Exhausted);
+    assert_eq!(
+        health.automatic_recovery()[0].status,
+        AutomaticRecoveryStatus::Exhausted
+    );
     assert_eq!(tasks.reap().unfinished, 1);
     assert_eq!(state.stops.load(Ordering::SeqCst), 0);
     stop_tasks(tasks).await;
@@ -443,8 +524,15 @@ async fn exhausted_episode_survives_resupervision_and_failed_admission() {
     stop_tasks(first).await;
     let before = health.automatic_recovery().remove(0);
     let mut full = TaskSupervisor::new(1).unwrap();
-    full.spawn(|token| async move { token.cancelled().await; Ok(()) }).unwrap();
-    assert!(matches!(health.supervise(&mut full, polling()), Err(HealthSupervisionError::Spawn(SpawnError::Capacity))));
+    full.spawn(|token| async move {
+        token.cancelled().await;
+        Ok(())
+    })
+    .unwrap();
+    assert!(matches!(
+        health.supervise(&mut full, polling()),
+        Err(HealthSupervisionError::Spawn(SpawnError::Capacity))
+    ));
     let after = health.automatic_recovery().remove(0);
     assert_eq!(after.attempts, before.attempts);
     assert_eq!(after.status, before.status);
@@ -458,7 +546,10 @@ async fn exhausted_episode_survives_resupervision_and_failed_admission() {
         next_poll().await;
     }
     assert_eq!(state.calls.lock().unwrap().len(), 1);
-    assert_eq!(health.automatic_recovery()[0].status, AutomaticRecoveryStatus::Exhausted);
+    assert_eq!(
+        health.automatic_recovery()[0].status,
+        AutomaticRecoveryStatus::Exhausted
+    );
     state.healthy.store(true, Ordering::SeqCst);
     next_poll().await;
     next_poll().await;
@@ -478,7 +569,10 @@ async fn aborting_owner_during_recovery_retains_reserved_attempt() {
     let mut tasks = TaskSupervisor::new(1).unwrap();
     health.supervise(&mut tasks, polling()).unwrap();
     state.entered.notified().await;
-    assert_eq!(health.automatic_recovery()[0].status, AutomaticRecoveryStatus::Recovering);
+    assert_eq!(
+        health.automatic_recovery()[0].status,
+        AutomaticRecoveryStatus::Recovering
+    );
     assert_eq!(health.automatic_recovery()[0].last_recovery, None);
     drop(tasks);
     settle().await;

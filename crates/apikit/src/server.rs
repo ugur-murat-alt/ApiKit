@@ -50,14 +50,19 @@ pub(crate) async fn serve(
     // Dropping Axum's serving future alone does not own/stop its spawned
     // connection futures. Wake every pending read/write and request/body first.
     let active_requests = control.active();
-    let active_connections = limits.max_connections.saturating_sub(connections.available_permits());
+    let active_connections = limits
+        .max_connections
+        .saturating_sub(connections.available_permits());
     control.forced.cancel();
     if let Ok(Err(error)) = tokio::time::timeout_at(deadline, &mut server).await {
         tracing::error!(%error, "forced_http_drain_failed");
     }
     // Force was necessary: report it even if every socket joined by the final
     // cutoff. This is not a successful graceful drain or a rollback guarantee.
-    Err(AppError::DrainTimeout { active_requests, active_connections })
+    Err(AppError::DrainTimeout {
+        active_requests,
+        active_connections,
+    })
 }
 
 struct BoundedListener {
@@ -74,15 +79,22 @@ impl Listener for BoundedListener {
         // Backpressure precedes accept: there is no task or reject/spin loop per
         // queued client. Axum drops this waiter on graceful shutdown. The kernel
         // listen backlog is outside this application connection bound.
-        let permit = self.connections.clone().acquire_owned().await
+        let permit = self
+            .connections
+            .clone()
+            .acquire_owned()
+            .await
             .expect("connection admission semaphore is never closed");
         // Retain Axum's native accept-error logging/backoff behavior.
         let (stream, addr) = <TcpListener as Listener>::accept(&mut self.listener).await;
-        (OwnedConnection {
-            stream,
-            forced: Box::pin(self.forced.clone().cancelled_owned()),
-            _permit: permit,
-        }, addr)
+        (
+            OwnedConnection {
+                stream,
+                forced: Box::pin(self.forced.clone().cancelled_owned()),
+                _permit: permit,
+            },
+            addr,
+        )
     }
 
     fn local_addr(&self) -> io::Result<Self::Addr> {
@@ -99,43 +111,72 @@ struct OwnedConnection {
 impl OwnedConnection {
     fn check(&mut self, cx: &mut Context<'_>) -> io::Result<()> {
         if self.forced.as_mut().poll(cx).is_ready() {
-            Err(io::Error::new(io::ErrorKind::ConnectionAborted, "server drain deadline exceeded"))
-        } else { Ok(()) }
+            Err(io::Error::new(
+                io::ErrorKind::ConnectionAborted,
+                "server drain deadline exceeded",
+            ))
+        } else {
+            Ok(())
+        }
     }
 }
 
 impl AsyncRead for OwnedConnection {
-    fn poll_read(self: Pin<&mut Self>, cx: &mut Context<'_>, buffer: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buffer: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
         let this = self.get_mut();
-        if let Err(error) = this.check(cx) { return Poll::Ready(Err(error)); }
+        if let Err(error) = this.check(cx) {
+            return Poll::Ready(Err(error));
+        }
         Pin::new(&mut this.stream).poll_read(cx, buffer)
     }
 }
 
 impl AsyncWrite for OwnedConnection {
-    fn poll_write(self: Pin<&mut Self>, cx: &mut Context<'_>, buffer: &[u8]) -> Poll<io::Result<usize>> {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buffer: &[u8],
+    ) -> Poll<io::Result<usize>> {
         let this = self.get_mut();
-        if let Err(error) = this.check(cx) { return Poll::Ready(Err(error)); }
+        if let Err(error) = this.check(cx) {
+            return Poll::Ready(Err(error));
+        }
         Pin::new(&mut this.stream).poll_write(cx, buffer)
     }
 
     fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         let this = self.get_mut();
-        if let Err(error) = this.check(cx) { return Poll::Ready(Err(error)); }
+        if let Err(error) = this.check(cx) {
+            return Poll::Ready(Err(error));
+        }
         Pin::new(&mut this.stream).poll_flush(cx)
     }
 
     fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         let this = self.get_mut();
-        if let Err(error) = this.check(cx) { return Poll::Ready(Err(error)); }
+        if let Err(error) = this.check(cx) {
+            return Poll::Ready(Err(error));
+        }
         Pin::new(&mut this.stream).poll_shutdown(cx)
     }
 
-    fn is_write_vectored(&self) -> bool { self.stream.is_write_vectored() }
+    fn is_write_vectored(&self) -> bool {
+        self.stream.is_write_vectored()
+    }
 
-    fn poll_write_vectored(self: Pin<&mut Self>, cx: &mut Context<'_>, buffers: &[io::IoSlice<'_>]) -> Poll<io::Result<usize>> {
+    fn poll_write_vectored(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buffers: &[io::IoSlice<'_>],
+    ) -> Poll<io::Result<usize>> {
         let this = self.get_mut();
-        if let Err(error) = this.check(cx) { return Poll::Ready(Err(error)); }
+        if let Err(error) = this.check(cx) {
+            return Poll::Ready(Err(error));
+        }
         Pin::new(&mut this.stream).poll_write_vectored(cx, buffers)
     }
 }

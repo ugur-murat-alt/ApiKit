@@ -331,7 +331,14 @@ pub(crate) async fn manage(
     );
     let status = response.status();
     if let Some(trace) = &trace {
-        trace.record("response_headers", if status.is_success() { "success" } else { "non_success" });
+        trace.record(
+            "response_headers",
+            if status.is_success() {
+                "success"
+            } else {
+                "non_success"
+            },
+        );
     }
     // An already failed dispatch must still deliver its bounded problem body.
     // HEAD and known-empty responses have no application body lifetime to own.
@@ -343,16 +350,20 @@ pub(crate) async fn manage(
         lifecycle.finish(status, outcome);
         response
     } else {
-        response.map(|body| Body::new(ManagedBody {
-            body,
-            deadline: Box::pin(tokio::time::sleep_until(tokio::time::Instant::from_std(deadline))),
-            cancelled: Box::pin(cancellation.token.clone().cancelled_owned()),
-            forced: Box::pin(runtime.control.forced.clone().cancelled_owned()),
-            lifecycle,
-            status,
-            done: false,
-            finish_on_drop: is_head,
-        }))
+        response.map(|body| {
+            Body::new(ManagedBody {
+                body,
+                deadline: Box::pin(tokio::time::sleep_until(tokio::time::Instant::from_std(
+                    deadline,
+                ))),
+                cancelled: Box::pin(cancellation.token.clone().cancelled_owned()),
+                forced: Box::pin(runtime.control.forced.clone().cancelled_owned()),
+                lifecycle,
+                status,
+                done: false,
+                finish_on_drop: is_head,
+            })
+        })
     }
 }
 
@@ -543,9 +554,16 @@ impl RequestControl {
         }
     }
 
-    pub(crate) fn begin_drain(&self, grace: Duration, abort: Duration) -> (tokio::time::Instant, tokio::time::Instant) {
+    pub(crate) fn begin_drain(
+        &self,
+        grace: Duration,
+        abort: Duration,
+    ) -> (tokio::time::Instant, tokio::time::Instant) {
         self.permits.close();
-        let mut deadlines = self.deadlines.lock().unwrap_or_else(|error| error.into_inner());
+        let mut deadlines = self
+            .deadlines
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
         *deadlines.get_or_insert_with(|| {
             let now = tokio::time::Instant::now();
             let grace = now.checked_add(grace).unwrap_or(now);
@@ -554,7 +572,8 @@ impl RequestControl {
     }
 
     pub(crate) fn active(&self) -> usize {
-        self.capacity.saturating_sub(self.permits.available_permits())
+        self.capacity
+            .saturating_sub(self.permits.available_permits())
     }
 
     async fn settled(&self) {
@@ -575,7 +594,10 @@ impl RequestControl {
             return true;
         }
         self.forced.cancel();
-        self.active() == 0 || tokio::time::timeout_at(deadline, self.settled()).await.is_ok()
+        self.active() == 0
+            || tokio::time::timeout_at(deadline, self.settled())
+                .await
+                .is_ok()
     }
 }
 
@@ -596,14 +618,25 @@ impl ManagedBody {
     fn interruption(&mut self, cx: &mut Context<'_>) -> Option<(&'static str, std::io::ErrorKind)> {
         if self.cancelled.as_mut().poll(cx).is_ready() || self.forced.as_mut().poll(cx).is_ready() {
             Some(("cancelled", std::io::ErrorKind::Interrupted))
-        } else if tokio::time::Instant::now() >= self.deadline.deadline() || self.deadline.as_mut().poll(cx).is_ready() {
+        } else if tokio::time::Instant::now() >= self.deadline.deadline()
+            || self.deadline.as_mut().poll(cx).is_ready()
+        {
             Some(("deadline_exceeded", std::io::ErrorKind::TimedOut))
-        } else { None }
+        } else {
+            None
+        }
     }
 
-    fn fail(&mut self, outcome: &'static str, kind: std::io::ErrorKind) -> Poll<Option<Result<http_body::Frame<Bytes>, axum::Error>>> {
+    fn fail(
+        &mut self,
+        outcome: &'static str,
+        kind: std::io::ErrorKind,
+    ) -> Poll<Option<Result<http_body::Frame<Bytes>, axum::Error>>> {
         self.finish(outcome);
-        Poll::Ready(Some(Err(axum::Error::new(std::io::Error::new(kind, "response body interrupted")))))
+        Poll::Ready(Some(Err(axum::Error::new(std::io::Error::new(
+            kind,
+            "response body interrupted",
+        )))))
     }
 
     fn finish(&mut self, outcome: &'static str) {
@@ -628,7 +661,10 @@ impl HttpBody for ManagedBody {
     type Data = Bytes;
     type Error = axum::Error;
 
-    fn poll_frame(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Result<http_body::Frame<Bytes>, Self::Error>>> {
+    fn poll_frame(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<http_body::Frame<Bytes>, Self::Error>>> {
         let this = self.get_mut();
         if this.done {
             return Poll::Ready(None);
@@ -668,7 +704,11 @@ impl HttpBody for ManagedBody {
     }
 
     fn size_hint(&self) -> http_body::SizeHint {
-        if self.done { http_body::SizeHint::with_exact(0) } else { self.body.size_hint() }
+        if self.done {
+            http_body::SizeHint::with_exact(0)
+        } else {
+            self.body.size_hint()
+        }
     }
 }
 

@@ -91,6 +91,7 @@ dependencies = [
  "axum",
  "ed25519-dalek",
  "futures-util",
+ "http-body",
  "httpdate",
  "jsonwebtoken",
  "moka",

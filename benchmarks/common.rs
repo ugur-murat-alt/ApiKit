@@ -87,8 +87,9 @@ pub fn runtime(options: Options) -> Result<tokio::runtime::Runtime, std::io::Err
 pub async fn stop_signal() {
     #[cfg(unix)]
     {
-        let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-            .expect("install benchmark termination signal");
+        let mut terminate =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+                .expect("install benchmark termination signal");
         tokio::select! {
             _ = terminate.recv() => {},
             _ = tokio::signal::ctrl_c() => {},

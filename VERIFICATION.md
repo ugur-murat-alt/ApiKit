@@ -33,6 +33,18 @@ Registry-state cloning is a measured optimization candidate, not a claimed
 speedup. No throughput target, RSS ceiling or production-readiness claim is made.
 No merge or publication is performed.
 
+Initial `c9552a4` source gates: [Rust run 48542339055](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48542339055)
+and [performance run 48542339226](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48542339226)
+failed the expected committed-lock/format checks; dependent jobs were skipped.
+The benchmark Python suite passed 7/7. Generated correction artifacts
+`16403437892` (`22e2cbb640dfe2f35b4a6e0c29df5db57ca095e5e7df8361db9fba7a779b1920`)
+and `16404890319` (`19f7f4f3b68e0f20d738453b318131a9c0ea334019ced1c72fa0112a70405270`)
+were SHA-256 verified before applying Cargo/rustfmt output. Main retains every
+package version/checksum, adding only the direct existing `http-body` edge;
+the isolated benchmark lock removes unrelated CLI/dev packages and adds its two
+local fixtures. Its registry solution remains a subset of main's. No assertion
+or quality gate was relaxed; these failed runs are not Rust-test evidence.
+
 ## Historical integration — PRs #9, #10 and #11
 
 Base main: `82c80d3b99e07bc6f110a76e2e79f4282f157c5d`. Branch: `integration/pr-9-10-11`. Source histories are preserved; no merge to main or package publication is performed. [Integration decisions and regression mapping](docs/INTEGRATION-PRS-9-10-11.md).
