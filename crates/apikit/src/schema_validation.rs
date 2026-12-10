@@ -357,11 +357,8 @@ mod tests {
     async fn problem_allowance_preserves_explicit_registered_error_constraints() {
         let mut problem = crate::problem_schema();
         problem["properties"]["code"]["const"] = json!("expected_problem");
-        let validation = prepared(Contract::default().response(
-            400,
-            "application/problem+json",
-            problem,
-        ));
+        let validation =
+            prepared(Contract::default().response(400, "application/problem+json", problem));
         let mismatch = ApiError::new(
             StatusCode::BAD_REQUEST,
             "unexpected_problem",
