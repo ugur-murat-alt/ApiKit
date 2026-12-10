@@ -9,12 +9,7 @@ unsound = "all"
 yanked = "deny"
 patched = "deny"
 unused-ignored-advisory = "deny"
-ignore = [
-    # SQLx uses public-key encryption only; APIKit never holds an RSA private key.
-    # The JWT verifier already uses the patched rsa 0.10 line. This exception must
-    # be reviewed on SQLx change and expires even if no compatible fix is released.
-    { id = "RUSTSEC-2023-0071", reason = "sqlx-mysql 0.8.6 public-key OAEP encryption only; no private-key operation. See docs/SUPPLY-CHAIN.md.", expiry = "2027-03-10", allow = ["sqlx-mysql@0.8.6"] },
-]
+ignore = []
 
 [licenses]
 confidence-threshold = 0.93
@@ -22,16 +17,17 @@ include-dev = true
 include-build = true
 allow = [
     "Apache-2.0",
-    "Apache-2.0 WITH LLVM-exception",
     "BSD-2-Clause",
     "BSD-3-Clause",
     "CDLA-Permissive-2.0",
     "ISC",
     "MIT",
-    "OpenSSL",
     "Unicode-3.0",
     "Zlib",
 ]
+# https://docs.rs/crate/borrow-or-share/0.2.4/source/Cargo.toml.orig
+# The schema dependency declares MIT No Attribution, not SPDX MIT.
+exceptions = [{ crate = "borrow-or-share@0.2.4", allow = ["MIT-0"] }]
 
 [licenses.private]
 ignore = false

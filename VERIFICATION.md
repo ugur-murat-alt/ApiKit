@@ -1,4 +1,4 @@
-# APIKit 0.2 verification
+# APIKit verification
 
 ## Current security and release stability — ADR 0018
 
@@ -15,6 +15,28 @@ the current source addresses them and makes facade/workspace warnings fatal.
 That prior success is baseline evidence only. Candidate run results are recorded
 on the new PR and appended here when observed; configured gates are not passing
 results. Existing integration/performance evidence below remains historical.
+
+### Initial candidate and CI-driven corrections
+
+Initial head `c7f395a3333bddfa142c5cf1a2995be18c05d057` opened
+[PR #17](https://github.com/ugur-murat-alt/ApiKit/pull/17).
+[Rust 48564022023](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48564022023)
+and [Performance 48564022045](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48564022045)
+passed their locked gates and rejected two rustfmt differences; dependent jobs
+were skipped, not successful. The exact reported formatting was applied.
+[Contract/SDK 48564022164](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48564022164)
+passed. [Security 48564022056](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48564022056)
+passed Linux/Windows MSRV and the three-crate public API comparison; its dependency
+job rejected missing cargo-audit output configuration, an unlisted MIT-0 package,
+and the newly observed RUSTSEC-2026-0459 bundled SQLite vulnerability.
+
+The audit required field and exact MIT-0 package exception were corrected. The
+SQLite finding has no published SQLx 0.8/libsqlite3-sys 0.30 compatible fix, so
+the candidate moves to official SQLx 0.9.1 with a direct patched SQLite 0.40
+requirement. That native public dependency change requires the unpublished
+APIKit 0.3.0 boundary; see [migration notes](docs/MIGRATION-0.3.md). Actual Cargo
+resolution and the complete changed dependency graph must be verified anew in
+CI. Initial-candidate success does not verify this remediation.
 
 ## Historical integration — PRs #13, #14 and #15
 

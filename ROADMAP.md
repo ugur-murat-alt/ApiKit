@@ -7,6 +7,10 @@ The [threat model](docs/THREAT-MODEL.md) records the defensive owned-source revi
 of identity/tenant, secrets, reuse, transport and release boundaries. Concrete
 fixes cover CLI raw-JSON credential redaction, production live-target HTTPS and
 native TLS provider ownership; observed compiler/Clippy warnings are removed.
+CI exposed a bundled SQLite advisory with no compatible old-line fix; official
+SQLx 0.9.1 plus a direct patched SQLite floor removes it. The unpublished version
+is 0.3.0 because native SQLx types cross a public dependency boundary;
+[migration notes](docs/MIGRATION-0.3.md) describe it.
 Rust 1.95.0 is declared across the workspace. Dependency audit/license/source,
 MSRV and Rust public API gates complement existing platform/feature/contract CI.
 [Release policy](docs/RELEASE-POLICY.md), [supply-chain policy](docs/SUPPLY-CHAIN.md)

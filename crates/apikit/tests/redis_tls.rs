@@ -78,9 +78,7 @@ fn assert_provider_unchanged(expected: Option<&Arc<rustls::crypto::CryptoProvide
 async fn native_tls_requires_a_completed_handshake(
     selected: Option<&Arc<rustls::crypto::CryptoProvider>>,
 ) {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let client = redis::Client::open(format!("rediss://{address}/")).unwrap();
     // Constructing a client must leave the application free to select a

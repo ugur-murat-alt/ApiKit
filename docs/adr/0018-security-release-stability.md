@@ -42,8 +42,13 @@ do not establish a stable release or production deployment.
    CI. Add Rust public API compatibility verification alongside existing
    OpenAPI/SDK/macro checks; document each tool's limits rather than treating it
    as proof of behavioral compatibility.
-7. Adopt [RELEASE-POLICY](../RELEASE-POLICY.md) for Rust/HTTP/CLI/feature/storage
-   surfaces, MSRV changes, deprecation and SemVer. Keep 0.2.0 pre-alpha and
+7. Remediate the CI-discovered RUSTSEC-2026-0459 with official SQLx 0.9.1 and
+   a direct patched libsqlite3-sys 0.40 requirement for SQLite. No compatible
+   published old-line fix exists; do not suppress the finding or create a fork.
+   Keep native migration ownership and fixed ledger behavior.
+8. Adopt [RELEASE-POLICY](../RELEASE-POLICY.md) for Rust/HTTP/CLI/feature/storage
+   surfaces, MSRV changes, deprecation and SemVer. Advance the unpublished candidate to 0.3.0 pre-alpha for the native SQLx
+   public dependency boundary and retain
    `publish = false`; licensing, merge and publication are separate owner decisions.
 
 ## TLS and deployment boundary
@@ -62,7 +67,11 @@ by configuration tests or this offline review.
 The production live cleartext rejection intentionally narrows accepted unsafe
 configuration. Use HTTPS for production; explicit development/test literal
 loopback remains available. Credential redaction affects diagnostics only.
-Public Rust structures and existing response/CLI version contracts are retained.
+APIKit public structures and existing response/CLI version contracts are retained.
+Native SQLx types move from 0.8 to 0.9, an intentional breaking dependency
+boundary recorded by the unpublished 0.3.0 version and
+[MIGRATION-0.3](../MIGRATION-0.3.md). SQLite compilation and an owned in-memory
+test verify the patched header/runtime version floor.
 Applications enabling multiple/custom rustls providers must explicitly select
 their provider before resource startup, following the upstream native contract;
 plaintext resource configuration no longer chooses a global provider.

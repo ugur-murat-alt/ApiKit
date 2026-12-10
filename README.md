@@ -6,6 +6,14 @@ APIKit HTTP motoru veya ORM değildir. Axum, Tower ve Tokio üzerinde uygulaman�
 
 > Durum: **0.2.0 pre-alpha.** Core, HTTP, CLI, veri/cache, configuration/resilience ve macro geliştirmelerinin ayrı CI kanıtları mevcut; güncel bütünleşik dalın doğrulaması [VERIFICATION.md](VERIFICATION.md) içinde ayrı izlenir. P0 ve production-readiness kabulü tamamlanmış değildir. Mevcut `main` dalındaki ürün sahibi kararıyla lisans **MIT OR Apache-2.0**; bu entegrasyon lisans kararı değiştirmez. MSRV **Rust 1.95.0**; paket adı/yayımlama kararı açık ve tüm paketler `publish = false`. Güvenlik ve sürüm politikası [ADR 0018](docs/adr/0018-security-release-stability.md), [threat model](docs/THREAT-MODEL.md) ve [release policy](docs/RELEASE-POLICY.md) içinde tanımlıdır; yeni kapıların gerçek sonuçları doğrulama kaydında izlenir.
 
+## 0.3.0 geçiş notu
+
+Güvenlik CI'ının bulduğu gömülü SQLite açığını gidermek için SQLx 0.9.1 ve
+`libsqlite3-sys 0.40` kullanılıyor. Native SQLx tipleri dışa açık olduğu için bu,
+0.2 tüketicileri açısından açık bir sürüm sınırıdır. Doğrudan SQLx bağımlılığını
+aynı 0.9 hattına taşıyın; [geçiş notlarını](docs/MIGRATION-0.3.md) inceleyin.
+Paket yayımlanmadı; uygulamanın HTTP sürümü ve CLI rapor v1 sözleşmesi değişmedi.
+
 ## Sözleşme ve istemci araçları
 
 `contract snapshot`, `contract breaking` ve `contract sdk` komutları aynı route

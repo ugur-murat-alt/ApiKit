@@ -905,7 +905,9 @@ mod tests {
         request.raw_body = Some(raw.into());
         let prepared = request.prepare(true, true).unwrap();
         assert_eq!(
-            prepared.redactor.redact_str("echo raw-test-password and 123456"),
+            prepared
+                .redactor
+                .redact_str("echo raw-test-password and 123456"),
             "echo [REDACTED] and [REDACTED]"
         );
         let mut echo = json!({"echo": ["raw-test-password", 123456]});

@@ -1,6 +1,6 @@
 # Public API, compatibility and release policy
 
-APIKit remains **0.2.0 pre-alpha**, with `publish = false` for all workspace
+APIKit remains **0.3.0 pre-alpha**, with `publish = false` for all workspace
 packages. The manifest version has no prerelease suffix; "pre-alpha" describes
 project maturity, not a different Cargo version. This policy does not authorize
 a release, merge, package-name reservation or license change. The existing
@@ -26,7 +26,7 @@ unstable test implementation details are not promised public API.
 ## Version decisions
 
 APIKit follows [Cargo SemVer compatibility](https://doc.rust-lang.org/cargo/reference/semver.html).
-Within the current `0.2.x` line, patches preserve supported consumer contracts.
+Within the current `0.3.x` line, patches preserve supported consumer contracts.
 Intentional incompatible changes move to the next minor line while the major
 version is zero, and require a migration note and explicit release decision.
 After 1.0, incompatible public changes require a major version; compatible
@@ -49,6 +49,23 @@ prove behavioral, macro, wire, persistence, object-policy or security
 compatibility. Do not use a fabricated baseline, an empty check, or an automatic
 version bump to bypass a failure. Explain any intentional incompatible result
 in the PR and apply the release decision above.
+
+## Intentional 0.3.0 native SQL dependency boundary
+
+The first dependency CI found RUSTSEC-2026-0459 in the bundled SQLite selected
+by SQLx 0.8.6. No compatible published 0.8/0.30 fix exists. This candidate uses
+SQLx 0.9.1 and explicitly requires patched `libsqlite3-sys 0.40` for the SQLite
+feature, rather than suppressing the advisory or maintaining a driver fork.
+SQLx is exposed as native types, so a 0.8-to-0.9 change is a consumer compatibility
+boundary even when APIKit's own function/type names stay the same. The shared
+unpublished version therefore advances to 0.3.0. No registry release or tag is
+created. [MIGRATION-0.3](MIGRATION-0.3.md) lists the required consumer changes.
+
+The public API gate still performs a patch-level signature comparison against
+the PR base to identify additional/unintended surface changes; the version bump
+must not turn that evidence into an empty successful check. The native SQLx
+boundary is explicitly reviewed and recorded separately from what rustdoc
+analysis can detect.
 
 ## MSRV and supported targets
 

@@ -34,6 +34,8 @@ def validate(root: Path, today: date) -> None:
         raise ValueError("stale advisory databases must not be accepted")
     if audit.get("output", {}).get("deny") != ["warnings"]:
         raise ValueError("cargo-audit informational warnings must remain blocking")
+    if audit.get("output", {}).get("quiet") is not False:
+        raise ValueError("cargo-audit requires explicit output.quiet = false")
 
 
 if __name__ == "__main__":

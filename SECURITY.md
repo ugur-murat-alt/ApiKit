@@ -1,6 +1,6 @@
 # Security policy
 
-APIKit is **0.2.0 pre-alpha** and not approved for a stable public release.
+APIKit is **0.3.0 pre-alpha** and not approved for a stable public release.
 Only current main and actively reviewed changes receive security fixes; there
 is no supported historical release/LTS line or response-time SLA. Packages
 remain unpublished by this repository (`publish = false`).

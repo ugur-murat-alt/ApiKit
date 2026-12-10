@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased — 0.3.0 security and release stability (ADR 0018)
+
+- Record the bounded defensive source review, threat model, private disclosure
+  guidance and public Rust/HTTP/CLI compatibility policy.
+- Fix raw-JSON CLI credential redaction while preserving transmitted bytes;
+  require HTTPS for production live-target declarations. Keep explicit isolated
+  development/test loopback behavior and version-1 CLI reports.
+- Add MSRV, dependency advisory/license/source and public API gates; remove
+  observed deprecated provider initialization and compiler warnings.
+- Replace the affected SQLx 0.8 SQLite dependency graph with published SQLx 0.9.1
+  and an optional `libsqlite3-sys 0.40` floor for
+  [RUSTSEC-2026-0459](https://rustsec.org/advisories/RUSTSEC-2026-0459.html).
+  The advisory is not ignored. SQLite compilation and the isolated in-memory
+  regression require version 3.54.0 or newer.
+- **Compatibility:** native SQLx types are public API; direct SQLx consumers
+  must align with 0.9.1. This intentional boundary moves the unpublished workspace
+  to 0.3.0. HTTP application versions and CLI report versions are independent.
+  Packages remain `publish = false`, and the license is unchanged. Exact candidate
+  verification, including the first failed dependency gate, is recorded in
+  [VERIFICATION](VERIFICATION.md); this entry is not a passing-CI claim.
+
 ## Unreleased — PR #9–#11 integration
 
 - Unite verified PrincipalContext, issuer-safe traffic scope and default-redacted audit actor identity; retain the explicit legacy trust adapter only when no Authenticator is configured.

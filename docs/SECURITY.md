@@ -114,8 +114,10 @@ Cache/replay/304 authorize on every request; expiry is rechecked after dependenc
   independent optional features and strict Clippy remain separate gates.
 - cargo-audit checks every committed Rust lock; cargo-deny checks the supported
   target/feature graph, license/source policy and dependency consistency.
-  [SUPPLY-CHAIN](SUPPLY-CHAIN.md) records the narrowly scoped, expiring SQLx RSA
-  advisory exception and its reachability limits. It is not a clean-audit claim.
+  [SUPPLY-CHAIN](SUPPLY-CHAIN.md) records advisory disposition. The CI-discovered
+  SQLite issue is addressed by SQLx 0.9.1 and a direct patched SQLite requirement;
+  the updated SQLx crypto graph also removes the original RSA exception. A
+  documented remediation is not evidence until candidate CI passes.
 - Raw JSON CLI input now contributes known sensitive fields to redaction before
   diagnostics. Wire bytes and malformed negative tests are preserved. Unknown
   or transformed secrets and arbitrary application data remain outside this

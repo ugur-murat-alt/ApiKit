@@ -37,8 +37,8 @@ dependency checks, allowing new RustSec advisories to fail without rebuilding
 the entire product. PR/main events run the corresponding source gates as well.
 
 - `cargo audit` checks every committed Rust lockfile: product, benchmark and Rust
-  SDK acceptance. Vulnerabilities and informational warnings are blocking except
-  for the narrowly documented exception below. The advisory database is fetched
+  SDK acceptance. Vulnerabilities and informational warnings are blocking; there
+  are no current advisory exceptions. The advisory database is fetched
   on every run and stale databases are rejected.
 - `cargo deny` checks the product's all-feature dependency graph for both supported
   targets, including build and development dependencies. Unknown Git/registry
@@ -68,55 +68,64 @@ Use `cargo audit --file benchmarks/Cargo.lock` and
 full generated license graphs are outside the product inventory: benchmark
 and generated SDK delivery must review their own artifacts before distribution.
 
-## Scoped SQLx/RSA advisory exception
+## SQLx and bundled SQLite security update
 
-| Field | Reviewed decision |
-|---|---|
-| Advisory | [RUSTSEC-2023-0071 / CVE-2023-49092](https://rustsec.org/advisories/RUSTSEC-2023-0071.html) |
-| Affected locked dependency | `rsa 0.9.10`, with the single direct parent `sqlx-mysql 0.8.6` |
-| Fixed upstream line | `rsa >= 0.10.0`; the JWT verification dependency already resolves to `rsa 0.10.0` |
-| Relevant operation | SQLx's client authenticates using a server **public** key and OAEP encryption; no application RSA private-key operation is introduced |
-| Expiration | **2027-03-10**, rejected on and after that date by the policy guard |
-| Required review | Any parent/version change, a compatible upstream fix, an added affected dependency or the expiration date |
+The initial CI audit identified [RUSTSEC-2026-0459 / CVE-2026-119375](https://rustsec.org/advisories/RUSTSEC-2026-0459.html)
+in `libsqlite3-sys 0.30.1`, selected by SQLx 0.8.6. The fixed native SQLite line
+requires upgrading the upstream SQLx driver: APIKit now requires **SQLx 0.9.1**.
+Its [upstream manifest](https://github.com/transact-rs/sqlx/blob/v0.9.1/Cargo.toml)
+declares Rust 1.94.0, within APIKit's 1.95.0 MSRV.
 
-The advisory concerns timing leakage from private-key operations. The pinned
-[SQLx authentication implementation](https://docs.rs/crate/sqlx-mysql/0.8.6/source/src/connection/auth.rs)
-uses `RsaPublicKey::encrypt`; an established TLS connection does not enter that
-RSA fallback at all. APIKit's production MySQL adapter requires verified TLS
-unless an isolated-test opt-out is explicitly selected. This source-level
-reachability assessment does **not** declare `rsa 0.9.10` fixed or generally safe.
-Do not reuse the exception for an application signing/decryption service.
+The `sqlite` feature additionally requires **libsqlite3-sys 0.40**, with its
+default features disabled. SQLx supplies the bundled-SQLite configuration; this
+direct constraint prevents a downstream consumer's new resolution from choosing
+the older native versions still permitted by SQLx's broad range. A compile-time
+version assertion and a normal in-memory database version test verify that the
+linked SQLite is at least 3.54.0. The committed locks and the native audit gates
+must verify the actual resolution. No advisory is ignored to enable the update.
 
-SQLx 0.8.6 constrains this dependency to the 0.9 line. Changing its crypto code,
-forcing an incompatible dependency override or replacing the SQL driver is not
-part of this security increment. `deny.toml` permits only the exact existing
-parent, makes compatible fixes blocking and expires the exception. A future
-SQLx upgrade must remove or reassess it, with native service tests. The audit
-report therefore contains an explained exception rather than a zero-advisory
-claim. The project maintainer owns its review and removal.
+SQLx 0.9 makes the MySQL RSA fallback opt-in. APIKit enables `sqlx/mysql-rsa` to
+preserve its existing MySQL authentication support; production still requires
+verified TLS unless an explicit isolated-test opt-out is selected. The upstream
+RSA requirement now accepts the patched 0.10 line, so the former narrow
+[RUSTSEC-2023-0071](https://rustsec.org/advisories/RUSTSEC-2023-0071.html) exception
+has been removed from both audit configurations. CI must reject any remaining
+vulnerable resolution instead of silently accepting the old exception.
+
+APIKit exposes native SQLx types through its public adapter API. This driver
+upgrade therefore moves the unpublished workspace from **0.2.0 to 0.3.0**;
+consumers of those types must align their SQLx dependency and migration calls.
+See the [release policy](RELEASE-POLICY.md) for the explicit compatibility boundary.
 
 ## License and dependency review
 
 `deny.toml` explicitly permits the permissive license families needed by this
-ecosystem, including certificate/Unicode data and compiler-runtime exceptions.
+ecosystem, including certificate/Unicode data.
 Everything else fails unless reviewed and recorded as a narrow per-crate
 exception. Unknown licenses fail; private workspace metadata is not exempt.
 The inventory records the resolved packages and their SPDX expressions. A
 distribution still needs the appropriate license texts and notices, including
 native/bundled sources; a passing SPDX check is not a legal distribution opinion.
 
+The schema graph's [`borrow-or-share 0.2.4` manifest](https://docs.rs/crate/borrow-or-share/0.2.4/source/Cargo.toml.orig)
+declares `MIT-0` (MIT No Attribution). That exact package/version has a narrow
+license exception; `MIT-0` is not enabled for arbitrary future dependencies.
+Unused `Apache-2.0 WITH LLVM-exception` and `OpenSSL` allowances were removed after
+the initial supported-target inventory showed neither expression was required.
+
 Direct dependencies were reviewed against current use. APIKit still delegates
 HTTP, crypto, schema validation and data access to the existing mature libraries.
 The two direct SHA-256 declarations now inherit one workspace constraint without
-changing resolved packages. No speculative dependency removal or broad version
-refresh was made. `sha2`, `httpdate`, `base64` and the explicit TLS/crypto feature
+changing their resolved packages. The SQLx/native SQLite upgrade above addresses
+the audit finding; no speculative dependency removal or broad version refresh
+was made. `sha2`, `httpdate`, `base64` and the explicit TLS/crypto feature
 selections have current contract or validation uses. Cargo-deny rejects unused
 workspace dependency declarations and duplicate constraints. The existing
 independent feature matrix checks optional-adapter boundaries.
 
-Multiple upstream crypto/platform versions remain visible warnings: SQLx and JWT
-currently use different RSA/digest generations, and platform libraries bring
-separate Windows bindings. Deduplication is not itself a security fix and must
+Multiple upstream crypto/platform versions remain visible warnings: APIKit and
+some dependencies use different digest generations, and platform libraries
+bring separate Windows bindings. Deduplication is not itself a security fix and must
 not force an incompatible upgrade. The product dependency policy additionally
 rejects enabling `jsonschema` HTTP/file resolution, preserving offline schemas.
 Consumer applications can unify additional dependency features in their own
@@ -132,8 +141,10 @@ subject to Cargo's dependency lint policy.
 The PR-only public API job uses **cargo-semver-checks 0.52.0** paired with
 **Rust 1.100.1** for a supported rustdoc JSON format. One all-feature comparison
 checks `apikit-core`, `apikit` and `apikit-cli` against the actual PR base commit,
-enforcing patch-compatible public Rust signatures even while the project remains
-pre-alpha. Tool/rustdoc pins must be updated together. Procedural macro expansion,
+explicitly requesting patch-compatible public Rust signatures even for the 0.3.0
+candidate. The version bump does not skip this comparison; any reported native
+type changes require review against the documented driver upgrade. Tool/rustdoc
+pins must be updated together. Procedural macro expansion,
 runtime semantics, CLI/report behavior, disabled-feature combinations and all
 target-specific APIs are not proven by this comparison; existing regression,
 trybuild, Linux/Windows and contract/SDK CI remain necessary. See

@@ -28,8 +28,8 @@ default = []
 macros = ["dep:apikit-macros", "dep:schemars"]
 schema-validation = ["dep:jsonschema"]
 postgres = ["dep:sqlx", "sqlx/postgres", "sqlx/tls-rustls"]
-sqlite = ["dep:sqlx", "sqlx/sqlite"]
-mysql = ["dep:sqlx", "sqlx/mysql", "sqlx/tls-rustls"]
+sqlite = ["dep:sqlx", "sqlx/sqlite", "dep:libsqlite3-sys"]
+mysql = ["dep:sqlx", "sqlx/mysql-rsa", "sqlx/tls-rustls"]
 sql-migrate = ["sqlx?/migrate"]
 cache = []
 cache-memory = ["cache", "dep:moka"]
@@ -74,6 +74,13 @@ trybuild = "1"
 
 [dependencies.sqlx]
 workspace = true
+optional = true
+
+# SQLx permits older native versions; constrain consumer resolutions to the
+# patched SQLite line as well as the committed lockfile (RUSTSEC-2026-0459).
+[dependencies.libsqlite3-sys]
+version = "0.40"
+default-features = false
 optional = true
 
 [dependencies.moka]

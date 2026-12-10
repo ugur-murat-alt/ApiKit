@@ -93,6 +93,20 @@ increment.
    provider initialization. This change adds enforceable gates and removes the
    observed warnings. Tool success cannot substitute for source or deployment
    review; narrowly documented dependency exceptions remain visible.
+4. **The first dependency gate found affected bundled SQLite.**
+   [CI job 149213728941](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48564022056/job/149213728941)
+   reported `libsqlite3-sys 0.30.1` under
+   [RUSTSEC-2026-0459 / CVE-2026-119375](https://rustsec.org/advisories/RUSTSEC-2026-0459.html).
+   The advisory marks `libsqlite3-sys >=0.39.0` patched. The remediation uses
+   published SQLx 0.9.1 and an optional direct `libsqlite3-sys 0.40` dependency
+   floor, instead of suppressing the advisory or patching SQLite locally.
+   SQLx native types are public consumer API, so this deliberately moves the
+   unpublished workspace to 0.3.0; native SQLx consumers must align dependencies.
+   The SQLite feature checks the compile-time version floor, and its existing
+   isolated in-memory regression also checks the linked version with
+   `SELECT sqlite_version()`. These are remediation sources and expected gates,
+   not a claim that the revised candidate has already passed CI. The earlier
+   failed dependency check remains recorded in VERIFICATION.
 
 The review found no confirmed broken auth/tenant/cache/idempotency isolation
 control in the inspected paths. This statement covers those paths and the
@@ -107,6 +121,7 @@ baseline above; it is not a repository-wide absence-of-vulnerability guarantee.
 | Persistent uncertain claims, fencing and capacity | Facade `idempotency.rs`, `rate_limits.rs`; owned Redis/Valkey namespace tests in `integrations/redis_coordination.rs`; no flush or production endpoint |
 | Secret input and bounded diagnostics | `crates/apikit-core/tests/configuration_secrets.rs` and unit regressions in `crates/apikit-cli/src/inputs.rs` |
 | TLS policy and handshake boundary | Production/development/test matrix in `crates/apikit-cli/src/live.rs`; facade `redis_tls.rs` covers provider ownership and rejection of an incomplete TLS handshake on owned loopback. SQL verification modes were source-reviewed; certificate-chain/hostname acceptance is not established by these tests. |
+| Patched SQLite dependency and linked library | Cargo-audit scans the regenerated root and benchmark lockfiles; cargo-deny checks the all-feature product graph. `integrations/sql.rs` has a SQLite 3.54.0 compile-time floor and checks `SELECT sqlite_version()` in `managed_sqlite_pool_is_ready_and_closes`. No untrusted database/WAL fixture or vulnerability reproduction is used. |
 | Public/release contracts | Existing stable CI and `.github/workflows/security.yml`: minimal facade plus all-feature/all-target workspace MSRV checks on Linux/Windows, strict Clippy, dependency audit/deny and Rust SemVer; `contracts.yml` retains OpenAPI/SDK acceptance. Facade `macro_ui.rs`/`macro_contracts.rs` and `examples/renamed-macros` cover macro consumers. |
 
 Facade test filenames refer to `crates/apikit/tests`; unqualified source files
@@ -121,6 +136,11 @@ rotation, application object policies, namespace ACL/noeviction/persistence,
 secret rotation/access and audit retention. Dedicated-load/CPU/memory/soak
 acceptance remains the performance workstream. This review did not change its
 benchmark implementation or acceptance criteria.
+
+SQLite database and companion WAL files remain application-controlled inputs.
+Deployments overriding native linkage must verify the actual deployed SQLite
+version; a lockfile or compile-time header check alone does not establish the
+version of an externally supplied system library.
 
 Repository: https://github.com/ugur-murat-alt/ApiKit
 Version: c001c292b458a05eda96ca9e6a4959d29339b39d plus the security/release-stability changes described above
