@@ -51,10 +51,12 @@ def reconcile_forwarded_features(baseline):
     return removed
 
 
-def active_registry_solution(workspace):
+def active_registry_solution(workspace, features=""):
     command = ["cargo", "tree", "--locked", "--manifest-path", str(workspace / "Cargo.toml"),
                "-p", "apikit-bench-managed", "--no-default-features", "--edges", "normal,build",
                "--prefix", "none", "--format", "{p}"]
+    if features:
+        command += ["--all-features"] if features == "all" else ["--features", features]
     tree = subprocess.check_output(command, text=True)
     packages = set()
     for line in tree.splitlines():
@@ -85,6 +87,7 @@ def main():
     parser.add_argument("--baseline", type=Path, required=True)
     parser.add_argument("--candidate", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--features", default="", help="same measured feature set used for both revisions")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     base_lock, head_lock = args.baseline / "Cargo.lock", args.candidate / "Cargo.lock"
@@ -94,8 +97,8 @@ def main():
     # the old product's path dependency rows; existing registry pins must survive.
     subprocess.run(["cargo", "update", "--workspace", "--manifest-path", str(args.baseline / "Cargo.toml")], check=True)
     baseline_registry, candidate_registry = registry_solution(base_lock), registry_solution(head_lock)
-    baseline_active = active_registry_solution(args.baseline)
-    candidate_active = active_registry_solution(args.candidate)
+    baseline_active = active_registry_solution(args.baseline, args.features)
+    candidate_active = active_registry_solution(args.candidate, args.features)
     pruned = audit_registry_pins(baseline_registry, candidate_registry, candidate_active)
     baseline_packages, candidate_packages = path_packages(base_lock), path_packages(head_lock)
     changed = [name for name in sorted(set(baseline_packages) | set(candidate_packages))
@@ -103,7 +106,7 @@ def main():
     shutil.copy2(base_lock, args.out / "Cargo.lock")
     shutil.copy2(args.baseline / "apikit/Cargo.toml", args.out / "baseline-fixture.toml")
     shutil.copy2(args.candidate / "apikit/Cargo.toml", args.out / "candidate-fixture.toml")
-    record = {"schema_version": 2, "registry_solution_identical": not pruned,
+    record = {"schema_version": 3, "features": args.features or "none", "registry_solution_identical": not pruned,
               "common_registry_pins_identical": True,
               "pruned_candidate_inactive_registry_packages": pruned,
               "removed_unavailable_baseline_feature_forwarding": removed_features,

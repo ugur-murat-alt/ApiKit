@@ -1,6 +1,29 @@
 # APIKit 0.2 verification
 
-## Current integration — PRs #13, #14 and #15
+## Current increment — runtime cost after PR #16
+
+Base: `c001c292b458a05eda96ca9e6a4959d29339b39d`; branch:
+`perf/runtime-cost-20261210`. Its tree equals PR #16's measured `d4188c0`
+(`8015fe796b6af307a4579371a2bbc29444af217b`). The historical evidence supplies
+the pre-change allocation attribution, not a claim that the new code passed.
+[ADR 0017](docs/adr/0017-runtime-cost-reduction.md) records the decisions.
+
+Before product edits, the [PR #16 allocation artifact](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48555753983/artifacts/16409429690)
+was downloaded and its ZIP SHA-256 verified:
+`d1c8b56803d36ce0136bd6f54d7462b141e83fddf52f18d155a4432b44e2f68f`.
+The paired release/raw series artifact `16411180154` matched
+`e77e9dd34dfb2f7b07df1452643f9de006a6ef3224e21e01f436fff5d00b9f06`.
+N/2N stack differences identify the boxed native waiters and correlation
+formatting described in PERFORMANCE. No instrumented timing is a latency claim.
+
+Local verification consists of source/lifetime review, deterministic Python
+measurement regressions, manifest/lock pin checks and whitespace validation.
+Cargo, rustc and rustfmt are unavailable in this workspace; Rust compilation,
+formatting, tests, Clippy, platform/SDK acceptance and raw/base/head profiling
+are assigned to the existing CI workflows. Exact new run evidence is recorded
+here as it completes; prior-head success never verifies a new revision.
+
+## Historical integration — PRs #13, #14 and #15
 
 Base: `6c45df09cc0177f2991fa6bca8173c607a760b07`; branch: `integration/pr-13-14-15`. All source histories are preserved. No merge to main or package publication is performed. [Integration decisions and regression map](docs/INTEGRATION-PRS-13-14-15.md).
 

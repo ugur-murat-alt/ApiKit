@@ -14,3 +14,35 @@ serde.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
 http-body.workspace = true
+
+[features]
+default = []
+auth-api-key = ["dep:sha2", "dep:subtle"]
+cache-memory = ["dep:moka"]
+sqlite = ["dep:sqlx"]
+schema-validation = ["dep:jsonschema"]
+
+[dependencies.sha2]
+version = "0.10.9"
+optional = true
+
+[dependencies.subtle]
+version = "2.6"
+optional = true
+
+[dependencies.moka]
+version = "0.12"
+default-features = false
+features = ["future"]
+optional = true
+
+[dependencies.sqlx]
+version = "0.8"
+default-features = false
+features = ["runtime-tokio", "sqlite"]
+optional = true
+
+[dependencies.jsonschema]
+version = "0.65"
+default-features = false
+optional = true

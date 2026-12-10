@@ -1,6 +1,13 @@
 #![forbid(unsafe_code)]
 #[path = "../../common.rs"]
 mod common;
+#[cfg(all(
+    feature = "auth-api-key",
+    feature = "cache-memory",
+    feature = "sqlite",
+    feature = "schema-validation"
+))]
+mod active;
 
 use apikit::core::{Registry, Resource, ResourceError, ResourceSpec};
 use apikit::{Access, Api, AppState, Config, Endpoint, HttpMethod};
@@ -32,6 +39,7 @@ async fn resources(
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let options = common::Options::parse()?;
+    let startup = std::time::Instant::now();
     common::runtime(options)?.block_on(async move {
         let timeout = options.timeout;
         let mut api = Api::new("benchmark")
@@ -73,11 +81,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if options.metrics {
             api = api.metrics(apikit::metrics::Metrics::new(32)?);
         }
+        #[cfg(all(
+            feature = "auth-api-key",
+            feature = "cache-memory",
+            feature = "sqlite",
+            feature = "schema-validation"
+        ))]
+        if options.active {
+            api = active::configure(api)?;
+        }
         let running = api.build().await?;
         let listener = tokio::net::TcpListener::bind(options.addr).await?;
+        eprintln!("STARTUP_ELAPSED_NS={}", startup.elapsed().as_nanos());
         println!("LISTEN {}", listener.local_addr()?);
         // Both benchmark binaries use exactly Axum's transport. Product-owned
-        // serve/drain regressions are separate; these fixtures have no external resources.
+        // serve/drain regressions are separate. Active resources are disposable
+        // and remain owned by RunningApi through server shutdown.
         let server =
             axum::serve(listener, running.router()).with_graceful_shutdown(common::stop_signal());
         server.await?;

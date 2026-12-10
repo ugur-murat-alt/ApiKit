@@ -100,6 +100,7 @@ dependencies = [
  "opentelemetry",
  "p256",
  "p384",
+ "pin-project-lite",
  "redis",
  "reqwest",
  "rustls",

@@ -1,6 +1,29 @@
 # APIKit roadmap
 
-## Current integration — PRs #13, #14 and #15
+## Current increment — measured runtime cost after PR #16
+
+Baseline: merged `main`, `c001c292b458a05eda96ca9e6a4959d29339b39d`.
+The existing DHAT evidence identifies response timer/cancellation boxes,
+immutable middleware-state cloning, redundant cancellation descendants and
+trace/request-ID formatting as concrete request costs. The private optimizations
+retain the existing coordinator, absolute deadline, verified identity, scoped
+capacity and response ownership; public context contracts remain compatible.
+
+The same benchmark workflow now measures active API-key authentication, Moka
+data-cache hits, private SQLite queries and bounded request/response schema
+validation alongside equivalent native Axum and the immutable previous main.
+Balanced repeated trials, paired uncertainty intervals, allocation stacks and
+separate instruction profiles support attribution. Compile-only optional costs
+and active behavior remain distinct. Exact results and remaining limits belong
+in [PERFORMANCE](docs/PERFORMANCE.md), [VERIFICATION](VERIFICATION.md) and
+[ADR 0017](docs/adr/0017-runtime-cost-reduction.md).
+
+The <3% throughput-loss / <5% P99-increase acceptance targets below remain
+unchanged. Shared-runner observations do not close the dedicated-hardware,
+open-loop, production-duration soak or P0/P1 gates. No validation, cancellation,
+authorization or resource limit may be removed to meet a target.
+
+## Historical integration — PRs #13, #14 and #15
 
 Base main: `6c45df09cc0177f2991fa6bca8173c607a760b07` (merged PR #12). The separate `integration/pr-13-14-15` branch preserves the three source histories and combines CLI development workflows (ADR 0014), contract/SDK evolution (ADR 0015), and measured performance/bounded lifecycle (ADR 0016). The route registry, request OperationContext, Resource lifecycle and TaskSupervisor remain the existing owners; no new product workstream is introduced.
 

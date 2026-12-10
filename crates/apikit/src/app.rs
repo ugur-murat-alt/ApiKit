@@ -1017,13 +1017,13 @@ impl Api {
             .fallback(not_found
                 .layer(DefaultBodyLimit::max(self.config.max_body_bytes))
                 .layer(RequestBodyLimitLayer::new(self.config.max_body_bytes))
-                .layer(middleware::from_fn_with_state(not_found_runtime, request::manage)))
+                .layer(middleware::from_fn_with_state(Arc::new(not_found_runtime), request::manage)))
             // Set after every method has been registered/merged. Axum retains
             // native Allow and HEAD semantics outside our managed fallback.
             .method_not_allowed_fallback(method_not_allowed
                 .layer(DefaultBodyLimit::max(self.config.max_body_bytes))
                 .layer(RequestBodyLimitLayer::new(self.config.max_body_bytes))
-                .layer(middleware::from_fn_with_state(method_runtime, request::manage)));
+                .layer(middleware::from_fn_with_state(Arc::new(method_runtime), request::manage)));
         let mut router: Router = router.with_state(state);
         if let Some(cors_layer) = cors_layer {
             // Browser preflights carry no credentials. The CORS layer handles
@@ -1095,7 +1095,9 @@ fn managed_route(
     router
         .route_layer(DefaultBodyLimit::max(runtime.limits.max_body_bytes))
         .route_layer(RequestBodyLimitLayer::new(runtime.limits.max_body_bytes))
-        .route_layer(middleware::from_fn_with_state(runtime, request::manage))
+        // The resolved policy is immutable after construction. Native Axum
+        // service clones share it without copying claims or optional policies.
+        .route_layer(middleware::from_fn_with_state(Arc::new(runtime), request::manage))
 }
 
 async fn not_found() -> ApiError {

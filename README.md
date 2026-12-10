@@ -50,8 +50,13 @@ Axum ve APIKit'i, aynı CI makinesinde taban ve aday commit üzerinden karşıla
 Throughput, P50/P95/P99, hata sayısı, server CPU/RSS, ayrı allocation profili,
 binary boyutu ve opsiyonel feature bağımlılık maliyeti ham verilerle raporlanır.
 Kaynak kayıtlı senaryo `AppState` kopyalama maliyetini ayrıca görünür kılar.
+Aktif API-key doğrulaması, Moka veri cache'i, izole SQLite sorgusu ve bounded
+request/response şema doğrulaması ayrı senaryolardır. Dengelenmiş tekrarlar ve
+eşleştirilmiş güven aralıklarıyla önceki main ve eşdeğer Axum karşılaştırılır;
+allocation ve instruction profilleri gecikme ölçümünden ayrı tutulur.
 Paylaşılan runner sonuçları üretim kapasitesi veya yol haritası hedeflerinin
 sağlandığı anlamına gelmez. Yöntem ve yaşam döngüsü kararı: [ADR 0016](docs/adr/0016-performance-lifecycle.md).
+Ölçülmüş runtime maliyetini azaltma kararı: [ADR 0017](docs/adr/0017-runtime-cost-reduction.md).
 
 Durum ve kalan kapsam: [ROADMAP.md](ROADMAP.md), [özellik envanteri](docs/FEATURES.md). Kullanım: [Core lifecycle](docs/CORE-LIFECYCLE.md), [HTTP/adaptör kılavuzu](docs/V0.2-GUIDE.md), [CLI/test runner](docs/CLI-RUNNER.md). PR kökenleri ve entegrasyon kararları: [#13–#15 entegrasyonu](docs/INTEGRATION-PRS-13-14-15.md), [#9–#11 entegrasyonu](docs/INTEGRATION-PRS-9-10-11.md), [#5–#7 entegrasyonu](docs/INTEGRATION-PRS-5-6-7.md), [önceki #1–#3 kaydı](docs/INTEGRATION-PRS-1-2-3.md).
 

@@ -1,6 +1,13 @@
 #![forbid(unsafe_code)]
 #[path = "../../common.rs"]
 mod common;
+#[cfg(all(
+    feature = "auth-api-key",
+    feature = "cache-memory",
+    feature = "sqlite",
+    feature = "schema-validation"
+))]
+mod active;
 
 use axum::{
     body::{Body, Bytes},
@@ -30,6 +37,7 @@ use tower_http::limit::RequestBodyLimitLayer;
 struct Limits {
     slots: Arc<Semaphore>,
     timeout: std::time::Duration,
+    active: bool,
 }
 
 fn problem(status: StatusCode, code: &str, detail: &str, id: &str) -> Response {
@@ -50,6 +58,15 @@ fn problem(status: StatusCode, code: &str, detail: &str, id: &str) -> Response {
 }
 
 fn normalize(response: Response, id: &str) -> Response {
+    #[cfg(all(
+        feature = "auth-api-key",
+        feature = "cache-memory",
+        feature = "sqlite",
+        feature = "schema-validation"
+    ))]
+    if let Some(failure) = response.extensions().get::<active::Failure>() {
+        return failure.response(id);
+    }
     let status = response.status();
     let (code, detail) = match status {
         StatusCode::BAD_REQUEST => ("bad_request", "Request could not be accepted."),
@@ -81,7 +98,7 @@ fn normalize(response: Response, id: &str) -> Response {
     normalized
 }
 
-async fn manage(State(limits): State<Limits>, request: Request, next: Next) -> Response {
+async fn manage(State(limits): State<Limits>, mut request: Request, next: Next) -> Response {
     let deadline = Instant::now() + limits.timeout;
     let id = uuid::Uuid::new_v4().to_string();
     let trace = format!(
@@ -90,6 +107,19 @@ async fn manage(State(limits): State<Limits>, request: Request, next: Next) -> R
         &uuid::Uuid::new_v4().simple().to_string()[..16]
     );
     let token = CancellationToken::new();
+    #[cfg(all(
+        feature = "auth-api-key",
+        feature = "cache-memory",
+        feature = "sqlite",
+        feature = "schema-validation"
+    ))]
+    if limits.active {
+        request.extensions_mut().insert(active::Operation {
+            deadline,
+            cancellation: token.clone(),
+        });
+    }
+    let _ = (&mut request, limits.active);
     let mut cancel_on_drop = Some(token.clone().drop_guard());
     let mut permit = None;
     let mut response = match limits.slots.clone().try_acquire_owned() {
@@ -220,6 +250,7 @@ async fn resources(
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let options = common::Options::parse()?;
+    let startup = std::time::Instant::now();
     if options.metrics {
         return Err("raw reference does not implement APIKit metrics".into());
     }
@@ -243,20 +274,55 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     "late"
                 }),
             )
-            .with_state(state)
+            .with_state(state);
+        #[cfg(all(
+            feature = "auth-api-key",
+            feature = "cache-memory",
+            feature = "sqlite",
+            feature = "schema-validation"
+        ))]
+        let active = if options.active {
+            Some(active::Fixture::new().await?)
+        } else {
+            None
+        };
+        #[cfg(all(
+            feature = "auth-api-key",
+            feature = "cache-memory",
+            feature = "sqlite",
+            feature = "schema-validation"
+        ))]
+        let app = if let Some(fixture) = &active {
+            app.merge(fixture.router())
+        } else {
+            app
+        };
+        let app = app
             .layer(RequestBodyLimitLayer::new(common::BODY_LIMIT))
             .layer(middleware::from_fn_with_state(
                 Limits {
                     slots: Arc::new(Semaphore::new(options.capacity)),
                     timeout,
+                    active: options.active,
                 },
                 manage,
             ));
         let listener = tokio::net::TcpListener::bind(options.addr).await?;
+        eprintln!("STARTUP_ELAPSED_NS={}", startup.elapsed().as_nanos());
         println!("LISTEN {}", listener.local_addr()?);
-        axum::serve(listener, app)
+        let served = axum::serve(listener, app)
             .with_graceful_shutdown(common::stop_signal())
-            .await?;
+            .await;
+        #[cfg(all(
+            feature = "auth-api-key",
+            feature = "cache-memory",
+            feature = "sqlite",
+            feature = "schema-validation"
+        ))]
+        if let Some(fixture) = active {
+            tokio::time::timeout(std::time::Duration::from_secs(10), fixture.close()).await?;
+        }
+        served?;
         Ok::<_, Box<dyn std::error::Error>>(())
     })
 }

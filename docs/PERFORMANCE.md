@@ -1,14 +1,77 @@
 # Performance baseline and measurement contract
 
-This increment installs a repeatable measurement system before changing hot-path
-behavior. It does not establish a throughput target, production readiness or a
-performance improvement. Exact executed revisions and observations belong in
+This document records the measurement system and measured runtime work after
+merged PR #16. Source changes alone do not establish a throughput target,
+production readiness or a performance improvement. Exact executed revisions and observations belong in
 [VERIFICATION.md](../VERIFICATION.md) and the PR's GitHub Actions artifacts.
 
 The dedicated [workflow](../.github/workflows/performance.yml) complements the
 existing correctness CI. It never replaces authorization, identity, traffic,
 resource, cancellation or platform regression gates. See [ADR 0016](adr/0016-performance-lifecycle.md)
-for the production design decisions.
+for the production design decisions and [ADR 0017](adr/0017-runtime-cost-reduction.md)
+for the current measured optimization decisions.
+
+## Current runtime-cost increment — main baseline c001c292
+
+The immutable baseline is `c001c292b458a05eda96ca9e6a4959d29339b39d`, the PR #16
+merge. Its tree equals the already measured PR head `d4188c0`; allocation evidence
+was available before this increment changed product code. The newer
+[main performance run 48561074359](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48561074359)
+also completed successfully on the exact baseline and confirms the same allocation
+slopes. It used AMD EPYC 7763, four logical CPUs, two server workers, two client
+processes, 16 clients, one-second warmup and three three-second trials. All
+measured failures were zero; maximum client start lag was 1.302 ms.
+
+| Latest baseline workload | Raw Axum | Main c001c292 |
+|---|---:|---:|
+| `/resources`, zero handles, RPS median | 22,318 | 20,348 |
+| P50 / P95 / P99, ms | 0.712 / 0.859 / 0.938 | 0.788 / 0.948 / 1.123 |
+| Server CPU, microseconds/request | 48.378 | 64.364 |
+| Sampled peak RSS, MiB | 4.44 | 5.61 |
+| Allocations / allocated bytes per request | 46 / 12,872 | 62 / 19,220 |
+| `/resources`, 32 handles, RPS median | 21,553 | 19,556 |
+| P50 / P95 / P99, ms | 0.739 / 0.882 / 0.999 | 0.805 / 0.955 / 1.065 |
+| Server CPU, microseconds/request | 48.740 | 65.781 |
+| Sampled peak RSS, MiB | 4.31 | 5.64 |
+| Allocations / allocated bytes per request | 46 / 12,872 | 62 / 19,220 |
+
+These are medians from this one historical baseline run, not confidence-qualified
+candidate results. Its CPU differs from PR #16's last runner, so their timing
+tables must not be compared as a product change. The current PR compares raw,
+this immutable main and candidate again on the same runner and harness.
+
+### Measured allocation sources before optimization
+
+N=2,000 and 2N=4,000 DHAT process totals, after the same 100-request warmup,
+give these exact marginal costs at both resource counts:
+
+| Stack-attributed mechanism | Allocations/request | Allocated bytes/request | Narrow change |
+|---|---:|---:|---|
+| Boxed Tokio response timer | 1 | 112 | Pin inside the existing body owner |
+| Two boxed owned cancellation waiters | 2 | 144 | Pin concrete waiters inside that owner |
+| Outer managed response body | 1 | 280 | Retain ownership allocation; its size can change |
+| Redundant internal operation child token/tree link | 2 | 144 | Reuse the already isolated request child |
+| UUID String before RequestContext copy | 1 | 36 | Stack-encode UUID, allocate context ID once |
+| Trace-parent String formatting growth | 4 | 150 | Reserve exact 55-byte representation |
+
+Immutable `RequestRuntime` is also copied by native middleware service clones.
+Sharing it with `Arc` removes repeated configuration/optional-policy cloning;
+native Tower clone boxes remain. Stack memberships overlap, and these rows
+must not be summed as independent time or total-byte savings. Inlining waiter
+fields moves their bytes into the body allocation rather than eliminating those
+fields. RequestContext and header-owned IDs remain public/transport necessities.
+
+| Baseline evidence | Artifact | Verified ZIP SHA-256 |
+|---|---|---|
+| Runtime, release binaries and provenance | [16411594088](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48561074359/artifacts/16411594088) | `94a2ff259be9b0549ba1184b7929304a99cd9b2a0343afaf2843c22fd66b95bf` |
+| Allocation totals and call stacks | [16413905317](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48561074359/artifacts/16413905317) | `2f0caf585ea5b9ecbe913097ad9608a56cd759b1f949492b74d86a4815b51821` |
+
+The same main run still measures enabled-unused schema-validation at 122 versus
+82 normal/build packages and 10,002,128 versus 2,834,408 stripped bytes. Default
+features are already disabled on jsonschema; removing supported validation or
+regex/format behavior is not an acceptable size optimization. Active schema
+profiles, startup time, RSS and compile resource records are added to determine
+which remaining costs can safely be reduced.
 
 
 ## Combined revision measurement — bb9274d

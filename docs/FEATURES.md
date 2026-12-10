@@ -34,7 +34,7 @@
 | Fixture / response runner | Partial | Strict fixture v1, shared SecretProvider and legacy env flags, negative requests through real middleware, per-case factory, bounded isolated setup/teardown request steps, schema/header/JSON assertions and retained phase/cleanup evidence | Factory must select disposable resources; legacy `run(Api)` shares resources; transactional fixtures and arbitrary hooks are not supplied |
 | Local / live / changed / watch modes | Partial | Owned loopback; named authorized read-only live HTTP(S) with origin/path bounds, no redirect/proxy/retry; in-process trace; explicit complete changed map with full fallback; serial fresh-build watch/dev | Production TLS/provider acceptance, remote writes, native file events, compiler-derived maps and dependency-aware watch narrowing |
 | CLI generator / build / dev / migrate | Implemented bounded slice | `new/add/generate`; minimal/SQL/enterprise profiles; exact Cargo-artifact build and owned dev reload; offline migration plan, read-only ledger status and explicitly confirmed dev/test apply via native SQLx | Generated-project customization beyond managed module files is app-owned; no production apply, down/reset, process-tree containment or bench |
-| Performance measurement | Implemented bounded slice | Isolated Axum/APIKit fixture workspace; paired base/head CI, public-contract parity, full-body latency/throughput/errors, CPU/RSS, allocation profiles, binary size, dependency/feature cost and raw provenance (ADR 0016) | Dedicated-runner acceptance, exercised service/auth/cache feature benchmarks, open-loop overload analysis and production-duration soak; no unmeasured improvement claim |
+| Performance measurement | Implemented bounded slice | Existing isolated Axum/APIKit workspace and paired base/head CI; balanced repeated trials and paired effect intervals, full-body latency/throughput/errors, CPU/RSS, DHAT and separate instruction profiles, build/binary/dependency provenance; active API-key, Moka data-cache, private SQLite and bounded schema fixtures (ADR 0017) | Dedicated-runner acceptance, remote DB/cache and JWT/OIDC operational scenarios, open-loop overload and production-duration soak; exact executed results in PERFORMANCE/VERIFICATION |
 | Test harness / fault simulation | Partial | Deterministic resource/request/CLI and data/resilience regressions; SQLite, explicit PostgreSQL/MySQL/Redis/Valkey service jobs, 34 facade feature configurations, three CLI driver checks and Linux/Windows generated-project acceptance, plus bounded lifecycle soak and dedicated contract/SDK and performance CI, cross-module identity/traffic/deadline/metrics, isolated authentication/telemetry regressions and trybuild | Automatic property/fault generation, transactional fixtures, comprehensive stress/soak |
 | SDK generation | Partial | Contract-scoped pinned OpenAPI Generator Rust/TypeScript adapters; CI compiles and exercises actual generated clients against owned quickstart, including IDs above i32 (ADR 0015) | Full OpenAPI 3.1 shapes, other languages, publication and consumer acceptance; TypeScript number cannot represent all u64 values |
 | WebSocket / SSE / gRPC | Planned | No stream-specific contract | Transport-specific ownership, quotas and shutdown |
@@ -42,5 +42,12 @@
 | Plugin interface | Planned | No runtime plugin loader | Compile-time trait registration first |
 
 ## Workspace boundary
+
+Private runtime cost reductions share the already resolved route runtime and
+pin native deadline/cancellation futures inside the existing response owner.
+Correlation formatting reserves its known size, and the coordinator reuses its
+already isolated cancellation child. These changes retain public context
+shapes, the full response lifetime and all security/ownership checks; measured
+allocation and timing effects are separate from source implementation status.
 
 Current members: `apikit-core`, `apikit`, `apikit-cli`, `apikit-macros`, the `quickstart` example and an actual renamed-dependency macro fixture (`renamed-macro-fixture`). Core stays transport-independent; optional facade adapters use feature flags; CLI is an optional consumer of the same public app/router/lifecycle. Prefer modules before crates. Split only for feature isolation, compile-time macros, public API or clear ownership; do not add empty crates to match future roadmap names.

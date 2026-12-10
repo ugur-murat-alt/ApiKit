@@ -2,7 +2,10 @@
 //! instruction: the application/exporter owns its recording policy.
 use rand::RngCore;
 use serde::{Serialize, Serializer};
-use std::{collections::BTreeSet, fmt};
+use std::{
+    collections::BTreeSet,
+    fmt::{self, Write},
+};
 
 pub const MAX_TRACEPARENT_BYTES: usize = 512;
 pub const MAX_TRACESTATE_BYTES: usize = 512;
@@ -153,12 +156,19 @@ impl TraceContext {
     }
 
     pub fn traceparent(&self) -> String {
-        format!(
+        // The emitted v00 form is always 55 ASCII bytes. Display writes each
+        // identifier a byte at a time, so reserve once instead of growing the
+        // String while formatting an otherwise fixed-width header.
+        let mut parent = String::with_capacity(55);
+        write!(
+            parent,
             "00-{}-{}-{:02x}",
             self.trace_id,
             self.span_id,
             u8::from(self.sampled)
         )
+        .expect("writing into a String cannot fail");
+        parent
     }
 
     /// Opaque, validated vendor state. Never use it as a metric label, identity,

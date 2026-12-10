@@ -5,6 +5,7 @@ from pathlib import Path
 import tempfile
 import time
 import multiprocessing
+from types import SimpleNamespace
 import unittest
 import run
 import prepare_baseline
@@ -12,6 +13,90 @@ import build
 
 
 class MeasurementTests(unittest.TestCase):
+    def test_rotation_balances_every_variant_position(self):
+        for values in (("raw", "base", "head"), ("default", "optional")):
+            orders = [run.balanced_order(values, trial) for trial in range(2 * len(values))]
+            for position in range(len(values)):
+                self.assertEqual(sorted(order[position] for order in orders), sorted(values * 2))
+        self.assertEqual(len({tuple(run.balanced_order(["raw", "base", "head"], trial)) for trial in range(6)}), 6)
+
+    def test_paired_effect_uses_pairs_not_ratio_of_unpaired_medians(self):
+        reference = [{"trial": index, "rate": value} for index, value in enumerate([1, 10, 100, 1, 10, 100])]
+        candidate = [{"trial": index, "rate": value} for index, value in enumerate([2, 30, 100, 2, 30, 100])]
+        effect = run.paired_effect(reference, candidate, "rate", resamples=2000)
+        self.assertEqual(effect["median_percent_change"], 100)
+        self.assertEqual(effect["paired_trials"], 6)
+        self.assertEqual(effect, run.paired_effect(reference, list(reversed(candidate)), "rate", resamples=2000))
+        self.assertLessEqual(effect["ci_percent"][0], effect["median_percent_change"])
+        self.assertGreaterEqual(effect["ci_percent"][1], effect["median_percent_change"])
+
+    def test_bootstrap_does_not_manufacture_precision_from_fewer_than_six_trials(self):
+        rows = [{"trial": index, "rate": 42} for index in range(5)]
+        effect = run.paired_effect(rows, rows, "rate")
+        self.assertIsNone(effect["ci_percent"])
+        self.assertEqual(run.target_status(effect, effect), "insufficient_trials")
+        rows.append({"trial": 5, "rate": 42})
+        effect = run.paired_effect(rows, rows, "rate", resamples=1000)
+        self.assertEqual(effect["ci_percent"], [0, 0])
+        self.assertEqual(run.target_status(effect, effect), "within_targets")
+
+    def test_target_status_requires_both_intervals_within_budget(self):
+        effect = lambda lower, upper: {"ci_percent": [lower, upper]}
+        self.assertEqual(run.target_status(effect(-3, 0), effect(0, 5)), "within_targets")
+        self.assertEqual(run.target_status(effect(-4, -3.1), effect(0, 5)), "outside_targets")
+        self.assertEqual(run.target_status(effect(0, 1), effect(5.1, 8)), "outside_targets")
+        self.assertEqual(run.target_status(effect(-4, 0), effect(0, 6)), "inconclusive")
+
+    def test_pairs_reject_missing_duplicate_nonpositive_and_nonfinite_values(self):
+        rows = [{"trial": 0, "rate": 10}, {"trial": 1, "rate": 20}]
+        for candidate in (rows[:1], [rows[0], rows[0]], [{"trial": 0, "rate": 0}, rows[1]],
+                          [{"trial": 0, "rate": float("nan")}, rows[1]]):
+            with self.assertRaises(ValueError):
+                run.paired_effect(rows, candidate, "rate")
+
+    def test_active_wire_requests_and_scenario_bounds(self):
+        self.assertIn(run.FIXTURE_KEY.encode(), run.request_bytes("/auth"))
+        self.assertTrue(run.request_bytes("/schema").startswith(b"POST /schema HTTP/1.1"))
+        self.assertEqual(run.expected_body("/sql", 0), b'{"value":42}')
+        self.assertEqual(run.profile_scenarios(SimpleNamespace(active=True, quick=False)), [(path, 0) for path in run.ACTIVE_PATHS])
+        self.assertEqual(run.profile_scenarios(SimpleNamespace(active=True, quick=False), instructions=True), [("/schema", 0)])
+
+    def test_callgrind_event_columns_are_respected_and_empty_profiles_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "callgrind.out"
+            path.write_text("events: Dr Ir Dw\nsummary: 13 1234 12\n")
+            self.assertEqual(run.callgrind_instructions(path), 1234)
+            for contents in ("events: Ir\nsummary: 0\n", "events: Ir Dr\nsummary: 123\n", "events: Dr\nsummary: 123\n"):
+                path.write_text(contents)
+                with self.assertRaises(ValueError):
+                    run.callgrind_instructions(path)
+
+    def test_dhat_stack_differences_remove_addresses_and_keep_negative_noise(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "dhat.json"
+            path.write_text(json.dumps({"ftbl": ["0xABC: clone (src/state.rs:42)"],
+                                        "pps": [{"fs": [0], "tbk": 10, "tb": 100}]}))
+            before = run.allocation_attribution(path)
+            path.write_text(json.dumps({"ftbl": ["0xDEF: clone (src/state.rs:42)"],
+                                        "pps": [{"fs": [0], "tbk": 8, "tb": 80}]}))
+            after = run.allocation_attribution(path)
+        result = run.marginal_allocation_stacks(before, after, 2)
+        self.assertEqual(result, [{"stack": "clone (src/state.rs:42)", "allocations_per_request": -1, "bytes_per_request": -10}])
+
+    def test_harness_digest_includes_new_rust_modules(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "apikit/src"
+            source.mkdir(parents=True)
+            (root / "common.rs").write_text("shared")
+            (source / "main.rs").write_text("main")
+            before = build.harness_digest(root, "apikit")
+            (source / "active.rs").write_text("active workloads")
+            self.assertNotEqual(before, build.harness_digest(root, "apikit"))
+            current = build.harness_digest(root, "apikit")
+            (root / "README.md").write_text("not executable")
+            self.assertEqual(current, build.harness_digest(root, "apikit"))
+
     def test_exact_nearest_rank_percentiles_and_empty_rejection(self):
         values = [index * 1_000_000 for index in range(1, 101)]
         self.assertEqual(run.percentile(values, .50), 50)

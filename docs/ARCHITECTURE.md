@@ -47,6 +47,15 @@ All cleanup guarantees require a live Tokio runtime and cooperative async code. 
 
 The same request coordinator owns admission, authorization, deadline/cancellation and response completion for each Axum method handler and the routing fallbacks. The selected policy/runtime is bound to the method router at construction; `MatchedPath` is used only for sanitized tracing. Axum remains responsible for path/method matching, HEAD, nesting and protocol routing behavior; APIKit does not implement a second router or resolve security policy from URL text. Built-in health routes and unmatched-path/method fallbacks use the application budget; only a matched endpoint adds its profile/endpoint budgets and access checks.
 
+ADR 0017 shares that private immutable runtime through `Arc<RequestRuntime>` so
+service clones do not copy its optional policy/identity configuration. The
+existing response-body allocation contains pinned concrete Tokio timer and
+cancellation futures; no separate boxed dynamic waiter or request queue is
+introduced. The coordinator's OperationContext shares the already isolated
+request cancellation child. Public child-context helpers retain their existing
+semantics. All pre/post-poll interruption checks, pending wakeups and producer
+drop before permit release remain part of the ownership contract.
+
 | Stage | Managed behavior |
 |---|---|
 | Context and policy | Generate a request ID and use the selected method's prevalidated limits. HEAD uses the GET declaration. A missing policy is rejected during configuration, never treated as implicit public access. |
