@@ -69,22 +69,30 @@ pub enum AppError {
     Io(#[from] std::io::Error),
     #[error("resource shutdown failures: {0:?}")]
     Shutdown(Vec<StopFailure>),
+    #[error("API initialization failed: {initial}; cleanup also failed: {cleanup}")]
+    BuildCleanup { initial: Box<AppError>, cleanup: Box<AppError> },
 }
 
 #[derive(Clone)]
 pub struct AppState {
     registry: Registry,
+    #[cfg(feature = "traffic")]
+    traffic: Arc<crate::traffic::TrafficHandles>,
 }
 impl AppState {
     pub fn resources(&self) -> &Registry {
         &self.registry
     }
+    #[cfg(feature = "traffic")]
+    pub fn traffic(&self) -> &crate::traffic::TrafficHandles { &self.traffic }
 }
 
 struct Registered {
     endpoint: Endpoint,
     limits: RequestLimits,
     router: MethodRouter<AppState>,
+    #[cfg(feature = "traffic")]
+    traffic: crate::traffic::TrafficPolicy,
 }
 
 pub struct Api {
@@ -96,6 +104,8 @@ pub struct Api {
     authorizer: Option<Arc<dyn Authorizer>>,
     isolated_test: bool,
     policies: Vec<(String, PolicyProfile)>,
+    #[cfg(feature = "traffic")]
+    traffic: Option<crate::traffic::TrafficConfig>,
 }
 
 impl Api {
@@ -109,6 +119,8 @@ impl Api {
             authorizer: None,
             isolated_test: false,
             policies: Vec::new(),
+            #[cfg(feature = "traffic")]
+            traffic: None,
         }
     }
     pub fn config(mut self, config: Config) -> Self {
@@ -129,6 +141,12 @@ impl Api {
     }
     pub fn authorizer(mut self, authorizer: impl Authorizer) -> Self {
         self.authorizer = Some(Arc::new(authorizer));
+        self
+    }
+    /// Install explicit traffic policies. No resource is started here.
+    #[cfg(feature = "traffic")]
+    pub fn traffic(mut self, config: crate::traffic::TrafficConfig) -> Self {
+        self.traffic = Some(config);
         self
     }
     /// Application attestation, not a sandbox: only set after selecting test-only resources.
@@ -158,6 +176,8 @@ impl Api {
             router: on(endpoint.method.filter(), handler),
             endpoint,
             limits: RequestLimits::default(),
+            #[cfg(feature = "traffic")]
+            traffic: crate::traffic::TrafficPolicy::default(),
         });
         self
     }
@@ -177,7 +197,21 @@ impl Api {
             router: on(endpoint.method.filter(), handler),
             endpoint,
             limits,
+            #[cfg(feature = "traffic")]
+            traffic: crate::traffic::TrafficPolicy::default(),
         });
+        self
+    }
+    #[cfg(feature = "traffic")]
+    pub fn route_with_traffic<H, T>(self, endpoint: Endpoint, traffic: crate::traffic::TrafficPolicy, handler: H) -> Self
+    where H: Handler<T, AppState>, T: 'static {
+        self.route_with_limits_and_traffic(endpoint, RequestLimits::default(), traffic, handler)
+    }
+
+    #[cfg(feature = "traffic")]
+    pub fn route_with_limits_and_traffic<H, T>(mut self, endpoint: Endpoint, limits: RequestLimits, traffic: crate::traffic::TrafficPolicy, handler: H) -> Self
+    where H: Handler<T, AppState>, T: 'static {
+        self.routes.push(Registered { router: on(endpoint.method.filter(), handler), endpoint, limits, traffic });
         self
     }
     pub fn endpoints(&self) -> Vec<Endpoint> {
@@ -187,7 +221,11 @@ impl Api {
     /// Does not start resources or send requests.
     pub fn check(&self) -> Result<(), AppError> {
         self.config.check()?;
-        self.graph.order()?;
+        let _resource_order = self.graph.order()?;
+        #[cfg(feature = "traffic")]
+        if let Some(traffic) = &self.traffic {
+            traffic.check(&_resource_order, &self.policies.iter().map(|(name,_)|name.clone()).collect::<Vec<_>>())?;
+        }
         if self.name.trim().is_empty() || self.version.trim().is_empty() {
             return Err(AppError::Invalid("empty API name or version".into()));
         }
@@ -202,6 +240,13 @@ impl Api {
         let mut shapes = BTreeMap::<String, String>::new();
         for route in &self.routes {
             let e = &route.endpoint;
+            #[cfg(feature = "traffic")]
+            {
+                if route.traffic.enabled() && self.traffic.is_none() {
+                    return Err(AppError::Invalid("endpoint traffic requires an explicit TrafficConfig namespace".into()));
+                }
+                route.traffic.check(e, &_resource_order)?;
+            }
             let profile = if let Some(name) = &e.policy {
                 let profile = profiles
                     .get(name.as_str())
@@ -283,6 +328,15 @@ impl Api {
 
     pub async fn build(self) -> Result<RunningApi, AppError> {
         self.check()?;
+        let default_limits = resolve_limits(&self.config, None, RequestLimits::default())?;
+        // Policy/graph checks precede I/O. The owner retains cleanup through
+        // typed traffic-store resolution and all subsequent router construction.
+        let resources = OwnedResources::new(self.graph.start().await?);
+        #[cfg(feature = "traffic")]
+        let traffic = match self.traffic.as_ref().map(|config|config.build(&resources.get().registry())).transpose() {
+            Ok(traffic)=>traffic,
+            Err(error)=>return Err(build_failure(resources,error).await),
+        };
         let permits = Arc::new(Semaphore::new(self.config.max_concurrent_requests));
         let profiles: BTreeMap<_, _> = self
             .policies
@@ -293,20 +347,34 @@ impl Api {
             })
             .collect();
         let default_runtime = RequestRuntime {
-            limits: resolve_limits(&self.config, None, RequestLimits::default())?,
+            limits: default_limits,
             budget: RequestBudget::new(permits.clone(), None, None),
             access: Access::Public,
             authorizer: None,
+            #[cfg(feature = "traffic")]
+            traffic: traffic.as_ref().map(crate::traffic::TrafficRuntime::fallback),
         };
         let mut router = Router::<AppState>::new();
+        #[cfg(feature = "traffic")]
+        let mut traffic_handles = crate::traffic::TrafficHandles::default();
         for route in self.routes {
             let endpoint = route.endpoint;
+            #[cfg(feature = "traffic")]
+            let route_traffic = match traffic.as_ref().map(|traffic|traffic.route(&endpoint,&route.traffic,&resources.get().registry())).transpose() {
+                Ok(traffic)=>traffic,
+                Err(error)=>return Err(build_failure(resources,error).await),
+            };
+            #[cfg(feature = "traffic")]
+            if let Some(traffic) = &route_traffic { traffic.register_handles(&endpoint, &mut traffic_handles); }
             let profile = endpoint.policy.as_ref().map(|name| &profiles[name]);
-            let limits = resolve_limits(
+            let limits = match resolve_limits(
                 &self.config,
                 profile.map(|(profile, _)| profile),
                 route.limits,
-            )?;
+            ) {
+                Ok(limits)=>limits,
+                Err(error)=>return Err(build_failure(resources,error).await),
+            };
             let runtime = RequestRuntime {
                 limits,
                 budget: RequestBudget::new(
@@ -314,6 +382,8 @@ impl Api {
                     profile.map(|(_, permits)| permits.clone()),
                     limits.endpoint_concurrency,
                 ),
+                #[cfg(feature = "traffic")]
+                traffic: route_traffic,
                 access: endpoint.access,
                 authorizer: self.authorizer.clone(),
             };
@@ -322,10 +392,13 @@ impl Api {
         // All configuration and HTTP policy resolution precede resource I/O.
         // Keep ownership through every later facade/CLI cancellation point,
         // including a panic while finishing the router after startup succeeds.
-        let resources = OwnedResources::new(self.graph.start().await?);
         let health = resources.get().health_view();
+        #[cfg(feature = "traffic")]
+        let traffic_handles = Arc::new(traffic_handles);
         let state = AppState {
             registry: resources.get().registry(),
+            #[cfg(feature = "traffic")]
+            traffic: traffic_handles.clone(),
         };
         router = router
             .route("/health/live", managed_route(axum::routing::get(|| async { Json(json!({"status": "alive"})) }), default_runtime.clone()))
@@ -357,7 +430,7 @@ impl Api {
                 .layer(RequestBodyLimitLayer::new(self.config.max_body_bytes))
                 .layer(middleware::from_fn_with_state(default_runtime, request::manage)));
         let router: Router = router.with_state(state);
-        Ok(RunningApi { router, resources })
+        Ok(RunningApi { router, resources, #[cfg(feature = "traffic")] traffic: traffic_handles })
     }
 }
 
@@ -381,6 +454,15 @@ async fn method_not_allowed() -> ApiError {
         "method_not_allowed",
         "Method is not allowed for this route.",
     )
+}
+
+async fn build_failure(resources: OwnedResources, initial: AppError) -> AppError {
+    let cleanup = match resources.shutdown().await {
+        Ok(failures) if failures.is_empty()=>return initial,
+        Ok(failures)=>AppError::Shutdown(failures),
+        Err(error)=>error,
+    };
+    AppError::BuildCleanup { initial:Box::new(initial),cleanup:Box::new(cleanup) }
 }
 
 /// The facade keeps the core's explicit cleanup owner until shutdown starts.
@@ -441,6 +523,8 @@ impl Drop for OwnedResources {
 pub struct RunningApi {
     router: Router,
     resources: OwnedResources,
+    #[cfg(feature = "traffic")]
+    traffic: Arc<crate::traffic::TrafficHandles>,
 }
 
 impl RunningApi {
@@ -448,6 +532,8 @@ impl RunningApi {
     pub fn router(&self) -> Router {
         self.router.clone()
     }
+    #[cfg(feature = "traffic")]
+    pub fn traffic(&self) -> &crate::traffic::TrafficHandles { &self.traffic }
     pub fn resource_reports(&self) -> &[ResourceReport] {
         self.resources.get().reports()
     }

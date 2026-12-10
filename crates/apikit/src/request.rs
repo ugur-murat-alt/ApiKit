@@ -95,6 +95,8 @@ pub(crate) struct RequestRuntime {
     pub budget: RequestBudget,
     pub access: Access,
     pub authorizer: Option<Arc<dyn Authorizer>>,
+    #[cfg(feature = "traffic")]
+    pub traffic: Option<crate::traffic::RouteTraffic>,
 }
 
 pub(crate) async fn manage(
@@ -169,6 +171,14 @@ pub(crate) async fn manage(
             Err(error) => return (error.into_response(), "rejected"),
         };
         let dispatch = async {
+            #[cfg(feature = "traffic")]
+            if let Some(traffic) = &runtime.traffic {
+                let context = request.extensions().get::<RequestContext>().expect("request context installed");
+                let budget = crate::integrations::OperationBudget::from_request(context, &cancellation);
+                if let Some(response) = traffic.admit_global(&budget).await {
+                    return response;
+                }
+            }
             if runtime.access != Access::Public {
                 if let Some(trace) = &trace {
                     trace.record("authorization", "started");
@@ -199,6 +209,15 @@ pub(crate) async fn manage(
             }
             // Native Tower/Axum body limits, extractors and the handler execute
             // inside the same admission lease and absolute deadline as auth.
+            #[cfg(feature = "traffic")]
+            let response = if let Some(traffic) = &runtime.traffic {
+                let context = request.extensions().get::<RequestContext>().expect("request context installed");
+                let budget = crate::integrations::OperationBudget::from_request(context, &cancellation);
+                traffic.dispatch(request, next, &budget, runtime.limits.max_body_bytes).await
+            } else {
+                next.run(request).await
+            };
+            #[cfg(not(feature = "traffic"))]
             let response = next.run(request).await;
             if let Some(trace) = &trace {
                 trace.record("dispatch", "completed");

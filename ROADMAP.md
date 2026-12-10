@@ -2,7 +2,17 @@
 
 Living implementation contract. `Implemented` describes a bounded capability present in the code; `partial` means the broader workstream still has the listed gaps; `planned` means no implementation. A completed implementation slice does not complete its parent phase. P0/P1/P2 are priorities, not promised dates. Passing tests, source coverage and unverified behavior must remain distinct; [VERIFICATION.md](VERIFICATION.md) records the tested commits and CI scope.
 
-## 0.2 integration checkpoint — PRs #1–#7
+## Traffic increment after PR #8 (ADR 0012)
+
+Base: merged PR #8 main `82c80d3`. Optional facade `traffic`, `rate-limit`,
+`idempotency` and `http-cache` now provide bounded Moka/Redis atomic coordination,
+additive global/profile/endpoint/principal quotas, persistent uncertain claims,
+explicit reconciliation and conservative origin HTTP caching. TrustedScope is an
+integration boundary for the separate authentication workstream, not a credential
+verifier. See [TRAFFIC](docs/TRAFFIC.md) and [ADR 0012](docs/adr/0012-traffic-idempotency-http-cache.md).
+Exact CI evidence is separate in VERIFICATION; no parent phase is completed.
+
+## Historical 0.2 integration checkpoint — PRs #1–#7
 
 The current integration combines PRs #5 (data/cache), #6 (configuration/secrets/resilience), and #7 (macros/contracts/CLI) on merged PR #4, `main` at `f2a9be8`. It adds no product workstream. All three source heads passed independent CI; the combined revision has its own checks. [VERIFICATION.md](VERIFICATION.md) records source evidence, current-head verification and the historical eight-job #1–#3 integration. The committed lockfile, optional features and all validation gates belong to one workspace. See the [integration ledger](docs/INTEGRATION-PRS-5-6-7.md).
 
@@ -60,11 +70,11 @@ Adapter increment: see [ADR 0009](docs/adr/0009-data-cache-adapters.md) and [dat
 
 - [ ] Resilience policy (`partial`): source includes explicit repeatability, bounded attempts, exponential equal jitter, absolute deadline/cancellation, per-dependency circuit breakers, fail-fast bulkheads, static dependency policies and resource-owned close/drain (ADR 0008). Adapters can explicitly reuse the same operation context. Automatic driver adoption/outbound propagation, degraded-mode policies, cross-process retry budgets and production stress/soak remain open.
 - [ ] SQLx adapter: native PostgreSQL/SQLite/MySQL pools, bounded helpers and explicit programmatic migrations implemented (exact revision evidence in VERIFICATION); multiple named typed pools, acquisition and statement/transaction deadlines, lifecycle hooks, health, explicit migration CLI, transaction helpers, connection budgets. Use driver-native types; no generic query language or ORM.
-- [ ] Cache modules: HTTP caching (RFC 9111/ETag/304, Vary), memory Moka (TTL/TTI, weighted capacity, singleflight), Redis/Valkey standalone (shared scoped keys, bounded connections), optional L1/L2, cache-aside and exact invalidation implemented (exact revision evidence in VERIFICATION); stale-while-revalidate, distributed coherence and HTTP cache remain open. Disabled by default; explicit privacy/scope, freshness, invalidation and failure policy. Test authorization isolation and stampedes.
+- [ ] Cache modules (`partial`): Moka, scoped Redis/Valkey, optional L1/L2 and CacheAside remain the data foundation. ADR 0012 adds opt-in origin HTTP caching: bounded full-200 GET/HEAD, explicit public/tenant/principal scope, configured Vary, ETag/304, Date/Age freshness and exact invalidation. Unknown-length/no-cache/no-store/unsupported responses conservatively bypass; conditional handling on bypass paths remains application-owned. Proxy completeness, stale-while-revalidate, cross-process invalidation/coherence and production stress remain open.
 - [ ] HTTP client adapter: reqwest/rustls seed, connection reuse, deadlines, cancellation, controlled redirects/egress, request metadata propagation; separate inbound and outbound policy.
 - [ ] Authentication adapters: verified identity/principal, API key and OIDC/JWT verification (issuer/audience/expiry/algorithms/key rotation), permission decisions, object/tenant authorization hooks, secret rotation, optional CORS. Do not write crypto.
-- [ ] Rate limiting: bounded cardinality; per-principal/per-policy/global quota, local and distributed optional adapters, explicit overload response, trusted proxy rules.
-- [ ] Idempotency: opt-in keys scoped by tenant/principal/operation, request fingerprint and collision handling, atomic claim/replay state, expiry, storage adapter; explicit handling of unknown outcome. No universal exactly-once claim.
+- [ ] Rate limiting (`partial`): explicit global ingress, shared policy, endpoint and verified-principal fixed-lifetime quotas; bounded non-evicting coordination admission over Moka or optional Redis/Valkey, atomic CAS, 429/no-store/rounded conservative Retry-After and fail-closed failures (ADR 0012). Sliding-window fairness, distributed durability acceptance and proxy/IP-based policies remain open; headers never assert identity.
+- [ ] Idempotency (`partial`): opt-in tenant/principal/operation-scoped atomic claim, SHA-256 exact request fingerprint, bounded completed replay with TTL, persistent pending/unknown state, fenced explicit reconciliation and request-budget/Once resilience integration (ADR 0012). No automatic handler replay, claim takeover or exactly-once claim. Transactional business-ledger/outbox coupling, durable failover acceptance and crash/restart reconciliation remain open.
 - [ ] Observability: structured stage timings, tracing spans/context, metrics (RPS, P50/P95/P99, errors, CPU/RAM where observable, pool/cache counters), optional OpenTelemetry/Prometheus. Avoid raw secrets and unbounded labels.
 - [ ] Standard data helpers: cursor and offset pagination, limits, stable order, typed filter/sort; query semantics remain app-owned.
 - [ ] Contract compatibility: OpenAPI snapshots and breaking-change checks (evaluate oasdiff), CI gating, version/deprecation workflow.

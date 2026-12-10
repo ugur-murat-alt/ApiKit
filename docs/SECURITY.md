@@ -45,3 +45,34 @@ Standards to follow: RFC 9110 HTTP semantics, RFC 9111 caching, RFC 9457 problem
 - Select dev/test/prod explicitly. Invalid profile, unreadable configured file, unknown fields, malformed environment overrides and invalid final limits fail closed. The config file is bounded and read explicitly; profile/map overrides replace maps wholesale. Do not place actual credentials in config files, aliases, dependency labels or environment-override JSON. Environment secret references are not automatically inferred from arbitrary strings.
 - SecretValue deliberately has no Serialize, Clone or plaintext Debug/Display; its owned buffer is zeroized on drop using zeroize. This does not wipe OS environment, driver buffers, copies, memory snapshots or logs. SecretRef Debug masks the provider/key. Provider and configuration errors carry safe categories without raw values. Explicit redact_secrets masks known literal values in already-bounded diagnostic strings only; it is not a general sensitive-data filter and does not protect transformed values or arbitrary app logs. Use static diagnostics and never pass secrets to user-visible errors.
 - Retry is disabled by default and never inferred from a route or driver. Only an explicit Repeatable assertion allows bounded retries for classified transient errors/attempt timeout. Deadline/cancellation, saturation, permanent error and open-circuit rejection do not retry. Timeouts cannot prove that external writes were not committed. Bulkheads do not enforce RSS or external driver pool limits. No implicit degraded-mode bypass, credential rotation, remote provider or production-write replay.
+
+## Optional traffic policies (ADR 0012)
+
+- TrustedScope is a bounded application assertion created after verification,
+  not a verifier. No Deserialize/header/IP/proxy fallback exists. Integrate the
+  final verified Principal Context before managed dispatch; preserve issuer and
+  tenant membership boundaries and reauthorize every cache hit/replay/304.
+- Namespaces and policy dimensions come from static configuration. New
+  coordination keys fail closed at capacity; live records are not evicted. Global
+  ingress quota counts denied credentials; scoped quotas run after authorization.
+  429 includes no-store and a conservative Retry-After; backend failure is not a
+  quota reset or permission to continue.
+- Pending and uncertain idempotency evidence never expires automatically.
+  Completion TTL defines a finite replay window, not exactly-once execution.
+  Timeout/cancellation/storage acknowledgement loss never proves rollback and
+  never authorizes a retry. Fenced reconciliation is an administrative operation
+  requiring authoritative business evidence; do not expose it using only a
+  client-supplied idempotency key. Local restart or remote persistence loss needs
+  an application-specific recovery policy.
+- Redis coordination requires namespace ACL ownership and explicit noeviction
+  deployment attestation; the adapter does not reconfigure servers. Ordinary
+  operations fail closed when the initialized namespace marker disappears.
+  Persistence/failover is not atomic with external business effects. Isolated CI
+  tests only delete their own randomized keys and never flush the service.
+- HTTP cache is opt-in and scoped; protected routes cannot select public cache.
+  Public authenticated/scoped and cookie requests bypass with private/no-store;
+  unknown Vary, no-cache/no-store, Set-Cookie and streaming representations are not
+  stored. Only fresh complete representations can generate cached 304/HEAD.
+  Tenant scope requires that all authorized tenant members may share the result.
+  CacheAside invalidation is exact and instance-local; failed invalidation cannot
+  trigger repetition of the completed write. See [TRAFFIC](TRAFFIC.md).

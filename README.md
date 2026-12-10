@@ -6,6 +6,16 @@ APIKit HTTP motoru veya ORM değildir. Axum, Tower ve Tokio üzerinde uygulaman�
 
 > Durum: **0.2.0 pre-alpha.** Core, HTTP, CLI, veri/cache, configuration/resilience ve macro geliştirmelerinin ayrı CI kanıtları mevcut; güncel bütünleşik dalın doğrulaması [VERIFICATION.md](VERIFICATION.md) içinde ayrı izlenir. P0 ve production-readiness kabulü tamamlanmış değildir. Mevcut `main` dalındaki ürün sahibi kararıyla lisans **MIT OR Apache-2.0**; bu entegrasyon lisans kararı değiştirmez. Paket adı/yayımlama ve MSRV kararı açık; tüm paketler `publish = false`.
 
+## Trafik ve mükerrer işlem politikaları (opsiyonel)
+
+`rate-limit`, `idempotency` ve `http-cache` feature’ları; açık global/policy/endpoint/
+principal kotaları, Moka veya Redis/Valkey üzerinde atomik claim/replay ve kapsamı
+belirli HTTP cache sağlar. 429/Retry-After, ETag/Vary/304, TTL ve exact invalidation
+aynı request deadline içinde çalışır. Tenant/principal yalnız doğrulanmış
+uygulama assertion’ından gelir; authentication sağlayıcısı ayrı geliştirmedir.
+Belirsiz işlem sonucu otomatik tekrar edilmez; exactly-once garantisi yoktur.
+[Kullanım ve sınırlar](docs/TRAFFIC.md), [ADR 0012](docs/adr/0012-traffic-idempotency-http-cache.md).
+
 ## Uygulanan temel yetenekler
 
 - **Core yaşam döngüsü:** tip güvenli kaynak DAG'ı, sınırlı paralel başlangıç, required/optional davranışı, başarılı kardeşleri koruyan rollback, iptal güvenli sonuç sahipliği ve ayrı global startup/shutdown deadline'ları. Canlı durum/son geçiş kayıtları ve açıkça etkinleştirilen tek denemeli in-place recovery.

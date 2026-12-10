@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — traffic, idempotency and HTTP cache (ADR 0012)
+
+- Optional global/profile/endpoint/principal quotas, strict bounded coordination key admission, Moka/Redis atomic compare-exchange and 429/Retry-After. Existing cache engines and Redis connection ownership are reused.
+- Opt-in scoped request fingerprints, atomic claim/completed replay TTL and persistent uncertain outcomes. Explicit fenced reconciliation; no handler retries, lease takeover or exactly-once guarantee.
+- Conservative RFC 9111 origin cache over CacheStore/CacheAside: explicit privacy, Vary, freshness, ETag/GET/HEAD/304 and same-instance exact invalidation.
+- Additive trusted-scope integration boundary, typed resource-backed traffic policies, shared OperationContext and Once-only ResilienceManager calls. Existing public Config/Endpoint/PolicyProfile/Authorizer shapes stay unchanged.
+- Post-start policy-binding errors await cleanup; additive AppError::BuildCleanup retains both causes when shutdown also fails (downstream exhaustive error matches must include the new variant).
+- Preserve existing CI and add traffic feature isolation, router failure/isolation regressions and isolated Redis/Valkey coordination tests. Verification is recorded separately; P1 remains open.
+
 ## PR #5–#7 integration
 
 - Preserve native SQL/cache, typed configuration/secrets/resilience, endpoint macros, OpenAPI and CLI capabilities on merged PR #4.

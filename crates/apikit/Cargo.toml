@@ -30,7 +30,19 @@ cache = []
 cache-memory = ["cache", "dep:moka"]
 cache-redis = ["cache", "dep:redis", "dep:rustls"]
 cache-layered = ["cache"]
+traffic = ["cache", "dep:sha2"]
+rate-limit = ["traffic"]
+idempotency = ["traffic"]
+http-cache = ["traffic", "dep:httpdate"]
 http-client = ["dep:reqwest"]
+
+[dependencies.sha2]
+version = "0.10.9"
+optional = true
+
+[dependencies.httpdate]
+version = "1.0.3"
+optional = true
 
 [dependencies.apikit-macros]
 path = "../apikit-macros"

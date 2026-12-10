@@ -57,6 +57,11 @@ impl OperationBudget {
         self.context.check().map_err(Into::into)
     }
 
+    /// The original context, for explicit dependency resilience without a new deadline.
+    pub fn operation_context(&self) -> &OperationContext {
+        &self.context
+    }
+
     /// Bounds the awaited future, not the external side effects of a command.
     pub async fn run<T>(&self, future: impl Future<Output = T>) -> Result<T, OperationError> {
         self.context.run(future).await.map_err(Into::into)

@@ -1,6 +1,27 @@
 # APIKit 0.2 verification
 
-## Current integration — PRs #5, #6 and #7
+## Current traffic increment — post PR #8
+
+Base main: `82c80d3b99e07bc6f110a76e2e79f4282f157c5d` (merged PR #8).
+Branch: `feat/traffic-idempotency-http-cache`. Scope: ADR 0012 and
+[TRAFFIC](docs/TRAFFIC.md). This section will record exact observed head/run
+results; source presence is not passing evidence.
+
+Local work: source/contract review, targeted static TOML/YAML/lock/diff checks.
+Cargo/rustfmt are unavailable here; no local build/check/test/clippy execution is
+claimed. The optional SHA-256 and HTTP-date dependencies reuse versions/checksums
+already present in the lockfile; no package upgrade is requested. CI verifies the
+actual locked solution and supplies format corrections if needed.
+
+The workflow preserves existing gates and expands the independent feature matrix
+from 14 to 22 (33 total jobs). The combined local-backend traffic row runs new
+rate/idempotency/HTTP-cache/router regressions. Redis and Valkey service jobs also
+execute shared quota/claim/replay/uncertain-outcome and namespace-loss tests.
+Tests use disposable, randomized namespaces, not production services. Broader
+P0/P1, production persistence/TLS/failover, audit/MSRV and stress/performance
+acceptance remain open. No merge or package publication is authorized by this PR.
+
+## Historical integration — PRs #5, #6 and #7
 
 Base main: `f2a9be87e19bfea76768e1636e1e5b45ac4b858b`. Integration branch: `integration/pr-5-6-7`. The ledger records exact source heads, behavioral fixes, preserved gates and limits: [INTEGRATION-PRS-5-6-7](docs/INTEGRATION-PRS-5-6-7.md).
 

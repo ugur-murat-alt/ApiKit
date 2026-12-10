@@ -152,6 +152,14 @@ jobs:
           - http-client
           - macros
           - "macros,sqlite,sql-migrate,cache-memory,cache-layered"
+          - traffic
+          - rate-limit
+          - idempotency
+          - http-cache
+          - "traffic,cache-memory"
+          - "traffic,cache-redis"
+          - "rate-limit,idempotency,http-cache,cache-memory"
+          - "rate-limit,idempotency,http-cache,cache-redis"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -163,6 +171,9 @@ jobs:
       - name: Run combined data and resilience contracts
         if: ${{ matrix.features == 'macros,sqlite,sql-migrate,cache-memory,cache-layered' }}
         run: cargo test --locked -p apikit --no-default-features --features "${{ matrix.features }}" --test data_resilience
+      - name: Run isolated traffic and identity-boundary contracts
+        if: ${{ matrix.features == 'rate-limit,idempotency,http-cache,cache-memory' }}
+        run: cargo test --locked -p apikit --no-default-features --features "${{ matrix.features }}" --test rate_limits --test idempotency --test http_cache --test traffic_runtime
   mysql-integration:
     needs: source-checks
     runs-on: ubuntu-latest
@@ -211,4 +222,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test --locked -p apikit --features cache-redis,cache-memory,cache-layered redis_service_ -- --ignored
+      - run: cargo test --locked -p apikit --features cache-redis,cache-memory,cache-layered,rate-limit,idempotency,http-cache redis_service_ -- --ignored

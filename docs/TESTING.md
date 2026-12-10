@@ -86,3 +86,26 @@ The new core integration suites cover file/profile/environment precedence, stric
 `data_resilience` checks common deadline/cancellation, configuration → bounded secret resolution → adapter context reuse, cancelled cache-hit rejection, one-connection SQL acquisition consuming the parent budget, and a committed Once transaction not replaying after cache invalidation failure. `resilience_configuration` also checks a ready request dependency cannot report success after cancellation/expiry. CLI `runtime_contracts` covers dependency 502/503/504 problem schemas, HEAD and explicit text schemas in-process and over owned loopback.
 
 The feature matrix retains the original 11 adapter configurations and adds `http-client`, `macros`, and `macros,sqlite,sql-migrate,cache-memory,cache-layered` (14 total). Macros-only runs `macro_ui` and `macro_contracts`; the combined row executes `data_resilience`. Default/all-feature Linux/Windows jobs, all source/Clippy gates and disposable PostgreSQL/MySQL/Redis/Valkey services are preserved. These are test gates, not substitute success claims; exact commits/results live in VERIFICATION and the integration PR.
+
+## Traffic increment (ADR 0012)
+
+The current matrix adds eight independent/combined traffic configurations (22
+feature jobs, 33 jobs overall). Abstract `traffic`, `rate-limit`, `idempotency` and
+`http-cache` compile without a mandatory concrete storage backend. Separate Moka
+and Redis combinations check feature isolation. The combined Moka row executes
+the traffic suites, and existing Linux/Windows all-feature jobs retain coverage.
+
+| Source | Contract tested |
+|---|---|
+| `tests/rate_limits.rs` | Atomic concurrent admission, bounded cardinality without live eviction, fixed expiry/Keep, scope separation, cancellation and ambiguous-write non-retry |
+| `tests/idempotency.rs` | Concurrent ownership/replay, exact fingerprint collisions, tenant/principal/operation isolation, persistent uncertain outcomes, completed TTL, fenced reconciliation and Once-only mutation behavior |
+| `tests/http_cache.rs` and module tests | GET/HEAD/304, ETag/Vary/Date/Age, privacy, strict freshness, only-if-cached, byte/capacity bounds, same-instance singleflight/invalidation and explicit cache failure policy |
+| `tests/traffic_runtime.rs` | Actual router ordering, 429/Retry-After/correlation, trusted extension versus headers, reauthorization of replay/cache/304, timeout after side effect, handles/invalidation/reconciliation and post-start binding cleanup |
+| `integrations/redis_coordination.rs` ignored service tests | Two client owners sharing namespace CAS/quota/idempotency, TTL/capacity/config mismatch, namespace-marker loss and lost completion acknowledgement |
+
+Redis/Valkey jobs explicitly enable all traffic features and execute these
+`redis_service_` tests against disposable service containers. Other suites keep
+their service ignores visible. Native Moka expiration uses real monotonic time,
+not paused Tokio time; synchronization/positive timing margins are used where
+native expiration is the behavior under test. Test declarations are not execution
+evidence; consult the exact head/run record before treating them as verified.

@@ -14,6 +14,14 @@ mod policy;
 mod request;
 pub mod resilience;
 pub mod secrets;
+#[cfg(feature = "traffic")]
+pub mod traffic;
+#[cfg(feature = "rate-limit")]
+pub mod rate_limit;
+#[cfg(feature = "idempotency")]
+pub mod idempotency;
+#[cfg(feature = "http-cache")]
+pub mod http_cache;
 mod trace;
 mod validation;
 

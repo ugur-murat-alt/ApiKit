@@ -61,11 +61,11 @@ Admission bounds active managed request futures through response creation. Strea
 
 ### Policy precedence
 
-`Config` > optional named `PolicyProfile` > endpoint `RequestLimits`. `Api::check()` validates the entire configuration before starting resources. An unset endpoint value inherits the parent limit; zero or an explicit increase over its parent is rejected. Profile timeout/concurrency cannot exceed the application; endpoint timeout/concurrency cannot exceed its selected profile or application. Body limits inherit directly from the application because `PolicyProfile` keeps its existing public fields.
+`Config` > optional named `PolicyProfile` > endpoint `RequestLimits`. `Api::check()` validates declared policies and resource names before starting resources; typed traffic handle and actual backend-TTL compatibility are then resolved with cleanup ownership retained. A post-start binding error awaits resource shutdown and preserves a cleanup failure alongside the original error. An unset endpoint value inherits the parent limit; zero or an explicit increase over its parent is rejected. Profile timeout/concurrency cannot exceed the application; endpoint timeout/concurrency cannot exceed its selected profile or application. Body limits inherit directly from the application because `PolicyProfile` keeps its existing public fields.
 
 Every request uses the global capacity pool. All routes naming a profile also use the same profile pool; an explicit endpoint concurrency setting adds a per-endpoint pool even when numerically equal to its parent. Deadline ties retain the higher-priority scope for error attribution; only a strictly shorter budget changes the deadline error code. Endpoint overrides cannot change access, and profile access must exactly match the endpoint declaration. These rules preserve the existing `Config`, `Endpoint` and `PolicyProfile` struct shapes; `Api::route_with_limits` is additive.
 
-Environment/resource policy tiers, stream budgets and idempotency remain roadmap work. Explicit dependency retry/bulkheads and scoped data caches are optional modules; they never install themselves as request middleware. Cache must follow identity and relevant authorization; public/private scopes remain explicit. CORS/TLS are deployment policy with no permissive default.
+Environment/resource policy tiers and stream budgets remain roadmap work. Optional scoped idempotency, quotas and HTTP caching are implemented in the ADR 0012 slice below. Explicit dependency retry/bulkheads and scoped data caches are optional modules; they never install themselves as request middleware. Cache must follow identity and relevant authorization; public/private scopes remain explicit. CORS/TLS are deployment policy with no permissive default.
 
 ### Error and observability boundary
 
@@ -106,3 +106,25 @@ Driver-native SQLx pools and Moka/Redis/Valkey handles remain registered resourc
 ## Explicit configuration, secret resolution and resilience (ADR 0008)
 
 Core owns typed settings, safe secret references and the dependency-operation manager; the facade adapts settings to the existing HTTP Config and RequestContext to the same absolute OperationContext. The manager does not own driver pools, spawn background tasks or infer repeatability. Its finite named dependency registry holds one semaphore and one optional circuit state machine per dependency. Capacity is held across the entire logical operation, including backoff. ResourceGraph may own a ResilienceResource with explicit driver dependencies so reverse shutdown first closes the manager and drains cooperative operations. Supervisor jobs pass their own cancellation token and absolute deadline. Secret resolution uses the same context without implicit retries or caching. See [the guide](CONFIGURATION-RESILIENCE.md) and [ADR 0008](adr/0008-configuration-secrets-resilience.md). Native SQL/cache resources and CLI credentials retain explicit env-based startup resolution; a configured SecretRef does not automatically install a driver provider. OperationBudget can consume the same context after bounded provider resolution. Logical-operation bulkheads and physical pool/socket limits are separate controls; validate both. Mutation plus cache invalidation uses Once unless the entire sequence is demonstrably repeatable. A failed invalidation never proves transaction rollback.
+
+## Traffic coordination and response policy (ADR 0012)
+
+Optional facade traffic policies bind typed CacheStore/CoordinationStore resource
+handles without changing Endpoint, Config, PolicyProfile or Authorizer fields.
+Global ingress quota precedes authorization; all scoped quota, cache and replay
+work follows the declared access decision. TrustedScope is supplied only by
+verified in-process authentication integration. No HTTP-header identity fallback.
+
+Coordination adds atomic CAS and explicit expiry to CacheStore; Moka manages local
+records/expiry and RedisCache owns remote sockets. Admission rejects new keys
+instead of evicting live quota/claim state. Pending/unknown idempotency records
+persist until fenced reconciliation; completed replay alone receives TTL.
+OperationBudget preserves request deadlines throughout capture and completion.
+Optional resilience uses Once and never retries business handlers.
+
+HTTP representations use the existing CacheAside and conservative RFC 9111
+freshness/privacy rules. AppState/RunningApi TrafficHandles expose the same
+instance for exact invalidation and authoritative idempotency reconciliation.
+Typed binding errors after resource startup await shutdown; AppError::BuildCleanup
+retains both the original error and failed cleanup. Cancellation still has the
+existing fallback cleanup owner. Details and limits: [TRAFFIC](TRAFFIC.md).
