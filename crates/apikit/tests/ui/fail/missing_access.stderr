@@ -1,0 +1,5 @@
+error: missing endpoint metadata: access
+ --> tests/ui/fail/missing_access.rs:2:10
+  |
+2 | async fn missing() {}
+  |          ^^^^^^^

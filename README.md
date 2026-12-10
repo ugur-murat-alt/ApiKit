@@ -4,7 +4,7 @@
 
 APIKit HTTP motoru veya ORM değildir. Axum, Tower ve Tokio üzerinde uygulamanın ihtiyaç duyduğu ortak API davranışlarını tanımlar, kaynakları yönetir ve CLI üzerinden doğrular. İş mantığı ve veri modeli uygulamaya aittir.
 
-> Durum: **0.2.0 pre-alpha.** Core, HTTP ve CLI geliştirmelerinin ayrı CI kanıtları mevcut; bütünleşik dalın doğrulaması [VERIFICATION.md](VERIFICATION.md) içinde ayrı izlenir. P0 ve production-readiness kabulü tamamlanmış değildir. Mevcut `main` dalındaki ürün sahibi kararıyla lisans **MIT OR Apache-2.0**; bu entegrasyon lisans kararı değiştirmez. Paket adı/yayımlama ve MSRV kararı açık; tüm paketler `publish = false`.
+> Durum: **0.2.0 pre-alpha.** Core, HTTP, CLI, veri/cache, configuration/resilience ve macro geliştirmelerinin ayrı CI kanıtları mevcut; güncel bütünleşik dalın doğrulaması [VERIFICATION.md](VERIFICATION.md) içinde ayrı izlenir. P0 ve production-readiness kabulü tamamlanmış değildir. Mevcut `main` dalındaki ürün sahibi kararıyla lisans **MIT OR Apache-2.0**; bu entegrasyon lisans kararı değiştirmez. Paket adı/yayımlama ve MSRV kararı açık; tüm paketler `publish = false`.
 
 ## Uygulanan temel yetenekler
 
@@ -13,11 +13,12 @@ APIKit HTTP motoru veya ORM değildir. Axum, Tower ve Tokio üzerinde uygulaman�
 - **Hata ve doğrulama:** `ValidatedJson/Query/Path`, kontrollü `ApiError`, request ID ile ilişkili RFC 9457 yanıtları; 404/405/413 ve ham extractor hatalarının normalizasyonu. Özel problem olmayan 4xx/5xx gövdeleri artık güvenli genel hataya dönüşür; uygulama kontrollü ayrıntı için `ApiError` kullanabilir.
 - **TaskSupervisor:** sınırlı görev sahipliği, isim/ID, görünür kayıpla sınırlı tamamlanma kayıtları, panic/timeout/abort ayrımı ve isteğe bağlı kardeş görev iptali. Mutlak deadline ile durdurma sürdürülebilir; tüm uygulama görevlerini otomatik keşfetmez.
 - **CLI/test runner:** `routes`, `check`, `doctor`, `health`, `openapi`, `call`, `trace`, `test`, `serve`; pozitif/negatif fixture'lar, vaka başına factory izolasyonu, environment credential referansları, header/JSON/şema kontrolleri, sahipli loopback HTTP, sürümlü raporlar ve watch/değişiklik seçimi temeli.
-- **Contract ve adaptörler:** OpenAPI 3.1 envanteri, açık JSON şemaları/operation ID/version/deprecation; opsiyonel SQLx PostgreSQL/SQLite, Moka cache ve reqwest client. Kaynak kaydı tek başına I/O başlatmaz. Sınırlı offset sayfalama `PageQuery` ve `Page::from_overfetch` ile kullanılabilir.
+- **Configuration, secrets ve resilience:** tipli JSON ayarları, açık dev/test/prod profilleri, environment önceliği, secret referansları ve deadline/cancellation uyumlu sağlayıcı. Bağımlılık başına açıkça etkinleştirilen retry, jitter, circuit breaker ve fail-fast bulkhead. Request ve adaptör bütçeleri aynı mutlak deadline/iptal sözleşmesini kullanır; retry açıkça seçilir. [Kullanım kılavuzu](docs/CONFIGURATION-RESILIENCE.md).
+- **Contract ve adaptörler:** OpenAPI 3.1 envanteri, açık JSON şemaları/operation ID/version/deprecation; opsiyonel SQLx PostgreSQL/SQLite/MySQL, Moka/Redis/Valkey veri cache’i ve reqwest client. Kaynak kaydı tek başına I/O başlatmaz. Sınırlı offset sayfalama `PageQuery` ve `Page::from_overfetch` ile kullanılabilir.
 
 `RunningApi`, Core'un başarılı başlangıçtan devrettiği cleanup sahipliğini korur. Açık shutdown hataları çağırana döner; düşürülen uygulama/CLI bekleyicileri canlı Tokio runtime üzerinde mevcut core cleanup'ını başlatır. HTTP serve iptalinde kaynaklar, kabul edilmiş isteklerin graceful drain süreci bitene kadar tutulur. Bu süreç için toplam server/stream drain üst sınırı henüz yoktur; iptal tamamlanmış dış yan etkileri geri almaz.
 
-Durum ve kalan kapsam: [ROADMAP.md](ROADMAP.md), [özellik envanteri](docs/FEATURES.md). Kullanım: [Core lifecycle](docs/CORE-LIFECYCLE.md), [HTTP/adaptör kılavuzu](docs/V0.2-GUIDE.md), [CLI/test runner](docs/CLI-RUNNER.md). PR kökenleri ve entegrasyon kararları: [entegrasyon kaydı](docs/INTEGRATION-PRS-1-2-3.md).
+Durum ve kalan kapsam: [ROADMAP.md](ROADMAP.md), [özellik envanteri](docs/FEATURES.md). Kullanım: [Core lifecycle](docs/CORE-LIFECYCLE.md), [HTTP/adaptör kılavuzu](docs/V0.2-GUIDE.md), [CLI/test runner](docs/CLI-RUNNER.md). PR kökenleri ve entegrasyon kararları: [#5–#7 entegrasyonu](docs/INTEGRATION-PRS-5-6-7.md), [önceki #1–#3 kaydı](docs/INTEGRATION-PRS-1-2-3.md).
 
 ## Başlangıç
 
@@ -101,3 +102,9 @@ Fixture örneği aynı ürün ID'sini iki ayrı vakada oluşturur; her vakada ye
 ## Katkı ve yayımlama
 
 Önce [AGENTS.md](AGENTS.md), yol haritası ve ilgili ADR'yi oku. Değişen sözleşmenin regresyonunu ekle; geniş doğrulamayı CI'da izle ve başarısız kontrolü atlayarak başarı gösterme. Tekrarlanan testler için doğrudan derlenmiş uygulama binary'sini kullan. Lisans, mevcut `main` kararından devralınan MIT OR Apache-2.0'dır; registry yayını ve dağıtım ürün sahibi kararı gerektirir.
+
+Veri bağlantısı ve cache kullanımı: [Data/cache guide](docs/DATA-CACHE.md), [ADR 0009](docs/adr/0009-data-cache-adapters.md). Yeni adaptör diliminin CI doğrulaması ayrıdır; üretim hazır iddiası değildir.
+
+## Endpoint macros (opt-in)
+
+Opsiyonel `macros` feature’ı `#[endpoint]`, `ApiModel` ve `routes!` sağlar. Quickstart aynı route registry ve CLI fixture sözleşmesini kullanır. [Kullanım ve sınırlar](docs/ENDPOINT-MACROS.md); kaynak PR ve birleşik CI kanıtı [doğrulama kaydında](VERIFICATION.md) ayrılır.

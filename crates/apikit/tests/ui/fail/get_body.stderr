@@ -1,0 +1,5 @@
+error: GET endpoint cannot declare a JSON request body
+ --> tests/ui/fail/get_body.rs:2:21
+  |
+2 | async fn invalid(_: apikit::axum::Json<String>) {}
+  |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^

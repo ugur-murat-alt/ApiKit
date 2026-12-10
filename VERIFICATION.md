@@ -1,4 +1,24 @@
-# APIKit 0.2 integration verification
+# APIKit 0.2 verification
+
+## Current integration — PRs #5, #6 and #7
+
+Base main: `f2a9be87e19bfea76768e1636e1e5b45ac4b858b`. Integration branch: `integration/pr-5-6-7`. The ledger records exact source heads, behavioral fixes, preserved gates and limits: [INTEGRATION-PRS-5-6-7](docs/INTEGRATION-PRS-5-6-7.md).
+
+| Source head | Observed CI | Result |
+|---|---|---|
+| #5 `42c09a556476998f369dc6c149846350d4a7922d` | [48425869991](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48425869991) | 22/22 jobs succeeded, including PostgreSQL/MySQL/Redis/Valkey and 11 adapter features |
+| #6 `fbfa09f29ec817b83d12e752bee4775a2bd73ed3` | [48425085407](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48425085407) | 8/8 jobs succeeded |
+| #7 `50a3f72dd99d90132a6b8ede3a2eb7247b273f5b` | [48425584013](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48425584013) | 8/8 jobs succeeded, including all-feature macro/trybuild and CLI suites |
+
+Initial combined [run 48432568315](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48432568315) at `835d889` passed locked resolution (0 package changes) and failed formatting in three files; downstream jobs were skipped. The rustfmt correction artifact `16348600194` matched SHA-256 `d61d5fe5d4771b425fe1e30ab02be2675c54dd0c081ba91d2920425c2a618730`; its exact three formatted files were applied without changing gates. This failed run/artifact is not test-pass evidence.
+
+**Combined-head verification is separate.** Exact commit/run results are published on the integration PR and [branch Actions](https://github.com/ugur-murat-alt/ApiKit/actions?query=branch%3Aintegration%2Fpr-5-6-7); upstream green results are not a claim that a later combined revision passed. The integrated workflow has 25 jobs: one source gate, six Linux/Windows core/HTTP/workspace jobs, fourteen feature configurations, and four service jobs (PostgreSQL, MySQL, Redis, Valkey). Existing assertions and source gates are preserved.
+
+Local work is limited to source review, conflict reconciliation, static lockfile/TOML/YAML and diff checks. Cargo/rustfmt are unavailable in this authoring environment; no local Cargo build/check/test/clippy execution is claimed. The lockfile preserves all 334 upstream package records/dependency edges and checksums without a version update; CI checks the actual locked solution. Tests and declarations alone are not passing evidence. P0/P1, production TLS/coherence, provider adoption, audits/MSRV and performance acceptance remain open. No merge or package publication is performed.
+
+## Historical integration — PRs #1, #2 and #3
+
+The following report and counts apply to the earlier integration, not to the expanded #5–#7 tree.
 
 Status: **pre-alpha; combined code verified by GitHub CI**. Integration commit `b7d1fe4c9ea12884ee54ffd980abdbfc45df25d1` passed all eight jobs in [run 48322860521](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48322860521). This report distinguishes observed integration CI, historical evidence and remaining gates. P0, production readiness and performance acceptance remain open. Subsequent commits use the same gates; [PR #4 checks](https://github.com/ugur-murat-alt/ApiKit/pull/4/checks) show the current head result.
 
@@ -70,3 +90,17 @@ This is retained historical evidence from [that main report](https://github.com/
 - Recovery is explicit/in-place and probes the whole graph; it cannot recover a failed-start handle, replace registry handles, retry writes or create a monitor/backoff policy. TaskSupervisor does not discover arbitrary detached tasks or establish a process-memory limit.
 - Factories must choose disposable dependencies; shared external stores are not reset automatically. Remote live/TLS/proxy tests, automatic property/fault generation, shared typed secret provider and complete contract generation/compatibility remain pending.
 - MIT OR Apache-2.0 is inherited from main. Publication/package-name decisions and a stable release remain outside this integration; all packages remain unpublished.
+
+## ADR 0009 data/cache adapter increment
+
+Source and tests subsequently passed at PR #5 head `42c09a5`, run [48425869991](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48425869991). The authoring environment lacks Cargo/rustfmt and cannot access crate registries. Initial run 48424636762 failed the locked-source and formatting gate; downstream jobs were skipped. Cargo and rustfmt produced correction artifact 16342348948. The corrected lockfile and changed Rust sources were reconstructed byte-for-byte and Git blob SHAs matched the artifact. That correction artifact was not passing evidence; the subsequent 22-job run above established the corrected source, feature and service checks. A later combined revision still requires its own CI.
+
+## Subsequent configuration/resilience source increment (ADR 0008)
+
+This change is based on the merged integration commit `f2a9be87e19bfea76768e1636e1e5b45ac4b858b`. The preceding CI evidence applies to the integration revision only. New regression sources are present for the bounded configuration, secret and resilience contracts; this revision requires its own source-format/lock, core/strict-Clippy, facade, workspace and PostgreSQL CI results. No local Cargo build/check/test/clippy execution is claimed. Existing locked package versions are reused; the added direct dependency edges must pass Cargo's locked source gate. The broader P0/P1 and release gates remain open.
+
+Initial source gate [run 48424943221](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48424943221) passed locked dependency resolution (0 packages changed), failed formatting only, and skipped dependent jobs. Applied exactly the rustfmt diff printed by that job; no CI gate or assertion was relaxed. Follow-up [48425085407](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48425085407) passed all eight jobs at `fbfa09f`; combined-revision checks remain separate evidence.
+
+## Endpoint macro branch verification
+
+Source changes target integrated main `f2a9be87e19bfea76768e1636e1e5b45ac4b858b`. No local Cargo build/check/test/clippy was run for this slice. Rust/Cargo/rustfmt are unavailable in the authoring environment. Initial [CI run 48425079258](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48425079258) failed the lock and formatting gates; downstream tests were skipped. The correction artifact SHA-256 `de7dddfd15d5a9b867618651b97259c478d68bb4ce232774e3c0912ba2503812` matched GitHub's reported digest. Cargo-generated lockfile and all eight formatted files were committed with exact artifact Git blob SHA matches. No source gate was weakened. Follow-up [48425584013](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48425584013) verified the corrected `50a3f72` source and passed all eight jobs. A combined revision still requires independent execution.

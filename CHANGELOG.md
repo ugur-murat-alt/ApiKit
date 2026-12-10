@@ -1,5 +1,19 @@
 # Changelog
 
+## PR #5–#7 integration
+
+- Preserve native SQL/cache, typed configuration/secrets/resilience, endpoint macros, OpenAPI and CLI capabilities on merged PR #4.
+- Share operation deadline/cancellation and completion checks across request and adapter budgets; preserve explicit Once/Repeatable semantics.
+- Correct explicit CLI text-response schemas and verify dependency problems/HEAD in both transports.
+- Reconcile the source-generated lockfile/docs and extend independent feature coverage without relaxing CI gates.
+
+## Unreleased — configuration, secrets and dependency resilience
+
+- Add transport-independent typed settings with explicit JSON/base/profile/environment precedence; adapt to existing HTTP Config without changing its fields.
+- Add validated provider:key references, async secret provider contract and environment provider, zeroizing secret values, bounded resolution and opt-in exact-value redaction.
+- Add explicit bounded repeatable retry with exponential equal jitter, per-dependency fail-fast bulkheads and generation-safe circuit breaker with one half-open probe. No automatic adapter replay.
+- Preserve absolute request and supervisor deadlines/cancellation; optional resource graph ownership closes and drains managed operations. Add safe facade problem mapping and regression sources. CI evidence is tracked separately; no phase is declared complete.
+
 ## Unreleased — integration of PRs #1, #2 and #3
 
 ### Core lifecycle and task supervision
@@ -50,3 +64,9 @@ Custom non-problem 4xx/5xx bodies now become generic safe problems; use controll
 - Workspace, resource graph/registry, managed HTTP runtime, validation, policy hook and request budgets.
 - CLI launcher/in-process smoke runner, example, initial regressions, roadmap and architectural records.
 - No registry publication; roadmap scope has never implied a stable or production-ready release.
+
+## Unreleased: endpoint macros and typed contracts
+
+- Optional `apikit-macros` crate and facade `macros` feature: attribute endpoints, typed route registration and explicit model validation adapter.
+- Schemars Draft 2020-12 schemas, OpenAPI 3.1 status/media and explicit security declarations; CLI selection from the same registered contracts.
+- Quickstart converted to macro registration; trybuild and router/contract regressions added. Verification pending.

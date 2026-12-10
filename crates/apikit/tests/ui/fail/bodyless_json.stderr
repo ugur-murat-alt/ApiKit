@@ -1,0 +1,5 @@
+error: bodyless status cannot return JSON
+ --> tests/ui/fail/bodyless_json.rs:2:23
+  |
+2 | async fn invalid() -> apikit::axum::Json<String> { apikit::axum::Json(String::new()) }
+  |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^

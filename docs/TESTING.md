@@ -68,3 +68,21 @@ Complete combined CI before accepting the integration. Broader P0/P1 work still 
 Compare bare Axum and APIKit with equivalent handlers, payloads, auth, logging, size/concurrency limits and workload. Measure minimal abstraction overhead separately. Use release builds and report rustc/dependency versions, hardware/runtime threads, warm-up, repeated trials, p50/p95/p99, throughput/errors, CPU/RSS/peak, allocation counts where practical, binary size, compile time and dependency graph. Include cache hit/miss, pool pressure and failure behavior; control logging and connection reuse. Publish raw results and uncertainty.
 
 No roadmap performance target is currently measured. CLI `--max-ms` measures dispatch plus bounded body capture, excluding resource startup/shutdown; in-process trace and loopback network overhead differ. It is an assertion threshold, not a production benchmark. Any load test must be opt-in, use authorized test instances and bound concurrency/duration.
+
+## Data/cache increment (ADR 0009)
+
+`data_adapters` tests use private SQLite, native temporary tables on explicitly isolated PostgreSQL/MySQL and Moka. Redis/Valkey service tests are ignored unless explicitly invoked against the disposable CI service; randomized namespaces isolate keys. The adapter-feature matrix checks each feature without defaults. Source-lock and formatting gates are unchanged; source PR #5 passed its dedicated service/feature checks. Combined-revision results are tracked separately in VERIFICATION. Never target production with service tests.
+
+### Configuration, secret provider and dependency resilience
+
+The new core integration suites cover file/profile/environment precedence, strict typed decoding, fail-closed invalid input, bounded configuration documents, secret-reference validation, literal redaction and provider timeout/cancellation. Paused Tokio time and explicit synchronization cover repeatability, retry exhaustion, jitter bounds, absolute deadline vs attempt timeout, cancellation during backoff, non-waiting capacity isolation, open/half-open/closed transitions, abandoned probes, stale completions, parent expiry neutrality, resource stop/drain and supervisor cancellation. Facade tests exercise conversion to existing Config and RequestContext and safe HTTP problem status mapping. Source PR #6 passed its own CI. Combined-revision results remain separate; no production or performance claim is made.
+
+## Macro and typed-contract coverage
+
+`cargo test -p apikit --features macros --test macro_ui --test macro_contracts` runs trybuild pass/fail snapshots, real router/validation/authorization checks and OpenAPI reference checks. The existing quickstart CLI smoke gates exercise macro-registered routes and generated schemas. CLI tests cover status/media selection, explicit overrides and registered problem schemas. No new production service is required.
+
+## PR #5–#7 boundary regressions
+
+`data_resilience` checks common deadline/cancellation, configuration → bounded secret resolution → adapter context reuse, cancelled cache-hit rejection, one-connection SQL acquisition consuming the parent budget, and a committed Once transaction not replaying after cache invalidation failure. `resilience_configuration` also checks a ready request dependency cannot report success after cancellation/expiry. CLI `runtime_contracts` covers dependency 502/503/504 problem schemas, HEAD and explicit text schemas in-process and over owned loopback.
+
+The feature matrix retains the original 11 adapter configurations and adds `http-client`, `macros`, and `macros,sqlite,sql-migrate,cache-memory,cache-layered` (14 total). Macros-only runs `macro_ui` and `macro_contracts`; the combined row executes `data_resilience`. Default/all-feature Linux/Windows jobs, all source/Clippy gates and disposable PostgreSQL/MySQL/Redis/Valkey services are preserved. These are test gates, not substitute success claims; exact commits/results live in VERIFICATION and the integration PR.
