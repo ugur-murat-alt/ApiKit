@@ -225,63 +225,80 @@ pub(crate) async fn manage(
             #[cfg(feature = "schema-validation")]
             let method = request.method().clone();
             let response = async {
-            #[cfg(feature = "traffic")]
-            if let Some(traffic) = &runtime.traffic {
-                if let Some(response) = traffic.admit_global(&budget).await {
-                    return response;
-                }
-            }
-            if runtime.access != Access::Public {
-                if let Some(trace) = &trace {
-                    trace.record("authorization", "started");
-                }
-                let authorization =
-                    authorize_request(&runtime, &mut request, &operation, deadline_scope).await;
-                if let Err(response) = authorization {
-                    if let Some(trace) = &trace {
-                        trace.record("authorization", "rejected");
+                #[cfg(feature = "traffic")]
+                if let Some(traffic) = &runtime.traffic {
+                    if let Some(response) = traffic.admit_global(&budget).await {
+                        return response;
                     }
-                    return response;
+                }
+                if runtime.access != Access::Public {
+                    if let Some(trace) = &trace {
+                        trace.record("authorization", "started");
+                    }
+                    let authorization =
+                        authorize_request(&runtime, &mut request, &operation, deadline_scope).await;
+                    if let Err(response) = authorization {
+                        if let Some(trace) = &trace {
+                            trace.record("authorization", "rejected");
+                        }
+                        return response;
+                    }
+                    if let Some(trace) = &trace {
+                        trace.record("authorization", "allowed");
+                    }
+                }
+                principal = request.extensions().get::<PrincipalContext>().cloned();
+                #[cfg(feature = "traffic")]
+                if let Some(traffic) = &runtime.traffic {
+                    if let Some(response) = traffic.admit_scoped(&request, &budget).await {
+                        return response;
+                    }
+                }
+                if let Err(error) = crate::auth::check_principal(principal.as_ref()) {
+                    return error.into_response();
+                }
+                #[cfg(feature = "schema-validation")]
+                if let Some(validation) = &runtime.schema_validation {
+                    request = match validation
+                        .request(request, runtime.limits.max_body_bytes)
+                        .await
+                    {
+                        Ok(request) => request,
+                        Err(error) => return error.into_response(),
+                    };
+                }
+                if let Err(error) = crate::auth::check_principal(principal.as_ref()) {
+                    return error.into_response();
                 }
                 if let Some(trace) = &trace {
-                    trace.record("authorization", "allowed");
+                    trace.record("dispatch", "started");
                 }
-            }
-            principal = request.extensions().get::<PrincipalContext>().cloned();
-            #[cfg(feature = "schema-validation")]
-            if let Some(validation) = &runtime.schema_validation {
-                request = match validation.request(request, runtime.limits.max_body_bytes).await {
-                    Ok(request) => request,
-                    Err(error) => return error.into_response(),
+                // Native Tower/Axum body limits, extractors and the handler execute
+                // inside the same admission lease and absolute deadline as auth.
+                #[cfg(feature = "traffic")]
+                let response = if let Some(traffic) = &runtime.traffic {
+                    traffic
+                        .dispatch(request, next, &budget, runtime.limits.max_body_bytes)
+                        .await
+                } else {
+                    next.run(request).await
                 };
+                #[cfg(not(feature = "traffic"))]
+                let response = next.run(request).await;
+                if let Some(trace) = &trace {
+                    trace.record("dispatch", "completed");
+                }
+                response
             }
-            if let Err(error) = crate::auth::check_principal(principal.as_ref()) {
-                return error.into_response();
-            }
-            if let Some(trace) = &trace {
-                trace.record("dispatch", "started");
-            }
-            // Native Tower/Axum body limits, extractors and the handler execute
-            // inside the same admission lease and absolute deadline as auth.
-            #[cfg(feature = "traffic")]
-            let response = if let Some(traffic) = &runtime.traffic {
-                traffic
-                    .dispatch(request, next, &budget, runtime.limits.max_body_bytes)
-                    .await
-            } else {
-                next.run(request).await
-            };
-            #[cfg(not(feature = "traffic"))]
-            let response = next.run(request).await;
-            if let Some(trace) = &trace {
-                trace.record("dispatch", "completed");
-            }
-            response
-            }.await;
+            .await;
             #[cfg(feature = "schema-validation")]
             let response = if let Some(validation) = &runtime.schema_validation {
-                validation.response(&method, normalize_response(response, &id)).await
-            } else { response };
+                validation
+                    .response(&method, normalize_response(response, &id))
+                    .await
+            } else {
+                response
+            };
             // Store waits and schema body reads may outlive the credential.
             if let Err(error) = crate::auth::check_principal(principal.as_ref()) {
                 return error.into_response();

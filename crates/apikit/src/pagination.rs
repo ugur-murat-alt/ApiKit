@@ -66,13 +66,12 @@ impl<T> Page<T> {
         if items.len() > limit + 1 {
             return Err(ApiError::internal());
         }
-        let next_offset = if items.len() > limit
-            && query.offset + u64::from(query.limit) <= MAX_PAGE_OFFSET
-        {
-            Some(query.offset + u64::from(query.limit))
-        } else {
-            None
-        };
+        let next_offset =
+            if items.len() > limit && query.offset + u64::from(query.limit) <= MAX_PAGE_OFFSET {
+                Some(query.offset + u64::from(query.limit))
+            } else {
+                None
+            };
         items.truncate(limit);
         Ok(Self {
             items,
@@ -135,11 +134,16 @@ pub struct StableSort<F> {
 impl<F: Eq> StableSort<F> {
     pub fn new(mut primary: Vec<SortTerm<F>>, unique: SortTerm<F>) -> ApiResult<Self> {
         if primary.len() >= MAX_SORT_TERMS {
-            return Err(ApiError::invalid("sort allows at most four fields including the unique key"));
+            return Err(ApiError::invalid(
+                "sort allows at most four fields including the unique key",
+            ));
         }
         primary.push(unique);
         for (index, term) in primary.iter().enumerate() {
-            if primary[..index].iter().any(|other| other.field == term.field) {
+            if primary[..index]
+                .iter()
+                .any(|other| other.field == term.field)
+            {
                 return Err(ApiError::invalid("sort fields must not repeat"));
             }
         }
@@ -173,7 +177,9 @@ pub struct FilterSet<F> {
 }
 impl<F> Default for FilterSet<F> {
     fn default() -> Self {
-        Self { filters: Vec::new() }
+        Self {
+            filters: Vec::new(),
+        }
     }
 }
 impl<F: TypedFilter> FilterSet<F> {
@@ -214,14 +220,18 @@ impl<'de, F: Deserialize<'de> + TypedFilter> Deserialize<'de> for FilterSet<F> {
             fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
                 formatter.write_str("at most sixteen valid, distinct typed filters")
             }
-            fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<Self::Value, A::Error> {
                 if seq.size_hint().is_some_and(|size| size > MAX_FILTERS) {
                     return Err(serde::de::Error::custom("too many filters"));
                 }
                 let mut values = Vec::new();
                 while values.len() < MAX_FILTERS {
                     let Some(value) = seq.next_element()? else {
-                        return FilterSet::new(values).map_err(|_| serde::de::Error::custom("invalid filters"));
+                        return FilterSet::new(values)
+                            .map_err(|_| serde::de::Error::custom("invalid filters"));
                     };
                     values.push(value);
                 }
@@ -240,7 +250,10 @@ impl<'de, F: Deserialize<'de> + TypedFilter> Deserialize<'de> for FilterSet<F> {
 #[cfg_attr(feature = "macros", derive(schemars::JsonSchema))]
 #[serde(transparent)]
 pub struct CursorToken(
-    #[cfg_attr(feature = "macros", schemars(length(min = 1, max = 4096), regex(pattern = "^[A-Za-z0-9_-]+$")))]
+    #[cfg_attr(
+        feature = "macros",
+        schemars(length(min = 1, max = 4096), regex(pattern = "^[A-Za-z0-9_-]+$"))
+    )]
     String,
 );
 impl CursorToken {
@@ -253,7 +266,9 @@ impl TryFrom<String> for CursorToken {
     fn try_from(value: String) -> ApiResult<Self> {
         if value.is_empty()
             || value.len() > MAX_CURSOR_BYTES
-            || !value.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
+            || !value
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
         {
             return Err(ApiError::invalid("invalid cursor"));
         }
@@ -274,8 +289,12 @@ impl<'de> Deserialize<'de> for CursorToken {
                 formatter.write_str("a bounded URL-safe cursor")
             }
             fn visit_str<E: serde::de::Error>(self, value: &str) -> Result<Self::Value, E> {
-                if value.is_empty() || value.len() > MAX_CURSOR_BYTES
-                    || !value.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-') {
+                if value.is_empty()
+                    || value.len() > MAX_CURSOR_BYTES
+                    || !value
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
+                {
                     return Err(E::custom("invalid cursor"));
                 }
                 Ok(CursorToken(value.to_owned()))
@@ -300,7 +319,10 @@ pub struct CursorQuery {
 }
 impl Default for CursorQuery {
     fn default() -> Self {
-        Self { limit: default_limit(), after: None }
+        Self {
+            limit: default_limit(),
+            after: None,
+        }
     }
 }
 impl Validate for CursorQuery {
@@ -310,10 +332,21 @@ impl Validate for CursorQuery {
 }
 impl CursorQuery {
     /// Check key structure/values and bind the continuation to this trusted query context.
-    pub fn resolve<K: DeserializeOwned + Validate>(self, codec: &CursorCodec<K>) -> ApiResult<CursorRequest<K>> {
+    pub fn resolve<K: DeserializeOwned + Validate>(
+        self,
+        codec: &CursorCodec<K>,
+    ) -> ApiResult<CursorRequest<K>> {
         self.validate()?;
-        let after = self.after.as_ref().map(|token| codec.decode(token)).transpose()?;
-        Ok(CursorRequest { limit: self.limit, after, binding: codec.binding.clone() })
+        let after = self
+            .after
+            .as_ref()
+            .map(|token| codec.decode(token))
+            .transpose()?;
+        Ok(CursorRequest {
+            limit: self.limit,
+            after,
+            binding: codec.binding.clone(),
+        })
     }
 }
 
@@ -324,9 +357,15 @@ pub struct CursorRequest<K> {
     binding: CursorBinding,
 }
 impl<K> CursorRequest<K> {
-    pub fn limit(&self) -> u32 { self.limit }
-    pub fn fetch_limit(&self) -> u32 { self.limit + 1 }
-    pub fn after(&self) -> Option<&K> { self.after.as_ref() }
+    pub fn limit(&self) -> u32 {
+        self.limit
+    }
+    pub fn fetch_limit(&self) -> u32 {
+        self.limit + 1
+    }
+    pub fn after(&self) -> Option<&K> {
+        self.after.as_ref()
+    }
 }
 impl<K> fmt::Debug for CursorRequest<K> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -378,17 +417,27 @@ impl<K> fmt::Debug for CursorCodec<K> {
     }
 }
 impl<K> CursorCodec<K> {
-    pub fn new<S: Serialize + ?Sized, F: Serialize>(scope: &S, order: &StableSort<F>) -> ApiResult<Self> {
+    pub fn new<S: Serialize + ?Sized, F: Serialize>(
+        scope: &S,
+        order: &StableSort<F>,
+    ) -> ApiResult<Self> {
         let bytes = bounded_json(&BindingRef { scope, order }, MAX_BINDING_BYTES)
             .map_err(|_| ApiError::invalid("cursor scope and order exceed the supported bound"))?;
         let binding = serde_json::from_slice(&bytes).map_err(|_| ApiError::internal())?;
-        Ok(Self { binding, marker: PhantomData })
+        Ok(Self {
+            binding,
+            marker: PhantomData,
+        })
     }
 }
 impl<K: Serialize + Validate> CursorCodec<K> {
     pub fn encode(&self, key: &K) -> ApiResult<CursorToken> {
         key.validate()?;
-        let envelope = EnvelopeRef { version: CURSOR_VERSION, binding: &self.binding, key };
+        let envelope = EnvelopeRef {
+            version: CURSOR_VERSION,
+            binding: &self.binding,
+            key,
+        };
         let bytes = bounded_json(&envelope, MAX_CURSOR_JSON_BYTES)
             .map_err(|_| ApiError::invalid("cursor key exceeds the supported bound"))?;
         URL_SAFE_NO_PAD.encode(bytes).try_into()
@@ -398,8 +447,12 @@ impl<K: DeserializeOwned + Validate> CursorCodec<K> {
     pub fn decode(&self, token: &CursorToken) -> ApiResult<K> {
         let rejected = || ApiError::invalid("cursor does not match this query or is invalid");
         // Token construction enforces length/alphabet before decoder allocation.
-        let bytes = URL_SAFE_NO_PAD.decode(token.as_str()).map_err(|_| rejected())?;
-        if bytes.len() > MAX_CURSOR_JSON_BYTES { return Err(rejected()); }
+        let bytes = URL_SAFE_NO_PAD
+            .decode(token.as_str())
+            .map_err(|_| rejected())?;
+        if bytes.len() > MAX_CURSOR_JSON_BYTES {
+            return Err(rejected());
+        }
         let envelope: Envelope<K> = serde_json::from_slice(&bytes).map_err(|_| rejected())?;
         if envelope.version != CURSOR_VERSION || envelope.binding != self.binding {
             return Err(rejected());
@@ -452,24 +505,39 @@ impl<T> CursorPage<T> {
             previous = Some(current);
         }
         items.truncate(limit);
-        Ok(Self { items, limit: request.limit, next_cursor })
+        Ok(Self {
+            items,
+            limit: request.limit,
+            next_cursor,
+        })
     }
 }
 
 /// Reject oversized serialized values while writing; do not allocate then check.
 fn bounded_json(value: &impl Serialize, limit: usize) -> Result<Vec<u8>, serde_json::Error> {
-    struct BoundedBytes { bytes: Vec<u8>, limit: usize }
+    struct BoundedBytes {
+        bytes: Vec<u8>,
+        limit: usize,
+    }
     impl io::Write for BoundedBytes {
         fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
             if bytes.len() > self.limit - self.bytes.len() {
-                return Err(io::Error::new(io::ErrorKind::InvalidInput, "serialization bound exceeded"));
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "serialization bound exceeded",
+                ));
             }
             self.bytes.extend_from_slice(bytes);
             Ok(bytes.len())
         }
-        fn flush(&mut self) -> io::Result<()> { Ok(()) }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
     }
-    let mut writer = BoundedBytes { bytes: Vec::new(), limit };
+    let mut writer = BoundedBytes {
+        bytes: Vec::new(),
+        limit,
+    };
     serde_json::to_writer(&mut writer, value)?;
     Ok(writer.bytes)
 }

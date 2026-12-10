@@ -100,12 +100,19 @@ pub(crate) async fn execute(api: Api, args: ContractArgs) -> u8 {
     };
     let result = match args.command {
         ContractCommand::Snapshot { output, check, .. } => snapshot(&document, &output, check),
-        ContractCommand::Breaking { baseline, tool, timeout_ms, .. } => {
-            breaking(&document, &baseline, &tool, timeout_ms).await
-        }
-        ContractCommand::Sdk { language, output, tool, timeout_ms, .. } => {
-            sdk(&document, language, &output, &tool, timeout_ms).await
-        }
+        ContractCommand::Breaking {
+            baseline,
+            tool,
+            timeout_ms,
+            ..
+        } => breaking(&document, &baseline, &tool, timeout_ms).await,
+        ContractCommand::Sdk {
+            language,
+            output,
+            tool,
+            timeout_ms,
+            ..
+        } => sdk(&document, language, &output, &tool, timeout_ms).await,
     };
     match result {
         Ok((exit, report)) => crate::emit(
@@ -113,7 +120,11 @@ pub(crate) async fn execute(api: Api, args: ContractArgs) -> u8 {
             name,
             exit,
             report,
-            if exit == 0 { "OK: contract command completed" } else { "FAILED: contract changed; inspect the JSON report" },
+            if exit == 0 {
+                "OK: contract command completed"
+            } else {
+                "FAILED: contract changed; inspect the JSON report"
+            },
         ),
         Err(error) => crate::fail(machine, name, error.kind, error.exit),
     }
@@ -122,7 +133,8 @@ pub(crate) async fn execute(api: Api, args: ContractArgs) -> u8 {
 fn sorted(value: &Value) -> Value {
     match value {
         Value::Object(object) => {
-            let ordered: BTreeMap<_, _> = object.iter().map(|(k, v)| (k.clone(), sorted(v))).collect();
+            let ordered: BTreeMap<_, _> =
+                object.iter().map(|(k, v)| (k.clone(), sorted(v))).collect();
             Value::Object(ordered.into_iter().collect())
         }
         Value::Array(array) => Value::Array(array.iter().map(sorted).collect()),
@@ -142,7 +154,11 @@ fn canonical(document: &Value) -> Result<Vec<u8>, Failure> {
 
 fn read_document(path: &Path) -> Result<Value, Failure> {
     let file = fs::File::open(path).map_err(|_| Failure::input("snapshot_not_readable"))?;
-    if !file.metadata().map_err(|_| Failure::input("snapshot_not_readable"))?.is_file() {
+    if !file
+        .metadata()
+        .map_err(|_| Failure::input("snapshot_not_readable"))?
+        .is_file()
+    {
         return Err(Failure::input("snapshot_not_a_file"));
     }
     let mut bytes = Vec::new();
@@ -152,8 +168,8 @@ fn read_document(path: &Path) -> Result<Value, Failure> {
     if bytes.len() > MAX_DOCUMENT {
         return Err(Failure::input("document_too_large"));
     }
-    let document: Value = serde_json::from_slice(&bytes)
-        .map_err(|_| Failure::input("snapshot_not_valid_json"))?;
+    let document: Value =
+        serde_json::from_slice(&bytes).map_err(|_| Failure::input("snapshot_not_valid_json"))?;
     validate_local_document(&document)?;
     Ok(document)
 }
@@ -161,7 +177,9 @@ fn read_document(path: &Path) -> Result<Value, Failure> {
 /// Conservative transport boundary for external tools, not an OpenAPI validator.
 /// Only local JSON pointers are accepted, including in extension objects.
 fn validate_local_document(document: &Value) -> Result<(), Failure> {
-    if !document["openapi"].as_str().is_some_and(|v| v.starts_with("3.1.") || v.starts_with("3.0."))
+    if !document["openapi"]
+        .as_str()
+        .is_some_and(|v| v.starts_with("3.1.") || v.starts_with("3.0."))
         || !document["paths"].is_object()
         || !document["info"].is_object()
     {
@@ -188,7 +206,9 @@ fn validate_local_document(document: &Value) -> Result<(), Failure> {
         }
     }
     if !visit(document, document) {
-        return Err(Failure::input("external_or_unresolved_references_unsupported"));
+        return Err(Failure::input(
+            "external_or_unresolved_references_unsupported",
+        ));
     }
     Ok(())
 }
@@ -198,7 +218,10 @@ fn snapshot(document: &Value, output: &Path, check: bool) -> Result<(u8, Value),
     if check {
         let previous = read_document(output)?;
         let unchanged = canonical(&previous)? == bytes;
-        return Ok((u8::from(!unchanged), json!({"mode":"check", "unchanged":unchanged, "bytes":bytes.len()})));
+        return Ok((
+            u8::from(!unchanged),
+            json!({"mode":"check", "unchanged":unchanged, "bytes":bytes.len()}),
+        ));
     }
     // Overwriting is explicit through this command, but symlinks/directories are
     // rejected. Write through an owned sibling, then atomically replace on Unix.
@@ -214,13 +237,19 @@ fn snapshot(document: &Value, output: &Path, check: bool) -> Result<(u8, Value),
 }
 
 fn parent(path: &Path) -> &Path {
-    path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."))
+    path.parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
 }
 
 fn write_new(path: &Path, bytes: &[u8]) -> Result<(), Failure> {
-    let mut file = fs::OpenOptions::new().write(true).create_new(true).open(path)
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
         .map_err(|_| Failure::runtime("artifact_write_failed"))?;
-    file.write_all(bytes).and_then(|_| file.sync_all())
+    file.write_all(bytes)
+        .and_then(|_| file.sync_all())
         .map_err(|_| Failure::runtime("artifact_write_failed"))
 }
 
@@ -261,7 +290,11 @@ fn timeout(value: u64) -> Result<Duration, Failure> {
     Ok(Duration::from_millis(value))
 }
 
-async fn tool(program: &Path, arguments: &[OsString], deadline: tokio::time::Instant) -> Result<ToolOutput, Failure> {
+async fn tool(
+    program: &Path,
+    arguments: &[OsString],
+    deadline: tokio::time::Instant,
+) -> Result<ToolOutput, Failure> {
     let mut child = Command::new(program)
         .args(arguments)
         .stdin(Stdio::null())
@@ -274,7 +307,10 @@ async fn tool(program: &Path, arguments: &[OsString], deadline: tokio::time::Ins
     let stderr = child.stderr.take().expect("piped stderr");
     async fn collect(reader: impl tokio::io::AsyncRead + Unpin) -> Result<Vec<u8>, Failure> {
         let mut bytes = Vec::new();
-        reader.take(MAX_TOOL_OUTPUT as u64 + 1).read_to_end(&mut bytes).await
+        reader
+            .take(MAX_TOOL_OUTPUT as u64 + 1)
+            .read_to_end(&mut bytes)
+            .await
             .map_err(|_| Failure::runtime("tool_output_failed"))?;
         if bytes.len() > MAX_TOOL_OUTPUT {
             return Err(Failure::runtime("tool_output_exceeded_limit"));
@@ -283,11 +319,17 @@ async fn tool(program: &Path, arguments: &[OsString], deadline: tokio::time::Ins
     }
     let result = tokio::time::timeout_at(deadline, async {
         tokio::try_join!(
-            async { child.wait().await.map_err(|_| Failure::runtime("tool_wait_failed")) },
+            async {
+                child
+                    .wait()
+                    .await
+                    .map_err(|_| Failure::runtime("tool_wait_failed"))
+            },
             collect(stdout),
             collect(stderr),
         )
-    }).await;
+    })
+    .await;
     match result {
         Ok(Ok((status, stdout, _stderr))) => Ok(ToolOutput { status, stdout }),
         result => {
@@ -301,17 +343,29 @@ async fn tool(program: &Path, arguments: &[OsString], deadline: tokio::time::Ins
     }
 }
 
-async fn version(program: &Path, argument: &str, expected: &str, deadline: tokio::time::Instant) -> Result<(), Failure> {
+async fn version(
+    program: &Path,
+    argument: &str,
+    expected: &str,
+    deadline: tokio::time::Instant,
+) -> Result<(), Failure> {
     let output = tool(program, &[argument.into()], deadline).await?;
     if !output.status.success()
-        || !String::from_utf8_lossy(&output.stdout).split_whitespace().any(|v| v.trim_start_matches('v') == expected)
+        || !String::from_utf8_lossy(&output.stdout)
+            .split_whitespace()
+            .any(|v| v.trim_start_matches('v') == expected)
     {
         return Err(Failure::input("tool_version_mismatch"));
     }
     Ok(())
 }
 
-async fn breaking(document: &Value, baseline: &Path, program: &Path, timeout_ms: u64) -> Result<(u8, Value), Failure> {
+async fn breaking(
+    document: &Value,
+    baseline: &Path,
+    program: &Path,
+    timeout_ms: u64,
+) -> Result<(u8, Value), Failure> {
     let deadline = tokio::time::Instant::now() + timeout(timeout_ms)?;
     validate_local_document(document)?;
     let baseline = read_document(baseline)?;
@@ -321,10 +375,21 @@ async fn breaking(document: &Value, baseline: &Path, program: &Path, timeout_ms:
     write_new(&previous, &canonical(&baseline)?)?;
     write_new(&current, &canonical(document)?)?;
     version(program, "--version", OASDIFF_VERSION, deadline).await?;
-    let output = tool(program, &[
-        "breaking".into(), "--fail-on".into(), "ERR".into(), "--format".into(), "json".into(),
-        "--allow-external-refs=false".into(), previous.into_os_string(), current.into_os_string(),
-    ], deadline).await?;
+    let output = tool(
+        program,
+        &[
+            "breaking".into(),
+            "--fail-on".into(),
+            "ERR".into(),
+            "--format".into(),
+            "json".into(),
+            "--allow-external-refs=false".into(),
+            previous.into_os_string(),
+            current.into_os_string(),
+        ],
+        deadline,
+    )
+    .await?;
     let findings: Value = serde_json::from_slice(&output.stdout)
         .map_err(|_| Failure::runtime("invalid_oasdiff_report"))?;
     if !findings.is_array() || !matches!(output.status.code(), Some(0 | 1)) {
@@ -334,20 +399,45 @@ async fn breaking(document: &Value, baseline: &Path, program: &Path, timeout_ms:
         return Err(Failure::runtime("oasdiff_failed_without_findings"));
     }
     let exit = u8::from(!output.status.success());
-    Ok((exit, json!({"tool":"oasdiff", "tool_version":OASDIFF_VERSION, "fail_on":"ERR", "compatible":exit == 0, "findings":findings})))
+    Ok((
+        exit,
+        json!({"tool":"oasdiff", "tool_version":OASDIFF_VERSION, "fail_on":"ERR", "compatible":exit == 0, "findings":findings}),
+    ))
 }
 
-async fn sdk(document: &Value, language: Language, output: &Path, program: &Path, timeout_ms: u64) -> Result<(u8, Value), Failure> {
+async fn sdk(
+    document: &Value,
+    language: Language,
+    output: &Path,
+    program: &Path,
+    timeout_ms: u64,
+) -> Result<(u8, Value), Failure> {
     let deadline = tokio::time::Instant::now() + timeout(timeout_ms)?;
     validate_local_document(document)?;
     if fs::symlink_metadata(output).is_ok() {
         return Err(Failure::input("sdk_output_already_exists"));
     }
-    let operations: Vec<_> = document["paths"].as_object().into_iter().flat_map(|v| v.values())
-        .filter_map(Value::as_object).flat_map(|v| v.iter())
-        .filter(|(method, _)| matches!(method.as_str(), "get" | "post" | "put" | "patch" | "delete" | "head" | "options" | "trace"))
-        .map(|(_, operation)| operation).collect();
-    if operations.is_empty() || operations.iter().any(|operation| !operation["operationId"].as_str().is_some_and(|id| !id.trim().is_empty())) {
+    let operations: Vec<_> = document["paths"]
+        .as_object()
+        .into_iter()
+        .flat_map(|v| v.values())
+        .filter_map(Value::as_object)
+        .flat_map(|v| v.iter())
+        .filter(|(method, _)| {
+            matches!(
+                method.as_str(),
+                "get" | "post" | "put" | "patch" | "delete" | "head" | "options" | "trace"
+            )
+        })
+        .map(|(_, operation)| operation)
+        .collect();
+    if operations.is_empty()
+        || operations.iter().any(|operation| {
+            !operation["operationId"]
+                .as_str()
+                .is_some_and(|id| !id.trim().is_empty())
+        })
+    {
         return Err(Failure::input("sdk_requires_named_operations"));
     }
     let temporary = Temporary::new(parent(output))?;
@@ -359,17 +449,35 @@ async fn sdk(document: &Value, language: Language, output: &Path, program: &Path
         Language::Rust => ("rust", "packageName=apikit_client,packageVersion=0.0.0,library=reqwest,hideGenerationTimestamp=true,bestFitInt=true,preferUnsignedInt=true", "Cargo.toml"),
         Language::Typescript => ("typescript-fetch", "npmName=apikit-client,npmVersion=0.0.0,supportsES6=true,hideGenerationTimestamp=true,disallowAdditionalPropertiesIfNotPresent=false", "package.json"),
     };
-    let result = tool(program, &[
-        "generate".into(), "-i".into(), specification.into_os_string(), "-g".into(), generator.into(),
-        "-o".into(), generated.clone().into_os_string(), "--additional-properties".into(), properties.into(),
-    ], deadline).await?;
+    let result = tool(
+        program,
+        &[
+            "generate".into(),
+            "-i".into(),
+            specification.into_os_string(),
+            "-g".into(),
+            generator.into(),
+            "-o".into(),
+            generated.clone().into_os_string(),
+            "--additional-properties".into(),
+            properties.into(),
+        ],
+        deadline,
+    )
+    .await?;
     if !result.status.success() || !generated.join(marker).is_file() {
         return Err(Failure::runtime("sdk_generation_failed"));
     }
     let manifest = json!({"artifact_version":1, "generator":"openapi-generator", "generator_version":GENERATOR_VERSION,
         "language":generator, "properties":properties, "operations":operations.len(), "compiled":false, "runtime_tested":false});
-    write_new(&generated.join("apikit-generation.json"), &canonical(&manifest)?)?;
-    write_new(&generated.join("apikit.openapi.json"), &canonical(document)?)?;
+    write_new(
+        &generated.join("apikit-generation.json"),
+        &canonical(&manifest)?,
+    )?;
+    write_new(
+        &generated.join("apikit.openapi.json"),
+        &canonical(document)?,
+    )?;
     // Publish only complete generation output. Never overwrite an SDK tree.
     fs::rename(generated, output).map_err(|_| Failure::runtime("sdk_publish_failed"))?;
     Ok((0, manifest))
@@ -407,13 +515,20 @@ mod tests {
         let a: Value = serde_json::from_str(r#"{"b":2,"a":{"z":1,"y":2}}"#).unwrap();
         let b: Value = serde_json::from_str(r#"{ "a": {"y":2,"z":1},"b":2 }"#).unwrap();
         assert_eq!(canonical(&a).unwrap(), canonical(&b).unwrap());
-        assert_ne!(canonical(&json!([1,2])).unwrap(), canonical(&json!([2,1])).unwrap());
+        assert_ne!(
+            canonical(&json!([1, 2])).unwrap(),
+            canonical(&json!([2, 1])).unwrap()
+        );
     }
 
     #[test]
     fn external_tools_never_receive_external_or_unresolved_schema_references() {
         let mut value = spec();
-        for reference in ["https://example.test/schema", "file:///private", "#/missing"] {
+        for reference in [
+            "https://example.test/schema",
+            "file:///private",
+            "#/missing",
+        ] {
             value["components"] = json!({"schemas":{"Item":{"$ref":reference}}});
             assert!(validate_local_document(&value).is_err());
         }
@@ -424,10 +539,37 @@ mod tests {
     #[tokio::test]
     async fn sdk_refuses_existing_output_or_anonymous_routes_before_starting_a_tool() {
         let directory = Temporary::new(&std::env::temp_dir()).unwrap();
-        assert_eq!(sdk(&spec(), Language::Rust, &directory.path, Path::new("absent-tool"), 100).await.unwrap_err().kind, "sdk_output_already_exists");
+        assert_eq!(
+            sdk(
+                &spec(),
+                Language::Rust,
+                &directory.path,
+                Path::new("absent-tool"),
+                100
+            )
+            .await
+            .unwrap_err()
+            .kind,
+            "sdk_output_already_exists"
+        );
         let mut anonymous = spec();
-        anonymous["paths"]["/items"]["get"].as_object_mut().unwrap().remove("operationId");
-        assert_eq!(sdk(&anonymous, Language::Rust, &directory.path.join("out"), Path::new("absent-tool"), 100).await.unwrap_err().kind, "sdk_requires_named_operations");
+        anonymous["paths"]["/items"]["get"]
+            .as_object_mut()
+            .unwrap()
+            .remove("operationId");
+        assert_eq!(
+            sdk(
+                &anonymous,
+                Language::Rust,
+                &directory.path.join("out"),
+                Path::new("absent-tool"),
+                100
+            )
+            .await
+            .unwrap_err()
+            .kind,
+            "sdk_requires_named_operations"
+        );
         assert!(timeout(0).is_err());
         assert!(timeout(600_001).is_err());
     }
@@ -448,11 +590,29 @@ mod tests {
         let baseline = directory.path.join("baseline.json");
         fs::write(&baseline, canonical(&spec()).unwrap()).unwrap();
         let program = executable(&directory, "if [ \"$1\" = --version ]; then printf 'oasdiff version 1.42.0'; exit 0; fi\nprintf '[{\"id\":\"api-path-removed\",\"level\":3}]'; exit 1");
-        assert_eq!(breaking(&spec(), &baseline, &program, 1000).await.unwrap().0, 1);
+        assert_eq!(
+            breaking(&spec(), &baseline, &program, 1000)
+                .await
+                .unwrap()
+                .0,
+            1
+        );
         executable(&directory, "if [ \"$1\" = --version ]; then printf 'oasdiff version 1.42.0'; exit 0; fi\nprintf '[]'; exit 1");
-        assert_eq!(breaking(&spec(), &baseline, &program, 1000).await.unwrap_err().exit, 3);
+        assert_eq!(
+            breaking(&spec(), &baseline, &program, 1000)
+                .await
+                .unwrap_err()
+                .exit,
+            3
+        );
         executable(&directory, "printf 'oasdiff version 0.0.1'");
-        assert_eq!(breaking(&spec(), &baseline, &program, 1000).await.unwrap_err().kind, "tool_version_mismatch");
+        assert_eq!(
+            breaking(&spec(), &baseline, &program, 1000)
+                .await
+                .unwrap_err()
+                .kind,
+            "tool_version_mismatch"
+        );
     }
 
     #[cfg(unix)]
@@ -460,10 +620,32 @@ mod tests {
     async fn tools_have_finite_deadlines_and_output_limits() {
         let directory = Temporary::new(&std::env::temp_dir()).unwrap();
         let program = executable(&directory, "while :; do :; done");
-        let failure = tool(&program, &[], tokio::time::Instant::now() + Duration::from_millis(30)).await;
-        assert!(matches!(failure, Err(Failure { kind:"tool_deadline_exceeded", .. })));
+        let failure = tool(
+            &program,
+            &[],
+            tokio::time::Instant::now() + Duration::from_millis(30),
+        )
+        .await;
+        assert!(matches!(
+            failure,
+            Err(Failure {
+                kind: "tool_deadline_exceeded",
+                ..
+            })
+        ));
         executable(&directory, "while :; do printf 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'; done");
-        let failure = tool(&program, &[], tokio::time::Instant::now() + Duration::from_secs(5)).await;
-        assert!(matches!(failure, Err(Failure { kind:"tool_output_exceeded_limit", .. })));
+        let failure = tool(
+            &program,
+            &[],
+            tokio::time::Instant::now() + Duration::from_secs(5),
+        )
+        .await;
+        assert!(matches!(
+            failure,
+            Err(Failure {
+                kind: "tool_output_exceeded_limit",
+                ..
+            })
+        ));
     }
 }

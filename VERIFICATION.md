@@ -8,6 +8,10 @@ Authored regressions cover contract lifecycle, named/optional/renamed macro expa
 
 Cargo/rustfmt are unavailable in the authoring environment. Local work consists of source review, Python/TOML/JSON consistency and `git diff --check`; no local build/check/test/clippy execution is claimed. Exact current CI results and downloaded artifact digests will be recorded below after execution. The committed snapshot is taken only from the actual application's export artifact. A missing snapshot is a failed gate, not passing evidence.
 
+Initial head `05c08af` reached [Rust CI 48541970970](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48541970970). The lock/format gate failed and downstream Rust jobs were skipped. Source correction artifact `16404350428` matched SHA-256 `5955ce3144914e19c2d4b185f58d5341fa3dd10855180fd0aaf5657556b86a03`; its Cargo lock and unchanged-file formatting were applied. The lock adds proc-macro-crate 3.5.0, toml_edit 0.25.21+spec-1.1.0 and the actual renamed workspace fixture, retaining previous package versions/checksums. [Contract/SDK run 48541970935](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48541970935) installed the pinned tools, but its locked build correctly failed before export; no SDK acceptance is claimed for that attempt.
+
+The follow-up also hoists reachable OpenAPI local references into stable direct components, keeps raw standalone schemas untouched and preserves scoped quota admission before optional schema reads. Existing runtime instance limits remain independent of schema-registration document limits.
+
 ## Historical integration — PRs #9, #10 and #11
 
 Base main: `82c80d3b99e07bc6f110a76e2e79f4282f157c5d`. Branch: `integration/pr-9-10-11`. Source histories are preserved; no merge to main or package publication is performed. [Integration decisions and regression mapping](docs/INTEGRATION-PRS-9-10-11.md).

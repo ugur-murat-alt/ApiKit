@@ -2,6 +2,7 @@
 use crate::{Access, Api, AppError, Endpoint};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -569,16 +570,74 @@ pub(crate) fn map_schema(schema: &mut Value, visit: &mut impl FnMut(&mut Map<Str
     }
 }
 
-fn embedded(schema: &Value, pointer: &str) -> Value {
+fn schema_component_key(schema: &Value, origin: &str, local: &str) -> String {
+    let title = schema.get("title").and_then(Value::as_str)
+        .or_else(|| local.rsplit('/').next().filter(|name| !name.is_empty()))
+        .unwrap_or("Root");
+    let title: String = title.chars().take(32)
+        .map(|character| if character.is_ascii_alphanumeric() { character } else { '_' })
+        .collect();
+    let mut digest = Sha256::new();
+    digest.update(b"apikit-openapi-component-v1");
+    for part in [origin, local] {
+        digest.update((part.len() as u64).to_be_bytes());
+        digest.update(part.as_bytes());
+    }
+    format!("Schema_{title}_{:x}", digest.finalize())
+}
+
+// Only definitions reachable through actual schema refs are exported. Instance
+// values under examples/default/const are not schemas and must stay byte-for-byte
+// equivalent. Removing definitions before the walker descends avoids copying
+// unreferenced definitions and never changes their original registry owner.
+fn without_definitions(schema: &Value, pending: &mut BTreeSet<String>) -> Value {
     let mut schema = schema.clone();
-    map_schema(&mut schema, &mut |obj| {
-        if let Some(reference) = obj.get_mut("$ref") {
-            if let Some(local) = reference.as_str().and_then(|s| s.strip_prefix('#')) {
-                *reference = json!(format!("#{pointer}{local}"));
-            }
+    map_schema(&mut schema, &mut |object| {
+        object.remove("$defs");
+        object.remove("definitions");
+        if let Some(reference) = object.get("$ref").and_then(Value::as_str) {
+            pending.insert(reference.to_owned());
         }
     });
     schema
+}
+
+/// Export-only normalization: local references become direct reusable OpenAPI
+/// components. Standalone registry schemas retain their own local reference root.
+fn embedded(
+    schema: &Value,
+    origin: &str,
+    components: &mut Map<String, Value>,
+) -> Result<Value, AppError> {
+    let invalid = || AppError::Invalid("invalid OpenAPI schema reference or component collision".into());
+    let mut pending = BTreeSet::new();
+    let mut root = without_definitions(schema, &mut pending);
+    let mut names = BTreeMap::new();
+    let mut definitions = BTreeMap::new();
+    while let Some(reference) = pending.pop_first() {
+        if names.contains_key(&reference) { continue; }
+        let local = reference.strip_prefix('#').ok_or_else(invalid)?;
+        let target = schema.pointer(local).ok_or_else(invalid)?;
+        let name = schema_component_key(target, origin, local);
+        if components.contains_key(&name) || definitions.contains_key(&name) {
+            return Err(invalid());
+        }
+        names.insert(reference, name.clone());
+        definitions.insert(name, without_definitions(target, &mut pending));
+    }
+    let mut rewrite = |object: &mut Map<String, Value>| {
+        if let Some(reference) = object.get_mut("$ref") {
+            if let Some(name) = reference.as_str().and_then(|reference| names.get(reference)) {
+                *reference = json!(format!("#/components/schemas/{name}"));
+            }
+        }
+    };
+    map_schema(&mut root, &mut rewrite);
+    for (name, mut definition) in definitions {
+        map_schema(&mut definition, &mut rewrite);
+        components.insert(name, definition);
+    }
+    Ok(root)
 }
 
 pub(crate) fn check_contracts(
@@ -734,30 +793,27 @@ impl Api {
                 );
             }
             let path_parameters = contract.resolved_path_parameters(&endpoint.path)?;
-            let mut params: Vec<_> = captures(&endpoint.path)
-                .enumerate()
-                .map(|(i, name)| {
-                    let schema = path_parameters
-                        .get(name)
-                        .map(|s| embedded(s, &format!("{base}/parameters/{i}/schema")))
-                        .unwrap_or_else(|| json!({}));
-                    json!({"name": name, "in": "path", "required": true, "schema": schema})
-                })
-                .collect();
+            let mut params = Vec::new();
+            for (i, name) in captures(&endpoint.path).enumerate() {
+                let schema = match path_parameters.get(name) {
+                    Some(schema) => embedded(schema, &format!("{base}/parameters/{i}/schema"), &mut components)?,
+                    None => json!({}),
+                };
+                params.push(json!({"name": name, "in": "path", "required": true, "schema": schema}));
+            }
             if let Some(query) = &contract.query_schema {
-                // Position-based names renumber unrelated models on route additions.
-                let route_key: String = endpoint.path.bytes().map(|b| format!("{b:02x}")).collect();
-                let name = format!("Query_{method}_{route_key}");
-                let prefix = format!("/components/schemas/{name}");
-                components.insert(name, embedded(query, &prefix));
+                // The origin is an identity namespace, never a traversal index.
+                // Copy normalized properties inline so generators need not
+                // interpret refs into another component's /properties member.
+                let query = embedded(query, &format!("{base}/query/schema"), &mut components)?;
                 let required = query.get("required").and_then(Value::as_array);
                 if let Some(properties) = query.get("properties").and_then(Value::as_object) {
-                    for key in properties.keys() {
+                    for (key, schema) in properties {
                         let mandatory = required.is_some_and(|items| {
                             items.iter().any(|v| v.as_str() == Some(key.as_str()))
                         });
                         params.push(json!({"name":key, "in":"query", "required":mandatory,
-                            "schema":{"$ref":format!("#{prefix}/properties/{}", pointer_token(key))}}));
+                            "schema":schema}));
                     }
                 }
             }
@@ -768,7 +824,8 @@ impl Api {
                 let schema = embedded(
                     schema,
                     &format!("{base}/requestBody/content/application~1json/schema"),
-                );
+                    &mut components,
+                )?;
                 operation.insert(
                     "requestBody".into(),
                     json!({"required":!contract.request_body_optional,"content":{"application/json":{"schema":schema}}}),
@@ -796,7 +853,7 @@ impl Api {
                         "{base}/responses/{code}/content/{}/schema",
                         pointer_token(media)
                     );
-                    content.insert(media.into(), json!({"schema":embedded(schema, &prefix)}));
+                    content.insert(media.into(), json!({"schema":embedded(schema, &prefix, &mut components)?}));
                 }
                 if !content.is_empty() {
                     response["content"] = Value::Object(content);

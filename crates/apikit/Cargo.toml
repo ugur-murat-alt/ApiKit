@@ -33,12 +33,12 @@ cache = []
 cache-memory = ["cache", "dep:moka"]
 cache-redis = ["cache", "dep:redis", "dep:rustls"]
 cache-layered = ["cache"]
-traffic = ["cache", "dep:sha2"]
+traffic = ["cache"]
 rate-limit = ["traffic"]
 idempotency = ["traffic"]
 http-cache = ["traffic"]
 http-client = ["dep:reqwest"]
-auth-api-key = ["dep:sha2", "dep:subtle"]
+auth-api-key = ["dep:subtle"]
 auth-jwt = ["dep:jsonwebtoken", "dep:ed25519-dalek", "dep:p256", "dep:p384"]
 auth-oidc = ["auth-jwt", "http-client"]
 prometheus = []
@@ -52,7 +52,6 @@ optional = true
 
 [dependencies.sha2]
 version = "0.10.9"
-optional = true
 
 [dependencies.jsonschema]
 workspace = true

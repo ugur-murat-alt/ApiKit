@@ -269,9 +269,16 @@ async fn optional_extractors_named_paths_and_response_parts_match_the_wire() {
     let named = &spec["paths"]["/regions/{region}/records/{record_id}"]["get"];
     let parameters = named["parameters"].as_array().unwrap();
     assert_eq!(parameters.len(), 2);
-    assert!(parameters.iter().any(|p| p["name"] == "region" && p["required"] == true));
-    assert!(parameters.iter().any(|p| p["name"] == "record_id" && p["required"] == true));
-    assert_eq!(spec["paths"]["/optional"]["post"]["requestBody"]["required"], false);
+    assert!(parameters
+        .iter()
+        .any(|p| p["name"] == "region" && p["required"] == true));
+    assert!(parameters
+        .iter()
+        .any(|p| p["name"] == "record_id" && p["required"] == true));
+    assert_eq!(
+        spec["paths"]["/optional"]["post"]["requestBody"]["required"],
+        false
+    );
     assert!(spec["paths"]["/help"]["get"]["responses"]["200"]["content"]
         .get("text/html")
         .is_some());
@@ -280,40 +287,87 @@ async fn optional_extractors_named_paths_and_response_parts_match_the_wire() {
         .is_some());
 
     let running = api.build().await.unwrap();
-    let response = running.router().oneshot(
-        Request::builder().uri("/regions/emea/records/7")
-            .header("x-example", "fixture").body(Body::empty()).unwrap()
-    ).await.unwrap();
+    let response = running
+        .router()
+        .oneshot(
+            Request::builder()
+                .uri("/regions/emea/records/7")
+                .header("x-example", "fixture")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.headers()["x-record"], "yes");
-    let data: Value = serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap();
+    let data: Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap();
     assert_eq!(data, json!({"region":"emea", "record_id":7}));
 
     for (content_type, body, status, expected) in [
         (None, "", StatusCode::OK, Some(Value::Null)),
-        (Some("application/json"), "{\"value\":\"hello\"}", StatusCode::OK, Some(json!({"value":"hello"}))),
-        (Some("text/plain"), "hello", StatusCode::UNSUPPORTED_MEDIA_TYPE, None),
+        (
+            Some("application/json"),
+            "{\"value\":\"hello\"}",
+            StatusCode::OK,
+            Some(json!({"value":"hello"})),
+        ),
+        (
+            Some("text/plain"),
+            "hello",
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            None,
+        ),
         (Some("application/json"), "{", StatusCode::BAD_REQUEST, None),
         (Some("application/json"), "", StatusCode::BAD_REQUEST, None),
-        (Some("application/json"), "{\"value\":1}", StatusCode::UNPROCESSABLE_ENTITY, None),
+        (
+            Some("application/json"),
+            "{\"value\":1}",
+            StatusCode::UNPROCESSABLE_ENTITY,
+            None,
+        ),
     ] {
         let mut request = Request::builder().method("POST").uri("/optional");
         if let Some(content_type) = content_type {
             request = request.header("content-type", content_type);
         }
-        let response = running.router().oneshot(request.body(Body::from(body)).unwrap()).await.unwrap();
-        assert_eq!(response.status(), status, "content-type={content_type:?}, body={body:?}");
+        let response = running
+            .router()
+            .oneshot(request.body(Body::from(body)).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(
+            response.status(),
+            status,
+            "content-type={content_type:?}, body={body:?}"
+        );
         if let Some(expected) = expected {
-            let actual: Value = serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap();
+            let actual: Value =
+                serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap())
+                    .unwrap();
             assert_eq!(actual, expected);
         }
     }
 
     for (path, status, media, expected) in [
-        ("/help", StatusCode::OK, "text/html; charset=utf-8", "<p>help</p>"),
-        ("/text", StatusCode::ACCEPTED, "text/plain; charset=utf-8", "queued"),
+        (
+            "/help",
+            StatusCode::OK,
+            "text/html; charset=utf-8",
+            "<p>help</p>",
+        ),
+        (
+            "/text",
+            StatusCode::ACCEPTED,
+            "text/plain; charset=utf-8",
+            "queued",
+        ),
     ] {
-        let response = running.router().oneshot(Request::builder().uri(path).body(Body::empty()).unwrap()).await.unwrap();
+        let response = running
+            .router()
+            .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
         assert_eq!(response.status(), status);
         assert_eq!(response.headers()["content-type"], media);
         let bytes = to_bytes(response.into_body(), 4096).await.unwrap();
@@ -336,7 +390,9 @@ async fn mismatched_path(Path(value): Path<MismatchedPath>) -> Json<u64> {
 
 #[test]
 fn path_model_mismatch_fails_without_starting_resources() {
-    assert!(routes!(Api::new("invalid"), mismatched_path).check().is_err());
+    assert!(routes!(Api::new("invalid"), mismatched_path)
+        .check()
+        .is_err());
 }
 
 #[endpoint(method = GET, path = "/v2/status", access = public, status = 200, version = 2,
@@ -347,10 +403,21 @@ async fn versioned_status() -> &'static str {
 
 #[test]
 fn macro_version_metadata_obeys_the_same_registry_policy() {
-    let api = routes!(Api::new("version policy").path_versioning(), versioned_status);
+    let api = routes!(
+        Api::new("version policy").path_versioning(),
+        versioned_status
+    );
     api.check().unwrap();
     let spec = api.openapi().unwrap();
-    assert_eq!(spec["paths"]["/v2/status"]["get"]["x-apikit-api-major-version"], 2);
+    assert_eq!(
+        spec["paths"]["/v2/status"]["get"]["x-apikit-api-major-version"],
+        2
+    );
     assert_eq!(spec["paths"]["/v2/status"]["get"]["deprecated"], true);
-    assert!(routes!(Api::new("version required").path_versioning(), html_response).check().is_err());
+    assert!(routes!(
+        Api::new("version required").path_versioning(),
+        html_response
+    )
+    .check()
+    .is_err());
 }

@@ -208,7 +208,8 @@ impl PreparedChecks {
                         if !validator.is_valid(&value) {
                             failures.push("response does not match JSON schema".into());
                         }
-                    } else if is_json_media(&media) || media == "text/plain" || media == "text/html" {
+                    } else if is_json_media(&media) || media == "text/plain" || media == "text/html"
+                    {
                         failures
                             .push("response body could not be decoded for registered media".into());
                     }

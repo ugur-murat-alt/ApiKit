@@ -67,8 +67,8 @@ hata, regex backtracking sınırlıdır. Şema belgeleri 1 MiB/16.384 node/64 de
 sınırlıdır. Runtime instance'ları seçili wire byte sınırına ve bağımsız
 16.384 node/64 derinlik sınırına tabidir.
 
-İstek sırası mevcut admission/global quota → authentication/authorization →
-registered JSON gövde kontrolü → scoped traffic/handler akışını izler. Handler'a
+İstek sırası mevcut admission/global quota → authentication/authorization → scoped quota →
+registered JSON gövde kontrolü → cache/idempotency/handler akışını izler. Handler'a
 ulaşan byte'lar yeniden üretilmez; okunan gövde aynı içerikle devredilir. Hatalı
 JSON 400, yanlış media 415, şema uyuşmazlığı 422, body sınırı 413 olur. Optional
 JSON'da Content-Type yokluğu yokluk sayılır; JSON header'ı ile boş/bozuk gövde

@@ -16,7 +16,7 @@ registry, an SDK compiler, an ORM or a general query language.
 1. **Keep the registry canonical.** `Api::openapi` produces both committed
    snapshots and generator inputs. The CLI's `contract` command owns only its
    artifacts and external tools. No resources or API server start during export.
-   Stable route-derived query component identifiers replace positional indexes.
+   Reachable local refs become direct components with stable, bounded names derived from source locations; raw schemas remain standalone. Query properties use normalized inline schemas, replacing positional component indexes.
 2. **Use maintained contract tools.** Pin oasdiff 1.42.0 for breaking checks and
    OpenAPI Generator 7.20.0 for Rust and TypeScript fetch SDKs. Verify the actual
    tool version, invoke argument arrays without a shell, cap subprocess output,

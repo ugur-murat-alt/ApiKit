@@ -356,7 +356,11 @@ fn expand_endpoint(options: Options, func: ItemFn) -> syn::Result<Tokens> {
         };
         let original = arg.ty.as_ref();
         let optional = type_name(original).as_deref() == Some("Option");
-        let ty = if optional { one_arg(original)? } else { original };
+        let ty = if optional {
+            one_arg(original)?
+        } else {
+            original
+        };
         if optional && !matches!(type_name(ty).as_deref(), Some("Json" | "Extension")) {
             return Err(Error::new_spanned(
                 original,
@@ -461,7 +465,12 @@ fn expand_endpoint(options: Options, func: ItemFn) -> syn::Result<Tokens> {
             }
         }
     }
-    steps.push(response_steps(&func.sig.output, status_value, name, &facade)?);
+    steps.push(response_steps(
+        &func.sig.output,
+        status_value,
+        name,
+        &facade,
+    )?);
     let mut error_codes = BTreeSet::new();
     for code in options.errors {
         let value = code.base10_parse::<u16>()?;

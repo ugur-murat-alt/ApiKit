@@ -578,8 +578,16 @@ impl Api {
             }
         }
         crate::contract::check_contracts(self.endpoints())?;
-        if self.path_versioning && self.routes.iter().any(|route| route.endpoint.contract.api_version.is_none()) {
-            return Err(AppError::Invalid("path versioning requires a declared API major version on every application route".into()));
+        if self.path_versioning
+            && self
+                .routes
+                .iter()
+                .any(|route| route.endpoint.contract.api_version.is_none())
+        {
+            return Err(AppError::Invalid(
+                "path versioning requires a declared API major version on every application route"
+                    .into(),
+            ));
         }
         #[cfg(feature = "schema-validation")]
         if let Some(policy) = self.schema_validation {
@@ -667,11 +675,20 @@ impl Api {
                 authenticator: self.authenticator.clone(),
                 authorization: route.authorization.clone(),
                 metrics: None,
-                deprecation: endpoint.contract.deprecation.as_ref().map(crate::Deprecation::headers).transpose()?,
+                deprecation: endpoint
+                    .contract
+                    .deprecation
+                    .as_ref()
+                    .map(crate::Deprecation::headers)
+                    .transpose()?,
                 #[cfg(feature = "schema-validation")]
-                schema_validation: self.schema_validation.map(|policy| {
-                    crate::schema_validation::PreparedValidation::new(endpoint, policy).map(Arc::new)
-                }).transpose()?,
+                schema_validation: self
+                    .schema_validation
+                    .map(|policy| {
+                        crate::schema_validation::PreparedValidation::new(endpoint, policy)
+                            .map(Arc::new)
+                    })
+                    .transpose()?,
                 #[cfg(feature = "traffic")]
                 traffic: None,
             };
@@ -828,8 +845,13 @@ fn managed_route(
     // replay responses are independently checked by the outer coordinator.
     #[cfg(feature = "schema-validation")]
     let router = if let Some(validation) = &runtime.schema_validation {
-        router.route_layer(middleware::from_fn_with_state(validation.clone(), crate::schema_validation::origin_response))
-    } else { router };
+        router.route_layer(middleware::from_fn_with_state(
+            validation.clone(),
+            crate::schema_validation::origin_response,
+        ))
+    } else {
+        router
+    };
     router
         .route_layer(DefaultBodyLimit::max(runtime.limits.max_body_bytes))
         .route_layer(RequestBodyLimitLayer::new(runtime.limits.max_body_bytes))

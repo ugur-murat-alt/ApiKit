@@ -709,14 +709,57 @@ mod tests {
     #[test]
     fn cli_accepts_contract_commands_without_changing_existing_command_flags() {
         for arguments in [
-            vec!["app", "contract", "snapshot", "--output", "contract.json", "--check", "--json"],
-            vec!["app", "contract", "breaking", "--baseline", "base.json", "--timeout-ms", "1000", "--json"],
-            vec!["app", "contract", "sdk", "--language", "rust", "--output", "sdk/rust", "--json"],
-            vec!["app", "contract", "sdk", "--language", "typescript", "--output", "sdk/ts"],
+            vec![
+                "app",
+                "contract",
+                "snapshot",
+                "--output",
+                "contract.json",
+                "--check",
+                "--json",
+            ],
+            vec![
+                "app",
+                "contract",
+                "breaking",
+                "--baseline",
+                "base.json",
+                "--timeout-ms",
+                "1000",
+                "--json",
+            ],
+            vec![
+                "app",
+                "contract",
+                "sdk",
+                "--language",
+                "rust",
+                "--output",
+                "sdk/rust",
+                "--json",
+            ],
+            vec![
+                "app",
+                "contract",
+                "sdk",
+                "--language",
+                "typescript",
+                "--output",
+                "sdk/ts",
+            ],
         ] {
             assert!(matches!(parse(arguments), Ok(Command::Contract(_))));
         }
-        assert!(Cli::try_parse_from(["app", "contract", "sdk", "--language", "custom", "--output", "sdk"]).is_err());
+        assert!(Cli::try_parse_from([
+            "app",
+            "contract",
+            "sdk",
+            "--language",
+            "custom",
+            "--output",
+            "sdk"
+        ])
+        .is_err());
         assert!(Cli::try_parse_from(["app", "contract", "breaking"]).is_err());
     }
 
