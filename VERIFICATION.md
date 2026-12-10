@@ -43,6 +43,56 @@ owned quickstart acceptance and cleanup. This is SDK evidence for `856127f`,
 not a whole-workflow pass for a later head. Current revision results remain
 visible in [PR #16 checks](https://github.com/ugur-murat-alt/ApiKit/pull/16/checks).
 
+### Combined revision bb9274d — measurements and fixture correction
+
+[Performance 48553403893](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48553403893)
+passed **8/8 jobs** on `bb9274d07e4fab7c7066e28b2c1b25de05a54287`.
+The reviewed benchmark lock passed unchanged. All eight downloaded artifact ZIPs
+matched their GitHub SHA-256 digests. The paired metadata verifies actual main
+`6c45df09`, actual candidate `bb9274d`, identical executable managed harness,
+unchanged common dependency pins and the explicit new default base64 dependency.
+Detailed raw/base/head, zero/32-resource, DHAT, binary/dependency and six feature
+profile tables are committed in [PERFORMANCE](docs/PERFORMANCE.md). The measured
+registry-clone slope is zero on the candidate. The zero-resource cost remains
+four allocations and 1,920 allocated bytes per request above main; the optional
+schema feature adds 7,167,720 stripped bytes in its own job. Performance targets
+remain open; measurements do not imply a universal throughput improvement.
+
+[Contract and SDK 48553403115](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48553403115)
+passed **1/1** on the same head. The actual 12,537-byte committed registry snapshot
+is unchanged; base compatibility, real negative diff fixtures, both locked SDK
+builds, shared owned quickstart acceptance and server cleanup passed.
+[SDK artifact 16409431309](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48553403115/artifacts/16409431309)
+retains the emitted clients and contract evidence.
+
+[Rust 48553403129](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48553403129)
+finished with **49 successful jobs and two failed workspace verify jobs**.
+It passed source/locked gates, both core jobs, all three isolated schema rows and
+Linux/Windows HTTP default/all-features/Clippy. Core reports 124 tests including 13 recovery
+cases per platform. Both HTTP all-features logs report application lifecycle 7/7,
+response streams 6/6, runtime schema 9/9, schema-stream integration 4/4 and
+schema-traffic 8/8; the isolated traffic row has seven tests because its feature
+set deliberately excludes rate limiting. The bounded soak and disposable service
+jobs also passed.
+
+Generated minimal/SQL/enterprise projects passed real acceptance on both Linux
+(job `149176250664`) and Windows (`149176250761`), including launcher snapshot/app
+snapshot-check, emitted-route execution, fixtures, development reload/live tests,
+watch, write denial and SQLite migration checks.
+
+Both workspace verify jobs correctly failed the new CLI `lifecycle_integration`
+fixture before resource I/O: it configured automatic recovery without the
+required explicit recovery timeout. The follow-up adds
+`recovery_timeout(Duration::from_millis(500))` inside the 1-second polling cycle.
+The existing fail-closed graph validation and all assertions remain unchanged.
+Runtime/product implementation is unchanged from the measured candidate; this
+is a fixture configuration correction, not a reason to waive either test.
+**This revision is not a whole Rust CI pass.** The follow-up has its own complete
+Rust, Contract/SDK and Performance runs; final immutable run links and exact head
+are maintained in [PR #16](https://github.com/ugur-murat-alt/ApiKit/pull/16) and
+[its checks](https://github.com/ugur-murat-alt/ApiKit/pull/16/checks), without
+promoting a skipped or failed job to success.
+
 ## Historical source increment — contract evolution, PR #13
 
 Base main: `6c45df09cc0177f2991fa6bca8173c607a760b07`; branch `feat/contract-sdk-pagination`. ADR 0015 covers the implemented source. Previous integration successes are not verification of this revision.

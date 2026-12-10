@@ -140,13 +140,13 @@ fn app(events: &Events, pending: bool) -> Api {
             healthy_threshold: 1,
         })
         .resource(
-            ResourceSpec::new("disposable", Disposable(state.clone())).automatic_recovery(
-                RecoveryPolicy {
+            ResourceSpec::new("disposable", Disposable(state.clone()))
+                .recovery_timeout(Duration::from_millis(500))
+                .automatic_recovery(RecoveryPolicy {
                     initial_backoff: Duration::from_millis(5),
                     max_backoff: Duration::from_millis(10),
                     max_attempts: 2,
-                },
-            ),
+                }),
         )
         .route(
             Endpoint::new(HttpMethod::Post, "/setup", Access::Public, 204),

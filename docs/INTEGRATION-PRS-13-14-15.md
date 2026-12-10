@@ -118,8 +118,11 @@ needed, while the original failed source gate remains failed.
 
 The retained workflow configuration has **51 Rust CI jobs**, **one Contract and
 SDK job**, and **eight Performance jobs**. No original assertion, service job,
-source/lock gate or feature row is removed. Exact observed revision/run outcomes
-and correction history are maintained in [VERIFICATION](../VERIFICATION.md);
+source/lock gate or feature row is removed. The measured `bb9274d` revision passed all eight performance jobs and both
+generated-template platforms; its workspace verify caught the missing explicit
+recovery timeout in the new CLI fixture. The correction preserves the validation
+gate and assertions. Exact observed revision/run outcomes and correction history
+are maintained in [VERIFICATION](../VERIFICATION.md);
 measurement methodology and raw-artifact provenance are in [PERFORMANCE](PERFORMANCE.md).
 
 ## Remaining limits

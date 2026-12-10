@@ -10,6 +10,101 @@ existing correctness CI. It never replaces authorization, identity, traffic,
 resource, cancellation or platform regression gates. See [ADR 0016](adr/0016-performance-lifecycle.md)
 for the production design decisions.
 
+
+## Combined revision measurement — bb9274d
+
+[Performance run 48553403893](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48553403893) completed **8/8 jobs successfully**. The product candidate was `bb9274d07e4fab7c7066e28b2c1b25de05a54287`; baseline was `6c45df09cc0177f2991fa6bca8173c607a760b07`. Raw Axum, baseline and combined APIKit ran serially on the same paired runner with identical executable managed-harness source and audited common dependency pins. These observations verify this measured revision only; later code or test revisions retain their own CI evidence.
+
+Environment: AMD EPYC 9V45, 4 logical CPUs, rustc/Cargo 1.100.1, LLVM 23.1.5, Valgrind 3.26.0; two server workers, two client processes, 16 clients, 1 s warmup and 3 s × 3 measured trials. All measured response failures were zero. Maximum paired client start lag was 0.764 ms. The fixture transport is common native Axum HTTP/1; application-owned listener cost, active authentication/storage/cache/schema validation, TLS and HTTP/2 are outside this comparison.
+
+### Resource lookup, 32 registered handles
+
+Throughput, latency and memory rows are medians of the three trials; the throughput range is retained. CPU µs/request is the median of each trial's server CPU time divided by successful full responses. RSS is each trial's sampled peak, not allocated bytes. Allocation rows use separate DHAT N/2N processes.
+
+| Measurement | Raw Axum | Previous main | Combined |
+|---|---:|---:|---:|
+| Successful requests/s | 59,868 | 47,834 | 56,362 |
+| RPS min–max | 58,388–63,836 | 46,208–51,720 | 55,229–57,582 |
+| P50 / P95 / P99, ms | 0.264 / 0.312 / 0.354 | 0.327 / 0.414 / 0.540 | 0.281 / 0.327 / 0.349 |
+| Server CPU, µs/request | 15.699 | 32.097 | 22.689 |
+| Server CPU, % of one core | 94.0 | 156.3 | 126.0 |
+| Sampled peak RSS, MiB | 4.33 | 6.24 | 5.61 |
+| Allocations/request | 46 | 317 | 62 |
+| Allocated bytes/request | 12,872 | 36,396 | 19,220 |
+| Stripped release fixture, bytes | 1,599,600 | 2,558,024 | 2,835,328 |
+| Normal + build packages | 59 | 81 | 82 |
+
+### Zero-resource cost remains visible
+
+| Measurement | Raw Axum | Previous main | Combined |
+|---|---:|---:|---:|
+| Successful requests/s | 54,470 | 59,264 | 54,200 |
+| RPS min–max | 52,811–61,681 | 53,774–61,334 | 53,849–55,858 |
+| P50 / P95 / P99, ms | 0.291 / 0.341 / 0.381 | 0.267 / 0.309 / 0.378 | 0.290 / 0.343 / 0.385 |
+| Server CPU, µs/request | 16.219 | 17.434 | 23.086 |
+| Server CPU, % of one core | 90.3 | 102.7 | 125.6 |
+| Sampled peak RSS, MiB | 4.35 | 5.25 | 5.51 |
+| Allocations/request | 46 | 58 | 62 |
+| Allocated bytes/request | 12,872 | 17,300 | 19,220 |
+
+At 32 handles, the combined sample shows 17.8% higher median throughput, lower CPU/request and lower P99 than previous main. At zero handles, median throughput is 8.5% lower, CPU/request is higher, and there are **4 additional allocations / 1,920 additional allocated bytes per request**. Plaintext and JSON medians are also lower than main; the echo sample is slightly higher. The 32-handle improvement does not cancel the fixed lifecycle/contract cost or establish a universal speedup. These hosted-runner, closed-loop observations do not close roadmap performance targets.
+
+### Registry attribution and allocation provenance
+
+DHAT used 100 warmup requests followed by N=2,000 and 2N=4,000 successful requests on one keepalive connection. Registry-clone stack totals on main were 545,232 / 1,063,232 blocks and 40,199,808 / 78,391,808 bytes: marginal **259 allocations / 19,096 bytes per request**. On the combined candidate, both profiles contain only **37 blocks / 2,728 bytes** from registry-clone initialization, giving **0 / 0 marginal cost**. Thus `Arc<Registry>` remains effective. Overall candidate counts are 62 allocations / 19,220 allocated bytes at both zero and 32 handles; the resource-size slope is absent. Exit-live totals are observations, not proof of a leak.
+
+### Optional feature cost
+
+Each row compares the default and optional binaries **within its own job**. Adapters and schema validation are compiled but not enabled on these public routes. Values from different runners are not compared. The feature-job default binary is 2,834,408 bytes; the paired-job candidate is 2,835,328 bytes because its build provenance/hash differs.
+
+| Feature | Packages, default → optional | Stripped bytes, default → optional | RPS median, default → optional | P95 / P99 ms, default → optional | RSS MiB, default → optional |
+|---|---|---|---|---|---|
+| prometheus | 82 → 82 | 2,834,408 → 2,833,856 | 19,195 → 19,873 | 0.989 / 1.062 → 0.957 / 1.096 | 5.59 → 5.53 |
+| cache-memory | 82 → 97 | 2,834,408 → 2,845,680 | 31,707 → 31,899 | 0.594 / 0.761 → 0.583 / 0.739 | 5.56 → 5.60 |
+| auth-jwt | 82 → 128 | 2,834,408 → 2,855,104 | 19,447 → 19,032 | 0.962 / 1.065 → 1.044 / 1.113 | 5.61 → 5.47 |
+| http-client | 82 → 126 | 2,834,408 → 2,939,768 | 55,076 → 50,921 | 0.340 / 0.402 → 0.352 / 0.489 | 5.58 → 5.49 |
+| schema-validation | 82 → 122 | 2,834,408 → 10,002,128 | 50,092 → 48,709 | 0.361 / 0.408 → 0.373 / 0.437 | 5.51 → 7.73 |
+| all | 82 → 283 | 2,834,408 → 11,218,240 | 32,112 → 30,613 | 0.643 / 0.899 → 0.641 / 0.738 | 5.56 → 8.23 |
+
+The substantial optional schema cost is retained explicitly: +7,167,720 stripped bytes and +40 normal/build packages in that job. Active validation cost is not measured here; the feature remains opt-in. In the separate same-binary exercised metrics comparison, off/on RPS medians were 52,376 / 54,732, P99 0.459 / 0.371 ms, CPU 122.3 / 125.7% of one core and sampled RSS 5.56 / 5.61 MiB. A faster sample with metrics enabled does not establish that instrumentation accelerates requests; shared-runner variation prevents that causal claim.
+
+### Reproducibility
+
+Base/head executable managed-harness SHA-256: `e57065a8467907b4f4f004914657a85cd6ef65a104fd451b1ee7c9d1fc53dcb8`. Candidate benchmark lock SHA-256: `8bd3cb10acfad23da8ec7e4f1c12bc97ec35b6e4ef6774fd6ba32138f9b56cbf`; baseline lock: `88d5c01f058f7dd8a16d248222d886ab877eba6ac08eabd9386ef199a60cb63d`. Artifact names contain merge-context `75ca6e969a0d45af87408cc14f19c241181bbe80`; inner build metadata records the actual product revisions above. All eight downloaded ZIP digests were verified against GitHub.
+
+The dependency audit passed with unchanged common registry version/source/checksum tuples. The only new active default registry package is base64 0.22.1; 35 candidate-only inactive registry packages are pruned on baseline. The only removed fixture forwarding is schema-validation; executable harness and baseline product sources are unchanged. Actual manifests, locks, active graphs, binary hashes, raw latency series, process samples and DHAT stacks are archived.
+
+| Artifact | GitHub ID | ZIP SHA-256 |
+|---|---:|---|
+| [performance-feature-cache-memory](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48553403893/artifacts/16409795825) | 16409795825 | `fc45eb028173022c888af421f2e5d4760c474b1ffcf31e5516331d0d55d54982` |
+| [performance-feature-all](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48553403893/artifacts/16409146870) | 16409146870 | `0ef3902212c3b89ab47a34b2211fe489f4e9817b94f1487e7bbda17a67bfa784` |
+| [performance-feature-auth-jwt](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48553403893/artifacts/16409041862) | 16409041862 | `f97d2ff09406ec3300fda515d049f29a49d830c33642232be424e9247f9a17e0` |
+| [performance-feature-http-client](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48553403893/artifacts/16409013058) | 16409013058 | `91e2f2caf44904278402703b264f81d3011c352d7969af336cda146546ed5e40` |
+| [performance-feature-prometheus](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48553403893/artifacts/16409002906) | 16409002906 | `b3a7041f952ee94f4cdd9a2906c11a48a2929b4aa82323dae9536b4c237a3575` |
+| [performance-feature-schema-validation](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48553403893/artifacts/16408439053) | 16408439053 | `78d1e0fcb315a0a0065803ffc125f44e9a9dab510aa6fa7cd4feb3b0d61cc130` |
+| [performance-allocations](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48553403893/artifacts/16409461923) | 16409461923 | `5516d27d4045eb378d928f90a10f4a1659661f49e6c8981805f66d1b75c2ac25` |
+| [performance-paired](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48553403893/artifacts/16408519746) | 16408519746 | `1665c5e0d4bb9934c7e2b2f22913e4518861a04c12c2d3a58803d90920c41792` |
+
+### All paired scenarios
+
+| Variant | Scenario | RPS median [min, max] | P50 / P95 / P99 median ms | Server CPU % of one core | Peak sampled RSS MiB |
+|---|---|---|---|---|---|
+| raw | /plaintext, 0 resources | 55481 [54730, 64250] | 0.281 / 0.342 / 0.461 | 92.7 | 4.30 |
+| base | /plaintext, 0 resources | 58008 [55416, 59201] | 0.275 / 0.314 / 0.361 | 99.7 | 5.21 |
+| head | /plaintext, 0 resources | 51810 [47337, 54794] | 0.306 / 0.346 / 0.384 | 123.3 | 5.61 |
+| raw | /json, 0 resources | 60609 [55729, 64040] | 0.259 / 0.318 / 0.387 | 94.7 | 4.37 |
+| base | /json, 0 resources | 60965 [57928, 63265] | 0.260 / 0.302 / 0.324 | 105.0 | 5.31 |
+| head | /json, 0 resources | 55834 [55340, 57398] | 0.284 / 0.325 / 0.353 | 126.0 | 5.68 |
+| raw | /echo, 0 resources | 57704 [55980, 59525] | 0.275 / 0.321 / 0.369 | 113.0 | 4.32 |
+| base | /echo, 0 resources | 54014 [52778, 56294] | 0.293 / 0.341 / 0.371 | 121.0 | 5.18 |
+| head | /echo, 0 resources | 55709 [53990, 56246] | 0.283 / 0.329 / 0.391 | 132.0 | 5.49 |
+| raw | /resources, 0 resources | 54470 [52811, 61681] | 0.291 / 0.341 / 0.381 | 90.3 | 4.35 |
+| base | /resources, 0 resources | 59264 [53774, 61334] | 0.267 / 0.309 / 0.378 | 102.7 | 5.25 |
+| head | /resources, 0 resources | 54200 [53849, 55858] | 0.290 / 0.343 / 0.385 | 125.6 | 5.51 |
+| raw | /resources, 32 resources | 59868 [58388, 63836] | 0.264 / 0.312 / 0.354 | 94.0 | 4.33 |
+| base | /resources, 32 resources | 47834 [46208, 51720] | 0.327 / 0.414 / 0.540 | 156.3 | 6.24 |
+| head | /resources, 32 resources | 56362 [55229, 57582] | 0.281 / 0.327 / 0.349 | 126.0 | 5.61 |
+
 ## PR #13–#15 integration measurement boundary
 
 The integration preserves the private `Arc<Registry>` optimization from PR #14.
