@@ -555,7 +555,9 @@ fn validate_public_key(
             if e.is_empty() || e.len() > 8 || e[0] == 0 {
                 return Err(invalid());
             }
-            let exponent = e.iter().fold(0u64, |value, byte| (value << 8) | u64::from(*byte));
+            let exponent = e
+                .iter()
+                .fold(0u64, |value, byte| (value << 8) | u64::from(*byte));
             let bits = n.len() * 8 - first.leading_zeros() as usize;
             if !(2048..=8192).contains(&bits)
                 || n.last().is_none_or(|last| *last & 1 == 0)

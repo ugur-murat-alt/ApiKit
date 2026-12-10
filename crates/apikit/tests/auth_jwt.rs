@@ -315,7 +315,9 @@ fn malformed_curve_keys_reject_the_entire_snapshot_even_with_a_valid_rsa_key() {
     ] {
         let mut invalid = original.clone();
         invalid["keys"].as_array_mut().unwrap().push(malformed);
-        assert!(JwtAuthenticator::from_jwks(allowed(), &serde_json::to_vec(&invalid).unwrap()).is_err());
+        assert!(
+            JwtAuthenticator::from_jwks(allowed(), &serde_json::to_vec(&invalid).unwrap()).is_err()
+        );
     }
 }
 

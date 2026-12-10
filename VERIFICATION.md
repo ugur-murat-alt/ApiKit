@@ -8,6 +8,8 @@ No local Cargo build/check/test/clippy loop was run. Cargo and rustfmt are unava
 
 Follow-up [run48440315538](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48440315538) at `38606e3` passed source checks and 20 jobs; nine jobs failed on three new regression cases: an out-of-range OIDC metadata port, insufficient eager RSA-parameter validation, and a one-nanosecond SystemTime test instant not representable on Windows. The corrective commit preserves rejection assertions, checks raw authority ports, adds structural RSA and mature-library EC/Ed public-key validation before publishing a key snapshot, and uses a portable pre-expiry instant while retaining exact-boundary denial. Optional direct dependency edges reuse the three already Cargo-locked crypto packages; no version/checksum was invented. Later full-head CI remains separate evidence on PR #9.
 
+The correction commit `3e0c685` passed locked resolution (including the direct crypto dependency edges) in [run48441376613](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48441376613); formatting alone stopped downstream tests. Artifact `16351133070`, SHA-256 `9bc9c2a9f97d46825826a5f9e7d4244a3efef2b021e80c685c8ddff987ef53f8`, supplied exact final rustfmt corrections. The follow-up full test run is recorded on PR #9; this formatting run is not test-pass evidence.
+
 ## Historical integration — PRs #5, #6 and #7
 
 Base main: `f2a9be87e19bfea76768e1636e1e5b45ac4b858b`. Integration branch: `integration/pr-5-6-7`. The ledger records exact source heads, behavioral fixes, preserved gates and limits: [INTEGRATION-PRS-5-6-7](docs/INTEGRATION-PRS-5-6-7.md).
