@@ -3,7 +3,10 @@ use async_trait::async_trait;
 use serde_json::{json, Value};
 use std::{
     collections::BTreeSet,
-    sync::{atomic::{AtomicUsize, Ordering}, Arc},
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    },
     time::Duration,
 };
 
@@ -24,15 +27,26 @@ impl Resource for NeverStarted {
 fn discovery_is_static_and_resolves_the_same_inherited_limits() {
     let starts = Arc::new(AtomicUsize::new(0));
     let api = Api::new("Discovery")
-        .resource(ResourceSpec::new("b", NeverStarted(starts.clone())).depends_on("a").optional())
+        .resource(
+            ResourceSpec::new("b", NeverStarted(starts.clone()))
+                .depends_on("a")
+                .optional(),
+        )
         .resource(ResourceSpec::new("a", NeverStarted(starts.clone())))
-        .policy("small", PolicyProfile::new(Access::Public, Duration::from_secs(2), 4))
+        .policy(
+            "small",
+            PolicyProfile::new(Access::Public, Duration::from_secs(2), 4),
+        )
         .route_with_limits(
             Endpoint::new(HttpMethod::Get, "/items/{id}", Access::Public, 200)
                 .policy("small")
-                .contract(Contract::default()
-                    .path_parameter("id", json!({"type":"integer"}))
-                    .response_json(json!({"type":"object", "properties": {"id":{"type":"integer"}}})))
+                .contract(
+                    Contract::default()
+                        .path_parameter("id", json!({"type":"integer"}))
+                        .response_json(
+                            json!({"type":"object", "properties": {"id":{"type":"integer"}}}),
+                        ),
+                )
                 .smoke(Smoke::new("/items/private-id")),
             RequestLimits::new().concurrency(2).max_body_bytes(128),
             || async { "ok" },
@@ -46,27 +60,46 @@ fn discovery_is_static_and_resolves_the_same_inherited_limits() {
     let policy = &first["policies"]["endpoints"][0];
     assert_eq!(policy["timeout_ms"], 2000);
     assert_eq!(policy["max_body_bytes"], 128);
-    assert_eq!(policy["capacity"], json!({
-        "global":128, "profile":4, "endpoint":2, "admission":"all_applicable_scopes",
-    }));
+    assert_eq!(
+        policy["capacity"],
+        json!({
+            "global":128, "profile":4, "endpoint":2, "admission":"all_applicable_scopes",
+        })
+    );
     assert!(!first.to_string().contains("private-id"));
     assert_eq!(first["executed"], false);
     for schema in first["schemas"].as_array().unwrap() {
-        assert_eq!(first["openapi"].pointer(schema["location"].as_str().unwrap()), Some(&schema["schema"]));
+        assert_eq!(
+            first["openapi"].pointer(schema["location"].as_str().unwrap()),
+            Some(&schema["schema"])
+        );
     }
 }
 
 #[test]
 fn compiled_feature_inventory_tracks_every_manifest_feature() {
     let manifest = include_str!("../Cargo.toml");
-    let section = manifest.split("[features]\n").nth(1).unwrap().split("\n[").next().unwrap();
-    let expected = section.lines().filter_map(|line| {
-        line.split_once('=').map(|(key, _)| key.trim())
-    }).collect::<BTreeSet<_>>();
+    let section = manifest
+        .split("[features]\n")
+        .nth(1)
+        .unwrap()
+        .split("\n[")
+        .next()
+        .unwrap();
+    let expected = section
+        .lines()
+        .filter_map(|line| line.split_once('=').map(|(key, _)| key.trim()))
+        .collect::<BTreeSet<_>>();
     let inventory = discovery::features();
-    let actual = inventory.iter().map(|feature| feature["name"].as_str().unwrap()).collect::<BTreeSet<_>>();
+    let actual = inventory
+        .iter()
+        .map(|feature| feature["name"].as_str().unwrap())
+        .collect::<BTreeSet<_>>();
     assert_eq!(expected, actual);
-    assert_eq!(inventory.iter().find(|f| f["name"] == "postgres").unwrap()["compiled"], cfg!(feature = "postgres"));
+    assert_eq!(
+        inventory.iter().find(|f| f["name"] == "postgres").unwrap()["compiled"],
+        cfg!(feature = "postgres")
+    );
 }
 
 #[test]
@@ -82,15 +115,26 @@ fn diagnostics_are_actionable_and_do_not_echo_untrusted_error_text() {
         Endpoint::new(HttpMethod::Get, "/private", Access::Authenticated, 200),
         || async { "ok" },
     );
-    assert_eq!(protected.check().unwrap_err().diagnostics()[0].code, "AK_AUTH_PROVIDER");
+    assert_eq!(
+        protected.check().unwrap_err().diagnostics()[0].code,
+        "AK_AUTH_PROVIDER"
+    );
     let compound = AppError::BuildCleanup {
         initial: Box::new(error),
-        cleanup: Box::new(AppError::Shutdown(vec![StopFailure { name: "database".into(), timed_out: true }])),
+        cleanup: Box::new(AppError::Shutdown(vec![StopFailure {
+            name: "database".into(),
+            timed_out: true,
+        }])),
     };
     assert_eq!(compound.diagnostics().len(), 2);
     assert_eq!(compound.diagnostics()[1].code, "AK_CLEANUP_FAILED");
     assert!(discovery::health_diagnostic(ProbeStatus::Healthy).is_none());
-    assert_eq!(discovery::health_diagnostic(ProbeStatus::Unprobed).unwrap().code, "AK_HEALTH_UNPROBED");
+    assert_eq!(
+        discovery::health_diagnostic(ProbeStatus::Unprobed)
+            .unwrap()
+            .code,
+        "AK_HEALTH_UNPROBED"
+    );
 }
 
 #[test]
@@ -100,7 +144,13 @@ fn inventory_rejects_invalid_configuration_without_running_resources() {
         RequestLimits::new().concurrency(0),
         || async { "ok" },
     );
-    assert_eq!(api.inventory().unwrap_err().diagnostics()[0].code, "AK_POLICY_LIMIT");
+    assert_eq!(
+        api.inventory().unwrap_err().diagnostics()[0].code,
+        "AK_POLICY_LIMIT"
+    );
     let graph = ResourceGraph::default();
-    assert_eq!(serde_json::to_value(graph.inventory()).unwrap(), Value::Array(vec![]));
+    assert_eq!(
+        serde_json::to_value(graph.inventory()).unwrap(),
+        Value::Array(vec![])
+    );
 }

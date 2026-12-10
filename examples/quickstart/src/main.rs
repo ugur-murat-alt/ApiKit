@@ -121,7 +121,11 @@ impl HeaderSpec for ClientLabel {
         json!({"type":"string", "minLength":1, "maxLength":32, "pattern":"^[A-Za-z0-9_-]+$"})
     }
     fn parse(value: &str) -> Result<Self, HeaderValueError> {
-        if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte)) {
+        if value.is_empty()
+            || !value
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
+        {
             return Err(HeaderValueError);
         }
         Ok(Self(value.to_owned()))
@@ -216,12 +220,25 @@ async fn main() -> ExitCode {
     duplicate.body = Some(json!({"id": 1, "name": "Duplicate"}));
     let duplicate = TestFixture::new("products.duplicate", duplicate, 409);
     let mut echo = RequestSpec::new("GET", "/v1/contract-echo?cursor=abc_123&sort=desc");
-    echo.headers.insert("x-client-label".into(), apikit_cli::HeaderSource::Literal("fixture".into()));
+    echo.headers.insert(
+        "x-client-label".into(),
+        apikit_cli::HeaderSource::Literal("fixture".into()),
+    );
     let mut echo = TestFixture::new("contracts.echo", echo, 200);
     echo.checks.json.insert("/label".into(), json!("fixture"));
-    echo.checks.json.insert("/cursor_present".into(), json!(true));
+    echo.checks
+        .json
+        .insert("/cursor_present".into(), json!(true));
     echo.checks.json.insert("/sort".into(), json!("desc"));
-    let absent = TestFixture::new("contracts.missing-header", RequestSpec::new("GET", "/v1/contract-echo"), 400);
-    let suite = TestSuite::new().case(missing).case(duplicate).case(echo).case(absent);
+    let absent = TestFixture::new(
+        "contracts.missing-header",
+        RequestSpec::new("GET", "/v1/contract-echo"),
+        400,
+    );
+    let suite = TestSuite::new()
+        .case(missing)
+        .case(duplicate)
+        .case(echo)
+        .case(absent);
     ExitCode::from(apikit_cli::run_with_factory(application, suite).await)
 }

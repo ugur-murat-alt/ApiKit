@@ -1172,7 +1172,10 @@ mod tests {
         std::fs::write(&path, b"before").unwrap();
         observer.observe().unwrap();
         assert!(observer.dirty);
-        assert_eq!(observer.pending, BTreeSet::from([PathBuf::from("source.rs")]));
+        assert_eq!(
+            observer.pending,
+            BTreeSet::from([PathBuf::from("source.rs")])
+        );
     }
 
     #[test]

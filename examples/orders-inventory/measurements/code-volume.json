@@ -254,10 +254,10 @@
         },
         {
           "code_lines": 0,
-          "excluded_trailing_test_lines": 92,
+          "excluded_trailing_test_lines": 96,
           "path": "sdk/rust/src/lib.rs",
-          "physical_lines": 94,
-          "sha256": "a5263c79e81c91bbc983dc230f3cb6dae728327f4cffb57cd8e9d4e65407775e"
+          "physical_lines": 98,
+          "sha256": "44a5cd9b7e7729834170af62f3c1363829d3dcff95b7c28a5bd0f7223130c350"
         },
         {
           "code_lines": 42,

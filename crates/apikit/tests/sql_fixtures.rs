@@ -89,7 +89,10 @@ async fn postgres_fixture_isolates_identical_data_and_cleans_after_dependents() 
     let running = graph.start().await.unwrap();
     let pool = running.registry().get::<sqlx::PgPool>("db").unwrap();
     for name in ["first-ready", "second-ready"] {
-        let handle = running.registry().get::<PostgresFixtureHandle>(name).unwrap();
+        let handle = running
+            .registry()
+            .get::<PostgresFixtureHandle>(name)
+            .unwrap();
         let mut transaction = pool.begin().await.unwrap();
         handle.select(&mut transaction).await.unwrap();
         let id: i32 = sqlx::query_scalar("SELECT id FROM fixture_rows")
@@ -121,7 +124,10 @@ async fn postgres_fixture_isolates_identical_data_and_cleans_after_dependents() 
 async fn postgres_fixture_failed_or_cancelled_setup_keeps_cleanup_owned() {
     let observer = observer().await;
     for (sql, timeout) in [
-        ("INSERT INTO no_such_fixture_table VALUES (1)", Duration::from_secs(2)),
+        (
+            "INSERT INTO no_such_fixture_table VALUES (1)",
+            Duration::from_secs(2),
+        ),
         ("SELECT pg_sleep(2)", Duration::from_millis(60)),
     ] {
         let scope = DisposableScope::new();
@@ -152,10 +158,13 @@ async fn postgres_fixture_failed_or_cancelled_setup_keeps_cleanup_owned() {
 async fn postgres_fixture_never_adopts_or_drops_existing_schema() {
     let observer = observer().await;
     let scope = DisposableScope::new();
-    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE SCHEMA \"{}\"", scope.name())))
-        .execute(&observer)
-        .await
-        .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "CREATE SCHEMA \"{}\"",
+        scope.name()
+    )))
+    .execute(&observer)
+    .await
+    .unwrap();
     let mut graph = service_graph();
     let (owner, setup) = PostgresFixture::new("db", scope.clone())
         .acknowledge_disposable_database()
@@ -165,10 +174,13 @@ async fn postgres_fixture_never_adopts_or_drops_existing_schema() {
     assert!(graph.start().await.is_err());
     assert!(schema_exists(&observer, &scope).await);
     // The test created this sentinel explicitly; only that owner may remove it.
-    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA \"{}\"", scope.name())))
-        .execute(&observer)
-        .await
-        .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP SCHEMA \"{}\"",
+        scope.name()
+    )))
+    .execute(&observer)
+    .await
+    .unwrap();
     observer.close().await;
 }
 
@@ -199,9 +211,14 @@ async fn postgres_fixture_dropped_start_waiter_cleans_committed_setup() {
         .resources("owner", "ready");
     graph.add(owner);
     graph.add(setup);
-    graph.add(ResourceSpec::new("waiting-application", WaitAfterFixture(entered.clone())).depends_on("ready"));
+    graph.add(
+        ResourceSpec::new("waiting-application", WaitAfterFixture(entered.clone()))
+            .depends_on("ready"),
+    );
     let startup = tokio::spawn(graph.start());
-    tokio::time::timeout(Duration::from_secs(5), entered.notified()).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(5), entered.notified())
+        .await
+        .unwrap();
     assert!(schema_exists(&observer, &scope).await);
     startup.abort();
     assert!(startup.await.is_err());
@@ -243,15 +260,22 @@ async fn postgres_fixture_cleanup_waits_for_commit_fence_and_preserves_foreign_m
     .unwrap();
     let shutdown = running.shutdown();
     tokio::pin!(shutdown);
-    assert!(tokio::time::timeout(Duration::from_millis(75), &mut shutdown).await.is_err());
+    assert!(
+        tokio::time::timeout(Duration::from_millis(75), &mut shutdown)
+            .await
+            .is_err()
+    );
     transaction.commit().await.unwrap();
     let failures = shutdown.await;
     assert_eq!(failures.len(), 1);
     assert_eq!(failures[0].name, "owner");
     assert!(schema_exists(&observer, &scope).await);
-    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA \"{}\"", scope.name())))
-        .execute(&observer)
-        .await
-        .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP SCHEMA \"{}\"",
+        scope.name()
+    )))
+    .execute(&observer)
+    .await
+    .unwrap();
     observer.close().await;
 }

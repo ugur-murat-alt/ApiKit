@@ -205,7 +205,9 @@ struct FixtureOwner {
 
 fn loopback_host(host: &str) -> bool {
     host.eq_ignore_ascii_case("localhost")
-        || host.parse::<IpAddr>().is_ok_and(|address| address.is_loopback())
+        || host
+            .parse::<IpAddr>()
+            .is_ok_and(|address| address.is_loopback())
 }
 
 #[async_trait]
@@ -216,7 +218,9 @@ impl Resource for FixtureOwner {
         if !self.acknowledged {
             return Err(ResourceError);
         }
-        let pool = registry.get::<PgPool>(&self.database).ok_or(ResourceError)?;
+        let pool = registry
+            .get::<PgPool>(&self.database)
+            .ok_or(ResourceError)?;
         if !loopback_host(pool.connect_options().get_host()) {
             return Err(ResourceError);
         }
@@ -282,31 +286,43 @@ impl Resource for FixtureSetup {
     async fn start(&self, registry: &Registry) -> Result<Self::Handle, ResourceError> {
         if self.scripts.len() > MAX_SETUP_SCRIPTS
             || self.scripts.iter().any(|sql| sql.trim().is_empty())
-            || self.scripts.iter().try_fold(0_usize, |sum, sql| sum.checked_add(sql.len()))
+            || self
+                .scripts
+                .iter()
+                .try_fold(0_usize, |sum, sql| sum.checked_add(sql.len()))
                 .is_none_or(|bytes| bytes > MAX_SETUP_BYTES)
         {
             return Err(ResourceError);
         }
-        let handle = registry.get::<PostgresFixtureHandle>(&self.owner).ok_or(ResourceError)?;
+        let handle = registry
+            .get::<PostgresFixtureHandle>(&self.owner)
+            .ok_or(ResourceError)?;
         let mut transaction = handle.pool.begin().await.map_err(|_| ResourceError)?;
         fence(&mut transaction, handle.schema()).await?;
-        sqlx::query(sqlx::AssertSqlSafe(format!("CREATE SCHEMA \"{}\"", handle.schema())))
-            .execute(&mut *transaction)
-            .await
-            .map_err(|_| ResourceError)?;
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "CREATE SCHEMA \"{}\"",
+            handle.schema()
+        )))
+        .execute(&mut *transaction)
+        .await
+        .map_err(|_| ResourceError)?;
         // Armed only after CREATE succeeds: a pre-existing schema is never ours.
         // There is no await between that result and publishing cleanup ownership.
         handle.armed.store(true, Ordering::Release);
         sqlx::query(sqlx::AssertSqlSafe(format!(
             "COMMENT ON SCHEMA \"{}\" IS '{}'",
-            handle.schema(), handle.scope.identity.marker
+            handle.schema(),
+            handle.scope.identity.marker
         )))
         .execute(&mut *transaction)
         .await
         .map_err(|_| ResourceError)?;
         handle.select(&mut transaction).await?;
         for sql in &self.scripts {
-            (&mut *transaction).execute(*sql).await.map_err(|_| ResourceError)?;
+            (&mut *transaction)
+                .execute(*sql)
+                .await
+                .map_err(|_| ResourceError)?;
         }
         transaction.commit().await.map_err(|_| ResourceError)?;
         Ok(handle.as_ref().clone())
@@ -363,7 +379,10 @@ mod tests {
         assert_ne!(first.name(), second.name());
         assert_eq!(first.name(), first.clone().name());
         assert_eq!(first.name().len(), 40);
-        assert!(first.name().bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_'));
+        assert!(first
+            .name()
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_'));
     }
 
     #[test]
@@ -371,7 +390,13 @@ mod tests {
         for host in ["localhost", "LOCALHOST", "127.0.0.1", "127.0.0.2", "::1"] {
             assert!(loopback_host(host));
         }
-        for host in ["db.example", "localhost.example", "192.168.1.2", "0.0.0.0", "/tmp"] {
+        for host in [
+            "db.example",
+            "localhost.example",
+            "192.168.1.2",
+            "0.0.0.0",
+            "/tmp",
+        ] {
             assert!(!loopback_host(host));
         }
     }

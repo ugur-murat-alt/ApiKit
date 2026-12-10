@@ -1,12 +1,12 @@
 //! Opt-in driver adapters. No connection or cache exists unless registered.
+#[cfg(feature = "postgres")]
+pub mod fixtures;
 #[cfg(feature = "http-client")]
 pub mod http;
 #[cfg(feature = "cache-memory")]
 pub mod memory;
 #[cfg(any(feature = "postgres", feature = "sqlite", feature = "mysql"))]
 pub mod sql;
-#[cfg(feature = "postgres")]
-pub mod fixtures;
 
 #[cfg(any(
     feature = "postgres",

@@ -752,7 +752,12 @@ fn embedded(
 // omitted parameter, never a JSON null token. Inline finite scalar aliases at
 // this boundary because the pinned Rust generator miscompiles referenced query
 // scalar/enum types. Keep the authoritative standalone schema unchanged.
-fn inline_query_scalar(schema: &Value, root: &Value, optional: bool, depth: usize) -> Option<Value> {
+fn inline_query_scalar(
+    schema: &Value,
+    root: &Value,
+    optional: bool,
+    depth: usize,
+) -> Option<Value> {
     if depth > 64 {
         return None;
     }
@@ -765,7 +770,9 @@ fn inline_query_scalar(schema: &Value, root: &Value, optional: bool, depth: usiz
         // intersection. Leave complex cases to the original reference exporter.
         for (key, value) in object {
             if let Some(previous) = resolved.get(&key) {
-                if previous != &value && !matches!(key.as_str(), "title" | "description" | "default") {
+                if previous != &value
+                    && !matches!(key.as_str(), "title" | "description" | "default")
+                {
                     return None;
                 }
             }
@@ -791,7 +798,9 @@ fn inline_query_scalar(schema: &Value, root: &Value, optional: bool, depth: usiz
             object.remove(keyword);
             for (key, value) in object {
                 if let Some(previous) = resolved.get(&key) {
-                    if previous != &value && !matches!(key.as_str(), "title" | "description" | "default") {
+                    if previous != &value
+                        && !matches!(key.as_str(), "title" | "description" | "default")
+                    {
                         return None;
                     }
                 }
@@ -807,10 +816,16 @@ fn inline_query_scalar(schema: &Value, root: &Value, optional: bool, depth: usiz
         let scalar = types.iter().find(|ty| *ty != "null")?.clone();
         object.insert("type".into(), scalar);
     }
-    if !matches!(object.get("type").and_then(Value::as_str), Some("string" | "integer" | "number" | "boolean")) {
+    if !matches!(
+        object.get("type").and_then(Value::as_str),
+        Some("string" | "integer" | "number" | "boolean")
+    ) {
         return None;
     }
-    if object.keys().any(|key| matches!(key.as_str(), "allOf" | "not" | "if" | "then" | "else")) {
+    if object
+        .keys()
+        .any(|key| matches!(key.as_str(), "allOf" | "not" | "if" | "then" | "else"))
+    {
         return None;
     }
     if optional {
@@ -833,9 +848,16 @@ fn inline_query_scalar(schema: &Value, root: &Value, optional: bool, depth: usiz
 fn query_wire_schema(query: &Value) -> Value {
     let mut normalized = query.clone();
     let required = query.get("required").and_then(Value::as_array);
-    if let Some(properties) = normalized.get_mut("properties").and_then(Value::as_object_mut) {
+    if let Some(properties) = normalized
+        .get_mut("properties")
+        .and_then(Value::as_object_mut)
+    {
         for (name, schema) in properties {
-            let optional = !required.is_some_and(|names| names.iter().any(|item| item.as_str() == Some(name.as_str())));
+            let optional = !required.is_some_and(|names| {
+                names
+                    .iter()
+                    .any(|item| item.as_str() == Some(name.as_str()))
+            });
             if let Some(inline) = inline_query_scalar(schema, query, optional, 0) {
                 *schema = inline;
             }
@@ -1023,7 +1045,11 @@ impl Api {
                 // The origin is an identity namespace, never a traversal index.
                 // Copy normalized properties inline so generators need not
                 // interpret refs into another component's /properties member.
-                let query = embedded(&query_wire_schema(query), &format!("{base}/query/schema"), &mut components)?;
+                let query = embedded(
+                    &query_wire_schema(query),
+                    &format!("{base}/query/schema"),
+                    &mut components,
+                )?;
                 let required = query.get("required").and_then(Value::as_array);
                 if let Some(properties) = query.get("properties").and_then(Value::as_object) {
                     for (key, schema) in properties {
@@ -1039,7 +1065,9 @@ impl Api {
             headers.sort_by(|left, right| left.name().cmp(right.name()));
             for header in headers {
                 let mut schema = header.schema().clone();
-                let maximum = schema.get("maxLength").and_then(Value::as_u64)
+                let maximum = schema
+                    .get("maxLength")
+                    .and_then(Value::as_u64)
                     .unwrap_or(header.max_bytes() as u64)
                     .min(header.max_bytes() as u64);
                 schema["maxLength"] = json!(maximum);
@@ -1048,9 +1076,11 @@ impl Api {
                     &format!("{base}/headers/{}/schema", pointer_token(header.name())),
                     &mut components,
                 )?;
-                params.push(json!({"name":header.name(), "in":"header", "required":header.is_required(),
+                params.push(
+                    json!({"name":header.name(), "in":"header", "required":header.is_required(),
                     "schema":schema, "style":"simple", "explode":false,
-                    "x-apikit-single-value":true}));
+                    "x-apikit-single-value":true}),
+                );
             }
             if !params.is_empty() {
                 operation.insert("parameters".into(), json!(params));

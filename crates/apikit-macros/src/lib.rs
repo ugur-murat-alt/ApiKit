@@ -398,7 +398,10 @@ fn expand_endpoint(options: Options, func: ItemFn) -> syn::Result<Tokens> {
                 one_arg(ty)?;
             }
             Some("RequestHeader" | "OptionalRequestHeader") => {
-                headers.push((one_arg(ty)?, type_name(ty).as_deref() == Some("OptionalRequestHeader")));
+                headers.push((
+                    one_arg(ty)?,
+                    type_name(ty).as_deref() == Some("OptionalRequestHeader"),
+                ));
             }
             // Request parts are handled by Axum. Arbitrary header requirements
             // remain an explicit application contract, never inferred here.

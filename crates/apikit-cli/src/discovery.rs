@@ -10,32 +10,40 @@ pub(crate) fn extend(
     suite: TestSuite,
     factory: bool,
 ) -> Result<Value, RunnerError> {
-    let registered = suite.cases.iter().map(|case| case.id.clone()).collect::<std::collections::BTreeSet<_>>();
+    let registered = suite
+        .cases
+        .iter()
+        .map(|case| case.id.clone())
+        .collect::<std::collections::BTreeSet<_>>();
     let inventory = runner::inventory(api, suite, true)?;
     let endpoints = api.endpoints();
-    let mut tests = inventory.cases.iter().map(|case| {
-        let write_required = std::iter::once(&case.request)
-            .chain(case.setup.iter().map(|step| &step.request))
-            .chain(case.teardown.iter().map(|step| &step.request))
-            .any(|request| !matches!(request.method.as_str(), "GET" | "HEAD" | "OPTIONS"));
-        json!({
-            "id": case.id, "method": case.request.method,
-            // Never disclose query values, concrete identifiers, body/header
-            // values, skip text, credentials or assertion payloads.
-            "path": runner::find_endpoint(&endpoints, &case.request.method, &case.request.path)
-                .map(|endpoint| endpoint.path.as_str()).unwrap_or("<unmatched>"),
-            "expected": case.expected, "disabled": case.skip.is_some(),
-            "negative": !(200..300).contains(&case.expected),
-            "source": if registered.contains(&case.id) { "fixture" } else { "smoke" },
-            "depends_on": case.depends_on,
-            "setup_steps": case.setup.len(), "teardown_steps": case.teardown.len(),
-            "write_required": write_required,
-            "assertions": {
-                "json": case.checks.json.len(), "headers": case.checks.headers.len(),
-                "explicit_schema": case.checks.schema.is_some(),
-            },
+    let mut tests = inventory
+        .cases
+        .iter()
+        .map(|case| {
+            let write_required = std::iter::once(&case.request)
+                .chain(case.setup.iter().map(|step| &step.request))
+                .chain(case.teardown.iter().map(|step| &step.request))
+                .any(|request| !matches!(request.method.as_str(), "GET" | "HEAD" | "OPTIONS"));
+            json!({
+                "id": case.id, "method": case.request.method,
+                // Never disclose query values, concrete identifiers, body/header
+                // values, skip text, credentials or assertion payloads.
+                "path": runner::find_endpoint(&endpoints, &case.request.method, &case.request.path)
+                    .map(|endpoint| endpoint.path.as_str()).unwrap_or("<unmatched>"),
+                "expected": case.expected, "disabled": case.skip.is_some(),
+                "negative": !(200..300).contains(&case.expected),
+                "source": if registered.contains(&case.id) { "fixture" } else { "smoke" },
+                "depends_on": case.depends_on,
+                "setup_steps": case.setup.len(), "teardown_steps": case.teardown.len(),
+                "write_required": write_required,
+                "assertions": {
+                    "json": case.checks.json.len(), "headers": case.checks.headers.len(),
+                    "explicit_schema": case.checks.schema.is_some(),
+                },
+            })
         })
-    }).collect::<Vec<_>>();
+        .collect::<Vec<_>>();
     tests.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
     document["tests"] = json!({
         "fixture_version": inventory.fixture_version,
@@ -93,11 +101,23 @@ mod tests {
         );
         let secret = "INVENTORY_PRIVATE_TOKEN";
         let mut request = RequestSpec::new("GET", format!("/items/secret-id?token={secret}"));
-        request.headers.insert("authorization".into(), HeaderSource::Env { env: secret.into() });
+        request.headers.insert(
+            "authorization".into(),
+            HeaderSource::Env { env: secret.into() },
+        );
         let mut case = TestFixture::new("items.one", request, 200);
         case.checks.json.insert("/secret".into(), json!(secret));
-        case.teardown.push(FixtureStep::new(RequestSpec::new("DELETE", "/items/secret-id"), 204));
-        let document = extend(api.inventory().unwrap(), &api, TestSuite::new().case(case), true).unwrap();
+        case.teardown.push(FixtureStep::new(
+            RequestSpec::new("DELETE", "/items/secret-id"),
+            204,
+        ));
+        let document = extend(
+            api.inventory().unwrap(),
+            &api,
+            TestSuite::new().case(case),
+            true,
+        )
+        .unwrap();
         let text = document.to_string();
         assert!(!text.contains(secret));
         assert!(!text.contains("secret-id"));

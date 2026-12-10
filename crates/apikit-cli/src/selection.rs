@@ -160,7 +160,14 @@ fn shared(path: &str) -> bool {
         || path.split('/').any(|part| {
             matches!(
                 part,
-                "middleware" | "resources" | "policies" | "config" | "auth" | ".cargo" | ".github" | "migrations"
+                "middleware"
+                    | "resources"
+                    | "policies"
+                    | "config"
+                    | "auth"
+                    | ".cargo"
+                    | ".github"
+                    | "migrations"
             )
         })
         || matches!(

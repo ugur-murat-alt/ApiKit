@@ -525,7 +525,15 @@ mod tests {
         }
         fn headers<const KIND: u8>() -> Vec<apikit::HeaderContract> {
             apikit::Api::new("Header preflight")
-                .route(apikit::Endpoint::new(apikit::HttpMethod::Get, "/", apikit::Access::Public, 200), || async {})
+                .route(
+                    apikit::Endpoint::new(
+                        apikit::HttpMethod::Get,
+                        "/",
+                        apikit::Access::Public,
+                        200,
+                    ),
+                    || async {},
+                )
                 .request_header::<FixtureHeader<KIND>>(apikit::HttpMethod::Get, "/")
                 .request_headers(apikit::HttpMethod::Get, "/")
         }

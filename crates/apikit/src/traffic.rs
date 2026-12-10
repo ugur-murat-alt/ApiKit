@@ -538,11 +538,25 @@ impl TrafficConfig {
         });
         #[cfg(feature = "rate-limit")]
         {
-            result["global_rate_limit"] = self.global.as_ref().map(RateRule::inventory).unwrap_or(serde_json::Value::Null);
-            result["principal_rate_limit"] = self.principal.as_ref().map(RateRule::inventory).unwrap_or(serde_json::Value::Null);
-            let mut profiles = self.profiles.iter().map(|(name, rule)| serde_json::json!({
-                "name": name, "rate_limit": rule.inventory(),
-            })).collect::<Vec<_>>();
+            result["global_rate_limit"] = self
+                .global
+                .as_ref()
+                .map(RateRule::inventory)
+                .unwrap_or(serde_json::Value::Null);
+            result["principal_rate_limit"] = self
+                .principal
+                .as_ref()
+                .map(RateRule::inventory)
+                .unwrap_or(serde_json::Value::Null);
+            let mut profiles = self
+                .profiles
+                .iter()
+                .map(|(name, rule)| {
+                    serde_json::json!({
+                        "name": name, "rate_limit": rule.inventory(),
+                    })
+                })
+                .collect::<Vec<_>>();
             profiles.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
             result["policy_rate_limits"] = serde_json::json!(profiles);
         }

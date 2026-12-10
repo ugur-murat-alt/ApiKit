@@ -34,8 +34,11 @@ introducing another application lifecycle or test runner.
 3. **Reuse launcher ownership.** `build` selects the exact successful Cargo
    artifact. `dev` reuses bounded source snapshots and debounce behavior, owns
    one server child at a time and stops/reaps it before replacement. A failed
-   build never launches a stale artifact. Existing full-suite `watch` semantics,
-   conservative changed selection and superseded-result handling are retained.
+   build never launches a stale artifact. This increment retained full-suite
+   `watch`, conservative changed selection and superseded-result handling.
+   [ADR 0021](0021-developer-agent-discovery.md) later supersedes the always-full
+   rule: watch forwards accumulated changes after initial successful full
+   coverage, using that same selector and preserving its fallback rules.
    In the integrated revision, Unix server cleanup has a configurable bounded
    grace (60 seconds by default), covering default server/request drain, task and
    resource budgets. Stdout remains drained while cleanup runs. Forced cutoff,

@@ -40,7 +40,9 @@ mod tests {
             let input =
                 serde_json::from_value(json!({"items":[{"product_id":PRODUCT,"quantity":2}]}))
                     .unwrap();
-            let created = default_api::create_order(&config, "rust-sdk-order", input).await.unwrap();
+            let created = default_api::create_order(&config, "rust-sdk-order", input)
+                .await
+                .unwrap();
             assert_eq!(created.total_minor, 200);
             assert_eq!(created.status, "confirmed");
             let read = default_api::get_order(&config, &created.id).await.unwrap();
@@ -48,7 +50,9 @@ mod tests {
             let again =
                 serde_json::from_value(json!({"items":[{"product_id":PRODUCT,"quantity":2}]}))
                     .unwrap();
-            let replay = default_api::create_order(&config, "rust-sdk-order", again).await.unwrap();
+            let replay = default_api::create_order(&config, "rust-sdk-order", again)
+                .await
+                .unwrap();
             assert_eq!(replay.id, created.id);
             assert_eq!(
                 default_api::get_product(&config, PRODUCT)

@@ -56,7 +56,9 @@ impl<S: Send + Sync, H: HeaderSpec> FromRequestParts<S> for RequestHeader<H> {
             Some(value) => value.0,
             None => decode::<H>(&parts.headers, true)?,
         };
-        value.map(Self).ok_or_else(|| H::rejection(HeaderRejection::Missing))
+        value
+            .map(Self)
+            .ok_or_else(|| H::rejection(HeaderRejection::Missing))
     }
 }
 
@@ -119,13 +121,21 @@ fn decode<H: HeaderSpec>(headers: &HeaderMap, required: bool) -> ApiResult<Optio
     let all = headers.get_all(name);
     let mut values = all.iter();
     let Some(value) = values.next() else {
-        return if required { Err(H::rejection(HeaderRejection::Missing)) } else { Ok(None) };
+        return if required {
+            Err(H::rejection(HeaderRejection::Missing))
+        } else {
+            Ok(None)
+        };
     };
     if values.next().is_some() || value.as_bytes().len() > H::MAX_BYTES {
         return Err(H::rejection(HeaderRejection::Invalid));
     }
-    let value = value.to_str().map_err(|_| H::rejection(HeaderRejection::Invalid))?;
-    H::parse(value).map(Some).map_err(|_| H::rejection(HeaderRejection::Invalid))
+    let value = value
+        .to_str()
+        .map_err(|_| H::rejection(HeaderRejection::Invalid))?;
+    H::parse(value)
+        .map(Some)
+        .map_err(|_| H::rejection(HeaderRejection::Invalid))
 }
 
 /// Read-only metadata for one registered header, with no runtime value or parser.

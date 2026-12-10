@@ -11,6 +11,26 @@ claimed. Exact CI results and genuine formatting/snapshot corrections will be
 recorded below after execution. Prior PR #20 results are historical evidence.
 No merge, release, performance-target or production-readiness claim is made.
 
+### Initial candidate 841ba09
+
+[PR #22](https://github.com/ugur-murat-alt/ApiKit/pull/22) starts from the merged
+PR #20 tree. The initial [Rust source gate](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48636100685)
+and [reference source gate](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48636100696)
+passed locked resolution and failed formatting. Dependent tests were skipped,
+not passed. Genuine formatting artifacts were reviewed and imported; their ZIP
+SHA-256 values are `00e1b060c3618ba18deb62469e9f76e701f2727e1eb83d59c4dc7ddcb00ccb1b`
+and `9b625320785d6eb7da8b3bff4af51273b8b9c275d3e2ae3745268c2878f47e95`.
+
+The [Contract/SDK run](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48636101379)
+compiled the registry app, generated and compiled both actual SDKs, and passed
+real quickstart calls including typed required/optional headers and referenced
+query scalars/enums. Its only failing step was the committed snapshot drift.
+The exact exported snapshot is adopted with SHA-256
+`99b2c6c71cc93b8d72895e4ed9ab104eabf76073304647badcf9081fc052d558`.
+This is partial workflow evidence, not a green final workflow or orders acceptance.
+The performance source job passed its 23 Python regressions and locked dependency
+check, then stopped on formatting; no measurement is claimed for that run.
+
 ## Historical integration — PRs #17, #18 and #19
 
 Integration branch: `integration/pr-17-18-19`; base main:

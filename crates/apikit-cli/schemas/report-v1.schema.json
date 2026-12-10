@@ -2,184 +2,55 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "APIKit CLI report envelope v1",
   "type": "object",
-  "required": [
-    "report_version",
-    "command",
-    "ok",
-    "exit_code"
-  ],
+  "required": ["report_version", "command", "ok", "exit_code"],
   "properties": {
-    "report_version": {
-      "const": 1
-    },
-    "command": {
-      "type": "string",
-      "minLength": 1
-    },
-    "ok": {
-      "type": "boolean"
-    },
-    "exit_code": {
-      "type": "integer",
-      "minimum": 0,
-      "maximum": 3
-    },
-    "error": {
-      "type": "string"
-    },
-    "diagnostics": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/diagnostic"
-      }
-    }
+    "report_version": {"const": 1},
+    "command": {"type": "string", "minLength": 1},
+    "ok": {"type": "boolean"},
+    "exit_code": {"type": "integer", "minimum": 0, "maximum": 3},
+    "error": {"type": "string"},
+    "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}}
   },
   "allOf": [
     {
-      "if": {
-        "properties": {
-          "exit_code": {
-            "const": 0
-          }
-        }
-      },
-      "then": {
-        "properties": {
-          "ok": {
-            "const": true
-          }
-        }
-      },
-      "else": {
-        "properties": {
-          "ok": {
-            "const": false
-          }
-        }
-      }
+      "if": {"properties": {"exit_code": {"const": 0}}},
+      "then": {"properties": {"ok": {"const": true}}},
+      "else": {"properties": {"ok": {"const": false}}}
     },
     {
-      "if": {
-        "required": [
-          "error"
-        ]
-      },
-      "then": {
-        "properties": {
-          "ok": {
-            "const": false
-          },
-          "exit_code": {
-            "minimum": 1
-          }
-        }
-      }
+      "if": {"required": ["error"]},
+      "then": {"properties": {"ok": {"const": false}, "exit_code": {"minimum": 1}}}
     },
     {
-      "if": {
-        "properties": {
-          "command": {
-            "const": "test"
-          }
-        },
-        "required": [
-          "cases"
-        ]
-      },
+      "if": {"properties": {"command": {"const": "test"}}, "required": ["cases"]},
       "then": {
-        "required": [
-          "mode",
-          "isolation",
-          "passed",
-          "failed",
-          "assertion_failed",
-          "runtime_errors",
-          "skipped",
-          "total",
-          "inventory_total",
-          "filtered",
-          "selection",
-          "cases"
-        ],
+        "required": ["mode", "isolation", "passed", "failed", "assertion_failed", "runtime_errors", "skipped", "total", "inventory_total", "filtered", "selection", "cases"],
         "properties": {
-          "mode": {
-            "enum": [
-              "in_process",
-              "loopback_http",
-              "live_http"
-            ]
-          },
-          "isolation": {
-            "enum": [
-              "per_case",
-              "shared",
-              "remote_unverified"
-            ]
-          },
-          "target": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 64
-          },
-          "passed": {
-            "$ref": "#/$defs/count"
-          },
-          "failed": {
-            "$ref": "#/$defs/count"
-          },
-          "assertion_failed": {
-            "$ref": "#/$defs/count"
-          },
-          "runtime_errors": {
-            "$ref": "#/$defs/count"
-          },
-          "skipped": {
-            "$ref": "#/$defs/count"
-          },
-          "total": {
-            "$ref": "#/$defs/count"
-          },
-          "inventory_total": {
-            "$ref": "#/$defs/count"
-          },
-          "filtered": {
-            "$ref": "#/$defs/count"
-          },
+          "mode": {"enum": ["in_process", "loopback_http", "live_http"]},
+          "isolation": {"enum": ["per_case", "shared", "remote_unverified"]},
+          "target": {"type": "string", "minLength": 1, "maxLength": 64},
+          "passed": {"$ref": "#/$defs/count"},
+          "failed": {"$ref": "#/$defs/count"},
+          "assertion_failed": {"$ref": "#/$defs/count"},
+          "runtime_errors": {"$ref": "#/$defs/count"},
+          "skipped": {"$ref": "#/$defs/count"},
+          "total": {"$ref": "#/$defs/count"},
+          "inventory_total": {"$ref": "#/$defs/count"},
+          "filtered": {"$ref": "#/$defs/count"},
           "selection": {
             "type": "object",
-            "required": [
-              "strategy",
-              "reason",
-              "selected"
-            ],
+            "required": ["strategy", "reason", "selected"],
             "properties": {
-              "strategy": {
-                "enum": [
-                  "all",
-                  "changed",
-                  "explicit"
-                ]
-              },
-              "reason": {
-                "type": "string"
-              },
-              "selected": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              }
+              "strategy": {"enum": ["all", "changed", "explicit"]},
+              "reason": {"type": "string"},
+              "selected": {"type": "array", "items": {"type": "string"}}
             }
           },
-          "cases": {
-            "type": "array",
-            "items": {
-              "$ref": "#/$defs/case"
-            }
-          }
+          "cases": {"type": "array", "items": {"$ref": "#/$defs/case"}}
         }
       }
-    },
+    }
+    ,
     {
       "if": {
         "properties": {
@@ -244,220 +115,6 @@
     }
   ],
   "$defs": {
-    "count": {
-      "type": "integer",
-      "minimum": 0
-    },
-    "step": {
-      "type": "object",
-      "required": [
-        "index",
-        "result",
-        "expected",
-        "actual",
-        "duration_ms",
-        "failures",
-        "lifecycle_errors",
-        "reason",
-        "error_code"
-      ],
-      "properties": {
-        "index": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 16
-        },
-        "result": {
-          "enum": [
-            "passed",
-            "failed",
-            "runtime_error",
-            "skipped"
-          ]
-        },
-        "expected": {
-          "type": "integer",
-          "minimum": 100,
-          "maximum": 599
-        },
-        "actual": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "minimum": 100,
-          "maximum": 599
-        },
-        "duration_ms": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0
-        },
-        "failures": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "lifecycle_errors": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "reason": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "error_code": {
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      }
-    },
-    "case": {
-      "type": "object",
-      "required": [
-        "id",
-        "method",
-        "path",
-        "expected",
-        "actual",
-        "duration_ms",
-        "request_id",
-        "result",
-        "reason",
-        "failures",
-        "lifecycle_errors"
-      ],
-      "properties": {
-        "id": {
-          "type": "string",
-          "minLength": 1
-        },
-        "method": {
-          "enum": [
-            "GET",
-            "HEAD",
-            "OPTIONS",
-            "POST",
-            "PUT",
-            "PATCH",
-            "DELETE"
-          ]
-        },
-        "path": {
-          "type": "string"
-        },
-        "expected": {
-          "type": "integer",
-          "minimum": 100,
-          "maximum": 599
-        },
-        "actual": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "minimum": 100,
-          "maximum": 599
-        },
-        "duration_ms": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0
-        },
-        "request_id": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "result": {
-          "enum": [
-            "passed",
-            "failed",
-            "runtime_error",
-            "skipped"
-          ]
-        },
-        "reason": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "failures": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "lifecycle_errors": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "error_code": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "hint": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "setup": {
-          "type": "array",
-          "maxItems": 16,
-          "items": {
-            "$ref": "#/$defs/step"
-          }
-        },
-        "teardown": {
-          "type": "array",
-          "maxItems": 16,
-          "items": {
-            "$ref": "#/$defs/step"
-          }
-        },
-        "trace": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "required": [
-              "stage",
-              "outcome",
-              "elapsed_ms"
-            ],
-            "properties": {
-              "stage": {
-                "type": "string"
-              },
-              "outcome": {
-                "type": "string"
-              },
-              "elapsed_ms": {
-                "type": "number",
-                "minimum": 0
-              }
-            }
-          }
-        }
-      }
-    },
     "diagnostic": {
       "type": "object",
       "required": [
@@ -486,6 +143,47 @@
         "subject": {
           "type": "string"
         }
+      }
+    },
+    "count": {"type": "integer", "minimum": 0},
+    "step": {
+      "type": "object",
+      "required": ["index", "result", "expected", "actual", "duration_ms", "failures", "lifecycle_errors", "reason", "error_code"],
+      "properties": {
+        "index": {"type": "integer", "minimum": 1, "maximum": 16},
+        "result": {"enum": ["passed", "failed", "runtime_error", "skipped"]},
+        "expected": {"type": "integer", "minimum": 100, "maximum": 599},
+        "actual": {"type": ["integer", "null"], "minimum": 100, "maximum": 599},
+        "duration_ms": {"type": ["number", "null"], "minimum": 0},
+        "failures": {"type": "array", "items": {"type": "string"}},
+        "lifecycle_errors": {"type": "array", "items": {"type": "string"}},
+        "reason": {"type": ["string", "null"]},
+        "error_code": {"type": ["string", "null"]}
+      }
+    },
+    "case": {
+      "type": "object",
+      "required": ["id", "method", "path", "expected", "actual", "duration_ms", "request_id", "result", "reason", "failures", "lifecycle_errors"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "method": {"enum": ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"]},
+        "path": {"type": "string"},
+        "expected": {"type": "integer", "minimum": 100, "maximum": 599},
+        "actual": {"type": ["integer", "null"], "minimum": 100, "maximum": 599},
+        "duration_ms": {"type": ["number", "null"], "minimum": 0},
+        "request_id": {"type": ["string", "null"]},
+        "result": {"enum": ["passed", "failed", "runtime_error", "skipped"]},
+        "reason": {"type": ["string", "null"]},
+        "failures": {"type": "array", "items": {"type": "string"}},
+        "lifecycle_errors": {"type": "array", "items": {"type": "string"}},
+        "error_code": {"type": ["string", "null"]},
+        "hint": {"type": ["string", "null"]},
+        "setup": {"type": "array", "maxItems": 16, "items": {"$ref": "#/$defs/step"}},
+        "teardown": {"type": "array", "maxItems": 16, "items": {"$ref": "#/$defs/step"}},
+        "trace": {"type": "array", "items": {
+          "type": "object", "required": ["stage", "outcome", "elapsed_ms"],
+          "properties": {"stage": {"type": "string"}, "outcome": {"type": "string"}, "elapsed_ms": {"type": "number", "minimum": 0}}
+        }}
       }
     }
   }

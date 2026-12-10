@@ -124,9 +124,8 @@ fn regular_file(path: &Path, kind: &'static str) -> Result<PathBuf, LaunchError>
             "bench requires an existing regular local harness and compiled fixture binaries",
         ));
     }
-    path.canonicalize().map_err(|_| {
-        LaunchError::runtime(kind, "could not resolve a bench input file")
-    })
+    path.canonicalize()
+        .map_err(|_| LaunchError::runtime(kind, "could not resolve a bench input file"))
 }
 
 fn arguments(args: &BenchArgs, variants: &[(String, PathBuf)]) -> Vec<OsString> {
@@ -165,8 +164,25 @@ fn arguments(args: &BenchArgs, variants: &[(String, PathBuf)]) -> Vec<OsString> 
 
 fn expected_runs(args: &BenchArgs) -> usize {
     let per_variant = match args.mode {
-        Mode::Compare => args.trials as usize * if args.quick { 1 } else if args.active { 4 } else { 5 },
-        Mode::Allocations => if args.quick { 1 } else if args.active { 4 } else { 2 },
+        Mode::Compare => {
+            args.trials as usize
+                * if args.quick {
+                    1
+                } else if args.active {
+                    4
+                } else {
+                    5
+                }
+        }
+        Mode::Allocations => {
+            if args.quick {
+                1
+            } else if args.active {
+                4
+            } else {
+                2
+            }
+        }
         Mode::Instructions => 1,
     };
     per_variant * args.variant.len()
@@ -176,15 +192,21 @@ pub(super) async fn run(launch: &Launch) -> Result<u8, LaunchError> {
     let args = match BenchArgs::try_parse_from(&launch.args) {
         Ok(args) => args,
         Err(error) if error.kind() == clap::error::ErrorKind::DisplayHelp => {
-            error.print().map_err(|_| {
-                LaunchError::runtime("stdout_failed", "could not write bench help")
-            })?;
+            error
+                .print()
+                .map_err(|_| LaunchError::runtime("stdout_failed", "could not write bench help"))?;
             return Ok(0);
         }
-        Err(_) => return Err(LaunchError::usage("invalid bench arguments; use bench --help")),
+        Err(_) => {
+            return Err(LaunchError::usage(
+                "invalid bench arguments; use bench --help",
+            ))
+        }
     };
     if launch.binary.is_some() {
-        return Err(LaunchError::usage("bench uses --variant fixture binaries, not --bin"));
+        return Err(LaunchError::usage(
+            "bench uses --variant fixture binaries, not --bin",
+        ));
     }
     let variants = validate(&args)?;
     let command_args = arguments(&args, &variants);
@@ -194,20 +216,35 @@ pub(super) async fn run(launch: &Launch) -> Result<u8, LaunchError> {
         "performance_acceptance":"not_implied","expected_runs":expected_runs(&args)});
     if args.plan {
         report["program"] = "python3".into();
-        report["arguments"] = json!(command_args.iter().map(|value| value.to_string_lossy()).collect::<Vec<_>>());
+        report["arguments"] = json!(command_args
+            .iter()
+            .map(|value| value.to_string_lossy())
+            .collect::<Vec<_>>());
     } else {
         if !cfg!(target_os = "linux") {
-            return Err(LaunchError::usage("bench measurement currently requires Linux /proc"));
+            return Err(LaunchError::usage(
+                "bench measurement currently requires Linux /proc",
+            ));
         }
-        if let Some(parent) = args.out.parent().filter(|path| !path.as_os_str().is_empty()) {
+        if let Some(parent) = args
+            .out
+            .parent()
+            .filter(|path| !path.as_os_str().is_empty())
+        {
             std::fs::create_dir_all(parent).map_err(|_| {
-                LaunchError::runtime("bench_output_failed", "could not create the bench output parent")
+                LaunchError::runtime(
+                    "bench_output_failed",
+                    "could not create the bench output parent",
+                )
             })?;
         }
         // create_dir, rather than create_dir_all, also closes the preflight race
         // with another measurement claiming the same result directory.
         std::fs::create_dir(&args.out).map_err(|_| {
-            LaunchError::runtime("bench_output_failed", "could not reserve a new bench output directory")
+            LaunchError::runtime(
+                "bench_output_failed",
+                "could not reserve a new bench output directory",
+            )
         })?;
         let mut command = Command::new("python3");
         command.args(&command_args);
@@ -229,21 +266,40 @@ pub(super) async fn run(launch: &Launch) -> Result<u8, LaunchError> {
         }
         let result_path = args.out.join(args.mode.report());
         let file = std::fs::File::open(&result_path).map_err(|_| {
-            LaunchError::runtime("bench_report_missing", "benchmark harness produced no measurement report")
+            LaunchError::runtime(
+                "bench_report_missing",
+                "benchmark harness produced no measurement report",
+            )
         })?;
         let mut bytes = Vec::new();
-        file.take(APP_OUTPUT_LIMIT as u64 + 1).read_to_end(&mut bytes).map_err(|_| {
-            LaunchError::runtime("bench_report_invalid", "could not read benchmark measurements")
-        })?;
+        file.take(APP_OUTPUT_LIMIT as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| {
+                LaunchError::runtime(
+                    "bench_report_invalid",
+                    "could not read benchmark measurements",
+                )
+            })?;
         let measurement: Value = if bytes.len() <= APP_OUTPUT_LIMIT {
             serde_json::from_slice(&bytes).ok()
         } else {
             None
-        }.ok_or_else(|| LaunchError::runtime("bench_report_invalid", "benchmark report is oversized or invalid JSON"))?;
+        }
+        .ok_or_else(|| {
+            LaunchError::runtime(
+                "bench_report_invalid",
+                "benchmark report is oversized or invalid JSON",
+            )
+        })?;
         if measurement["schema_version"] != 2
-            || measurement["runs"].as_array().is_none_or(|runs| runs.len() != expected_runs(&args))
+            || measurement["runs"]
+                .as_array()
+                .is_none_or(|runs| runs.len() != expected_runs(&args))
         {
-            return Err(LaunchError::runtime("bench_report_incomplete", "benchmark report is incomplete or has an unsupported schema"));
+            return Err(LaunchError::runtime(
+                "bench_report_incomplete",
+                "benchmark report is incomplete or has an unsupported schema",
+            ));
         }
         report["executed"] = true.into();
         report["measurement_schema_version"] = 2.into();
@@ -281,7 +337,10 @@ mod tests {
         assert!(forwarded.contains(&OsString::from("--active")));
         assert_eq!(expected_runs(&args), 1);
         assert_eq!(expected_runs(&parse(&[])), 45);
-        assert_eq!(expected_runs(&parse(&["--mode", "allocations", "--active"])), 4);
+        assert_eq!(
+            expected_runs(&parse(&["--mode", "allocations", "--active"])),
+            4
+        );
         assert_eq!(expected_runs(&parse(&["--mode", "instructions"])), 1);
     }
 
@@ -294,6 +353,15 @@ mod tests {
         ] {
             assert_eq!(validate(&parse(&extra)).unwrap_err().code, 2);
         }
-        assert!(BenchArgs::try_parse_from(["bench", "--variant", "x=path", "--out", "out", "--trials", "0"]).is_err());
+        assert!(BenchArgs::try_parse_from([
+            "bench",
+            "--variant",
+            "x=path",
+            "--out",
+            "out",
+            "--trials",
+            "0"
+        ])
+        .is_err());
     }
 }

@@ -50,7 +50,11 @@ impl std::fmt::Display for Diagnostic {
         if let Some(subject) = &self.subject {
             write!(f, " ({subject})")?;
         }
-        write!(f, "\n  Fix: {}\n  Contract: {}", self.remediation, self.contract)
+        write!(
+            f,
+            "\n  Fix: {}\n  Contract: {}",
+            self.remediation, self.contract
+        )
     }
 }
 
@@ -128,9 +132,19 @@ fn configuration_diagnostic(message: &str) -> Diagnostic {
     {
         ("AK_POLICY_LIMIT", "A configured budget is zero, out of range or wider than its parent.", "docs/V0.2-GUIDE.md", "Use positive bounded Config/LifecycleConfig values; policy and endpoint limits may only tighten their parent.")
     } else if message.starts_with("unknown policy:") {
-        ("AK_POLICY_MISSING", "An endpoint names an unregistered policy.", "docs/V0.2-GUIDE.md", "Register the PolicyProfile with Api::policy or correct the endpoint's policy name.")
+        (
+            "AK_POLICY_MISSING",
+            "An endpoint names an unregistered policy.",
+            "docs/V0.2-GUIDE.md",
+            "Register the PolicyProfile with Api::policy or correct the endpoint's policy name.",
+        )
     } else if message.starts_with("access mismatch for policy") {
-        ("AK_POLICY_ACCESS", "Endpoint and named policy declare different access requirements.", "docs/AUTHENTICATION.md", "Make endpoint and profile access agree without weakening the required authorization.")
+        (
+            "AK_POLICY_ACCESS",
+            "Endpoint and named policy declare different access requirements.",
+            "docs/AUTHENTICATION.md",
+            "Make endpoint and profile access agree without weakening the required authorization.",
+        )
     } else if message.starts_with("protected endpoint without authorizer") {
         ("AK_AUTH_PROVIDER", "A protected endpoint has no verifier or authorizer.", "docs/AUTHENTICATION.md", "Install the intended Authenticator or compatible Authorizer; keep the protected Access declaration.")
     } else if message.starts_with("principal policy requires")
@@ -149,9 +163,12 @@ fn configuration_diagnostic(message: &str) -> Diagnostic {
         ("AK_FIXTURE_ROUTE", "A smoke request does not select its declared endpoint.", "docs/CLI-RUNNER.md", "Use a concrete path that resolves to this endpoint and does not select a more specific route.")
     } else if message.contains("header contract") || message.contains("request header") {
         ("AK_HEADER_CONTRACT", "A typed request-header declaration is invalid.", "docs/CONTRACT-TOOLING.md", "Register headers on an existing route using unique allowed names and a bounded string-wire HeaderSpec; keep authentication in the verifier.")
-    } else if message.contains("schema") || message.contains("contract")
-        || message.contains("operation") || message.contains("deprecation")
-        || message.contains("version") || message.starts_with("expected success")
+    } else if message.contains("schema")
+        || message.contains("contract")
+        || message.contains("operation")
+        || message.contains("deprecation")
+        || message.contains("version")
+        || message.starts_with("expected success")
     {
         ("AK_CONTRACT_INVALID", "The registered API contract is invalid or unsupported.", "docs/CONTRACT-TOOLING.md", "Check unique operation IDs, status/media schemas, local schema references, path/query types and version/deprecation declarations.")
     } else {
@@ -178,7 +195,12 @@ pub fn health_diagnostic(status: ProbeStatus) -> Option<Diagnostic> {
         ProbeStatus::StartupFailed => ("AK_HEALTH_STARTUP", "This resource failed during startup.", "Check the resource configuration and dependency availability; optional startup failure is not healthy."),
         ProbeStatus::Unhealthy => ("AK_HEALTH_UNHEALTHY", "The resource reported unhealthy.", "Inspect redacted adapter logs and dependency state; repair the dependency before rerunning doctor."),
     };
-    Some(Diagnostic::new(code, message, "docs/CORE-LIFECYCLE.md", fix))
+    Some(Diagnostic::new(
+        code,
+        message,
+        "docs/CORE-LIFECYCLE.md",
+        fix,
+    ))
 }
 
 /// Complete Cargo feature names, checked against the manifest by a regression.
@@ -190,10 +212,27 @@ pub fn features() -> Vec<Value> {
         };
     }
     describe!(
-        "auth-api-key", "auth-jwt", "auth-oidc", "cache", "cache-layered",
-        "cache-memory", "cache-redis", "default", "http-cache", "http-client",
-        "idempotency", "macros", "mysql", "opentelemetry", "postgres", "prometheus",
-        "rate-limit", "schema-validation", "sql-migrate", "sqlite", "traffic",
+        "auth-api-key",
+        "auth-jwt",
+        "auth-oidc",
+        "cache",
+        "cache-layered",
+        "cache-memory",
+        "cache-redis",
+        "default",
+        "http-cache",
+        "http-client",
+        "idempotency",
+        "macros",
+        "mysql",
+        "opentelemetry",
+        "postgres",
+        "prometheus",
+        "rate-limit",
+        "schema-validation",
+        "sql-migrate",
+        "sqlite",
+        "traffic",
     )
 }
 
@@ -204,7 +243,10 @@ pub(crate) fn schemas(document: &Value) -> Vec<Value> {
         value.replace('~', "~0").replace('/', "~1")
     }
     let mut result = Vec::new();
-    if let Some(components) = document.pointer("/components/schemas").and_then(Value::as_object) {
+    if let Some(components) = document
+        .pointer("/components/schemas")
+        .and_then(Value::as_object)
+    {
         for (name, schema) in components {
             result.push(json!({"location": format!("/components/schemas/{}", token(name)), "kind": "component", "schema": schema}));
         }
@@ -214,14 +256,18 @@ pub(crate) fn schemas(document: &Value) -> Vec<Value> {
             if let Some(methods) = methods.as_object() {
                 for (method, operation) in methods {
                     let base = format!("/paths/{}/{method}", token(path));
-                    if let Some(parameters) = operation.get("parameters").and_then(Value::as_array) {
+                    if let Some(parameters) = operation.get("parameters").and_then(Value::as_array)
+                    {
                         for (index, parameter) in parameters.iter().enumerate() {
                             if let Some(schema) = parameter.get("schema") {
                                 result.push(json!({"location": format!("{base}/parameters/{index}/schema"), "kind": parameter["in"], "schema": schema}));
                             }
                         }
                     }
-                    if let Some(content) = operation.pointer("/requestBody/content").and_then(Value::as_object) {
+                    if let Some(content) = operation
+                        .pointer("/requestBody/content")
+                        .and_then(Value::as_object)
+                    {
                         for (media, value) in content {
                             if let Some(schema) = value.get("schema") {
                                 result.push(json!({"location": format!("{base}/requestBody/content/{}/schema", token(media)), "kind": "request_body", "schema": schema}));
@@ -230,7 +276,9 @@ pub(crate) fn schemas(document: &Value) -> Vec<Value> {
                     }
                     if let Some(responses) = operation.get("responses").and_then(Value::as_object) {
                         for (status, response) in responses {
-                            if let Some(content) = response.get("content").and_then(Value::as_object) {
+                            if let Some(content) =
+                                response.get("content").and_then(Value::as_object)
+                            {
                                 for (media, value) in content {
                                     if let Some(schema) = value.get("schema") {
                                         result.push(json!({"location": format!("{base}/responses/{status}/content/{}/schema", token(media)), "kind": "response_body", "schema": schema}));

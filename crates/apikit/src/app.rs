@@ -632,7 +632,9 @@ impl Api {
             self.header_registration_error = Some("duplicate or excessive request headers");
             return self;
         }
-        route.headers.push(crate::headers::RegisteredHeader::new::<H>(required));
+        route
+            .headers
+            .push(crate::headers::RegisteredHeader::new::<H>(required));
         self
     }
 
@@ -645,7 +647,13 @@ impl Api {
         self.routes
             .iter()
             .find(|route| route.endpoint.method == method && route.endpoint.path == path)
-            .map(|route| route.headers.iter().map(|header| header.contract.clone()).collect())
+            .map(|route| {
+                route
+                    .headers
+                    .iter()
+                    .map(|header| header.contract.clone())
+                    .collect()
+            })
             .unwrap_or_default()
     }
 
@@ -691,9 +699,7 @@ impl Api {
     pub fn inventory(&self) -> Result<serde_json::Value, AppError> {
         let document = self.openapi()?;
         let mut endpoints = self.endpoints();
-        endpoints.sort_by(|a, b| {
-            (&a.path, a.method.as_str()).cmp(&(&b.path, b.method.as_str()))
-        });
+        endpoints.sort_by(|a, b| (&a.path, a.method.as_str()).cmp(&(&b.path, b.method.as_str())));
         let mut profiles = self
             .policies
             .iter()
@@ -708,11 +714,17 @@ impl Api {
         profiles.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
         let mut policies = Vec::new();
         for endpoint in &endpoints {
-            let route = self.routes.iter().find(|route| {
-                route.endpoint.method == endpoint.method && route.endpoint.path == endpoint.path
-            }).expect("checked route remains registered");
+            let route = self
+                .routes
+                .iter()
+                .find(|route| {
+                    route.endpoint.method == endpoint.method && route.endpoint.path == endpoint.path
+                })
+                .expect("checked route remains registered");
             let profile = endpoint.policy.as_ref().and_then(|name| {
-                self.policies.iter().find(|(registered, _)| registered == name)
+                self.policies
+                    .iter()
+                    .find(|(registered, _)| registered == name)
                     .map(|(_, profile)| profile)
             });
             let limits = resolve_limits(&self.config, profile, route.limits)?;
@@ -743,14 +755,21 @@ impl Api {
         #[cfg(not(feature = "schema-validation"))]
         let schema_validation = false;
         #[cfg(feature = "traffic")]
-        let traffic = self.traffic.as_ref().map(crate::traffic::TrafficConfig::inventory);
+        let traffic = self
+            .traffic
+            .as_ref()
+            .map(crate::traffic::TrafficConfig::inventory);
         #[cfg(not(feature = "traffic"))]
         let traffic: Option<serde_json::Value> = None;
-        let endpoint_inventory = endpoints.iter().map(|endpoint| {
-            let mut entry = json!(endpoint);
-            entry["request_headers"] = json!(self.request_headers(endpoint.method, &endpoint.path));
-            entry
-        }).collect::<Vec<_>>();
+        let endpoint_inventory = endpoints
+            .iter()
+            .map(|endpoint| {
+                let mut entry = json!(endpoint);
+                entry["request_headers"] =
+                    json!(self.request_headers(endpoint.method, &endpoint.path));
+                entry
+            })
+            .collect::<Vec<_>>();
         Ok(json!({
             "inventory_version": crate::discovery::INVENTORY_VERSION,
             "api": {"name": self.name, "version": self.version, "apikit_version": env!("CARGO_PKG_VERSION")},
@@ -1078,8 +1097,12 @@ impl Api {
                 authenticator: self.authenticator.clone(),
                 authorization: route.authorization.clone(),
                 headers: (!route.headers.is_empty()).then(|| {
-                    route.headers.iter().map(crate::headers::RegisteredHeader::prepare)
-                        .collect::<Vec<_>>().into()
+                    route
+                        .headers
+                        .iter()
+                        .map(crate::headers::RegisteredHeader::prepare)
+                        .collect::<Vec<_>>()
+                        .into()
                 }),
                 metrics: None,
                 deprecation: endpoint

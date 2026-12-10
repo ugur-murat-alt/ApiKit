@@ -47,7 +47,7 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Discover endpoints, resources, features, policies, schemas and tests without I/O.
+    /// Discover endpoint, resource, feature, policy, schema and test metadata without startup.
     Discover {
         #[arg(long)]
         json: bool,
@@ -336,16 +336,34 @@ fn fail_diagnostics(
     // Preserve the v1 generic error_code/hint contract. Specific codes are
     // additive entries in diagnostics, not a replacement of existing fields.
     let (code, hint) = match exit {
-        1 => ("validation_failed", "Inspect the declared contract and assertion results."),
-        2 => ("invalid_or_incomplete_input", "Check command options, fixture coverage and credential references; use --help."),
-        _ => ("runtime_failure", "Inspect resource, network or process availability; a timeout does not imply rollback."),
+        1 => (
+            "validation_failed",
+            "Inspect the declared contract and assertion results.",
+        ),
+        2 => (
+            "invalid_or_incomplete_input",
+            "Check command options, fixture coverage and credential references; use --help.",
+        ),
+        _ => (
+            "runtime_failure",
+            "Inspect resource, network or process availability; a timeout does not imply rollback.",
+        ),
     };
-    emit(true, command, exit, json!({
-        "error": message, "error_code": code, "hint": hint, "diagnostics": diagnostics,
-    }), "")
+    emit(
+        true,
+        command,
+        exit,
+        json!({
+            "error": message, "error_code": code, "hint": hint, "diagnostics": diagnostics,
+        }),
+        "",
+    )
 }
 
-fn merge_fixture_file(mut suite: TestSuite, path: Option<&std::path::Path>) -> Result<TestSuite, RunnerError> {
+fn merge_fixture_file(
+    mut suite: TestSuite,
+    path: Option<&std::path::Path>,
+) -> Result<TestSuite, RunnerError> {
     if let Some(path) = path {
         let added = TestSuite::from_file(path)?;
         suite.dependency_map_complete = if suite.cases.is_empty() {
@@ -427,34 +445,80 @@ async fn execute(
                 human,
             )
         }
-        Command::Discover { json: machine, fixtures } => {
+        Command::Discover {
+            json: machine,
+            fixtures,
+        } => {
             let suite = match merge_fixture_file(suite, fixtures.as_deref()) {
                 Ok(suite) => suite,
-                Err(error) => return fail_diagnostics(machine, "discover", &error.message, error.exit_code, vec![fixture_diagnostic()]),
+                Err(error) => {
+                    return fail_diagnostics(
+                        machine,
+                        "discover",
+                        &error.message,
+                        error.exit_code,
+                        vec![fixture_diagnostic()],
+                    )
+                }
             };
             let document = match api.inventory() {
                 Ok(document) => document,
-                Err(error) => return fail_diagnostics(machine, "discover", "invalid application configuration", 1, error.diagnostics()),
+                Err(error) => {
+                    return fail_diagnostics(
+                        machine,
+                        "discover",
+                        "invalid application configuration",
+                        1,
+                        error.diagnostics(),
+                    )
+                }
             };
             match discovery::extend(document, &api, suite, factory.is_some()) {
                 Ok(document) => {
                     let human = discovery::human(&document);
                     emit(machine, "discover", 0, document, human)
                 }
-                Err(error) => fail_diagnostics(machine, "discover", &error.message, error.exit_code, vec![fixture_diagnostic()]),
+                Err(error) => fail_diagnostics(
+                    machine,
+                    "discover",
+                    &error.message,
+                    error.exit_code,
+                    vec![fixture_diagnostic()],
+                ),
             }
         }
-        Command::Check { json: machine, fixtures } => {
+        Command::Check {
+            json: machine,
+            fixtures,
+        } => {
             if let Err(error) = api.check() {
-                return fail_diagnostics(machine, "check", "invalid application configuration", 1, error.diagnostics());
+                return fail_diagnostics(
+                    machine,
+                    "check",
+                    "invalid application configuration",
+                    1,
+                    error.diagnostics(),
+                );
             }
             let suite = match merge_fixture_file(suite, fixtures.as_deref()) {
                 Ok(suite) => suite,
-                Err(error) => return fail_diagnostics(machine, "check", &error.message, error.exit_code, vec![fixture_diagnostic()]),
+                Err(error) => {
+                    return fail_diagnostics(
+                        machine,
+                        "check",
+                        &error.message,
+                        error.exit_code,
+                        vec![fixture_diagnostic()],
+                    )
+                }
             };
             for endpoint in api.endpoints() {
                 if validation::check_endpoint_schemas(&endpoint)
-                    .and_then(|()| validation::check_header_schemas(&api.request_headers(endpoint.method, &endpoint.path)))
+                    .and_then(|()| {
+                        validation::check_header_schemas(
+                            &api.request_headers(endpoint.method, &endpoint.path),
+                        )
+                    })
                     .is_err()
                 {
                     return fail_diagnostics(
@@ -472,7 +536,13 @@ async fn execute(
             }
             for case in &suite.cases {
                 if validation::PreparedChecks::new(&case.checks, None).is_err() {
-                    return fail_diagnostics(machine, "check", "invalid fixture response checks", 2, vec![fixture_diagnostic().subject(case.id.clone())]);
+                    return fail_diagnostics(
+                        machine,
+                        "check",
+                        "invalid fixture response checks",
+                        2,
+                        vec![fixture_diagnostic().subject(case.id.clone())],
+                    );
                 }
             }
             emit(
@@ -516,29 +586,48 @@ async fn execute(
 
 async fn doctor(api: Api, machine: bool, command: &str) -> u8 {
     if let Err(error) = api.check() {
-        return fail_diagnostics(machine, command, "invalid application configuration", 1, error.diagnostics());
+        return fail_diagnostics(
+            machine,
+            command,
+            "invalid application configuration",
+            1,
+            error.diagnostics(),
+        );
     }
     let running = match api.build().await {
         Ok(running) => running,
-        Err(error) => return fail_diagnostics(machine, command, "application startup failed", 3, error.diagnostics()),
+        Err(error) => {
+            return fail_diagnostics(
+                machine,
+                command,
+                "application startup failed",
+                3,
+                error.diagnostics(),
+            )
+        }
     };
     let reports = running.probe_resources().await;
     let shutdown_error = running.shutdown().await.err();
     let shutdown_failed = shutdown_error.is_some();
     let Some(reports) = reports else {
         let mut diagnostics = vec![Diagnostic::new(
-            "AK_HEALTH_UNAVAILABLE", "The health probe could not complete.",
-            "docs/CORE-LIFECYCLE.md", "Keep the resource owner alive during probes and inspect lifecycle shutdown state.",
+            "AK_HEALTH_UNAVAILABLE",
+            "The health probe could not complete.",
+            "docs/CORE-LIFECYCLE.md",
+            "Keep the resource owner alive during probes and inspect lifecycle shutdown state.",
         )];
         if let Some(error) = shutdown_error {
             diagnostics.extend(error.diagnostics());
         }
         return fail_diagnostics(machine, command, "health probe unavailable", 3, diagnostics);
     };
-    let mut diagnostics = reports.iter().filter_map(|report| {
-        apikit::discovery::health_diagnostic(report.status)
-            .map(|diagnostic| diagnostic.subject(report.name.clone()))
-    }).collect::<Vec<_>>();
+    let mut diagnostics = reports
+        .iter()
+        .filter_map(|report| {
+            apikit::discovery::health_diagnostic(report.status)
+                .map(|diagnostic| diagnostic.subject(report.name.clone()))
+        })
+        .collect::<Vec<_>>();
     if let Some(error) = shutdown_error {
         diagnostics.extend(error.diagnostics());
     }
