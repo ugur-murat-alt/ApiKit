@@ -18,6 +18,8 @@ Initial [run 48441472257](https://github.com/ugur-murat-alt/ApiKit/actions/runs/
 
 The follow-up additionally rejects a missing Redis value while a live admission record survives, with an exact-key isolated service regression. This is a separate source change requiring its own final-head CI. The latest PR checks are authoritative; the earlier service pass alone does not verify this follow-up.
 
+Follow-up [run 48442715145](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48442715145) at `01673d6` passed locked resolution and stopped at one newly added test-chain formatting difference. Its artifact `16353535474` was SHA-256 verified (`b5fb3a90fbcbf1f493ef1aca96d5b2c863ce3b2b32dbd216073fbf2b74987778`); the exact three-line rustfmt change was applied. Downstream jobs were skipped, so this is not hardening-test evidence.
+
 The workflow preserves existing gates and expands the independent feature matrix
 from 14 to 22 (33 total jobs). The combined local-backend traffic row runs new
 rate/idempotency/HTTP-cache/router regressions. Redis and Valkey service jobs also

@@ -502,7 +502,9 @@ mod tests {
             .unwrap()
             .is_none());
         let mut restore_value = redis::cmd("SET");
-        restore_value.arg(&persistent_value).arg(b"foreign".as_slice());
+        restore_value
+            .arg(&persistent_value)
+            .arg(b"foreign".as_slice());
         backend.command::<()>(restore_value).await.unwrap();
         assert_eq!(a.get(&foreign).await.unwrap().unwrap().as_ref(), b"foreign");
         a.invalidate(&foreign).await.unwrap();
