@@ -8,12 +8,14 @@ immutable middleware-state cloning, redundant cancellation descendants and
 trace/request-ID formatting as concrete request costs. The private optimizations
 retain the existing coordinator, absolute deadline, verified identity, scoped
 capacity and response ownership; public context contracts remain compatible.
-The first complete candidate run passed all 61 CI jobs and measured 62 to 52
-allocations per public resource request, with unchanged zero/32-handle slope.
-Its new active profiles identify media/traversal, repeated schema preparation
-and coordinator principal-clone costs. The follow-up removes those measured
-costs while preserving validation bounds, fresh `check` behavior and credential
-expiry checks after awaits; fresh CI measures that follow-up separately.
+The final measured product revision `9bb3ef4` passed all 61 CI jobs. Public
+resource requests fall from 62 to 52 allocations and 19,220 to 16,922 allocated
+bytes, with unchanged zero/32-handle slope. Active authentication falls from
+82 to about 65 allocations/request and schema validation from about 100 to 81.
+The active application initialization median changes from 2.142 to 1.648 ms on
+the same runner. Enabled-unused schema's stripped binary increment falls from
+7,167,720 to 528,992 bytes; its dependency count is unchanged. Fresh `check`,
+validation bounds and credential expiry checks after awaits remain verified.
 
 The same benchmark workflow now measures active API-key authentication, Moka
 data-cache hits, private SQLite queries and bounded request/response schema
@@ -25,7 +27,9 @@ in [PERFORMANCE](docs/PERFORMANCE.md), [VERIFICATION](VERIFICATION.md) and
 [ADR 0017](docs/adr/0017-runtime-cost-reduction.md).
 
 The <3% throughput-loss / <5% P99-increase acceptance targets below remain
-unchanged. Shared-runner observations do not close the dedicated-hardware,
+unchanged and open. Final head/Axum public plaintext/echo and active auth/cache
+are outside those targets; the other comparisons are inconclusive. Shared-runner
+observations do not close the dedicated-hardware,
 open-loop, production-duration soak or P0/P1 gates. No validation, cancellation,
 authorization or resource limit may be removed to meet a target.
 

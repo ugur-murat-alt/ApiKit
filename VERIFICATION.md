@@ -101,6 +101,75 @@ configuration, dependency or runtime behavior changed. Benchmark formatting
 also includes these local path dependencies; its separate correction archive
 contains no different benchmark source to apply.
 
+### Measured product follow-up — 9bb3ef4
+
+Head `9bb3ef4ac1071cfce33ff582c7285d3fcb7a40d6` passed
+[Rust CI 48571747781](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48571747781):
+**51/51 jobs successful**, and
+[Contract/SDK 48571747796](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48571747796).
+The complete default/all-feature/workspace/no-default, Clippy, CLI, generated
+project, adapter/service and lifecycle-soak gates pass on their supported lanes.
+
+Linux and Windows HTTP logs independently confirm the new schema/identity
+regressions: expiry during input/output schema body reads, media case and
+duplicate headers, shared fallback versus explicit route/status constraints,
+inclusive byte/node/depth budgets, fresh `check` after adding a route, no I/O
+after invalid preparation, and mixed text/typed JSON/error route alignment.
+The existing cancellation/deadline/ownership, HEAD/trailer, capacity and
+producer-before-resource-stop tests pass in default and all-feature runs.
+
+[Performance 48571747822](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48571747822)
+passed **9/9 jobs**, including all 20 measurement regressions, locked dependency
+and formatting gates. The measured product revision therefore passes **61/61**
+checks across the three workflows. Its six optional-feature jobs pass.
+Schema-only artifact `16418496871` matched
+SHA-256 `5ea32f8cba441f1ff549c0e0db7298cdea0d5931656be67c5741d93e09fccab2`:
+the enabled-unused stripped increment is 528,992 bytes instead of 7,167,720
+in the first candidate. Independent symbol inspection confirms compiler/meta
+validator code is no longer linked when validation is not installed; runtime
+validation symbols and all supported checks remain. Both feature graphs retain
+the same 82/122 package counts; no cold compile-time gain is claimed.
+
+Same-job public raw/main/head allocations are 46 / 62 / 52 and allocated bytes
+13,096 / 19,220 / 16,922 at both zero and 32 handles. Active auth falls from
+82 to 64.990 allocations/request and schema from 99.992 to 81. Recorded-stack
+inspection independently confirms the coordinator-only principal clone and
+targeted media/key/document allocation removal. Actual buffered JSON checks,
+verified principal ownership and response ownership remain exercised.
+Application initialization medians are 1.3624 / 2.1419 / 1.6481 ms in the active
+job. Full paired runtime intervals and their limits are in
+[PERFORMANCE](docs/PERFORMANCE.md#measured-follow-up--9bb3ef4).
+
+Every measured response passes validation. The final Axum comparisons are
+outside targets for public plaintext/echo and active auth/cache; remaining
+workloads are inconclusive. Allocation savings and successful CI do not close
+the roadmap performance gate. Runtime inference uses same-job comparisons;
+no cross-run CPU difference is presented as a product speedup.
+
+All eleven final artifact ZIPs were downloaded and their SHA-256 values matched
+the metadata. Their internal product provenance identifies `9bb3ef4` even where
+artifact names include the workflow's synthetic merge revision.
+
+| Final artifact | Verified ZIP SHA-256 |
+|---|---|
+| [active-profiles — 16420200449](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48571747822/artifacts/16420200449) | `36e517c771d1637ac446d2634108120e4c5e8f47a300b670ee12b42e655e1b1d` |
+| [active-runtime — 16419630738](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48571747822/artifacts/16419630738) | `989b051b192dba884859f9dbc6e0b69e20b00d70cbc9296a012c6636b561bb10` |
+| [feature-all — 16419115092](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48571747822/artifacts/16419115092) | `77c7f567da22290ae2cc3fb711e5d2a2ebbdaafaf73d7f1de71a774a9a15616f` |
+| [feature-auth-jwt — 16418920052](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48571747822/artifacts/16418920052) | `135fefc8f99be1e37672a353eece275232d7785f49eddc2bedc02e93b4f5b5ff` |
+| [feature-cache-memory — 16417092985](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48571747822/artifacts/16417092985) | `6d44bb841a3ce7ab8fd0b5e688a93c76c5cefa2c1b03b8e799c54013cfb97f89` |
+| [feature-http-client — 16416294269](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48571747822/artifacts/16416294269) | `494ecb385bf1245115dda36acad825f5fd1da15535b5cf3430a0c4740633c9ce` |
+| [feature-prometheus — 16417926102](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48571747822/artifacts/16417926102) | `50c7221e72df77d360c6aa68d3682eb253aac4f4028b5d86556a5f0aa2246d78` |
+| [feature-schema-validation — 16418496871](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48571747822/artifacts/16418496871) | `5ea32f8cba441f1ff549c0e0db7298cdea0d5931656be67c5741d93e09fccab2` |
+| [public-allocations — 16419961504](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48571747822/artifacts/16419961504) | `51bb43e50b6d9ce7aed0e107aedae342d989dfce6a574ef046156e927e925e46` |
+| [public-instructions — 16420227188](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48571747822/artifacts/16420227188) | `67dd78ba54635f78e83a5ae98da6b309c9dc7ca9511cc4f00bf7be141509aa5f` |
+| [public-runtime — 16418809537](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48571747822/artifacts/16418809537) | `60c083a91d6ec6ddda2d4b84f3291f1ad7e716ee8232a91bb0550e235471d921` |
+
+The subsequent evidence commit changes Markdown only. Product, tests, benchmark
+harnesses, locks and workflows are byte-identical to measured `9bb3ef4`.
+The 61/61 result belongs to that exact measured revision. Any automatically
+triggered documentation-head CI has its own status and is not reported as
+passed in advance.
+
 ## Historical integration — PRs #13, #14 and #15
 
 Base: `6c45df09cc0177f2991fa6bca8173c607a760b07`; branch: `integration/pr-13-14-15`. All source histories are preserved. No merge to main or package publication is performed. [Integration decisions and regression map](docs/INTEGRATION-PRS-13-14-15.md).

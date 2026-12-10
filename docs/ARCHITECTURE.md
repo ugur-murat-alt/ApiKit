@@ -55,6 +55,9 @@ introduced. The coordinator's OperationContext shares the already isolated
 request cancellation child. Public child-context helpers retain their existing
 semantics. All pre/post-poll interruption checks, pending wakeups and producer
 drop before permit release remain part of the ownership contract.
+Deferred identity checks retain only the immutable verified expiration value;
+the full principal stays in the request extension. Expiration is still checked
+after scoped waits, request validation and outgoing response validation.
 
 | Stage | Managed behavior |
 |---|---|
@@ -174,6 +177,14 @@ reads authorized request bodies inside the existing OperationContext, validates
 origin responses before traffic persistence and checks returned cache/replay
 bodies. No second lifecycle or background task is introduced. Typed cursor/filter/
 sort helpers stop at application-owned query semantics. See [ADR 0015](adr/0015-contract-evolution-sdk-pagination.md) and [contract guide](CONTRACTS.md).
+
+ADR 0017 keeps the private compiler entry point behind explicit validation
+installation so enabled-unused binaries can discard compiler code. `build`
+reuses the validators produced by its validation pass, and one immutable
+canonical problem validator is shared within that pass. Public `check` still
+validates fresh builder contents without retaining route validators or starting
+resources. Status/media-specific schemas remain route-local; borrowed media
+lookup and bounded document traversal do not remove body/schema checks.
 
 ## PR #13–#15 integration boundary
 

@@ -1,6 +1,7 @@
 # ADR 0017: Measured request runtime cost reduction
 
-Status: implementation and measured verification in progress after merged PR #16.
+Status: implemented and measured on `9bb3ef4` after merged PR #16; roadmap
+throughput/P99 acceptance remains open.
 Baseline: `c001c292b458a05eda96ca9e6a4959d29339b39d`.
 
 ## Problem and evidence
@@ -75,7 +76,8 @@ and request dispatch remain concrete; there is no added request-time virtual
 call, registry, global cache or lock.
 
 This is a linker reachability change, not removal of validation capabilities.
-Its binary effect requires a fresh feature measurement. Cargo still compiles
+The final feature measurement reduces the optional stripped increment from
+7,167,720 to 528,992 bytes. Cargo still compiles
 enabled dependencies, so it does not claim to remove the 40 additional packages
 or establish a cold-build speedup. Offline references, supported formats and
 patterns, schema metadata and body/node/depth budgets remain enforced.
@@ -131,8 +133,9 @@ The verified active-profile artifact is
 [16417710174](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48564648058/artifacts/16417710174),
 ZIP SHA-256 `e6e00ae7d12465282fe93e715722f3804fb264e8e768666e404b635c6e7207bd`.
 DHAT uses N=500 / 2N=1,000 with 100 identical warmup requests; separate
-Callgrind profiles use N=250 / 2N=500. Fresh candidate results must verify the
-allocation, startup, instruction and binary effects of these follow-ups.
+Callgrind profiles use N=250 / 2N=500. The final `9bb3ef4` profiles independently
+verify the targeted schema allocation removal and coordinator clone removal;
+startup, instruction, runtime and binary results are reported separately below.
 
 ### Improve inference without declaring noisy shared-runner acceptance
 
@@ -151,6 +154,33 @@ dedicated-hardware, overload, production-duration soak or release gates.
 Instrumented DHAT/Callgrind timings are never presented as normal latency.
 Allocation call stacks and instruction attribution describe observed mechanisms;
 they do not invent exact Arc/lock/dynamic-dispatch event counts.
+
+## Measured consequences
+
+The final product revision passes 61/61 CI jobs. Same-job previous-main/head
+public resource requests change from 62 allocations / 19,220 bytes to 52 /
+16,922, and simulated instructions from 48,474.246 to 43,312.588. Active auth
+changes from 82 to about 65 allocations/request and schema from about 100 to
+81. The targeted schema nine allocations / 464 bytes and coordinator principal
+four / 328 bytes are absent from their previous call sites. The body owner,
+verifier/extractor ownership and necessary JSON/bounded buffering remain.
+
+Reusing preparation reduces recorded constructor-stack bytes from 438,435 to
+59,876; fixed startup groups overlap and are not total application memory.
+The same active job's application initialization median changes from 2.142 to
+1.648 ms. Enabled-unused schema's extra stripped bytes fall 92.62%, while the
+40 additional normal/build packages remain. No controlled cold-build or total
+compiler-memory improvement is established.
+
+The strict Axum-relative targets remain open. Public plaintext/echo and active
+auth/cache are outside them in the final sample; other workloads are
+inconclusive. Cache and SQLite CPU/request intervals favor the candidate over
+main, while authentication/schema CPU and all public throughput/P99 comparisons
+remain inconclusive. Schema's negative throughput point estimate is retained
+rather than hidden behind its allocation savings. Hosted-runner client CPU
+saturation and individual exploratory intervals limit capacity/inference claims.
+Exact tables, environments and verified artifacts are in
+[PERFORMANCE](../PERFORMANCE.md#measured-follow-up--9bb3ef4).
 
 ## Verification and limits
 
