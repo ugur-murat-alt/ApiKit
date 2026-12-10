@@ -1,6 +1,7 @@
 //! Build the embedded application and run the artifact Cargo actually produced.
 //! Watch owns one child at a time and never runs an old binary after build failure.
 
+mod bench;
 mod scaffold;
 mod workflow;
 
@@ -12,7 +13,7 @@ use std::{
     io::{Read, Write},
     path::{Path, PathBuf},
     process::{ExitCode, ExitStatus, Stdio},
-    time::{Duration, SystemTime},
+    time::Duration,
 };
 use tokio::{
     io::AsyncReadExt,
@@ -27,6 +28,7 @@ const RUN_TIMEOUT: Duration = Duration::from_secs(120);
 const MAX_WATCH_ENTRIES: usize = 20_000;
 const MAX_WATCH_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_WATCH_FILE_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_CHANGED_PATHS: usize = 256;
 
 #[derive(Debug)]
 struct LaunchError {
@@ -80,7 +82,7 @@ impl Default for WatchOptions {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Launch {
     binary: Option<OsString>,
     args: Vec<OsString>,
@@ -204,7 +206,7 @@ fn parse(args: Vec<OsString>) -> Result<Option<Launch>, LaunchError> {
 }
 
 fn help() {
-    println!("apikit new NAME --template minimal|sql|enterprise [--path DIR] [--apikit-path REPO | --apikit-rev SHA] [--dry-run]\napikit add module NAME [--path PROJECT]\napikit generate endpoint NAME --module MODULE --method GET --route /path --access public\napikit [--bin APP] build [--release] [--locked] [--features CSV] [--json]\napikit [--bin APP] dev [--once] [--json] [--run-timeout-ms N] [--shutdown-timeout-ms N] -- --addr 127.0.0.1:8080\napikit [--bin APP] <command> [args]\nEmbedded commands: serve, routes, check, doctor, health, openapi, contract, call, trace, test, migrate\n\napikit [--bin APP] watch [--once] [--poll-ms N] [--debounce-ms N]\n    [--build-timeout-ms N] [--run-timeout-ms N] -- test --all [args]\n\nWatch uses a fresh Cargo build, serial execution and conservative full-suite selection.\nDefault poll/debounce: 500/250 ms; build/run deadlines: 600000/120000 ms.\nDev reuses the same watcher and Cargo artifact selection, stopping the old server before rebuilding.\nRun from the workspace root. Supply --bin when more than one app binary exists.\nMachine watch/dev output is NDJSON. Generation and build emit one versioned JSON report.\nExample: apikit --bin quickstart watch --once -- test --all --json");
+    println!("apikit new NAME --template minimal|sql|enterprise [--path DIR] [--apikit-path REPO | --apikit-rev SHA] [--dry-run]\napikit add module NAME [--path PROJECT]\napikit generate endpoint NAME --module MODULE --method GET --route /path --access public\napikit [--bin APP] build [--release] [--locked] [--features CSV] [--json]\napikit [--bin APP] dev [--once] [--json] [--run-timeout-ms N] [--shutdown-timeout-ms N] -- --addr 127.0.0.1:8080\napikit bench --variant LABEL=LOCAL_BINARY --out NEW_DIR [--harness benchmarks/run.py] [--plan] [--json]\napikit [--bin APP] <command> [args]\nEmbedded commands: serve, routes, discover, check, doctor, health, openapi, contract, call, trace, test, migrate\n\napikit [--bin APP] watch [--once] [--poll-ms N] [--debounce-ms N]\n    [--build-timeout-ms N] [--run-timeout-ms N] -- test --all [args]\n\nWatch uses a fresh Cargo build and serial execution. The first run covers all fixtures; subsequent edits use the application dependency map with conservative full fallback.\nDefault poll/debounce: 500/250 ms; build/run deadlines: 600000/120000 ms.\nDev reuses the same watcher and Cargo artifact selection, stopping the old server before rebuilding.\nRun from the workspace root. Supply --bin when more than one app binary exists.\nMachine watch/dev output is NDJSON. Generation, build and bench emit one versioned JSON report. Bench delegates to the existing Linux harness and requires prebuilt owned local fixtures; bench --help lists bounded settings.\nExample: apikit --bin quickstart watch --once -- test --all --json");
 }
 
 fn error_report(machine: bool, command: &str, error: &LaunchError) {
@@ -234,6 +236,19 @@ pub(super) async fn main() -> ExitCode {
             return ExitCode::from(error.code);
         }
     };
+    if launch
+        .args
+        .first()
+        .is_some_and(|command| command == "bench")
+    {
+        return match bench::run(&launch).await {
+            Ok(code) => ExitCode::from(code),
+            Err(error) => {
+                error_report(launch.machine(), "bench", &error);
+                ExitCode::from(error.code)
+            }
+        };
+    }
     if launch
         .args
         .first()
@@ -359,6 +374,13 @@ struct ProcessOutput {
     stdout: Vec<u8>,
 }
 
+#[derive(Clone, Copy)]
+enum ChildCleanup {
+    Forced,
+    Application,
+    Harness,
+}
+
 /// Capture is bounded and drained concurrently with waiting for the process.
 /// Output failure, timeout and shutdown trigger kill plus a bounded reap attempt.
 /// This owns the direct child; it is not an OS process-tree sandbox.
@@ -368,7 +390,7 @@ async fn process(
     timeout: Option<Duration>,
     shutdown: &mut Shutdown,
     mut observation: Option<&mut Observation>,
-    application: bool,
+    cleanup: ChildCleanup,
 ) -> Result<ProcessOutput, LaunchError> {
     let mut child = command
         .stdin(Stdio::null())
@@ -432,8 +454,14 @@ async fn process(
         }
     };
     if let Err(error) = &result {
-        if application && error.kind == "interrupted" {
-            let stopped = workflow::stop_server(&mut child, workflow::SHUTDOWN_TIMEOUT);
+        if !matches!(cleanup, ChildCleanup::Forced)
+            && matches!(error.kind, "interrupted" | "process_deadline_exceeded")
+        {
+            let stopped = workflow::stop_process(
+                &mut child,
+                workflow::SHUTDOWN_TIMEOUT,
+                matches!(cleanup, ChildCleanup::Application),
+            );
             tokio::pin!(stopped);
             let mut output_complete = output.is_some();
             loop {
@@ -506,7 +534,7 @@ async fn build_with_options(
         Some(timeout),
         shutdown,
         observation,
-        false,
+        ChildCleanup::Forced,
     )
     .await
     .map_err(|error| error.phase("build"))?;
@@ -591,7 +619,7 @@ async fn run_app(
         timeout,
         shutdown,
         observation,
-        true,
+        ChildCleanup::Application,
     )
     .await
     .map_err(|error| error.phase("application"))
@@ -620,7 +648,11 @@ fn machine_report(bytes: &[u8], code: u8) -> Result<Value, LaunchError> {
     Ok(report)
 }
 
-fn publish(output: ProcessOutput, machine: bool, cycle: Option<u64>) -> Result<u8, LaunchError> {
+fn publish(
+    output: ProcessOutput,
+    machine: bool,
+    watch: Option<(u64, usize)>,
+) -> Result<u8, LaunchError> {
     let code = output
         .status
         .code()
@@ -634,11 +666,21 @@ fn publish(output: ProcessOutput, machine: bool, cycle: Option<u64>) -> Result<u
         })?;
     if machine {
         let mut report = machine_report(&output.stdout, code)?;
-        if let Some(cycle) = cycle {
-            report["watch"] =
-                json!({"cycle": cycle, "selection": "all", "reason": "watch_full_suite_fallback"});
+        if let Some((cycle, changed_path_count)) = watch {
+            let selection = report["selection"]["strategy"].as_str().unwrap_or("all");
+            let reason = if changed_path_count == 0 {
+                "watch_full_suite_fallback"
+            } else {
+                report["selection"]["reason"]
+                    .as_str()
+                    .unwrap_or("watch_full_suite_fallback")
+            };
+            report["watch"] = json!({"cycle": cycle, "selection": selection,
+                "reason": reason, "changed_path_count": changed_path_count,
+                "requested_selection": if changed_path_count == 0 { "all" } else { "changed" }});
         }
         println!("{report}");
+        let _ = std::io::stdout().flush();
     } else {
         std::io::stdout().write_all(&output.stdout).map_err(|_| {
             LaunchError::runtime("stdout_failed", "could not write the application result")
@@ -650,7 +692,7 @@ fn publish(output: ProcessOutput, machine: bool, cycle: Option<u64>) -> Result<u
 #[derive(Debug, PartialEq, Eq)]
 struct FileStamp {
     length: u64,
-    modified: Option<SystemTime>,
+    permissions: std::fs::Permissions,
     hash: u64,
 }
 type Snapshot = BTreeMap<PathBuf, FileStamp>;
@@ -771,7 +813,7 @@ fn snapshot(root: &Path) -> Result<Snapshot, LaunchError> {
                 path,
                 FileStamp {
                     length,
-                    modified: metadata.modified().ok(),
+                    permissions: metadata.permissions(),
                     hash: hash.finish(),
                 },
             );
@@ -786,18 +828,60 @@ struct Observation {
     snapshot: Snapshot,
     dirty: bool,
     last_change: Instant,
+    pending: BTreeSet<PathBuf>,
+    full_selection: bool,
 }
 
 impl Observation {
     fn observe(&mut self) -> Result<(), LaunchError> {
         let current = snapshot(&self.root)?;
         if current != self.snapshot {
+            if !self.full_selection {
+                for path in self.snapshot.keys().chain(current.keys()) {
+                    if self.snapshot.get(path) != current.get(path) {
+                        let relative = path.strip_prefix(&self.root).map_err(|_| {
+                            LaunchError::runtime(
+                                "watch_scan_failed",
+                                "a watched path escaped the workspace directory",
+                            )
+                        })?;
+                        self.pending.insert(relative.to_owned());
+                        if self.pending.len() > MAX_CHANGED_PATHS {
+                            self.pending.clear();
+                            self.full_selection = true;
+                            break;
+                        }
+                    }
+                }
+            }
             self.snapshot = current;
             self.dirty = true;
             self.last_change = Instant::now();
         }
         Ok(())
     }
+}
+
+/// The app's existing selector is authoritative. The launcher never infers
+/// dependencies and retains all edits until a current successful result.
+fn changed_launch(launch: &Launch, observer: &Observation) -> (Launch, usize) {
+    let mut selected = launch.clone();
+    if observer.full_selection
+        || observer
+            .pending
+            .iter()
+            .map(|path| path.as_os_str().as_encoded_bytes().len() + 11)
+            .sum::<usize>()
+            > 32 * 1024
+    {
+        return (selected, 0);
+    }
+    for path in &observer.pending {
+        let mut argument = OsString::from("--changed=");
+        argument.push(path.as_os_str());
+        selected.args.push(argument);
+    }
+    (selected, observer.pending.len())
 }
 
 async fn wait_for_change(
@@ -850,6 +934,8 @@ async fn watch(
         snapshot: initial,
         dirty: false,
         last_change: Instant::now(),
+        pending: BTreeSet::new(),
+        full_selection: true,
     };
     let mut cycle = 0u64;
     loop {
@@ -858,14 +944,20 @@ async fn watch(
         }
         observer.dirty = false;
         cycle += 1;
+        let (selected, changed_path_count) = changed_launch(launch, &observer);
         if launch.machine() && !options.once {
             println!(
                 "{}",
                 json!({"report_version": 1, "command": "watch", "ok": false, "exit_code": 2,
-                "event": "pending", "cycle": cycle, "selection": {"strategy": "all", "reason": "watch_full_suite_fallback"}})
+                "event": "pending", "cycle": cycle,
+                "selection": {"strategy": "all",
+                    "reason": if changed_path_count == 0 { "watch_full_suite_fallback" } else { "application_dependency_map_pending" }},
+                "changed_path_count": changed_path_count,
+                "requested_selection": if changed_path_count == 0 { "all" } else { "changed" }})
             );
+            let _ = std::io::stdout().flush();
         }
-        eprintln!("watch cycle {cycle}: full suite (dependency selection is not verified by the launcher)");
+        eprintln!("watch cycle {cycle}: {changed_path_count} changed paths; application verifies coverage");
         let result: Result<Option<ProcessOutput>, LaunchError> = async {
             let executable =
                 build(launch, options.build_timeout, shutdown, Some(&mut observer)).await?;
@@ -875,7 +967,7 @@ async fn watch(
             }
             let result = run_app(
                 &executable,
-                launch,
+                &selected,
                 Some(options.run_timeout),
                 shutdown,
                 Some(&mut observer),
@@ -909,7 +1001,9 @@ async fn watch(
             continue;
         }
         let outcome = match result {
-            Ok(Some(output)) => publish(output, launch.machine(), Some(cycle)),
+            Ok(Some(output)) => {
+                publish(output, launch.machine(), Some((cycle, changed_path_count)))
+            }
             Ok(None) => Err(LaunchError::runtime(
                 "watch_superseded",
                 "watch cycle did not produce a current result",
@@ -928,6 +1022,10 @@ async fn watch(
         };
         if options.once {
             return Ok(code);
+        }
+        if code == 0 {
+            observer.pending.clear();
+            observer.full_selection = false;
         }
         wait_for_change(&mut observer, shutdown).await?;
     }
@@ -1066,12 +1164,85 @@ mod tests {
             snapshot: snapshot(&root.0).unwrap(),
             dirty: false,
             last_change: Instant::now(),
+            pending: BTreeSet::new(),
+            full_selection: false,
         };
         std::fs::write(&path, b"during").unwrap();
         observer.observe().unwrap();
         std::fs::write(&path, b"before").unwrap();
         observer.observe().unwrap();
         assert!(observer.dirty);
+        assert_eq!(observer.pending, BTreeSet::from([PathBuf::from("source.rs")]));
+    }
+
+    #[test]
+    fn unchanged_contents_do_not_schedule_another_build() {
+        let root = Temp::new();
+        let path = root.0.join("source.rs");
+        std::fs::write(&path, b"same").unwrap();
+        let before = snapshot(&root.0).unwrap();
+        std::fs::write(&path, b"same").unwrap();
+        assert_eq!(before, snapshot(&root.0).unwrap());
+    }
+
+    #[test]
+    fn watch_forwards_accumulated_edits_and_deletions_to_the_existing_selector() {
+        let root = Temp::new();
+        std::fs::write(root.0.join("first.rs"), b"before").unwrap();
+        let mut observer = Observation {
+            root: root.0.clone(),
+            poll: Duration::from_millis(50),
+            snapshot: snapshot(&root.0).unwrap(),
+            dirty: false,
+            last_change: Instant::now(),
+            pending: BTreeSet::new(),
+            full_selection: false,
+        };
+        std::fs::write(root.0.join("first.rs"), b"after").unwrap();
+        observer.observe().unwrap();
+        // Starting another cycle (including after a compile/test failure)
+        // clears dirty, but must not forget earlier unverified edits.
+        observer.dirty = false;
+        std::fs::write(root.0.join("untracked.json"), b"{}").unwrap();
+        std::fs::remove_file(root.0.join("first.rs")).unwrap();
+        observer.observe().unwrap();
+        let launch = parse(args(&["watch", "--", "test", "--all", "--json"]))
+            .unwrap()
+            .unwrap();
+        let (selected, count) = changed_launch(&launch, &observer);
+        assert_eq!(count, 2);
+        assert_eq!(
+            selected.args,
+            args(&[
+                "test",
+                "--all",
+                "--json",
+                "--changed=first.rs",
+                "--changed=untracked.json",
+            ])
+        );
+        observer.full_selection = true;
+        assert_eq!(changed_launch(&launch, &observer).0.args, launch.args);
+    }
+
+    #[test]
+    fn many_accumulated_changes_fall_back_without_unbounded_argument_growth() {
+        let root = Temp::new();
+        let mut observer = Observation {
+            root: root.0.clone(),
+            poll: Duration::from_millis(50),
+            snapshot: Snapshot::new(),
+            dirty: false,
+            last_change: Instant::now(),
+            pending: BTreeSet::new(),
+            full_selection: false,
+        };
+        for index in 0..=MAX_CHANGED_PATHS {
+            std::fs::write(root.0.join(format!("{index}.rs")), b"new").unwrap();
+        }
+        observer.observe().unwrap();
+        assert!(observer.full_selection);
+        assert!(observer.pending.is_empty());
     }
 
     #[cfg(unix)]
@@ -1108,7 +1279,7 @@ mod tests {
             Some(Duration::from_millis(50)),
             &mut Shutdown::new().unwrap(),
             None,
-            false,
+            ChildCleanup::Forced,
         )
         .await
         .err()

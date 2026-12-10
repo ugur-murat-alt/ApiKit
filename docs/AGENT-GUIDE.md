@@ -1,0 +1,151 @@
+# APIKit application development for people and agents
+
+Start with the compiled application's inventory. APIKit's own source does not
+need to be indexed before adding an endpoint. APIKit supplies shared API
+infrastructure; domain rules and business verification belong to the application.
+This guide describes implemented commands in the unpublished 0.3 line. Wider
+roadmap targets remain open.
+
+## Discover, check, change, verify
+
+Build once with the existing launcher or Cargo, then reuse the emitted binary:
+
+```sh
+cargo build --locked -p quickstart
+target/debug/quickstart discover --json
+target/debug/quickstart check --json
+target/debug/quickstart test --list --json
+target/debug/quickstart test --case products.missing --json
+target/debug/quickstart test --all --allow-write --json
+```
+
+For another application, use its binary; the installed launcher forwards
+`apikit --bin APP discover --json` through the exact Cargo-built artifact. Launching
+through Cargo on every small test is unnecessary. The discovery command performs
+static metadata validation, never resource startup, secret resolution or requests.
+The app factory must itself remain free of I/O, as for all existing static commands.
+
+| Inventory field | What to use it for |
+|---|---|
+| `inventory_version` | Discovery schema version, currently 1; distinct from CLI `report_version: 1` |
+| `endpoints` | Registered methods, route patterns, access, operation IDs, contracts and typed request-header declarations |
+| `resources`, `resource_start_order` | Names, dependency DAG, required/optional state and lifecycle budgets; no adapter settings/DSNs |
+| `features` | All actual facade Cargo features and their `compiled` state; compilation alone does not mean runtime activation |
+| `runtime_configuration` | Installed authentication, CORS, metrics, schema validation, polling and isolation attestation |
+| `policies` | Application/profile/endpoint limits resolved by the real policy resolver; all applicable capacity scopes remain active; traffic rules when compiled |
+| `schemas`, `openapi` | Schemas with JSON Pointers into this exact OpenAPI document, including header/query/body/response definitions and components |
+| `tests` | The existing runner's full fixture/smoke inventory, expected statuses, disabled cases, dependencies, setup/teardown counts, write requirement and isolation mode |
+| `cli` | Embedded commands from the actual Clap parser, CLI driver features and report version |
+
+Runtime credentials, header values, fixture bodies, concrete request identifiers,
+query values and assertion payloads are excluded. Schemas are declared public
+contract metadata: do not put secrets into their examples/defaults. `executed:
+false` means no test or dependency health was verified. `discover --fixtures
+FILE --json` includes a versioned fixture file through the same inventory merge
+rules as `test`; duplicate/invalid cases fail instead of being silently ignored.
+
+To add functionality, first find a route with the required access, resources and
+feature usage. Follow its public builder or macro pattern. Use
+`apikit generate endpoint ...` for scaffold support, then implement the generated
+501 handler and add domain assertions. Do not invent an API from a roadmap item.
+Search a focused guide only when inventory metadata does not explain the needed
+behavior.
+
+## Fix diagnostics without weakening contracts
+
+`check --json` and `doctor --json` add `diagnostics` while retaining existing v1
+fields and exit semantics. Each entry has `code`, `message`, `contract` and
+`remediation`; `subject` identifies a registered route/resource/fixture when
+available. Arbitrary driver/configuration error strings are not reflected.
+The legacy top-level `error_code` and `hint` keep their meanings.
+
+| Code family / example | Required action |
+|---|---|
+| `AK_POLICY_MISSING`, `AK_POLICY_ACCESS`, `AK_POLICY_LIMIT` | Correct registration/access or tighten invalid budgets; preserve authorization |
+| `AK_AUTH_PROVIDER`, `AK_AUTH_CONTRACT` | Install the correct verifier and align runtime security declarations |
+| `AK_RESOURCE_DUPLICATE`, `AK_RESOURCE_DEPENDENCY`, `AK_RESOURCE_CYCLE` | Correct the existing resource DAG |
+| `AK_HEADER_CONTRACT`, `AK_CONTRACT_INVALID`, `AK_SCHEMA_UNSUPPORTED` | Correct the declared contract or unsupported schema shape |
+| `AK_FIXTURE_INVALID`, `AK_FIXTURE_ROUTE` | Correct fixture version/IDs/checks or the concrete route selection |
+| `AK_HEALTH_UNPROBED` | Add a real adapter health probe; startup alone remains incomplete, exit 2 |
+| `AK_RESOURCE_START`, `AK_HEALTH_UNHEALTHY`, `AK_HEALTH_TIMEOUT` | Investigate the owned dependency and redacted logs |
+| `AK_CLEANUP_FAILED` | Confirm bounded cleanup before reusing disposable infrastructure; timeout is not rollback |
+
+Use `check --fixtures FILE --json` to validate an added fixture file offline.
+Use `doctor` only when starting and probing the configured resources is intended.
+Failed startup and failed cleanup are reported together. A skipped test, unprobed
+resource or partial execution never becomes business-rule proof.
+
+## Typed inputs and generated clients
+
+Implement `HeaderSpec` for a small application value, then use
+`RequestHeader<H>` or `OptionalRequestHeader<H>`. `#[endpoint]` registers these
+extractors; builder routes add `.request_header::<H>(method, path)` or
+`.optional_request_header::<H>(method, path)` after the route. Registration lives
+on the same private route entry as its policy, preserving the existing public
+`Contract` and `Endpoint` struct shapes.
+
+The parser is synchronous, bounded and side-effect free. Required absence and
+invalid/repeated values are rejected after authorization and before cache/replay
+lookup. `MAX_BYTES` bounds input before application parsing; header contents do
+not enter framework error text. Authentication and transport-control headers
+remain with their existing mechanisms. A schema describes the HTTP string and
+the application parser must enforce its domain constraints.
+
+See the real [`ClientLabel`, `ViewMode` and `contract_echo`
+example](../examples/quickstart/src/main.rs) and
+[runtime regressions](../crates/apikit/tests/request_headers.rs). Both generated
+SDK consumers call this operation with typed header arguments and referenced
+`CursorToken`/`SortDirection` query definitions. Optional query absence is omitted
+on the wire; it is not the string `null`. Compatible finite scalar/enum reference
+shapes are exported inline by the existing OpenAPI exporter. Do not patch
+snapshots or generated code manually.
+
+```sh
+target/debug/quickstart contract snapshot --output contracts/quickstart.openapi.json --check --json
+target/debug/quickstart contract sdk --language rust --output generated/rust --json
+target/debug/quickstart contract sdk --language typescript --output generated/typescript --json
+```
+
+The SDK output directories must be new and their parent must exist. Install the
+pinned existing tools described in [CONTRACT-TOOLING](CONTRACT-TOOLING.md).
+Generation is followed by compilation and actual API calls in CI; generation
+success alone says neither occurred.
+
+## Isolation and fast feedback
+
+Use the existing `run_with_factory` entry point and a fresh disposable scope per
+case. SQL fixture resources are described in [SQL-FIXTURES](SQL-FIXTURES.md).
+They use native SQLx and ResourceGraph, with a cleanup owner registered before
+setup. The PostgreSQL helper requires explicit ownership attestation and an
+actual loopback pool, creates only generated scopes, and fences cleanup against
+an uncertain setup COMMIT. It does not provide a SQL sandbox, dispose shared
+services or delete uncertain production idempotency records.
+
+```sh
+apikit --bin quickstart watch -- test --all --allow-write --json
+target/debug/quickstart test --all --changed examples/quickstart/src/main.rs --allow-write --json
+apikit bench --help
+```
+
+The first watch cycle runs all cases. Later cycles pass accumulated content
+changes to the same selector; narrowing needs an explicitly complete dependency
+map. Deleted, shared, unknown and unsupported paths still select the full suite.
+Edits during failed or superseded cycles are retained until successful coverage.
+Unchanged-content saves do not cause reruns; changed Rust still uses a fresh
+successful Cargo artifact. This is conservative mapping, not compiler dependency
+analysis or a guarantee of faster builds.
+
+`bench` delegates to the existing local Linux benchmark harness and its prebuilt
+fixtures. See [PERFORMANCE](PERFORMANCE.md) for actual flags, bounded execution
+and provenance. Keep benchmark evidence separate from functional tests and do
+not infer roadmap performance targets from a successful smoke command.
+
+## Evidence and limits
+
+The [CI discovery smoke](../scripts/verify-discovery.py) discovers a case and
+executes it through the original runner, checks schema provenance and verifies
+diagnostic/report compatibility. Existing generated-project CI exercises real
+watch cycles. Existing PostgreSQL, Contract/SDK, Orders reference and Performance
+workflows exercise the respective code paths. Exact candidate results belong
+in [VERIFICATION](../VERIFICATION.md), not inferred from source/test presence.
+ADR [0021](adr/0021-developer-agent-discovery.md) records these boundaries.

@@ -350,6 +350,7 @@ fn expand_endpoint(options: Options, func: ItemFn) -> syn::Result<Tokens> {
     let mut request = None;
     let mut query = None;
     let mut path_type = None;
+    let mut headers = Vec::new();
     for (index, arg) in func.sig.inputs.iter().enumerate() {
         let FnArg::Typed(arg) = arg else {
             return Err(Error::new_spanned(arg, "endpoint must be a free function"));
@@ -395,6 +396,9 @@ fn expand_endpoint(options: Options, func: ItemFn) -> syn::Result<Tokens> {
             }
             Some("State" | "Extension") => {
                 one_arg(ty)?;
+            }
+            Some("RequestHeader" | "OptionalRequestHeader") => {
+                headers.push((one_arg(ty)?, type_name(ty).as_deref() == Some("OptionalRequestHeader")));
             }
             // Request parts are handled by Axum. Arbitrary header requirements
             // remain an explicit application contract, never inferred here.
@@ -492,6 +496,14 @@ fn expand_endpoint(options: Options, func: ItemFn) -> syn::Result<Tokens> {
         .smoke
         .map(|smoke| quote!(let metadata = metadata.smoke(#smoke);));
     let visibility = &func.vis;
+    let header_registrations = headers.iter().map(|(header, optional)| {
+        let registration = if *optional {
+            quote!(optional_request_header)
+        } else {
+            quote!(request_header)
+        };
+        quote!(let api = api.#registration::<#header>(#facade::HttpMethod::#method_variant, #path);)
+    });
     // A function and module can share a name (value and type namespaces).
     // Mirror conditional availability and visibility for cross-module registration.
     let cfgs: Vec<_> = func
@@ -518,7 +530,9 @@ fn expand_endpoint(options: Options, func: ItemFn) -> syn::Result<Tokens> {
                 metadata
             }
             pub fn register(api: #facade::Api) -> #facade::Api {
-                api.route(metadata(), super::#name)
+                let api = api.route(metadata(), super::#name);
+                #(#header_registrations)*
+                api
             }
         }
     })

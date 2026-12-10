@@ -5,6 +5,8 @@ pub mod http;
 pub mod memory;
 #[cfg(any(feature = "postgres", feature = "sqlite", feature = "mysql"))]
 pub mod sql;
+#[cfg(feature = "postgres")]
+pub mod fixtures;
 
 #[cfg(any(
     feature = "postgres",

@@ -1,6 +1,17 @@
 # APIKit verification
 
-## Current integration — PRs #17, #18 and #19
+## Current increment — developer and agent discovery
+
+Base main: merged PR #20, `c59de8cda0474919a5ea8191118689716cd62321`.
+Branch: `feat/agent-discovery-tooling`. ADR 0021 describes implemented scope.
+Current source adds discovery/diagnostic, typed header/query SDK, SQL fixture,
+watch and bench tests to the existing GitHub workflows. The local environment
+has no Cargo/rustfmt; no local Rust compile, service, SDK or performance run is
+claimed. Exact CI results and genuine formatting/snapshot corrections will be
+recorded below after execution. Prior PR #20 results are historical evidence.
+No merge, release, performance-target or production-readiness claim is made.
+
+## Historical integration — PRs #17, #18 and #19
 
 Integration branch: `integration/pr-17-18-19`; base main:
 `c001c292b458a05eda96ca9e6a4959d29339b39d`.

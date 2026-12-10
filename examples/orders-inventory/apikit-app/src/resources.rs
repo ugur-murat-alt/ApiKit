@@ -10,7 +10,7 @@ use apikit::{
     prelude::*,
 };
 use async_trait::async_trait;
-use sqlx::{Executor, PgPool};
+use sqlx::PgPool;
 use std::sync::Arc;
 
 pub struct TargetGuard(pub bool);
@@ -46,68 +46,6 @@ pub struct ApplicationResource {
     pub metrics: Metrics,
 }
 
-/// Own the disposable schema before the resource that creates it begins.
-/// PostgreSQL's transaction lock also fences cleanup against a COMMIT whose
-/// client waiter was cancelled before observing the reply.
-pub struct FixtureCleanup {
-    pub schema: String,
-    pub enabled: bool,
-}
-
-#[async_trait]
-impl Resource for FixtureCleanup {
-    type Handle = PgPool;
-
-    async fn start(&self, registry: &Registry) -> Result<PgPool, ResourceError> {
-        registry
-            .get::<PgPool>("database")
-            .map(|pool| pool.as_ref().clone())
-            .ok_or(ResourceError)
-    }
-
-    async fn stop(&self, pool: Arc<PgPool>) -> Result<(), ResourceError> {
-        if self.enabled {
-            if !valid_schema(&self.schema) {
-                return Err(ResourceError);
-            }
-            let mut tx = pool.begin().await.map_err(|_| ResourceError)?;
-            fixture_fence(&mut tx, &self.schema)
-                .await
-                .map_err(|_| ResourceError)?;
-            // SQLx 0.9 requires an explicit assertion for a dynamic identifier.
-            // The bounded identifier guard above excludes SQL punctuation.
-            sqlx::query(sqlx::AssertSqlSafe(format!(
-                "DROP SCHEMA IF EXISTS \"{}\" CASCADE",
-                self.schema
-            )))
-            .execute(&mut *tx)
-            .await
-            .map_err(|_| ResourceError)?;
-            tx.commit().await.map_err(|_| ResourceError)?;
-        }
-        Ok(())
-    }
-
-    async fn health(&self, pool: Arc<PgPool>) -> Result<Option<()>, ResourceError> {
-        sqlx::query("SELECT 1")
-            .execute(pool.as_ref())
-            .await
-            .map_err(|_| ResourceError)?;
-        Ok(Some(()))
-    }
-}
-
-async fn fixture_fence(
-    connection: &mut sqlx::PgConnection,
-    schema: &str,
-) -> Result<(), sqlx::Error> {
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
-        .bind(schema)
-        .execute(connection)
-        .await?;
-    Ok(())
-}
-
 #[async_trait]
 impl Resource for ApplicationResource {
     type Handle = Services;
@@ -138,44 +76,15 @@ impl Resource for ApplicationResource {
             .metrics
             .operation(OperationKind::Sql, "orders-postgres")
             .map_err(|_| ResourceError)?;
-        if self.settings.isolated {
-            // Fixture setup only: the schema, DDL and historical seed commit together.
-            // SQLx handles precommit rollback; the already-started FixtureCleanup
-            // resource owns both confirmed and uncertain commit cleanup.
-            let mut tx = pool.begin().await.map_err(|_| ResourceError)?;
-            fixture_fence(&mut tx, &self.settings.schema)
-                .await
-                .map_err(|_| ResourceError)?;
-            sqlx::query(sqlx::AssertSqlSafe(format!(
-                "CREATE SCHEMA \"{}\"",
-                self.settings.schema
-            )))
-            .execute(&mut *tx)
-            .await
-            .map_err(|_| ResourceError)?;
-            select_schema(&mut tx, &self.settings.schema)
-                .await
-                .map_err(|_| ResourceError)?;
-            // Keep the native boxed Send executor for the static migration batch;
-            // no dynamic SQL assertion is needed for include_str!.
-            (&mut *tx)
-                .execute(include_str!("../../migrations/0001_orders.sql"))
-                .await
-                .map_err(|_| ResourceError)?;
-            orders_domain::seed(&mut tx)
-                .await
-                .map_err(|_| ResourceError)?;
-            tx.commit().await.map_err(|_| ResourceError)?;
-        } else {
-            // Ordinary serve/check does not create, migrate or seed a database.
-            sqlx::query(sqlx::AssertSqlSafe(format!(
-                "SELECT id FROM \"{}\".products LIMIT 0",
-                self.settings.schema
-            )))
-            .execute(pool.as_ref())
-            .await
-            .map_err(|_| ResourceError)?;
-        }
+        // Optional disposable setup is a declared dependency. Ordinary serving
+        // still never creates, migrates or seeds a database.
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "SELECT id FROM \"{}\".products LIMIT 0",
+            self.settings.schema
+        )))
+        .execute(pool.as_ref())
+        .await
+        .map_err(|_| ResourceError)?;
         Ok(Services {
             pool,
             settings: self.settings.clone(),
@@ -186,7 +95,7 @@ impl Resource for ApplicationResource {
     }
 
     async fn stop(&self, _: Arc<Services>) -> Result<(), ResourceError> {
-        // FixtureCleanup is a dependency: reverse shutdown drops its schema
+        // The fixture owner is a dependency: reverse shutdown drops its schema
         // after application requests stop, and before PostgreSQL is closed.
         Ok(())
     }

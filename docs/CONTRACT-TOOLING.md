@@ -129,3 +129,33 @@ dependencies use the committed npm lock with `npm ci --ignore-scripts`. These
 locks originate from the successful generated-client acceptance artifact, not
 from a reconstructed package list. Intentional tool/dependency updates must
 regenerate and review these locks and run the same live acceptance gates.
+
+## Typed headers and referenced query types (ADR 0021)
+
+`HeaderSpec` defines a bounded string-wire schema and a synchronous typed parser.
+`RequestHeader<H>` and `OptionalRequestHeader<H>` are inferred by the endpoint
+macro, or explicitly registered after any builder route with
+`Api::request_header::<H>(method, path)` / `optional_request_header`.
+The same private route entry supplies runtime validation, `request_headers`,
+`discover` and OpenAPI `in: header` parameters. Existing public Contract/Endpoint
+struct shapes are preserved. Authorization runs first; validation runs before
+cache/replay and handlers, so a cached response cannot bypass a required header.
+Repeated values, over-limit values and invalid present optional headers fail.
+Framework errors omit values; application rejection overrides must do so too.
+Authentication, media/transport-control headers remain in their existing APIs.
+
+The exporter normalizes supported finite scalar/enum query aliases and optional
+null unions without changing the runtime DTO. It resolves local references with
+bounded traversal, preserves constraints and uses omission for absent optional
+query parameters. Unsupported complex/recursive shapes remain explicit; this is
+not a new schema compiler. The orders reference no longer needs field-level
+`schema_with` workarounds. Shared SDK acceptance exercises the actual
+`/v1/contract-echo` operation with required/optional headers and referenced
+`CursorToken`/`SortDirection` query types through both unmodified generators.
+The orders SDKs pass the already-required idempotency key as a generated method
+argument instead of a global default header. Real base compatibility findings
+for that formerly undocumented requirement remain reviewable.
+
+See [the executable quickstart](../examples/quickstart/src/main.rs),
+[header/cache/replay regressions](../crates/apikit/tests/request_headers.rs),
+[SDK consumers](../tests/sdk) and [ADR 0021](adr/0021-developer-agent-discovery.md).

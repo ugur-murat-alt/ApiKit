@@ -109,6 +109,7 @@ pub(crate) struct RequestRuntime {
     pub authorization: Option<AuthorizationPolicy>,
     pub metrics: Option<RequestMetricHandles>,
     pub deprecation: Option<crate::contract::DeprecationHeaders>,
+    pub headers: Option<Arc<[crate::headers::HeaderValidator]>>,
     #[cfg(feature = "schema-validation")]
     pub schema_validation: Option<Arc<crate::schema_validation::PreparedValidation>>,
     #[cfg(feature = "traffic")]
@@ -280,6 +281,16 @@ pub(crate) async fn manage(
                 }
                 if let Err(error) = check_principal_expiry(principal_expiry) {
                     return error.into_response();
+                }
+                // Authentication and scoped admission have already succeeded.
+                // Validate before cache/replay dispatch so those responses cannot
+                // bypass a required operation header. No work when unconfigured.
+                if let Some(headers) = &runtime.headers {
+                    for header in headers.iter() {
+                        if let Err(error) = header.validate(&mut request) {
+                            return error.into_response();
+                        }
+                    }
                 }
                 #[cfg(feature = "schema-validation")]
                 if let Some(validation) = &runtime.schema_validation {

@@ -18,12 +18,6 @@ mod tests {
             HeaderValue::from_str(&std::env::var(key).expect("explicit test key")).unwrap();
         credential.set_sensitive(true);
         headers.insert("x-api-key", credential);
-        // ADR 0019 records the missing Contract header-parameter API. Consumers
-        // explicitly configure this required runtime header; no spec is patched.
-        headers.insert(
-            "idempotency-key",
-            HeaderValue::from_static("rust-sdk-order"),
-        );
         Configuration {
             base_path,
             client: reqwest::Client::builder()
@@ -46,7 +40,7 @@ mod tests {
             let input =
                 serde_json::from_value(json!({"items":[{"product_id":PRODUCT,"quantity":2}]}))
                     .unwrap();
-            let created = default_api::create_order(&config, input).await.unwrap();
+            let created = default_api::create_order(&config, "rust-sdk-order", input).await.unwrap();
             assert_eq!(created.total_minor, 200);
             assert_eq!(created.status, "confirmed");
             let read = default_api::get_order(&config, &created.id).await.unwrap();
@@ -54,7 +48,7 @@ mod tests {
             let again =
                 serde_json::from_value(json!({"items":[{"product_id":PRODUCT,"quantity":2}]}))
                     .unwrap();
-            let replay = default_api::create_order(&config, again).await.unwrap();
+            let replay = default_api::create_order(&config, "rust-sdk-order", again).await.unwrap();
             assert_eq!(replay.id, created.id);
             assert_eq!(
                 default_api::get_product(&config, PRODUCT)
@@ -76,7 +70,7 @@ mod tests {
                 serde_json::from_value(json!({"items":[{"product_id":PRODUCT,"quantity":1}]}))
                     .unwrap();
             assert_http(
-                default_api::create_order(&reader, forbidden)
+                default_api::create_order(&reader, "rust-sdk-forbidden", forbidden)
                     .await
                     .unwrap_err(),
                 403,

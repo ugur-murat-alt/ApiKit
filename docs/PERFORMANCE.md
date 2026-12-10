@@ -547,6 +547,57 @@ ownership are exercised by product integration regressions, not inferred from
 these public unvalidated benchmark routes. New executed results and any observed
 regressions are recorded separately in [VERIFICATION](../VERIFICATION.md).
 
+## CLI adapter for the existing harness
+
+`apikit bench` launches this repository's existing `benchmarks/run.py`; fixture
+compilation, parity checks, sampling, statistical calculations and raw output
+formats remain owned by the same benchmark tools. It does not build the main
+application or introduce a second measurement implementation. Use the existing
+build helper once, then reuse its owned local binaries:
+
+```sh
+python3 benchmarks/build.py --workspace benchmarks --out target/bench-build/raw --raw
+python3 benchmarks/build.py --workspace benchmarks --out target/bench-build/managed
+apikit bench --variant raw=target/bench-build/raw/server \
+  --variant head=target/bench-build/managed/server --out target/bench-observation \
+  --quick --trials 1 --seconds 0.1 --warmup 0.1 --json
+```
+
+This quick command verifies one existing measurement scenario, not the roadmap's
+performance targets. Normal comparisons retain the harness defaults of nine
+trials, five measured seconds and two warmup seconds. The output directory must
+be new; failed or partial evidence is preserved and cannot be reused as a
+successful result. `--plan --json` validates local inputs and prints the exact
+argument vector with `executed: false`, without creating the output directory
+or launching a server. When invoked outside the checkout root, pass the local
+script explicitly with `--harness /path/to/ApiKit/benchmarks/run.py`.
+
+The command accepts one to eight unique `label=local-binary` variants, the
+existing `--mode compare|allocations|instructions`, `--quick` and `--active`
+profiles, and bounded harness settings. Trials are 1–30, measured seconds
+0.1–60, warmup seconds 0.1–10, concurrency 1–128, client workers 1–8 and no
+more than concurrency, and profiling requests 100–20000. Active fixtures must
+be built with the features documented below. Linux `/proc` and Python 3 are
+required; allocation and instruction modes additionally need Valgrind and its
+existing analysis tools. URLs are not accepted as targets, and registered app
+routes cannot turn this command into a remote load generator.
+
+`--timeout-ms` bounds the complete harness run (1–3600000, default 3600000).
+Interruption or timeout first requests SIGTERM so the harness unwinds its
+existing server and load-worker owners; the CLI allows at most 60 additional
+seconds for that cleanup before forced reap. Such a run always exits 3. The
+launcher is a direct-child owner, not an OS process-tree sandbox. The v1 JSON
+envelope points to unchanged schema-v2 measurements and the Markdown summary;
+`ok: true` means a completed measurement, never a performance-target or
+production-capacity guarantee.
+
+The existing public paired CI comparison now invokes this CLI adapter with the
+same already-built raw/base/head binaries and unchanged workload. Additional
+acceptance checks inspect its nonexecuting plan, reject stale output and observe
+owned descendants disappearing after an actual deadline. Current execution
+results remain in [VERIFICATION](../VERIFICATION.md); adding this adapter alone
+establishes no speed improvement.
+
 ## Fixtures and equivalence
 
 `benchmarks/` is an isolated, unpublished Cargo workspace. The normal APIKit

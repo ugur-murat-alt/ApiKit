@@ -6,6 +6,18 @@ APIKit HTTP motoru veya ORM değildir. Axum, Tower ve Tokio üzerinde uygulaman�
 
 > Durum: **0.3.0 pre-alpha.** Core, HTTP, CLI, veri/cache, configuration/resilience ve macro geliştirmelerinin ayrı CI kanıtları mevcut; güncel bütünleşik dalın doğrulaması [VERIFICATION.md](VERIFICATION.md) içinde ayrı izlenir. P0 ve production-readiness kabulü tamamlanmış değildir. Mevcut `main` dalındaki ürün sahibi kararıyla lisans **MIT OR Apache-2.0**; bu entegrasyon lisans kararı değiştirmez. MSRV **Rust 1.95.0**; paket adı/yayımlama kararı açık ve tüm paketler `publish = false`. Güvenlik ve sürüm politikası [ADR 0018](docs/adr/0018-security-release-stability.md), [threat model](docs/THREAT-MODEL.md) ve [release policy](docs/RELEASE-POLICY.md) içinde tanımlıdır; yeni kapıların gerçek sonuçları doğrulama kaydında izlenir.
 
+## Geliştirici ve ajan keşfi
+
+`discover --json`, aynı kayıt üzerinden endpoint, kaynak, derlenmiş feature,
+çözümlenmiş policy, şema ve test envanterini verir; kaynak başlatmaz. `check` ve
+`doctor` mevcut rapor v1 sözleşmesine düzeltme önerili diagnostic kodları ekler.
+Tipli request header'lar runtime/OpenAPI/SDK akışını birleştirir. PostgreSQL
+fixture sahipliği, değişiklikleri mevcut test seçicisine taşıyan watch ve mevcut
+benchmark aracını çalıştıran `bench` bu geliştirme akışına dahildir.
+[Geliştirici/ajan kılavuzu](docs/AGENT-GUIDE.md), [SQL fixture](docs/SQL-FIXTURES.md)
+ve [ADR 0021](docs/adr/0021-developer-agent-discovery.md). Gerçek CI sonuçları
+[VERIFICATION](VERIFICATION.md) içinde ayrı kaydedilir.
+
 ## 0.3.0 geçiş notu
 
 Güvenlik CI'ının bulduğu gömülü SQLite açığını gidermek için SQLx 0.9.1 ve
@@ -85,6 +97,7 @@ Durum ve kalan kapsam: [ROADMAP.md](ROADMAP.md), [özellik envanteri](docs/FEATU
 Rust **1.95.0 veya üzeri** + Cargo kurulu olmalıdır. Depo kökünde:
 
 ```sh
+cargo run --locked -q -p quickstart -- discover --json
 cargo run --locked -q -p quickstart -- routes
 cargo run --locked -q -p quickstart -- check
 cargo run --locked -q -p quickstart -- doctor --json
@@ -149,7 +162,7 @@ Kaynak adaptörü, validation ve state kullanımı için [quickstart](examples/q
 - `test --all`: kayıtlı pozitif/negatif fixture'ları ve eksik pozitif kapsam için smoke vakalarını çalıştırır. `--fixtures FILE`, `--case ID`, `--list` desteklenir. Atlanan testler görünürdür ve başarı sayılmaz. Quickstart factory kullanır; her vaka kaynaklarını başlatıp kapatır. Eski `run(Api)` girişi ortak lifecycle davranışını korur ve raporda `isolation: "shared"` yazar.
 - `--header NAME=VALUE`, `--header-env NAME=ENV`, `--bearer-env ENV`: gerçek request/middleware üzerinden header ve auth. Hassas header'larda düz metin kabul edilmez; referanslar çalıştırma sırasında çözülür.
 - Yazma istekleri hem `--allow-write` hem gerçekten izole kaynak seçen uygulamanın `.isolated_test_environment(true)` bildirimini gerektirir. Negatif testlerde de bu koşul geçerlidir; bu mekanizma sandbox değildir.
-- `test --all --changed PATH`: ancak tamlığı açıkça beyan edilen bağımlılık eşlemesi güvenilir olduğunda daraltır; eksik, ortak veya bilinmeyen değişiklikte tüm envanteri seçer. `apikit --bin quickstart watch -- test --all --json` yeniden derleyip çalıştırır; watch temeli her değişimde tüm suite'e döner.
+- `test --all --changed PATH`: ancak tamlığı açıkça beyan edilen bağımlılık eşlemesi güvenilir olduğunda daraltır; eksik, ortak veya bilinmeyen değişiklikte tüm envanteri seçer. `apikit --bin quickstart watch -- test --all --json` yeniden derleyip çalıştırır; watch ilk turda tüm suite'i seçer; sonraki birikmiş içerik değişiklikleri aynı seçiciye iletilir, belirsizlikte tüm suite korunur.
 - `--json`: `report_version: 1`, `command`, `ok`, `exit_code` alanları tutarlıdır. Test raporu seçim nedenini, atlanan vakaları, assertion ve lifecycle hatalarını içerir. Normal komut tek JSON, sürekli watch satır başına JSON üretir. Loglar stderr'e gider; uygulama/adaptör stdout'u rapor kanalıdır.
 - Exit code: 0 başarı, 1 doğrulama/test hatası, 2 eksik kapsam/geçersiz kullanım, 3 çalışma/derleme/kaynak hatası. Test önceliği 3 > 1 > 2 > 0. `doctor`/`health`, yalnız başlangıç kanıtı olan `Unprobed` kaynakları eksik doğrulama (2) sayar.
 

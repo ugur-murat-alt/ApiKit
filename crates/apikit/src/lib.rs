@@ -8,8 +8,10 @@ pub mod auth;
 pub mod configuration;
 mod contract;
 mod cors;
+pub mod discovery;
 mod endpoint;
 mod error;
+mod headers;
 #[cfg(feature = "http-cache")]
 pub mod http_cache;
 #[cfg(feature = "idempotency")]
@@ -47,6 +49,7 @@ pub use contract::{
 pub use cors::CorsPolicy;
 pub use endpoint::*;
 pub use error::*;
+pub use headers::{HeaderContract, HeaderRejection, HeaderSpec, HeaderValueError, OptionalRequestHeader, RequestHeader};
 pub use pagination::*;
 pub use policy::{PolicyProfile, RequestLimits};
 pub use request::{Authorizer, RequestCancellation, RequestContext};
@@ -77,7 +80,8 @@ pub mod prelude {
     pub use crate::{
         Access, Api, ApiError, ApiResult, ApiVersion, AppState, AuthenticationError, Authenticator,
         Contract, CorsPolicy, CursorCodec, CursorPage, CursorQuery, CursorRequest, CursorToken,
-        Deprecation, Endpoint, FilterSet, HttpMethod, Page, PageQuery, PolicyProfile,
+        Deprecation, Endpoint, FilterSet, HeaderSpec, HeaderValueError, HttpMethod,
+        OptionalRequestHeader, Page, PageQuery, PolicyProfile, RequestHeader,
         PrincipalContext, RequestCancellation, RequestContext, RequestLimits, SecurityScheme,
         Smoke, SortDirection, SortTerm, StableSort, TenantId, TypedFilter, Validate, ValidatedJson,
         ValidatedPath, ValidatedQuery,

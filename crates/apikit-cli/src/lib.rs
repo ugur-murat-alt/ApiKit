@@ -3,6 +3,7 @@
 //! Use run_with_factory to rebuild managed test resources for every case.
 
 mod contracts;
+mod discovery;
 pub mod inputs;
 pub mod live;
 pub mod migration;
@@ -23,7 +24,7 @@ pub use runner::{
 pub use services::RunnerServices;
 pub use validation::ResponseChecks;
 
-use apikit::Api;
+use apikit::{discovery::Diagnostic, Api};
 use clap::{Args, Parser, Subcommand};
 use serde_json::{json, Value};
 use std::{ffi::OsString, net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
@@ -46,10 +47,19 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Discover endpoints, resources, features, policies, schemas and tests without I/O.
+    Discover {
+        #[arg(long)]
+        json: bool,
+        #[arg(long)]
+        fixtures: Option<PathBuf>,
+    },
     /// Validate static resource, route and response contracts without resource I/O.
     Check {
         #[arg(long)]
         json: bool,
+        #[arg(long)]
+        fixtures: Option<PathBuf>,
     },
     /// Start resources, probe once, and stop; unprobed resources are incomplete.
     Doctor {
@@ -309,6 +319,54 @@ fn fail(machine: bool, command: &str, message: impl AsRef<str>, exit: u8) -> u8 
     }
 }
 
+fn fail_diagnostics(
+    machine: bool,
+    command: &str,
+    message: &str,
+    exit: u8,
+    diagnostics: Vec<Diagnostic>,
+) -> u8 {
+    if !machine {
+        eprintln!("error: {message}");
+        for diagnostic in diagnostics {
+            eprintln!("{diagnostic}");
+        }
+        return exit;
+    }
+    // Preserve the v1 generic error_code/hint contract. Specific codes are
+    // additive entries in diagnostics, not a replacement of existing fields.
+    let (code, hint) = match exit {
+        1 => ("validation_failed", "Inspect the declared contract and assertion results."),
+        2 => ("invalid_or_incomplete_input", "Check command options, fixture coverage and credential references; use --help."),
+        _ => ("runtime_failure", "Inspect resource, network or process availability; a timeout does not imply rollback."),
+    };
+    emit(true, command, exit, json!({
+        "error": message, "error_code": code, "hint": hint, "diagnostics": diagnostics,
+    }), "")
+}
+
+fn merge_fixture_file(mut suite: TestSuite, path: Option<&std::path::Path>) -> Result<TestSuite, RunnerError> {
+    if let Some(path) = path {
+        let added = TestSuite::from_file(path)?;
+        suite.dependency_map_complete = if suite.cases.is_empty() {
+            added.dependency_map_complete
+        } else {
+            suite.dependency_map_complete && added.dependency_map_complete
+        };
+        suite.cases.extend(added.cases);
+    }
+    suite.validate()?;
+    Ok(suite)
+}
+
+fn fixture_diagnostic() -> Diagnostic {
+    Diagnostic::new(
+        "AK_FIXTURE_INVALID", "Fixture metadata or response checks are invalid.",
+        "docs/CLI-RUNNER.md",
+        "Use fixture_version 1, unique bounded case IDs, valid request/header references, supported response schemas, and at most 16 steps per phase.",
+    )
+}
+
 async fn execute(
     api: Api,
     factory: Option<&dyn Fn() -> Api>,
@@ -369,33 +427,59 @@ async fn execute(
                 human,
             )
         }
-        Command::Check { json: machine } => {
-            if api.check().is_err() {
-                return fail(machine, "check", "invalid application configuration", 1);
+        Command::Discover { json: machine, fixtures } => {
+            let suite = match merge_fixture_file(suite, fixtures.as_deref()) {
+                Ok(suite) => suite,
+                Err(error) => return fail_diagnostics(machine, "discover", &error.message, error.exit_code, vec![fixture_diagnostic()]),
+            };
+            let document = match api.inventory() {
+                Ok(document) => document,
+                Err(error) => return fail_diagnostics(machine, "discover", "invalid application configuration", 1, error.diagnostics()),
+            };
+            match discovery::extend(document, &api, suite, factory.is_some()) {
+                Ok(document) => {
+                    let human = discovery::human(&document);
+                    emit(machine, "discover", 0, document, human)
+                }
+                Err(error) => fail_diagnostics(machine, "discover", &error.message, error.exit_code, vec![fixture_diagnostic()]),
             }
-            if let Err(error) = suite.validate() {
-                return fail(machine, "check", error.message, error.exit_code);
+        }
+        Command::Check { json: machine, fixtures } => {
+            if let Err(error) = api.check() {
+                return fail_diagnostics(machine, "check", "invalid application configuration", 1, error.diagnostics());
             }
+            let suite = match merge_fixture_file(suite, fixtures.as_deref()) {
+                Ok(suite) => suite,
+                Err(error) => return fail_diagnostics(machine, "check", &error.message, error.exit_code, vec![fixture_diagnostic()]),
+            };
             for endpoint in api.endpoints() {
-                if validation::check_endpoint_schemas(&endpoint).is_err() {
-                    return fail(
+                if validation::check_endpoint_schemas(&endpoint)
+                    .and_then(|()| validation::check_header_schemas(&api.request_headers(endpoint.method, &endpoint.path)))
+                    .is_err()
+                {
+                    return fail_diagnostics(
                         machine,
                         "check",
                         "invalid or unsupported registered route schema",
                         2,
+                        vec![Diagnostic::new(
+                            "AK_SCHEMA_UNSUPPORTED", "A registered schema cannot be validated offline.",
+                            "docs/CONTRACT-TOOLING.md",
+                            "Use bounded Draft 2020-12 schemas with local references; external network/filesystem references are not supported.",
+                        ).subject(format!("{} {}", endpoint.method.as_str(), endpoint.path))],
                     );
                 }
             }
             for case in &suite.cases {
                 if validation::PreparedChecks::new(&case.checks, None).is_err() {
-                    return fail(machine, "check", "invalid fixture response checks", 2);
+                    return fail_diagnostics(machine, "check", "invalid fixture response checks", 2, vec![fixture_diagnostic().subject(case.id.clone())]);
                 }
             }
             emit(
                 machine,
                 "check",
                 0,
-                json!({"endpoints": api.endpoints().len(), "registered_fixtures": suite.cases.len()}),
+                json!({"endpoints": api.endpoints().len(), "registered_fixtures": suite.cases.len(), "diagnostics": []}),
                 "OK: static resource, route and response contracts",
             )
         }
@@ -431,18 +515,33 @@ async fn execute(
 }
 
 async fn doctor(api: Api, machine: bool, command: &str) -> u8 {
-    if api.check().is_err() {
-        return fail(machine, command, "invalid application configuration", 1);
+    if let Err(error) = api.check() {
+        return fail_diagnostics(machine, command, "invalid application configuration", 1, error.diagnostics());
     }
     let running = match api.build().await {
         Ok(running) => running,
-        Err(_) => return fail(machine, command, "application startup failed", 3),
+        Err(error) => return fail_diagnostics(machine, command, "application startup failed", 3, error.diagnostics()),
     };
     let reports = running.probe_resources().await;
-    let shutdown_failed = running.shutdown().await.is_err();
+    let shutdown_error = running.shutdown().await.err();
+    let shutdown_failed = shutdown_error.is_some();
     let Some(reports) = reports else {
-        return fail(machine, command, "health probe unavailable", 3);
+        let mut diagnostics = vec![Diagnostic::new(
+            "AK_HEALTH_UNAVAILABLE", "The health probe could not complete.",
+            "docs/CORE-LIFECYCLE.md", "Keep the resource owner alive during probes and inspect lifecycle shutdown state.",
+        )];
+        if let Some(error) = shutdown_error {
+            diagnostics.extend(error.diagnostics());
+        }
+        return fail_diagnostics(machine, command, "health probe unavailable", 3, diagnostics);
     };
+    let mut diagnostics = reports.iter().filter_map(|report| {
+        apikit::discovery::health_diagnostic(report.status)
+            .map(|diagnostic| diagnostic.subject(report.name.clone()))
+    }).collect::<Vec<_>>();
+    if let Some(error) = shutdown_error {
+        diagnostics.extend(error.diagnostics());
+    }
     let degraded = reports.iter().any(|report| !report.available());
     let unprobed = reports
         .iter()
@@ -466,11 +565,14 @@ async fn doctor(api: Api, machine: bool, command: &str) -> u8 {
     } else {
         "READY"
     };
-    let human = reports
+    let mut human = reports
         .iter()
         .map(|report| format!("{}: {:?}", report.name, report.status))
         .collect::<Vec<_>>()
         .join("\n");
+    for diagnostic in &diagnostics {
+        human.push_str(&format!("\n{diagnostic}"));
+    }
     emit(
         machine,
         command,
@@ -478,6 +580,7 @@ async fn doctor(api: Api, machine: bool, command: &str) -> u8 {
         json!({
             "basis": "on_demand", "unprobed": unprobed, "resources": reports,
             "shutdown_failed": shutdown_failed,
+            "diagnostics": diagnostics,
         }),
         format!("{state} ({unprobed} unprobed)\n{human}"),
     )

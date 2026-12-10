@@ -282,6 +282,7 @@ impl AppState {
 
 struct Registered {
     endpoint: Endpoint,
+    headers: Vec<crate::headers::RegisteredHeader>,
     limits: RequestLimits,
     authorization: Option<AuthorizationPolicy>,
     router: MethodRouter<AppState>,
@@ -298,6 +299,7 @@ pub struct Api {
     health_polling: Option<HealthPollingPolicy>,
     graph: ResourceGraph,
     routes: Vec<Registered>,
+    header_registration_error: Option<&'static str>,
     authorizer: Option<Arc<dyn Authorizer>>,
     authenticator: Option<Arc<dyn Authenticator>>,
     cors: Option<CorsPolicy>,
@@ -321,6 +323,7 @@ impl Api {
             health_polling: None,
             graph: ResourceGraph::default(),
             routes: Vec::new(),
+            header_registration_error: None,
             authorizer: None,
             authenticator: None,
             cors: None,
@@ -426,6 +429,7 @@ impl Api {
         T: 'static,
     {
         self.routes.push(Registered {
+            headers: Vec::new(),
             router: on(endpoint.method.filter(), handler),
             endpoint,
             limits: RequestLimits::default(),
@@ -448,6 +452,7 @@ impl Api {
         T: 'static,
     {
         self.routes.push(Registered {
+            headers: Vec::new(),
             router: on(endpoint.method.filter(), handler),
             endpoint,
             limits,
@@ -484,6 +489,7 @@ impl Api {
         T: 'static,
     {
         self.routes.push(Registered {
+            headers: Vec::new(),
             router: on(endpoint.method.filter(), handler),
             endpoint,
             limits,
@@ -526,6 +532,7 @@ impl Api {
         T: 'static,
     {
         self.routes.push(Registered {
+            headers: Vec::new(),
             router: on(endpoint.method.filter(), handler),
             endpoint,
             limits,
@@ -573,6 +580,7 @@ impl Api {
         T: 'static,
     {
         self.routes.push(Registered {
+            headers: Vec::new(),
             router: on(endpoint.method.filter(), handler),
             endpoint,
             limits,
@@ -580,6 +588,65 @@ impl Api {
             authorization: Some(authorization),
         });
         self
+    }
+
+    /// Attach a required typed header to an already registered method/path.
+    /// The same route entry owns runtime validation and OpenAPI discovery.
+    pub fn request_header<H: crate::HeaderSpec>(
+        self,
+        method: crate::HttpMethod,
+        path: &str,
+    ) -> Self {
+        self.register_header::<H>(method, path, true)
+    }
+
+    /// Optional absence is allowed; duplicate and invalid present values fail.
+    pub fn optional_request_header<H: crate::HeaderSpec>(
+        self,
+        method: crate::HttpMethod,
+        path: &str,
+    ) -> Self {
+        self.register_header::<H>(method, path, false)
+    }
+
+    fn register_header<H: crate::HeaderSpec>(
+        mut self,
+        method: crate::HttpMethod,
+        path: &str,
+        required: bool,
+    ) -> Self {
+        let Some(route) = self
+            .routes
+            .iter_mut()
+            .find(|route| route.endpoint.method == method && route.endpoint.path == path)
+        else {
+            self.header_registration_error = Some("request header requires an existing route");
+            return self;
+        };
+        if route.headers.len() >= 32
+            || route
+                .headers
+                .iter()
+                .any(|header| header.contract.name().eq_ignore_ascii_case(H::NAME))
+        {
+            self.header_registration_error = Some("duplicate or excessive request headers");
+            return self;
+        }
+        route.headers.push(crate::headers::RegisteredHeader::new::<H>(required));
+        self
+    }
+
+    /// Registered header contracts; no resources are started and no values exposed.
+    pub fn request_headers(
+        &self,
+        method: crate::HttpMethod,
+        path: &str,
+    ) -> Vec<crate::HeaderContract> {
+        self.routes
+            .iter()
+            .find(|route| route.endpoint.method == method && route.endpoint.path == path)
+            .map(|route| route.headers.iter().map(|header| header.contract.clone()).collect())
+            .unwrap_or_default()
     }
 
     pub fn endpoints(&self) -> Vec<Endpoint> {
@@ -618,6 +685,100 @@ impl Api {
             .and_then(|route| route.authorization.as_ref())
     }
 
+    /// Versioned static discovery derived from the existing route/resource
+    /// registry. This validates configuration but never starts resources, reads
+    /// credentials or executes handlers. Compiled features are not activation.
+    pub fn inventory(&self) -> Result<serde_json::Value, AppError> {
+        let document = self.openapi()?;
+        let mut endpoints = self.endpoints();
+        endpoints.sort_by(|a, b| {
+            (&a.path, a.method.as_str()).cmp(&(&b.path, b.method.as_str()))
+        });
+        let mut profiles = self
+            .policies
+            .iter()
+            .map(|(name, profile)| {
+                json!({
+                    "name": name, "access": profile.access,
+                    "timeout_ms": profile.timeout.as_millis(),
+                    "concurrency": profile.concurrency,
+                })
+            })
+            .collect::<Vec<_>>();
+        profiles.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+        let mut policies = Vec::new();
+        for endpoint in &endpoints {
+            let route = self.routes.iter().find(|route| {
+                route.endpoint.method == endpoint.method && route.endpoint.path == endpoint.path
+            }).expect("checked route remains registered");
+            let profile = endpoint.policy.as_ref().and_then(|name| {
+                self.policies.iter().find(|(registered, _)| registered == name)
+                    .map(|(_, profile)| profile)
+            });
+            let limits = resolve_limits(&self.config, profile, route.limits)?;
+            let method = endpoint.method.as_str().to_ascii_lowercase();
+            let operation = &document["paths"][&endpoint.path][&method];
+            policies.push(json!({
+                "method": endpoint.method, "path": endpoint.path,
+                "access": endpoint.access, "profile": endpoint.policy,
+                "timeout_ms": limits.timeout.as_millis(),
+                "max_body_bytes": limits.max_body_bytes,
+                "capacity": {
+                    "global": self.config.max_concurrent_requests,
+                    "profile": profile.map(|profile| profile.concurrency),
+                    "endpoint": limits.endpoint_concurrency,
+                    "admission": "all_applicable_scopes",
+                },
+                "verified_principal": self.authenticator.is_some() && endpoint.access != Access::Public,
+                "authorization": operation.get("x-apikit-authorization"),
+                "security": operation.get("security"),
+            }));
+            #[cfg(feature = "traffic")]
+            {
+                policies.last_mut().expect("just inserted")["traffic"] = route.traffic.inventory();
+            }
+        }
+        #[cfg(feature = "schema-validation")]
+        let schema_validation = self.schema_validation.is_some();
+        #[cfg(not(feature = "schema-validation"))]
+        let schema_validation = false;
+        #[cfg(feature = "traffic")]
+        let traffic = self.traffic.as_ref().map(crate::traffic::TrafficConfig::inventory);
+        #[cfg(not(feature = "traffic"))]
+        let traffic: Option<serde_json::Value> = None;
+        let endpoint_inventory = endpoints.iter().map(|endpoint| {
+            let mut entry = json!(endpoint);
+            entry["request_headers"] = json!(self.request_headers(endpoint.method, &endpoint.path));
+            entry
+        }).collect::<Vec<_>>();
+        Ok(json!({
+            "inventory_version": crate::discovery::INVENTORY_VERSION,
+            "api": {"name": self.name, "version": self.version, "apikit_version": env!("CARGO_PKG_VERSION")},
+            "executed": false,
+            "endpoints": endpoint_inventory,
+            "resources": self.graph.inventory(),
+            "resource_start_order": self.graph.order()?,
+            "features": crate::discovery::features(),
+            "policies": {
+                "global": {"timeout_ms": self.config.request_timeout.as_millis(),
+                    "concurrency": self.config.max_concurrent_requests,
+                    "max_body_bytes": self.config.max_body_bytes},
+                "profiles": profiles, "endpoints": policies,
+                "traffic": traffic,
+            },
+            "runtime_configuration": {
+                "authentication": self.authenticator.is_some(),
+                "legacy_authorizer": self.authorizer.is_some(),
+                "cors": self.cors.is_some(), "metrics": self.metrics.is_some(),
+                "health_polling": self.health_polling.is_some(),
+                "schema_validation": schema_validation,
+                "isolated_test_environment": self.isolated_test,
+            },
+            "schemas": crate::discovery::schemas(&document),
+            "openapi": document,
+        }))
+    }
+
     /// Does not start resources or send requests.
     pub fn check(&self) -> Result<(), AppError> {
         self.check_inner(
@@ -634,6 +795,9 @@ impl Api {
     ) -> Result<(), AppError> {
         self.config.check()?;
         self.lifecycle.check()?;
+        if let Some(error) = self.header_registration_error {
+            return Err(AppError::Invalid(error.into()));
+        }
         if let Some(policy) = &self.health_polling {
             policy
                 .validate()
@@ -676,6 +840,9 @@ impl Api {
         let mut shapes = BTreeMap::<String, String>::new();
         for route in &self.routes {
             let e = &route.endpoint;
+            for header in &route.headers {
+                header.check()?;
+            }
             #[cfg(feature = "traffic")]
             {
                 if route.traffic.enabled() && self.traffic.is_none() {
@@ -857,6 +1024,7 @@ impl Api {
             authorization: None,
             metrics: None,
             deprecation: None,
+            headers: None,
             #[cfg(feature = "schema-validation")]
             schema_validation: None,
             #[cfg(feature = "traffic")]
@@ -909,6 +1077,10 @@ impl Api {
                 authorizer: self.authorizer.clone(),
                 authenticator: self.authenticator.clone(),
                 authorization: route.authorization.clone(),
+                headers: (!route.headers.is_empty()).then(|| {
+                    route.headers.iter().map(crate::headers::RegisteredHeader::prepare)
+                        .collect::<Vec<_>>().into()
+                }),
                 metrics: None,
                 deprecation: endpoint
                     .contract

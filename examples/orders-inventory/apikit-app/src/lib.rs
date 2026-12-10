@@ -12,6 +12,7 @@ use apikit::{
     idempotency::IdempotencyPolicy,
     integrations::{
         coordination::CoordinationConfig,
+        fixtures::PostgresFixture,
         memory::{MemoryCacheConfig, MemoryCacheResource},
         redis::{RedisCacheConfig, RedisCacheResource},
         redis_coordination::{RedisCoordinationResource, RedisCoordinationStore},
@@ -33,6 +34,11 @@ use std::time::Duration;
 /// Construction is offline. Native adapters begin I/O only when APIKit starts
 /// resources; normal server startup never creates schema or seed data.
 pub fn application(settings: Settings) -> Api {
+    let settings = if settings.isolated && settings.fixture_scope.is_none() {
+        settings.for_factory()
+    } else {
+        settings
+    };
     let metrics = Metrics::new(64).expect("finite static metrics catalog");
     let mut database = Postgres::from_env(
         "ORDER_DATABASE_URL",
@@ -68,6 +74,20 @@ pub fn application(settings: Settings) -> Api {
     let quota = CoordinationBackend::resource::<RedisCoordinationStore>("quota");
     let idempotency = CoordinationBackend::resource::<RedisCoordinationStore>("idempotency");
     let namespace = settings.namespace.clone();
+    let mut application_resource = ResourceSpec::new(
+        "application",
+        resources::ApplicationResource {
+            settings: settings.clone(),
+            metrics: metrics.clone(),
+        },
+    )
+    .depends_on("database")
+    .depends_on("redis")
+    .depends_on("catalog-local")
+    .health_timeout(Duration::from_secs(1));
+    if settings.isolated {
+        application_resource = application_resource.depends_on("fixture-ready");
+    }
     let api = Api::new("Orders and inventory reference")
         .version("1.0.0")
         .path_versioning()
@@ -104,17 +124,6 @@ pub fn application(settings: Settings) -> Api {
             ResourceSpec::new("database", database)
                 .depends_on("target-guard")
                 .health_timeout(Duration::from_secs(1)),
-        )
-        .resource(
-            ResourceSpec::new(
-                "fixture-cleanup",
-                resources::FixtureCleanup {
-                    schema: settings.schema.clone(),
-                    enabled: settings.isolated,
-                },
-            )
-            .depends_on("database")
-            .health_timeout(Duration::from_secs(1)),
         )
         .resource(
             ResourceSpec::new("redis", redis)
@@ -161,20 +170,7 @@ pub fn application(settings: Settings) -> Api {
             )
             .depends_on("redis"),
         )
-        .resource(
-            ResourceSpec::new(
-                "application",
-                resources::ApplicationResource {
-                    settings: settings.clone(),
-                    metrics,
-                },
-            )
-            .depends_on("database")
-            .depends_on("fixture-cleanup")
-            .depends_on("redis")
-            .depends_on("catalog-local")
-            .health_timeout(Duration::from_secs(1)),
-        )
+        .resource(application_resource)
         .traffic(
             TrafficConfig::new(namespace).principal_rate_limit(RateRule::new(
                 quota,
@@ -183,6 +179,17 @@ pub fn application(settings: Settings) -> Api {
                 KeyScope::Principal,
             )),
         );
+
+    let api = if let Some(scope) = settings.fixture_scope {
+        let (owner, setup) = PostgresFixture::new("database", scope)
+            .acknowledge_disposable_database()
+            .setup_sql(include_str!("../../migrations/0001_orders.sql"))
+            .setup_sql(orders_domain::SEED_SQL)
+            .resources("fixture-owner", "fixture-ready");
+        api.resource(owner).resource(setup)
+    } else {
+        api
+    };
 
     let api = api
         .route_authorized(
@@ -254,6 +261,7 @@ pub fn application(settings: Settings) -> Api {
             )),
             handlers::create_order,
         )
+        .request_header::<handlers::OrderKey>(HttpMethod::Post, "/v1/orders")
         .route_authorized(
             endpoint::<CursorPage<Order>>(
                 HttpMethod::Get,

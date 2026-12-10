@@ -748,6 +748,102 @@ fn embedded(
     Ok(root)
 }
 
+// Parameter values are carried as strings in the URL. Optional absence is an
+// omitted parameter, never a JSON null token. Inline finite scalar aliases at
+// this boundary because the pinned Rust generator miscompiles referenced query
+// scalar/enum types. Keep the authoritative standalone schema unchanged.
+fn inline_query_scalar(schema: &Value, root: &Value, optional: bool, depth: usize) -> Option<Value> {
+    if depth > 64 {
+        return None;
+    }
+    let mut object = schema.as_object()?.clone();
+    if let Some(reference) = object.remove("$ref") {
+        let target = root.pointer(reference.as_str()?.strip_prefix('#')?)?;
+        let target = inline_query_scalar(target, root, optional, depth + 1)?;
+        let mut resolved = target.as_object()?.clone();
+        // Overlapping constraints cannot be replaced: their semantics are an
+        // intersection. Leave complex cases to the original reference exporter.
+        for (key, value) in object {
+            if let Some(previous) = resolved.get(&key) {
+                if previous != &value && !matches!(key.as_str(), "title" | "description" | "default") {
+                    return None;
+                }
+            }
+            resolved.insert(key, value);
+        }
+        object = resolved;
+    }
+    for keyword in ["anyOf", "oneOf"] {
+        if let Some(variants) = object.get(keyword) {
+            let variants = variants.as_array()?;
+            if !optional || variants.len() != 2 {
+                return None;
+            }
+            let non_null: Vec<_> = variants
+                .iter()
+                .filter(|variant| **variant != json!({"type":"null"}))
+                .collect();
+            if non_null.len() != 1 {
+                return None;
+            }
+            let scalar = inline_query_scalar(non_null[0], root, false, depth + 1)?;
+            let mut resolved = scalar.as_object()?.clone();
+            object.remove(keyword);
+            for (key, value) in object {
+                if let Some(previous) = resolved.get(&key) {
+                    if previous != &value && !matches!(key.as_str(), "title" | "description" | "default") {
+                        return None;
+                    }
+                }
+                resolved.insert(key, value);
+            }
+            object = resolved;
+        }
+    }
+    if let Some(types) = object.get("type").and_then(Value::as_array) {
+        if !optional || types.len() != 2 || !types.iter().any(|ty| ty == "null") {
+            return None;
+        }
+        let scalar = types.iter().find(|ty| *ty != "null")?.clone();
+        object.insert("type".into(), scalar);
+    }
+    if !matches!(object.get("type").and_then(Value::as_str), Some("string" | "integer" | "number" | "boolean")) {
+        return None;
+    }
+    if object.keys().any(|key| matches!(key.as_str(), "allOf" | "not" | "if" | "then" | "else")) {
+        return None;
+    }
+    if optional {
+        if object.get("default") == Some(&Value::Null) {
+            object.remove("default");
+        }
+        if let Some(values) = object.get_mut("enum").and_then(Value::as_array_mut) {
+            values.retain(|value| !value.is_null());
+        }
+    }
+    // Scalar parameter titles are aliases, not object model definitions.
+    // Keep constraints, descriptions, defaults and actual enum values intact.
+    object.remove("title");
+    object.remove("$schema");
+    object.remove("$defs");
+    object.remove("definitions");
+    Some(Value::Object(object))
+}
+
+fn query_wire_schema(query: &Value) -> Value {
+    let mut normalized = query.clone();
+    let required = query.get("required").and_then(Value::as_array);
+    if let Some(properties) = normalized.get_mut("properties").and_then(Value::as_object_mut) {
+        for (name, schema) in properties {
+            let optional = !required.is_some_and(|names| names.iter().any(|item| item.as_str() == Some(name.as_str())));
+            if let Some(inline) = inline_query_scalar(schema, query, optional, 0) {
+                *schema = inline;
+            }
+        }
+    }
+    normalized
+}
+
 pub(crate) fn check_contracts(
     endpoints: impl IntoIterator<Item = Endpoint>,
 ) -> Result<(), AppError> {
@@ -927,7 +1023,7 @@ impl Api {
                 // The origin is an identity namespace, never a traversal index.
                 // Copy normalized properties inline so generators need not
                 // interpret refs into another component's /properties member.
-                let query = embedded(query, &format!("{base}/query/schema"), &mut components)?;
+                let query = embedded(&query_wire_schema(query), &format!("{base}/query/schema"), &mut components)?;
                 let required = query.get("required").and_then(Value::as_array);
                 if let Some(properties) = query.get("properties").and_then(Value::as_object) {
                     for (key, schema) in properties {
@@ -938,6 +1034,23 @@ impl Api {
                             "schema":schema}));
                     }
                 }
+            }
+            let mut headers = self.request_headers(endpoint.method, &endpoint.path);
+            headers.sort_by(|left, right| left.name().cmp(right.name()));
+            for header in headers {
+                let mut schema = header.schema().clone();
+                let maximum = schema.get("maxLength").and_then(Value::as_u64)
+                    .unwrap_or(header.max_bytes() as u64)
+                    .min(header.max_bytes() as u64);
+                schema["maxLength"] = json!(maximum);
+                let schema = embedded(
+                    &schema,
+                    &format!("{base}/headers/{}/schema", pointer_token(header.name())),
+                    &mut components,
+                )?;
+                params.push(json!({"name":header.name(), "in":"header", "required":header.is_required(),
+                    "schema":schema, "style":"simple", "explode":false,
+                    "x-apikit-single-value":true}));
             }
             if !params.is_empty() {
                 operation.insert("parameters".into(), json!(params));

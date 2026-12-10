@@ -121,6 +121,9 @@ jobs:
       - run: cargo run --locked -q -p quickstart -- test --all --allow-write --json
       - run: cargo run --locked -q -p quickstart -- test --all --fixtures examples/quickstart/fixtures/test-suite.json --allow-write --json
       - run: cargo run --locked -q -p quickstart -- test --list --fixtures examples/quickstart/fixtures/test-suite.json --json
+      - name: Exercise discovery-driven development using the built application
+        shell: bash
+        run: python3 scripts/verify-discovery.py --binary target/debug/quickstart${{ runner.os == 'Windows' && '.exe' || '' }}
   postgres-integration:
     needs: source-checks
     runs-on: ubuntu-latest
@@ -147,6 +150,8 @@ jobs:
       - run: cargo test --locked -p apikit --features postgres postgres_service_smoke -- --ignored
 
       - run: cargo test --locked -p apikit --features postgres --test data_adapters postgres_service_transaction -- --ignored
+      - name: Verify owned SQL fixture isolation and failure cleanup
+        run: cargo test --locked -p apikit --features postgres --test sql_fixtures -- --ignored
   adapter-features:
     needs: source-checks
     runs-on: ubuntu-latest

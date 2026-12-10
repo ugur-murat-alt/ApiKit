@@ -1,0 +1,248 @@
+//! Read-only, versioned discovery and safe diagnostics over existing contracts.
+//! Compiled features are capabilities, not proof that an application installed them.
+use crate::AppError;
+use apikit_core::{LifecycleError, ProbeStatus};
+use serde::Serialize;
+use serde_json::{json, Value};
+
+pub const INVENTORY_VERSION: u32 = 1;
+
+/// A stable machine code and an actionable, non-sensitive explanation.
+/// Backend error strings, connection settings and secret references are omitted.
+#[derive(Clone, Debug, Serialize)]
+#[non_exhaustive]
+pub struct Diagnostic {
+    pub code: &'static str,
+    pub message: &'static str,
+    pub contract: &'static str,
+    pub remediation: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subject: Option<String>,
+}
+
+impl Diagnostic {
+    pub const fn new(
+        code: &'static str,
+        message: &'static str,
+        contract: &'static str,
+        remediation: &'static str,
+    ) -> Self {
+        Self {
+            code,
+            message,
+            contract,
+            remediation,
+            subject: None,
+        }
+    }
+
+    /// Attach a registered route, resource name or fixture ID, never a request
+    /// value, arbitrary driver error or connection string.
+    pub fn subject(mut self, subject: impl Into<String>) -> Self {
+        self.subject = Some(subject.into());
+        self
+    }
+}
+
+impl std::fmt::Display for Diagnostic {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.code, self.message)?;
+        if let Some(subject) = &self.subject {
+            write!(f, " ({subject})")?;
+        }
+        write!(f, "\n  Fix: {}\n  Contract: {}", self.remediation, self.contract)
+    }
+}
+
+impl AppError {
+    /// Explain the existing validator's result without exposing its free-form
+    /// payload. No parallel configuration validation or error enum is introduced.
+    /// Compound failures retain both the initial and cleanup diagnostics.
+    pub fn diagnostics(&self) -> Vec<Diagnostic> {
+        match self {
+            Self::BuildCleanup { initial, cleanup }
+            | Self::ShutdownCleanup { initial, cleanup } => {
+                let mut result = initial.diagnostics();
+                result.extend(cleanup.diagnostics());
+                result
+            }
+            Self::Invalid(message) => vec![configuration_diagnostic(message)],
+            Self::Lifecycle(LifecycleError::InvalidGraph(message)) => {
+                let (code, detail, fix) = if message.starts_with("duplicate resource:") {
+                    ("AK_RESOURCE_DUPLICATE", "Resource names must be unique.", "Give each ResourceSpec a unique name and update its dependencies.")
+                } else if message.contains(" depends on unknown ") {
+                    ("AK_RESOURCE_DEPENDENCY", "A resource dependency is not registered.", "Register the named dependency before build, or correct depends_on; do not remove a required dependency to hide the failure.")
+                } else if message == "dependency cycle" {
+                    ("AK_RESOURCE_CYCLE", "Resource dependencies contain a cycle.", "Remove the dependency cycle; startup and reverse cleanup require a DAG.")
+                } else {
+                    ("AK_RESOURCE_GRAPH", "Resource graph configuration is invalid.", "Check unique nonempty names, 1..=64 parallelism, positive bounded timeouts, and explicit recovery budgets.")
+                };
+                vec![Diagnostic::new(code, detail, "docs/CORE-LIFECYCLE.md", fix)]
+            }
+            Self::Lifecycle(LifecycleError::Startup { name, rollback }) => {
+                let mut result = vec![Diagnostic::new(
+                    "AK_RESOURCE_START", "A required resource could not start.",
+                    "docs/CORE-LIFECYCLE.md",
+                    "Check the named resource's local configuration, credential provider and dependency availability, then rerun doctor.",
+                ).subject(name.clone())];
+                if !rollback.is_empty() {
+                    result.push(cleanup_diagnostic());
+                }
+                result
+            }
+            Self::Lifecycle(LifecycleError::StartupDeadline { rollback })
+            | Self::Lifecycle(LifecycleError::StartupCancelled { rollback }) => {
+                let mut result = vec![Diagnostic::new(
+                    "AK_START_INTERRUPTED", "Resource startup was cancelled or exceeded its deadline.",
+                    "docs/CORE-LIFECYCLE.md",
+                    "Inspect dependency availability and bounded startup work; confirm rollback before retrying a disposable environment.",
+                )];
+                if !rollback.is_empty() {
+                    result.push(cleanup_diagnostic());
+                }
+                result
+            }
+            Self::Lifecycle(LifecycleError::CoordinatorUnavailable) => vec![Diagnostic::new(
+                "AK_LIFECYCLE_UNAVAILABLE", "The resource lifecycle coordinator is unavailable.",
+                "docs/CORE-LIFECYCLE.md", "Keep the Tokio runtime alive through explicit startup and shutdown; inspect task failures.",
+            )],
+            Self::Io(_) => vec![Diagnostic::new(
+                "AK_IO", "An application I/O operation failed.", "docs/CLI-RUNNER.md",
+                "Check local filesystem permissions and listener availability. Use redacted application logs for backend details.",
+            )],
+            Self::Shutdown(_) | Self::DrainTimeout { .. } | Self::TaskShutdown(_) => {
+                vec![cleanup_diagnostic()]
+            }
+        }
+    }
+}
+
+fn configuration_diagnostic(message: &str) -> Diagnostic {
+    let (code, detail, contract, fix) = if message == "invalid request resource limits"
+        || message == "invalid application lifecycle limits"
+        || message.starts_with("policy timeout")
+        || message.starts_with("policy concurrency")
+        || message.starts_with("endpoint timeout")
+        || message.starts_with("endpoint concurrency")
+        || message.starts_with("endpoint body")
+    {
+        ("AK_POLICY_LIMIT", "A configured budget is zero, out of range or wider than its parent.", "docs/V0.2-GUIDE.md", "Use positive bounded Config/LifecycleConfig values; policy and endpoint limits may only tighten their parent.")
+    } else if message.starts_with("unknown policy:") {
+        ("AK_POLICY_MISSING", "An endpoint names an unregistered policy.", "docs/V0.2-GUIDE.md", "Register the PolicyProfile with Api::policy or correct the endpoint's policy name.")
+    } else if message.starts_with("access mismatch for policy") {
+        ("AK_POLICY_ACCESS", "Endpoint and named policy declare different access requirements.", "docs/AUTHENTICATION.md", "Make endpoint and profile access agree without weakening the required authorization.")
+    } else if message.starts_with("protected endpoint without authorizer") {
+        ("AK_AUTH_PROVIDER", "A protected endpoint has no verifier or authorizer.", "docs/AUTHENTICATION.md", "Install the intended Authenticator or compatible Authorizer; keep the protected Access declaration.")
+    } else if message.starts_with("principal policy requires")
+        || message.starts_with("resource policy requires")
+        || message.contains("security scheme")
+        || message.contains("security declaration")
+    {
+        ("AK_AUTH_CONTRACT", "Authentication metadata and the runtime policy are incompatible.", "docs/AUTHENTICATION.md", "Use a protected route with the matching verifier, and supply authoritative domain resource context for resource policies.")
+    } else if message.starts_with("duplicate endpoint:")
+        || message.starts_with("conflicting route shapes:")
+        || message.starts_with("reserved route:")
+        || message.starts_with("unsupported route path:")
+    {
+        ("AK_ROUTE_CONFLICT", "A route is invalid, duplicated, ambiguous or reserved.", "docs/ENDPOINT-MACROS.md", "Use unique method/path declarations with static or named-capture segments; /health/live and /health/ready are reserved.")
+    } else if message.starts_with("smoke fixture") {
+        ("AK_FIXTURE_ROUTE", "A smoke request does not select its declared endpoint.", "docs/CLI-RUNNER.md", "Use a concrete path that resolves to this endpoint and does not select a more specific route.")
+    } else if message.contains("header contract") || message.contains("request header") {
+        ("AK_HEADER_CONTRACT", "A typed request-header declaration is invalid.", "docs/CONTRACT-TOOLING.md", "Register headers on an existing route using unique allowed names and a bounded string-wire HeaderSpec; keep authentication in the verifier.")
+    } else if message.contains("schema") || message.contains("contract")
+        || message.contains("operation") || message.contains("deprecation")
+        || message.contains("version") || message.starts_with("expected success")
+    {
+        ("AK_CONTRACT_INVALID", "The registered API contract is invalid or unsupported.", "docs/CONTRACT-TOOLING.md", "Check unique operation IDs, status/media schemas, local schema references, path/query types and version/deprecation declarations.")
+    } else {
+        ("AK_CONFIG_INVALID", "Application configuration did not satisfy its static contract.", "docs/ARCHITECTURE.md", "Inspect the registered configuration and adapter check implementation; do not print secrets or disable the failing check.")
+    };
+    Diagnostic::new(code, detail, contract, fix)
+}
+
+pub fn cleanup_diagnostic() -> Diagnostic {
+    Diagnostic::new(
+        "AK_CLEANUP_FAILED", "Application cleanup failed or exceeded its deadline.",
+        "docs/CORE-LIFECYCLE.md",
+        "Inspect owned tasks and resource stop operations; confirm disposable resource cleanup before rerunning. Do not treat timed-out writes as rolled back.",
+    )
+}
+
+/// A successful startup alone is not a successful health probe.
+pub fn health_diagnostic(status: ProbeStatus) -> Option<Diagnostic> {
+    let (code, message, fix) = match status {
+        ProbeStatus::Healthy => return None,
+        ProbeStatus::Unprobed => ("AK_HEALTH_UNPROBED", "The resource has no current positive health observation.", "Implement Resource::health for this adapter and rerun doctor; startup evidence alone is incomplete."),
+        ProbeStatus::TimedOut => ("AK_HEALTH_TIMEOUT", "The resource health probe exceeded its deadline.", "Check the dependency and bounded health operation; keep a finite health_timeout."),
+        ProbeStatus::DependencyUnavailable => ("AK_HEALTH_DEPENDENCY", "A resource dependency is unavailable.", "Inspect the dependency's diagnostic first; rerun doctor after it has recovered."),
+        ProbeStatus::StartupFailed => ("AK_HEALTH_STARTUP", "This resource failed during startup.", "Check the resource configuration and dependency availability; optional startup failure is not healthy."),
+        ProbeStatus::Unhealthy => ("AK_HEALTH_UNHEALTHY", "The resource reported unhealthy.", "Inspect redacted adapter logs and dependency state; repair the dependency before rerunning doctor."),
+    };
+    Some(Diagnostic::new(code, message, "docs/CORE-LIFECYCLE.md", fix))
+}
+
+/// Complete Cargo feature names, checked against the manifest by a regression.
+/// `compiled` reflects Cargo feature unification in the current application.
+pub fn features() -> Vec<Value> {
+    macro_rules! describe {
+        ($($name:literal),+ $(,)?) => {
+            vec![$(json!({"name": $name, "compiled": cfg!(feature = $name)})),+]
+        };
+    }
+    describe!(
+        "auth-api-key", "auth-jwt", "auth-oidc", "cache", "cache-layered",
+        "cache-memory", "cache-redis", "default", "http-cache", "http-client",
+        "idempotency", "macros", "mysql", "opentelemetry", "postgres", "prometheus",
+        "rate-limit", "schema-validation", "sql-migrate", "sqlite", "traffic",
+    )
+}
+
+/// Schemas are indexed by their JSON Pointer in this exact OpenAPI document.
+/// References retain that document as their root; no second schema registry is built.
+pub(crate) fn schemas(document: &Value) -> Vec<Value> {
+    fn token(value: &str) -> String {
+        value.replace('~', "~0").replace('/', "~1")
+    }
+    let mut result = Vec::new();
+    if let Some(components) = document.pointer("/components/schemas").and_then(Value::as_object) {
+        for (name, schema) in components {
+            result.push(json!({"location": format!("/components/schemas/{}", token(name)), "kind": "component", "schema": schema}));
+        }
+    }
+    if let Some(paths) = document.get("paths").and_then(Value::as_object) {
+        for (path, methods) in paths {
+            if let Some(methods) = methods.as_object() {
+                for (method, operation) in methods {
+                    let base = format!("/paths/{}/{method}", token(path));
+                    if let Some(parameters) = operation.get("parameters").and_then(Value::as_array) {
+                        for (index, parameter) in parameters.iter().enumerate() {
+                            if let Some(schema) = parameter.get("schema") {
+                                result.push(json!({"location": format!("{base}/parameters/{index}/schema"), "kind": parameter["in"], "schema": schema}));
+                            }
+                        }
+                    }
+                    if let Some(content) = operation.pointer("/requestBody/content").and_then(Value::as_object) {
+                        for (media, value) in content {
+                            if let Some(schema) = value.get("schema") {
+                                result.push(json!({"location": format!("{base}/requestBody/content/{}/schema", token(media)), "kind": "request_body", "schema": schema}));
+                            }
+                        }
+                    }
+                    if let Some(responses) = operation.get("responses").and_then(Value::as_object) {
+                        for (status, response) in responses {
+                            if let Some(content) = response.get("content").and_then(Value::as_object) {
+                                for (media, value) in content {
+                                    if let Some(schema) = value.get("schema") {
+                                        result.push(json!({"location": format!("{base}/responses/{status}/content/{}/schema", token(media)), "kind": "response_body", "schema": schema}));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    result.sort_by(|a, b| a["location"].as_str().cmp(&b["location"].as_str()));
+    result
+}

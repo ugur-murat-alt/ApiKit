@@ -153,13 +153,14 @@ fn shared(path: &str) -> bool {
             "crates/apikit/",
             "crates/apikit-core/",
             "crates/apikit-cli/",
+            "crates/apikit-macros/",
         ]
         .iter()
         .any(|prefix| path.starts_with(prefix))
         || path.split('/').any(|part| {
             matches!(
                 part,
-                "middleware" | "resources" | "policies" | "config" | "auth"
+                "middleware" | "resources" | "policies" | "config" | "auth" | ".cargo" | ".github" | "migrations"
             )
         })
         || matches!(
@@ -170,6 +171,7 @@ fn shared(path: &str) -> bool {
                 | "policies.rs"
                 | "config.rs"
                 | "auth.rs"
+                | ".env"
         )
 }
 
@@ -225,9 +227,13 @@ mod tests {
         for path in [
             "Cargo.toml",
             "crates/apikit/src/app.rs",
+            "crates/apikit-macros/src/lib.rs",
             "src/auth.rs",
             "src/main.rs",
             ".cargo/config.toml",
+            "examples/demo/.cargo/config.toml",
+            "migrations/0001_items.sql",
+            ".env",
         ] {
             let mut inventory = cases();
             inventory[0].1.push(path.into());

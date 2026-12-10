@@ -25,6 +25,7 @@ On Windows, use the corresponding `target\debug\quickstart.exe` path and shell q
 | Command | Evidence / behavior |
 |---|---|
 | `routes --json` | Managed route/access/operation metadata, existing contract schemas and fixture coverage; no resource startup or fixture request payloads |
+| `discover --json` | Versioned endpoint/resource/feature/resolved-policy/schema/test inventory from the existing owners, no startup or requests |
 | `check --json` | Static application and registered response-check/schema validation; no secret resolution or resource startup |
 | `call METHOD PATH` | Actual status, request ID, duration and bounded/redacted response body; non-2xx exits 1 |
 | `test METHOD PATH` | Inferred success status or explicit `--expect`, plus response assertions; expected 4xx/5xx may pass |
@@ -223,18 +224,18 @@ The report names the decision and reason. `--case` and `--changed` cannot be com
 
 Watch is a launcher command; run it from the workspace root. It requires `test --all` and rejects `--case`/`--changed` narrowing and application `--list`/help/version flags.
 Omitting the application arguments defaults to `test --all`.
-It always reruns the full suite, builds first and launches only the exact successful Cargo artifact.
+The first cycle runs the full suite. Later accumulated content changes go to the same `--changed` selector; narrowing still needs a complete map, otherwise all cases run. Every cycle builds first and launches only the exact successful Cargo artifact.
 One child runs at a time. Source changes during a cycle discard its buffered result before a debounced rerun; obsolete green results are not published.
-Continuous JSON output is NDJSON: a non-success pending event and completed application reports carrying `watch.cycle` and the full-suite fallback reason.
+Continuous JSON output is NDJSON: a non-success pending event and completed application reports carrying `watch.cycle` and the actual selection/fallback reason. Failed or superseded cycles retain their pending changed paths until a successful current cycle covers them.
 `--once` produces one report and returns its exit code; a superseded cycle exits 2. This includes the first creation of `Cargo.lock`; rerun to obtain a current result.
 Build failure reports 3 without running a stale binary; continuous watch waits for a new change, while `--once` exits 3.
 Timing flags are `--poll-ms` (500; 50..60000), `--debounce-ms` (250; 0..60000), `--build-timeout-ms` (600000) and `--run-timeout-ms` (120000); the last two accept 1..3600000.
 Timeout/interruption stops watch with exit 3; forced process termination is not resource rollback.
 On application interruption the launcher requests owned shutdown and allows 60 seconds for the combined default drain/task/resource budgets, while Cargo retains its five-second process grace. Timeout or failed cleanup remains exit 3; arbitrary descendant processes are not contained.
-Polling hashes regular files under the current directory, ignores `.git`, `target`, `node_modules`, `.venv` and explicit `CARGO_TARGET_DIR`, and rejects unsupported/symlinked paths.
+Unchanged-content saves do not rerun tests. Polling hashes regular files under the current directory, ignores `.git`, `target`, `node_modules`, `.venv` and explicit `CARGO_TARGET_DIR`, and rejects unsupported/symlinked paths.
 Limits are 20000 entries, 4 MiB/file, 64 MiB/scan and depth 32; scan failures are errors, never partial-success watches.
 Redirect watch reports outside the watched directory to avoid output-triggered reruns. Custom Cargo target directories configured only in Cargo configuration are not automatically excluded.
-Native file events, dependency-aware watch narrowing, outside-workspace dependencies and arbitrary process-tree cleanup remain future work.
+Native file events, compiler-derived dependency maps, outside-workspace dependencies and arbitrary process-tree cleanup remain future work.
 
 ## Integrated and remaining public contracts
 
@@ -340,7 +341,7 @@ on restart, and cannot certify graceful adapter cleanup. Requested shutdown afte
 forced cleanup exits 2 rather than claiming clean success; a session deadline
 still exits 3. Normal requested graceful shutdown can complete with 0. Neither
 path provides transaction rollback or containment of arbitrary descendant
-processes. Existing full-suite `watch` selection/report semantics remain unchanged.
+processes. Watch reuses the existing conservative selector and retains report v1; full-suite fallback still applies to shared, deleted or uncertain changes.
 
 ## Named read-only live targets
 
@@ -522,3 +523,37 @@ and an application task. EOF or body timeout precedes fixture teardown; task and
 poller shutdown precede resource stop. A body timeout remains a runtime failure
 even when teardown succeeds. Named live mode still starts no local resources,
 and migrations keep their separate explicit operation budget and write gates.
+
+## Discovery and actionable diagnostics (ADR 0021)
+
+```sh
+target/debug/quickstart discover --json
+target/debug/quickstart discover --fixtures examples/quickstart/fixtures/test-suite.json --json
+target/debug/quickstart check --fixtures examples/quickstart/fixtures/test-suite.json --json
+```
+
+`inventory_version: 1` describes endpoint contracts/header declarations, resource
+DAG/budgets, actual compiled facade/CLI features, resolved request/traffic policies,
+OpenAPI schema locations and the existing runner's complete case inventory.
+Runtime feature installation is separate from compilation. `executed: false`
+never claims test success. No resources are started or secrets resolved; factory
+construction must itself remain free of I/O. Request/fixture values are omitted.
+The inventory includes registered cases and the same smoke gap filling as `test`.
+
+`check` and `doctor` add `diagnostics` entries with stable `AK_*` codes, a safe
+message, contract path and remediation. Known route/resource/fixture subjects
+are included without raw backend error strings. Existing v1 `error_code`, `hint`,
+exit precedence and resource evidence keep their meaning; compound cleanup
+failures retain their evidence. `check` also validates typed header schemas
+through the same offline schema compiler. See [AGENT-GUIDE](AGENT-GUIDE.md).
+
+The [PostgreSQL fixture helper](SQL-FIXTURES.md) supplies owner/setup resources
+for the existing factory runner. Caller ownership attestation, loopback pool,
+new scopes, native transaction and commit-fenced cleanup are explicit. Existing
+SQLite in-memory factories remain available; external service disposal and
+uncertain production idempotency evidence are never automatically cleared.
+
+`apikit bench` runs the existing Linux harness with prebuilt owned fixtures;
+`apikit bench --help` and [PERFORMANCE](PERFORMANCE.md) describe actual flags,
+new-output ownership, plan mode and deadline behavior. It does not introduce a
+second test runner or execute against remote production targets.

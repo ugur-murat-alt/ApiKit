@@ -164,9 +164,11 @@ fn path_and_query_parameters_do_not_reference_nested_schema_locations() {
         .unwrap();
     assert_eq!(resolve(&specification, &id["schema"])["minimum"], 1);
     assert_eq!(
-        resolve(&specification, &order["schema"])["enum"],
+        order["schema"]["enum"],
         json!(["asc", "desc"])
     );
+    assert_eq!(order["schema"]["type"], "string");
+    assert!(order["schema"].get("$ref").is_none());
     assert_eq!(order["required"], true);
     assert_eq!(term["required"], false);
     assert_eq!(term["schema"], json!({"type":"string"}));
@@ -174,6 +176,62 @@ fn path_and_query_parameters_do_not_reference_nested_schema_locations() {
         api.endpoints()[0].contract.query_schema.as_ref(),
         Some(&query)
     );
+}
+
+#[test]
+fn optional_referenced_query_scalars_and_enums_export_as_bounded_wire_values() {
+    let query = json!({
+        "type":"object", "properties":{
+            "cursor":{"anyOf":[{"$ref":"#/$defs/Alias"},{"type":"null"}], "default":null},
+            "sort":{"$ref":"#/$defs/Sort", "default":"asc", "description":"Sort direction"},
+            "count":{"type":["integer","null"], "minimum":1, "maximum":200}
+        },
+        "$defs":{
+            "Alias":{"$ref":"#/$defs/Cursor"},
+            "Cursor":{"title":"CursorToken", "type":"string", "minLength":1, "maxLength":4096, "pattern":"^[A-Za-z0-9_-]+$"},
+            "Sort":{"title":"SortDirection", "type":"string", "enum":["asc","desc"]}
+        }
+    });
+    let api = Api::new("wire parameters").route(
+        Endpoint::new(HttpMethod::Get, "/query", Access::Public, 200)
+            .contract(Contract::default().query(query.clone())),
+        || async {},
+    );
+    let document = api.openapi().unwrap();
+    let parameters = document["paths"]["/query"]["get"]["parameters"].as_array().unwrap();
+    let parameter = |name: &str| parameters.iter().find(|value| value["name"] == name).unwrap();
+    assert_eq!(parameter("cursor")["schema"], json!({"type":"string", "minLength":1, "maxLength":4096, "pattern":"^[A-Za-z0-9_-]+$"}));
+    assert_eq!(parameter("sort")["schema"], json!({"type":"string", "enum":["asc","desc"], "default":"asc", "description":"Sort direction"}));
+    assert_eq!(parameter("count")["schema"], json!({"type":"integer", "minimum":1, "maximum":200}));
+    assert!(parameters.iter().all(|value| value["required"] == false));
+    assert_eq!(api.endpoints()[0].contract.query_schema, Some(query));
+}
+
+#[test]
+fn query_export_does_not_erase_conflicting_constraints_or_expand_recursive_objects() {
+    let query = json!({
+        "type":"object", "properties":{
+            "name":{"$ref":"#/$defs/Name", "maxLength":10},
+            "nested":{"$ref":"#/$defs/Node"}
+        },
+        "$defs":{
+            "Name":{"type":"string", "maxLength":20},
+            "Node":{"type":"object", "properties":{"next":{"$ref":"#/$defs/Node"}}}
+        }
+    });
+    let document = Api::new("complex query").route(
+        Endpoint::new(HttpMethod::Get, "/query", Access::Public, 200)
+            .contract(Contract::default().query(query)),
+        || async {},
+    ).openapi().unwrap();
+    let parameters = document["paths"]["/query"]["get"]["parameters"].as_array().unwrap();
+    let name = parameters.iter().find(|value| value["name"] == "name").unwrap();
+    assert_eq!(name["schema"]["maxLength"], 10);
+    assert_eq!(resolve(&document, &name["schema"])["maxLength"], 20);
+    let nested = parameters.iter().find(|value| value["name"] == "nested").unwrap();
+    let node = resolve(&document, &nested["schema"]);
+    assert_eq!(node["type"], "object");
+    assert_eq!(node["properties"]["next"]["$ref"], nested["schema"]["$ref"]);
 }
 
 #[test]

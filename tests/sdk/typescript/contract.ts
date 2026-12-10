@@ -30,6 +30,17 @@ async function main() {
   assert.equal(first.name, "Demo product");
   const all = await client.listProducts();
   assert.ok(all.some(product => product.id === 1));
+  const echoed = await client.contractEcho({ xClientLabel: "typescript_sdk", cursor: "abc_123", sort: "desc", xViewMode: "full" });
+  assert.equal(echoed.label, "typescript_sdk");
+  assert.equal(echoed.cursorPresent, true);
+  assert.equal(echoed.sort, "desc");
+  assert.equal(echoed.mode, "full");
+  const omitted = await client.contractEcho({ xClientLabel: "typescript_sdk" });
+  assert.equal(omitted.cursorPresent, false);
+  assert.equal(omitted.sort, "asc");
+  assert.equal(omitted.mode, "compact");
+  await problem(client.contractEcho({ xClientLabel: "invalid label" }), 400, "invalid_request_header");
+  await problem(client.contractEcho({ xClientLabel: "typescript_sdk", xViewMode: "invalid" as never }), 400, "invalid_request_header");
   // The named model is generated from NewProduct's schema title. This compile
   // assertion and the actual POST catch mismatched request-body naming/shapes.
   const created = await client.createProduct({ newProduct: { id: 3, name: "TypeScript SDK item" } });

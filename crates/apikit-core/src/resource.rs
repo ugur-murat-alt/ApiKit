@@ -640,6 +640,21 @@ impl ResourceSpec {
     }
 }
 
+/// Static resource metadata. Adapter settings, handles and credentials are never
+/// inspected. Durations are in milliseconds; inspection performs no I/O.
+#[derive(Clone, Debug, Serialize)]
+#[non_exhaustive]
+pub struct ResourceDescription {
+    pub name: String,
+    pub dependencies: Vec<String>,
+    pub required: bool,
+    pub start_timeout_ms: u64,
+    pub stop_timeout_ms: u64,
+    pub health_timeout_ms: u64,
+    pub recovery_timeout_ms: Option<u64>,
+    pub automatic_recovery: bool,
+}
+
 pub struct ResourceGraph {
     specs: Vec<ResourceSpec>,
     parallelism: usize,
@@ -659,6 +674,32 @@ impl Default for ResourceGraph {
 }
 
 impl ResourceGraph {
+    /// Describe the existing graph in stable name order without starting it.
+    /// Call `order` to validate it and obtain its actual startup order.
+    pub fn inventory(&self) -> Vec<ResourceDescription> {
+        let millis = |value: Duration| u64::try_from(value.as_millis()).unwrap_or(u64::MAX);
+        let mut entries = self
+            .specs
+            .iter()
+            .map(|spec| {
+                let mut dependencies = spec.dependencies.clone();
+                dependencies.sort();
+                ResourceDescription {
+                    name: spec.name.clone(),
+                    dependencies,
+                    required: spec.required,
+                    start_timeout_ms: millis(spec.start_timeout),
+                    stop_timeout_ms: millis(spec.stop_timeout),
+                    health_timeout_ms: millis(spec.health_timeout),
+                    recovery_timeout_ms: spec.recovery_timeout.map(millis),
+                    automatic_recovery: spec.automatic_recovery.is_some(),
+                }
+            })
+            .collect::<Vec<_>>();
+        entries.sort_by(|a, b| a.name.cmp(&b.name));
+        entries
+    }
+
     pub fn add(&mut self, spec: ResourceSpec) {
         self.specs.push(spec);
     }

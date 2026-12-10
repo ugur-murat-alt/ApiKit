@@ -7,7 +7,7 @@ use crate::{
 use apikit::{
     axum::{
         extract::FromRequestParts,
-        http::{header, request::Parts, HeaderMap},
+        http::{header, request::Parts},
         response::IntoResponse,
     },
     core::OperationContext,
@@ -177,20 +177,37 @@ pub async fn catalog(
     }
 }
 
+/// The transport value and its OpenAPI header parameter share this definition.
+#[derive(Clone)]
+pub struct OrderKey(String);
+impl HeaderSpec for OrderKey {
+    const NAME: &'static str = "idempotency-key";
+    const MAX_BYTES: usize = 128;
+    fn schema() -> serde_json::Value {
+        serde_json::json!({"type":"string", "minLength":1, "maxLength":128, "pattern":"^[!-~]+$"})
+    }
+    fn parse(value: &str) -> Result<Self, HeaderValueError> {
+        if value.is_empty() || !value.bytes().all(|byte| (0x21..=0x7e).contains(&byte)) {
+            return Err(HeaderValueError);
+        }
+        Ok(Self(value.to_owned()))
+    }
+    fn rejection(_: apikit::HeaderRejection) -> ApiError {
+        // Retain the existing reference error code as metadata becomes complete.
+        apikit::idempotency::IdempotencyError::InvalidKey.into()
+    }
+}
+
 pub async fn create_order(
     State(state): State<AppState>,
     request: RequestData,
-    headers: HeaderMap,
+    RequestHeader(key): RequestHeader<OrderKey>,
     Json(input): Json<CreateOrder>,
 ) -> ApiResult<(StatusCode, Json<Order>)> {
     input.validate().map_err(domain_error)?;
-    // APIKit's idempotency policy already validated a single bounded key before
-    // invoking this handler. The domain ledger retains the same scoped business key.
-    let key = headers
-        .get("idempotency-key")
-        .and_then(|value| value.to_str().ok())
-        .ok_or_else(|| ApiError::invalid("Idempotency-Key is required"))?
-        .to_owned();
+    // Header validation precedes idempotency lookup, including replay. The
+    // domain ledger retains exactly the same scoped business key.
+    let key = key.0;
     let services = services(&state)?;
     let tenant = request.tenant()?;
     let actor = request.principal.identity().opaque_key();

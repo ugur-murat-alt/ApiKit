@@ -112,6 +112,75 @@ async fn create(
     Ok((StatusCode::CREATED, Json(product)))
 }
 
+#[derive(Clone)]
+struct ClientLabel(String);
+impl HeaderSpec for ClientLabel {
+    const NAME: &'static str = "x-client-label";
+    const MAX_BYTES: usize = 32;
+    fn schema() -> serde_json::Value {
+        json!({"type":"string", "minLength":1, "maxLength":32, "pattern":"^[A-Za-z0-9_-]+$"})
+    }
+    fn parse(value: &str) -> Result<Self, HeaderValueError> {
+        if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte)) {
+            return Err(HeaderValueError);
+        }
+        Ok(Self(value.to_owned()))
+    }
+}
+
+#[derive(Clone)]
+struct ViewMode(String);
+impl HeaderSpec for ViewMode {
+    const NAME: &'static str = "x-view-mode";
+    const MAX_BYTES: usize = 7;
+    fn schema() -> serde_json::Value {
+        json!({"type":"string", "enum":["compact","full"]})
+    }
+    fn parse(value: &str) -> Result<Self, HeaderValueError> {
+        match value {
+            "compact" | "full" => Ok(Self(value.to_owned())),
+            _ => Err(HeaderValueError),
+        }
+    }
+}
+
+// Keep referenced scalar/enum models here: the registry exporter is responsible
+// for portable query shapes, not application-specific schema_with workarounds.
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "apikit::schemars")]
+#[serde(deny_unknown_fields)]
+struct EchoQuery {
+    cursor: Option<CursorToken>,
+    sort: Option<SortDirection>,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[schemars(crate = "apikit::schemars")]
+struct ContractEcho {
+    label: String,
+    cursor_present: bool,
+    sort: String,
+    mode: String,
+}
+
+#[endpoint(method = GET, path = "/v1/contract-echo", access = public, status = 200,
+    operation_id = "contractEcho", summary = "Exercise typed headers and referenced query parameters", errors(400))]
+async fn contract_echo(
+    RequestHeader(label): RequestHeader<ClientLabel>,
+    OptionalRequestHeader(mode): OptionalRequestHeader<ViewMode>,
+    apikit::axum::extract::Query(query): apikit::axum::extract::Query<EchoQuery>,
+) -> Json<ContractEcho> {
+    Json(ContractEcho {
+        label: label.0,
+        cursor_present: query.cursor.is_some(),
+        sort: match query.sort.unwrap_or(SortDirection::Asc) {
+            SortDirection::Asc => "asc".into(),
+            SortDirection::Desc => "desc".into(),
+        },
+        mode: mode.map(|mode| mode.0).unwrap_or_else(|| "compact".into()),
+    })
+}
+
 fn application() -> Api {
     // This demo has no external connections or persistent state. Never apply this
     // attestation to an application with production dependencies.
@@ -127,6 +196,7 @@ fn application() -> Api {
         list,
         get,
         create,
+        contract_echo,
     )
 }
 
@@ -145,6 +215,13 @@ async fn main() -> ExitCode {
     let mut duplicate = RequestSpec::new("POST", "/v1/products");
     duplicate.body = Some(json!({"id": 1, "name": "Duplicate"}));
     let duplicate = TestFixture::new("products.duplicate", duplicate, 409);
-    let suite = TestSuite::new().case(missing).case(duplicate);
+    let mut echo = RequestSpec::new("GET", "/v1/contract-echo?cursor=abc_123&sort=desc");
+    echo.headers.insert("x-client-label".into(), apikit_cli::HeaderSource::Literal("fixture".into()));
+    let mut echo = TestFixture::new("contracts.echo", echo, 200);
+    echo.checks.json.insert("/label".into(), json!("fixture"));
+    echo.checks.json.insert("/cursor_present".into(), json!(true));
+    echo.checks.json.insert("/sort".into(), json!("desc"));
+    let absent = TestFixture::new("contracts.missing-header", RequestSpec::new("GET", "/v1/contract-echo"), 400);
+    let suite = TestSuite::new().case(missing).case(duplicate).case(echo).case(absent);
     ExitCode::from(apikit_cli::run_with_factory(application, suite).await)
 }

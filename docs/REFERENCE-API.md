@@ -4,6 +4,24 @@ Baseline: merged PR #16, `c001c292b458a05eda96ca9e6a4959d29339b39d`.
 Implementation: [examples/orders-inventory](../examples/orders-inventory).
 Decision: [ADR 0019](adr/0019-orders-inventory-reference.md).
 
+## Post-PR #20 implementation (ADR 0021)
+
+[ADR 0021](adr/0021-developer-agent-discovery.md) addresses findings **2, 4 and 11**
+in the actual reference: typed Idempotency-Key request metadata/extraction and
+generated SDK arguments; reusable PostgreSQL scope/owner/setup resources; and
+referenced query scalar/enum normalization in the single OpenAPI exporter.
+The existing missing-key error, auth/tenant policy, commit fence, verified TLS,
+20-case in-process/local acceptance and service ownership remain required.
+The former global SDK header and query schema_with workarounds are removed.
+[SQL-FIXTURES](SQL-FIXTURES.md) documents the reusable boundary. Finding 7 retains
+explicit disposal of the owned Redis/Valkey service; it does not authorize
+clearing uncertain production claims. Findings 1, 3, 5, 6 and the broader
+infrastructure-reduction target remain open. Exact candidate CI evidence belongs
+in VERIFICATION, separately from this implementation description.
+
+The table and numbered descriptions below retain the original PR #19/#20
+findings as historical context; they do not override this current disposition.
+
 ## Existing capabilities exercised together
 
 | Concern | Existing public mechanism | Application responsibility |

@@ -97,12 +97,21 @@ jobs:
           python3 head/benchmarks/prepare_baseline.py --baseline baseline/benchmarks --candidate head/benchmarks --out results/baseline-lock --requested-baseline-ref "$BASELINE_REF"
           python3 head/benchmarks/build.py --workspace baseline/benchmarks --out results/base
           python3 head/benchmarks/build.py --workspace head/benchmarks --out results/head
-      - name: Measure public contract, state clones and runtime metrics
+      - name: Build the CLI adapter with the cached release dependencies
+        run: cargo build --release --locked --manifest-path head/Cargo.toml -p apikit-cli --bin apikit
+      - name: Measure public contract and state clones through CLI bench
         run: >-
-          python3 head/benchmarks/run.py compare
+          ./bench-target/release/apikit bench --harness head/benchmarks/run.py
           --variant raw=results/raw/server --variant base=results/base/server
           --variant head=results/head/server
-          --out results/measurements --trials 9 --seconds 5 --warmup 2
+          --out results/measurements --trials 9 --seconds 5 --warmup 2 --json
+          > results/bench-cli.json
+      - name: Verify bench plan, stale-output rejection and owned deadline cleanup
+        run: >-
+          python3 head/crates/apikit-cli/tests/bench_cli.py
+          --launcher bench-target/release/apikit --harness head/benchmarks/run.py
+          --binary results/head/server --completed results/bench-cli.json
+          --out results/bench-cli-contracts
       - name: Measure exercised in-process metrics separately
         run: >-
           python3 head/benchmarks/run.py compare
