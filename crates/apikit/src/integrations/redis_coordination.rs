@@ -42,8 +42,9 @@ local now = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
 redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now)
 local current = redis.call('GET', KEYS[2])
 local indexed = redis.call('ZSCORE', KEYS[1], KEYS[2])
-if current and not indexed then return {-4, false} end
-if not current then redis.call('ZREM', KEYS[1], KEYS[2]) end
+if (current and not indexed) or (not current and indexed) then
+    return {-4, false}
+end
 if operation == 'get' then
     if current then return {1, current} else return {0, false} end
 end
@@ -470,6 +471,39 @@ mod tests {
         let mut restore_marker = redis::cmd("SET");
         restore_marker.arg(&marker).arg(&a.signature);
         backend.command::<()>(restore_marker).await.unwrap();
+        assert_eq!(a.get(&foreign).await.unwrap().unwrap().as_ref(), b"foreign");
+
+        // A missing persistent value with a surviving live admission member is
+        // partial state loss, never an expired/missing claim to reacquire. Delete
+        // only this test's UUID-prefixed value and restore its exact bytes below.
+        let persistent_value = format!("{}:value:{}", a.prefix, foreign.as_str());
+        let mut remove_value = redis::cmd("DEL");
+        remove_value.arg(&persistent_value);
+        assert_eq!(backend.command::<u64>(remove_value).await.unwrap(), 1);
+        assert!(matches!(
+            a.get(&foreign).await,
+            Err(CacheError::Unavailable)
+        ));
+        assert!(matches!(
+            b.compare_exchange(
+                &foreign,
+                None,
+                Some(value(b"must-not-reclaim")),
+                EntryExpiry::Persistent
+            )
+            .await,
+            Err(CacheError::Unavailable)
+        ));
+        let mut read_value = redis::cmd("GET");
+        read_value.arg(&persistent_value);
+        assert!(backend
+            .command::<Option<Vec<u8>>>(read_value)
+            .await
+            .unwrap()
+            .is_none());
+        let mut restore_value = redis::cmd("SET");
+        restore_value.arg(&persistent_value).arg(b"foreign".as_slice());
+        backend.command::<()>(restore_value).await.unwrap();
         assert_eq!(a.get(&foreign).await.unwrap().unwrap().as_ref(), b"foreign");
         a.invalidate(&foreign).await.unwrap();
         a.invalidate(&extra).await.unwrap();

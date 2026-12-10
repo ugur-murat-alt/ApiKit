@@ -4,8 +4,7 @@
 
 Base main: `82c80d3b99e07bc6f110a76e2e79f4282f157c5d` (merged PR #8).
 Branch: `feat/traffic-idempotency-http-cache`. Scope: ADR 0012 and
-[TRAFFIC](docs/TRAFFIC.md). This section will record exact observed head/run
-results; source presence is not passing evidence.
+[TRAFFIC](docs/TRAFFIC.md). Exact latest-head results are published in [PR #11 checks](https://github.com/ugur-murat-alt/ApiKit/pull/11/checks) and the PR verification table. Historical revision evidence below remains separate; source presence is not passing evidence.
 
 Local work: source/contract review, targeted static TOML/YAML/lock/diff checks.
 Cargo/rustfmt are unavailable here; no local build/check/test/clippy execution is
@@ -14,6 +13,10 @@ already present in the lockfile; no package upgrade is requested. CI verifies th
 actual locked solution and supplies format corrections if needed.
 
 Initial [run 48441472257](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48441472257) at `a05616e` passed locked resolution and failed only source formatting; downstream jobs were skipped. The CI rustfmt correction artifact `16352431298` was SHA-256 verified (`a9b96e2a90876651f3f7c1e7fb19138115ef4f8c653301b7f0bc963736894086`) and its 14 formatted source/test files applied. No lockfile correction or gate relaxation was needed. This run is not test-pass evidence.
+
+[Run 48441681591](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48441681591) at `993a35c` passed source, all 22 feature jobs, both core jobs, PostgreSQL/MySQL/Redis/Valkey service jobs and Linux HTTP/workspace checks (31 completed successful jobs observed before the next revision). Windows HTTP/workspace all-feature stages were still running when the follow-up was prepared; this is not a 33-job success claim. The isolated Moka traffic row passed 44 integration tests (rate 9, idempotency 11, HTTP cache 11, runtime 13). Each Redis/Valkey service ran 5 tests, including the new shared coordination/quota/idempotency cases. The pre-existing rustls ring-provider deprecation warning appeared in all-feature trybuild output; it was not suppressed.
+
+The follow-up additionally rejects a missing Redis value while a live admission record survives, with an exact-key isolated service regression. This is a separate source change requiring its own final-head CI. The latest PR checks are authoritative; the earlier service pass alone does not verify this follow-up.
 
 The workflow preserves existing gates and expands the independent feature matrix
 from 14 to 22 (33 total jobs). The combined local-backend traffic row runs new

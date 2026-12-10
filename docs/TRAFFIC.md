@@ -58,8 +58,8 @@ For distributed storage, register `RedisCacheResource`, then
 The acknowledgement does not change Redis configuration. Configure a dedicated
 namespace/ACL, `maxmemory-policy=noeviction` and appropriate persistence/failover
 rules. Resource shutdown leaves coordinated records intact. Namespace settings
-must agree across replicas. Missing initialized state markers fail closed during
-ordinary operations; do not automatically bootstrap a replacement service after
+must agree across replicas. Missing initialized state markers or a missing value with a surviving live
+admission record fail closed during ordinary operations; do not automatically bootstrap a replacement service after
 losing business-operation records. See the existing [data guide](DATA-CACHE.md)
 for TLS, bounded connections and explicit recovery.
 
@@ -217,7 +217,11 @@ GET URI, Vary/Host headers and trusted scope, then call
 This is the same CacheAside instance as dispatch, so a concurrent loader cannot
 repopulate an older value after that instance's invalidation completes. Every
 representation variant requiring invalidation must be specified by the app;
-namespace version changes provide deployment-wide logical invalidation. There is
+a deliberately separate HTTP-cache storage namespace can provide deployment-wide
+logical invalidation. Do not change the shared TrafficConfig namespace merely to
+flush responses while idempotency operations or replay windows are live: that
+would establish a new deduplication boundary. Drain/reconcile existing operations
+and deliberately define an operation-version transition first. There is
 no inferred entity mapping or cross-process invalidation lock. A failed
 invalidation does not authorize retrying a completed mutation.
 
@@ -235,3 +239,9 @@ No background task is introduced. Existing request capacity bounds concurrent
 managed requests; coordination and cache-aside separately bound admitted store/
 loader work. Logical key/value limits do not bound allocator RSS or arbitrary
 app payloads. See [TESTING](TESTING.md) for concurrent/failure/service cases.
+
+Declared endpoint response contracts remain application-owned. Add the relevant
+429/409/503/504 problem contracts and conditional-response documentation to the
+application OpenAPI contract. Complete automatic resolved traffic-policy export
+is still a roadmap item; enabling a runtime policy alone is not full API schema
+coverage.

@@ -66,7 +66,8 @@ Standards to follow: RFC 9110 HTTP semantics, RFC 9111 caching, RFC 9457 problem
   an application-specific recovery policy.
 - Redis coordination requires namespace ACL ownership and explicit noeviction
   deployment attestation; the adapter does not reconfigure servers. Ordinary
-  operations fail closed when the initialized namespace marker disappears.
+  operations fail closed when the initialized namespace marker disappears or a
+  live admission member loses its value.
   Persistence/failover is not atomic with external business effects. Isolated CI
   tests only delete their own randomized keys and never flush the service.
 - HTTP cache is opt-in and scoped; protected routes cannot select public cache.

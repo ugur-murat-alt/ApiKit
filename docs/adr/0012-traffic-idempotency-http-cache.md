@@ -46,7 +46,8 @@ must not invent verified identities from request headers.
    The namespace is fixed and its settings are pinned. Applications explicitly
    attest `noeviction`, namespace ACL ownership and appropriate persistence/loss
    handling. Ordinary operations fail closed if an initialized namespace marker
-   disappears. No new connection pool, automatic recovery or command replay.
+   disappears or a live admission member loses its value. No new connection pool,
+   automatic recovery or command replay.
 
 5. Quotas are fixed lifetimes anchored at the first accepted request. Backend
    expiry alone refills a bucket; increments retain that expiry. Global ingress
