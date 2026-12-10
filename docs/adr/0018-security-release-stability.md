@@ -127,3 +127,19 @@ parameterized. The review adds no SQL builder, escaping layer, ORM or public
 transaction API. Production TLS/issuer, durable business-outcome and dedicated
 load/soak acceptance remain open. Candidate execution and historical failures
 are separately recorded in [VERIFICATION](../../VERIFICATION.md).
+
+
+### Native coordination expiry boundary
+
+Index pruning must use the same strict expiry boundary as the supported
+Redis/Valkey key owner: remove a timestamp only after it has passed, not at the
+equal millisecond. TIME and relative PX share the native execution-unit clock.
+Use an exclusive sorted-set upper bound without extending any quota window or
+claim TTL. Missing namespace/index state still fails closed; uncertain pending
+claims retain persistent ownership. The deterministic boundary assertion belongs
+to the existing explicitly provisioned Redis/Valkey service test.
+
+The source proof and prior quota acceptance failure are recorded separately in
+VERIFICATION. That old assertion omitted actual status/implementation/time, so
+its exact causal attribution is not claimed. Updated diagnostics retain the
+same recovery bound and expected statuses.

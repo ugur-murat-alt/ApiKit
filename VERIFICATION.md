@@ -203,6 +203,51 @@ its own prior result and process-failure marker. This prevents old successful
 capabilities or old stack diagnostics from being published as current evidence;
 it does not change any acceptance assertion.
 
+### Native fixture success and a separate quota boundary — 33bfcbe
+
+On `33bfcbe9b749512a8da9b9f7280c42f3751f5d9e`,
+[Valkey 149429345021](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48623877227/job/149429345021)
+passed **33 explicit scenario groups**. Both this job and
+[Redis 149429344846](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48623877227/job/149429344846)
+passed the strict **20/20 in-process and 20/20 local** fixture assertions,
+including 201 replay, a single stock effect and cleanup. The cache loader fix
+therefore resolves the observed native fixture abort in both service profiles.
+Actual Rust/TypeScript SDK consumers passed again in the Redis job.
+
+[Rust CI 48623876827](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48623876827)
+passed **51/51** jobs; [Security/compatibility 48623876793](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48623876793)
+passed **4/4**, and [Contract/SDK 48623876842](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48623876842)
+passed. These successes do not override the Redis reference failure below.
+
+The Redis job still **failed** the subsequent quota-window recovery assertion.
+It had already passed the initial 200/200/200/429 sequence, Retry-After/no-store
+checks and the independent principal request. The old assertion recorded neither
+implementation kind nor actual status/elapsed time; it does not establish which
+side of that assertion failed. This incomplete historical diagnosis is retained,
+not rewritten as a fully passing reference run. New diagnostics preserve the
+same 4-second recovery bound, 150-ms polling and expected HTTP statuses.
+
+Source inspection identified a distinct exact-millisecond inconsistency:
+the coordination sorted-set cleanup removed scores **less than or equal to**
+the current clock, while the supported native Redis/Valkey implementations
+consider a value expired only when the clock is **greater than** its expiry.
+See immutable [Redis source](https://github.com/redis/redis/blob/b1f779618beaead299b90b0b6fde7ae2f8f5a805/src/db.c#L1928-L1941)
+and [Valkey source](https://github.com/valkey-io/valkey/blob/608375385d9c92fc46ceee88ed0c0ed9127aa777/src/db.c#L1804-L1818).
+TIME and relative PX use the same execution-unit clock. The narrow correction
+makes the index upper bound exclusive; it adds no server-version requirement,
+changes no TTL/window/limit and retains every missing-index/configuration
+fail-closed check. The deterministic assertion runs inside the existing Redis/Valkey service test.
+One EVAL places a live fixture value at the equal index cutoff, invokes the
+unchanged coordination script, and removes only its own temporary member/value.
+It tests index pruning without racing native TTL passage; the existing real
+expiry/KEEP and missing-state assertions remain. This source-level defect is
+established independently; the old log alone cannot prove it caused that
+specific Redis acceptance failure.
+
+The temporary GDB installation/capture step is removed after both native suites
+pass. Its actual stack evidence remains linked above. Bounded failure diagnostics,
+fresh reports and all original acceptance gates remain.
+
 ## Source PR #17 evidence — security and release stability
 
 Baseline: main `c001c292b458a05eda96ca9e6a4959d29339b39d` after merged PR #16;

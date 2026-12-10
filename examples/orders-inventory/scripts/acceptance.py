@@ -203,6 +203,11 @@ def cli_acceptance(binary, env, reports):
             "known_limitations": [],
         }
         (reports / "cli-capabilities.json").write_text(json.dumps(capabilities, indent=2) + "\n")
+        print(
+            f"CLI fixtures passed: in-process {inprocess['passed']}/{len(cases)}, "
+            f"local {loopback['passed']}/{len(cases)}; zero skips/failures/runtime errors; "
+            "local replay 201 and single stock effect verified"
+        )
     except Exception:
         primary_failed = True
         raise
@@ -284,13 +289,17 @@ def rate_acceptance(binary, env, reports, kind):
         assert "no-store" in responses[-1][1]["cache-control"]
         # An independent verified principal has its own quota.
         server.request("GET", f"/v1/products/{PRODUCT_1}", key=OTHER, expected=200)
-        deadline = time.monotonic() + 4
+        recovery_started = time.monotonic()
+        deadline = recovery_started + 4
         while True:
             time.sleep(0.15)
             response = server.request("GET", f"/v1/products/{PRODUCT_1}", key=ADMIN)
             if response[0] == 200:
                 break
-            assert response[0] == 429 and time.monotonic() < deadline
+            assert response[0] == 429 and time.monotonic() < deadline, (
+                f"{kind} quota recovery returned HTTP {response[0]} after "
+                f"{time.monotonic() - recovery_started:.3f}s; expected 429 until 200 within 4s"
+            )
     return ["scoped_quota_429_retry_after_and_window_recovery"]
 
 

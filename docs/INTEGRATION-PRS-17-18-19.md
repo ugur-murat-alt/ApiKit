@@ -64,6 +64,16 @@ the security contract. The reference requires all 20 local fixtures including
 the original expected-201 replay, plus a single-stock-effect teardown assertion.
 Its old expected-201/actual-409 result remains historical evidence.
 
+Composed MSRV acceptance also exposed a large cache-loader poll stack. The
+existing cache owner now lends a pinned loader state through one miss/bypass
+load site, without a heap allocation or detached task; a custom !Unpin regression
+preserves Drop before storage and admission/stripe release. Both complete local
+fixture suites pass after this fix. A separate exact-millisecond native Redis/
+Valkey index cutoff is aligned without changing the quota window, retry policy
+or fail-closed missing-state checks. Historical failures and the limits of their
+causal diagnosis remain in VERIFICATION. Fresh job reports prevent stale cached
+success or failure artifacts from being attributed to the new run.
+
 ## Eleven reference findings
 
 [REFERENCE-API](REFERENCE-API.md) records a separate disposition for every finding.
