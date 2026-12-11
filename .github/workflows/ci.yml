@@ -223,7 +223,7 @@ jobs:
       - run: cargo check --locked -p apikit --all-targets --no-default-features --features "${{ matrix.features }}"
       - name: Run isolated event and webhook contracts
         if: ${{ matrix.features == 'events' || matrix.features == 'webhooks' }}
-        run: cargo test --locked -p apikit --no-default-features --features "${{ matrix.features }}" --test events --test events_application --test webhooks
+        run: cargo test --locked -p apikit --no-default-features --features "${{ matrix.features }}" --test events --test events_application --test webhooks --test event_webhook
       # Workspace/all-feature builds can mask coupling to an unrelated adapter.
       - name: Run independent realtime CLI contracts
         if: ${{ matrix.features == 'websocket' || matrix.features == 'sse' || matrix.features == 'websocket,sse' }}

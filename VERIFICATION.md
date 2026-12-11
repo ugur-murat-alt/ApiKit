@@ -23,6 +23,17 @@ This is a bounded, optional capability slice. It makes no production-readiness,
 durable-delivery, exactly-once, benchmark-target or productivity acceptance
 claim. Transactional Outbox and Background Jobs remain separate workstreams.
 
+### Initial candidate `3a21592`
+
+The initial [benchmark source gate](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48767161376)
+rejected missing forwarding for the new product features in the existing
+benchmark facade. Its tests correctly require an exact feature mapping; the
+assertion remains unchanged. Add `events`/`webhooks` forwarding and regenerate
+the benchmark lock through Cargo. Root source/format, reference source, Linux
+MSRV and dependency gates passed in this run; remaining checks were still
+running when this correction was prepared. This failed run is not current-head
+verification.
+
 ## Product candidate verification and target-policy integration (#25 / #26)
 
 Product revision `d0d37ec118f3ecc47df6006ee3395431c89763b8` passed all five workflows, **72/72 jobs**, with no failed, cancelled or skipped jobs in the final job results:
