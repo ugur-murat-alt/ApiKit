@@ -29,6 +29,7 @@ tower.workspace = true
 realtime = ["apikit/websocket", "apikit/sse", "apikit/auth-api-key", "apikit-cli/websocket", "apikit-cli/sse"]
 jobs = ["apikit/jobs", "apikit-cli/jobs"]
 events-webhooks = ["apikit/events", "apikit/webhooks"]
+object-storage = ["apikit/object-storage-s3", "apikit/auth-api-key", "dep:futures-util"]
 grpc = ["apikit/grpc", "apikit/auth-api-key", "apikit-cli/grpc", "dep:tonic", "dep:tonic-prost", "dep:prost", "dep:futures-util", "dep:tonic-prost-build", "dep:protoc-bin-vendored"]
 
 [[example]]
@@ -50,6 +51,11 @@ required-features = ["events-webhooks"]
 name = "webhook_delivery"
 path = "examples/webhook_delivery.rs"
 required-features = ["events-webhooks"]
+
+[[example]]
+name = "object_storage"
+path = "examples/object_storage.rs"
+required-features = ["object-storage"]
 
 [[example]]
 name = "grpc"

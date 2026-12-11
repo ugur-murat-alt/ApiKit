@@ -250,6 +250,8 @@ pub fn features() -> Vec<Value> {
         "jobs",
         "macros",
         "mysql",
+        "object-storage",
+        "object-storage-s3",
         "opentelemetry",
         "postgres",
         "prometheus",

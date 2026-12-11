@@ -193,3 +193,63 @@ fn inventory_rejects_invalid_configuration_without_running_resources() {
         Value::Array(vec![])
     );
 }
+
+#[cfg(feature = "object-storage-s3")]
+#[test]
+fn object_storage_discovery_never_resolves_credentials_or_exposes_configuration() {
+    use apikit::{
+        object_storage::{
+            s3::{S3Config, S3Credentials, S3Resource},
+            ObjectStorage, StoragePolicy,
+        },
+        secrets::{SecretError, SecretProvider, SecretRef, SecretValue},
+    };
+
+    struct NeverResolve(Arc<AtomicUsize>);
+    #[async_trait]
+    impl SecretProvider for NeverResolve {
+        async fn resolve(&self, _: &SecretRef) -> Result<SecretValue, SecretError> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Err(SecretError::Unavailable)
+        }
+    }
+
+    let resolutions = Arc::new(AtomicUsize::new(0));
+    let key = ResourceKey::<ObjectStorage>::new("files");
+    let api = Api::new("Storage discovery").resource_key(
+        &key,
+        S3Resource::new(
+            S3Config::new("private-discovery-bucket", "private-region")
+                .with_endpoint("https://private-storage.example"),
+            S3Credentials::new(
+                SecretRef::parse("env:PRIVATE_ACCESS_KEY").unwrap(),
+                SecretRef::parse("env:PRIVATE_SECRET_KEY").unwrap(),
+            ),
+            Arc::new(NeverResolve(resolutions.clone())),
+            StoragePolicy {
+                namespace: "private-namespace".into(),
+                ..StoragePolicy::default()
+            },
+        ),
+    );
+    let inventory = api.inventory().unwrap();
+    let encoded = inventory.to_string();
+    assert_eq!(resolutions.load(Ordering::SeqCst), 0);
+    assert_eq!(inventory["executed"], false);
+    assert_eq!(inventory["resources"][0]["name"], "files");
+    assert!(inventory["features"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|feature| feature["name"] == "object-storage-s3" && feature["compiled"] == true));
+    for private in [
+        "private-discovery-bucket",
+        "private-region",
+        "private-storage.example",
+        "private-namespace",
+        "PRIVATE_ACCESS_KEY",
+        "PRIVATE_SECRET_KEY",
+    ] {
+        assert!(!encoded.contains(private));
+    }
+}

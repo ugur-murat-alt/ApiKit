@@ -24,7 +24,7 @@ jobs:
         id: format
         if: ${{ !cancelled() }}
         run: cargo fmt --all --check
-      - name: Verify optional transport and worker dependency isolation
+      - name: Verify optional transport, worker and storage dependency isolation
         if: ${{ !cancelled() && steps.lock.outcome == 'success' }}
         run: python3 scripts/check-grpc-feature-isolation.py
       # A correction artifact never turns a failed gate green. Downstream jobs
@@ -198,6 +198,8 @@ jobs:
       fail-fast: false
       matrix:
         features:
+          - object-storage
+          - object-storage-s3
           - jobs
           - events
           - webhooks
@@ -252,6 +254,10 @@ jobs:
       - name: Run isolated jobs CLI contracts without feature unification
         if: ${{ matrix.features == 'jobs' }}
         run: cargo test --locked -p apikit-cli --no-default-features --features jobs --lib --test jobs
+      - name: Run provider-neutral storage contracts without S3 dependencies
+        if: ${{ matrix.features == 'object-storage' }}
+        run: |
+          cargo test --locked -p apikit --no-default-features --features object-storage --lib object_storage::
       - name: Run isolated event and webhook contracts
         if: ${{ matrix.features == 'events' || matrix.features == 'webhooks' }}
         run: cargo test --locked -p apikit --no-default-features --features "${{ matrix.features }}" --test events --test events_application --test webhooks --test event_webhook
@@ -295,6 +301,15 @@ jobs:
       - name: Run cross-module identity traffic and metrics contracts
         if: ${{ matrix.features == 'auth-api-key,rate-limit,idempotency,http-cache,cache-memory,prometheus' }}
         run: cargo test --locked -p apikit --no-default-features --features "${{ matrix.features }}" --test integration_identity_traffic
+  object-storage-integration:
+    needs: source-checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Verify real Garage S3, multipart cleanup, presigned requests and file API
+        run: python3 scripts/run-object-storage-tests.py --allow-write --service garage
   mysql-integration:
     needs: source-checks
     runs-on: ubuntu-latest

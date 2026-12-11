@@ -17,6 +17,19 @@ flowchart TD
 
 `apikit-core` has no Axum dependency. The facade owns the router, HTTP policy and integration with managed resources. `apikit-cli` is an optional consumer of those public contracts; deployed APIs may call `Api::build()` and `RunningApi::serve()` directly. Optional `postgres`, `sqlite`, `mysql`, `cache-memory`, `cache-redis` and `http-client` features expose native SQLx/Moka/reqwest types rather than a parallel ORM, cache or HTTP implementation. The CLI's loopback transport uses Hyper; it does not make optional facade adapters mandatory.
 
+Optional `object-storage` supplies the tenant-aware managed contract;
+`object-storage-s3` delegates provider protocol/signing to Apache OpenDAL
+and transport to native reqwest. Its ResourceGraph-owned handle retains finite
+operation/buffer admission and download stream leases. Sequential multipart
+uses a bounded cleanup journal owning opaque local native-writer handles,
+explicit abort and shutdown; native OpenDAL retains provider IDs. Memory
+reservation includes both assembly and native retained parts. Drop
+never starts a detached transfer/cleanup task. Bucket lifecycle handles
+process-death/unknown-ID recovery. This adds neither a storage server nor a
+second task owner. S3 presigned access is GET-only until an exact-length native
+PUT capability contract is verified. See [OBJECT-STORAGE](OBJECT-STORAGE.md)
+and [ADR 0027](adr/0027-object-storage.md) for capability and accounting limits.
+
 ## Resource graph, health and task lifecycle
 
 ADR 0020 adds build-time `Infrastructure` composition over the existing Api and

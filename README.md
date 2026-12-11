@@ -116,6 +116,23 @@ default tüketici bağımlılık grafiği ve derlenmiş fakat kullanılmayan fea
 maliyeti mevcut CI'da ayrı incelenir. [Kullanım ve sınırlar](docs/GRPC.md),
 [ADR 0023](docs/adr/0023-grpc-transport.md).
 
+## Nesne depolama (opsiyonel)
+
+`object-storage` ortak adapter sözleşmesini, `object-storage-s3` olgun
+Apache OpenDAL kütüphanesiyle S3 uyumlu desteği etkinleştirir. Doğrulanmış tenant
+ve izinler, streaming upload/download, metadata/listeleme/silme, sınırlı parça
+belleğiyle multipart ve yarım yükleme temizliği mevcut kaynak yaşam döngüsüne
+bağlanır. SecretProvider, ortak deadline/iptal, açık metadata retry politikası
+ve metrikler korunur.
+
+Süreli presigned **GET** desteklenir. Tam dosya boyutunu zorunlu kılan native
+presigned PUT sözleşmesi doğrulanmadığı için S3 presigned PUT kapalıdır;
+yüklemeler sınırlı yönetilen akıştan yapılır. Süreç çökmesi veya kayıp upload ID
+için bucket lifecycle kuralı gerekir. [Kullanım ve sınırlar](docs/OBJECT-STORAGE.md),
+[çalışan dosya API'si](examples/quickstart/examples/object_storage.rs) ve
+[ADR 0027](docs/adr/0027-object-storage.md). Gerçek çalıştırma kanıtları ayrı
+raporlanır; performans ve üretim kabulü iddiası yoktur.
+
 ## Trafik ve mükerrer işlem politikaları (opsiyonel)
 
 `rate-limit`, `idempotency` ve `http-cache` feature’ları; açık global/policy/endpoint/

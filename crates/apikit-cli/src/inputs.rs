@@ -128,7 +128,7 @@ impl RequestSpec {
         context: &OperationContext,
     ) -> Result<PreparedRequest, String> {
         self.validate()?;
-        if !self.read_only() && !(isolated && allow_write) {
+        if !(self.read_only() || isolated && allow_write) {
             return Err("write requests require --allow-write and application-selected isolated test resources".into());
         }
         let mut references = BTreeMap::new();
@@ -179,7 +179,7 @@ impl RequestSpec {
         ) {
             return Err("unsupported request method".into());
         }
-        if !self.read_only() && !(isolated && allow_write) {
+        if !(self.read_only() || isolated && allow_write) {
             return Err(
                 "write requests require --allow-write and application-selected isolated test resources"
                     .into(),
@@ -530,7 +530,10 @@ impl Redactor {
     }
 
     pub fn redact_str(&self, value: &str) -> String {
-        if self.suppress {
+        // Native S3 presigned URLs are bearer credentials even when the secret
+        // provider never supplied the derived signature to the CLI. Suppress
+        // the complete string in both successful bodies and assertion errors.
+        if self.suppress || contains_s3_capability(value) {
             return REDACTED.into();
         }
         if self.secrets.is_empty() {
@@ -641,6 +644,19 @@ impl Redactor {
             Value::Null => {}
         }
     }
+}
+
+fn contains_s3_capability(value: &str) -> bool {
+    const MARKER: &[u8] = b"x-amz-signature=";
+    let bytes = value.as_bytes();
+    bytes
+        .windows(MARKER.len())
+        .enumerate()
+        .any(|(index, window)| {
+            index > 0
+                && matches!(bytes[index - 1], b'?' | b'&')
+                && window.eq_ignore_ascii_case(MARKER)
+        })
 }
 
 fn sensitive_name(name: &str) -> bool {
@@ -870,6 +886,34 @@ mod tests {
         assert_eq!(value["tokens"][0]["p[REDACTED]ssword"], REDACTED);
         assert!(!value.to_string().contains("untracked-password"));
         assert_eq!(value["ok"], 42);
+    }
+
+    #[test]
+    fn derived_s3_capabilities_are_redacted_in_success_bodies_and_failure_text() {
+        let redactor = Redactor::default();
+        let signed = "https://storage.example.invalid/bucket/private.bin?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=fixture&X-Amz-Signature=derived-fixture-signature";
+        let ordinary = "https://storage.example.invalid/public/file?download=1";
+        let mut response = json!({"download": {"url": signed}, "ordinary_url": ordinary});
+        redactor.sanitize_json(&mut response);
+        assert_eq!(response["download"]["url"], REDACTED);
+        assert_eq!(response["ordinary_url"], ordinary);
+        assert_eq!(
+            redactor.redact_str(&format!(
+                "assertion /url expected another value; received {signed}"
+            )),
+            REDACTED
+        );
+        assert_eq!(
+            redactor.redact_str("https://storage.example.invalid/file?x-aMz-sIgNaTuRe=derived"),
+            REDACTED
+        );
+        for nonsigned in [
+            ordinary,
+            "https://storage.example.invalid/X-Amz-Signature=value",
+            "https://storage.example.invalid/file?label=X-Amz-Signature=value",
+        ] {
+            assert_eq!(redactor.redact_str(nonsigned), nonsigned);
+        }
     }
 
     #[test]

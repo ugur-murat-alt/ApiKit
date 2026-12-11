@@ -26,6 +26,8 @@ pub mod integrations;
 pub mod jobs;
 #[cfg(feature = "macros")]
 mod model;
+#[cfg(feature = "object-storage")]
+pub mod object_storage;
 mod pagination;
 mod policy;
 #[cfg(feature = "rate-limit")]

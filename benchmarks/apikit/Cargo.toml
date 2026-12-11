@@ -16,6 +16,8 @@ async-trait = "0.1"
 
 [features]
 default = []
+object-storage = ["apikit/object-storage"]
+object-storage-s3 = ["apikit/object-storage-s3"]
 jobs = ["apikit/jobs"]
 events = ["apikit/events"]
 webhooks = ["apikit/webhooks"]

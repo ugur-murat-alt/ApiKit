@@ -15,6 +15,16 @@ Real gRPC fixture calls use the existing `test --local --allow-write` flow.
 All RPC methods require the write/isolation acknowledgements because HTTP POST
 does not declare domain repeatability or safety.
 
+For tenant file management, enable `object-storage-s3` and use the
+[object-storage guide](OBJECT-STORAGE.md) and
+[streaming file API](../examples/quickstart/examples/object_storage.rs).
+`discover --json` reports the compiled storage features, resource DAG and
+protected route/fixture contracts without resolving storage credentials.
+Use the existing typed ResourceKey and request OperationContext; callers must
+pass a verified tenant principal. S3 presigned access is GET-only. The dedicated
+disposable-service runner owns its loopback server and requires write opt-in;
+static discovery and unprobed startup are not backend verification.
+
 ## Discover, check, change, verify
 
 Build once with the existing launcher or Cargo, then reuse the emitted binary:

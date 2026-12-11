@@ -1,5 +1,156 @@
 # APIKit verification
 
+## Bounded optional object storage — ADR 0027 (2026-12-11)
+
+Base main: merged PR #30,
+`e07133b43df0f1213b2bb47bf697601711cdff04`.
+Branch: `feat/object-storage-20261211`. This candidate adds the provider-neutral
+managed storage contract, optional Apache OpenDAL 0.59.5 S3 integration,
+tenant-scoped streaming file API, existing-resource lifecycle integration and
+an owned real-service acceptance fixture. Earlier sections remain historical;
+their CI results are not evidence for this candidate.
+
+### Local source and real-service verification
+
+The actual compiler is **Rust 1.95.0** (`59807616e`, 2026-04-14), with
+`RUSTUP_TOOLCHAIN=1.95.0` explicitly selected, on Linux x86-64. The final
+workspace checks use `CARGO_PROFILE_DEV_DEBUG=0`, `CARGO_PROFILE_TEST_DEBUG=0`,
+`CARGO_PROFILE_DEV_STRIP=symbols`, `CARGO_PROFILE_TEST_STRIP=symbols`,
+`CARGO_INCREMENTAL=0` and `CARGO_BUILD_JOBS=4` to fit the host's finite disk.
+These change generated debug artifacts; they do not disable assertions, alter
+feature coverage or change test expectations.
+
+| Executed check | Observed result |
+|---|---|
+| `cargo fmt --all --check`; `git diff --check` | PASS |
+| `cargo test --locked --workspace --all-targets` | PASS: 400 passed, 0 failed, 1 ignored |
+| `cargo test --locked --workspace --all-targets --all-features` | PASS: 741 passed, 0 failed, 17 ignored |
+| `cargo clippy --locked --workspace --all-targets --all-features -- -D warnings` | PASS on actual Rust 1.95.0 |
+| `cargo test --locked -p quickstart --example object_storage --features object-storage`; matching strict example Clippy | PASS: 2 passed, 0 failed; strict Clippy passed with only the example feature |
+| Neutral storage `cargo test --locked -p apikit --no-default-features --features object-storage --lib` | 24 passed, 0 failed, including 15 storage contracts |
+| `python3 scripts/check-grpc-feature-isolation.py` | PASS: 15 normal/build feature graphs; default/neutral exclude the S3/reqsign/reqwest 0.13 graph |
+| `python3 scripts/run-object-storage-tests.py --allow-write --service garage` | PASS: 3/3 real S3 tests; check/discover valid JSON; CLI 8/8, 0 skipped/runtime errors; native mc found 0 objects and 0 incomplete uploads |
+| CI YAML / tracked Cargo files | Duplicate-key-rejecting YAML parse passed; all 21 tracked manifests/locks parsed as TOML |
+
+The normal all-feature suite visibly ignores external-service and soak tests.
+The three S3 tests are executed separately by the real-service runner; other
+ignored PostgreSQL/MySQL/Redis/Valkey and load-soak tests are not reported as
+passing. The new storage cases cover permission/tenant/key/cursor boundaries,
+exact upload length, chunk and shared-buffer admission, bounded part/receipt
+state, caller-future drop, cleanup retention/recovery, download body ownership,
+deadline/shutdown, mutation uncertainty, explicit read retry and capability TTL.
+The S3 unit tests also check native writer-table bounds, receipt/key integrity,
+endpoint configuration and credential/provider diagnostic redaction. Discovery
+does not resolve credentials or expose the endpoint, bucket or secret references.
+The CLI masks native signature-bearing URLs in successful reports and failures.
+
+The committed fixture uses **Garage 2.6.0**, a real upstream S3 service, with a
+new loopback-only process, temporary data, random credentials and an owned
+bucket. Its binary SHA-256 is pinned in the runner after an official HTTPS
+download; no separately published vendor checksum/signature verification is
+claimed. Pinned native `mc` independently checks objects and incomplete uploads
+after the Rust and API suites. No external or production bucket is used. The
+tests include an 11 MiB + 13 byte multipart transfer, actual presigned GET,
+stream-content validation, tenant/pagination isolation and abort after multiple
+native parts. The API suite includes an authenticated positive PUT with actual
+GET readback and DELETE cleanup, plus negative length/authentication cases.
+
+### Dependency review and unresolved license gate
+
+The [dependency evidence summary](docs/evidence/object-storage-dependencies.json)
+records current lockfile hashes, tool provenance, package/MSRV inventory and
+the actual failed gate. Root and benchmark locks include the isolated optional
+graph: **48 new package/version entries**, 405 to 453 in the root lock, with no
+change to the project's Rust 1.95.0 or MIT OR Apache-2.0 contracts. The highest
+declared MSRV among the new packages is 1.91; actual compilation above is the
+stronger Linux product check. Existing public reqwest 0.12 types are unchanged.
+
+Pinned cargo-audit **0.23.0** and cargo-deny **0.22.3** were obtained from official
+release assets with their release SHA-256 digests verified. Audit used RustSec
+database commit `9af89d8dc6de67777f9d58b78106c8add835ea2b`, updated on
+2026-12-11, containing 1,641 advisories.
+
+| Dependency check | Observed result |
+|---|---|
+| All five tracked Cargo lockfiles, `cargo audit --json` with warnings denied | PASS: 0 vulnerabilities, 0 warnings in each |
+| Root `cargo deny --locked --all-features check advisories licenses bans sources` | **FAIL, exit 4: license gate rejects `tiny-keccak 2.0.2`, `CC0-1.0`** |
+| Root deny advisories / bans / sources | PASS; existing allowed duplicate-version warnings remain visible |
+| Reference workspace deny, same four gates and root policy | PASS |
+| `scripts/security/check-policy.py`; product/reference dependency and license exports | PASS; no exception or policy change |
+
+The mandatory parent chain is OpenDAL S3 → reqsign-aws-v4 → reqsign-aws-core →
+rust-ini → ordered-multimap → dlv-list → const-random → const-random-macro →
+tiny-keccak. Disabling default features does not remove that chain. No broad
+CC0 allowance, per-crate exception, dependency fork or alternative signer was
+added. **The candidate remains blocked for merge pending the product owner's
+license decision under AGENTS.md and the existing deny.toml policy.** A clean
+advisory audit is not a clean license gate.
+
+### Failures and correction history
+
+- The initial `object_store 0.14.2` candidate was rejected by the existing audit
+  policy for mandatory chrono/humantime advisories RUSTSEC-2026-0543 and
+  RUSTSEC-2026-0542. It was replaced with OpenDAL; its earlier tests are not
+  carried forward as replacement-provider evidence.
+- Earlier full-workspace attempts exhausted this host's disk while linking;
+  one low-debug attempt still retained the old generated artifacts. These
+  exited unsuccessfully before a complete test result. Only this checkout's
+  generated `target/debug` was removed; source and failure/audit evidence were
+  retained. The clean artifact profile above then completed the suite.
+- A later post-lint workspace verification session was interrupted after
+  compilation began. Its exit code and test result were unavailable, so that
+  attempt is recorded as interrupted/unknown, not passing. Its partial log was
+  retained separately before the complete final run in the table above.
+- The neutral test's invalid tenant fixture was corrected to a structurally
+  valid tenant. The public tenant validation rule was retained. Multipart
+  memory/counter/cleanup-order corrections have dedicated regressions.
+- The first API suite correctly returned exit 2 for a missing positive PUT
+  test (7 passed, 1 skipped). A real PUT/readback/cleanup fixture was added;
+  no runner skip rule or exit contract was relaxed.
+- Final source review found that one valid native HTTP frame could exceed the
+  storage chunk limit. The example now lazily slices that frame without copying
+  or polling ahead. Its two scoped regressions verify native oversized-frame
+  input, exact bytes/order/EOF, shared backing pointers and error termination;
+  the generic storage limit remains unchanged. The final full workspace run
+  includes these tests, followed by the isolated example checks and final real
+  service fixture; earlier example evidence is not used as a substitute.
+- This host could not start MinIO because its native netlink call is denied;
+  an exploratory SeaweedFS fixture likewise required a denied Unix socket.
+  Neither is passing evidence. The committed Garage fixture uses the host's
+  available TCP facilities and passes without relaxing host restrictions.
+- Rustfmt differences and a YAML plain-scalar error ending in
+  `object_storage::` were corrected before the final checks. The YAML command
+  now uses a block scalar; assertions and command selection are unchanged.
+- Strict Rust 1.95 Clippy found six existing `nonminimal_bool` expressions in
+  managed HTTP and CLI validation/authorization code. Equivalent De Morgan and
+  `is_none_or` forms preserve the same rejection conditions. No lint allow or
+  security-policy relaxation was introduced; final workspace tests include
+  these corrections.
+- `crates/apikit-cli/tests/ci_workflows.py` stopped at its missing built-launcher
+  prerequisite before assertions. That separate generated-project/launcher
+  workflow suite was not rerun or counted as passing.
+
+### Remaining verification and operating boundaries
+
+The initial draft commit explicitly uses `[skip ci]` to conserve the owner's
+limited CI budget while the known license decision blocks merge. Remote GitHub
+Actions are therefore **unverified**, not green; existing required gates and
+assertions are unchanged. In particular, Windows, latest-stable execution,
+Rust 1.100.1/cargo-semver-checks 0.52.0 against the actual PR base, complete
+benchmark/reference/SDK jobs, production TLS/IAM and other S3 vendors remain
+unverified on this candidate. The new CI configuration adds two isolated
+feature lanes and one real Garage job; configuration alone is not execution.
+
+Presigned S3 **GET only** is supported. Presigned PUT fails closed because a
+native exact-size capability has not been verified; bounded managed upload is
+available. A pending native writer keeps its shared buffer reservation until
+confirmed cleanup. Unknown remote IDs and process death require provider-side
+incomplete-multipart lifecycle cleanup. Retained unpolled download streams can
+make shutdown return its deadline error. Buffer admission is not a process-RSS,
+native HTTP/TLS/control-plane-buffer or distributed bandwidth guarantee.
+No production readiness, durable cleanup, matched performance/productivity
+target or literal zero-cost claim is made. No merge or release is performed.
+
 ## Integration candidate — PRs #27, #28 and #29
 
 Base main: `b6eeae77c85f192439965b034d48ddf2de820f8a`.
