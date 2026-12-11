@@ -20,6 +20,7 @@ import signal
 import statistics
 import subprocess
 import time
+import product_targets
 
 PAYLOAD = {"id": 42, "message": "APIKit benchmark", "values": [1, 2, 3, 5, 8]}
 PAYLOAD_BYTES = json.dumps(PAYLOAD, separators=(",", ":")).encode()
@@ -512,6 +513,26 @@ def variants(values):
     return result
 
 
+def variant_provenance(specs):
+    """Attach existing build evidence; arbitrary labels never certify equivalence."""
+    result = {}
+    for name, binary in specs:
+        record = {"verified": False, "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest()}
+        try:
+            metadata = json.loads((binary.parent / "build.json").read_text())
+            record["build"] = metadata
+            record["verified"] = (metadata.get("binary_sha256") == record["binary_sha256"]
+                                  and metadata.get("package") in ("apikit-bench-raw", "apikit-bench-managed")
+                                  and metadata.get("measurement_contract") == product_targets.FIXTURE_CONTRACT
+                                  and bool(re.fullmatch(r"[0-9a-f]{40}", metadata.get("revision", ""))))
+            if not record["verified"]:
+                record["reason"] = "Build metadata does not identify this binary and measurement contract."
+        except (OSError, ValueError, TypeError, AttributeError) as error:
+            record["reason"] = f"Build provenance unavailable: {type(error).__name__}."
+        result[name] = record
+    return result
+
+
 def balanced_order(values, trial):
     """Every variant occupies every position once per len(values) trials."""
     if not values:
@@ -581,6 +602,8 @@ def comparison_effects(report):
                 cpu = paired_effect(group[reference], group[candidate], "server_cpu_us_per_request")
                 result.append({"reference": reference, "candidate": candidate, "path": path, "resources": resources,
                                "throughput": rps, "p99": p99, "cpu_per_request": cpu,
+                               "p50": paired_effect(group[reference], group[candidate], "p50_ms"),
+                               "peak_rss": paired_effect(group[reference], group[candidate], "rss_peak_sampled_bytes"),
                                "targets": {"min_throughput_percent": -3, "max_p99_percent": 5,
                                            "strict_bounds": True,
                                            "status": target_status(rps, p99), "hard_ci_gate": False}})
@@ -595,6 +618,8 @@ def comparison(args):
                           "active_adapters": args.active, "ordering": "rotate variants/scenarios; reverse each complete rotation block"}
     report["runs"], report["parity"] = [], []
     specs = variants(args.variant)
+    report["variant_provenance"] = variant_provenance(specs)
+    report["measurement_complete"] = False
     for name, binary in specs:
         with Server(binary, out / f"capacity-parity-{name}", capacity=1, metrics=name.endswith("metrics"), active=args.active) as server:
             report["parity"].append({"variant": name, "capacity_probe": capacity_parity(server)})
@@ -622,6 +647,7 @@ def comparison(args):
                                variant_order=[entry[0] for entry in order])
                     report["runs"].append(row)
                 (out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+    report["measurement_complete"] = True
     summarize(report, out)
 
 
@@ -641,6 +667,7 @@ def summarize(report, out):
         app_time = f"{statistics.median(app) * 1000:.3f}" if app else "not emitted"
         lines.append(f"| {name} | {path}, {resources} resources | {med('process_start_to_listen_seconds') * 1000:.3f} | {app_time} | {med('startup_rss_bytes') / 1048576:.2f} | {med('startup_lifetime_peak_rss_bytes') / 1048576:.2f} |")
     report["comparisons"] = comparison_effects(report)
+    report["product_targets"] = product_targets.runtime_report(report)
     (out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     lines += ["", "## Paired trial effects", "", "Individual 95% bootstrap intervals resample complete paired trials, not requests. Minimum six pairs; targets remain observations, not a hosted-runner merge gate. Targets: throughput loss <3%, P99 increase <5%.", "", "| Candidate / reference | Scenario | Throughput change % [95% CI] | P99 change % [95% CI] | CPU/request change % [95% CI] | Target observation |", "|---|---|---|---|---|---|"]
     def effect_cell(effect):
@@ -649,6 +676,14 @@ def summarize(report, out):
         return f"{effect['median_percent_change']:+.2f} [{interval}]"
     for result in report["comparisons"]:
         lines.append(f"| {result['candidate']} / {result['reference']} | {result['path']}, {result['resources']} resources | {effect_cell(result['throughput'])} | {effect_cell(result['p99'])} | {effect_cell(result['cpu_per_request'])} | {result['targets']['status']} |")
+    lines += ["", "## Current product target observations", "",
+              f"Target set `{product_targets.TARGET_SET_VERSION}`; inclusive primary/advanced limits. Historical strict classifications above are unchanged. Missing, unequal or incomplete evidence cannot pass. No whole-product or production acceptance is inferred.", "",
+              "| Candidate / reference | Scenario | Lane | Metric | Primary | Advanced |",
+              "|---|---|---|---|---|---|"]
+    for comparison in report["product_targets"]["comparisons"]:
+        pair, scenario = comparison["comparator"], comparison["scenario"]
+        for metric in comparison["metrics"]:
+            lines.append(f"| {pair['candidate']} / {pair['reference']} | {scenario['path']}, {scenario['resources']} resources | {comparison['lane']} | {metric['metric']} | {metric['primary']['status']} | {metric['advanced']['status']} |")
     (out / "summary.md").write_text("\n".join(lines) + "\n")
     print("\n".join(lines))
 
@@ -716,6 +751,7 @@ def allocations(args):
     report["method"] = "separate DHAT processes at N and 2N requests; same warmup, one keepalive client; difference/N is a marginal allocation estimate; no timing from instrumented runs"
     report["runs"] = []
     report["active_adapters"] = args.active
+    report["variant_provenance"] = variant_provenance(variants(args.variant))
     for path, resources in profile_scenarios(args):
         for name, binary in variants(args.variant):
             points, attribution = [], []
@@ -738,7 +774,11 @@ def allocations(args):
                                    "marginal_allocated_bytes_per_request": marginal_bytes,
                                    "marginal_stacks": marginal_allocation_stacks(*attribution, args.requests)})
             (out / "allocations.json").write_text(json.dumps(report, indent=2) + "\n")
-    lines = ["# Allocation observations", "", "DHAT marginal estimates; whole-process totals and stacks are retained. Exit-live allocations are not automatically leaks. Stack differences can include process noise; negative individual differences are retained, not clamped.", "", "| Variant | Path | Resources | Allocations/request | Allocated bytes/request |", "|---|---|---|---|---|"]
+    report["product_targets"] = product_targets.allocation_report(report)
+    (out / "allocations.json").write_text(json.dumps(report, indent=2) + "\n")
+    lines = ["# Allocation observations", "", "DHAT marginal estimates; whole-process totals and stacks are retained. Exit-live allocations are not automatically leaks. Stack differences can include process noise; negative individual differences are retained, not clamped.", "",
+             f"Current target set `{product_targets.TARGET_SET_VERSION}` is recorded additively in allocations.json. One N/2N process pair provides no independent repeated 95% interval, so allocation targets remain unverified; other comparison lanes are not applicable.", "",
+             "| Variant | Path | Resources | Allocations/request | Allocated bytes/request |", "|---|---|---|---|---|"]
     lines += [f"| {r['variant']} | {r['path']} | {r['resources']} | {r['marginal_allocations_per_request']:.3f} | {r['marginal_allocated_bytes_per_request']:.3f} |" for r in report["runs"]]
     (out / "summary.md").write_text("\n".join(lines) + "\n")
     print("\n".join(lines))

@@ -2,7 +2,79 @@
 
 **Current product targets:** [PRODUCT-TARGETS.md](docs/PRODUCT-TARGETS.md) defines the minimum 20% recurring consumer-infrastructure reduction for applicable comparable workloads, productivity and performance target levels, comparison lanes and evidence requirements. It supersedes the old 80% hypothesis for future assessment; historical records and CI gates remain intact. APIKit's own source size is not a reduction target.
 
-**Combined candidate:** preserve ADR 0020/0021/0022 in one source tree, including typed fixture dependencies and real-time routes composed with RoutePolicy and typed headers. Reference infrastructure is 1,198 vs 1,440 lines (16.81%); shared business code is unchanged at 628 lines. Product revision `d0d37ec` passed all 72 CI jobs. Its source arithmetic remains below the new 20% applicable minimum and is not a whole-product equivalence or runtime acceptance verdict. The product-targets documentation integration requires its own CI verification.
+## Integration of PRs #27, #28 and #29
+
+The combined candidate based on main `b6eeae7` retains native gRPC, bounded jobs,
+events and signed webhooks under the existing Resource Lifecycle and
+TaskSupervisor. Aggregate job/event/health capacity is validated before resource
+I/O; real combined workflows and CLI composition have focused regressions.
+The [integration ledger](docs/INTEGRATION-PRS-27-28-29.md) records exact source
+heads and their independent CI. Combined product `a3a70ec` passed all five
+GitHub workflows (**82/82 jobs**), including the actual native gRPC/job/event/
+signed-webhook chain and Linux/Windows CLI regressions. Exact evidence is in
+[VERIFICATION](VERIFICATION.md); later documentation commits have their own
+PR checks.
+
+Existing measurement tools add `product-targets-2026-12-11-v1` primary/advanced
+verdicts without reinterpreting legacy fields or overwriting historical reports.
+Missing or unequal measurements remain unverified. Transactional Outbox, Object
+Storage and Plugin Interface are deferred to the next workstream; no phase,
+production-readiness or numerical target completion is claimed.
+
+The [combined measurements](docs/PERFORMANCE.md) do not close runtime or
+productivity acceptance: direct-Axum authentication/cache CPU overhead misses
+both target levels, the cache regression lane has an observed throughput loss,
+and applicable source reduction is unverified for the unequal reference scope.
+These findings remain visible alongside successful functional verification.
+
+**Background-job increment (ADR 0024):** the optional `jobs` module adds typed
+registration, bounded in-process queues and workers, explicit one-off/delayed/
+fixed-delay schedules, job outcomes and cancellation under the existing
+application TaskSupervisor. [JOBS.md](docs/JOBS.md) defines the volatile delivery
+contract and the separate persistence extension boundary. CLI discovery and
+isolated job execution share the application registry and lifecycle. Event Bus
+is composed through ADR 0025; Transactional Outbox remains planned. Current-head verification
+is recorded in [VERIFICATION.md](VERIFICATION.md); source implementation alone
+does not establish productivity, performance or production acceptance.
+
+## Optional events and webhooks after PR #25
+
+Baseline: merged main `b6eeae77c85f192439965b034d48ddf2de820f8a`.
+[ADR 0025](docs/adr/0025-events-webhooks.md) defines the first optional event and
+webhook slice: typed versioned envelopes, explicit handler/subscription
+registration, a bounded local bus, an external-adapter contract and signed
+managed-HTTP delivery/verification. Consumers share the existing application
+TaskSupervisor; providers, identity, operation budgets, resilience and metrics
+retain their current ownership. [Usage and delivery limits](docs/EVENTS-WEBHOOKS.md).
+
+This is capability and technical-quality work. Consumer source reduction,
+developer/agent productivity and event/webhook runtime overhead remain
+unmeasured; existing product targets and historical measurements are unchanged.
+Local admission, handler completion and receiver acknowledgement are distinct
+evidence. No durable broker, exactly-once delivery, transactional outbox or
+Background Jobs scheduler is supplied by this slice. Current-head execution
+belongs in VERIFICATION and the PR; source/test presence is not a passing result.
+
+**Previous #21–#24 candidate:** preserves ADR 0020/0021/0022 in one source tree, including typed fixture dependencies and real-time routes composed with RoutePolicy and typed headers. Reference infrastructure is 1,198 vs 1,440 lines (16.81%); shared business code is unchanged at 628 lines. Product revision `d0d37ec` passed all 72 CI jobs. Its source arithmetic remains below the new 20% applicable minimum and is not a whole-product equivalence or runtime acceptance verdict. The product-targets documentation integration requires its own CI verification.
+
+## Optional gRPC increment after PR #25
+
+Baseline: merged main `b6eeae7`, including the PR #26 product-target decision.
+[ADR 0023](docs/adr/0023-grpc-transport.md) and the [gRPC guide](docs/GRPC.md)
+describe the default-disabled Tonic/Prost adapter. Native generated services
+provide all four RPC forms through the existing application registration,
+verified principal/policy, request budgets, resources and task owner. Protobuf
+descriptors support static discovery/export; native Rust generation and real
+loopback CLI contracts use the same application and fixture lifecycle. The
+quote example shares domain behavior between REST and gRPC.
+
+This is a bounded P2 capability increment. Existing phase gates remain open.
+The distributed-services acceptance profile is declared in the guide; matched
+direct-Tonic productivity/runtime comparisons and production TLS/proxy/load
+acceptance remain unverified. Feature-off dependency checks and the existing
+enabled-unused feature benchmark are separate evidence. No source-reduction
+percentage or literal zero-cost claim follows from adding the transport.
+Current-head execution belongs in VERIFICATION and the PR.
 
 ## Integration of PRs #21, #22, #23 and #24
 
@@ -288,9 +360,9 @@ Adapter increment: see [ADR 0009](docs/adr/0009-data-cache-adapters.md) and [dat
 ## Phase 2: optional advanced modules (P2)
 
 - [ ] WebSocket/SSE (`partial`, ADR 0022): optional typed JSON WS/SSE, separate handshake/session budgets, verified tenant context, bounded connections/queues/serialization, slow peers, heartbeat/idle/expiry, supervised shutdown and real local CLI tests implemented. Production TLS/proxy/load, online revocation, per-message quota policy, HTTP/2 WS, replay and realtime SDK/schema export remain open. No default caching/idempotency.
-- [ ] gRPC (Tonic): share resource lifecycle/policies, preserve transport-specific semantics. REST remains first-class.
-- [ ] Background jobs: supervised bounded workers, scheduling semantics, retries/idempotency; optional persistent queue adapter only when justified.
-- [ ] Event bus/webhook adapters: delivery verification, signing via proven crypto, retries/deadlines, event versioning; explicit delivery guarantees.
+- [ ] gRPC (`partial`, ADR 0023): optional native Tonic/Prost unary/server-streaming/client-streaming/bidirectional RPCs; existing principal/authz, bounded request/stream lifetime, resources/tasks/shutdown, protobuf discovery/export, generated Rust client and real local CLI contracts. REST shares domain behavior in the quote example. Production TLS/proxy/load, online revocation, reflection, additional generated languages and measured distributed-services targets remain open.
+- [ ] Background jobs (`partial`, ADR 0024): optional typed registration, bounded volatile queues and supervised workers, one-off/delayed/fixed-delay execution, explicit repeatable retries, timeout/cancellation, outcomes and overlap control; CLI discovery and isolated real job tests. Persistence is an explicit adapter contract, not an implemented durable backend. Distributed scheduling, restart recovery, transactional delivery and production stress/soak remain open.
+- [ ] Event bus/webhook adapters (`partial`, ADR 0025): opt-in typed event/version/envelope contracts, bounded local publish/subscribe and registered handlers, explicit external-adapter boundary, shared supervised ownership, signed managed-HTTP delivery/verification, bounded retry and deduplication, static discovery and owned integration examples. Local queues and deduplication are process-local; durable broker implementations, production TLS/interoperability/soak and delivery persistence remain open. No exactly-once guarantee.
 - [ ] Transactional outbox: atomically persist business change and outbox event in the same DB transaction, at-least-once dispatcher, deduplication.
 - [ ] Object storage adapter with resource lifecycle, upload bounds and presigned access via existing clients.
 - [ ] Plugin interface: Rust traits + explicit registration/feature flags first. No unstable Rust ABI dynamic libraries or arbitrary runtime code loading without a separately reviewed protocol.
@@ -310,6 +382,6 @@ The authoritative thresholds and measurement protocol are in [PRODUCT-TARGETS.md
 - Applicable comparable recurring consumer infrastructure: at least 20% reduction; advanced 40%. The former 80% hypothesis is historical.
 - Primary developer time / agent token / agent tool-call / correction-cycle / configuration-operation reductions: 30% / 25% / 25% / 30% / 30%, with separate advanced objectives and success evidence.
 - Primary equivalent-Axum overhead limits: 10% throughput loss, 10% P50, 15% P99, 15% CPU/request, 20% RAM and 15% allocation-count increases. Advanced throughput loss / P99 increase: 3% / 5%. Report uncertainty and active versus disabled features; do not claim equivalence from a behaviorless handler.
-- Use separate runtime, developer, agent, product-capability and technical-quality comparisons across the reference portfolio. Full portfolio measurements and additive target-aware reporting are planned; existing artifacts retain their historical definitions.
+- Use separate runtime, developer, agent, product-capability and technical-quality comparisons across the reference portfolio. Additive versioned target reporting is implemented by the #27–#29 integration; full portfolio measurements remain planned and existing artifacts retain their historical definitions.
 - Disabled optional integrations have no measurable additional runtime work. Preserve feature-tree/binary-size evidence, bounded ownership and all security, correctness and compatibility gates. No universal guarantee about application code, OS or allocator RSS.
 - Evaluate usable capabilities, total application effort and reliability rather than APIKit's own line count. Reject metric gaming; CI success alone does not establish target acceptance.

@@ -199,6 +199,15 @@ capabilities separately rather than assigning them zero value or inflating the
 comparator with unnecessary hand-built features. Use established tools for
 both implementations when reasonable.
 
+The [background-jobs example](../examples/quickstart/examples/jobs.rs) adds an
+implemented first background-processing slice (ADR 0024): volatile bounded
+immediate/delayed/fixed-delay execution, resource/task ownership and isolated CLI
+assertions. Its applicable comparison scope excludes durable restart delivery,
+Event Bus and Transactional Outbox. A future baseline must match the supported
+queue, overlap, retry, timeout, cleanup and observation guarantees. Consumer-code,
+time, agent-cost and runtime target verdicts for this slice remain unverified;
+successful capability tests alone do not satisfy a numerical target.
+
 ## 5. Non-negotiable quality and prioritization
 
 Security, correctness, explicit access/tenant policy, resource ownership,
@@ -235,3 +244,47 @@ unmatched profiles. Record the data, comparator, applicability, confidence,
 known exclusions and status (met / missed / inconclusive / unverified /
 not applicable) for each metric. The target revision by itself implements no
 new product feature and proves no new acceptance result.
+
+### Implemented reporting transition: PRs #27–#29
+
+The additive target-set identifier is **`product-targets-2026-12-11-v1`**, with
+evaluation schema version 1. Existing runtime/allocation and reference-source
+measurement tools emit primary and advanced assessments with explicit data,
+comparator, applicability, confidence and exclusions. Their legacy `targets`,
+`arithmetic_80_percent_threshold_met` and historical results keep their original
+meaning; this version does not change a CI gate or retrospectively reclassify
+an earlier measurement.
+
+The current reference report is
+[`code-volume-pr-27-28-29.json`](../examples/orders-inventory/measurements/code-volume-pr-27-28-29.json).
+The prior `code-volume.json` remains historical. Authored configuration/manual
+glue and combined authored burden are reported separately from runtime source.
+An unequal comparator cannot receive product acceptance from arithmetic alone.
+Unmeasured productivity, insufficient allocation repetitions and unmatched
+active gRPC/jobs/events/webhook performance remain unverified. See
+[the integration ledger](INTEGRATION-PRS-27-28-29.md) for ownership and evidence
+boundaries; complete portfolio acceptance is still open.
+
+## Events and webhooks measurement scope (ADR 0025)
+
+The first [event/webhook slice](EVENTS-WEBHOOKS.md) belongs to the distributed
+services capability and technical-quality lanes. Its declared scope is typed
+versioned events, process-local bounded subscriptions, external-adapter
+contracts and signed webhook delivery/verification over the existing managed
+HTTP/resilience/task infrastructure. Broker persistence, transactional outbox,
+Background Jobs scheduling and production delivery operations are excluded
+from this increment, not removed from the product roadmap.
+
+Functional acceptance must distinguish queue admission, handler result and
+receiver HTTP acknowledgement; exercise bounded overload, cancellation/drain,
+identity/tenant boundaries, signature failures, replay and transient delivery
+failures without contacting production targets. A successful fixture is evidence
+only for its asserted outcome and cleanup.
+
+No matched independent consumer implementation or repeated event/webhook load
+trial is included in this increment. Infrastructure-source reduction,
+developer/agent time/tokens/tool calls and active/disabled-feature runtime
+overhead are **unverified** here. Existing orders/inventory counts and earlier
+HTTP benchmark results cannot establish those measurements. All primary and
+advanced thresholds, uncertainty rules and correctness/security gates above
+remain unchanged.

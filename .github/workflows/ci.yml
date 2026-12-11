@@ -24,6 +24,9 @@ jobs:
         id: format
         if: ${{ !cancelled() }}
         run: cargo fmt --all --check
+      - name: Verify optional transport and worker dependency isolation
+        if: ${{ !cancelled() && steps.lock.outcome == 'success' }}
+        run: python3 scripts/check-grpc-feature-isolation.py
       # A correction artifact never turns a failed gate green. Downstream jobs
       # require the committed sources and lockfile to pass unchanged first.
       - name: Prepare updated lockfiles
@@ -120,6 +123,26 @@ jobs:
           cargo run --locked -q -p quickstart --example realtime --features realtime -- discover --json
           cargo run --locked -q -p quickstart --example realtime --features realtime -- doctor --json
           cargo run --locked -q -p quickstart --example realtime --features realtime -- test --all --local --allow-write --json
+      - name: Verify event fixtures and real signed webhook delivery
+        run: |
+          cargo run --locked -q -p quickstart --example events_webhooks --features events-webhooks -- check --json
+          cargo run --locked -q -p quickstart --example events_webhooks --features events-webhooks -- discover --json
+          cargo run --locked -q -p quickstart --example events_webhooks --features events-webhooks -- doctor --json
+          cargo run --locked -q -p quickstart --example events_webhooks --features events-webhooks -- test --all --local --allow-write --json
+          cargo run --locked -q -p quickstart --example webhook_delivery --features events-webhooks
+      - name: Verify native gRPC discovery, contracts and all RPC forms
+        shell: bash
+        env:
+          APIKIT_GRPC_KEY: isolated-grpc-ci-key-at-least-32-bytes
+        run: |
+          cargo build --locked -q -p quickstart --example grpc --features grpc
+          grpc_binary="target/debug/examples/grpc${{ runner.os == 'Windows' && '.exe' || '' }}"
+          "$grpc_binary" check --json
+          "$grpc_binary" discover --json
+          "$grpc_binary" contract protobuf --out "$RUNNER_TEMP/apikit-pricing.pb" --json
+          "$grpc_binary" contract protobuf --out "$RUNNER_TEMP/apikit-pricing.pb" --check --json
+          "$grpc_binary" doctor --json
+          "$grpc_binary" test --all --local --allow-write --json
       - run: cargo run --locked -q -p quickstart -- check --json
       - run: cargo run --locked -q -p quickstart -- routes --json
       - run: cargo run --locked -q -p quickstart -- doctor --json
@@ -134,6 +157,11 @@ jobs:
       - name: Exercise discovery-driven development using the built application
         shell: bash
         run: python3 scripts/verify-discovery.py --binary target/debug/quickstart${{ runner.os == 'Windows' && '.exe' || '' }}
+      - name: Build the supervised jobs example once
+        run: cargo build --locked -p quickstart --example jobs --features jobs
+      - name: Execute real jobs, schedules and isolated CLI contracts
+        shell: bash
+        run: python3 scripts/verify-jobs.py --binary target/debug/examples/jobs${{ runner.os == 'Windows' && '.exe' || '' }}
   postgres-integration:
     needs: source-checks
     runs-on: ubuntu-latest
@@ -170,6 +198,15 @@ jobs:
       fail-fast: false
       matrix:
         features:
+          - jobs
+          - events
+          - webhooks
+          - grpc
+          - "grpc,auth-api-key"
+          - "jobs,events"
+          - "jobs,webhooks"
+          - "grpc,jobs"
+          - "grpc,jobs,webhooks,auth-api-key"
           - websocket
           - sse
           - "websocket,sse"
@@ -212,7 +249,19 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo check --locked -p apikit --all-targets --no-default-features --features "${{ matrix.features }}"
+      - name: Run isolated jobs CLI contracts without feature unification
+        if: ${{ matrix.features == 'jobs' }}
+        run: cargo test --locked -p apikit-cli --no-default-features --features jobs --lib --test jobs
+      - name: Run isolated event and webhook contracts
+        if: ${{ matrix.features == 'events' || matrix.features == 'webhooks' }}
+        run: cargo test --locked -p apikit --no-default-features --features "${{ matrix.features }}" --test events --test events_application --test webhooks --test event_webhook
       # Workspace/all-feature builds can mask coupling to an unrelated adapter.
+      - name: Run independent native gRPC CLI contracts
+        if: ${{ matrix.features == 'grpc' }}
+        run: cargo test --locked -p apikit-cli --no-default-features --features grpc --test grpc --lib
+      - name: Run composed gRPC and job CLI contracts
+        if: ${{ matrix.features == 'grpc,jobs' }}
+        run: cargo test --locked -p apikit-cli --no-default-features --features grpc,jobs --test grpc
       - name: Run independent realtime CLI contracts
         if: ${{ matrix.features == 'websocket' || matrix.features == 'sse' || matrix.features == 'websocket,sse' }}
         run: cargo test --locked -p apikit-cli --no-default-features --features "${{ matrix.features }}" --test realtime --lib

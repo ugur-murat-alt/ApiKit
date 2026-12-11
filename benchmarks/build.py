@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import time
 import tomllib
+from product_targets import FIXTURE_CONTRACT
 try:
     import resource
 except ImportError:
@@ -76,6 +77,8 @@ def main():
         "schema_version": 2, "package": package, "features": args.features or "none",
         "revision": capture(["git", "rev-parse", "HEAD"], cwd=workspace),
         "harness_sha256": harness_digest(workspace, "raw" if args.raw else "apikit"),
+        "measurement_contract": FIXTURE_CONTRACT,
+        "common_source_sha256": hashlib.sha256((workspace / "common.rs").read_bytes()).hexdigest(),
         "fixture_manifest_sha256": hashlib.sha256((workspace / ("raw" if args.raw else "apikit") / "Cargo.toml").read_bytes()).hexdigest(),
         "lock_sha256": hashlib.sha256((workspace / "Cargo.lock").read_bytes()).hexdigest(),
         "rustc": capture(["rustc", "-Vv"]), "cargo": capture(["cargo", "-V"]),

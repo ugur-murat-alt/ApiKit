@@ -6,7 +6,11 @@ mod contracts;
 mod discovery;
 #[cfg(any(feature = "websocket", feature = "sse"))]
 mod exchange;
+#[cfg(feature = "grpc")]
+mod grpc;
 pub mod inputs;
+#[cfg(feature = "jobs")]
+mod jobs;
 pub mod live;
 pub mod migration;
 pub mod report;
@@ -18,12 +22,16 @@ pub mod validation;
 
 #[cfg(any(feature = "websocket", feature = "sse"))]
 pub use exchange::{RealtimeExchange, RealtimeSuite};
+#[cfg(feature = "grpc")]
+pub use grpc::{GrpcExchange, GrpcReport};
 pub use inputs::{HeaderSource, RequestSpec};
 pub use live::LiveTarget;
-pub use report::{CaseReport, CaseResult, StepReport, TestReport, REPORT_VERSION};
+pub use report::{
+    CaseReport, CaseResult, DetailedTestReport, StepReport, TestReport, REPORT_VERSION,
+};
 pub use runner::{
-    run_suite, run_suite_with_services, FixtureStep, RunOptions, RunnerError, TestFixture,
-    TestSuite, FIXTURE_VERSION,
+    run_suite, run_suite_detailed, run_suite_with_services, run_suite_with_services_detailed,
+    FixtureStep, RunOptions, RunnerError, TestFixture, TestSuite, FIXTURE_VERSION,
 };
 pub use services::RunnerServices;
 pub use validation::ResponseChecks;
@@ -87,6 +95,9 @@ enum Command {
     Trace(CallArgs),
     /// Validate one request or a registry of positive and negative fixtures.
     Test(Box<TestArgs>),
+    /// Discover registered jobs and test them through the application task owner.
+    #[cfg(feature = "jobs")]
+    Jobs(jobs::JobArgs),
     /// Inspect or explicitly apply configured SQLx migrations.
     Migrate(migration::MigrationArgs),
 }
@@ -381,6 +392,8 @@ fn merge_fixture_file(
             let mut file_services = services.clone();
             if replace {
                 file_services.exchanges.clear();
+                #[cfg(feature = "grpc")]
+                file_services.grpc_exchanges.clear();
             }
             let (added, updated_services) = document.into_runner_parts(file_services)?;
             services = updated_services;
@@ -402,6 +415,8 @@ fn merge_fixture_file(
     suite.validate()?;
     #[cfg(any(feature = "websocket", feature = "sse"))]
     exchange::validate_inventory(&suite, &services.exchanges)?;
+    #[cfg(feature = "grpc")]
+    grpc::validate_bindings(&suite, &services.grpc_exchanges)?;
     Ok((suite, services))
 }
 
@@ -435,6 +450,11 @@ async fn execute(
             let inventory = match runner::inventory(&api, suite, true) {
                 Ok(suite) => suite,
                 Err(error) => return fail(machine, "routes", &error.message, error.exit_code),
+            };
+            #[cfg(feature = "grpc")]
+            let inventory = match grpc::complete_inventory(&api, inventory, services, true) {
+                Ok(suite) => suite,
+                Err(error) => return fail(machine, "routes", error.message, error.exit_code),
             };
             let endpoints = api.endpoints();
             // Preserve v1 contract metadata; fixture bodies, header values and
@@ -470,6 +490,12 @@ async fn execute(
             let payload = {
                 let mut payload = payload;
                 payload["connections"] = json!(api.connection_contracts());
+                payload
+            };
+            #[cfg(feature = "grpc")]
+            let payload = {
+                let mut payload = payload;
+                payload["grpc"] = json!(api.grpc_contracts());
                 payload
             };
             emit(machine, "routes", 0, payload, human)
@@ -542,6 +568,16 @@ async fn execute(
                     )
                 }
             };
+            #[cfg(feature = "grpc")]
+            if let Err(error) = grpc::validate_inventory(&api, &suite, &_services) {
+                return fail_diagnostics(
+                    machine,
+                    "check",
+                    &error.message,
+                    error.exit_code,
+                    vec![fixture_diagnostic()],
+                );
+            }
             for endpoint in api.endpoints() {
                 if validation::check_endpoint_schemas(&endpoint)
                     .and_then(|()| {
@@ -576,6 +612,13 @@ async fn execute(
                 }
             }
             let payload = json!({"endpoints": api.endpoints().len(), "registered_fixtures": suite.cases.len(), "diagnostics": []});
+            #[cfg(feature = "grpc")]
+            let payload = {
+                let mut payload = payload;
+                payload["grpc"] = json!(api.grpc_contracts());
+                payload["grpc_exchanges"] = json!(_services.grpc_exchanges.len());
+                payload
+            };
             #[cfg(any(feature = "websocket", feature = "sse"))]
             let payload = {
                 let mut payload = payload;
@@ -617,6 +660,8 @@ async fn execute(
         Command::Call(args) => call(api, args, false, services).await,
         Command::Trace(args) => call(api, args, true, services).await,
         Command::Test(args) => test(api, factory, suite, *args, services).await,
+        #[cfg(feature = "jobs")]
+        Command::Jobs(args) => jobs::execute(api, factory, args).await,
         Command::Migrate(args) => migration::run(args, services.secret_provider.as_ref()).await,
     }
 }
@@ -633,6 +678,8 @@ async fn doctor(api: Api, machine: bool, command: &str) -> u8 {
     }
     #[cfg(any(feature = "websocket", feature = "sse"))]
     let connections = api.connection_contracts();
+    #[cfg(feature = "grpc")]
+    let grpc_contracts = api.grpc_contracts();
     let running = match api.build().await {
         Ok(running) => running,
         Err(error) => {
@@ -713,6 +760,13 @@ async fn doctor(api: Api, machine: bool, command: &str) -> u8 {
         payload["connection_probe_performed"] = json!(false);
         payload
     };
+    #[cfg(feature = "grpc")]
+    let payload = {
+        let mut payload = payload;
+        payload["grpc"] = json!(grpc_contracts);
+        payload["grpc_probe_performed"] = json!(false);
+        payload
+    };
     emit(
         machine,
         command,
@@ -775,6 +829,14 @@ async fn call(api: Api, args: CallArgs, trace: bool, services: &RunnerServices) 
         Ok(request) => request,
         Err(error) => return fail(args.json, command, error, 2),
     };
+    #[cfg(feature = "grpc")]
+    if api
+        .grpc_contracts()
+        .iter()
+        .any(|contract| contract.endpoint.path == specification.path)
+    {
+        return fail(args.json, command, "gRPC methods require a typed GrpcExchange; use test --local --allow-write --case with the registered fixture ID", 2);
+    }
     let credentials = apikit::core::OperationContext::new(
         tokio::time::Instant::now() + Duration::from_millis(args.timeout_ms),
         apikit::core::CancellationToken::new(),
@@ -910,6 +972,8 @@ async fn test(
             let mut file_services = services.clone();
             if replace {
                 file_services.exchanges.clear();
+                #[cfg(feature = "grpc")]
+                file_services.grpc_exchanges.clear();
             }
             match document.into_runner_parts(file_services) {
                 Ok((suite, updated_services)) => {
@@ -970,17 +1034,40 @@ async fn test(
             if let Err(error) = exchange::validate_inventory(&suite, &services.exchanges) {
                 return fail(args.json, "test", error.message, error.exit_code);
             }
+            #[cfg(feature = "grpc")]
+            if let Err(error) = grpc::validate_inventory(&api, &suite, &services) {
+                return fail(args.json, "test", error.message, error.exit_code);
+            }
             let inventory = match runner::inventory(&api, suite, true) {
                 Ok(suite) => suite,
                 Err(error) => return fail(args.json, "test", error.message, error.exit_code),
             };
+            #[cfg(feature = "grpc")]
+            let inventory = match grpc::complete_inventory(&api, inventory, &services, true) {
+                Ok(suite) => suite,
+                Err(error) => return fail(args.json, "test", error.message, error.exit_code),
+            };
             let endpoints = api.endpoints();
-            let cases = inventory.cases.iter().map(|case| json!({
+            let cases = inventory.cases.iter().map(|case| {
+                let entry = json!({
                 "id": case.id, "method": case.request.method,
                 "path": runner::find_endpoint(&endpoints, &case.request.method, &case.request.path).map(|endpoint| endpoint.path.as_str()).unwrap_or("<unmatched>"),
                 "expected": case.expected, "disabled": case.skip.is_some(),
                 "negative": !(200..300).contains(&case.expected) && case.expected != 101,
-            })).collect::<Vec<_>>();
+                });
+                #[cfg(feature = "grpc")]
+                let entry = {
+                    let mut entry = entry;
+                    if let Some(exchange) = services.grpc_exchanges.get(&case.id) {
+                        let report = exchange.pending_report();
+                        entry["transport"] = json!("grpc");
+                        entry["negative"] = json!(report.expected_code != 0);
+                        entry["grpc"] = json!(report);
+                    }
+                    entry
+                };
+                entry
+            }).collect::<Vec<_>>();
             let human = inventory
                 .cases
                 .iter()
@@ -1064,6 +1151,8 @@ async fn test(
         suite = TestSuite::new().case(fixture);
         #[cfg(any(feature = "websocket", feature = "sse"))]
         services.exchanges.clear();
+        #[cfg(feature = "grpc")]
+        services.grpc_exchanges.clear();
     }
     let options = RunOptions {
         allow_write: args.allow_write,
@@ -1074,7 +1163,7 @@ async fn test(
         changed: args.changed,
         include_smoke: suite_mode,
     };
-    match runner::run_with_api_services(api, factory, suite, options, &services).await {
+    match runner::run_with_api_services_detailed(api, factory, suite, options, &services).await {
         Ok(report) => {
             if args.json {
                 match serde_json::to_string(&report) {

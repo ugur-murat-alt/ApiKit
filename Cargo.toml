@@ -38,3 +38,7 @@ hyper = { version = "1", default-features = false, features = ["server", "http1"
 hyper-util = { version = "0.1", default-features = false, features = ["tokio", "service"] }
 
 schemars = "1.2"
+tonic = { version = "0.14.9", default-features = false, features = ["codegen"] }
+tonic-prost = { version = "0.14.9", default-features = false }
+prost = "0.14"
+prost-types = "0.14"

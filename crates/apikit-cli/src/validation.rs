@@ -63,6 +63,15 @@ impl fmt::Debug for PreparedChecks {
 }
 
 impl PreparedChecks {
+    #[cfg(feature = "grpc")]
+    pub(crate) fn duration_failures(&self, duration_ms: f64) -> Vec<String> {
+        if self.max_ms.is_some_and(|limit| duration_ms > limit as f64) {
+            vec!["gRPC exchange exceeded the asserted duration budget".into()]
+        } else {
+            Vec::new()
+        }
+    }
+
     pub fn new(checks: &ResponseChecks, contract_schema: Option<&Value>) -> Result<Self, String> {
         if checks.max_ms == Some(0) {
             return Err("response duration budget must be positive".into());

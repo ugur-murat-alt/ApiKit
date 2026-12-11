@@ -17,6 +17,11 @@ pub(crate) fn extend(
         .map(|case| case.id.clone())
         .collect::<std::collections::BTreeSet<_>>();
     let inventory = runner::inventory(api, suite, true)?;
+    #[cfg(feature = "grpc")]
+    let inventory = {
+        crate::grpc::validate_inventory(api, &inventory, _services)?;
+        crate::grpc::complete_inventory(api, inventory, _services, true)?
+    };
     let endpoints = api.endpoints();
     let mut tests = inventory
         .cases
@@ -54,6 +59,17 @@ pub(crate) fn extend(
                 entry["exchange_registered"] = json!(exchange.is_some());
                 entry
             };
+            #[cfg(feature = "grpc")]
+            let entry = {
+                let mut entry = entry;
+                if let Some(exchange) = _services.grpc_exchanges.get(&case.id) {
+                    let report = exchange.pending_report();
+                    entry["transport"] = json!("grpc");
+                    entry["negative"] = json!(report.expected_code != 0);
+                    entry["grpc"] = json!(report);
+                }
+                entry
+            };
             entry
         })
         .collect::<Vec<_>>();
@@ -73,11 +89,13 @@ pub(crate) fn extend(
             "name": command.get_name(), "description": command.get_about().map(ToString::to_string),
         })).collect::<Vec<_>>(),
         "features": [
+            {"name": "jobs", "compiled": cfg!(feature = "jobs")},
             {"name": "migrate-mysql", "compiled": cfg!(feature = "migrate-mysql")},
             {"name": "migrate-postgres", "compiled": cfg!(feature = "migrate-postgres")},
             {"name": "migrate-sqlite", "compiled": cfg!(feature = "migrate-sqlite")},
             {"name": "websocket", "compiled": cfg!(feature = "websocket")},
             {"name": "sse", "compiled": cfg!(feature = "sse")},
+            {"name": "grpc", "compiled": cfg!(feature = "grpc")},
         ],
         "guide": "docs/AGENT-GUIDE.md",
     });
@@ -86,13 +104,15 @@ pub(crate) fn extend(
 
 pub(crate) fn human(document: &Value) -> String {
     format!(
-        "{} — static inventory v{}\n{} endpoints, {} resources, {} schemas, {} test cases\nCompiled features: {}\nTests: {}, isolation attested: {} (no tests executed)\nUse discover --json for complete contracts; check --json before execution.\nGuide: docs/AGENT-GUIDE.md",
+        "{} — static inventory v{}\n{} endpoints, {} resources, {} schemas, {} test cases\nEvents configured: {}, {} webhook declarations\nCompiled features: {}\nTests: {}, isolation attested: {} (no tests executed)\nUse discover --json for complete contracts; check --json before execution.\nGuide: docs/AGENT-GUIDE.md",
         document["api"]["name"].as_str().unwrap_or("API"),
         document["inventory_version"],
         document["endpoints"].as_array().map_or(0, Vec::len),
         document["resources"].as_array().map_or(0, Vec::len),
         document["schemas"].as_array().map_or(0, Vec::len),
         document["tests"]["total"],
+        !document["events"].is_null(),
+        document["webhooks"].as_array().map_or(0, Vec::len),
         document["features"].as_array().into_iter().flatten()
             .filter(|feature| feature["compiled"] == true)
             .filter_map(|feature| feature["name"].as_str()).collect::<Vec<_>>().join(", "),

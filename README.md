@@ -69,6 +69,53 @@ Mevcut CLI fixture runner'ı gerçek yerel bağlantı ve mesajları doğrular.
 [ADR 0022](docs/adr/0022-realtime-transports.md). CI kanıtı VERIFICATION'da
 ayrı kaydedilir; üretim/performance kabulü iddiası yoktur.
 
+## Arka plan görevleri (opsiyonel)
+
+`jobs` feature'ı; tipli job kaydı, sınırlı kuyruk ve worker kapasitesi, tek
+seferlik/gecikmeli/periyodik yürütme, timeout, iptal ve açık tekrar politikasını
+mevcut uygulama TaskSupervisor'ına bağlar. Görevler aynı Resource Lifecycle,
+OperationContext ve resilience sözleşmelerini kullanır. Kuyruk ve sonuçlar
+ilk sürümde süreç belleğindedir; yeniden başlatma sonrası teslim veya
+exactly-once garantisi verilmez. Kalıcı depolama sözleşmesi ayrı bir genişleme
+sınırıdır. `jobs list`, `jobs test` ve kaydedilmiş rapordan `jobs status`, mevcut
+CLI üzerinden kullanılabilir; testler izole kaynak ve `--allow-write` gerektirir.
+[Kullanım ve garantiler](docs/JOBS.md), [çalışan örnek](examples/quickstart/examples/jobs.rs),
+[ADR 0024](docs/adr/0024-supervised-background-jobs.md).
+
+## Olaylar ve webhook entegrasyonları (opsiyonel)
+
+`events` feature'ı tipli, sürümlü event envelope ve açık handler kaydıyla sınırlı
+yerel publish/subscribe sağlar. Tüketiciler uygulamanın mevcut TaskSupervisor'ını
+kullanır; kuyruk kabulü ile handler sonucu ayrıdır. `webhooks`, mevcut
+SecretProvider, Managed HTTP Client ve Resilience Manager üzerine resmi Standard
+Webhooks imzalama/doğrulamasını ekler. Teslimat sonucu ve alıcı tarafındaki
+sınırlı, süreç içi deduplication açıkça izlenir.
+
+Yerel kuyruklar kalıcı değildir; retry ancak açık politika ile etkinleşir.
+Exactly-once veya Transactional Outbox garantisi verilmez. Ayrı bir Background
+Jobs yöneticisi eklenmez. [Kullanım ve teslimat sınırları](docs/EVENTS-WEBHOOKS.md),
+[CLI event örneği](examples/quickstart/examples/events_webhooks.rs),
+[gerçek webhook alışverişi](examples/quickstart/examples/webhook_delivery.rs) ve
+[ADR 0025](docs/adr/0025-events-webhooks.md). Güncel CI kanıtı ile ölçülmemiş
+verimlilik/performans hedefleri ayrı tutulur.
+
+## gRPC (opsiyonel)
+
+`grpc` feature'ı Tonic/Prost ile unary, server-streaming, client-streaming ve
+çift yönlü çağrıları mevcut API'ye bağlar. Üretilmiş native servisler aynı
+kaynakları, doğrulanmış `PrincipalContext` ve authorization sözleşmelerini,
+deadline/iptal, kapasite ve TaskSupervisor kapanışını kullanır. Protobuf mesajları
+ve gRPC status/trailer sözleşmesi korunur; HTTP JSON hata gövdesi uygulanmaz.
+
+[REST ve gRPC örneği](examples/quickstart/examples/grpc.rs) aynı iş mantığı ve
+kaynakla çalışır. Mevcut CLI gerçek HTTP/2 loopback çağrılarını ve tipli
+yanıtları doğrular; `discover` protobuf metodlarını gösterir, `contract protobuf`
+descriptor set'i dışa aktarır. Rust istemci/sunucu üretimi native
+`tonic-prost-build` üzerinden yapılır. Özellik varsayılan olarak kapalıdır;
+default tüketici bağımlılık grafiği ve derlenmiş fakat kullanılmayan feature
+maliyeti mevcut CI'da ayrı incelenir. [Kullanım ve sınırlar](docs/GRPC.md),
+[ADR 0023](docs/adr/0023-grpc-transport.md).
+
 ## Trafik ve mükerrer işlem politikaları (opsiyonel)
 
 `rate-limit`, `idempotency` ve `http-cache` feature’ları; açık global/policy/endpoint/
@@ -202,7 +249,9 @@ Fixture örneği aynı ürün ID'sini iki ayrı vakada oluşturur; her vakada ye
 - [docs/PRODUCT-TARGETS.md](docs/PRODUCT-TARGETS.md): güncel verimlilik, performans, ajan deneyimi ve karşılaştırma hedefleri
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): çalışma/derleme mimarisi
 - [docs/FEATURES.md](docs/FEATURES.md): özellik ve kapsam matrisi
+- [docs/EVENTS-WEBHOOKS.md](docs/EVENTS-WEBHOOKS.md): tipli olaylar, webhook imzalama/doğrulama ve teslimat sınırları
 - [docs/TESTING.md](docs/TESTING.md): test ve performans stratejisi
+- [docs/GRPC.md](docs/GRPC.md): opsiyonel native gRPC, protobuf ve ortak REST iş mantığı
 - [SECURITY.md](SECURITY.md): güvenlik bildirim süreci ve destek sınırı
 - [docs/SECURITY.md](docs/SECURITY.md): güvenlik varsayımları ve sınırlar
 - [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md): incelenen güven sınırları, bulgular ve kalan riskler

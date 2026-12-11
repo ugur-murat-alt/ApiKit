@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Check composed optional normal/build graphs; no builds or runtime claims.
+
+Keep the existing command path for consumers of the original gRPC check.
+"""
+
+import subprocess
+
+
+def active_packages(package, features):
+    command = [
+        "cargo", "tree", "--locked", "-p", package, "--prefix", "none",
+        "--format", "{p}", "--edges", "normal,build",
+    ]
+    if features:
+        command += ["--features", features]
+    result = subprocess.run(command, check=True, text=True, capture_output=True, timeout=120)
+    return {line.split()[0] for line in result.stdout.splitlines() if line.strip()}
+
+
+def is_grpc_dependency(name):
+    return name == "prost" or name.startswith(("tonic", "prost-", "protoc-"))
+
+
+def require_graph(package, features, required=(), *, grpc=False, webhooks=False):
+    packages = active_packages(package, features)
+    unexpected = sorted(
+        name for name in packages
+        if (is_grpc_dependency(name) and not grpc)
+        or (name == "standardwebhooks" and not webhooks)
+        or name.startswith("protoc-")
+        or name in {"tonic-build", "tonic-prost-build", "prost-build"}
+    )
+    label = features or "default"
+    if unexpected:
+        raise SystemExit(f"{package} {label} graph enables unrelated dependencies: {unexpected}")
+    missing = sorted(set(required) - packages)
+    if missing:
+        raise SystemExit(f"{package} {label} graph lacks native dependencies: {missing}")
+    print(f"{package}: {label} normal/build graph preserves optional dependency isolation")
+
+
+def main():
+    for package in ("apikit", "apikit-cli"):
+        require_graph(package, "")
+        require_graph(package, "jobs")
+        require_graph(package, "grpc", {"tonic", "prost"}, grpc=True)
+        require_graph(package, "grpc,jobs", {"tonic", "prost"}, grpc=True)
+    require_graph("apikit", "events")
+    require_graph("apikit", "jobs,events")
+    require_graph("apikit", "webhooks", {"standardwebhooks"}, webhooks=True)
+    require_graph(
+        "apikit", "grpc,jobs,webhooks", {"tonic", "prost", "standardwebhooks"},
+        grpc=True, webhooks=True,
+    )
+
+
+if __name__ == "__main__":
+    main()

@@ -16,6 +16,10 @@ async-trait = "0.1"
 
 [features]
 default = []
+jobs = ["apikit/jobs"]
+events = ["apikit/events"]
+webhooks = ["apikit/webhooks"]
+grpc = ["apikit/grpc"]
 websocket = ["apikit/websocket"]
 sse = ["apikit/sse"]
 macros = ["apikit/macros"]

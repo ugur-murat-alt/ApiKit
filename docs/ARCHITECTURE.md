@@ -40,6 +40,38 @@ Explicit recovery remains opt-in, single-attempt and in-place. The gate, pre-pro
 
 `TaskSupervisor` retains bounded task admission/recent completion details, IDs, owner/task names and success/failure/panic/timeout/abort outcomes. Detail eviction is visible while aggregate counters remain. The facade now supplies shared submission handles to this same owner; health polling consumes one of its task slots. Closing the app closes submission, cancels/joins owned jobs, then stops resources. Core callers can still own a supervisor directly. Failure policy defaults to continuing independent work, with explicit sibling cancellation available. Absolute job/shutdown deadlines remain resumable. Arbitrary spawned tasks and application payload memory are not discovered or bounded. See [CORE-LIFECYCLE.md](CORE-LIFECYCLE.md) and [ADR 0016](adr/0016-performance-lifecycle.md).
 
+### Optional background jobs
+
+ADR 0024 adds a typed job registry and bounded volatile queue over this same
+application task owner. `Api::jobs` installs a fixed worker count; each worker
+is an ordinary AppTasks submission. Pending/delayed/periodic entries are data
+inside the finite queue, with no detached timer or per-job task. Per-definition
+concurrency, serialized payload/result budgets and terminal retention are
+explicit. Runtime handles observe the owning process and cannot reopen a closed
+queue. Shutdown closes/cancels jobs and joins workers before resource stop.
+
+Immediate, monotonic delayed and fixed-delay periodic submissions are explicit
+after build. Registration, discovery and factory construction do not submit
+business work. Handler contexts carry the existing Registry and OperationContext;
+retry uses the existing ResilienceManager with explicit repeatability. Fixed
+delay avoids overlapping copies/catch-up for one schedule; per-definition limits
+govern independent submissions. Worker capacity is shared with health polling,
+realtime sessions and other supervised tasks.
+
+Queue/state/results are process-local and non-durable. The `JobStore` trait is a
+separate protocol boundary with durable receipts, bounded documents, leases and
+fenced settlement; it is not attached to this executor and has no supplied
+backend. The Event Bus composes through ADR 0025; Transactional Outbox remains planned.
+
+In the combined ADR 0023/0024/0025 application, startup preflight sums job
+workers, event consumers and the optional health worker against the same task
+capacity before starting resources. Native gRPC producers and submitted app
+tasks use the remaining slots at runtime. Existing close semantics remain
+distinct: jobs cancel and join; already accepted events drain under their own
+deadline and the supervisor cutoff. Resources stop only after that common task
+owner completes. See [the integration contract](INTEGRATION-PRS-27-28-29.md).
+See [JOBS](JOBS.md) for actual guarantees, state/retention, CLI and resource usage.
+
 ### Ownership across Core, Runtime and CLI
 
 | Boundary | Owner and cleanup contract |
@@ -218,3 +250,58 @@ or SSE bodies retain bounded transport ownership. Application drain signals the
 same supervised work before resource shutdown. No additional event bus,
 connection manager or protocol engine is introduced. [Realtime guide](REALTIME.md)
 and [ADR 0022](adr/0022-realtime-transports.md) detail the budgets and limits.
+
+## Events and webhooks ownership (ADR 0025)
+
+Optional `events` adds transport-neutral typed/versioned envelope contracts in
+core and local subscription registration in the facade. `Api::events` binds the
+local bus to the existing application AppTasks/TaskSupervisor after resource
+startup. Handler code receives those same resource handles. A finite set of
+bounded Tokio queues and consumers provides publish/subscribe; no broker,
+scheduler, parallel lifecycle or default background service is created.
+
+Publish reserves all matching subscription slots before admission, so a full
+recipient does not create partial local fan-out. The caller's OperationContext
+bounds admission only. Accepted events receive a supervised absolute handler
+deadline from acceptance time, including queue wait; caller cancellation after
+acceptance does not remove them. Principal validity is checked at delivery and
+its expiry tightens execution. Serialized actor/tenant attribution cannot
+restore a trusted PrincipalContext. Close rejects new publications and drains
+accepted work; forced cutoff remains visible as cancellation, not success.
+
+Optional `webhooks` composes the same events with SecretProvider, official
+Standard Webhooks signing/verification and the existing managed HTTP client.
+Named destination/egress and native connection bounds remain with that client;
+explicit repeatable delivery and its ResilienceManager binding are required
+for retry. No independent retry loop or persistent queue is installed. Receiver
+verification uses raw bytes before typed decoding and a bounded instance-local
+deduplication claim; explicit completion follows domain success. Claim release,
+retention expiry, process loss or another replica can allow redelivery.
+
+Static event/webhook contracts extend the current discovery/check path; local
+queue acceptance, callback completion and observed remote 2xx remain separate.
+Metrics/tracing reuse existing finite operation catalogs without identity or
+payload labels. Durable messaging adapters and Transactional Outbox remain
+future work; Background Jobs shares the same existing task owner. See
+[EVENTS-WEBHOOKS](EVENTS-WEBHOOKS.md) and
+[ADR 0025](adr/0025-events-webhooks.md).
+
+## Native gRPC boundary (ADR 0023)
+
+The default-disabled `grpc` facade feature registers generated Tonic services
+and their Prost descriptor sets with the same application. Each RPC has its
+canonical POST path and explicit access/policy metadata. Native generated code
+owns gRPC framing, protobuf encoding/decoding, four RPC forms and status/trailer
+semantics. APIKit retains the shared request admission, authentication,
+PrincipalContext, authorization, OperationContext and resource/task ownership.
+HTTP JSON normalization, JSON-schema buffering and HTTP response reuse are not
+applied to protobuf streams.
+
+Native service factories receive the built AppState, so REST and gRPC can use
+one resource registry and domain implementation. Descriptor discovery/export is
+static and starts no resources. The CLI's optional typed exchanges use existing
+fixture selection, credentials, write/isolation gates, report envelope and
+cleanup through an owned HTTP/2 loopback connection. Native gRPC status remains
+distinct from HTTP status in reports. `tonic-prost-build` generates Rust source;
+APIKit does not implement a protocol engine, separate lifecycle or SDK compiler.
+See [GRPC](GRPC.md) and [ADR 0023](adr/0023-grpc-transport.md).

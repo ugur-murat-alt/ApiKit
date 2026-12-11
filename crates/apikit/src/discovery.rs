@@ -121,7 +121,17 @@ impl AppError {
 }
 
 fn configuration_diagnostic(message: &str) -> Diagnostic {
-    let (code, detail, contract, fix) = if message == "invalid request resource limits"
+    let (code, detail, contract, fix) = if message.starts_with("invalid event")
+        || message.starts_with("event consumers")
+    {
+        ("AK_EVENT_CONFIGURATION", "The event bus contract or consumer startup is invalid.", "docs/EVENTS-WEBHOOKS.md", "Check event type/version declarations, unique handler names, bounded policies and a fresh bus per application instance.")
+    } else if message == "event workers exceed application task capacity" {
+        ("AK_EVENT_TASK_CAPACITY", "Event consumers exceed the shared application task capacity.", "docs/EVENTS-WEBHOOKS.md", "Reduce event consumer concurrency or raise LifecycleConfig.max_background_tasks explicitly; health polling uses one slot in the same supervisor.")
+    } else if message == "combined background workers exceed application task capacity" {
+        ("AK_BACKGROUND_TASK_CAPACITY", "Installed background workers exceed the shared application task capacity.", "docs/CORE-LIFECYCLE.md", "Sum job workers, event consumers and the health polling slot; reduce their concurrency or raise LifecycleConfig.max_background_tasks explicitly, retaining capacity for dynamic gRPC and realtime work.")
+    } else if message.starts_with("invalid webhook") || message.starts_with("duplicate webhook") {
+        ("AK_WEBHOOK_CONTRACT", "A webhook declaration is invalid or duplicated.", "docs/EVENTS-WEBHOOKS.md", "Register each sender or verifier contract once, using a unique static name per direction and valid bounded policies.")
+    } else if message == "invalid request resource limits"
         || message == "invalid application lifecycle limits"
         || message.starts_with("policy timeout")
         || message.starts_with("policy concurrency")
@@ -130,6 +140,13 @@ fn configuration_diagnostic(message: &str) -> Diagnostic {
         || message.starts_with("endpoint body")
     {
         ("AK_POLICY_LIMIT", "A configured budget is zero, out of range or wider than its parent.", "docs/V0.2-GUIDE.md", "Use positive bounded Config/LifecycleConfig values; policy and endpoint limits may only tighten their parent.")
+    } else if message.starts_with("jobs:") {
+        (
+            "AK_JOB_CONFIG",
+            "The job catalogue or its bounded execution policy is invalid.",
+            "docs/JOBS.md",
+            "Use unique typed job names, finite queue/worker/timeout limits and explicit repeatability for retry; reserve enough application task slots for workers and health polling.",
+        )
     } else if message.starts_with("unknown policy:") {
         (
             "AK_POLICY_MISSING",
@@ -225,9 +242,12 @@ pub fn features() -> Vec<Value> {
         "cache-memory",
         "cache-redis",
         "default",
+        "events",
+        "grpc",
         "http-cache",
         "http-client",
         "idempotency",
+        "jobs",
         "macros",
         "mysql",
         "opentelemetry",
@@ -240,6 +260,7 @@ pub fn features() -> Vec<Value> {
         "traffic",
         "sse",
         "websocket",
+        "webhooks",
     )
 }
 

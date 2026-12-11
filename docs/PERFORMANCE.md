@@ -1,11 +1,234 @@
 # Performance baseline and measurement contract
 
+## Additive primary and advanced assessments
+
+The #27–#29 integration adds `product_targets` to the existing timing,
+allocation and reference-source reports. Target set
+`product-targets-2026-12-11-v1` uses evaluation schema 1 and the inclusive
+thresholds in PRODUCT-TARGETS. Existing report versions, strict legacy
+`targets` classifications and previously recorded results retain their meaning.
+This is reporting, not a new hosted-runner performance merge gate.
+
+Timing assessments cover successful complete-response throughput, P50, P99,
+CPU per completed request and sampled peak RSS. They require matching recorded
+binary/build/fixture inputs, complete behavior-parity checks, all declared
+successful trials and at least six paired observations with a 95% interval.
+An interval crossing the threshold is inconclusive; missing, failed, stale or
+unequal evidence is unverified. Previous-APIKit regression, active-feature and
+enabled-unused comparisons remain distinct from direct-Axum acceptance.
+
+The existing allocation N/2N observations remain visible, but one process pair
+provides no independent repeated interval and cannot establish full primary or
+advanced acceptance. Disabled-module work, active gRPC/jobs/events/webhooks and
+unmeasured developer/agent metrics remain unverified. The source report adds
+combined authored infrastructure/configuration burden without overwriting its
+historical snapshot or treating the unequal reference profile as a pass.
+See [the integration ledger](INTEGRATION-PRS-27-28-29.md) for current scope.
+
+## Combined PR #27–#29 measurements — a3a70ec
+
+Exact product revision: `a3a70ecacd9dd861a54966d7991fc91b50e45ab8`; previous
+main: `b6eeae77c85f192439965b034d48ddf2de820f8a`. The
+[performance workflow](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48800973691)
+completed **10/10 jobs**. Downloaded archives were SHA-256 verified, and inner
+build revisions were checked before reading the generated assessments. These
+are observations of this product revision; later documentation commits do not
+change the measured product source and have separate CI evidence.
+
+Public fixtures executed **135 successful runs** (five scenarios, raw Axum /
+previous main / head, nine paired trials); active auth/cache/SQLite/schema
+fixtures executed **108 successful runs** (four scenarios, three variants, nine
+paired trials). Both reports were complete with zero failed responses. The
+public, active and optional-feature profiles are distinct; their dependencies,
+binary hashes and behavior-parity transcripts remain in the artifacts. Release
+measurements used Rust 1.100.1; the separate compatibility jobs actually tested
+MSRV 1.95.0.
+
+Runtime comparison percentages below are medians of paired trial effects with their **95%
+intervals**, not ratios of independently aggregated medians. Positive throughput
+loss and positive cost/latency increases are worse. Verdicts are copied from
+`product-targets-2026-12-11-v1`, evaluation schema 1; they are not reclassified
+from rounded display values. A successful measurement job is not target
+acceptance. No scenario average replaces a missed or unverified metric.
+
+### Direct-Axum primary and advanced assessments
+
+Primary/advanced inclusive limits are respectively: throughput loss 10%/3%,
+P50 10%/3%, P99 15%/5%, CPU/request 15%/5%, and peak RSS 20%/10%.
+`met`, `missed` and `inconclusive` retain their generated meaning. Allocation
+acceptance and disabled-module runtime-work evidence are **unverified** in every
+row group below; successful timing observations do not fill those gaps.
+
+#### Public endpoints
+
+| Scenario | Metric | Median and 95% interval | Primary | Advanced |
+|---|---|---|---|---|
+| /plaintext | Throughput loss | +4.24% [+2.30, +8.22] | met | inconclusive |
+| /plaintext | P50 increase | +1.42% [-0.95, +2.28] | met | met |
+| /plaintext | P99 increase | +21.52% [-3.41, +45.37] | inconclusive | inconclusive |
+| /plaintext | CPU/request increase | +22.89% [+19.21, +25.63] | missed | missed |
+| /plaintext | Peak RSS increase | +23.61% [+21.52, +25.36] | missed | missed |
+| /json | Throughput loss | +3.41% [+1.42, +4.30] | met | inconclusive |
+| /json | P50 increase | +2.70% [-0.78, +4.37] | met | inconclusive |
+| /json | P99 increase | +5.26% [-3.67, +10.52] | met | inconclusive |
+| /json | CPU/request increase | +22.21% [+18.91, +25.47] | missed | missed |
+| /json | Peak RSS increase | +23.27% [+20.57, +24.78] | missed | missed |
+| /echo | Throughput loss | +2.37% [-1.00, +5.32] | met | inconclusive |
+| /echo | P50 increase | -0.68% [-1.44, +2.60] | met | met |
+| /echo | P99 increase | +8.86% [+5.53, +13.53] | met | missed |
+| /echo | CPU/request increase | +9.61% [+7.80, +11.66] | met | missed |
+| /echo | Peak RSS increase | +24.80% [+21.25, +26.36] | missed | missed |
+| /resources (0 handles) | Throughput loss | +3.40% [+0.39, +4.75] | met | inconclusive |
+| /resources (0 handles) | P50 increase | +2.34% [-0.76, +4.17] | met | inconclusive |
+| /resources (0 handles) | P99 increase | +2.08% [-0.17, +17.22] | inconclusive | inconclusive |
+| /resources (0 handles) | CPU/request increase | +23.34% [+20.89, +25.17] | missed | missed |
+| /resources (0 handles) | Peak RSS increase | +24.93% [+23.05, +25.86] | missed | missed |
+| /resources (32 handles) | Throughput loss | +3.38% [-1.55, +6.43] | met | inconclusive |
+| /resources (32 handles) | P50 increase | +1.84% [-0.50, +4.23] | met | inconclusive |
+| /resources (32 handles) | P99 increase | +0.99% [-5.28, +22.87] | inconclusive | inconclusive |
+| /resources (32 handles) | CPU/request increase | +21.94% [+16.99, +23.99] | missed | missed |
+| /resources (32 handles) | Peak RSS increase | +25.50% [+22.93, +30.09] | missed | missed |
+
+#### Active adapters
+
+| Scenario | Metric | Median and 95% interval | Primary | Advanced |
+|---|---|---|---|---|
+| /auth | Throughput loss | +5.96% [-4.59, +17.80] | inconclusive | inconclusive |
+| /auth | P50 increase | +5.55% [-7.63, +13.71] | inconclusive | inconclusive |
+| /auth | P99 increase | +9.68% [+6.65, +40.87] | inconclusive | missed |
+| /auth | CPU/request increase | +38.49% [+25.53, +51.45] | missed | missed |
+| /auth | Peak RSS increase | +10.08% [+8.31, +10.77] | met | inconclusive |
+| /cache | Throughput loss | +6.58% [+4.10, +13.95] | inconclusive | missed |
+| /cache | P50 increase | +10.18% [-5.36, +13.29] | inconclusive | inconclusive |
+| /cache | P99 increase | +18.31% [+1.83, +20.78] | inconclusive | inconclusive |
+| /cache | CPU/request increase | +30.16% [+20.08, +34.33] | missed | missed |
+| /cache | Peak RSS increase | +9.21% [+7.92, +10.01] | met | inconclusive |
+| /sql | Throughput loss | +4.62% [+0.58, +7.63] | met | inconclusive |
+| /sql | P50 increase | +5.16% [+0.50, +8.02] | met | inconclusive |
+| /sql | P99 increase | +4.09% [-2.34, +13.98] | met | inconclusive |
+| /sql | CPU/request increase | +10.08% [+6.23, +15.03] | inconclusive | missed |
+| /sql | Peak RSS increase | +10.09% [+8.97, +10.97] | met | inconclusive |
+| /schema | Throughput loss | +0.69% [-2.20, +8.44] | met | inconclusive |
+| /schema | P50 increase | +3.59% [-5.94, +6.86] | met | inconclusive |
+| /schema | P99 increase | +12.92% [-1.47, +18.91] | inconclusive | inconclusive |
+| /schema | CPU/request increase | +6.17% [-0.09, +12.92] | met | inconclusive |
+| /schema | Peak RSS increase | +9.41% [+8.66, +11.48] | met | inconclusive |
+
+The public primary throughput and P50 limits are met in all five measured
+scenarios, but primary RSS misses in all five, and CPU/request misses in four.
+Active authentication and cache each miss both CPU target levels. SQL and schema contain
+met and inconclusive primary metrics. These mixed results do not establish
+whole-product runtime acceptance; advanced acceptance also remains open.
+
+### Separate comparison with previous APIKit main
+
+This lane records regression against the previous framework revision, not
+direct-Axum overhead. Its new primary/advanced direct-Axum verdicts are
+`not_applicable`; original strict `<3%` throughput / `<5%` P99 fields are kept.
+The table includes every measured main-regression scenario, including the
+negative cache result.
+
+| Scenario | Throughput loss, median [95% interval] | CPU/request increase, median [95% interval] | Legacy strict status |
+|---|---|---|---|
+| /plaintext | +2.17% [-1.38, +3.18] | +0.21% [-1.68, +2.38] | inconclusive |
+| /json | -0.08% [-1.98, +2.17] | +0.07% [-2.88, +2.14] | within_targets |
+| /echo | +0.83% [-1.36, +4.44] | +1.01% [-0.33, +4.35] | inconclusive |
+| /resources (0 handles) | +0.23% [-2.58, +3.02] | +0.94% [-0.17, +2.07] | inconclusive |
+| /resources (32 handles) | -0.56% [-1.90, +3.80] | +0.72% [-0.19, +2.37] | inconclusive |
+| /auth | +3.65% [-6.24, +14.08] | -0.40% [-4.02, +11.42] | inconclusive |
+| /cache | +8.91% [+4.01, +12.71] | +0.26% [-4.20, +8.31] | outside_targets |
+| /sql | -0.64% [-5.39, +1.80] | -0.42% [-4.97, +4.48] | inconclusive |
+| /schema | +0.89% [-14.16, +4.38] | -0.43% [-11.12, +4.60] | inconclusive |
+
+Active cache throughput is **8.91% lower [4.01%, 12.71% loss]** than previous
+main in this run. Its P99 increase is 8.92% [-1.92%, 31.09%], which is
+inconclusive. Public and active CPU regression intervals include zero; the
+direct-Axum CPU misses above must not be presented as CPU regressions introduced
+by this integration. Hosted-runner measurements are evidence with stated
+uncertainty, not a universal production speed claim.
+
+### Enabled-unused features and exercised metrics
+
+Each comparison used eight paired trials. Enabled-unused gRPC/all-feature
+fixtures call the same HTTP JSON endpoint; they do not measure active RPC, job,
+event or webhook throughput. Their direct-Axum primary/advanced targets are
+`not_applicable`; both legacy strict classifications are `inconclusive`.
+
+| Enabled-unused configuration | Throughput loss [95% interval] | P99 increase [95% interval] | CPU/request increase [95% interval] | RSS increase [95% interval] | Packages, default → optional | Stripped binary bytes, default → optional |
+|---|---|---|---|---|---:|---:|
+| grpc | +0.32% [-6.05, +4.09] | -0.40% [-7.73, +3.92] | +0.32% [-2.41, +2.22] | +12.12% [+10.82, +13.44] | 82 → 98 | 2,826,584 → 3,809,560 |
+| all | +3.39% [-2.28, +17.66] | +10.83% [+4.16, +54.20] | +11.98% [+5.27, +20.71] | +79.85% [+78.33, +83.98] | 82 → 293 | 2,826,584 → 15,959,072 |
+
+The all-feature RSS observation is **+79.85%**, so this integration makes no
+zero-cost enabled-unused claim. Optional crates remain isolated from default
+consumer dependency graphs; that structural property alone is not a runtime
+cost measurement. The separately exercised in-process metrics on/off comparison
+observed throughput change +2.25% [-0.83%, +5.49%] and CPU/request change
+-0.54% [-1.37%, -0.08%], with legacy strict status inconclusive. It remains a
+configuration comparison, not direct-Axum target acceptance.
+
+### Allocation and instruction observations
+
+DHAT used separate N/2N processes with equal warmup and one keepalive client.
+The marginal count is an observation; one N/2N pair does not provide independent
+repeated confidence and cannot mark primary/advanced allocation acceptance as
+passed. No timing result is inferred from the instrumented runs.
+
+| Scenario | Raw Axum allocations/request | Previous APIKit | Combined APIKit | Combined allocated bytes/request |
+|---|---:|---:|---:|---:|
+| /resources (0 handles) | 46.000 | 52.000 | 52.000 | 17,218.000 |
+| /resources (32 handles) | 46.000 | 52.000 | 52.000 | 17,218.000 |
+| /auth | 53.004 | 65.000 | 64.992 | 18,608.040 |
+| /cache | 46.078 | 50.078 | 50.078 | 18,758.616 |
+| /sql | 61.510 | 65.972 | 65.062 | 30,242.160 |
+| /schema | 95.000 | 81.000 | 81.000 | 20,545.000 |
+
+The 0/32-handle fixture retains a flat allocation-count slope, while combined
+allocated bytes increase from 16,922 to 17,218 per request versus previous
+main. Callgrind marginal simulated instructions were 27,739.432 / 43,767.740 /
+43,516.700 for raw/main/head on the zero-handle fixture and 62,870.128 /
+70,439.180 / 70,687.072 on schema. These are simulated instruction observations,
+not CPU cycles, release latency or proof of dynamic-dispatch counts.
+
+### Source burden and remaining evidence
+
+The separate current reference snapshot records **1,198 / 1,440 runtime
+infrastructure lines (16.81% reduction)**, **628 shared business lines**, and
+**1,218 / 1,466 authored infrastructure plus Cargo configuration lines (16.92%)**.
+Physical authored-scope lines are 1,340 / 1,524. Capability differences make the
+whole counted scope non-equivalent: both primary and advanced acceptance remain
+**unverified**, and its arithmetic does not reach 20%/40%. The old source
+snapshot and historical 80% arithmetic field are unchanged.
+
+Active gRPC/jobs/events/webhooks performance, disabled optional runtime work,
+repeated allocation confidence, matched human/agent task time, token and tool
+use, corrections and configuration operations remain unverified. Functional
+composition tests and an emitted report are not substitutes for these trials.
+
+### Artifact provenance
+
+These SHA-256 values identify the verified ZIP archives; each report retains
+its own binary/build/fixture identity. Source reports and the initial failed
+formatting checkpoint are preserved separately in [VERIFICATION](../VERIFICATION.md).
+
+| Evidence | Artifact | Archive SHA-256 |
+|---|---|---|
+| public | [16532442337](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48800973691/artifacts/16532442337) | `4564c8415e7390fbca366b61981553c623111701b950a7e02df969388ba8acb2` |
+| grpc | [16531180025](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48800973691/artifacts/16531180025) | `dd2b9d32a3783095723ba52bf8f3035e762dc1498d92d15aa4c2f2636066b350` |
+| all | [16531915080](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48800973691/artifacts/16531915080) | `18a1678fe2af6d4ecea2a0aaef42452bb09e0a4b1235d71eb45de6283430b70b` |
+| active | [16534190294](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48800973691/artifacts/16534190294) | `66cf07a2c0fb6820f6c9c87d830b526c0dddd04eae566318f5fb0369b9393d2e` |
+| allocations | [16532997184](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48800973691/artifacts/16532997184) | `144b9205268ddc6c9441c892c50a351e8349d83baef6ff21160c1758d1232245` |
+| instructions | [16531942850](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48800973691/artifacts/16531942850) | `f31b9ce9a804ed9eff1e940bb70e5e750c89b013a0de54545f8a6b79fcdbee93` |
+| active-profiles | [16533705672](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48800973691/artifacts/16533705672) | `2b428bc731906cdd0bfc3d0745f2dac3dcbb458193fae6f16172c0053cdd5a74` |
+
+## Existing measurement contract and historical evidence
+
 Current primary and advanced product thresholds and comparison rules are in
 [PRODUCT-TARGETS.md](PRODUCT-TARGETS.md). The existing harness and historical
 artifacts use the original strict throughput/P99 observation thresholds; these
 remain advanced evidence. A successful workflow or legacy target label is not
-a verdict on the new primary metrics. Preserve these artifacts and integrity
-gates; add explicit dual-level reporting in a reviewed measurement increment.
+a verdict on the new primary metrics. These artifacts and integrity gates are
+preserved; the integration above now adds explicit dual-level reporting.
 
 This document records the measurement system and measured runtime work after
 merged PR #16. Source changes alone do not establish a throughput target,
