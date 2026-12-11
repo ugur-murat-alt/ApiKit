@@ -110,6 +110,8 @@ pub(crate) struct RequestRuntime {
     pub metrics: Option<RequestMetricHandles>,
     pub deprecation: Option<crate::contract::DeprecationHeaders>,
     pub headers: Option<Arc<[crate::headers::HeaderValidator]>>,
+    #[cfg(feature = "grpc")]
+    pub grpc: Option<crate::grpc::RpcMetadata>,
     #[cfg(any(feature = "websocket", feature = "sse"))]
     pub connection: Option<Arc<crate::realtime::ConnectionRuntime>>,
     #[cfg(any(feature = "websocket", feature = "sse"))]
@@ -177,6 +179,20 @@ pub(crate) async fn manage(
     );
     let mut deadline = started + runtime.limits.timeout;
     let mut deadline_scope = runtime.limits.deadline_scope;
+    #[cfg(feature = "grpc")]
+    let grpc_timeout = runtime
+        .grpc
+        .as_ref()
+        .map(|_| crate::grpc::validate_request(&request));
+    #[cfg(feature = "grpc")]
+    if let Some(Ok(Some(timeout))) = &grpc_timeout {
+        if let Some(remote) = started.checked_add(*timeout) {
+            if remote < deadline {
+                deadline = remote;
+                deadline_scope = BudgetScope::Upstream;
+            }
+        }
+    }
     // Only trusted in-process middleware can supply a parent context. It may
     // shorten the deadline, never restart or extend the selected policy budget.
     if let Some(parent) = request.extensions().get::<RequestContext>() {
@@ -206,6 +222,8 @@ pub(crate) async fn manage(
         finished: false,
         lease: None,
         settled: Some(runtime.control.settled.clone()),
+        #[cfg(feature = "grpc")]
+        grpc_code: None,
     };
     let context = RequestContext {
         id: id.to_owned(),
@@ -219,8 +237,18 @@ pub(crate) async fn manage(
     request.extensions_mut().insert(operation.clone());
     request.extensions_mut().insert(cancellation.clone());
     request.extensions_mut().insert(trace_context.clone());
+    #[cfg(feature = "grpc")]
+    if let Some(metadata) = &runtime.grpc {
+        request.extensions_mut().insert(metadata.clone());
+    }
+
+    let mut principal_expiry = None;
 
     let (response, outcome) = async {
+        #[cfg(feature = "grpc")]
+        if let Some(Err(status)) = grpc_timeout {
+            return (crate::grpc::status_response(status), "completed");
+        }
         if cancellation.is_cancelled() {
             if let Some(trace) = &trace {
                 trace.record("cancellation", "requested");
@@ -243,7 +271,6 @@ pub(crate) async fn manage(
         #[cfg(feature = "traffic")]
         let budget = crate::integrations::OperationBudget::from_context(&operation);
         let dispatch = async {
-            let mut principal_expiry = None;
             #[cfg(feature = "schema-validation")]
             let method = request.method().clone();
             let response = async {
@@ -347,6 +374,7 @@ pub(crate) async fn manage(
                 }
                 // Native Tower/Axum body limits, extractors and the handler execute
                 // inside the same admission lease and absolute deadline as auth.
+                let execute = async {
                 #[cfg(feature = "traffic")]
                 let response = if let Some(traffic) = &runtime.traffic {
                     traffic
@@ -364,6 +392,20 @@ pub(crate) async fn manage(
                 };
                 #[cfg(not(feature = "traffic"))]
                 let response = next.run(request).await;
+                response
+                };
+                #[cfg(feature = "grpc")]
+                let response = if runtime.grpc.is_some() {
+                    if let Some(expiry) = principal_expiry {
+                        tokio::select! {
+                            biased;
+                            _ = tokio::time::sleep(expiry.duration_since(std::time::SystemTime::now()).unwrap_or_default()) => crate::grpc::status_response(tonic::Status::unauthenticated("credentials expired")),
+                            response = execute => response,
+                        }
+                    } else { execute.await }
+                } else { execute.await };
+                #[cfg(not(feature = "grpc"))]
+                let response = execute.await;
                 if let Some(trace) = &trace {
                     trace.record("dispatch", "completed");
                 }
@@ -426,7 +468,19 @@ pub(crate) async fn manage(
     .instrument(span)
     .await;
 
-    let mut response = normalize_response(response, id);
+    #[cfg(feature = "grpc")]
+    let response = if runtime.grpc.is_some() {
+        crate::error::grpc_response(response)
+    } else {
+        normalize_response(response, id)
+    };
+    #[cfg(not(feature = "grpc"))]
+    let response = normalize_response(response, id);
+    let mut response = response;
+    #[cfg(feature = "grpc")]
+    if runtime.grpc.is_some() {
+        lifecycle.grpc_code = crate::grpc::code(response.headers());
+    }
     if let Some(deprecation) = &runtime.deprecation {
         deprecation.apply(response.headers_mut());
     }
@@ -505,6 +559,29 @@ pub(crate) async fn manage(
                 status,
                 done: false,
                 finish_on_drop: is_head,
+                protocol: {
+                    #[cfg(feature = "grpc")]
+                    {
+                        BodyProtocol {
+                            grpc: runtime.grpc.is_some(),
+                            credential_expiry: if runtime.grpc.is_some() {
+                                principal_expiry.map(|expiry| {
+                                    Box::pin(tokio::time::sleep(
+                                        expiry
+                                            .duration_since(std::time::SystemTime::now())
+                                            .unwrap_or_default(),
+                                    ))
+                                })
+                            } else {
+                                None
+                            },
+                        }
+                    }
+                    #[cfg(not(feature = "grpc"))]
+                    {
+                        BodyProtocol
+                    }
+                },
             })
         })
     }
@@ -626,6 +703,8 @@ struct RequestGuard {
     finished: bool,
     lease: Option<BudgetLease>,
     settled: Option<Arc<Notify>>,
+    #[cfg(feature = "grpc")]
+    grpc_code: Option<tonic::Code>,
 }
 
 impl RequestGuard {
@@ -642,6 +721,8 @@ impl RequestGuard {
                 _ if status.is_client_error() => OperationOutcome::ClientError,
                 _ => OperationOutcome::Success,
             };
+            #[cfg(feature = "grpc")]
+            let measured = self.grpc_code.map(crate::grpc::outcome).unwrap_or(measured);
             metrics.finish(measured);
         }
         if let Some(trace) = &self.trace {
@@ -654,6 +735,10 @@ impl RequestGuard {
             outcome,
             "api_request_finished",
         );
+        #[cfg(feature = "grpc")]
+        if let Some(code) = self.grpc_code {
+            tracing::info!(parent: &self.span, grpc_status = code as i32, "grpc_request_finished");
+        }
         self.release();
     }
 
@@ -764,6 +849,16 @@ impl RequestControl {
     }
 }
 
+#[cfg(feature = "grpc")]
+struct BodyProtocol {
+    grpc: bool,
+    credential_expiry: Option<Pin<Box<tokio::time::Sleep>>>,
+}
+
+// No protocol field storage or work in a binary without the optional feature.
+#[cfg(not(feature = "grpc"))]
+struct BodyProtocol;
+
 pin_project! {
     /// Preserve every frame, size hint and backpressure without a queue or
     /// eager buffering. The native timer and cancellation waiters share the
@@ -780,6 +875,7 @@ pin_project! {
         status: StatusCode,
         done: bool,
         finish_on_drop: bool,
+        protocol: BodyProtocol,
     }
 
     impl PinnedDrop for ManagedBody {
@@ -799,6 +895,12 @@ impl ManagedBody {
         cx: &mut Context<'_>,
     ) -> Option<(&'static str, std::io::ErrorKind)> {
         let mut this = self.project();
+        #[cfg(feature = "grpc")]
+        if let Some(expiry) = this.protocol.credential_expiry.as_mut() {
+            if expiry.as_mut().poll(cx).is_ready() {
+                return Some(("credentials_expired", std::io::ErrorKind::PermissionDenied));
+            }
+        }
         if this.cancelled.as_mut().poll(cx).is_ready() || this.forced.as_mut().poll(cx).is_ready() {
             Some(("cancelled", std::io::ErrorKind::Interrupted))
         } else if tokio::time::Instant::now() >= this.deadline.deadline()
@@ -815,6 +917,23 @@ impl ManagedBody {
         outcome: &'static str,
         kind: std::io::ErrorKind,
     ) -> Poll<Option<Result<http_body::Frame<Bytes>, axum::Error>>> {
+        #[cfg(feature = "grpc")]
+        if self.protocol.grpc {
+            let mut this = self;
+            let status = match outcome {
+                "credentials_expired" => tonic::Status::unauthenticated("credentials expired"),
+                "deadline_exceeded" => tonic::Status::deadline_exceeded("RPC deadline exceeded"),
+                "cancelled" => tonic::Status::cancelled("RPC cancelled"),
+                _ => tonic::Status::internal("RPC stream failed"),
+            };
+            this.as_mut().project().lifecycle.grpc_code = Some(status.code());
+            let mut headers = HeaderMap::new();
+            status
+                .add_header(&mut headers)
+                .expect("fixed safe gRPC status metadata");
+            this.finish(outcome);
+            return Poll::Ready(Some(Ok(http_body::Frame::trailers(headers))));
+        }
         self.finish(outcome);
         Poll::Ready(Some(Err(axum::Error::new(std::io::Error::new(
             kind,
@@ -855,15 +974,38 @@ impl HttpBody for ManagedBody {
         }
         match frame {
             Poll::Ready(None) => {
+                #[cfg(feature = "grpc")]
+                if self.protocol.grpc && self.lifecycle.grpc_code.is_none() {
+                    return self.fail("body_error", std::io::ErrorKind::Other);
+                }
                 self.finish("completed");
                 Poll::Ready(None)
             }
             Poll::Ready(Some(Err(error))) => {
+                #[cfg(feature = "grpc")]
+                if self.protocol.grpc {
+                    return self.fail("body_error", std::io::ErrorKind::Other);
+                }
                 self.finish("body_error");
                 Poll::Ready(Some(Err(error)))
             }
             Poll::Ready(Some(Ok(frame))) => {
+                #[cfg(feature = "grpc")]
+                if self.protocol.grpc {
+                    if let Some(trailers) = frame.trailers_ref() {
+                        self.as_mut().project().lifecycle.grpc_code = crate::grpc::code(trailers);
+                        if self.lifecycle.grpc_code.is_none() {
+                            return self.fail("body_error", std::io::ErrorKind::Other);
+                        }
+                        self.as_mut().finish("completed");
+                        return Poll::Ready(Some(Ok(frame)));
+                    }
+                }
                 if self.body.is_end_stream() {
+                    #[cfg(feature = "grpc")]
+                    if self.protocol.grpc && self.lifecycle.grpc_code.is_none() {
+                        return self.fail("body_error", std::io::ErrorKind::Other);
+                    }
                     self.finish("completed");
                 }
                 Poll::Ready(Some(Ok(frame)))

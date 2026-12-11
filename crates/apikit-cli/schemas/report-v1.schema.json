@@ -115,6 +115,17 @@
     }
   ],
   "$defs": {
+    "grpc": {
+      "type": "object",
+      "required": ["kind", "expected_code", "actual_code", "request_messages", "response_messages"],
+      "properties": {
+        "kind": {"enum": ["unary", "server_streaming", "client_streaming", "bidirectional"]},
+        "expected_code": {"type": "integer", "minimum": 0, "maximum": 16},
+        "actual_code": {"type": ["integer", "null"], "minimum": 0, "maximum": 16},
+        "request_messages": {"type": "integer", "minimum": 0, "maximum": 16},
+        "response_messages": {"type": "integer", "minimum": 0, "maximum": 16}
+      }
+    },
     "diagnostic": {
       "type": "object",
       "required": [
@@ -178,6 +189,7 @@
         "lifecycle_errors": {"type": "array", "items": {"type": "string"}},
         "error_code": {"type": ["string", "null"]},
         "hint": {"type": ["string", "null"]},
+        "grpc": {"$ref": "#/$defs/grpc"},
         "setup": {"type": "array", "maxItems": 16, "items": {"$ref": "#/$defs/step"}},
         "teardown": {"type": "array", "maxItems": 16, "items": {"$ref": "#/$defs/step"}},
         "trace": {"type": "array", "items": {

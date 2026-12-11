@@ -26,6 +26,7 @@ httpdate = "1.0.3"
 
 [features]
 default = []
+grpc = ["dep:tonic", "dep:prost", "dep:prost-types", "dep:futures-util", "axum/http2"]
 websocket = ["axum/ws", "dep:futures-util", "futures-util/sink"]
 sse = ["dep:futures-util"]
 macros = ["dep:apikit-macros", "dep:schemars"]
@@ -50,6 +51,18 @@ prometheus = []
 opentelemetry = ["dep:opentelemetry"]
 
 [dependencies.futures-util]
+workspace = true
+optional = true
+
+[dependencies.tonic]
+workspace = true
+optional = true
+
+[dependencies.prost]
+workspace = true
+optional = true
+
+[dependencies.prost-types]
 workspace = true
 optional = true
 

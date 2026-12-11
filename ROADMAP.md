@@ -4,6 +4,25 @@
 
 **Combined candidate:** preserve ADR 0020/0021/0022 in one source tree, including typed fixture dependencies and real-time routes composed with RoutePolicy and typed headers. Reference infrastructure is 1,198 vs 1,440 lines (16.81%); shared business code is unchanged at 628 lines. Product revision `d0d37ec` passed all 72 CI jobs. Its source arithmetic remains below the new 20% applicable minimum and is not a whole-product equivalence or runtime acceptance verdict. The product-targets documentation integration requires its own CI verification.
 
+## Optional gRPC increment after PR #25
+
+Baseline: merged main `b6eeae7`, including the PR #26 product-target decision.
+[ADR 0023](docs/adr/0023-grpc-transport.md) and the [gRPC guide](docs/GRPC.md)
+describe the default-disabled Tonic/Prost adapter. Native generated services
+provide all four RPC forms through the existing application registration,
+verified principal/policy, request budgets, resources and task owner. Protobuf
+descriptors support static discovery/export; native Rust generation and real
+loopback CLI contracts use the same application and fixture lifecycle. The
+quote example shares domain behavior between REST and gRPC.
+
+This is a bounded P2 capability increment. Existing phase gates remain open.
+The distributed-services acceptance profile is declared in the guide; matched
+direct-Tonic productivity/runtime comparisons and production TLS/proxy/load
+acceptance remain unverified. Feature-off dependency checks and the existing
+enabled-unused feature benchmark are separate evidence. No source-reduction
+percentage or literal zero-cost claim follows from adding the transport.
+Current-head execution belongs in VERIFICATION and the PR.
+
 ## Integration of PRs #21, #22, #23 and #24
 
 The integration candidate is based on main `c59de8c` and retains all four source heads. Independent workflow results below remain historical evidence, not combined verification. The exact product revision `d0d37ec` passed all five workflows (72/72 jobs); see the [verification record](VERIFICATION.md). The subsequent target-policy integration preserves that product tree and requires verification of its own head.
@@ -288,7 +307,7 @@ Adapter increment: see [ADR 0009](docs/adr/0009-data-cache-adapters.md) and [dat
 ## Phase 2: optional advanced modules (P2)
 
 - [ ] WebSocket/SSE (`partial`, ADR 0022): optional typed JSON WS/SSE, separate handshake/session budgets, verified tenant context, bounded connections/queues/serialization, slow peers, heartbeat/idle/expiry, supervised shutdown and real local CLI tests implemented. Production TLS/proxy/load, online revocation, per-message quota policy, HTTP/2 WS, replay and realtime SDK/schema export remain open. No default caching/idempotency.
-- [ ] gRPC (Tonic): share resource lifecycle/policies, preserve transport-specific semantics. REST remains first-class.
+- [ ] gRPC (`partial`, ADR 0023): optional native Tonic/Prost unary/server-streaming/client-streaming/bidirectional RPCs; existing principal/authz, bounded request/stream lifetime, resources/tasks/shutdown, protobuf discovery/export, generated Rust client and real local CLI contracts. REST shares domain behavior in the quote example. Production TLS/proxy/load, online revocation, reflection, additional generated languages and measured distributed-services targets remain open.
 - [ ] Background jobs: supervised bounded workers, scheduling semantics, retries/idempotency; optional persistent queue adapter only when justified.
 - [ ] Event bus/webhook adapters: delivery verification, signing via proven crypto, retries/deadlines, event versioning; explicit delivery guarantees.
 - [ ] Transactional outbox: atomically persist business change and outbox event in the same DB transaction, at-least-once dispatcher, deduplication.

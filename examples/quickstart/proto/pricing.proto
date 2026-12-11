@@ -1,0 +1,33 @@
+syntax = "proto3";
+
+package apikit.examples.pricing.v1;
+
+// All operations are reads. The CLI still applies its explicit POST/write gate.
+// The same PriceBook resource and domain validation serve REST and all RPCs.
+service Pricing {
+  rpc GetQuote(QuoteRequest) returns (QuoteReply);
+  rpc ListQuotes(ListQuotesRequest) returns (stream QuoteReply);
+  rpc SumQuotes(stream QuoteRequest) returns (QuoteTotal);
+  rpc ExchangeQuotes(stream QuoteRequest) returns (stream QuoteReply);
+}
+
+message QuoteRequest {
+  string product_id = 1;
+  uint32 quantity = 2;
+}
+
+message ListQuotesRequest {
+  uint32 quantity = 1;
+}
+
+message QuoteReply {
+  string product_id = 1;
+  uint32 quantity = 2;
+  uint64 unit_price_minor = 3;
+  uint64 total_minor = 4;
+}
+
+message QuoteTotal {
+  uint32 count = 1;
+  uint64 total_minor = 2;
+}

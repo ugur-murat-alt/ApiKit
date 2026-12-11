@@ -1,5 +1,29 @@
 # Testing and benchmarks
 
+## Optional gRPC verification (ADR 0023)
+
+The existing Rust CI adds independent `grpc` and `grpc,auth-api-key` facade
+configurations, an isolated CLI grpc feature test, and the native generated
+quote example on Linux/Windows. All-feature/platform/MSRV/security/public-API
+gates remain. The example's optional build dependencies supply protoc and
+Tonic/Prost generation without a global compiler installation.
+
+`examples/quickstart/tests/grpc.rs` exercises generated clients against owned
+HTTP/2 loopback and the same REST/resource domain, including all four RPC forms,
+authorization/tenant/domain rejection and bounded lifecycle behavior.
+`crates/apikit-cli/tests/grpc.rs` covers the existing runner's native status/typed
+message checks and error/isolation/report boundaries. Descriptor discovery and
+`contract protobuf --out ... --check` run without starting resources; mismatched
+or missing contract output cannot pass. Test source is not execution evidence.
+
+`scripts/check-grpc-feature-isolation.py` rejects Tonic/Prost/codegen packages in
+default facade/CLI normal/build graphs while requiring native dependencies for
+explicit grpc activation. The benchmark facade forwards the feature and the
+existing optional-feature-costs job measures disabled versus enabled-unused
+ordinary REST workloads. This is not an active gRPC throughput/latency result or
+a direct-Tonic productivity comparison. Current-head CI and measured provenance
+belong in VERIFICATION/the PR; all product phase gates remain separate.
+
 ## PR #17–#19 combined verification
 
 The combined PR retains every existing locked-source, format, strict Clippy,

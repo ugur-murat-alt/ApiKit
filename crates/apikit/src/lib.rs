@@ -12,6 +12,8 @@ mod cors;
 pub mod discovery;
 mod endpoint;
 mod error;
+#[cfg(feature = "grpc")]
+pub mod grpc;
 mod headers;
 #[cfg(feature = "http-cache")]
 pub mod http_cache;

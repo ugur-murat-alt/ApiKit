@@ -24,6 +24,9 @@ jobs:
         id: format
         if: ${{ !cancelled() }}
         run: cargo fmt --all --check
+      - name: Verify optional gRPC dependency isolation
+        if: ${{ !cancelled() && steps.lock.outcome == 'success' }}
+        run: python3 scripts/check-grpc-feature-isolation.py
       # A correction artifact never turns a failed gate green. Downstream jobs
       # require the committed sources and lockfile to pass unchanged first.
       - name: Prepare updated lockfiles
@@ -120,6 +123,19 @@ jobs:
           cargo run --locked -q -p quickstart --example realtime --features realtime -- discover --json
           cargo run --locked -q -p quickstart --example realtime --features realtime -- doctor --json
           cargo run --locked -q -p quickstart --example realtime --features realtime -- test --all --local --allow-write --json
+      - name: Verify native gRPC discovery, contracts and all RPC forms
+        shell: bash
+        env:
+          APIKIT_GRPC_KEY: isolated-grpc-ci-key-at-least-32-bytes
+        run: |
+          cargo build --locked -q -p quickstart --example grpc --features grpc
+          grpc_binary="target/debug/examples/grpc${{ runner.os == 'Windows' && '.exe' || '' }}"
+          "$grpc_binary" check --json
+          "$grpc_binary" discover --json
+          "$grpc_binary" contract protobuf --out "$RUNNER_TEMP/apikit-pricing.pb" --json
+          "$grpc_binary" contract protobuf --out "$RUNNER_TEMP/apikit-pricing.pb" --check --json
+          "$grpc_binary" doctor --json
+          "$grpc_binary" test --all --local --allow-write --json
       - run: cargo run --locked -q -p quickstart -- check --json
       - run: cargo run --locked -q -p quickstart -- routes --json
       - run: cargo run --locked -q -p quickstart -- doctor --json
@@ -170,6 +186,8 @@ jobs:
       fail-fast: false
       matrix:
         features:
+          - grpc
+          - "grpc,auth-api-key"
           - websocket
           - sse
           - "websocket,sse"
@@ -213,6 +231,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo check --locked -p apikit --all-targets --no-default-features --features "${{ matrix.features }}"
       # Workspace/all-feature builds can mask coupling to an unrelated adapter.
+      - name: Run independent native gRPC CLI contracts
+        if: ${{ matrix.features == 'grpc' }}
+        run: cargo test --locked -p apikit-cli --no-default-features --features grpc --test grpc --lib
       - name: Run independent realtime CLI contracts
         if: ${{ matrix.features == 'websocket' || matrix.features == 'sse' || matrix.features == 'websocket,sse' }}
         run: cargo test --locked -p apikit-cli --no-default-features --features "${{ matrix.features }}" --test realtime --lib

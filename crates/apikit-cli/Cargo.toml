@@ -15,6 +15,7 @@ path = "src/bin/apikit.rs"
 
 [features]
 default = []
+grpc = ["apikit/grpc", "dep:tonic", "dep:tonic-prost", "dep:prost", "dep:prost-types", "dep:futures-util", "hyper/http2"]
 websocket = ["apikit/websocket", "dep:tokio-tungstenite", "dep:futures-util"]
 sse = ["apikit/sse"]
 migrate-sqlite = ["apikit/sqlite", "apikit/sql-migrate"]
@@ -42,6 +43,23 @@ optional = true
 [dependencies.futures-util]
 workspace = true
 features = ["sink"]
+optional = true
+
+[dependencies.tonic]
+workspace = true
+features = ["transport"]
+optional = true
+
+[dependencies.tonic-prost]
+workspace = true
+optional = true
+
+[dependencies.prost]
+workspace = true
+optional = true
+
+[dependencies.prost-types]
+workspace = true
 optional = true
 
 [dev-dependencies]

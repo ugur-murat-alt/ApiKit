@@ -6,6 +6,15 @@ infrastructure; domain rules and business verification belong to the application
 This guide describes implemented commands in the unpublished 0.3 line. Wider
 roadmap targets remain open.
 
+For a protobuf service, enable the optional `grpc` feature and start with the
+[gRPC guide](GRPC.md) and [shared REST/gRPC example](../examples/quickstart/examples/grpc.rs).
+`discover --json` includes registered protobuf service/method contracts;
+`contract protobuf --out FILE --json` exports their descriptor set without
+resource I/O. Native `tonic-prost-build` supplies Rust client/server generation.
+Real gRPC fixture calls use the existing `test --local --allow-write` flow.
+All RPC methods require the write/isolation acknowledgements because HTTP POST
+does not declare domain repeatability or safety.
+
 ## Discover, check, change, verify
 
 Build once with the existing launcher or Cargo, then reuse the emitted binary:

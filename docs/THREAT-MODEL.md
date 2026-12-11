@@ -166,3 +166,28 @@ executed CI evidence remains separate in VERIFICATION. No external endpoint or
 production credentials were probed. Native TLS/proxy/browser-session acceptance,
 application object policy and sustained-load/resource limits remain deployment
 gates. [Usage and limitations](REALTIME.md).
+
+## Optional gRPC boundary (ADR 0023)
+
+The new transport accepts untrusted native HTTP/2 metadata, protobuf messages,
+RPC timing and flow-control behavior. It reuses existing request admission,
+verified identity, typed authorization, resource/task owners and finite
+operation deadlines. Metadata cannot establish PrincipalContext or tenant
+membership. A client-supplied grpc-timeout can only reduce the configured
+budget. Native message limits and bounded supervised output queues supplement
+the existing capacity and shutdown controls.
+
+Native gRPC statuses/trailers remain separate from HTTP JSON normalization and
+cache/replay. Domain Status details are trusted application output and require
+redaction. Static protobuf descriptors expose contract metadata only; offline
+export does not enable server reflection, external discovery or schema fetching.
+The existing CLI runs generated/typed clients only against owned loopback with
+explicit isolation/write gates, including expected access/domain failures.
+
+The shared REST/gRPC quote domain checks tenant membership against its managed
+authoritative catalog. Regression sources also exercise stream cancellation,
+deadlines and cleanup; exact executed coverage is recorded separately from
+their presence. No external target or production credentials are probed.
+Production TLS/mTLS/proxy, online entitlement changes, noncooperative work and
+load/soak acceptance remain application/deployment gates. This amendment is an
+ownership/contract review, not a production security certification.

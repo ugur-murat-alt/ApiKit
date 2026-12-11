@@ -225,6 +225,7 @@ pub fn features() -> Vec<Value> {
         "cache-memory",
         "cache-redis",
         "default",
+        "grpc",
         "http-cache",
         "http-client",
         "idempotency",

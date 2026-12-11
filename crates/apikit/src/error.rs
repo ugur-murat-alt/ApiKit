@@ -152,6 +152,53 @@ impl IntoResponse for ApiError {
     }
 }
 
+/// Translate only controlled categories; never copy arbitrary HTTP error bodies
+/// or backend messages into native gRPC status metadata.
+#[cfg(feature = "grpc")]
+pub(crate) fn grpc_response(response: Response) -> Response {
+    use tonic::{Code, Status};
+    if response.status().is_success() {
+        return response;
+    }
+    let managed = response
+        .extensions()
+        .get::<ManagedProblem>()
+        .map(|p| p.code);
+    let code = match managed {
+        Some("request_cancelled") => Code::Cancelled,
+        Some(code) if code.ends_with("deadline_exceeded") => Code::DeadlineExceeded,
+        Some(code) if code.ends_with("capacity_exceeded") => Code::ResourceExhausted,
+        _ => match response.status() {
+            StatusCode::UNAUTHORIZED => Code::Unauthenticated,
+            StatusCode::FORBIDDEN => Code::PermissionDenied,
+            StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED => Code::Unimplemented,
+            StatusCode::BAD_REQUEST
+            | StatusCode::UNPROCESSABLE_ENTITY
+            | StatusCode::UNSUPPORTED_MEDIA_TYPE => Code::InvalidArgument,
+            StatusCode::REQUEST_TIMEOUT | StatusCode::GATEWAY_TIMEOUT => Code::DeadlineExceeded,
+            StatusCode::PAYLOAD_TOO_LARGE | StatusCode::TOO_MANY_REQUESTS => {
+                Code::ResourceExhausted
+            }
+            StatusCode::SERVICE_UNAVAILABLE | StatusCode::BAD_GATEWAY => Code::Unavailable,
+            _ => Code::Internal,
+        },
+    };
+    crate::grpc::status_response(Status::new(
+        code,
+        match code {
+            Code::Cancelled => "RPC cancelled",
+            Code::DeadlineExceeded => "RPC deadline exceeded",
+            Code::ResourceExhausted => "RPC capacity or message limit exceeded",
+            Code::Unauthenticated => "valid credentials required",
+            Code::PermissionDenied => "access denied",
+            Code::Unimplemented => "RPC not implemented",
+            Code::InvalidArgument => "invalid RPC request",
+            Code::Unavailable => "service unavailable",
+            _ => "internal RPC error",
+        },
+    ))
+}
+
 fn is_problem_json(headers: &HeaderMap) -> bool {
     headers
         .get(header::CONTENT_TYPE)

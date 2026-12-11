@@ -283,6 +283,8 @@ impl AppState {
 struct Registered {
     endpoint: Endpoint,
     headers: Vec<crate::headers::RegisteredHeader>,
+    #[cfg(feature = "grpc")]
+    grpc: Option<crate::grpc::Registration>,
     limits: RequestLimits,
     authorization: Option<AuthorizationPolicy>,
     router: MethodRouter<AppState>,
@@ -490,6 +492,8 @@ impl Api {
     {
         self.routes.push(Registered {
             headers: Vec::new(),
+            #[cfg(feature = "grpc")]
+            grpc: None,
             router: on(endpoint.method.filter(), handler),
             #[cfg(any(feature = "websocket", feature = "sse"))]
             connection: None,
@@ -515,6 +519,8 @@ impl Api {
     {
         self.routes.push(Registered {
             headers: Vec::new(),
+            #[cfg(feature = "grpc")]
+            grpc: None,
             #[cfg(any(feature = "websocket", feature = "sse"))]
             connection: None,
             router: on(endpoint.method.filter(), handler),
@@ -540,6 +546,8 @@ impl Api {
     {
         self.routes.push(Registered {
             headers: Vec::new(),
+            #[cfg(feature = "grpc")]
+            grpc: None,
             router: on(endpoint.method.filter(), handler),
             #[cfg(any(feature = "websocket", feature = "sse"))]
             connection: None,
@@ -579,6 +587,8 @@ impl Api {
     {
         self.routes.push(Registered {
             headers: Vec::new(),
+            #[cfg(feature = "grpc")]
+            grpc: None,
             router: on(endpoint.method.filter(), handler),
             #[cfg(any(feature = "websocket", feature = "sse"))]
             connection: None,
@@ -624,6 +634,8 @@ impl Api {
     {
         self.routes.push(Registered {
             headers: Vec::new(),
+            #[cfg(feature = "grpc")]
+            grpc: None,
             router: on(endpoint.method.filter(), handler),
             #[cfg(any(feature = "websocket", feature = "sse"))]
             connection: None,
@@ -674,6 +686,8 @@ impl Api {
     {
         self.routes.push(Registered {
             headers: Vec::new(),
+            #[cfg(feature = "grpc")]
+            grpc: None,
             router: on(endpoint.method.filter(), handler),
             #[cfg(any(feature = "websocket", feature = "sse"))]
             connection: None,
@@ -785,6 +799,8 @@ impl Api {
         };
         self.routes.push(Registered {
             headers: Vec::new(),
+            #[cfg(feature = "grpc")]
+            grpc: None,
             router: on(endpoint.method.filter(), handler),
             endpoint,
             limits: RequestLimits::default(),
@@ -885,6 +901,8 @@ impl Api {
         };
         self.routes.push(Registered {
             headers: Vec::new(),
+            #[cfg(feature = "grpc")]
+            grpc: None,
             router: on(endpoint.method.filter(), handler),
             endpoint,
             limits: RequestLimits::default(),
@@ -968,6 +986,101 @@ impl Api {
                 })
             })
             .collect()
+    }
+
+    /// Add the native generated service's methods to the same route registry.
+    /// The descriptor must include imports and match the generated NamedService.
+    #[cfg(feature = "grpc")]
+    pub fn grpc_service(mut self, service: crate::grpc::GrpcService) -> Result<Self, AppError> {
+        let methods = service.methods()?;
+        // Reject incompatible versions of a shared protobuf file before any I/O.
+        let files = crate::grpc::descriptor_files(&service.descriptor)?;
+        for bytes in self.protobuf_descriptor_sets() {
+            let previous = crate::grpc::descriptor_files(&bytes)?;
+            for (name, bytes) in &files {
+                if previous.get(name).is_some_and(|old| old != bytes) {
+                    return Err(AppError::Invalid("conflicting gRPC descriptor file".into()));
+                }
+            }
+        }
+        for method in methods {
+            let name = method.name.expect("validated method name");
+            let (access, policy) = service
+                .policy
+                .methods
+                .get(&name)
+                .cloned()
+                .unwrap_or_else(|| (service.policy.access.clone(), service.policy.route.clone()));
+            let mut endpoint = Endpoint::new(
+                crate::HttpMethod::Post,
+                format!("/{}/{}", service.name, name),
+                access,
+                200,
+            );
+            endpoint.policy = service.policy.profile.clone();
+            let contract = crate::grpc::GrpcContract {
+                endpoint: endpoint.clone(),
+                service: service.name.into(),
+                method: name,
+                input_type: method.input_type.expect("validated input type"),
+                output_type: method.output_type.expect("validated output type"),
+                client_streaming: method.client_streaming.unwrap_or(false),
+                server_streaming: method.server_streaming.unwrap_or(false),
+                max_decoding_message_bytes: service.policy.decoding,
+                max_encoding_message_bytes: service.policy.encoding,
+            };
+            self.routes.push(Registered {
+                endpoint,
+                headers: Vec::new(),
+                limits: policy.limits,
+                authorization: policy.authorization,
+                router: service.router.clone(),
+                grpc: Some(crate::grpc::Registration {
+                    contract,
+                    descriptor: service.descriptor.clone(),
+                }),
+                #[cfg(any(feature = "websocket", feature = "sse"))]
+                connection: None,
+                #[cfg(feature = "traffic")]
+                traffic: policy.traffic,
+            });
+        }
+        Ok(self)
+    }
+
+    #[cfg(feature = "grpc")]
+    pub fn grpc_contracts(&self) -> Vec<crate::grpc::GrpcContract> {
+        self.routes
+            .iter()
+            .filter_map(|route| route.grpc.as_ref().map(|grpc| grpc.contract.clone()))
+            .collect()
+    }
+
+    /// Original registered descriptor sets for upstream protobuf client tools.
+    /// Discovery performs no network I/O and does not enable public reflection.
+    #[cfg(feature = "grpc")]
+    pub fn protobuf_descriptor_sets(&self) -> Vec<Vec<u8>> {
+        let mut sets = Vec::new();
+        for route in &self.routes {
+            if let Some(grpc) = &route.grpc {
+                if !sets
+                    .iter()
+                    .any(|set: &Vec<u8>| set.as_slice() == grpc.descriptor.as_ref())
+                {
+                    sets.push(grpc.descriptor.to_vec());
+                }
+            }
+        }
+        sets
+    }
+
+    #[cfg(feature = "grpc")]
+    pub(crate) fn is_grpc(&self, endpoint: &Endpoint) -> bool {
+        self.routes.iter().any(|route| {
+            route.grpc.is_some()
+                && route.endpoint.method == endpoint.method
+                && route.endpoint.path == endpoint.path
+        })
     }
 
     pub fn endpoints(&self) -> Vec<Endpoint> {
@@ -1058,6 +1171,27 @@ impl Api {
                 "authorization": operation.get("x-apikit-authorization"),
                 "security": operation.get("security"),
             }));
+            #[cfg(feature = "grpc")]
+            if let Some(grpc) = &route.grpc {
+                let policy = policies.last_mut().expect("just inserted");
+                policy["transport"] = json!("grpc");
+                policy["max_body_bytes"] = serde_json::Value::Null;
+                policy["max_decoding_message_bytes"] =
+                    json!(grpc.contract.max_decoding_message_bytes);
+                policy["max_encoding_message_bytes"] =
+                    json!(grpc.contract.max_encoding_message_bytes);
+                policy["security"] = json!(endpoint.contract.security);
+                if let Some(authorization) = &route.authorization {
+                    policy["authorization"] = json!({
+                        "deny_all": authorization.is_deny_all(),
+                        "roles_all": authorization.required_roles().iter().map(|role| role.as_str()).collect::<Vec<_>>(),
+                        "permissions_all": authorization.required_permissions().iter().map(|permission| permission.as_str()).collect::<Vec<_>>(),
+                        "tenant_required": authorization.requires_tenant(),
+                        "fixed_tenant": authorization.required_tenant().is_some(),
+                        "resource_required": authorization.requires_resource(),
+                    });
+                }
+            }
             #[cfg(feature = "traffic")]
             {
                 policies.last_mut().expect("just inserted")["traffic"] = route.traffic.inventory();
@@ -1089,7 +1223,7 @@ impl Api {
                 entry
             })
             .collect::<Vec<_>>();
-        Ok(json!({
+        let inventory = json!({
             "inventory_version": crate::discovery::INVENTORY_VERSION,
             "api": {"name": self.name, "version": self.version, "apikit_version": env!("CARGO_PKG_VERSION")},
             "executed": false,
@@ -1114,7 +1248,23 @@ impl Api {
             },
             "schemas": crate::discovery::schemas(&document),
             "openapi": document,
-        }))
+        });
+        #[cfg(feature = "grpc")]
+        let inventory = {
+            let mut inventory = inventory;
+            inventory["grpc"] = json!(self.grpc_contracts());
+            for endpoint in inventory["endpoints"].as_array_mut().expect("array") {
+                if self.routes.iter().any(|route| {
+                    route.grpc.is_some()
+                        && endpoint["path"] == route.endpoint.path
+                        && endpoint["method"] == route.endpoint.method.as_str()
+                }) {
+                    endpoint["transport"] = json!("grpc");
+                }
+            }
+            inventory
+        };
+        Ok(inventory)
     }
 
     /// Does not start resources or send requests.
@@ -1178,6 +1328,26 @@ impl Api {
         let mut shapes = BTreeMap::<String, String>::new();
         for route in &self.routes {
             let e = &route.endpoint;
+            #[cfg(feature = "grpc")]
+            if route.grpc.is_some() {
+                if e.access != Access::Public && self.authenticator.is_none() {
+                    return Err(AppError::Invalid(
+                        "protected gRPC endpoint requires a verified authenticator".into(),
+                    ));
+                }
+                if route.limits.max_body_bytes.is_some() {
+                    return Err(AppError::Invalid(
+                        "gRPC uses native per-message limits, not an aggregate HTTP body limit"
+                            .into(),
+                    ));
+                }
+                #[cfg(feature = "traffic")]
+                if route.traffic.enabled() {
+                    return Err(AppError::Invalid(
+                        "gRPC does not support HTTP traffic or response reuse policies".into(),
+                    ));
+                }
+            }
             for header in &route.headers {
                 header.check()?;
             }
@@ -1341,12 +1511,21 @@ impl Api {
                 }
             }
         }
-        crate::contract::check_contracts(self.endpoints())?;
+        let http_endpoints = self.endpoints();
+        #[cfg(feature = "grpc")]
+        let http_endpoints = http_endpoints
+            .into_iter()
+            .filter(|endpoint| !self.is_grpc(endpoint))
+            .collect::<Vec<_>>();
+        crate::contract::check_contracts(http_endpoints)?;
         if self.path_versioning
-            && self
-                .routes
-                .iter()
-                .any(|route| route.endpoint.contract.api_version.is_none())
+            && self.routes.iter().any(|route| {
+                #[cfg(feature = "grpc")]
+                if route.grpc.is_some() {
+                    return false;
+                }
+                route.endpoint.contract.api_version.is_none()
+            })
         {
             return Err(AppError::Invalid(
                 "path versioning requires a declared API major version on every application route"
@@ -1361,6 +1540,10 @@ impl Api {
             }
             let mut problem = None;
             for route in &self.routes {
+                #[cfg(feature = "grpc")]
+                if route.grpc.is_some() {
+                    continue;
+                }
                 let endpoint = &route.endpoint;
                 #[cfg(any(feature = "websocket", feature = "sse"))]
                 let handshake;
@@ -1422,6 +1605,8 @@ impl Api {
             metrics: None,
             deprecation: None,
             headers: None,
+            #[cfg(feature = "grpc")]
+            grpc: None,
             #[cfg(any(feature = "websocket", feature = "sse"))]
             connection: None,
             #[cfg(any(feature = "websocket", feature = "sse"))]
@@ -1478,6 +1663,14 @@ impl Api {
                 authorizer: self.authorizer.clone(),
                 authenticator: self.authenticator.clone(),
                 authorization: route.authorization.clone(),
+                #[cfg(feature = "grpc")]
+                grpc: route
+                    .grpc
+                    .as_ref()
+                    .map(|registered| crate::grpc::RpcMetadata {
+                        path: endpoint.path.clone().into(),
+                        max_encoding: registered.contract.max_encoding_message_bytes,
+                    }),
                 headers: (!route.headers.is_empty()).then(|| {
                     route
                         .headers
@@ -1513,7 +1706,16 @@ impl Api {
                     .map(crate::Deprecation::headers)
                     .transpose()?,
                 #[cfg(feature = "schema-validation")]
-                schema_validation: prepared_validation.next(),
+                schema_validation: {
+                    #[cfg(feature = "grpc")]
+                    if route.grpc.is_some() {
+                        None
+                    } else {
+                        prepared_validation.next()
+                    }
+                    #[cfg(not(feature = "grpc"))]
+                    prepared_validation.next()
+                },
                 #[cfg(feature = "traffic")]
                 traffic: None,
             };
@@ -1584,6 +1786,16 @@ impl Api {
             let runtime = {
                 let route_traffic = match traffic
                     .as_ref()
+                    .filter(|_| {
+                        #[cfg(feature = "grpc")]
+                        {
+                            route.grpc.is_none()
+                        }
+                        #[cfg(not(feature = "grpc"))]
+                        {
+                            true
+                        }
+                    })
                     .map(|traffic| {
                         traffic.route(&endpoint, &route.traffic, &resources.get().registry())
                     })
@@ -1679,6 +1891,15 @@ fn managed_route(
     router: MethodRouter<AppState>,
     runtime: RequestRuntime,
 ) -> MethodRouter<AppState> {
+    #[cfg(feature = "grpc")]
+    if runtime.grpc.is_some() {
+        // Native Tonic bounds each decoded/encoded message. An HTTP aggregate
+        // body limit would incorrectly truncate client/bidirectional streams.
+        return router.route_layer(middleware::from_fn_with_state(
+            Arc::new(runtime),
+            request::manage,
+        ));
+    }
     // Ordinary responses are checked once by the outer coordinator. Only
     // traffic that can persist an origin needs a pre-persistence check as well.
     #[cfg(feature = "schema-validation")]
@@ -1930,6 +2151,50 @@ impl RunningApi {
             .map_err(|_| std::io::Error::other("HTTP server coordinator unavailable"))?
     }
 
+    /// Serve an already-bound listener through the same bounded socket owner,
+    /// request drain, TaskSupervisor and reverse resource shutdown as `serve`.
+    /// Useful for ephemeral loopback tests without releasing and rebinding a port.
+    pub async fn serve_listener_with_shutdown(
+        self,
+        listener: tokio::net::TcpListener,
+        shutdown: CancellationToken,
+    ) -> Result<(), AppError> {
+        let cancellation = shutdown.child_token();
+        let _cancel_on_drop = cancellation.clone().drop_guard();
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        drop(tokio::spawn(async move {
+            let result = self.serve_listener_owned(listener, cancellation).await;
+            if let Err(Err(error)) = sender.send(result) {
+                tracing::error!(%error, "api_shutdown_failed");
+            }
+        }));
+        receiver
+            .await
+            .map_err(|_| std::io::Error::other("HTTP server coordinator unavailable"))?
+    }
+
+    async fn serve_listener_owned(
+        self,
+        listener: tokio::net::TcpListener,
+        cancellation: CancellationToken,
+    ) -> Result<(), AppError> {
+        let result = crate::server::serve(
+            listener,
+            self.router(),
+            self.resources.control.clone(),
+            &self.resources.lifecycle,
+            &self.resources.tasks,
+            cancellation,
+        )
+        .await;
+        let cleanup = self.shutdown().await;
+        match (result, cleanup) {
+            (Err(initial), Err(cleanup)) => Err(combine_shutdown(Some(initial), cleanup)),
+            (Err(error), _) | (_, Err(error)) => Err(error),
+            _ => Ok(()),
+        }
+    }
+
     async fn serve_owned(
         self,
         addr: SocketAddr,
@@ -1943,15 +2208,7 @@ impl RunningApi {
         let result = match listener {
             Some(Ok(listener)) => {
                 tracing::info!(address = %listener.local_addr().unwrap_or(addr), "api_listening");
-                crate::server::serve(
-                    listener,
-                    self.router(),
-                    self.resources.control.clone(),
-                    &self.resources.lifecycle,
-                    &self.resources.tasks,
-                    cancellation,
-                )
-                .await
+                return self.serve_listener_owned(listener, cancellation).await;
             }
             Some(Err(error)) => Err(AppError::Io(error)),
             None => Ok(()),

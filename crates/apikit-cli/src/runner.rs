@@ -336,6 +336,8 @@ struct Plan {
     teardown: Vec<StepPlan>,
     #[cfg(any(feature = "websocket", feature = "sse"))]
     exchange: Option<crate::RealtimeExchange>,
+    #[cfg(feature = "grpc")]
+    grpc_exchange: Option<crate::GrpcExchange>,
 }
 
 struct StepPlan {
@@ -375,13 +377,24 @@ pub(crate) async fn run_with_api_services(
     }
     api.check().map_err(|_| RunnerError::configuration())?;
     let endpoints = api.endpoints();
+    #[cfg(feature = "grpc")]
+    let grpc_contracts = api.grpc_contracts();
+    #[cfg(feature = "grpc")]
+    let expected_grpc_inventory = (
+        serde_json::to_value(&grpc_contracts).map_err(|_| RunnerError::configuration())?,
+        api.protobuf_descriptor_sets(),
+    );
     #[cfg(any(feature = "websocket", feature = "sse"))]
     let connections = api.connection_contracts();
     let expected_inventory =
         serde_json::to_value(&endpoints).map_err(|_| RunnerError::configuration())?;
     #[cfg(any(feature = "websocket", feature = "sse"))]
     crate::exchange::validate_inventory(&suite, &services.exchanges)?;
+    #[cfg(feature = "grpc")]
+    crate::grpc::validate_inventory(&api, &suite, services)?;
     let suite = inventory(&api, suite, options.include_smoke)?;
+    #[cfg(feature = "grpc")]
+    let suite = crate::grpc::complete_inventory(&api, suite, services, options.include_smoke)?;
     let inventory_total = suite.cases.len();
     let dependencies = suite
         .cases
@@ -429,6 +442,16 @@ pub(crate) async fn run_with_api_services(
         .into_iter()
         .filter(|case| selected.contains(case.id.as_str()))
     {
+        #[cfg(feature = "grpc")]
+        let grpc_exchange = services.grpc_exchanges.get(&fixture.id).cloned();
+        #[cfg(feature = "grpc")]
+        if grpc_exchange.is_some()
+            && (!options.local || services.live.is_some() || factory.is_none())
+        {
+            return Err(RunnerError::usage(
+                "gRPC exchanges require --local and a per-case app factory; named HTTP live targets are not gRPC targets",
+            ));
+        }
         #[cfg(any(feature = "websocket", feature = "sse"))]
         let exchange = services.exchanges.get(&fixture.id).cloned();
         #[cfg(any(feature = "websocket", feature = "sse"))]
@@ -455,6 +478,10 @@ pub(crate) async fn run_with_api_services(
             path,
             fixture.expected,
         );
+        #[cfg(feature = "grpc")]
+        if let Some(exchange) = &grpc_exchange {
+            case.grpc = Some(exchange.pending_report());
+        }
         let mut checks = fixture.checks;
         if let Some(limit) = options.max_ms {
             checks.max_ms = Some(checks.max_ms.map_or(limit, |own| own.min(limit)));
@@ -465,6 +492,8 @@ pub(crate) async fn run_with_api_services(
         let stream = exchange.is_some();
         #[cfg(not(any(feature = "websocket", feature = "sse")))]
         let stream = false;
+        #[cfg(feature = "grpc")]
+        let stream = stream || grpc_exchange.is_some();
         let checks = if stream {
             PreparedChecks::new(&checks, None)
         } else {
@@ -488,6 +517,17 @@ pub(crate) async fn run_with_api_services(
         let sends = false;
         let read_only = fixture.request.read_only() && !has_steps && !sends;
         case.reason = fixture.skip;
+        #[cfg(feature = "grpc")]
+        if case.reason.is_none()
+            && grpc_contracts
+                .iter()
+                .any(|contract| contract.endpoint.path == fixture.request.path)
+            && grpc_exchange.is_none()
+        {
+            case.reason = Some("gRPC coverage requires an explicit typed native exchange".into());
+            case.error_code = Some("grpc_exchange_required");
+            case.hint = Some("Bind a GrpcExchange to this fixture and use --local --allow-write with isolated resources.");
+        }
         #[cfg(any(feature = "websocket", feature = "sse"))]
         if case.reason.is_none() && successful_realtime && exchange.is_none() {
             case.reason =
@@ -534,6 +574,15 @@ pub(crate) async fn run_with_api_services(
         if let Some(request) = &request {
             account_prepared(request, &mut prepared_bytes)?;
         }
+        #[cfg(feature = "grpc")]
+        if let Some(exchange) = &grpc_exchange {
+            prepared_bytes = prepared_bytes.saturating_add(exchange.prepared_bytes());
+            if prepared_bytes > MAX_PREPARED_BYTES {
+                return Err(RunnerError::usage(
+                    "prepared requests and gRPC messages exceed the 16 MiB suite limit",
+                ));
+            }
+        }
         #[cfg(any(feature = "websocket", feature = "sse"))]
         if let Some(exchange) = &exchange {
             prepared_bytes = prepared_bytes.saturating_add(exchange.validate()?);
@@ -574,6 +623,8 @@ pub(crate) async fn run_with_api_services(
             teardown,
             #[cfg(any(feature = "websocket", feature = "sse"))]
             exchange,
+            #[cfg(feature = "grpc")]
+            grpc_exchange,
         });
     }
     let deadline = Duration::from_millis(options.timeout_ms);
@@ -615,6 +666,18 @@ pub(crate) async fn run_with_api_services(
             {
                 plan.case
                     .runtime_error("application factory changed route contracts between cases");
+                cases.push(plan.case);
+                continue;
+            }
+            #[cfg(feature = "grpc")]
+            if serde_json::to_value(case_api.grpc_contracts())
+                .ok()
+                .as_ref()
+                != Some(&expected_grpc_inventory.0)
+                || case_api.protobuf_descriptor_sets() != expected_grpc_inventory.1
+            {
+                plan.case
+                    .runtime_error("application factory changed protobuf contracts between cases");
                 cases.push(plan.case);
                 continue;
             }
@@ -732,6 +795,48 @@ async fn execute_case_plan(
     deadline: Duration,
     listener: Option<&Arc<tokio::net::TcpListener>>,
 ) {
+    #[cfg(feature = "grpc")]
+    if let Some(exchange) = &plan.grpc_exchange {
+        let Some(listener) = listener else {
+            plan.case
+                .runtime_error("gRPC fixture has no owned loopback listener");
+            return;
+        };
+        match transport::dispatch_grpc(
+            running.router(),
+            request.request,
+            deadline,
+            running.clone(),
+            listener.clone(),
+            exchange,
+        )
+        .await
+        {
+            Ok(response) => {
+                // Native Tonic exposes grpc-status, not the transport HTTP status.
+                // Leave actual null instead of inventing a successful HTTP result.
+                plan.case.actual = None;
+                plan.case.duration_ms = Some(response.ms);
+                plan.case.grpc = Some(response.report);
+                plan.case.failures = response.failures;
+                plan.case
+                    .failures
+                    .extend(plan.checks.duration_failures(response.ms));
+                plan.case.result = if plan.case.failures.is_empty() {
+                    CaseResult::Passed
+                } else {
+                    CaseResult::Failed
+                };
+                if !plan.case.failures.is_empty() {
+                    plan.case.error_code = Some("assertion_failed");
+                    plan.case.hint = Some("Inspect native gRPC code and typed response assertions; HTTP 200 is not RPC success.");
+                    plan.case.reason = plan.case.failures.first().cloned();
+                }
+            }
+            Err(error) => plan.case.runtime_error(error),
+        }
+        return;
+    }
     #[cfg(any(feature = "websocket", feature = "sse"))]
     if let Some(exchange) = &plan.exchange {
         let Some(listener) = listener else {

@@ -218,3 +218,23 @@ or SSE bodies retain bounded transport ownership. Application drain signals the
 same supervised work before resource shutdown. No additional event bus,
 connection manager or protocol engine is introduced. [Realtime guide](REALTIME.md)
 and [ADR 0022](adr/0022-realtime-transports.md) detail the budgets and limits.
+
+## Native gRPC boundary (ADR 0023)
+
+The default-disabled `grpc` facade feature registers generated Tonic services
+and their Prost descriptor sets with the same application. Each RPC has its
+canonical POST path and explicit access/policy metadata. Native generated code
+owns gRPC framing, protobuf encoding/decoding, four RPC forms and status/trailer
+semantics. APIKit retains the shared request admission, authentication,
+PrincipalContext, authorization, OperationContext and resource/task ownership.
+HTTP JSON normalization, JSON-schema buffering and HTTP response reuse are not
+applied to protobuf streams.
+
+Native service factories receive the built AppState, so REST and gRPC can use
+one resource registry and domain implementation. Descriptor discovery/export is
+static and starts no resources. The CLI's optional typed exchanges use existing
+fixture selection, credentials, write/isolation gates, report envelope and
+cleanup through an owned HTTP/2 loopback connection. Native gRPC status remains
+distinct from HTTP status in reports. `tonic-prost-build` generates Rust source;
+APIKit does not implement a protocol engine, separate lifecycle or SDK compiler.
+See [GRPC](GRPC.md) and [ADR 0023](adr/0023-grpc-transport.md).

@@ -197,11 +197,11 @@ fn spawn_local_server(
     (server, stop)
 }
 
-async fn finish_local_server(
+async fn finish_local_server<T>(
     mut server: OwnedServer,
     stop: tokio::sync::oneshot::Sender<()>,
-    result: Result<ResponseData, String>,
-) -> Result<ResponseData, String> {
+    result: Result<T, String>,
+) -> Result<T, String> {
     let _ = stop.send(());
     match tokio::time::timeout(Duration::from_secs(2), &mut server.0).await {
         Ok(Ok(Ok(()))) => result,
@@ -219,6 +219,166 @@ async fn finish_local_server(
             server.0.abort();
             let _ = tokio::time::timeout(Duration::from_secs(2), &mut server.0).await;
             Err("loopback server shutdown failed".into())
+        }
+    }
+}
+
+#[cfg(feature = "grpc")]
+pub(crate) async fn dispatch_grpc(
+    router: Router,
+    request: Request<Body>,
+    deadline: Duration,
+    resources: Arc<apikit::RunningApi>,
+    listener: Arc<tokio::net::TcpListener>,
+    exchange: &crate::GrpcExchange,
+) -> Result<crate::grpc::GrpcResponse, String> {
+    let address = listener
+        .local_addr()
+        .map_err(|_| "could not read loopback listener address")?;
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let scope = GrpcTaskScope::new(
+        resources.tasks().clone(),
+        tokio::time::Instant::now() + deadline,
+    );
+    let server = OwnedServer(tokio::spawn(async move {
+        let _resources = resources;
+        let connection = async {
+            let (stream, _) = listener
+                .accept()
+                .await
+                .map_err(|_| "could not accept loopback gRPC connection".to_string())?;
+            let mut protocol = hyper::server::conn::http2::Builder::new(scope.executor.clone());
+            protocol
+                .max_concurrent_streams(1)
+                .max_send_buf_size(64 * 1024);
+            protocol
+                .serve_connection(TokioIo::new(stream), TowerToHyperService::new(router))
+                .await
+                .map_err(|_| "loopback gRPC connection failed".to_string())
+        };
+        let result = tokio::select! {
+            _ = stopped => Ok(()),
+            result = tokio::time::timeout(deadline, connection) => match result {
+                Ok(result) => result,
+                Err(_) => Err("loopback gRPC server deadline exceeded".into()),
+            },
+        };
+        // H2 stream futures are owned by the existing application supervisor.
+        // Join their connection-local cancellation before fixture teardown.
+        scope.finish().await?;
+        result
+    }));
+    let result = tokio::time::timeout(
+        deadline,
+        crate::grpc::dispatch(request, address, exchange, deadline),
+    )
+    .await
+    .map_err(|_| "gRPC exchange deadline exceeded".to_string())
+    .and_then(|result| result);
+    finish_local_server(server, stop, result).await
+}
+
+#[cfg(feature = "grpc")]
+#[derive(Clone)]
+struct GrpcExecutor {
+    tasks: apikit::AppTasks,
+    cancel: apikit::core::CancellationToken,
+    active: Arc<std::sync::atomic::AtomicUsize>,
+    changed: Arc<tokio::sync::Notify>,
+    rejected: Arc<std::sync::atomic::AtomicBool>,
+    deadline: tokio::time::Instant,
+}
+
+#[cfg(feature = "grpc")]
+struct GrpcTaskScope {
+    executor: GrpcExecutor,
+}
+#[cfg(feature = "grpc")]
+impl GrpcTaskScope {
+    fn new(tasks: apikit::AppTasks, deadline: tokio::time::Instant) -> Self {
+        Self {
+            executor: GrpcExecutor {
+                tasks,
+                cancel: apikit::core::CancellationToken::new(),
+                active: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+                changed: Arc::new(tokio::sync::Notify::new()),
+                rejected: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                deadline,
+            },
+        }
+    }
+    async fn finish(&self) -> Result<(), String> {
+        self.executor.cancel.cancel();
+        tokio::time::timeout(Duration::from_secs(1), async {
+            while self
+                .executor
+                .active
+                .load(std::sync::atomic::Ordering::Acquire)
+                != 0
+            {
+                self.executor.changed.notified().await;
+            }
+        })
+        .await
+        .map_err(|_| "gRPC supervised stream cleanup exceeded its deadline".to_string())?;
+        if self
+            .executor
+            .rejected
+            .load(std::sync::atomic::Ordering::Acquire)
+        {
+            return Err("gRPC stream exceeded application task capacity".into());
+        }
+        Ok(())
+    }
+}
+#[cfg(feature = "grpc")]
+impl Drop for GrpcTaskScope {
+    fn drop(&mut self) {
+        self.executor.cancel.cancel();
+    }
+}
+
+#[cfg(feature = "grpc")]
+struct GrpcTaskLease(GrpcExecutor);
+#[cfg(feature = "grpc")]
+impl Drop for GrpcTaskLease {
+    fn drop(&mut self) {
+        self.0
+            .active
+            .fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+        self.0.changed.notify_one();
+    }
+}
+#[cfg(feature = "grpc")]
+impl<F> hyper::rt::Executor<F> for GrpcExecutor
+where
+    F: std::future::Future + Send + 'static,
+    F::Output: Send,
+{
+    fn execute(&self, future: F) {
+        self.active
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        let lease = GrpcTaskLease(self.clone());
+        let cancel = self.cancel.clone();
+        if self
+            .tasks
+            .spawn_until(
+                "cli.grpc.stream",
+                self.deadline,
+                move |owner_cancel| async move {
+                    let _lease = lease;
+                    tokio::select! {
+                        _ = owner_cancel.cancelled() => {},
+                        _ = cancel.cancelled() => {},
+                        _ = future => {},
+                    }
+                    Ok(())
+                },
+            )
+            .is_err()
+        {
+            self.rejected
+                .store(true, std::sync::atomic::Ordering::Release);
         }
     }
 }

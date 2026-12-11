@@ -16,6 +16,7 @@ async-trait = "0.1"
 
 [features]
 default = []
+grpc = ["apikit/grpc"]
 websocket = ["apikit/websocket"]
 sse = ["apikit/sse"]
 macros = ["apikit/macros"]

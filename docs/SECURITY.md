@@ -138,3 +138,27 @@ Cache/replay/304 authorize on every request; expiry is rechecked after dependenc
   [RELEASE-POLICY](RELEASE-POLICY.md). Rust API and OpenAPI checks complement
   source/behavior review. No merge, license change, tag or package publication is
   performed by this increment.
+
+## Optional gRPC boundary (ADR 0023)
+
+- Native generated Tonic services use the same configured verifier,
+  PrincipalContext, authorization policy, resource registry and operation owner.
+  Metadata and protobuf tenant/object fields remain untrusted inputs; shared
+  domain code checks authoritative resource context. Client timeouts only
+  tighten server deadlines. Cancellation does not prove external rollback.
+- Per-message codec bounds, finite request/task capacity and bounded producer
+  queues complement native HTTP/2 flow control. The request owner extends
+  through stream termination; supervised producers stop before resources.
+  These controls do not promise process-RSS, blocking-work or distributed quotas.
+- Framework outcomes remain categorical gRPC statuses/trailers, without JSON
+  problem/body/schema rewriting or automatic HTTP cache/idempotency. Native
+  application Status messages/details must already be redacted. Descriptors
+  are public contract metadata; never embed credentials or sensitive examples.
+- CLI gRPC exchanges contact owned loopback only and require write permission
+  plus an isolated factory. They retain existing SecretProvider references and
+  cleanup/report semantics. A gRPC OK status is checked independently of HTTP;
+  no observed HTTP status is fabricated when native Tonic does not expose it.
+- The built-in example uses plaintext HTTP/2. Production TLS/mTLS/proxy trust,
+  online revocation and sustained-load acceptance remain separate gates. This
+  adapter adds no reflection scanner or arbitrary external test target.
+  See [GRPC](GRPC.md) and [ADR 0023](adr/0023-grpc-transport.md).

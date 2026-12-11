@@ -64,6 +64,9 @@ pub struct CaseReport {
     pub teardown: Vec<StepReport>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub trace: Vec<apikit::TraceEvent>,
+    #[cfg(feature = "grpc")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub grpc: Option<crate::GrpcReport>,
 }
 
 impl CaseReport {
@@ -85,6 +88,8 @@ impl CaseReport {
             setup: Vec::new(),
             teardown: Vec::new(),
             trace: Vec::new(),
+            #[cfg(feature = "grpc")]
+            grpc: None,
         }
     }
 
@@ -194,6 +199,18 @@ impl TestReport {
                 }
                 if let Some(hint) = case.hint {
                     reasons.push(hint.into());
+                }
+                #[cfg(feature = "grpc")]
+                if let Some(grpc) = &case.grpc {
+                    reasons.push(format!(
+                        "gRPC {} expected_code={} actual_code={} response_messages={}",
+                        grpc.kind,
+                        grpc.expected_code,
+                        grpc.actual_code
+                            .map(|code| code.to_string())
+                            .unwrap_or_else(|| "-".into()),
+                        grpc.response_messages,
+                    ));
                 }
                 if !case.setup.is_empty() || !case.teardown.is_empty() {
                     reasons.push(format!(

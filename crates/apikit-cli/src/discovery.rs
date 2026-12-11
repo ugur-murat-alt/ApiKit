@@ -17,6 +17,11 @@ pub(crate) fn extend(
         .map(|case| case.id.clone())
         .collect::<std::collections::BTreeSet<_>>();
     let inventory = runner::inventory(api, suite, true)?;
+    #[cfg(feature = "grpc")]
+    let inventory = {
+        crate::grpc::validate_inventory(api, &inventory, _services)?;
+        crate::grpc::complete_inventory(api, inventory, _services, true)?
+    };
     let endpoints = api.endpoints();
     let mut tests = inventory
         .cases
@@ -54,6 +59,17 @@ pub(crate) fn extend(
                 entry["exchange_registered"] = json!(exchange.is_some());
                 entry
             };
+            #[cfg(feature = "grpc")]
+            let entry = {
+                let mut entry = entry;
+                if let Some(exchange) = _services.grpc_exchanges.get(&case.id) {
+                    let report = exchange.pending_report();
+                    entry["transport"] = json!("grpc");
+                    entry["negative"] = json!(report.expected_code != 0);
+                    entry["grpc"] = json!(report);
+                }
+                entry
+            };
             entry
         })
         .collect::<Vec<_>>();
@@ -78,6 +94,7 @@ pub(crate) fn extend(
             {"name": "migrate-sqlite", "compiled": cfg!(feature = "migrate-sqlite")},
             {"name": "websocket", "compiled": cfg!(feature = "websocket")},
             {"name": "sse", "compiled": cfg!(feature = "sse")},
+            {"name": "grpc", "compiled": cfg!(feature = "grpc")},
         ],
         "guide": "docs/AGENT-GUIDE.md",
     });

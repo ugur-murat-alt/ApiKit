@@ -7,6 +7,14 @@ Individual PR CI and combined-branch CI are recorded separately in [VERIFICATION
 
 ## Fast endpoint feedback
 
+Optional gRPC exchanges reuse this runner through `RunnerServices` and typed
+`GrpcExchange` bindings. They require `--local`, `--allow-write` and an isolated
+application factory, and execute native Tonic HTTP/2 calls. The additive `grpc`
+report contains the observed native code; `actual` HTTP status remains absent
+when the Tonic client does not expose it. See [GRPC](GRPC.md) for all four RPC
+forms, descriptor export and the shared REST/gRPC example. Existing HTTP fixture
+and report meanings are unchanged.
+
 Build the application once, then invoke its binary directly for repeated checks.
 The installed `apikit --bin quickstart ...` launcher also works, but performs an incremental Cargo build first.
 
