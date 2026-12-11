@@ -633,9 +633,9 @@ fn machine_report(bytes: &[u8], code: u8) -> Result<Value, LaunchError> {
         )
     })?;
     if !report.is_object()
-        || !report["command"]
+        || report["command"]
             .as_str()
-            .is_some_and(|command| !command.trim().is_empty())
+            .is_none_or(|command| command.trim().is_empty())
         || report["report_version"] != 1
         || report["exit_code"] != code
         || report["ok"] != (code == 0)

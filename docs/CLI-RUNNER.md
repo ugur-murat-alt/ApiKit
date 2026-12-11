@@ -43,6 +43,8 @@ On Windows, use the corresponding `target\debug\quickstart.exe` path and shell q
 | `jobs list --json` (feature `jobs`) | Actual registered typed job contracts and policies; no resource/worker start |
 | `jobs test NAME --input FILE --allow-write --json` (feature `jobs`) | One real isolated job, terminal-state/result assertions and explicit application shutdown |
 | `jobs status --report FILE --json` (feature `jobs`) | Redacted saved job-test snapshot with `live: false`; no cross-process query |
+| `outbox list --json` (feature `outbox`) | Static installed storage/destination policy; no resource I/O or dispatch |
+| `outbox status --limit 50 --json` (feature `outbox`) | Bounded current persisted metadata from the registered store; resource startup/shutdown, no claims or dispatch |
 
 `call` and `test` accept `--local`: real HTTP/1 over a newly bound `127.0.0.1` port.
 The CLI owns one connection and its handler/body future, disables redirects/proxies/keep-alive, and joins cleanup before normal return.
@@ -659,3 +661,31 @@ report v1, nonzero failure/skip exits and cleanup evidence remain authoritative.
 provide corrective configuration guidance. Event workers share the configured
 application TaskSupervisor capacity with polling and other tasks. Details,
 outcome definitions and retry/replay limits are in [EVENTS-WEBHOOKS](EVENTS-WEBHOOKS.md).
+
+## Transactional outbox (ADR 0026)
+
+Enable CLI `outbox` alongside the facade's storage feature. `outbox list` and
+`discover` report static configuration; registration does not read storage.
+`outbox status --limit N --timeout-ms M --json` builds the registered resources,
+reads a bounded metadata snapshot and always awaits application shutdown.
+Build creates an inert outbox handle, so this command, `doctor` and health
+checks do not claim or deliver existing records. Only explicit application
+activation through `RunningApi::start_outbox` or `AppState::start_outbox` starts
+workers.
+
+Status accepts a limit of 1..=256 and an observation timeout of 1..=60,000 ms;
+existing resource startup/shutdown deadlines remain separate. No free DSN,
+automatic migration, event payload, tenant identity or raw backend error is
+accepted/emitted. The v1 report carries `source: "registered_store"`,
+`snapshot: true`, `live: true`, `complete_inventory: false`, `executed: false`
+and `delivery_started: false`. `live` describes the storage read during this
+invocation, not a continuous monitor. Failed reads and cleanup exit 3; missing
+configuration or invalid bounds exit 2; invalid static application contract
+exits 1. A cleanup failure preserves a successfully observed snapshot.
+
+The existing fixture runner remains the test mechanism for real PostgreSQL
+transactions and destination acknowledgement. Disposable-resource selection,
+factory isolation and `--allow-write` remain required for writes. Assertions
+must distinguish committed row state, local queue admission, actual handler
+completion and receiver acknowledgement. A status-only query does not establish
+business correctness or crash recovery. [Usage and delivery contract](OUTBOX.md).

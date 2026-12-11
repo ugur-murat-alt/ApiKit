@@ -699,7 +699,7 @@ pub(crate) async fn run_with_api_services_detailed(
                 continue;
             };
             let case_api = factory();
-            if !plan.read_only && !(options.allow_write && case_api.is_isolated_test()) {
+            if !(plan.read_only || options.allow_write && case_api.is_isolated_test()) {
                 plan.case
                     .runtime_error("application factory did not select isolated test resources");
                 cases.push(plan.case);

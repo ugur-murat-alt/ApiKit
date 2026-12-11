@@ -27,7 +27,12 @@ allow = [
 ]
 # https://docs.rs/crate/borrow-or-share/0.2.4/source/Cargo.toml.orig
 # The schema dependency declares MIT No Attribution, not SPDX MIT.
-exceptions = [{ crate = "borrow-or-share@0.2.4", allow = ["MIT-0"] }]
+exceptions = [
+    { crate = "borrow-or-share@0.2.4", allow = ["MIT-0"] },
+    # Product owner approved 2026-12-12: OpenDAL's transitive compile-time macro dependency.
+    # CC0 is not globally allowed; any other version requires separate review.
+    { crate = "tiny-keccak@2.0.2", allow = ["CC0-1.0"] },
+]
 
 [licenses.private]
 ignore = false

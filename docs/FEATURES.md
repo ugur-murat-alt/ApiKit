@@ -1,5 +1,43 @@
 # Feature inventory
 
+## Transactional outbox after PR #30 (ADR 0026)
+
+Default-disabled `outbox` and `outbox-postgres` add typed delivery records, an
+explicit storage protocol and native PostgreSQL implementation. The business
+change and outbox row share one SQLx transaction. Bounded workers use the
+existing TaskSupervisor, database leases/fences, persisted retry/outcome state
+and recovery. Dispatch requires explicit activation after build; discovery,
+health and bounded persisted status do not deliver work. Local queue admission
+is never promoted to durable acknowledgement. [OUTBOX](OUTBOX.md) and
+[ADR 0026](adr/0026-transactional-outbox.md) define conditional at-least-once
+delivery, duplicate/unknown outcomes and the receiver's idempotency boundary.
+Current-candidate verification remains separate from implementation status.
+
+## Optional object storage after PR #30
+
+[ADR 0027](adr/0027-object-storage.md) and [OBJECT-STORAGE](OBJECT-STORAGE.md)
+describe the default-disabled provider-neutral contract and native OpenDAL S3 adapter.
+The managed handle applies verified tenant scope, explicit permissions,
+streamed byte limits, finite concurrency/memory, sequential multipart cleanup,
+the existing resource/operation lifecycle and safe GET capability issuance.
+S3 presigned PUT fails closed because no exact-length native capability contract
+is verified. The working file API and disposable native-service runner use
+the existing CLI and verification semantics; static discovery is not a service
+probe. Current execution evidence and unavailable checks remain in VERIFICATION,
+separately from unmeasured productivity/runtime targets.
+
+## Static plugin interface after PR #30
+
+[ADR 0028](adr/0028-static-plugin-interface.md) adds the optional `plugins`
+feature and typed static registration over the existing API builder. Public
+metadata describes identity, semantic versions, capabilities, prerequisite
+plugins and required features; invalid combinations fail before resource I/O.
+Resource Lifecycle and TaskSupervisor remain the owners. Additive CLI plugin
+inventory and safe diagnostics support downstream developers and coding
+agents; [the guide](PLUGINS.md) and
+[external examples](../examples/external-plugins/README.md) describe real use.
+Exact-head execution remains separate in [VERIFICATION](../VERIFICATION.md).
+
 ## Combined ADR 0023 / 0024 / 0025 candidate
 
 Native gRPC, jobs, events and signed webhooks share the existing resource/task
@@ -22,7 +60,8 @@ retain missed, inconclusive and unverified target outcomes.
 the existing application TaskSupervisor. Queue, workers, schedules and retained
 outcomes are bounded; registrations do not execute jobs. Delivery is volatile
 and process-local. Persistence is a separate explicit adapter boundary; no
-durable backend or Transactional Outbox is supplied. The Event Bus composes
+durable job backend is supplied. The separate ADR 0026 outbox does not change
+that volatile job contract. The Event Bus composes
 through ADR 0025. [JOBS](JOBS.md)
 defines scheduling, failure, overlap and CLI guarantees. Exact-head evidence
 remains in VERIFICATION, separately from capability implementation.
@@ -111,13 +150,13 @@ The measured 7.43% infrastructure-code reduction at that checkpoint did not meet
 | Pagination / filtering / sorting | Implemented bounded slice | Compatible offset helpers; typed bounded cursors with scope/version/order, unique final sort field, strict overfetch progress and typed filter validators (ADR 0015) | Application owns SQL, authorization, collation, comparator correctness and snapshot isolation; unsigned cursors are not trusted identity |
 | Observability | Partial | Bounded request/dependency catalogs, counters/active/outcomes/errors, histograms and cumulative P50/P95/P99 upper-bound estimates; SQL acquisition/transaction/pool, CacheAside hit/miss/store/invalidation, resilience attempts/state and finite traffic observations; optional Prometheus and OTel API instruments, shared OperationContext W3C context and explicit native span helper (ADR 0013) | No metrics server/global provider/exporter worker; raw-driver calls require explicit instrumentation; no exact rolling percentiles, CPU/RAM collector or performance claim |
 | Audit trail | Partial | Verified-principal actor factory preserving issuer/tenant boundaries, bounded vocabulary, default redaction/trace, v1 record/persistence contract, sink-free or trail-policy preparation (ADR 0020), fail-fast delivery and existing deadline/lifecycle ownership | Preparation is not delivery/durability; app persists inside its business transaction; retention, isolation and integrity remain app-owned; no default store, queue or retries |
-| Discovery / agent workflow | Implemented bounded slice | Versioned `Api::inventory` and `discover --json`: resources, actual compiled features, resolved policies, headers/OpenAPI schemas, typed jobs and runner fixtures; actionable check/doctor diagnostics | Static metadata is not health/coverage evidence; no runtime credentials or concrete test payloads; see ADRs 0021/0024 |
-| Embedded CLI / reports | Partial | `contract snapshot/breaking/sdk`, `discover/routes/check/doctor/health/openapi/call/trace/test/serve/migrate`, optional `jobs list/test/status`; additive v1 envelopes, stable exits, phase evidence; skipped/empty/unprobed outcomes stay incomplete | Business-rule correctness is not implied by status/schema checks; saved job status is explicitly non-live |
+| Discovery / agent workflow | Implemented bounded slice | Versioned `Api::inventory` and `discover --json`: resources, actual compiled features, resolved policies, headers/OpenAPI schemas, typed jobs, outbox definitions, optional static plugins and runner fixtures; actionable check/doctor diagnostics | Static metadata is not health/coverage evidence; no runtime credentials or concrete test payloads; see ADRs 0021/0024/0028 |
+| Embedded CLI / reports | Partial | `contract snapshot/breaking/sdk`, `discover/routes/check/doctor/health/openapi/call/trace/test/serve/migrate`, optional `jobs list/test/status` and `outbox list/status`; additive v1 envelopes, stable exits, phase evidence; skipped/empty/unprobed outcomes stay incomplete | Business-rule correctness is not implied by status/schema checks; saved job status is explicitly non-live; outbox status reads a bounded persisted snapshot without activating dispatch |
 | Fixture / response runner | Partial | Strict fixture v1, shared SecretProvider and legacy env flags, negative requests through real middleware, per-case factory, bounded isolated setup/teardown request steps, schema/header/JSON assertions and retained phase/cleanup evidence | Factory must select disposable resources; ADR 0021 supplies explicit PostgreSQL schema owner/setup with commit fencing; SQLite uses existing in-memory resources; arbitrary hooks/all-backend rollback are not supplied |
 | Local / live / changed / watch modes | Partial | Owned loopback; named authorized read-only live HTTP(S) with origin/path bounds, no redirect/proxy/retry; in-process trace; explicit complete changed map with full fallback; serial fresh-build watch/dev; accumulated content changes reuse the conservative selector | Production TLS/provider acceptance, remote writes, native file events, compiler-derived maps and outside-workspace watching |
 | CLI generator / build / dev / migrate | Implemented bounded slice | `new/add/generate`; minimal/SQL/enterprise profiles; exact Cargo-artifact build and owned dev reload; offline migration plan, read-only ledger status and explicitly confirmed dev/test apply via native SQLx | Generated-project customization beyond managed module files is app-owned; no production apply, down/reset or process-tree containment; bench delegates to the existing local harness |
 | Performance measurement | Implemented bounded slice | Existing isolated Axum/APIKit workspace and paired base/head CI; balanced repeated trials and paired effect intervals, full-body latency/throughput/errors, CPU/RSS, DHAT and separate instruction profiles, build/binary/dependency provenance; active API-key, Moka data-cache, private SQLite and bounded schema fixtures (ADR 0017) | Dedicated-runner acceptance, remote DB/cache and JWT/OIDC operational scenarios, open-loop overload and production-duration soak; exact executed results in PERFORMANCE/VERIFICATION |
-| Test harness / fault simulation | Partial | Deterministic resource/request/CLI and data/resilience regressions; SQLite, explicit PostgreSQL/MySQL/Redis/Valkey service jobs, 40 facade feature configurations, three CLI driver checks and Linux/Windows generated-project acceptance, plus bounded lifecycle soak and dedicated contract/SDK and performance CI, cross-module identity/traffic/deadline/metrics, isolated authentication/telemetry regressions and trybuild | Automatic property/fault generation, transactional fixtures, comprehensive stress/soak |
+| Test harness / fault simulation | Partial | Deterministic resource/request/CLI and data/resilience regressions; SQLite, explicit PostgreSQL/MySQL/Redis/Valkey service jobs, 49 facade feature configurations, three CLI driver checks and Linux/Windows generated-project acceptance, plus bounded lifecycle soak and dedicated contract/SDK and performance CI, cross-module identity/traffic/deadline/metrics, isolated authentication/telemetry regressions and trybuild | Automatic property/fault generation, transactional fixtures, comprehensive stress/soak |
 | SDK generation | Partial | Contract-scoped pinned OpenAPI Generator Rust/TypeScript adapters; CI compiles and exercises actual generated clients against owned quickstart, including IDs above i32, typed headers and referenced optional scalar/enum queries (ADRs 0015/0021) | Full OpenAPI 3.1 shapes, other languages, publication and consumer acceptance; TypeScript number cannot represent all u64 values |
 | Security / release stability | Implemented bounded slice | Defensive owned-source threat model; raw-JSON known-secret redaction; production live HTTPS; native TLS provider ownership; Rust 1.95.0/MSRV inheritance, strict warnings, audit/deny and Rust API compatibility CI; SemVer/deprecation/disclosure policy and explicit unpublished 0.3 native SQLx boundary (ADR 0018) | Current-head evidence in VERIFICATION; documented advisory exceptions, real TLS/issuer/proxy acceptance, behavioral compatibility and publication decision remain open |
 | WebSocket / SSE | Implemented bounded first slice; broader area partial | Independent opt-in features, typed JSON callbacks, verified tenant context, separate handshake/session budgets, bounded connections/queues/serialization, native heartbeat, idle/expiry, supervised shutdown, finite metrics and real local CLI exchanges (ADR 0022) | HTTP/1 WS only; production TLS/proxy/load, online revocation, per-message domain quotas, replay and message schema/SDK export remain open; [guide](REALTIME.md) |
@@ -126,8 +165,9 @@ The measured 7.43% infrastructure-code reduction at that checkpoint did not meet
 | Events / local publish-subscribe | Implemented bounded first slice; broader area partial | Opt-in typed versioned envelopes, explicit registered subscriptions, bounded atomic local fan-out admission, finite queue/consumer budgets, shared OperationContext/PrincipalContext and application TaskSupervisor; static discovery (ADR 0025) | Process-local queues; acceptance is not handler success; no automatic local retry/deduplication, durable replay, transaction coupling or exactly-once guarantee |
 | Webhooks | Implemented bounded first slice; broader area partial | Optional proven-library signing/raw-body verification, SecretProvider, existing managed HTTP egress and ResilienceManager, delivery outcomes and bounded receiver deduplication (ADR 0025) | Process-local delivery/dedup state; remote effects can be uncertain after timeout; production TLS/interoperability, persisted delivery ledger and transactional completion remain open |
 | External messaging adapters | Contract implemented; native adapters planned | Transport-neutral versioned event/envelope and explicit delivery contract reusable by optional integrations | No Kafka/NATS/RabbitMQ/Redis Streams driver, broker, consumer-offset store or distributed delivery guarantee is installed |
-| Transactional outbox / object storage | Planned | No transactional dispatcher or object-storage adapter | Separate transaction, delivery and lifecycle guarantees; next workstream |
-| Plugin interface | Planned | No runtime plugin loader | Compile-time trait registration first |
+| Transactional outbox | Implemented bounded first slice; broader area partial | Optional typed records/storage contract, same-transaction native PostgreSQL insertion, bounded supervised consumers, lease/fencing, persisted delivery/retry/unknown state, restart recovery and completion-aware local/webhook destinations; static discovery and read-only persisted CLI status (ADR 0026) | Conditional at-least-once delivery; duplicates and uncertain effects possible; no exactly-once, global ordering, automatic retention/reconciliation or durable job scheduler; production HA/soak and matched performance/productivity remain unverified; [guide](OUTBOX.md) |
+| Object storage | Implemented bounded first slice; broader area partial | Optional neutral adapter contract and native OpenDAL S3 client, verified tenant/permission scope, streaming exact byte limits, finite operation/buffer/list/multipart budgets, owned native-writer abort cleanup, shared resource/secret/deadline/resilience/metrics, GET presigning, CLI discovery and file API example (ADR 0027) | S3 presigned PUT unsupported until exact-length enforcement is verified; direct URLs bypass process quotas; bucket lifecycle required for crash/unknown-ID cleanup; no durable journal, ownership database or exactly-once writes; production IAM/TLS/provider/load and measured efficiency remain open |
+| Plugin interface | Implemented bounded first slice; broader area partial | Default-disabled `plugins`; typed Rust Plugin/PluginRegistrar, explicit identity/version/capability metadata, dependency-first compatibility and feature checks, typed outbox and managed object storage registration, existing resource/route/policy/adapter composition, shared lifecycle/task ownership, CLI inventory/diagnostics and external consumer examples (ADR 0028) | Trusted compiled application code; no sandbox, dynamic loading, stable binary ABI, hot replacement or remote installation; behavioral compatibility and candidate execution require tests; runtime/productivity measurements remain unverified |
 
 ## Workspace boundary
 
@@ -150,4 +190,4 @@ lockfile. It adds no root workspace member or default feature dependency. Its
 shared domain crate exists specifically to hold business logic identical for
 the APIKit and raw Axum consumers; generated SDK consumers remain separate.
 
-Current members: `apikit-core`, `apikit`, `apikit-cli`, `apikit-macros`, the `quickstart` example and an actual renamed-dependency macro fixture (`renamed-macro-fixture`). Core stays transport-independent; optional facade adapters use feature flags; CLI is an optional consumer of the same public app/router/lifecycle. Prefer modules before crates. Split only for feature isolation, compile-time macros, public API or clear ownership; do not add empty crates to match future roadmap names.
+Current members: `apikit-core`, `apikit`, `apikit-cli`, `apikit-macros`, the `quickstart` example, an actual renamed-dependency macro fixture (`renamed-macro-fixture`) and the downstream `apikit-external-plugins` example. The plugin example uses public APIKit contracts and optional native cache composition; it adds no default facade dependency. Core stays transport-independent; optional facade adapters use feature flags; CLI is an optional consumer of the same public app/router/lifecycle. Prefer modules before crates. Split only for feature isolation, compile-time macros, public API or clear ownership; do not add empty crates to match future roadmap names.

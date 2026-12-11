@@ -16,8 +16,13 @@ async-trait = "0.1"
 
 [features]
 default = []
+object-storage = ["apikit/object-storage"]
+object-storage-s3 = ["apikit/object-storage-s3"]
+plugins = ["apikit/plugins"]
 jobs = ["apikit/jobs"]
 events = ["apikit/events"]
+outbox = ["apikit/outbox"]
+outbox-postgres = ["apikit/outbox-postgres"]
 webhooks = ["apikit/webhooks"]
 grpc = ["apikit/grpc"]
 websocket = ["apikit/websocket"]

@@ -1,5 +1,364 @@
 # APIKit verification
 
+## Integrated ADRs 0026–0028 (2026-12-12)
+
+The integration joins main `e07133b`, #31 `84b8867`, #32 `8f31d5e` and
+#33 `6118745`. The first two source heads each passed five PR workflows.
+The third had no PR runs. Use the integration PR for exact-head remote
+results across all five workflows, including Windows, audit and real-base
+SemVer. The source sections below are historical evidence.
+
+Local Linux checks during integration:
+
+- Locked workspace resolution changed zero packages. All 23 normal/build
+  graph checks passed, including plugins with provider-neutral and native
+  storage/outbox combinations. Version-aware transport checks are preserved.
+- Native cargo-deny 0.22.3 passed advisories, licenses, bans and sources for
+  both locked all-feature manifests (workspace and orders reference). The
+  policy check passed. Only tiny-keccak 2.0.2 has the approved CC0 exception.
+- Rust 1.95.0 checked minimal facade, all workspace targets/features,
+  benchmark and reference workspaces. The reference graph reported two
+  dead-code warnings for the existing traffic CacheBackend. Stable 1.100.1
+  initially rejected two deprecated storage atomic calls. After replacing
+  fetch_update with try_update, workspace all-target all-feature Clippy
+  with warnings denied and workspace formatting passed.
+- The outbox runtime suite passed 15 tests including two integrated plugin
+  cases. They exercise S3 client startup with synthetic secrets and a test
+  outbox store, explicit activation, shutdown and duplicate rejection.
+  This suite does not establish database durability or S3 service behavior.
+- Separately, disposable PostgreSQL 16.4 passed 13 outbox integration tests
+  and verify-outbox.py. Pinned Garage passed three native S3 tests and eight
+  loopback file API cases. Both object and pending-upload inventories were
+  empty after cleanup. The external plugin cache example passed
+  verify-plugins.py including discovery, check, health and fixture execution.
+
+These checks do not establish atomicity across PostgreSQL and S3, production
+acceptance, or matched performance and productivity targets.
+
+## Transactional Outbox — candidate after PR #30
+
+Local verification date: 2026-12-11. Base main:
+`e07133b43df0f1213b2bb47bf697601711cdff04`; branch:
+`feat/transactional-outbox-20261211`. This section records the implementation
+before its single publication commit; it does not reuse the prior integration's
+CI results as evidence for the new source.
+
+Environment: Linux x86_64, Rust/Cargo 1.100.1, PostgreSQL 17.12 on a disposable
+loopback service with `fsync` and `synchronous_commit` enabled. Compilation used
+`CARGO_BUILD_JOBS=4 CARGO_PROFILE_DEV_DEBUG=0`; all Cargo commands used the
+committed lockfile. PostgreSQL fixtures created isolated schemas and removed
+them through the existing fixture lifecycle.
+
+| Executed local gate | Observed result |
+|---|---|
+| `cargo test --locked -p apikit -p apikit-cli --no-default-features --all-targets` | 255 passed; 1 explicitly ignored soak test |
+| `cargo test --locked -p apikit --no-default-features --features outbox --test outbox_runtime` | 12 passed |
+| `cargo test --locked --workspace --all-targets --all-features --no-fail-fast` | 734 passed; 27 explicitly ignored service/soak tests |
+| Real PostgreSQL tests from that final all-feature build: `postgres_service_smoke`, `postgres_service_transaction`, `sql_fixtures`, `outbox_postgres`, explicitly selecting `--ignored` | 20 passed, including all 13 new outbox tests |
+| Isolated CLI `outbox` library and integration test run | 58 library + 4 integration tests passed; these overlap the whole-workspace lane |
+| Built `quickstart --example transactional_outbox --features outbox-postgres`; `python3 scripts/verify-outbox.py --binary target/debug/examples/transactional_outbox` | Passed static commands, write opt-in rejection, 2 real CLI fixtures and end-to-end durable delivery/demo |
+| `cargo clippy --locked --workspace --all-targets --all-features -- -D warnings` | Passed |
+| `cargo fmt --all --check`, `git diff --check`, `cargo update --workspace --locked` | Passed; no lockfile change |
+| `python3 scripts/check-grpc-feature-isolation.py` | 16 dependency graphs passed; default and protocol-only outbox do not pull SQLx |
+
+The new PostgreSQL cases execute actual business/outbox commit and rollback,
+pre-commit invisibility, immutable deduplication, concurrent capacity and claims,
+lease renewal/expiry, stale fencing, cross-namespace/schema lease rejection,
+unknown/retry/exhaustion state, fresh-connection restart recovery, bounded
+retention, cancellation and existing typed transaction error precedence. The
+expiry regression waits on a real row lock before checking database time.
+Runtime tests distinguish volatile admission from completed handlers, exercise
+lost webhook responses, partial failures, panic/cancellation, partial task
+admission, aggregate jobs/events/outbox capacity, inert build/status and resource
+shutdown ordering. The example proves a receiver-side durable deduplication row
+and business effect before asserting persisted outbox acknowledgement.
+
+Development failures were fixed before the passing final runs: an initial
+PostgreSQL invocation could not reach a service started in a different execution
+session; the corrected gate owns service startup/tests/shutdown in one session.
+The first example smoke exposed a missing direct `fixture-database` dependency
+in its scoped resource; it was declared explicitly and the real smoke rerun.
+An intermediate all-feature capacity test used an invalid empty jobs definition;
+the fixture now registers an actual job. Strict Clippy rejected a manual
+divisibility expression; its standard-library equivalent was applied and both
+Clippy and whole-workspace tests rerun. None of these failed attempts is counted
+as a pass, and no assertion, quality gate or required service test was removed.
+
+The all-feature lane's 27 ignored cases include the 20 PostgreSQL cases executed
+separately above. The remaining 5 Redis/Valkey cases, 1 MySQL case and 1 lifecycle
+soak were not executed locally. Windows, actual Rust 1.95 MSRV, cargo-audit,
+cargo-deny/license checks, cargo-semver-checks, generated Rust/TypeScript SDK
+acceptance, the full orders reference deployment and performance/productivity
+benchmarks are also **unverified for this candidate**. Source inspection,
+unchanged dependency locks and passing Linux tests do not replace those gates.
+No performance, HA/failover or production acceptance claim is made.
+
+The existing PostgreSQL CI job now runs the real outbox tests and example;
+isolated feature coverage adds `outbox` and `outbox-postgres`. Existing gates
+remain enabled and unchanged in meaning. Remote exact-head CI results must be
+observed on the PR; this pre-publication record claims no remote pass and no
+budget-blocked job as successful. No intermediate publication or CI rerun was
+used for the local implementation work.
+
+## Object storage license decision — 2026-12-12
+
+The product owner explicitly approved the exact package
+`tiny-keccak@2.0.2` for its CC0-1.0 license. `deny.toml` now contains that
+narrow license exception only; the general allow list and all existing
+advisory, source, ban, security, compatibility and test gates remain intact.
+APIKit's own license and the provider implementation/dependency locks are
+unchanged. The prior root cargo-deny failure below remains historical
+evidence, not a success. This policy/documentation commit has no new native
+cargo-deny or remote CI result. To conserve the limited CI budget, the draft
+source PR does not request a separate CI cycle; the integrated PR must
+execute the full existing gates, including the native license check and
+real S3 fixture, without skipping CI. Do not treat this approval as a test
+pass or merge authorization.
+
+## Bounded optional object storage — ADR 0027 (2026-12-11)
+
+Base main: merged PR #30,
+`e07133b43df0f1213b2bb47bf697601711cdff04`.
+Branch: `feat/object-storage-20261211`. This candidate adds the provider-neutral
+managed storage contract, optional Apache OpenDAL 0.59.5 S3 integration,
+tenant-scoped streaming file API, existing-resource lifecycle integration and
+an owned real-service acceptance fixture. Earlier sections remain historical;
+their CI results are not evidence for this candidate.
+
+### Local source and real-service verification
+
+The actual compiler is **Rust 1.95.0** (`59807616e`, 2026-04-14), with
+`RUSTUP_TOOLCHAIN=1.95.0` explicitly selected, on Linux x86-64. The final
+workspace checks use `CARGO_PROFILE_DEV_DEBUG=0`, `CARGO_PROFILE_TEST_DEBUG=0`,
+`CARGO_PROFILE_DEV_STRIP=symbols`, `CARGO_PROFILE_TEST_STRIP=symbols`,
+`CARGO_INCREMENTAL=0` and `CARGO_BUILD_JOBS=4` to fit the host's finite disk.
+These change generated debug artifacts; they do not disable assertions, alter
+feature coverage or change test expectations.
+
+| Executed check | Observed result |
+|---|---|
+| `cargo fmt --all --check`; `git diff --check` | PASS |
+| `cargo test --locked --workspace --all-targets` | PASS: 400 passed, 0 failed, 1 ignored |
+| `cargo test --locked --workspace --all-targets --all-features` | PASS: 741 passed, 0 failed, 17 ignored |
+| `cargo clippy --locked --workspace --all-targets --all-features -- -D warnings` | PASS on actual Rust 1.95.0 |
+| `cargo test --locked -p quickstart --example object_storage --features object-storage`; matching strict example Clippy | PASS: 2 passed, 0 failed; strict Clippy passed with only the example feature |
+| Neutral storage `cargo test --locked -p apikit --no-default-features --features object-storage --lib` | 24 passed, 0 failed, including 15 storage contracts |
+| `python3 scripts/check-grpc-feature-isolation.py` | PASS: 15 normal/build feature graphs; default/neutral exclude the S3/reqsign/reqwest 0.13 graph |
+| `python3 scripts/run-object-storage-tests.py --allow-write --service garage` | PASS: 3/3 real S3 tests; check/discover valid JSON; CLI 8/8, 0 skipped/runtime errors; native mc found 0 objects and 0 incomplete uploads |
+| CI YAML / tracked Cargo files | Duplicate-key-rejecting YAML parse passed; all 21 tracked manifests/locks parsed as TOML |
+
+The normal all-feature suite visibly ignores external-service and soak tests.
+The three S3 tests are executed separately by the real-service runner; other
+ignored PostgreSQL/MySQL/Redis/Valkey and load-soak tests are not reported as
+passing. The new storage cases cover permission/tenant/key/cursor boundaries,
+exact upload length, chunk and shared-buffer admission, bounded part/receipt
+state, caller-future drop, cleanup retention/recovery, download body ownership,
+deadline/shutdown, mutation uncertainty, explicit read retry and capability TTL.
+The S3 unit tests also check native writer-table bounds, receipt/key integrity,
+endpoint configuration and credential/provider diagnostic redaction. Discovery
+does not resolve credentials or expose the endpoint, bucket or secret references.
+The CLI masks native signature-bearing URLs in successful reports and failures.
+
+The committed fixture uses **Garage 2.6.0**, a real upstream S3 service, with a
+new loopback-only process, temporary data, random credentials and an owned
+bucket. Its binary SHA-256 is pinned in the runner after an official HTTPS
+download; no separately published vendor checksum/signature verification is
+claimed. Pinned native `mc` independently checks objects and incomplete uploads
+after the Rust and API suites. No external or production bucket is used. The
+tests include an 11 MiB + 13 byte multipart transfer, actual presigned GET,
+stream-content validation, tenant/pagination isolation and abort after multiple
+native parts. The API suite includes an authenticated positive PUT with actual
+GET readback and DELETE cleanup, plus negative length/authentication cases.
+
+### Dependency review and unresolved license gate
+
+The [dependency evidence summary](docs/evidence/object-storage-dependencies.json)
+records current lockfile hashes, tool provenance, package/MSRV inventory and
+the actual failed gate. Root and benchmark locks include the isolated optional
+graph: **48 new package/version entries**, 405 to 453 in the root lock, with no
+change to the project's Rust 1.95.0 or MIT OR Apache-2.0 contracts. The highest
+declared MSRV among the new packages is 1.91; actual compilation above is the
+stronger Linux product check. Existing public reqwest 0.12 types are unchanged.
+
+Pinned cargo-audit **0.23.0** and cargo-deny **0.22.3** were obtained from official
+release assets with their release SHA-256 digests verified. Audit used RustSec
+database commit `9af89d8dc6de67777f9d58b78106c8add835ea2b`, updated on
+2026-12-11, containing 1,641 advisories.
+
+| Dependency check | Observed result |
+|---|---|
+| All five tracked Cargo lockfiles, `cargo audit --json` with warnings denied | PASS: 0 vulnerabilities, 0 warnings in each |
+| Root `cargo deny --locked --all-features check advisories licenses bans sources` | **FAIL, exit 4: license gate rejects `tiny-keccak 2.0.2`, `CC0-1.0`** |
+| Root deny advisories / bans / sources | PASS; existing allowed duplicate-version warnings remain visible |
+| Reference workspace deny, same four gates and root policy | PASS |
+| `scripts/security/check-policy.py`; product/reference dependency and license exports | PASS; no exception or policy change |
+
+The mandatory parent chain is OpenDAL S3 → reqsign-aws-v4 → reqsign-aws-core →
+rust-ini → ordered-multimap → dlv-list → const-random → const-random-macro →
+tiny-keccak. Disabling default features does not remove that chain. No broad
+CC0 allowance, per-crate exception, dependency fork or alternative signer was
+added. **The candidate remains blocked for merge pending the product owner's
+license decision under AGENTS.md and the existing deny.toml policy.** A clean
+advisory audit is not a clean license gate.
+
+### Failures and correction history
+
+- The initial `object_store 0.14.2` candidate was rejected by the existing audit
+  policy for mandatory chrono/humantime advisories RUSTSEC-2026-0543 and
+  RUSTSEC-2026-0542. It was replaced with OpenDAL; its earlier tests are not
+  carried forward as replacement-provider evidence.
+- Earlier full-workspace attempts exhausted this host's disk while linking;
+  one low-debug attempt still retained the old generated artifacts. These
+  exited unsuccessfully before a complete test result. Only this checkout's
+  generated `target/debug` was removed; source and failure/audit evidence were
+  retained. The clean artifact profile above then completed the suite.
+- A later post-lint workspace verification session was interrupted after
+  compilation began. Its exit code and test result were unavailable, so that
+  attempt is recorded as interrupted/unknown, not passing. Its partial log was
+  retained separately before the complete final run in the table above.
+- The neutral test's invalid tenant fixture was corrected to a structurally
+  valid tenant. The public tenant validation rule was retained. Multipart
+  memory/counter/cleanup-order corrections have dedicated regressions.
+- The first API suite correctly returned exit 2 for a missing positive PUT
+  test (7 passed, 1 skipped). A real PUT/readback/cleanup fixture was added;
+  no runner skip rule or exit contract was relaxed.
+- Final source review found that one valid native HTTP frame could exceed the
+  storage chunk limit. The example now lazily slices that frame without copying
+  or polling ahead. Its two scoped regressions verify native oversized-frame
+  input, exact bytes/order/EOF, shared backing pointers and error termination;
+  the generic storage limit remains unchanged. The final full workspace run
+  includes these tests, followed by the isolated example checks and final real
+  service fixture; earlier example evidence is not used as a substitute.
+- This host could not start MinIO because its native netlink call is denied;
+  an exploratory SeaweedFS fixture likewise required a denied Unix socket.
+  Neither is passing evidence. The committed Garage fixture uses the host's
+  available TCP facilities and passes without relaxing host restrictions.
+- Rustfmt differences and a YAML plain-scalar error ending in
+  `object_storage::` were corrected before the final checks. The YAML command
+  now uses a block scalar; assertions and command selection are unchanged.
+- Strict Rust 1.95 Clippy found six existing `nonminimal_bool` expressions in
+  managed HTTP and CLI validation/authorization code. Equivalent De Morgan and
+  `is_none_or` forms preserve the same rejection conditions. No lint allow or
+  security-policy relaxation was introduced; final workspace tests include
+  these corrections.
+- `crates/apikit-cli/tests/ci_workflows.py` stopped at its missing built-launcher
+  prerequisite before assertions. That separate generated-project/launcher
+  workflow suite was not rerun or counted as passing.
+
+### Remaining verification and operating boundaries
+
+The initial draft commit explicitly uses `[skip ci]` to conserve the owner's
+limited CI budget while the known license decision blocks merge. Remote GitHub
+Actions are therefore **unverified**, not green; existing required gates and
+assertions are unchanged. In particular, Windows, latest-stable execution,
+Rust 1.100.1/cargo-semver-checks 0.52.0 against the actual PR base, complete
+benchmark/reference/SDK jobs, production TLS/IAM and other S3 vendors remain
+unverified on this candidate. The new CI configuration adds two isolated
+feature lanes and one real Garage job; configuration alone is not execution.
+
+Presigned S3 **GET only** is supported. Presigned PUT fails closed because a
+native exact-size capability has not been verified; bounded managed upload is
+available. A pending native writer keeps its shared buffer reservation until
+confirmed cleanup. Unknown remote IDs and process death require provider-side
+incomplete-multipart lifecycle cleanup. Retained unpolled download streams can
+make shutdown return its deadline error. Buffer admission is not a process-RSS,
+native HTTP/TLS/control-plane-buffer or distributed bandwidth guarantee.
+No production readiness, durable cleanup, matched performance/productivity
+target or literal zero-cost claim is made. No merge or release is performed.
+
+## Static plugin interface candidate — ADR 0028
+
+Base: merged PR #30, main `e07133b43df0f1213b2bb47bf697601711cdff04`.
+Branch: `feat/static-plugin-interface-20261211`. Historical verification below
+is retained and is not evidence for this new candidate.
+
+The optional static plugin interface composes the existing resource, policy,
+transport, authentication and worker mechanisms. Added tests cover metadata
+preflight, version/prerelease and capability compatibility, bounded registration,
+ignored/failed callbacks, existing typed resource dependencies, denied request
+dispatch and singleton conflicts. The downstream example exercises real
+catalogue/cache responses, native handle cleanup and rollback. Plugin-based
+jobs/events tests exercise aggregate supervisor capacity and accepted-event
+drain before resource stop. CLI tests keep discovery/check free of resource
+I/O and preserve healthy/incomplete/failed-start/failed-cleanup outcomes.
+These are test sources, not a claim that the Rust tests executed locally.
+
+### Local evidence and toolchain limitation
+
+The editing environment has no `cargo`, `rustc` or `rustfmt`. An HTTPS request
+to the official Rust distribution host timed out. No local Rust build, test,
+formatter, Clippy, actual CLI binary, MSRV, audit/deny or public-API check is
+reported as passed. No unsupported compiler or weakened assertion substitutes
+for those checks.
+
+Executed local checks:
+
+- Existing Python measurement tests: **40/40 passed**.
+- `scripts/security/check-policy.py`: exception policies agree and are unexpired;
+  this is not a dependency vulnerability or license audit.
+- The plugin CLI smoke and dependency-graph scripts parse as Python. Actual
+  execution requires their missing Rust binary/Cargo prerequisites.
+- Product/benchmark manifests and lockfiles parse, package identities are
+  unique and lockfile dependency references resolve. All seven product members
+  inherit the unchanged MSRV, license and publication settings. The benchmark
+  facade forwards the new optional feature alongside all existing features.
+- Source whitespace, workflow YAML and local documentation link checks are
+  recorded with the PR's local evidence. These are not compiler/type checks.
+
+The existing locked `semver 1.0.28` package and checksum are reused. Only its
+facade dependency edges and the new downstream workspace package are added to
+the product/benchmark locks; no third-party version is updated. Because Cargo
+is unavailable locally, these lock edits were **not locally regenerated or
+confirmed**. The first CI results below separately confirm unchanged locked
+resolution; subsequent commits still require their own unchanged gates.
+
+### Required candidate execution
+
+Existing CI jobs retain all format, committed-lock, default/all-feature,
+Linux/Windows, service, MSRV, warning, advisory/license, real-base SemVer,
+contract/SDK and measurement gates. The existing HTTP job gains the isolated
+`plugins` test configuration; the existing workspace verification job builds
+the downstream cache example once and runs its real CLI smoke script. No new
+workflow or matrix job, manual dispatch, retry or threshold exception is added.
+The dependency-isolation script checks that enabling only `plugins` adds no
+normal/build package beyond the optional semantic-version parser.
+
+The cache example's `doctor` deliberately expects exit **2** with two
+`AK_HEALTH_UNPROBED` diagnostics from existing native resources. This incomplete
+result remains visible; it is not relabelled as a healthy probe. Functional
+fixtures separately require actual payload assertions and zero failed/skipped
+cases. Current-head CI results are reported in the PR; pending, blocked or
+unrun gates are not passes. Runtime overhead, feature cost, productivity and
+production readiness remain unverified under the unchanged product targets.
+
+### First plugin candidate `797ac58`
+
+Exact head: `797ac58abf1de39bf2447c2b8953b71c04ed1ae8`.
+The [root source check](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48849907717),
+[reference source check](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48849907633)
+and [benchmark source check](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48849907593)
+passed committed-lock verification without regeneration, but failed formatting.
+The actual plugins-only dependency-isolation check, reference acceptance-source
+and reproducible-measurement checks, and 40 Python measurement tests passed.
+Downstream jobs blocked by those failed source gates are not passing evidence.
+
+The generated source artifact `16557710617` belongs to this head (the artifact
+name uses its PR merge ref). Its ZIP SHA-256 was independently checked before
+import: `95ab3fd5170b92bfc1d1ee468b6a07eb6ac8acdad558b0695d4d66a10575a775`.
+It changes only formatting in eight reviewed Rust files; both lockfiles and
+all unrelated sources match the candidate. Applying the correction preserves
+the original failed results; the corrected head needs its own format/test CI.
+
+All **4/4** jobs passed in the [security run](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48849907561):
+native audit/license checks, Linux/Windows MSRV compilation and public API
+compatibility against the actual PR base.
+Both MSRV jobs compiled the minimal facade plus every product, reference and
+benchmark target/feature; their explicit compiler selection remains **1.95.0**.
+The [Contract/SDK run](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48849907642)
+also passed. Compiler/contract success does not establish plugin runtime tests
+that were blocked by the source gate. Corrected-head checks are recorded in
+the PR without another documentation-only CI cycle.
+
 ## Integration candidate — PRs #27, #28 and #29
 
 Base main: `b6eeae77c85f192439965b034d48ddf2de820f8a`.

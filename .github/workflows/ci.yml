@@ -24,7 +24,7 @@ jobs:
         id: format
         if: ${{ !cancelled() }}
         run: cargo fmt --all --check
-      - name: Verify optional transport and worker dependency isolation
+      - name: Verify optional transport, worker and storage dependency isolation
         if: ${{ !cancelled() && steps.lock.outcome == 'success' }}
         run: python3 scripts/check-grpc-feature-isolation.py
       # A correction artifact never turns a failed gate green. Downstream jobs
@@ -85,6 +85,8 @@ jobs:
           components: clippy
       # Preserve PR #2's independent router/policy gates after combining CI.
       - run: cargo test --locked -p apikit --all-targets
+      - name: Verify static plugins without unrelated feature unification
+        run: cargo test --locked -p apikit --no-default-features --features plugins --test plugins
       - run: cargo test --locked -p apikit --all-targets --all-features
       - run: cargo clippy --locked -p apikit --all-targets --all-features -- -D warnings
   lifecycle-soak:
@@ -115,6 +117,11 @@ jobs:
       - run: cargo check --locked -p apikit --no-default-features
       - run: cargo test --locked --workspace --all-targets --all-features
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - name: Build the downstream plugin example with native cache
+        run: cargo build --locked -p apikit-external-plugins --features cache
+      - name: Verify static plugin CLI and real external adapter fixtures
+        shell: bash
+        run: python3 scripts/verify-plugins.py --binary target/debug/external-plugin-demo${{ runner.os == 'Windows' && '.exe' || '' }} --cache
       - name: Verify real WebSocket and SSE fixture exchange
         env:
           APIKIT_REALTIME_KEY: isolated-realtime-ci-key-at-least-32-bytes
@@ -190,6 +197,12 @@ jobs:
       - run: cargo test --locked -p apikit --features postgres --test data_adapters postgres_service_transaction -- --ignored
       - name: Verify owned SQL fixture isolation and failure cleanup
         run: cargo test --locked -p apikit --features postgres --test sql_fixtures -- --ignored
+      - name: Verify transactional outbox atomicity, durable recovery and fenced ownership
+        run: cargo test --locked -p apikit --features outbox-postgres,webhooks,jobs --test outbox_postgres -- --ignored --test-threads=2
+      - name: Build the real PostgreSQL outbox example once
+        run: cargo build --locked -p quickstart --example transactional_outbox --features outbox-postgres
+      - name: Verify actual outbox storage, completed delivery and isolated CLI fixtures
+        run: python3 scripts/verify-outbox.py --binary target/debug/examples/transactional_outbox
   adapter-features:
     needs: source-checks
     runs-on: ubuntu-latest
@@ -198,7 +211,11 @@ jobs:
       fail-fast: false
       matrix:
         features:
+          - object-storage
+          - object-storage-s3
           - jobs
+          - outbox
+          - outbox-postgres
           - events
           - webhooks
           - grpc
@@ -252,6 +269,15 @@ jobs:
       - name: Run isolated jobs CLI contracts without feature unification
         if: ${{ matrix.features == 'jobs' }}
         run: cargo test --locked -p apikit-cli --no-default-features --features jobs --lib --test jobs
+      - name: Run isolated outbox runtime and read-only CLI contracts
+        if: ${{ matrix.features == 'outbox' }}
+        run: |
+          cargo test --locked -p apikit --no-default-features --features outbox --test outbox_runtime
+          cargo test --locked -p apikit-cli --no-default-features --features outbox --lib --test outbox
+      - name: Run provider-neutral storage contracts without S3 dependencies
+        if: ${{ matrix.features == 'object-storage' }}
+        run: |
+          cargo test --locked -p apikit --no-default-features --features object-storage --lib object_storage::
       - name: Run isolated event and webhook contracts
         if: ${{ matrix.features == 'events' || matrix.features == 'webhooks' }}
         run: cargo test --locked -p apikit --no-default-features --features "${{ matrix.features }}" --test events --test events_application --test webhooks --test event_webhook
@@ -295,6 +321,15 @@ jobs:
       - name: Run cross-module identity traffic and metrics contracts
         if: ${{ matrix.features == 'auth-api-key,rate-limit,idempotency,http-cache,cache-memory,prometheus' }}
         run: cargo test --locked -p apikit --no-default-features --features "${{ matrix.features }}" --test integration_identity_traffic
+  object-storage-integration:
+    needs: source-checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Verify real Garage S3, multipart cleanup, presigned requests and file API
+        run: python3 scripts/run-object-storage-tests.py --allow-write --service garage
   mysql-integration:
     needs: source-checks
     runs-on: ubuntu-latest

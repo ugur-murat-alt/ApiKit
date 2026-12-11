@@ -15,43 +15,83 @@ def active_packages(package, features):
     if features:
         command += ["--features", features]
     result = subprocess.run(command, check=True, text=True, capture_output=True, timeout=120)
-    return {line.split()[0] for line in result.stdout.splitlines() if line.strip()}
+    packages = {}
+    for line in result.stdout.splitlines():
+        fields = line.split()
+        if len(fields) >= 2:
+            packages.setdefault(fields[0], set()).add(fields[1])
+    return packages
 
 
 def is_grpc_dependency(name):
     return name == "prost" or name.startswith(("tonic", "prost-", "protoc-"))
 
 
-def require_graph(package, features, required=(), *, grpc=False, webhooks=False):
+def require_graph(
+    package, features, required=(), *, grpc=False, webhooks=False, sql=False, object_storage_s3=False
+):
     packages = active_packages(package, features)
     unexpected = sorted(
-        name for name in packages
+        name for name, versions in packages.items()
         if (is_grpc_dependency(name) and not grpc)
         or (name == "standardwebhooks" and not webhooks)
+        or (name.startswith("sqlx") and not sql)
+        or name == "object_store"
+        or (name.startswith(("opendal-", "reqsign-")) and not object_storage_s3)
+        or (name == "reqwest" and not object_storage_s3
+            and any(version.startswith("v0.13.") for version in versions))
         or name.startswith("protoc-")
         or name in {"tonic-build", "tonic-prost-build", "prost-build"}
     )
     label = features or "default"
     if unexpected:
         raise SystemExit(f"{package} {label} graph enables unrelated dependencies: {unexpected}")
-    missing = sorted(set(required) - packages)
+    missing = sorted(set(required) - set(packages))
     if missing:
         raise SystemExit(f"{package} {label} graph lacks native dependencies: {missing}")
+    if object_storage_s3 and not any(
+        version.startswith("v0.13.") for version in packages.get("reqwest", ())
+    ):
+        raise SystemExit(f"{package} {label} graph lacks the native S3 reqwest 0.13 transport")
     print(f"{package}: {label} normal/build graph preserves optional dependency isolation")
+    return packages
 
 
 def main():
     for package in ("apikit", "apikit-cli"):
-        require_graph(package, "")
+        default = require_graph(package, "")
+        plugins = require_graph(package, "plugins", {"semver"})
+        if set(plugins) - set(default) - {"semver"}:
+            raise SystemExit(f"{package} plugins enables unrelated normal/build dependencies")
+        if package == "apikit" and "semver" in default:
+            raise SystemExit("default facade unexpectedly activates plugin version parsing")
         require_graph(package, "jobs")
+        require_graph(package, "outbox")
+        require_graph(package, "outbox-postgres", {"sqlx", "sqlx-postgres"}, sql=True)
         require_graph(package, "grpc", {"tonic", "prost"}, grpc=True)
         require_graph(package, "grpc,jobs", {"tonic", "prost"}, grpc=True)
+    require_graph("apikit", "plugins,outbox,object-storage", {"semver"})
+    require_graph(
+        "apikit", "plugins,outbox-postgres,object-storage-s3",
+        {"semver", "sqlx-postgres", "opendal-service-s3"}, sql=True, object_storage_s3=True,
+    )
     require_graph("apikit", "events")
     require_graph("apikit", "jobs,events")
+    require_graph("apikit", "object-storage")
+    require_graph(
+        "apikit", "object-storage-s3",
+        {"opendal-core", "opendal-service-s3", "opendal-http-transport-reqwest", "reqwest"},
+        object_storage_s3=True,
+    )
     require_graph("apikit", "webhooks", {"standardwebhooks"}, webhooks=True)
     require_graph(
         "apikit", "grpc,jobs,webhooks", {"tonic", "prost", "standardwebhooks"},
         grpc=True, webhooks=True,
+    )
+    require_graph(
+        "apikit", "grpc,jobs,webhooks,object-storage-s3",
+        {"tonic", "prost", "standardwebhooks", "opendal-core", "opendal-service-s3", "opendal-http-transport-reqwest", "reqwest"},
+        grpc=True, webhooks=True, object_storage_s3=True,
     )
 
 

@@ -1,6 +1,6 @@
 # Dependency, compiler and CI policy
 
-This policy applies to the six members of the product workspace, the composed
+This policy applies to the members of the product workspace, the composed
 orders/inventory reference workspace, and their committed dependency resolution.
 All tracked Rust lockfiles, including benchmark and both SDK consumer locks, are
 automatically included in the advisory audit. It preserves the owner-selected `MIT OR Apache-2.0`
@@ -134,6 +134,19 @@ native/bundled sources; a passing SPDX check is not a legal distribution opinion
 The schema graph's [`borrow-or-share 0.2.4` manifest](https://docs.rs/crate/borrow-or-share/0.2.4/source/Cargo.toml.orig)
 declares `MIT-0` (MIT No Attribution). That exact package/version has a narrow
 license exception; `MIT-0` is not enabled for arbitrary future dependencies.
+On 2026-12-12 the product owner approved a narrow exception for
+`tiny-keccak@2.0.2` (CC0-1.0), introduced through the optional OpenDAL S3
+dependency chain (ADR 0027). This is the compile-time `const-random-macro`
+dependency, not a new APIKit signer. CC0 permits commercial copying,
+modification and distribution but does not grant patent or trademark rights;
+see the [CC0 terms](https://creativecommons.org/publicdomain/zero/1.0/legalcode).
+Keep the upstream license text and applicable notices with distribution
+materials. This approval accepts the exact package/version, not CC0 generally,
+and does not change APIKit's MIT OR Apache-2.0 license. A version change
+requires a fresh license review. No advisory, source, dependency ban or
+security check is waived. The original failed license check remains recorded;
+a fresh native license check is required on the integrated candidate.
+
 Unused `Apache-2.0 WITH LLVM-exception` and `OpenSSL` allowances were removed after
 the initial supported-target inventory showed neither expression was required.
 
@@ -154,6 +167,47 @@ not force an incompatible upgrade. The product dependency policy additionally
 rejects enabling `jsonschema` HTTP/file resolution, preserving offline schemas.
 Consumer applications can unify additional dependency features in their own
 graph and must apply equivalent controls there.
+
+## Optional object-storage dependencies (ADR 0027)
+
+`object-storage` contains the neutral contract and managed limits; it enables
+no S3/HTTP dependency. `object-storage-s3` selects Apache OpenDAL 0.59.5 through
+separate `opendal-core`, `opendal-service-s3` and
+`opendal-http-transport-reqwest` dependencies with default features disabled;
+only the reqwest transport enables `rustls-no-provider`.
+Optional `reqsign-core 3.3.4` and `reqsign-aws-v4 3.5.0` expose native credential
+provider types with their default features disabled. They let the adapter use
+an explicit redacted provider chain without placing plaintext credentials in
+builder diagnostics; no custom signing algorithm is introduced.
+Its native transport requires `reqwest 0.13.5`, imported under the
+private dependency name `reqwest013` with `rustls-no-provider` and `stream`.
+The existing public reqwest 0.12 adapter remains compatible and independent;
+both generations may coexist when consumers enable both integrations.
+
+The optional resolution adds 48 packages relative to this increment's main
+baseline. This is explicit feature-enabled dependency/build cost, not a
+runtime/performance improvement. Executed audit/lock evidence and outstanding
+license checks belong in the candidate verification record.
+Ring and Rustls reuse the existing provider family; this feature does not
+enable aws-lc or install a process-wide crypto provider. Applications that
+unify multiple/custom Rustls providers must select their default before
+startup. Native HTTP, signing, XML and TLS remain upstream responsibilities.
+
+The initial object_store 0.14.2 candidate was removed after the existing audit
+policy rejected its required chrono/humantime dependencies under
+[RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543.html) and
+[RUSTSEC-2026-0542](https://rustsec.org/advisories/RUSTSEC-2026-0542.html).
+These unmaintained-package advisories have no patched versions. The native
+adapter was changed instead of adding advisory exceptions. Earlier candidate
+compilation/testing does not prove the replacement graph passed.
+
+The S3 graph is absent from default and contract-only facade dependency trees;
+the independent feature-isolation check covers those states and enabled
+composition. Existing Rust 1.95.0, license, advisory and public API checks are
+unchanged. Lockfile/source presence is not proof of a successful MSRV or audit
+run: consult VERIFICATION for actual executed checks and limitations. The only subsequent license-policy change is the explicitly approved exact-version
+CC0 exception documented above. No advisory suppression, package publication
+or change to APIKit's own license is introduced by this adapter.
 
 ## Public API and compiler warnings
 
@@ -259,3 +313,31 @@ neither source configuration nor an old successful audit proves the new graph.
 Native public types/codegen must stay on compatible upstream lines. No advisory
 ignore, license-policy exception or new default feature is introduced by this
 transport. See [ADR 0023](adr/0023-grpc-transport.md).
+
+## Static plugin dependency boundary
+
+The default-disabled facade `plugins` feature adds only an optional direct
+dependency on the existing mature `semver` crate for metadata parsing and
+requirement matching. It adds no dynamic-library loader, build-time code
+generator or new transport/crypto implementation. The CLI forwards this same
+feature. Existing normal default facade consumers do not enable it through
+the new feature declaration; application-level Cargo feature unification must
+still be reviewed in the actual consumer graph.
+
+The unpublished `apikit-external-plugins` workspace member is a downstream
+consumer of public APIKit APIs. Its default catalog implementation uses the
+existing resource lifecycle; its optional `cache` feature explicitly forwards
+`apikit/cache-memory`. It shares the product lockfile and existing platform,
+format/lint, dependency and MSRV gates. A plugin crate's own optional driver
+features remain its responsibility; merely declaring a capability never loads
+or installs a driver at runtime.
+
+Statically linked plugins, their dependencies and build scripts are trusted
+application build inputs. Identity/version metadata does not verify publisher
+provenance or provide process isolation. Keep dependency source/license and
+advisory review unchanged, pin tested unpublished revisions and exercise
+downstream public compatibility. No default feature, package version, MSRV,
+license exception, advisory ignore or publication decision changes here.
+Actual candidate checks and feature-isolation results remain separate from
+source assertions in [VERIFICATION](../VERIFICATION.md). See
+[ADR 0028](adr/0028-static-plugin-interface.md).

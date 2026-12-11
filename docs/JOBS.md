@@ -1,5 +1,11 @@
 # Background jobs and scheduled work
 
+The separate [transactional outbox](OUTBOX.md) (ADR 0026) can persist a job's
+business change and event in one PostgreSQL transaction using its existing
+registered pool. It does not make this job queue durable or install a second
+scheduler. Job submission alone is not successful outbox delivery; destinations
+must supply completion acknowledgement under their declared contract.
+
 The optional `apikit/jobs` feature supplies typed, bounded, process-local job
 execution. Enable `apikit-cli/jobs` for embedded CLI commands. It uses the
 application's existing TaskSupervisor; there is no second task owner, scheduler

@@ -22,7 +22,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 use tokio::{
-    sync::{mpsc, Mutex as AsyncMutex, Notify},
+    sync::{mpsc, oneshot, Mutex as AsyncMutex, Notify},
     time::Instant,
 };
 use tracing::Instrument;
@@ -592,6 +592,43 @@ impl LocalEventBus {
         })
     }
 
+    /// Await the outcome of every handler admitted by this publication. Unlike
+    /// `publish_message`, success means all callbacks returned successfully.
+    /// It does not prove persistence of their business effects. A timeout,
+    /// cancellation or partial failure can leave committed effects; repeating
+    /// this publication requires idempotent consumers. Tracked callbacks inherit
+    /// the waiter's deadline and are cancelled when the waiter finishes/drops.
+    /// Decoded attribution never supplies a verified publisher principal.
+    pub async fn publish_message_and_wait(
+        &self,
+        context: &OperationContext,
+        message: EventMessage,
+    ) -> Result<PublishReceipt, EventError> {
+        let mut completions = Vec::new();
+        let cancellation = CancellationToken::new();
+        let _cancel_on_drop = cancellation.clone().drop_guard();
+        let receipt = self.observe_publish(|| {
+            self.admit_tracked(context, message, Some((&mut completions, &cancellation)))
+        })?;
+        context
+            .run(async {
+                for completion in completions {
+                    match completion.await {
+                        Ok(OperationOutcome::Success) => (),
+                        Ok(OperationOutcome::Deadline) => {
+                            return Err(EventError::Operation(OperationError::Deadline));
+                        }
+                        Ok(OperationOutcome::Cancelled) | Err(_) => {
+                            return Err(EventError::Operation(OperationError::Cancelled));
+                        }
+                        _ => return Err(EventError::HandlerFailed),
+                    }
+                }
+                Ok(receipt)
+            })
+            .await?
+    }
+
     pub fn close(&self) {
         self.inner.shared.close();
     }
@@ -642,6 +679,18 @@ impl LocalEventBus {
         context: &OperationContext,
         message: EventMessage,
     ) -> Result<PublishReceipt, EventError> {
+        self.admit_tracked(context, message, None)
+    }
+
+    fn admit_tracked(
+        &self,
+        context: &OperationContext,
+        message: EventMessage,
+        mut completions: Option<(
+            &mut Vec<oneshot::Receiver<OperationOutcome>>,
+            &CancellationToken,
+        )>,
+    ) -> Result<PublishReceipt, EventError> {
         context.check()?;
         if message.as_bytes().len() > self.inner.policy.max_event_bytes {
             return Err(EventError::TooLarge);
@@ -682,18 +731,28 @@ impl LocalEventBus {
         let event_id = message.id().to_owned();
         let message = Arc::new(message);
         for (registration, permit) in reserved {
-            let cancellation = CancellationToken::new();
-            let operation = OperationContext::new(
-                accepted_at + registration.policy.timeout,
-                cancellation.clone(),
-            )
-            .with_trace_context(message.trace_context().child());
+            let cancellation = completions
+                .as_ref()
+                .map_or_else(CancellationToken::new, |(_, owner)| owner.child_token());
+            let deadline = accepted_at + registration.policy.timeout;
+            let deadline = if completions.is_some() {
+                deadline.min(context.deadline())
+            } else {
+                deadline
+            };
+            let operation = OperationContext::new(deadline, cancellation.clone())
+                .with_trace_context(message.trace_context().child());
             shared.pending.fetch_add(1, Ordering::AcqRel);
             increment(&shared.enqueued);
             let guard = DeliveryGuard {
                 shared: shared.clone(),
                 cancellation,
                 outcome: None,
+                completion: completions.as_mut().map(|(receivers, _)| {
+                    let (sender, receiver) = oneshot::channel();
+                    receivers.push(receiver);
+                    sender
+                }),
             };
             permit.send(Delivery {
                 message: message.clone(),
@@ -761,11 +820,13 @@ struct DeliveryGuard {
     shared: Arc<Shared>,
     cancellation: CancellationToken,
     outcome: Option<OperationOutcome>,
+    completion: Option<oneshot::Sender<OperationOutcome>>,
 }
 impl Drop for DeliveryGuard {
     fn drop(&mut self) {
         self.cancellation.cancel();
-        let counter = match self.outcome.unwrap_or(OperationOutcome::Cancelled) {
+        let outcome = self.outcome.unwrap_or(OperationOutcome::Cancelled);
+        let counter = match outcome {
             OperationOutcome::Success => &self.shared.completed,
             OperationOutcome::Deadline => &self.shared.timed_out,
             OperationOutcome::Cancelled => &self.shared.cancelled,
@@ -774,6 +835,9 @@ impl Drop for DeliveryGuard {
         increment(counter);
         self.shared.pending.fetch_sub(1, Ordering::AcqRel);
         self.shared.changed.notify_waiters();
+        if let Some(completion) = self.completion.take() {
+            let _ = completion.send(outcome);
+        }
     }
 }
 
