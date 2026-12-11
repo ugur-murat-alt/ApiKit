@@ -26,6 +26,7 @@ httpdate = "1.0.3"
 
 [features]
 default = []
+jobs = ["dep:futures-util"]
 websocket = ["axum/ws", "dep:futures-util", "futures-util/sink"]
 sse = ["dep:futures-util"]
 macros = ["dep:apikit-macros", "dep:schemars"]

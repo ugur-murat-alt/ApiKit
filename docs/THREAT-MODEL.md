@@ -68,12 +68,23 @@ proxy, principal, tenant or deadline.
 | Unsafe outbound destination/redirect | `integrations/http/managed.rs` checks approved exact origins, public DNS addresses or explicit pinned private services, and same-origin redirects. Proxy/native retry/decompression are disabled in managed transport. | Network egress policy and custom/raw adapters; allowed origins do not make all returned data trustworthy. |
 | Resource exhaustion | Existing request/body/concurrency, connection, startup/shutdown, key cardinality, capture, token and schema bounds. Offline schemas reject external retrieval. Tasks use the existing supervisor. | Async timeout cannot preempt crypto/CPU/blocking code. Logical bounds are not hard process RAM, global socket or cross-process quotas; CORS preflight is outside managed request accounting. |
 | CLI writes or production test impact | One runner, explicit named live authorization, read-only live methods, write opt-in plus isolated factory assertion, and production migration-apply rejection. | A factory pointing to production is not isolation; a misbehaving GET can still cause effects. Local filesystem/code execution permissions remain trusted. |
+| Background-job exhaustion or repeated effects (ADR 0024) | Optional jobs have fixed supervised workers, bounded outstanding entries/serialized payloads/results/history, per-definition concurrency, deadlines and explicit repeatable retries. CLI execution requires factory isolation plus write opt-in; static discovery submits no work. | Volatile accepted work can be lost on process death. Retry/timeout/cancellation may leave committed effects; application idempotency and current tenant/object authorization remain required. No durable/transactional delivery or CPU isolation is implied. |
 | Dependency/release drift | Committed locks, audit/deny policy, explicit MSRV, strict Clippy, Rust public API and existing OpenAPI/SDK/feature CI checks. | Advisory databases and static compatibility tools are incomplete. Reviewed exceptions, upstream notices, distribution obligations and behavioral review remain necessary. |
 
 Paths in the table are under `crates/apikit/src` unless qualified. The core
 architecture and ADRs 0008–0016 remain authoritative for existing owners and
 bounded behavior; [ADR 0018](adr/0018-security-release-stability.md) records this
 increment.
+
+The job submission handle is a trusted in-process capability. It does not verify
+an HTTP caller or turn serialized tenant/principal IDs into authority. Reload
+current authoritative access/business state for delayed or recurring work where
+required. Job traces, discovery and CLI reports omit payloads/results and raw
+failure/panic text. The storage extension redacts document contents and durable
+IDs from Debug and distinguishes unknown commit outcomes; its fencing contract
+protects queue state only. No backend is installed or independently validated by
+the first version, and no Event Bus/Transactional Outbox is introduced. See
+[JOBS](JOBS.md) and [ADR 0024](adr/0024-supervised-background-jobs.md).
 
 ## Findings and disposition
 

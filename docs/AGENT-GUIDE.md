@@ -30,6 +30,7 @@ The app factory must itself remain free of I/O, as for all existing static comma
 | `inventory_version` | Discovery schema version, currently 1; distinct from CLI `report_version: 1` |
 | `endpoints` | Registered methods, route patterns, access, operation IDs, contracts and typed request-header declarations |
 | `resources`, `resource_start_order` | Names, dependency DAG, required/optional state and lifecycle budgets; no adapter settings/DSNs |
+| `jobs` | Typed registered job definitions and explicit policies when installed; no payloads, results or execution evidence |
 | `features` | All actual facade Cargo features and their `compiled` state; compilation alone does not mean runtime activation |
 | `runtime_configuration` | Installed authentication, CORS, metrics, schema validation, polling and isolation attestation |
 | `policies` | Application/profile/endpoint limits resolved by the real policy resolver; all applicable capacity scopes remain active; traffic rules when compiled |
@@ -146,6 +147,33 @@ analysis or a guarantee of faster builds.
 fixtures. See [PERFORMANCE](PERFORMANCE.md) for actual flags, bounded execution
 and provenance. Keep benchmark evidence separate from functional tests and do
 not infer roadmap performance targets from a successful smoke command.
+
+## Background jobs
+
+Enable `apikit/jobs` and `apikit-cli/jobs`. Start from `discover --json` or
+`jobs list --json` to inspect the actual definitions and policies. Define one
+typed `Job<Input, Output>`, register its handler with `Jobs`, and attach it using
+`Api::jobs`. Submit through the owning running application's job handle. Use the
+existing Registry and `JobContext::operation` for resource work; there is no
+second scheduler owner to configure. Registration alone starts no business work.
+
+The [jobs guide](JOBS.md) explains queue versus worker limits, same-definition
+overlap, immediate/delayed/fixed-delay work, explicit repeatability and volatile
+delivery. The [example](../examples/quickstart/examples/jobs.rs) supplies a fresh
+in-memory resource and a real summary handler. Build it once:
+
+```sh
+cargo build --locked -p quickstart --example jobs --features jobs
+target/debug/examples/jobs jobs list --json
+target/debug/examples/jobs jobs test rebuild-summary --input job-input.json --allow-write --assert-json /total=10 --json
+```
+
+The input file for that assertion is `{"values":[2,3,5]}`. CLI tests require a
+factory and genuinely disposable resources before isolation attestation; failed
+jobs can still have effects. The same report v1 and nonzero failure conventions
+apply. `jobs status --report FILE` reads saved metadata and explicitly reports
+`live: false`. A new CLI invocation cannot read another process's volatile queue.
+For a live in-process view, use `RunningApi::jobs()` and its bounded snapshot.
 
 ## Evidence and limits
 

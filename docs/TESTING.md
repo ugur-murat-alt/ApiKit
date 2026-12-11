@@ -1,5 +1,33 @@
 # Testing and benchmarks
 
+## Background-job verification (ADR 0024)
+
+The optional `jobs` feature retains existing owner/resource gates and adds
+behavioral regression coverage for bounded outstanding/worker/history capacity,
+typed registration, per-definition overlap, delayed/fixed-delay execution,
+explicit retry versus permanent failure, whole/attempt deadlines, cancellation,
+panic, retained results and worker-before-resource shutdown. Use deterministic
+time and explicit synchronization for concurrency/deadline assertions; a terminal
+label alone does not prove side-effect cleanup or worker release.
+
+`crates/apikit/tests/background_jobs.rs` verifies the facade/task/resource
+boundaries; the jobs module supplies focused runtime regressions.
+`crates/apikit-cli/tests/jobs.rs` and the CLI jobs module cover static discovery,
+factory/isolation/write gates, real execution/result assertions, expected domain
+failure, observer expiry, explicit cleanup and redacted saved status. Storage
+contract tests validate input/batch/lease limits and redacted Debug, not an actual
+durable store or crash recovery. No service or production data is required.
+
+The Linux/Windows `verify` jobs build the actual jobs example once and invoke
+`scripts/verify-jobs.py` against that binary. It performs metadata discovery,
+summary output assertions, wrong-assertion/unknown/malformed/opt-in failures,
+saved-report status and a real immediate/delayed/periodic resource-backed demo.
+An independent `jobs` feature-matrix entry also executes CLI contracts without
+unrelated feature unification. Existing default/all-feature/MSRV/Clippy/security,
+contract/SDK/reference and benchmark gates remain. Configured checks are not
+passing evidence: [VERIFICATION](../VERIFICATION.md) records the exact revision.
+No new productivity, resource-cost or performance acceptance is inferred.
+
 ## PR #17–#19 combined verification
 
 The combined PR retains every existing locked-source, format, strict Clippy,

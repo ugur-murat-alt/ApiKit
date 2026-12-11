@@ -69,6 +69,19 @@ Mevcut CLI fixture runner'ı gerçek yerel bağlantı ve mesajları doğrular.
 [ADR 0022](docs/adr/0022-realtime-transports.md). CI kanıtı VERIFICATION'da
 ayrı kaydedilir; üretim/performance kabulü iddiası yoktur.
 
+## Arka plan görevleri (opsiyonel)
+
+`jobs` feature'ı; tipli job kaydı, sınırlı kuyruk ve worker kapasitesi, tek
+seferlik/gecikmeli/periyodik yürütme, timeout, iptal ve açık tekrar politikasını
+mevcut uygulama TaskSupervisor'ına bağlar. Görevler aynı Resource Lifecycle,
+OperationContext ve resilience sözleşmelerini kullanır. Kuyruk ve sonuçlar
+ilk sürümde süreç belleğindedir; yeniden başlatma sonrası teslim veya
+exactly-once garantisi verilmez. Kalıcı depolama sözleşmesi ayrı bir genişleme
+sınırıdır. `jobs list`, `jobs test` ve kaydedilmiş rapordan `jobs status`, mevcut
+CLI üzerinden kullanılabilir; testler izole kaynak ve `--allow-write` gerektirir.
+[Kullanım ve garantiler](docs/JOBS.md), [çalışan örnek](examples/quickstart/examples/jobs.rs),
+[ADR 0024](docs/adr/0024-supervised-background-jobs.md).
+
 ## Trafik ve mükerrer işlem politikaları (opsiyonel)
 
 `rate-limit`, `idempotency` ve `http-cache` feature’ları; açık global/policy/endpoint/

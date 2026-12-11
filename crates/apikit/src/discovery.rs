@@ -130,6 +130,13 @@ fn configuration_diagnostic(message: &str) -> Diagnostic {
         || message.starts_with("endpoint body")
     {
         ("AK_POLICY_LIMIT", "A configured budget is zero, out of range or wider than its parent.", "docs/V0.2-GUIDE.md", "Use positive bounded Config/LifecycleConfig values; policy and endpoint limits may only tighten their parent.")
+    } else if message.starts_with("jobs:") {
+        (
+            "AK_JOB_CONFIG",
+            "The job catalogue or its bounded execution policy is invalid.",
+            "docs/JOBS.md",
+            "Use unique typed job names, finite queue/worker/timeout limits and explicit repeatability for retry; reserve enough application task slots for workers and health polling.",
+        )
     } else if message.starts_with("unknown policy:") {
         (
             "AK_POLICY_MISSING",
@@ -228,6 +235,7 @@ pub fn features() -> Vec<Value> {
         "http-cache",
         "http-client",
         "idempotency",
+        "jobs",
         "macros",
         "mysql",
         "opentelemetry",

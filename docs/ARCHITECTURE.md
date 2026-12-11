@@ -40,6 +40,30 @@ Explicit recovery remains opt-in, single-attempt and in-place. The gate, pre-pro
 
 `TaskSupervisor` retains bounded task admission/recent completion details, IDs, owner/task names and success/failure/panic/timeout/abort outcomes. Detail eviction is visible while aggregate counters remain. The facade now supplies shared submission handles to this same owner; health polling consumes one of its task slots. Closing the app closes submission, cancels/joins owned jobs, then stops resources. Core callers can still own a supervisor directly. Failure policy defaults to continuing independent work, with explicit sibling cancellation available. Absolute job/shutdown deadlines remain resumable. Arbitrary spawned tasks and application payload memory are not discovered or bounded. See [CORE-LIFECYCLE.md](CORE-LIFECYCLE.md) and [ADR 0016](adr/0016-performance-lifecycle.md).
 
+### Optional background jobs
+
+ADR 0024 adds a typed job registry and bounded volatile queue over this same
+application task owner. `Api::jobs` installs a fixed worker count; each worker
+is an ordinary AppTasks submission. Pending/delayed/periodic entries are data
+inside the finite queue, with no detached timer or per-job task. Per-definition
+concurrency, serialized payload/result budgets and terminal retention are
+explicit. Runtime handles observe the owning process and cannot reopen a closed
+queue. Shutdown closes/cancels jobs and joins workers before resource stop.
+
+Immediate, monotonic delayed and fixed-delay periodic submissions are explicit
+after build. Registration, discovery and factory construction do not submit
+business work. Handler contexts carry the existing Registry and OperationContext;
+retry uses the existing ResilienceManager with explicit repeatability. Fixed
+delay avoids overlapping copies/catch-up for one schedule; per-definition limits
+govern independent submissions. Worker capacity is shared with health polling,
+realtime sessions and other supervised tasks.
+
+Queue/state/results are process-local and non-durable. The `JobStore` trait is a
+separate protocol boundary with durable receipts, bounded documents, leases and
+fenced settlement; it is not attached to this executor and has no supplied
+backend. Event Bus and Transactional Outbox remain separate planned modules.
+See [JOBS](JOBS.md) for actual guarantees, state/retention, CLI and resource usage.
+
 ### Ownership across Core, Runtime and CLI
 
 | Boundary | Owner and cleanup contract |

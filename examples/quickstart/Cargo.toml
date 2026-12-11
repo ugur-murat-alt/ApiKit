@@ -16,8 +16,14 @@ async-trait.workspace = true
 
 [features]
 realtime = ["apikit/websocket", "apikit/sse", "apikit/auth-api-key", "apikit-cli/websocket", "apikit-cli/sse"]
+jobs = ["apikit/jobs", "apikit-cli/jobs"]
 
 [[example]]
 name = "realtime"
 path = "examples/realtime.rs"
 required-features = ["realtime"]
+
+[[example]]
+name = "jobs"
+path = "examples/jobs.rs"
+required-features = ["jobs"]

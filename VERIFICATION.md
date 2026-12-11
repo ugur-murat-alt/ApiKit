@@ -1,5 +1,24 @@
 # APIKit verification
 
+## Supervised background jobs — ADR 0024
+
+Base main: merged PR #25, `b6eeae77c85f192439965b034d48ddf2de820f8a`.
+Branch: `feat/supervised-background-jobs`. This increment adds optional typed,
+bounded, volatile jobs under the existing application TaskSupervisor, explicit
+delayed/fixed-delay submission, CLI execution assertions and a documented
+persistence extension contract. Event Bus and Transactional Outbox are excluded.
+
+The local environment has no Rust compiler/Cargo/rustfmt. No local Rust test,
+format, compiler or lint pass is claimed. Existing GitHub workflows remain the
+validation authority: default/all-feature Linux/Windows, independent jobs feature,
+MSRV, public API, dependency, reference/SDK and performance regression gates.
+The real resource-backed jobs example is built once and exercised by the new
+CI smoke script. Queue bounds, overlap, retries, cancellation, timeout, panic,
+retention, resource cleanup and CLI isolation have dedicated regressions.
+Candidate results will be recorded separately from historical evidence below.
+No durability, exactly-once, production-readiness or productivity/performance
+target acceptance follows merely from adding this capability. No merge/release.
+
 ## Product candidate verification and target-policy integration (#25 / #26)
 
 Product revision `d0d37ec118f3ecc47df6006ee3395431c89763b8` passed all five workflows, **72/72 jobs**, with no failed, cancelled or skipped jobs in the final job results:

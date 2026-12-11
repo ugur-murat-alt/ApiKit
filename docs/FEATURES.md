@@ -1,5 +1,15 @@
 # Feature inventory
 
+## Supervised background jobs after PR #25
+
+[ADR 0024](adr/0024-supervised-background-jobs.md) adds optional typed jobs over
+the existing application TaskSupervisor. Queue, workers, schedules and retained
+outcomes are bounded; registrations do not execute jobs. Delivery is volatile
+and process-local. Persistence is a separate explicit adapter boundary; no
+durable backend, Event Bus or Transactional Outbox is supplied. [JOBS](JOBS.md)
+defines scheduling, failure, overlap and CLI guarantees. Exact-head evidence
+remains in VERIFICATION, separately from capability implementation.
+
 ## Integrated ADR 0020 / 0021 / 0022 candidate
 
 Typed infrastructure and disposable fixture ownership share the ResourceGraph; realtime route declarations use RoutePolicy and typed headers, the existing authentication and connection/task lifecycle. Static discovery and CLI check/doctor report registered realtime contracts; doctor does not perform a message exchange. Existing HTTP SDK contracts remain separate from the realtime message schema gap. The combined product revision `d0d37ec` passed all 72 CI jobs; independent results remain historical. The subsequent target-policy integration requires its own exact-head verification.
@@ -61,7 +71,7 @@ The measured 7.43% infrastructure-code reduction at that checkpoint did not meet
 | Configuration / secrets | Partial | Typed JSON settings and explicit dev/test/prod selection; defaults → base → selected profile → allowlisted env; secret references, deadline-bound provider contract, env provider, non-serializable zeroizing values and explicit literal redaction (ADR 0008) | Rotation, additional providers, application-specific schemas; CLI explicitly consumes the shared provider (ADR 0014); no hot reload |
 | Resource budgets | Partial | Non-waiting scoped admission through response bodies; absolute deadline/request-body cap; resource/application startup, shutdown and server drain bounds; connection/task capacity; shared OperationContext | Automatic driver capacity sizing, CPU isolation, response byte quotas and hard process-RSS bounds |
 | Health manager | Partial | Bounded probes/dependency readiness, truthful unprobed evidence, terminal-state protection; opt-in one supervised poller with cycle budget and recovery hysteresis | Public on-demand whole-probe deadline, process restart and adaptive/distributed scheduling |
-| Task supervisor | Partial | Existing named JoinSet owner, bounded admission/completion records, outcomes and resumable drain; facade shares that owner with application tasks/health polling and joins before resource stop | Automatic arbitrary-task discovery, job restart policy and blocking-work isolation |
+| Task supervisor | Partial | Existing named JoinSet owner, bounded admission/completion records, outcomes and resumable drain; facade shares that owner with application tasks/health polling and optional job workers, joining before resource stop | Automatic arbitrary-task discovery, arbitrary-task restart and blocking-work isolation |
 | Resilience | Partial | Opt-in per-dependency manager; bounded repeatable retry, exponential equal jitter, single half-open probe, generation-safe completion, fail-fast bulkheads, deadline/cancellation, resource-owned close/drain (ADR 0008) | Automatic adapter adoption, distributed retry budgets, degraded mode, operational stress/soak |
 | Macros | Partial | Opt-in endpoint/model derives, typed routes!, named path models, optional JSON/extensions, HTTP parts, HTML/text/header tuples, major-version metadata, Cargo alias resolver and real renamed dependency fixture (ADR 0015) | Multipart/custom extractors, arbitrary response wrappers; unsupported signatures use builder |
 | OpenAPI / compatibility | Partial | OpenAPI 3.1 inventory; Schemars type schemas, status/media alternatives, problem contracts, bearer/header-key/OIDC declarations derived from registered verifier with mismatch rejection, typed auth extensions, path/query metadata; CLI status/media validation | ADR 0015 adds deterministic snapshot/base-diff gates, URL major/deprecation policy and optional offline body checks; broader parameters, streams/binary, semantic linting and legacy custom-authorizer proof remain open |
@@ -86,7 +96,8 @@ The measured 7.43% infrastructure-code reduction at that checkpoint did not meet
 | Security / release stability | Implemented bounded slice | Defensive owned-source threat model; raw-JSON known-secret redaction; production live HTTPS; native TLS provider ownership; Rust 1.95.0/MSRV inheritance, strict warnings, audit/deny and Rust API compatibility CI; SemVer/deprecation/disclosure policy and explicit unpublished 0.3 native SQLx boundary (ADR 0018) | Current-head evidence in VERIFICATION; documented advisory exceptions, real TLS/issuer/proxy acceptance, behavioral compatibility and publication decision remain open |
 | WebSocket / SSE | Implemented bounded first slice; broader area partial | Independent opt-in features, typed JSON callbacks, verified tenant context, separate handshake/session budgets, bounded connections/queues/serialization, native heartbeat, idle/expiry, supervised shutdown, finite metrics and real local CLI exchanges (ADR 0022) | HTTP/1 WS only; production TLS/proxy/load, online revocation, per-message domain quotas, replay and message schema/SDK export remain open; [guide](REALTIME.md) |
 | gRPC | Planned | No gRPC implementation | Transport-specific ownership, quotas and shutdown |
-| Jobs / events / outbox / webhooks / storage | Planned | TaskSupervisor is an in-process task owner | Explicit adapter delivery/transaction guarantees |
+| Background jobs | Implemented bounded first slice; broader area partial | Optional typed definitions/registration, bounded volatile queues and workers, one-off/delayed/fixed-delay execution, explicit retry policy, cancellation/deadline/outcomes, overlap control, static discovery and isolated CLI tests under the existing TaskSupervisor (ADR 0024) | No durable backend, restart recovery, cluster scheduler or exactly-once guarantee; persistence contract is an extension boundary; see [JOBS](JOBS.md) |
+| Events / outbox / webhooks / object storage | Planned | No Event Bus, Transactional Outbox, webhook dispatcher or object-storage adapter | Separate delivery, transaction, security and lifecycle guarantees |
 | Plugin interface | Planned | No runtime plugin loader | Compile-time trait registration first |
 
 ## Workspace boundary

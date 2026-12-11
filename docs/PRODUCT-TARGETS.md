@@ -199,6 +199,15 @@ capabilities separately rather than assigning them zero value or inflating the
 comparator with unnecessary hand-built features. Use established tools for
 both implementations when reasonable.
 
+The [background-jobs example](../examples/quickstart/examples/jobs.rs) adds an
+implemented first background-processing slice (ADR 0024): volatile bounded
+immediate/delayed/fixed-delay execution, resource/task ownership and isolated CLI
+assertions. Its applicable comparison scope excludes durable restart delivery,
+Event Bus and Transactional Outbox. A future baseline must match the supported
+queue, overlap, retry, timeout, cleanup and observation guarantees. Consumer-code,
+time, agent-cost and runtime target verdicts for this slice remain unverified;
+successful capability tests alone do not satisfy a numerical target.
+
 ## 5. Non-negotiable quality and prioritization
 
 Security, correctness, explicit access/tenant policy, resource ownership,

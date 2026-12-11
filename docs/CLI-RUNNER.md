@@ -32,6 +32,9 @@ On Windows, use the corresponding `target\debug\quickstart.exe` path and shell q
 | `trace METHOD PATH` | Actual in-process capture stages; no response body or invented database timings |
 | `doctor --json`, `health --json` | Start, probe once, shut down; unprobed resources are incomplete, not verified healthy |
 | `test --list --json` | Fixture inventory with `executed: false`; listing successfully is not a passing test run |
+| `jobs list --json` (feature `jobs`) | Actual registered typed job contracts and policies; no resource/worker start |
+| `jobs test NAME --input FILE --allow-write --json` (feature `jobs`) | One real isolated job, terminal-state/result assertions and explicit application shutdown |
+| `jobs status --report FILE --json` (feature `jobs`) | Redacted saved job-test snapshot with `live: false`; no cross-process query |
 
 `call` and `test` accept `--local`: real HTTP/1 over a newly bound `127.0.0.1` port.
 The CLI owns one connection and its handler/body future, disables redirects/proxies/keep-alive, and joins cleanup before normal return.
@@ -571,3 +574,32 @@ fixture structs and report v1 remain compatible. See [the complete example and
 JSON shape](REALTIME.md#executable-example-and-cli-tests).
 
 A successful realtime route fixture (including generated smoke) without an explicit exchange is reported as skipped with `realtime_exchange_required`, an actionable hint, and incomplete exit code 2 before credentials or resources start. Negative handshake HTTP fixtures still exercise the normal middleware path.
+
+## Optional background jobs (ADR 0024)
+
+Enable CLI `jobs` to discover and test jobs from the same application registry.
+`jobs list` is static; top-level `discover` includes the same contracts. `jobs
+test NAME --input FILE` selects one actual registered handler and submits it
+through the existing supervised runtime. The factory entry point, an application
+choosing disposable resources before `.isolated_test_environment(true)`, and
+`--allow-write` are all required, including for expected failures. Every command
+owns its resource startup and shutdown; a job status alone is not a result
+assertion.
+
+`--expect-state` defaults to `succeeded`; explicit `failed`, `timed-out`,
+`cancelled` and `panicked` support negative cases. `--assert-json POINTER=JSON`
+compares the successful typed result through the existing JSON assertion parser.
+`--timeout-ms` bounds observation to 1..=60,000 ms, requests cancellation on
+expiry and still awaits application cleanup. Assertion failures exit 1;
+missing authorization/isolation, unknown definition or invalid bounded input
+exit 2; runtime/result/startup/cleanup failures exit 3. A cleanup failure retains
+prior assertion evidence. Reports contain safe metadata and assertion outcomes,
+never the job input or result payload.
+
+`jobs status --report FILE` decodes a saved version-1 `jobs.test` report and
+emits `source: "saved_report"`, `live: false`, `executed: false`. Arbitrary extra
+saved payload fields are not forwarded. Without `--report`, it exits 2 instead
+of inventing a live queue for a new process. The owner can inspect current state
+through `RunningApi::jobs()`; cross-process administration is outside this
+volatile first version. The [complete example and commands](JOBS.md) exercise
+both typed direct submission and the embedded CLI.

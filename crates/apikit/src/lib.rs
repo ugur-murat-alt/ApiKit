@@ -18,6 +18,8 @@ pub mod http_cache;
 #[cfg(feature = "idempotency")]
 pub mod idempotency;
 pub mod integrations;
+#[cfg(feature = "jobs")]
+pub mod jobs;
 #[cfg(feature = "macros")]
 mod model;
 mod pagination;
@@ -76,6 +78,8 @@ pub use {
 };
 
 pub mod prelude {
+    #[cfg(feature = "jobs")]
+    pub use crate::jobs::{Job, JobConfig, JobContext, JobFailure, JobPolicy, Jobs};
     pub use crate::axum::{
         extract::{Path, State},
         http::StatusCode,

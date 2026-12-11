@@ -129,6 +129,8 @@ pub struct AppTasks {
 struct AppTaskState {
     supervisor: Option<TaskSupervisor>,
     report: TaskReport,
+    #[cfg(feature = "jobs")]
+    admission_closed: CancellationToken,
 }
 
 impl AppTasks {
@@ -137,6 +139,8 @@ impl AppTasks {
             inner: Arc::new(Mutex::new(AppTaskState {
                 supervisor: Some(TaskSupervisor::with_owner("application", capacity)?),
                 report: TaskReport::default(),
+                #[cfg(feature = "jobs")]
+                admission_closed: CancellationToken::new(),
             })),
         })
     }
@@ -178,9 +182,16 @@ impl AppTasks {
 
     pub(crate) fn close_admission(&self) {
         let mut inner = self.inner.lock().unwrap_or_else(|error| error.into_inner());
+        #[cfg(feature = "jobs")]
+        inner.admission_closed.cancel();
         if let Some(supervisor) = &mut inner.supervisor {
             supervisor.close();
         }
+    }
+
+    #[cfg(feature = "jobs")]
+    pub(crate) fn admission_closed_token(&self) -> CancellationToken {
+        self.inner.lock().unwrap_or_else(|error| error.into_inner()).admission_closed.clone()
     }
 
     pub fn report(&self) -> TaskReport {
@@ -264,10 +275,17 @@ pub enum AppError {
 pub struct AppState {
     registry: Arc<Registry>,
     tasks: AppTasks,
+    #[cfg(feature = "jobs")]
+    jobs: Option<crate::jobs::JobsHandle>,
     #[cfg(feature = "traffic")]
     traffic: Arc<crate::traffic::TrafficHandles>,
 }
 impl AppState {
+    /// The optional process-local queue shares this application's task owner.
+    #[cfg(feature = "jobs")]
+    pub fn jobs(&self) -> Option<&crate::jobs::JobsHandle> {
+        self.jobs.as_ref()
+    }
     pub fn tasks(&self) -> &AppTasks {
         &self.tasks
     }
@@ -357,6 +375,8 @@ pub struct Api {
     isolated_test: bool,
     policies: Vec<(String, PolicyProfile)>,
     metrics: Option<Metrics>,
+    #[cfg(feature = "jobs")]
+    jobs: Option<crate::jobs::Jobs>,
     #[cfg(feature = "schema-validation")]
     schema_validation: Option<crate::schema_validation::InstalledValidation>,
     #[cfg(feature = "traffic")]
@@ -381,6 +401,8 @@ impl Api {
             isolated_test: false,
             policies: Vec::new(),
             metrics: None,
+            #[cfg(feature = "jobs")]
+            jobs: None,
             #[cfg(feature = "schema-validation")]
             schema_validation: None,
             #[cfg(feature = "traffic")]
@@ -446,6 +468,19 @@ impl Api {
     pub fn metrics(mut self, metrics: Metrics) -> Self {
         self.metrics = Some(metrics);
         self
+    }
+    /// Register typed job definitions. Building starts only bounded supervised
+    /// workers; work is submitted explicitly through the running queue.
+    #[cfg(feature = "jobs")]
+    pub fn jobs(mut self, jobs: crate::jobs::Jobs) -> Self {
+        self.jobs = Some(jobs);
+        self
+    }
+
+    /// Static metadata only: no payload, resource I/O or job execution.
+    #[cfg(feature = "jobs")]
+    pub fn job_contracts(&self) -> Vec<crate::jobs::JobContract> {
+        self.jobs.as_ref().map(|jobs| jobs.contracts()).unwrap_or_default()
     }
     /// Install explicit traffic policies. No resource is started here.
     #[cfg(feature = "traffic")]
@@ -1074,6 +1109,10 @@ impl Api {
             .map(crate::traffic::TrafficConfig::inventory);
         #[cfg(not(feature = "traffic"))]
         let traffic: Option<serde_json::Value> = None;
+        #[cfg(feature = "jobs")]
+        let jobs = json!(self.job_contracts());
+        #[cfg(not(feature = "jobs"))]
+        let jobs = json!([]);
         let endpoint_inventory = endpoints
             .iter()
             .map(|endpoint| {
@@ -1097,6 +1136,7 @@ impl Api {
             "resources": self.graph.inventory(),
             "resource_start_order": self.graph.order()?,
             "features": crate::discovery::features(),
+            "jobs": jobs,
             "policies": {
                 "global": {"timeout_ms": self.config.request_timeout.as_millis(),
                     "concurrency": self.config.max_concurrent_requests,
@@ -1133,6 +1173,14 @@ impl Api {
     ) -> Result<(), AppError> {
         self.config.check()?;
         self.lifecycle.check()?;
+        #[cfg(feature = "jobs")]
+        if let Some(jobs) = &self.jobs {
+            jobs.validate().map_err(|error| AppError::Invalid(format!("jobs: {error}")))?;
+            let reserved = jobs.worker_count().saturating_add(usize::from(self.health_polling.is_some()));
+            if reserved > self.lifecycle.max_background_tasks {
+                return Err(AppError::Invalid("jobs: worker and health capacity exceeds application task capacity".into()));
+            }
+        }
         if let Some(error) = self.header_registration_error {
             return Err(AppError::Invalid(error.into()));
         }
@@ -1539,12 +1587,26 @@ impl Api {
         }
         let tasks = AppTasks::new(self.lifecycle.max_background_tasks)
             .map_err(|error| AppError::Invalid(format!("application tasks: {error}")))?;
+        #[cfg(feature = "jobs")]
+        if let Some(jobs) = &self.jobs {
+            jobs.validate_metrics(self.metrics.as_ref())
+                .map_err(|error| AppError::Invalid(format!("jobs: {error}")))?;
+        }
         let resources = OwnedResources::new(
             self.graph.start().await?,
             tasks.clone(),
             control,
             self.lifecycle,
         );
+        #[cfg(feature = "jobs")]
+        let mut resources = resources;
+        #[cfg(feature = "jobs")]
+        if let Some(jobs) = self.jobs {
+            match jobs.start(&tasks, Arc::new(resources.get().registry()), self.metrics.as_ref()) {
+                Ok(handle) => resources.jobs = Some(handle),
+                Err(error) => return Err(build_failure(resources, AppError::Invalid(format!("jobs: {error}"))).await),
+            }
+        }
         if let Some(policy) = self.health_polling {
             if let Err(error) = tasks.supervise(resources.get().health_view(), policy) {
                 return Err(build_failure(resources, error).await);
@@ -1608,6 +1670,8 @@ impl Api {
         let state = AppState {
             registry: Arc::new(resources.get().registry()),
             tasks,
+            #[cfg(feature = "jobs")]
+            jobs: resources.jobs.clone(),
             #[cfg(feature = "traffic")]
             traffic: traffic_handles.clone(),
         };
@@ -1751,6 +1815,8 @@ struct OwnedResources {
     tasks: AppTasks,
     control: RequestControl,
     lifecycle: LifecycleConfig,
+    #[cfg(feature = "jobs")]
+    jobs: Option<crate::jobs::JobsHandle>,
 }
 
 impl OwnedResources {
@@ -1766,6 +1832,8 @@ impl OwnedResources {
             tasks,
             control,
             lifecycle,
+            #[cfg(feature = "jobs")]
+            jobs: None,
         }
     }
 
@@ -1774,6 +1842,10 @@ impl OwnedResources {
     }
 
     async fn shutdown(mut self) -> Result<Vec<StopFailure>, AppError> {
+        #[cfg(feature = "jobs")]
+        if let Some(jobs) = &self.jobs {
+            jobs.close();
+        }
         self.tasks.close_admission();
         let resources = self.resources.take().expect("running API owns resources");
         let tasks = self.tasks.clone();
@@ -1854,6 +1926,10 @@ async fn cleanup_owned(
 impl Drop for OwnedResources {
     fn drop(&mut self) {
         if let Some(resources) = self.resources.take() {
+            #[cfg(feature = "jobs")]
+            if let Some(jobs) = &self.jobs {
+                jobs.close();
+            }
             self.tasks.close_admission();
             let tasks = self.tasks.clone();
             let control = self.control.clone();
@@ -1875,6 +1951,11 @@ pub struct RunningApi {
 }
 
 impl RunningApi {
+    /// Access jobs belonging to this process and this application instance.
+    #[cfg(feature = "jobs")]
+    pub fn jobs(&self) -> Option<&crate::jobs::JobsHandle> {
+        self.resources.jobs.as_ref()
+    }
     pub fn tasks(&self) -> &AppTasks {
         &self.resources.tasks
     }

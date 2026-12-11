@@ -7,6 +7,8 @@ mod discovery;
 #[cfg(any(feature = "websocket", feature = "sse"))]
 mod exchange;
 pub mod inputs;
+#[cfg(feature = "jobs")]
+mod jobs;
 pub mod live;
 pub mod migration;
 pub mod report;
@@ -87,6 +89,9 @@ enum Command {
     Trace(CallArgs),
     /// Validate one request or a registry of positive and negative fixtures.
     Test(Box<TestArgs>),
+    /// Discover registered jobs and test them through the application task owner.
+    #[cfg(feature = "jobs")]
+    Jobs(jobs::JobArgs),
     /// Inspect or explicitly apply configured SQLx migrations.
     Migrate(migration::MigrationArgs),
 }
@@ -617,6 +622,8 @@ async fn execute(
         Command::Call(args) => call(api, args, false, services).await,
         Command::Trace(args) => call(api, args, true, services).await,
         Command::Test(args) => test(api, factory, suite, *args, services).await,
+        #[cfg(feature = "jobs")]
+        Command::Jobs(args) => jobs::execute(api, factory, args).await,
         Command::Migrate(args) => migration::run(args, services.secret_provider.as_ref()).await,
     }
 }
