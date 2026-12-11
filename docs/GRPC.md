@@ -243,6 +243,22 @@ does not substitute for gRPC status or typed message equality. Payloads are not
 copied into diagnostic output merely to compare them. Network failures and
 assertion failures remain distinct outcomes.
 
+Rust callers that need these native diagnostics use
+`run_suite_with_services_detailed(factory, suite, options, services)` and the
+returned `DetailedTestReport::grpc(case_id)` accessor. Serializing that owned
+result produces the same `cases[].grpc` JSON as the CLI; `human_summary()` includes
+the native expected/actual codes and response count. Diagnostics belong to the
+individual run, including pending metadata for skipped or startup-failed cases.
+There is no global report registry.
+
+`CaseReport`, `TestReport` and the existing `run_suite` / `run_suite_with_services`
+return types retain their original Rust source contracts, including complete
+struct literals and exhaustive patterns. The legacy result still carries every
+assertion outcome, failure and lifecycle error. `DetailedTestReport::report()`
+borrows that view, and `into_report()` consumes the result while dropping the
+additional transport diagnostics. With no gRPC exchange, serialization uses the
+unchanged ordinary report path; the gRPC storage is compiled only with `grpc`.
+
 ## Acceptance profile and remaining work
 
 This increment predeclares the distributed-services capability profile as one

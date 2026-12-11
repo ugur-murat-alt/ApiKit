@@ -1,7 +1,7 @@
 //! Fixture inventory and explicit per-case application ownership.
 use crate::{
     inputs::{self, PreparedRequest, RequestSpec},
-    report::{CaseReport, CaseResult, StepReport, TestReport},
+    report::{CaseReport, CaseResult, DetailedTestReport, StepReport, TestReport},
     selection::{self, Selection},
     transport,
     validation::{PreparedChecks, ResponseChecks},
@@ -238,6 +238,7 @@ where
 
 /// Run the same fixture engine with an explicit credential provider and,
 /// optionally, an authorized read-only HTTP target.
+/// Use [`run_suite_with_services_detailed`] to retain native gRPC diagnostics.
 pub async fn run_suite_with_services<F>(
     factory: F,
     suite: TestSuite,
@@ -248,6 +249,33 @@ where
     F: Fn() -> Api,
 {
     run_with_api_services(factory(), Some(&factory), suite, options, &services).await
+}
+
+/// Run the same fixture engine, retaining transport-specific diagnostics in an
+/// owned report. Serialize the result for the same JSON contract as the CLI.
+pub async fn run_suite_detailed<F>(
+    factory: F,
+    suite: TestSuite,
+    options: RunOptions,
+) -> Result<DetailedTestReport, RunnerError>
+where
+    F: Fn() -> Api,
+{
+    run_suite_with_services_detailed(factory, suite, options, RunnerServices::default()).await
+}
+
+/// Run with explicit services and retain native gRPC diagnostics as well as
+/// the legacy result, assertion failures and lifecycle errors.
+pub async fn run_suite_with_services_detailed<F>(
+    factory: F,
+    suite: TestSuite,
+    options: RunOptions,
+    services: RunnerServices,
+) -> Result<DetailedTestReport, RunnerError>
+where
+    F: Fn() -> Api,
+{
+    run_with_api_services_detailed(factory(), Some(&factory), suite, options, &services).await
 }
 
 pub(crate) fn find_endpoint<'a>(
@@ -362,6 +390,18 @@ pub(crate) async fn run_with_api_services(
     options: RunOptions,
     services: &RunnerServices,
 ) -> Result<TestReport, RunnerError> {
+    run_with_api_services_detailed(api, factory, suite, options, services)
+        .await
+        .map(DetailedTestReport::into_report)
+}
+
+pub(crate) async fn run_with_api_services_detailed(
+    api: Api,
+    factory: Option<&dyn Fn() -> Api>,
+    suite: TestSuite,
+    options: RunOptions,
+    services: &RunnerServices,
+) -> Result<DetailedTestReport, RunnerError> {
     if options.local && services.live.is_some() {
         return Err(RunnerError::usage("--local cannot be combined with --live"));
     }
@@ -430,6 +470,8 @@ pub(crate) async fn run_with_api_services(
     };
     let selected: BTreeSet<_> = selection.selected.iter().map(String::as_str).collect();
     let mut plans = Vec::new();
+    #[cfg(feature = "grpc")]
+    let mut grpc_reports = std::collections::BTreeMap::new();
     let credentials = apikit::core::OperationContext::new(
         tokio::time::Instant::now() + Duration::from_millis(options.timeout_ms),
         apikit::core::CancellationToken::new(),
@@ -480,7 +522,8 @@ pub(crate) async fn run_with_api_services(
         );
         #[cfg(feature = "grpc")]
         if let Some(exchange) = &grpc_exchange {
-            case.grpc = Some(exchange.pending_report());
+            // Owned by this run, including skipped and pre-dispatch failures.
+            grpc_reports.insert(case.id.clone(), exchange.pending_report());
         }
         let mut checks = fixture.checks;
         if let Some(limit) = options.max_ms {
@@ -714,6 +757,8 @@ pub(crate) async fn run_with_api_services(
                             options.local,
                             deadline,
                             local_listener.as_ref(),
+                            #[cfg(feature = "grpc")]
+                            &mut grpc_reports,
                         )
                         .await;
                     }
@@ -750,6 +795,8 @@ pub(crate) async fn run_with_api_services(
                             options.local,
                             deadline,
                             None,
+                            #[cfg(feature = "grpc")]
+                            &mut grpc_reports,
                         )
                         .await;
                     }
@@ -784,7 +831,11 @@ pub(crate) async fn run_with_api_services(
         report.mode = "live_http";
         report.target = Some(target.name().into());
     }
-    Ok(report)
+    Ok(DetailedTestReport {
+        report,
+        #[cfg(feature = "grpc")]
+        grpc: grpc_reports,
+    })
 }
 
 async fn execute_case_plan(
@@ -794,6 +845,10 @@ async fn execute_case_plan(
     local: bool,
     deadline: Duration,
     listener: Option<&Arc<tokio::net::TcpListener>>,
+    #[cfg(feature = "grpc")] grpc_reports: &mut std::collections::BTreeMap<
+        String,
+        crate::GrpcReport,
+    >,
 ) {
     #[cfg(feature = "grpc")]
     if let Some(exchange) = &plan.grpc_exchange {
@@ -817,7 +872,7 @@ async fn execute_case_plan(
                 // Leave actual null instead of inventing a successful HTTP result.
                 plan.case.actual = None;
                 plan.case.duration_ms = Some(response.ms);
-                plan.case.grpc = Some(response.report);
+                grpc_reports.insert(plan.case.id.clone(), response.report);
                 plan.case.failures = response.failures;
                 plan.case
                     .failures

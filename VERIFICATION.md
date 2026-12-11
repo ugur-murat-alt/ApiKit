@@ -37,6 +37,41 @@ gRPC runtime/productivity/production targets remain unverified. See
 
 Candidate CI status at source submission: pending. No merge or publication.
 
+### PR #29 public-report compatibility correction
+
+The initial head `d2bd4f5f727c034753357dbb42cf292e54308c3f` subsequently completed
+**74/75 CI jobs successfully**. The remaining
+[`public-api` job](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48767937981/job/149924347692)
+failed `constructible_struct_adds_field` for `CaseReport.grpc`: adding a public
+field breaks existing downstream struct literals. This was a real Rust source
+compatibility failure, despite the additive JSON representation.
+
+The correction restores the original `CaseReport`, `TestReport` and existing
+runner return types. A new opaque `DetailedTestReport` owns native diagnostics
+per execution, and the embedded CLI retains the same `cases[].grpc` wire fields
+and human output. The same runner still performs typed payload/native-code
+assertions and records skipped, runtime and cleanup outcomes. No version,
+SemVer exception, baseline or CI gate was changed.
+
+The external-consumer regression constructs and exhaustively destructures the
+original public report types and fixes the original runner future output to
+`Result<TestReport, RunnerError>`. It has no feature-specific escape hatch.
+Native reporting regressions cover all four RPC forms, expected authentication
+failure, wrong payload/code, skipped and pre-dispatch runtime errors, mixed
+REST/gRPC JSON, redaction and two independently owned reports with the same
+fixture ID. Removing only `cases[].grpc` from detailed JSON must reproduce the
+legacy report exactly.
+
+Focused local evidence (Rust 1.95.0):
+`cargo test --locked -p apikit-cli -p quickstart --features grpc --test report_compatibility --test grpc`
+passed all **30 tests** (3 external-consumer compatibility, 7 CLI gRPC and 20
+native/example acceptance). Formatting and whitespace checks passed. Broad
+workspace, platform, dependency and SemVer validation remains in GitHub CI.
+
+The correction's exact-head comprehensive results belong to the existing
+[PR #29 checks](https://github.com/ugur-murat-alt/ApiKit/pull/29/checks); the
+initial failure above remains part of the verification record.
+
 ## Product candidate verification and target-policy integration (#25 / #26)
 
 Product revision `d0d37ec118f3ecc47df6006ee3395431c89763b8` passed all five workflows, **72/72 jobs**, with no failed, cancelled or skipped jobs in the final job results:

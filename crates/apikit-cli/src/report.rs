@@ -64,9 +64,6 @@ pub struct CaseReport {
     pub teardown: Vec<StepReport>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub trace: Vec<apikit::TraceEvent>,
-    #[cfg(feature = "grpc")]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub grpc: Option<crate::GrpcReport>,
 }
 
 impl CaseReport {
@@ -88,8 +85,6 @@ impl CaseReport {
             setup: Vec::new(),
             teardown: Vec::new(),
             trace: Vec::new(),
-            #[cfg(feature = "grpc")]
-            grpc: None,
         }
     }
 
@@ -183,6 +178,10 @@ impl TestReport {
     }
 
     pub fn human_summary(&self) -> String {
+        self.human_summary_with(|_| None)
+    }
+
+    fn human_summary_with(&self, details: impl Fn(&CaseReport) -> Option<String>) -> String {
         let mut lines = self
             .cases
             .iter()
@@ -200,17 +199,8 @@ impl TestReport {
                 if let Some(hint) = case.hint {
                     reasons.push(hint.into());
                 }
-                #[cfg(feature = "grpc")]
-                if let Some(grpc) = &case.grpc {
-                    reasons.push(format!(
-                        "gRPC {} expected_code={} actual_code={} response_messages={}",
-                        grpc.kind,
-                        grpc.expected_code,
-                        grpc.actual_code
-                            .map(|code| code.to_string())
-                            .unwrap_or_else(|| "-".into()),
-                        grpc.response_messages,
-                    ));
+                if let Some(details) = details(case) {
+                    reasons.push(details);
                 }
                 if !case.setup.is_empty() || !case.teardown.is_empty() {
                     reasons.push(format!(
@@ -260,6 +250,133 @@ impl TestReport {
             self.selection.reason
         ));
         lines.join("\n")
+    }
+}
+
+/// An owned test report with transport-specific diagnostics.
+///
+/// The legacy [`CaseReport`] and [`TestReport`] remain exhaustively constructible
+/// with their original fields. This opaque result owns any additional diagnostics
+/// without changing those Rust contracts. Its serialized v1 report includes native
+/// gRPC results at `cases[].grpc`, just like the embedded CLI.
+#[derive(Debug)]
+pub struct DetailedTestReport {
+    pub(crate) report: TestReport,
+    #[cfg(feature = "grpc")]
+    pub(crate) grpc: std::collections::BTreeMap<String, crate::GrpcReport>,
+}
+
+impl DetailedTestReport {
+    /// Borrow the transport-independent report. Serialize `self` to retain the
+    /// transport-specific diagnostics in the CLI JSON representation.
+    pub fn report(&self) -> &TestReport {
+        &self.report
+    }
+
+    /// Consume the result, retaining the legacy report and dropping any
+    /// transport-specific diagnostics. Assertion outcomes and errors are retained.
+    pub fn into_report(self) -> TestReport {
+        self.report
+    }
+
+    /// Native gRPC diagnostics for a selected case with a typed exchange.
+    /// Skipped and unexecuted exchanges have no observed native status.
+    #[cfg(feature = "grpc")]
+    pub fn grpc(&self, case_id: &str) -> Option<&crate::GrpcReport> {
+        self.grpc.get(case_id)
+    }
+
+    pub fn human_summary(&self) -> String {
+        #[cfg(feature = "grpc")]
+        {
+            self.report.human_summary_with(|case| {
+                self.grpc(&case.id).map(|grpc| {
+                    format!(
+                        "gRPC {} expected_code={} actual_code={} response_messages={}",
+                        grpc.kind,
+                        grpc.expected_code,
+                        grpc.actual_code
+                            .map(|code| code.to_string())
+                            .unwrap_or_else(|| "-".into()),
+                        grpc.response_messages,
+                    )
+                })
+            })
+        }
+        #[cfg(not(feature = "grpc"))]
+        self.report.human_summary()
+    }
+}
+
+impl std::ops::Deref for DetailedTestReport {
+    type Target = TestReport;
+
+    fn deref(&self) -> &Self::Target {
+        self.report()
+    }
+}
+
+impl Serialize for DetailedTestReport {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        #[cfg(feature = "grpc")]
+        if !self.grpc.is_empty() {
+            return self.serialize_grpc(serializer);
+        }
+        // No extra allocations or wire fields when gRPC is absent or unused.
+        self.report.serialize(serializer)
+    }
+}
+
+#[cfg(feature = "grpc")]
+impl DetailedTestReport {
+    fn serialize_grpc<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+
+        let report = &self.report;
+        let mut state =
+            serializer.serialize_struct("TestReport", 16 + usize::from(report.target.is_some()))?;
+        state.serialize_field("report_version", &report.report_version)?;
+        state.serialize_field("command", &report.command)?;
+        state.serialize_field("ok", &report.ok)?;
+        state.serialize_field("mode", &report.mode)?;
+        state.serialize_field("isolation", &report.isolation)?;
+        state.serialize_field("passed", &report.passed)?;
+        state.serialize_field("failed", &report.failed)?;
+        state.serialize_field("assertion_failed", &report.assertion_failed)?;
+        state.serialize_field("runtime_errors", &report.runtime_errors)?;
+        state.serialize_field("skipped", &report.skipped)?;
+        state.serialize_field("total", &report.total)?;
+        state.serialize_field("inventory_total", &report.inventory_total)?;
+        state.serialize_field("filtered", &report.filtered)?;
+        state.serialize_field("exit_code", &report.exit_code)?;
+        state.serialize_field("selection", &report.selection)?;
+        if let Some(target) = &report.target {
+            state.serialize_field("target", target)?;
+        }
+        // A single cases field avoids duplicate JSON keys or a second payload
+        // tree. The existing case serializer owns every legacy field.
+        state.serialize_field("cases", &GrpcCases(self))?;
+        state.end()
+    }
+}
+
+#[cfg(feature = "grpc")]
+struct GrpcCases<'a>(&'a DetailedTestReport);
+
+#[cfg(feature = "grpc")]
+impl Serialize for GrpcCases<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        struct CaseWithGrpc<'a> {
+            #[serde(flatten)]
+            case: &'a CaseReport,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            grpc: Option<&'a crate::GrpcReport>,
+        }
+        serializer.collect_seq(self.0.cases.iter().map(|case| CaseWithGrpc {
+            case,
+            grpc: self.0.grpc(&case.id),
+        }))
     }
 }
 

@@ -201,6 +201,16 @@ Parser/configuration/launcher errors also use version 1. OpenAPI export and help
 The launcher validates the application's JSON envelope against its actual exit status and rejects polluted/invalid stdout.
 The committed [report v1 schema](../crates/apikit-cli/schemas/report-v1.schema.json) describes the envelope and test cases; additive fields are allowed.
 
+The Rust `CaseReport` and `TestReport` structures keep their original fields and
+remain constructible by downstream struct literals. `run_suite` and
+`run_suite_with_services` still return `TestReport`. The additive
+`run_suite_detailed` / `run_suite_with_services_detailed` APIs return an owned
+`DetailedTestReport`; serialize it for the CLI representation, including
+`cases[].grpc` native diagnostics when a typed gRPC exchange is bound. Its
+`grpc(case_id)` accessor is available with the `grpc` feature. The ordinary
+report is available through `report()` / `into_report()`; assertion and error
+outcomes are identical in both views.
+
 | Exit | Meaning |
 |---|---|
 | 0 | Requested operation succeeded; a test run has at least one pass and no failures/skips |

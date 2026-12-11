@@ -11,8 +11,8 @@ use apikit::{
     Access, Api,
 };
 use apikit_cli::{
-    run_suite_with_services, GrpcExchange, HeaderSource, RequestSpec, RunOptions, RunnerServices,
-    TestFixture, TestSuite,
+    run_suite_with_services, run_suite_with_services_detailed, GrpcExchange, HeaderSource,
+    RequestSpec, RunOptions, RunnerServices, TestFixture, TestSuite,
 };
 use async_trait::async_trait;
 use prost::{Message, Name};
@@ -255,7 +255,7 @@ async fn local_transport_write_opt_in_and_typed_coverage_are_explicit() {
     .unwrap_err();
     assert_eq!(error.exit_code, 2);
 
-    let skipped = run_suite_with_services(
+    let skipped = run_suite_with_services_detailed(
         || api(&starts, "Payload"),
         suite(),
         RunOptions {
@@ -267,7 +267,22 @@ async fn local_transport_write_opt_in_and_typed_coverage_are_explicit() {
     .await
     .unwrap();
     assert_eq!((skipped.exit_code, skipped.skipped), (2, 1));
-    assert_eq!(skipped.cases[0].grpc.as_ref().unwrap().actual_code, None);
+    assert_eq!(skipped.grpc("rpc").unwrap().actual_code, None);
+    let wire = serde_json::to_value(&skipped).unwrap();
+    assert_eq!(
+        wire["cases"][0]["grpc"],
+        serde_json::json!({
+            "kind": "unary",
+            "expected_code": 0,
+            "actual_code": null,
+            "request_messages": 1,
+            "response_messages": 0,
+        })
+    );
+    assert!(wire["cases"][0]["actual"].is_null());
+    assert_eq!(wire["cases"][0]["error_code"], "write_not_enabled");
+    assert!(skipped.human_summary().contains("actual_code=-"));
+    assert!(!wire.to_string().contains("private-fixture-payload"));
 
     let unbound = run_suite_with_services(
         || api(&starts, "Payload"),
@@ -309,7 +324,7 @@ async fn negative_native_status_does_not_hide_missing_positive_rpc_coverage() {
 async fn changed_factory_protobuf_types_cannot_reuse_old_validation() {
     let starts = Arc::new(AtomicUsize::new(0));
     let constructions = AtomicUsize::new(0);
-    let report = run_suite_with_services(
+    let report = run_suite_with_services_detailed(
         || {
             api(
                 &starts,
@@ -332,6 +347,25 @@ async fn changed_factory_protobuf_types_cannot_reuse_old_validation() {
         .as_ref()
         .unwrap()
         .contains("protobuf contracts"));
+    assert_eq!(report.grpc("rpc").unwrap().actual_code, None);
+    let wire = serde_json::to_value(&report).unwrap();
+    assert_eq!(wire["cases"][0]["result"], "runtime_error");
+    assert_eq!(wire["cases"][0]["error_code"], "runtime_failure");
+    assert_eq!(
+        wire["cases"][0]["grpc"],
+        serde_json::json!({
+            "kind": "unary",
+            "expected_code": 0,
+            "actual_code": null,
+            "request_messages": 1,
+            "response_messages": 0,
+        })
+    );
+    assert!(!wire["cases"][0]["lifecycle_errors"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+    assert!(!wire.to_string().contains("private-fixture-payload"));
     assert_eq!(starts.load(Ordering::SeqCst), 0);
 }
 

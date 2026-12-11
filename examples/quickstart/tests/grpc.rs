@@ -980,8 +980,8 @@ mod cli {
     use super::{api, quote_request, within, TestSecrets, TEST_KEY};
     use apikit::core::{Registry, Resource, ResourceError, ResourceSpec};
     use apikit_cli::{
-        run_suite_with_services, CaseResult, GrpcExchange, HeaderSource, RequestSpec, RunOptions,
-        RunnerServices, TestFixture, TestSuite,
+        run_suite_with_services, run_suite_with_services_detailed, CaseResult, GrpcExchange,
+        HeaderSource, RequestSpec, RunOptions, RunnerServices, TestFixture, TestSuite,
     };
     use async_trait::async_trait;
     use quickstart::grpc_example::{
@@ -1032,12 +1032,16 @@ mod cli {
 
     #[tokio::test]
     async fn real_cli_runner_executes_all_rpc_shapes_and_authentication_assertions() {
+        let mut rest = case("rest", "GetQuote", true);
+        rest.request.method = "GET".into();
+        rest.request.path = "/v1/quotes/coffee?quantity=2".into();
         let suite = TestSuite::new()
             .case(case("unary", "GetQuote", true))
             .case(case("server", "ListQuotes", true))
             .case(case("client", "SumQuotes", true))
             .case(case("bidi", "ExchangeQuotes", true))
-            .case(case("denied", "GetQuote", false));
+            .case(case("denied", "GetQuote", false))
+            .case(rest);
         let services = services()
             .with_grpc_exchange(
                 "unary",
@@ -1086,9 +1090,14 @@ mod cli {
                     .expect_code(Code::Unauthenticated),
             )
             .unwrap();
-        let report = within(run_suite_with_services(api, suite, options(), services))
-            .await
-            .unwrap();
+        let report = within(run_suite_with_services_detailed(
+            api,
+            suite,
+            options(),
+            services,
+        ))
+        .await
+        .unwrap();
         assert_eq!(
             (
                 report.exit_code,
@@ -1097,30 +1106,78 @@ mod cli {
                 report.skipped,
                 report.runtime_errors
             ),
-            (0, 5, 0, 0, 0)
+            (0, 6, 0, 0, 0)
         );
         assert_eq!(report.isolation, "per_case");
-        for case in &report.cases {
+        let wire = serde_json::to_value(&report).unwrap();
+        let human = report.human_summary();
+        for (id, kind, code, response_messages) in [
+            ("unary", "unary", Code::Ok, 1),
+            ("server", "server_streaming", Code::Ok, 2),
+            ("client", "client_streaming", Code::Ok, 1),
+            ("bidi", "bidirectional", Code::Ok, 1),
+            ("denied", "unary", Code::Unauthenticated, 0),
+        ] {
+            let case = report.cases.iter().find(|case| case.id == id).unwrap();
             assert_eq!(case.result, CaseResult::Passed);
             assert_eq!(
                 case.actual, None,
                 "HTTP success must not be inferred from a native gRPC code"
             );
-            let grpc = case.grpc.as_ref().unwrap();
+            let grpc = report.grpc(id).unwrap();
+            assert_eq!(grpc.kind, kind);
+            assert_eq!(grpc.expected_code, code as i32);
+            assert_eq!(grpc.actual_code, Some(code as i32));
+            assert_eq!(grpc.request_messages, 1);
+            assert_eq!(grpc.response_messages, response_messages);
+            let case_wire = wire["cases"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|case| case["id"] == id)
+                .unwrap();
             assert_eq!(
-                grpc.actual_code,
-                Some(if case.id == "denied" {
-                    Code::Unauthenticated as i32
-                } else {
-                    Code::Ok as i32
+                case_wire["grpc"],
+                serde_json::json!({
+                    "kind": kind,
+                    "expected_code": code as i32,
+                    "actual_code": code as i32,
+                    "request_messages": 1,
+                    "response_messages": response_messages,
                 })
             );
+            assert!(case_wire["actual"].is_null());
+            assert!(human.contains(&format!(
+                "gRPC {kind} expected_code={} actual_code={} response_messages={response_messages}",
+                code as i32, code as i32
+            )));
         }
-        assert!(!serde_json::to_string(&report).unwrap().contains(TEST_KEY));
+        let rest = wire["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|case| case["id"] == "rest")
+            .unwrap();
+        assert_eq!(rest["actual"], 200);
+        assert!(rest.get("grpc").is_none());
+        assert!(report.grpc("rest").is_none());
+        assert!(report.grpc("missing").is_none());
+        // The detailed view adds only cases[].grpc; every existing v1 field
+        // retains the legacy report's serialization and omission behavior.
+        let mut without_grpc = wire.clone();
+        for case in without_grpc["cases"].as_array_mut().unwrap() {
+            case.as_object_mut().unwrap().remove("grpc");
+        }
+        assert_eq!(without_grpc, serde_json::to_value(report.report()).unwrap());
+        assert!(!wire.to_string().contains(TEST_KEY));
+        assert!(!wire.to_string().contains("coffee"));
+        assert!(!human.contains(TEST_KEY));
+        assert!(!human.contains("coffee"));
     }
 
     #[tokio::test]
     async fn wrong_cli_payload_or_native_code_is_a_failed_test_not_a_transport_success() {
+        let mut reports = Vec::new();
         for wrong_code in [false, true] {
             let expected = if wrong_code {
                 quote()
@@ -1134,7 +1191,7 @@ mod cli {
             if wrong_code {
                 exchange = exchange.expect_code(Code::NotFound);
             }
-            let report = within(run_suite_with_services(
+            let report = within(run_suite_with_services_detailed(
                 api,
                 TestSuite::new().case(case("wrong", "GetQuote", true)),
                 options(),
@@ -1144,11 +1201,47 @@ mod cli {
             .unwrap();
             assert_eq!(report.exit_code, 1);
             assert_eq!(report.failed, 1);
+            assert_eq!(report.assertion_failed, 1);
             assert_eq!(report.runtime_errors, 0);
             assert_eq!(report.cases[0].result, CaseResult::Failed);
-            let serialized = serde_json::to_string(&report).unwrap();
+            assert_eq!(report.cases[0].error_code, Some("assertion_failed"));
+            assert_eq!(report.cases[0].actual, None);
+            let expected_code = if wrong_code { Code::NotFound } else { Code::Ok } as i32;
+            let grpc = report.grpc("wrong").unwrap();
+            assert_eq!(grpc.expected_code, expected_code);
+            assert_eq!(grpc.actual_code, Some(Code::Ok as i32));
+            let wire = serde_json::to_value(&report).unwrap();
+            assert_eq!(
+                wire["cases"][0]["grpc"],
+                serde_json::json!({
+                    "kind": "unary",
+                    "expected_code": expected_code,
+                    "actual_code": 0,
+                    "request_messages": 1,
+                    "response_messages": 1,
+                })
+            );
+            assert!(!wire["cases"][0]["failures"].as_array().unwrap().is_empty());
+            assert!(report.cases[0].failures[0].contains(if wrong_code {
+                "gRPC code"
+            } else {
+                "typed response messages"
+            }));
+            let serialized = wire.to_string();
             assert!(!serialized.contains(TEST_KEY));
             assert!(!serialized.contains("coffee"));
+            let human = report.human_summary();
+            assert!(human.contains(&format!("expected_code={expected_code} actual_code=0")));
+            assert!(!human.contains(TEST_KEY));
+            assert!(!human.contains("coffee"));
+            reports.push((report, wire));
+        }
+        // Both executions use the same fixture ID. The second execution must
+        // not overwrite the native evidence owned by the first returned report.
+        assert_eq!(reports[0].0.grpc("wrong").unwrap().expected_code, 0);
+        assert_eq!(reports[1].0.grpc("wrong").unwrap().expected_code, 5);
+        for (report, original_wire) in reports {
+            assert_eq!(serde_json::to_value(&report).unwrap(), original_wire);
         }
     }
 

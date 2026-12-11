@@ -24,10 +24,12 @@ pub use exchange::{RealtimeExchange, RealtimeSuite};
 pub use grpc::{GrpcExchange, GrpcReport};
 pub use inputs::{HeaderSource, RequestSpec};
 pub use live::LiveTarget;
-pub use report::{CaseReport, CaseResult, StepReport, TestReport, REPORT_VERSION};
+pub use report::{
+    CaseReport, CaseResult, DetailedTestReport, StepReport, TestReport, REPORT_VERSION,
+};
 pub use runner::{
-    run_suite, run_suite_with_services, FixtureStep, RunOptions, RunnerError, TestFixture,
-    TestSuite, FIXTURE_VERSION,
+    run_suite, run_suite_detailed, run_suite_with_services, run_suite_with_services_detailed,
+    FixtureStep, RunOptions, RunnerError, TestFixture, TestSuite, FIXTURE_VERSION,
 };
 pub use services::RunnerServices;
 pub use validation::ResponseChecks;
@@ -1154,7 +1156,7 @@ async fn test(
         changed: args.changed,
         include_smoke: suite_mode,
     };
-    match runner::run_with_api_services(api, factory, suite, options, &services).await {
+    match runner::run_with_api_services_detailed(api, factory, suite, options, &services).await {
         Ok(report) => {
             if args.json {
                 match serde_json::to_string(&report) {
