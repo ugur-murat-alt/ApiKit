@@ -126,7 +126,11 @@ admission and cannot start merely because observation was delayed.
 
 `status()` returns current metadata; `result()` returns a successful typed output
 when retained. For periodic work, it is the latest retained successful output,
-not an archive of every tick. `wait(duration)` waits for a terminal state;
+not an archive of every tick. That output remains available if a later run fails
+or the schedule is cancelled; `Some(output)` does not mean the current state is
+successful. Inspect the state/failure metadata as well. Separate `status()` and
+`result()` calls are observations, not an atomic state/result pair.
+`wait(duration)` waits for a terminal state;
 periodic work remains nonterminal between successful runs and must be cancelled
 or fail before that wait completes. The wait duration bounds the observer only:
 an expired observer does not alter the job's own deadline or cancel its work.

@@ -73,11 +73,7 @@ impl ExpectedState {
     }
 }
 
-pub(crate) async fn execute(
-    api: Api,
-    factory: Option<&dyn Fn() -> Api>,
-    args: JobArgs,
-) -> u8 {
+pub(crate) async fn execute(api: Api, factory: Option<&dyn Fn() -> Api>, args: JobArgs) -> u8 {
     match args.command {
         JobCommand::List { json: machine } => {
             if let Err(error) = api.check() {
@@ -270,14 +266,14 @@ async fn test(api: Api, factory: bool, args: JobTestArgs) -> u8 {
             }
             Err(_) => {
                 let _ = handle.cancel();
-                lifecycle_errors.push(
-                    "job observation did not complete; cancellation requested".to_string(),
-                );
+                lifecycle_errors
+                    .push("job observation did not complete; cancellation requested".to_string());
             }
         },
         Err(JobError::InvalidPayload) => {
             input_invalid = true;
-            failures.push("job input does not satisfy its registered type or size limit".to_string());
+            failures
+                .push("job input does not satisfy its registered type or size limit".to_string());
         }
         Err(_) => lifecycle_errors.push("job submission failed".to_string()),
     }

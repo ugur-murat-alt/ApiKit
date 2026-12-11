@@ -100,7 +100,9 @@ impl StoredJob {
 fn valid_name(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 128
-        && value.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.'))
+        && value
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.'))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -174,7 +176,9 @@ pub enum JobSettlement {
     Cancelled,
     /// Retry stays in the same durable record. The backend rejects this if the
     /// attempt limit/deadline is exhausted; callers must assert repeatability.
-    RetryAt { not_before_unix_ms: u64 },
+    RetryAt {
+        not_before_unix_ms: u64,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -205,13 +209,24 @@ impl StoredJobRecord {
     pub fn validate(&self) -> Result<(), JobStoreError> {
         self.job.validate()?;
         let valid_state = match self.state {
-            StoredJobState::Queued => self.next_attempt_unix_ms.is_some_and(|due| {
-                due >= self.job.not_before_unix_ms && due < self.job.expires_at_unix_ms
-            }) && self.result.is_none() && self.failure.is_none(),
-            StoredJobState::Leased => self.attempts > 0 && self.lease_expires_at_unix_ms.is_some_and(|expiry| {
-                expiry > self.job.not_before_unix_ms && expiry <= self.job.expires_at_unix_ms
-            }) && self.result.is_none() && self.failure.is_none(),
-            StoredJobState::Succeeded => self.attempts > 0 && self.result.is_some() && self.failure.is_none(),
+            StoredJobState::Queued => {
+                self.next_attempt_unix_ms.is_some_and(|due| {
+                    due >= self.job.not_before_unix_ms && due < self.job.expires_at_unix_ms
+                }) && self.result.is_none()
+                    && self.failure.is_none()
+            }
+            StoredJobState::Leased => {
+                self.attempts > 0
+                    && self.lease_expires_at_unix_ms.is_some_and(|expiry| {
+                        expiry > self.job.not_before_unix_ms
+                            && expiry <= self.job.expires_at_unix_ms
+                    })
+                    && self.result.is_none()
+                    && self.failure.is_none()
+            }
+            StoredJobState::Succeeded => {
+                self.attempts > 0 && self.result.is_some() && self.failure.is_none()
+            }
             StoredJobState::Failed => self.failure.is_some() && self.result.is_none(),
             StoredJobState::Cancelled => self.result.is_none() && self.failure.is_none(),
         };
@@ -352,7 +367,10 @@ mod tests {
         job.expires_at_unix_ms = job.not_before_unix_ms;
         assert_eq!(job.validate(), Err(JobStoreError::Invalid));
         let mut lease = JobLease {
-            job: stored(), fencing_token: 1, attempt: 1, lease_expires_at_unix_ms: 80,
+            job: stored(),
+            fencing_token: 1,
+            attempt: 1,
+            lease_expires_at_unix_ms: 80,
         };
         lease.validate().unwrap();
         lease.fencing_token = 0;
@@ -365,7 +383,14 @@ mod tests {
     #[test]
     fn rejects_unbounded_claims_and_invalid_json() {
         for max_jobs in [0, MAX_CLAIM_BATCH + 1] {
-            assert_eq!(ClaimRequest { max_jobs, lease_duration: Duration::from_secs(1) }.validate(), Err(JobStoreError::Invalid));
+            assert_eq!(
+                ClaimRequest {
+                    max_jobs,
+                    lease_duration: Duration::from_secs(1)
+                }
+                .validate(),
+                Err(JobStoreError::Invalid)
+            );
         }
         assert!(StoredJson::new(vec![b' '; MAX_DOCUMENT_BYTES + 1]).is_err());
         assert!(StoredJson::new(b"not json".to_vec()).is_err());
@@ -376,10 +401,14 @@ mod tests {
     #[test]
     fn reconciliation_retains_fencing_and_result_with_consistent_state() {
         let mut record = StoredJobRecord {
-            job: stored(), state: StoredJobState::Succeeded, attempts: 1,
-            last_fencing_token: 7, lease_expires_at_unix_ms: None,
+            job: stored(),
+            state: StoredJobState::Succeeded,
+            attempts: 1,
+            last_fencing_token: 7,
+            lease_expires_at_unix_ms: None,
             next_attempt_unix_ms: None,
-            result: Some(StoredJson::new(b"true".to_vec()).unwrap()), failure: None,
+            result: Some(StoredJson::new(b"true".to_vec()).unwrap()),
+            failure: None,
         };
         record.validate().unwrap();
         record.last_fencing_token = 0;

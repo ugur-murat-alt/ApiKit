@@ -191,7 +191,11 @@ impl AppTasks {
 
     #[cfg(feature = "jobs")]
     pub(crate) fn admission_closed_token(&self) -> CancellationToken {
-        self.inner.lock().unwrap_or_else(|error| error.into_inner()).admission_closed.clone()
+        self.inner
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .admission_closed
+            .clone()
     }
 
     pub fn report(&self) -> TaskReport {
@@ -480,7 +484,10 @@ impl Api {
     /// Static metadata only: no payload, resource I/O or job execution.
     #[cfg(feature = "jobs")]
     pub fn job_contracts(&self) -> Vec<crate::jobs::JobContract> {
-        self.jobs.as_ref().map(|jobs| jobs.contracts()).unwrap_or_default()
+        self.jobs
+            .as_ref()
+            .map(|jobs| jobs.contracts())
+            .unwrap_or_default()
     }
     /// Install explicit traffic policies. No resource is started here.
     #[cfg(feature = "traffic")]
@@ -1175,10 +1182,15 @@ impl Api {
         self.lifecycle.check()?;
         #[cfg(feature = "jobs")]
         if let Some(jobs) = &self.jobs {
-            jobs.validate().map_err(|error| AppError::Invalid(format!("jobs: {error}")))?;
-            let reserved = jobs.worker_count().saturating_add(usize::from(self.health_polling.is_some()));
+            jobs.validate()
+                .map_err(|error| AppError::Invalid(format!("jobs: {error}")))?;
+            let reserved = jobs
+                .worker_count()
+                .saturating_add(usize::from(self.health_polling.is_some()));
             if reserved > self.lifecycle.max_background_tasks {
-                return Err(AppError::Invalid("jobs: worker and health capacity exceeds application task capacity".into()));
+                return Err(AppError::Invalid(
+                    "jobs: worker and health capacity exceeds application task capacity".into(),
+                ));
             }
         }
         if let Some(error) = self.header_registration_error {
@@ -1602,9 +1614,19 @@ impl Api {
         let mut resources = resources;
         #[cfg(feature = "jobs")]
         if let Some(jobs) = self.jobs {
-            match jobs.start(&tasks, Arc::new(resources.get().registry()), self.metrics.as_ref()) {
+            match jobs.start(
+                &tasks,
+                Arc::new(resources.get().registry()),
+                self.metrics.as_ref(),
+            ) {
                 Ok(handle) => resources.jobs = Some(handle),
-                Err(error) => return Err(build_failure(resources, AppError::Invalid(format!("jobs: {error}"))).await),
+                Err(error) => {
+                    return Err(build_failure(
+                        resources,
+                        AppError::Invalid(format!("jobs: {error}")),
+                    )
+                    .await)
+                }
             }
         }
         if let Some(policy) = self.health_polling {

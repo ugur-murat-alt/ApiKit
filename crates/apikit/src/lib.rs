@@ -78,14 +78,14 @@ pub use {
 };
 
 pub mod prelude {
-    #[cfg(feature = "jobs")]
-    pub use crate::jobs::{Job, JobConfig, JobContext, JobFailure, JobPolicy, Jobs};
     pub use crate::axum::{
         extract::{Path, State},
         http::StatusCode,
         Json,
     };
     pub use crate::core::{Registry, Resource, ResourceError, ResourceKey, ResourceSpec};
+    #[cfg(feature = "jobs")]
+    pub use crate::jobs::{Job, JobConfig, JobContext, JobFailure, JobPolicy, Jobs};
     #[cfg(feature = "schema-validation")]
     pub use crate::SchemaValidation;
     #[cfg(feature = "macros")]

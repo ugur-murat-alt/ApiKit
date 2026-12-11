@@ -19,6 +19,26 @@ Candidate results will be recorded separately from historical evidence below.
 No durability, exactly-once, production-readiness or productivity/performance
 target acceptance follows merely from adding this capability. No merge/release.
 
+### Initial candidate 91423a6
+
+[PR #27](https://github.com/ugur-murat-alt/ApiKit/pull/27) initial source/format
+gate failed in [Rust CI](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48765430913)
+and the [reference source gate](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48765430856).
+The actual runner formatting artifact was imported after verifying SHA-256
+`8567ce3e91f451896a61b793ef0023c759b0dbc53d8660a21454fb6bac1400ab`.
+The Linux [MSRV job](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48765430989/job/149915805359)
+found E0373 in a new test closure; its future must own the captured input.
+The [performance source gate](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48765430930)
+also correctly rejected the missing `jobs` feature forwarding in the benchmark
+consumer. These are corrected without weakening assertions or feature gates.
+The initial dependency audit/license and real-base public API jobs passed. The
+[contract/SDK run](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48765430920)
+stopped before SDK validation because Maven returned HTTP 429 while downloading
+the pinned OpenAPI Generator. Other skipped or incomplete jobs are not passing
+evidence; the corrected exact revision requires fresh CI. After restoring
+benchmark feature forwarding, its 23 Python measurement tests also passed
+locally; this is not a Rust or runtime measurement result.
+
 ## Product candidate verification and target-policy integration (#25 / #26)
 
 Product revision `d0d37ec118f3ecc47df6006ee3395431c89763b8` passed all five workflows, **72/72 jobs**, with no failed, cancelled or skipped jobs in the final job results:

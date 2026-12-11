@@ -158,12 +158,7 @@ async fn every_job_test_requires_factory_isolation_and_write_acknowledgement() {
     let mut arguments = input.arguments("double");
     arguments.push("--allow-write".into());
     assert_eq!(
-        run_with_factory_from(
-            || app(&counts, false),
-            TestSuite::new(),
-            arguments.clone(),
-        )
-        .await,
+        run_with_factory_from(|| app(&counts, false), TestSuite::new(), arguments.clone(),).await,
         2
     );
     assert_eq!(run_from(app(&counts, true), arguments).await, 2);
@@ -215,11 +210,7 @@ async fn observation_timeout_cancels_the_job_and_still_stops_resources() {
     let counts = Arc::new(Counts::default());
     let input = InputFile::new(r#"{"value":3}"#);
     let mut arguments = input.arguments("pending");
-    arguments.extend([
-        "--allow-write".into(),
-        "--timeout-ms".into(),
-        "10".into(),
-    ]);
+    arguments.extend(["--allow-write".into(), "--timeout-ms".into(), "10".into()]);
     assert_eq!(
         run_with_factory_from(|| app(&counts, true), TestSuite::new(), arguments).await,
         3

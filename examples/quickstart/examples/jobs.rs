@@ -144,7 +144,12 @@ async fn exercise(running: &RunningApi) -> Result<Value, Box<dyn Error>> {
     })
     .await??;
     let periodic_result = periodic.result()?.ok_or("periodic result missing")?;
-    if periodic_result != (Summary { count: 2, total: 30 }) {
+    if periodic_result
+        != (Summary {
+            count: 2,
+            total: 30,
+        })
+    {
         return Err("periodic summary assertion failed".into());
     }
     periodic.cancel()?;
