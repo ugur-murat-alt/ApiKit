@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/apikit-core", "crates/apikit", "crates/apikit-cli", "crates/apikit-macros", "examples/quickstart", "examples/renamed-macros"]
+members = ["crates/apikit-core", "crates/apikit", "crates/apikit-cli", "crates/apikit-macros", "examples/quickstart", "examples/renamed-macros", "examples/external-plugins"]
 resolver = "2"
 
 [workspace.package]

@@ -9,7 +9,8 @@ APIKit HTTP motoru veya ORM değildir. Axum, Tower ve Tokio üzerinde uygulaman�
 ## Geliştirici ve ajan keşfi
 
 `discover --json`, aynı kayıt üzerinden endpoint, kaynak, derlenmiş feature,
-çözümlenmiş policy, şema ve test envanterini verir; kaynak başlatmaz. `check` ve
+çözümlenmiş policy, şema ve test envanterini; `plugins` etkinse statik plugin
+envanterini verir. Kaynak başlatmaz. `check` ve
 `doctor` mevcut rapor v1 sözleşmesine düzeltme önerili diagnostic kodları ekler.
 Tipli request header'lar runtime/OpenAPI/SDK akışını birleştirir. PostgreSQL
 fixture sahipliği, değişiklikleri mevcut test seçicisine taşıyan watch ve mevcut
@@ -115,6 +116,23 @@ descriptor set'i dışa aktarır. Rust istemci/sunucu üretimi native
 default tüketici bağımlılık grafiği ve derlenmiş fakat kullanılmayan feature
 maliyeti mevcut CI'da ayrı incelenir. [Kullanım ve sınırlar](docs/GRPC.md),
 [ADR 0023](docs/adr/0023-grpc-transport.md).
+
+## Statik Rust plugin arayüzü (opsiyonel)
+
+`plugins` feature'ı, harici Rust crate'lerinin mevcut kaynak, transport, policy
+ve adapter kayıtlarını tip güvenli `Plugin` / `PluginRegistrar` üzerinden
+paketlemesini sağlar. Kimlik, SemVer uyumluluğu, yetenek ve derlenmiş feature
+gereksinimleri açık manifest'te tanımlanır; bağımlılıklar önce kaydedilir.
+Geçersiz plugin bileşimi kaynaklar başlatılmadan reddedilir.
+
+Plugin kaynakları aynı Resource Lifecycle'a, arka plan işleri aynı
+TaskSupervisor'a aittir. `discover`, `check` ve `doctor` mevcut envanter ve
+sağlık kanıtlarını kullanır. Statik plugin uygulama ile aynı güven düzeyinde
+Rust kodudur; dinamik kütüphane veya runtime kod yükleme eklenmez.
+[Geliştirme kılavuzu](docs/PLUGINS.md),
+[harici plugin örnekleri](examples/external-plugins/README.md) ve
+[ADR 0028](docs/adr/0028-static-plugin-interface.md). Bu sürümün çalıştırılmış
+kontrolleri [VERIFICATION](VERIFICATION.md) içinde ayrı tutulur.
 
 ## Trafik ve mükerrer işlem politikaları (opsiyonel)
 
@@ -250,6 +268,7 @@ Fixture örneği aynı ürün ID'sini iki ayrı vakada oluşturur; her vakada ye
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): çalışma/derleme mimarisi
 - [docs/FEATURES.md](docs/FEATURES.md): özellik ve kapsam matrisi
 - [docs/EVENTS-WEBHOOKS.md](docs/EVENTS-WEBHOOKS.md): tipli olaylar, webhook imzalama/doğrulama ve teslimat sınırları
+- [docs/PLUGINS.md](docs/PLUGINS.md): statik Rust plugin sözleşmesi, açık kayıt, uyumluluk ve yaşam döngüsü
 - [docs/TESTING.md](docs/TESTING.md): test ve performans stratejisi
 - [docs/GRPC.md](docs/GRPC.md): opsiyonel native gRPC, protobuf ve ortak REST iş mantığı
 - [SECURITY.md](SECURITY.md): güvenlik bildirim süreci ve destek sınırı

@@ -38,11 +38,17 @@ def require_graph(package, features, required=(), *, grpc=False, webhooks=False)
     if missing:
         raise SystemExit(f"{package} {label} graph lacks native dependencies: {missing}")
     print(f"{package}: {label} normal/build graph preserves optional dependency isolation")
+    return packages
 
 
 def main():
     for package in ("apikit", "apikit-cli"):
-        require_graph(package, "")
+        default = require_graph(package, "")
+        plugins = require_graph(package, "plugins", {"semver"})
+        if plugins - default - {"semver"}:
+            raise SystemExit(f"{package} plugins enables unrelated normal/build dependencies")
+        if package == "apikit" and "semver" in default:
+            raise SystemExit("default facade unexpectedly activates plugin version parsing")
         require_graph(package, "jobs")
         require_graph(package, "grpc", {"tonic", "prost"}, grpc=True)
         require_graph(package, "grpc,jobs", {"tonic", "prost"}, grpc=True)

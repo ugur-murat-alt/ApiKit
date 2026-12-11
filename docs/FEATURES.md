@@ -1,5 +1,17 @@
 # Feature inventory
 
+## Static plugin interface after PR #30
+
+[ADR 0028](adr/0028-static-plugin-interface.md) adds the optional `plugins`
+feature and typed static registration over the existing API builder. Public
+metadata describes identity, semantic versions, capabilities, prerequisite
+plugins and required features; invalid combinations fail before resource I/O.
+Resource Lifecycle and TaskSupervisor remain the owners. Additive CLI plugin
+inventory and safe diagnostics support downstream developers and coding
+agents; [the guide](PLUGINS.md) and
+[external examples](../examples/external-plugins/README.md) describe real use.
+Exact-head execution remains separate in [VERIFICATION](../VERIFICATION.md).
+
 ## Combined ADR 0023 / 0024 / 0025 candidate
 
 Native gRPC, jobs, events and signed webhooks share the existing resource/task
@@ -111,7 +123,7 @@ The measured 7.43% infrastructure-code reduction at that checkpoint did not meet
 | Pagination / filtering / sorting | Implemented bounded slice | Compatible offset helpers; typed bounded cursors with scope/version/order, unique final sort field, strict overfetch progress and typed filter validators (ADR 0015) | Application owns SQL, authorization, collation, comparator correctness and snapshot isolation; unsigned cursors are not trusted identity |
 | Observability | Partial | Bounded request/dependency catalogs, counters/active/outcomes/errors, histograms and cumulative P50/P95/P99 upper-bound estimates; SQL acquisition/transaction/pool, CacheAside hit/miss/store/invalidation, resilience attempts/state and finite traffic observations; optional Prometheus and OTel API instruments, shared OperationContext W3C context and explicit native span helper (ADR 0013) | No metrics server/global provider/exporter worker; raw-driver calls require explicit instrumentation; no exact rolling percentiles, CPU/RAM collector or performance claim |
 | Audit trail | Partial | Verified-principal actor factory preserving issuer/tenant boundaries, bounded vocabulary, default redaction/trace, v1 record/persistence contract, sink-free or trail-policy preparation (ADR 0020), fail-fast delivery and existing deadline/lifecycle ownership | Preparation is not delivery/durability; app persists inside its business transaction; retention, isolation and integrity remain app-owned; no default store, queue or retries |
-| Discovery / agent workflow | Implemented bounded slice | Versioned `Api::inventory` and `discover --json`: resources, actual compiled features, resolved policies, headers/OpenAPI schemas, typed jobs and runner fixtures; actionable check/doctor diagnostics | Static metadata is not health/coverage evidence; no runtime credentials or concrete test payloads; see ADRs 0021/0024 |
+| Discovery / agent workflow | Implemented bounded slice | Versioned `Api::inventory` and `discover --json`: resources, actual compiled features, resolved policies, headers/OpenAPI schemas, typed jobs, optional static plugins and runner fixtures; actionable check/doctor diagnostics | Static metadata is not health/coverage evidence; no runtime credentials or concrete test payloads; see ADRs 0021/0024/0028 |
 | Embedded CLI / reports | Partial | `contract snapshot/breaking/sdk`, `discover/routes/check/doctor/health/openapi/call/trace/test/serve/migrate`, optional `jobs list/test/status`; additive v1 envelopes, stable exits, phase evidence; skipped/empty/unprobed outcomes stay incomplete | Business-rule correctness is not implied by status/schema checks; saved job status is explicitly non-live |
 | Fixture / response runner | Partial | Strict fixture v1, shared SecretProvider and legacy env flags, negative requests through real middleware, per-case factory, bounded isolated setup/teardown request steps, schema/header/JSON assertions and retained phase/cleanup evidence | Factory must select disposable resources; ADR 0021 supplies explicit PostgreSQL schema owner/setup with commit fencing; SQLite uses existing in-memory resources; arbitrary hooks/all-backend rollback are not supplied |
 | Local / live / changed / watch modes | Partial | Owned loopback; named authorized read-only live HTTP(S) with origin/path bounds, no redirect/proxy/retry; in-process trace; explicit complete changed map with full fallback; serial fresh-build watch/dev; accumulated content changes reuse the conservative selector | Production TLS/provider acceptance, remote writes, native file events, compiler-derived maps and outside-workspace watching |
@@ -127,7 +139,7 @@ The measured 7.43% infrastructure-code reduction at that checkpoint did not meet
 | Webhooks | Implemented bounded first slice; broader area partial | Optional proven-library signing/raw-body verification, SecretProvider, existing managed HTTP egress and ResilienceManager, delivery outcomes and bounded receiver deduplication (ADR 0025) | Process-local delivery/dedup state; remote effects can be uncertain after timeout; production TLS/interoperability, persisted delivery ledger and transactional completion remain open |
 | External messaging adapters | Contract implemented; native adapters planned | Transport-neutral versioned event/envelope and explicit delivery contract reusable by optional integrations | No Kafka/NATS/RabbitMQ/Redis Streams driver, broker, consumer-offset store or distributed delivery guarantee is installed |
 | Transactional outbox / object storage | Planned | No transactional dispatcher or object-storage adapter | Separate transaction, delivery and lifecycle guarantees; next workstream |
-| Plugin interface | Planned | No runtime plugin loader | Compile-time trait registration first |
+| Plugin interface | Implemented bounded first slice; broader area partial | Default-disabled `plugins`; typed Rust Plugin/PluginRegistrar, explicit identity/version/capability metadata, dependency-first compatibility and feature checks, existing resource/route/policy/adapter composition, shared lifecycle/task ownership, CLI inventory/diagnostics and external consumer examples (ADR 0028) | Trusted compiled application code; no sandbox, dynamic loading, stable binary ABI, hot replacement or remote installation; behavioral compatibility and candidate execution require tests; runtime/productivity measurements remain unverified |
 
 ## Workspace boundary
 
@@ -150,4 +162,4 @@ lockfile. It adds no root workspace member or default feature dependency. Its
 shared domain crate exists specifically to hold business logic identical for
 the APIKit and raw Axum consumers; generated SDK consumers remain separate.
 
-Current members: `apikit-core`, `apikit`, `apikit-cli`, `apikit-macros`, the `quickstart` example and an actual renamed-dependency macro fixture (`renamed-macro-fixture`). Core stays transport-independent; optional facade adapters use feature flags; CLI is an optional consumer of the same public app/router/lifecycle. Prefer modules before crates. Split only for feature isolation, compile-time macros, public API or clear ownership; do not add empty crates to match future roadmap names.
+Current members: `apikit-core`, `apikit`, `apikit-cli`, `apikit-macros`, the `quickstart` example, an actual renamed-dependency macro fixture (`renamed-macro-fixture`) and the downstream `apikit-external-plugins` example. The plugin example uses public APIKit contracts and optional native cache composition; it adds no default facade dependency. Core stays transport-independent; optional facade adapters use feature flags; CLI is an optional consumer of the same public app/router/lifecycle. Prefer modules before crates. Split only for feature isolation, compile-time macros, public API or clear ownership; do not add empty crates to match future roadmap names.

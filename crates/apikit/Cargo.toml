@@ -26,6 +26,7 @@ httpdate = "1.0.3"
 
 [features]
 default = []
+plugins = ["dep:semver"]
 jobs = ["dep:futures-util"]
 events = ["apikit-core/events"]
 webhooks = ["events", "http-client", "dep:standardwebhooks"]
@@ -55,6 +56,10 @@ opentelemetry = ["dep:opentelemetry"]
 
 [dependencies.futures-util]
 workspace = true
+optional = true
+
+[dependencies.semver]
+version = "1.0.28"
 optional = true
 
 [dependencies.standardwebhooks]

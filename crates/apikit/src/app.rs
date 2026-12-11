@@ -388,6 +388,10 @@ pub struct Api {
     isolated_test: bool,
     policies: Vec<(String, PolicyProfile)>,
     metrics: Option<Metrics>,
+    #[cfg(feature = "plugins")]
+    plugins: Vec<crate::plugins::PluginDescription>,
+    #[cfg(feature = "plugins")]
+    plugin_error: Option<crate::plugins::PluginError>,
     #[cfg(feature = "jobs")]
     jobs: Option<crate::jobs::Jobs>,
     #[cfg(feature = "events")]
@@ -418,6 +422,10 @@ impl Api {
             isolated_test: false,
             policies: Vec::new(),
             metrics: None,
+            #[cfg(feature = "plugins")]
+            plugins: Vec::new(),
+            #[cfg(feature = "plugins")]
+            plugin_error: None,
             #[cfg(feature = "jobs")]
             jobs: None,
             #[cfg(feature = "events")]
@@ -464,6 +472,90 @@ impl Api {
     pub fn resource(mut self, resource: ResourceSpec) -> Self {
         self.graph.add(resource);
         self
+    }
+
+    /// Explicit static registration, in dependency-first order. Invalid metadata
+    /// is rejected before invoking the plugin. A failed contribution poisons this
+    /// builder: check/build cannot start any resource, even if its error was ignored.
+    /// Neither plugin object nor a callback is retained in the running API.
+    #[cfg(feature = "plugins")]
+    pub fn plugin<P: crate::plugins::Plugin>(mut self, plugin: P) -> Self {
+        if self.plugin_error.is_some() {
+            return self;
+        }
+        let manifest = plugin.manifest();
+        if let Err(error) = manifest.validate(&self.plugins) {
+            self.plugin_error = Some(error);
+            return self;
+        }
+        let resources = self
+            .graph
+            .inventory()
+            .into_iter()
+            .map(|entry| entry.name)
+            .collect::<HashSet<_>>();
+        let route_count = self.routes.len();
+        let policy_count = self.policies.len();
+        let mut registration = crate::plugins::PluginRegistrar::new(self, manifest);
+        let result = plugin.register(&mut registration);
+        let (mut api, manifest, error) = registration.finish();
+        if let Some(error) = error.or_else(|| result.err()) {
+            api.plugin_error = Some(error);
+            return api;
+        }
+        let resources = api
+            .graph
+            .inventory()
+            .into_iter()
+            .filter(|entry| !resources.contains(&entry.name))
+            .map(|entry| entry.name)
+            .collect();
+        let endpoints = api.routes[route_count..]
+            .iter()
+            .map(|route| json!({"method": route.endpoint.method, "path": route.endpoint.path}))
+            .collect();
+        let policies = api.policies[policy_count..]
+            .iter()
+            .map(|(name, _)| name.clone())
+            .collect();
+        api.plugins.push(crate::plugins::PluginDescription {
+            manifest,
+            resources,
+            endpoints,
+            policies,
+        });
+        api
+    }
+
+    /// Static successful-registration metadata, not health or permission proof.
+    /// Call check first when inspecting an unvalidated application builder.
+    pub fn plugin_inventory(&self) -> serde_json::Value {
+        #[cfg(feature = "plugins")]
+        {
+            json!(self.plugins)
+        }
+        #[cfg(not(feature = "plugins"))]
+        {
+            json!([])
+        }
+    }
+
+    #[cfg(feature = "plugins")]
+    pub(crate) fn plugin_slot_occupied(
+        &self,
+        capability: crate::plugins::PluginCapability,
+    ) -> bool {
+        use crate::plugins::PluginCapability;
+        match capability {
+            PluginCapability::Authentication => self.authenticator.is_some(),
+            PluginCapability::Authorization => self.authorizer.is_some(),
+            PluginCapability::Observability => self.metrics.is_some(),
+            #[cfg(feature = "jobs")]
+            PluginCapability::Jobs => self.jobs.is_some(),
+            #[cfg(feature = "events")]
+            PluginCapability::Events => self.events.is_some(),
+            _ => false,
+        }
     }
     /// Register a resource using the same typed key used by its consumers.
     /// Use `key.spec(adapter)` with `resource` for dependency/recovery options.
@@ -1065,6 +1157,15 @@ impl Api {
     /// The descriptor must include imports and match the generated NamedService.
     #[cfg(feature = "grpc")]
     pub fn grpc_service(mut self, service: crate::grpc::GrpcService) -> Result<Self, AppError> {
+        self.register_grpc_service(service)?;
+        Ok(self)
+    }
+
+    #[cfg(feature = "grpc")]
+    pub(crate) fn register_grpc_service(
+        &mut self,
+        service: crate::grpc::GrpcService,
+    ) -> Result<(), AppError> {
         let methods = service.methods()?;
         // Reject incompatible versions of a shared protobuf file before any I/O.
         let files = crate::grpc::descriptor_files(&service.descriptor)?;
@@ -1118,7 +1219,7 @@ impl Api {
                 traffic: policy.traffic,
             });
         }
-        Ok(self)
+        Ok(())
     }
 
     #[cfg(feature = "grpc")]
@@ -1326,6 +1427,7 @@ impl Api {
             "jobs": jobs,
             "events": events,
             "webhooks": webhooks,
+            "plugins": self.plugin_inventory(),
             "policies": {
                 "global": {"timeout_ms": self.config.request_timeout.as_millis(),
                     "concurrency": self.config.max_concurrent_requests,
@@ -1344,6 +1446,13 @@ impl Api {
             "schemas": crate::discovery::schemas(&document),
             "openapi": document,
         });
+        #[cfg(feature = "plugins")]
+        let inventory = {
+            let mut inventory = inventory;
+            inventory["plugin_interface_version"] =
+                json!(crate::plugins::PLUGIN_INTERFACE_VERSION);
+            inventory
+        };
         #[cfg(feature = "grpc")]
         let inventory = {
             let mut inventory = inventory;
@@ -1376,6 +1485,10 @@ impl Api {
             &mut Vec<Arc<crate::schema_validation::PreparedValidation>>,
         >,
     ) -> Result<(), AppError> {
+        #[cfg(feature = "plugins")]
+        if let Some(error) = self.plugin_error {
+            return Err(AppError::Invalid(format!("plugins: {}", error.code())));
+        }
         self.config.check()?;
         self.lifecycle.check()?;
         #[cfg(feature = "jobs")]

@@ -59,14 +59,14 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Discover endpoint, resource, feature, policy, schema and test metadata without startup.
+    /// Discover endpoint, resource, plugin, feature, policy, schema and test metadata without startup.
     Discover {
         #[arg(long)]
         json: bool,
         #[arg(long)]
         fixtures: Option<PathBuf>,
     },
-    /// Validate static resource, route and response contracts without resource I/O.
+    /// Validate static resource, plugin, route and response contracts without resource I/O.
     Check {
         #[arg(long)]
         json: bool,
@@ -611,7 +611,7 @@ async fn execute(
                     );
                 }
             }
-            let payload = json!({"endpoints": api.endpoints().len(), "registered_fixtures": suite.cases.len(), "diagnostics": []});
+            let payload = json!({"endpoints": api.endpoints().len(), "registered_fixtures": suite.cases.len(), "plugins": api.plugin_inventory(), "diagnostics": []});
             #[cfg(feature = "grpc")]
             let payload = {
                 let mut payload = payload;
@@ -630,7 +630,7 @@ async fn execute(
                 "check",
                 0,
                 payload,
-                "OK: static resource, route and response contracts",
+                "OK: static resource, plugin, route and response contracts",
             )
         }
         Command::Openapi { pretty } => match api.openapi() {
@@ -680,6 +680,7 @@ async fn doctor(api: Api, machine: bool, command: &str) -> u8 {
     let connections = api.connection_contracts();
     #[cfg(feature = "grpc")]
     let grpc_contracts = api.grpc_contracts();
+    let plugins = api.plugin_inventory();
     let running = match api.build().await {
         Ok(running) => running,
         Err(error) => {
@@ -752,6 +753,8 @@ async fn doctor(api: Api, machine: bool, command: &str) -> u8 {
         "basis": "on_demand", "unprobed": unprobed, "resources": reports,
         "shutdown_failed": shutdown_failed,
         "diagnostics": diagnostics,
+        "plugins": plugins,
+        "plugin_health_basis": "resource_reports",
     });
     #[cfg(any(feature = "websocket", feature = "sse"))]
     let payload = {

@@ -1,6 +1,6 @@
 # Dependency, compiler and CI policy
 
-This policy applies to the six members of the product workspace, the composed
+This policy applies to the members of the product workspace, the composed
 orders/inventory reference workspace, and their committed dependency resolution.
 All tracked Rust lockfiles, including benchmark and both SDK consumer locks, are
 automatically included in the advisory audit. It preserves the owner-selected `MIT OR Apache-2.0`
@@ -259,3 +259,31 @@ neither source configuration nor an old successful audit proves the new graph.
 Native public types/codegen must stay on compatible upstream lines. No advisory
 ignore, license-policy exception or new default feature is introduced by this
 transport. See [ADR 0023](adr/0023-grpc-transport.md).
+
+## Static plugin dependency boundary
+
+The default-disabled facade `plugins` feature adds only an optional direct
+dependency on the existing mature `semver` crate for metadata parsing and
+requirement matching. It adds no dynamic-library loader, build-time code
+generator or new transport/crypto implementation. The CLI forwards this same
+feature. Existing normal default facade consumers do not enable it through
+the new feature declaration; application-level Cargo feature unification must
+still be reviewed in the actual consumer graph.
+
+The unpublished `apikit-external-plugins` workspace member is a downstream
+consumer of public APIKit APIs. Its default catalog implementation uses the
+existing resource lifecycle; its optional `cache` feature explicitly forwards
+`apikit/cache-memory`. It shares the product lockfile and existing platform,
+format/lint, dependency and MSRV gates. A plugin crate's own optional driver
+features remain its responsibility; merely declaring a capability never loads
+or installs a driver at runtime.
+
+Statically linked plugins, their dependencies and build scripts are trusted
+application build inputs. Identity/version metadata does not verify publisher
+provenance or provide process isolation. Keep dependency source/license and
+advisory review unchanged, pin tested unpublished revisions and exercise
+downstream public compatibility. No default feature, package version, MSRV,
+license exception, advisory ignore or publication decision changes here.
+Actual candidate checks and feature-isolation results remain separate from
+source assertions in [VERIFICATION](../VERIFICATION.md). See
+[ADR 0028](adr/0028-static-plugin-interface.md).

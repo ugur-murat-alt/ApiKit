@@ -17,6 +17,32 @@ flowchart TD
 
 `apikit-core` has no Axum dependency. The facade owns the router, HTTP policy and integration with managed resources. `apikit-cli` is an optional consumer of those public contracts; deployed APIs may call `Api::build()` and `RunningApi::serve()` directly. Optional `postgres`, `sqlite`, `mysql`, `cache-memory`, `cache-redis` and `http-client` features expose native SQLx/Moka/reqwest types rather than a parallel ORM, cache or HTTP implementation. The CLI's loopback transport uses Hyper; it does not make optional facade adapters mandatory.
 
+## Static plugin composition (ADR 0028)
+
+The optional facade `plugins` feature is a build-time composition boundary over
+the existing API builder. `Plugin` supplies bounded public metadata and a typed
+synchronous registration callback. `Api::plugin` checks identity, semantic
+version/interface compatibility, required features and already-registered
+prerequisites before calling the registrar. Dependency-first registration
+rejects forward/cyclic references without adding another runtime DAG or
+scheduler. Invalid registration is latched and rejects check/build before I/O.
+
+`PluginRegistrar` delegates resource, route, policy and optional adapter
+contributions to their existing registration paths. Singleton conflicts fail
+instead of replacing a previously installed mechanism. Runtime resources still
+use `ResourceSpec`, typed registry handles and explicit resource dependency
+edges; plugin prerequisites do not establish resource start/stop order. Tasks
+still use the application TaskSupervisor. Plugin traits have no separate
+start/stop hooks, runtime state machine or request-path dispatch.
+
+Discovery exposes the successful public manifests and interface version
+without configuration or secrets. Doctor reports existing resource health,
+not a parallel plugin health result. The statically linked implementation is
+trusted application code; capabilities do not sandbox Rust or grant route/
+tenant authority. Cargo features control compilation, while registration
+controls actual contributions. See [PLUGINS](PLUGINS.md) and
+[ADR 0028](adr/0028-static-plugin-interface.md).
+
 ## Resource graph, health and task lifecycle
 
 ADR 0020 adds build-time `Infrastructure` composition over the existing Api and

@@ -15,6 +15,7 @@ path = "src/bin/apikit.rs"
 
 [features]
 default = []
+plugins = ["apikit/plugins"]
 jobs = ["apikit/jobs"]
 grpc = ["apikit/grpc", "dep:tonic", "dep:tonic-prost", "dep:prost", "dep:prost-types", "dep:futures-util", "hyper/http2"]
 websocket = ["apikit/websocket", "dep:tokio-tungstenite", "dep:futures-util"]

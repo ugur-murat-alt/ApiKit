@@ -288,3 +288,33 @@ overhead are **unverified** here. Existing orders/inventory counts and earlier
 HTTP benchmark results cannot establish those measurements. All primary and
 advanced thresholds, uncertainty rules and correctness/security gates above
 remain unchanged.
+
+## Static plugin interface measurement scope (ADR 0028)
+
+The [static plugin interface](PLUGINS.md) is a capability and technical-quality
+increment over the post-PR-30 application builder. Its applicable scope is
+reusable downstream Rust resource/route/adapter composition with explicit
+identity, semantic-version/interface compatibility, declared capabilities,
+dependency-first registration and machine-readable discovery. The external
+consumer example covers a graph-owned catalog and optional native memory
+cache, including real domain responses and lifecycle behavior. Dynamic code
+loading, binary ABI, hot replacement, process isolation, remote installation
+and a marketplace are excluded from this increment.
+
+Future comparisons should match the same resources, native drivers, access
+policies, compatibility checks, diagnostic/discovery information, startup/
+rollback/shutdown behavior and required verification. Count the downstream
+plugin's manifest, registration code, Cargo feature/dependency declarations,
+application wiring and tests as authored consumer work under the existing
+accounting rules. Moving application wiring into a plugin crate does not by
+itself establish a source reduction or developer/agent productivity gain.
+
+Report feature-disabled, feature-enabled with no registered plugin and
+actively registered/exercised plugins separately. Dependency-tree assertions
+and absence of registration callbacks on the request path support an
+implementation review; they do not substitute for matched runtime CPU/RAM,
+allocation, binary-size or latency measurements. No matched independent
+consumer implementation, repeated plugin load measurements or human/agent
+trial is supplied by this interface increment. Its source-reduction,
+productivity and runtime-cost target outcomes remain **unverified**. Existing
+thresholds, uncertainty rules and all quality gates are unchanged.

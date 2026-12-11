@@ -2,6 +2,28 @@
 
 **Current product targets:** [PRODUCT-TARGETS.md](docs/PRODUCT-TARGETS.md) defines the minimum 20% recurring consumer-infrastructure reduction for applicable comparable workloads, productivity and performance target levels, comparison lanes and evidence requirements. It supersedes the old 80% hypothesis for future assessment; historical records and CI gates remain intact. APIKit's own source size is not a reduction target.
 
+## Static plugin interface after PR #30
+
+Baseline: merged main `e07133b43df0f1213b2bb47bf697601711cdff04`.
+[ADR 0028](docs/adr/0028-static-plugin-interface.md) adds the default-disabled
+`plugins` feature, typed Rust plugin/registrar contracts, bounded public
+identity/version/capability metadata and dependency-first compatibility checks.
+Contributions use the existing resource, route, policy and optional adapter
+registration; Resource Lifecycle and TaskSupervisor retain runtime ownership.
+Invalid registration fails static validation before resource startup.
+
+[The guide](docs/PLUGINS.md) documents human/agent development, discovery,
+diagnostics and trust boundaries. [External consumer examples](examples/external-plugins/README.md)
+exercise a managed catalog and optional native cache composition. CLI
+discovery/check/doctor use the same application and resource inventory.
+Plugin metadata is not a sandbox or an authorization grant; no dynamic
+libraries, runtime loading, hot replacement or separate plugin manager is added.
+
+This implements the first bounded P2 plugin interface. Current-head execution
+remains in [VERIFICATION](VERIFICATION.md); functional source or historical
+PR #30 success does not establish a passing candidate, productivity target,
+zero runtime cost or production readiness. Existing quality gates remain.
+
 ## Integration of PRs #27, #28 and #29
 
 The combined candidate based on main `b6eeae7` retains native gRPC, bounded jobs,
@@ -18,7 +40,8 @@ PR checks.
 Existing measurement tools add `product-targets-2026-12-11-v1` primary/advanced
 verdicts without reinterpreting legacy fields or overwriting historical reports.
 Missing or unequal measurements remain unverified. Transactional Outbox, Object
-Storage and Plugin Interface are deferred to the next workstream; no phase,
+Storage and Plugin Interface were deferred by that integration; the plugin
+increment is recorded above. No phase,
 production-readiness or numerical target completion is claimed.
 
 The [combined measurements](docs/PERFORMANCE.md) do not close runtime or
@@ -365,7 +388,7 @@ Adapter increment: see [ADR 0009](docs/adr/0009-data-cache-adapters.md) and [dat
 - [ ] Event bus/webhook adapters (`partial`, ADR 0025): opt-in typed event/version/envelope contracts, bounded local publish/subscribe and registered handlers, explicit external-adapter boundary, shared supervised ownership, signed managed-HTTP delivery/verification, bounded retry and deduplication, static discovery and owned integration examples. Local queues and deduplication are process-local; durable broker implementations, production TLS/interoperability/soak and delivery persistence remain open. No exactly-once guarantee.
 - [ ] Transactional outbox: atomically persist business change and outbox event in the same DB transaction, at-least-once dispatcher, deduplication.
 - [ ] Object storage adapter with resource lifecycle, upload bounds and presigned access via existing clients.
-- [ ] Plugin interface: Rust traits + explicit registration/feature flags first. No unstable Rust ABI dynamic libraries or arbitrary runtime code loading without a separately reviewed protocol.
+- [ ] Plugin interface (`partial`, ADR 0028): default-disabled typed Rust trait/registrar, explicit identity/version/capability metadata, dependency-first compatibility and feature checks, existing Resource Lifecycle/task ownership, static CLI inventory/diagnostics, developer/agent guide and external consumer examples. Broader plugin ecosystem and production acceptance remain open; no unstable Rust ABI, dynamic libraries, arbitrary runtime loading, hot replacement or sandbox is supplied.
 - [ ] Advanced tooling (`partial`): minimal/SQL/enterprise scaffold profiles and generated-project CI are implemented (ADR 0014). Pinned SDK integration and contract diff are implemented by ADR 0015; ADR 0021 adds conservative incremental watch and the existing benchmark CLI adapter; JUnit, quantified developer-loop speed and statistical benchmark acceptance remain open.
 
 ## Phase 3: stable 1.0

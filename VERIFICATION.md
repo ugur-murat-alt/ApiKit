@@ -1,5 +1,70 @@
 # APIKit verification
 
+## Static plugin interface candidate — ADR 0028
+
+Base: merged PR #30, main `e07133b43df0f1213b2bb47bf697601711cdff04`.
+Branch: `feat/static-plugin-interface-20261211`. Historical verification below
+is retained and is not evidence for this new candidate.
+
+The optional static plugin interface composes the existing resource, policy,
+transport, authentication and worker mechanisms. Added tests cover metadata
+preflight, version/prerelease and capability compatibility, bounded registration,
+ignored/failed callbacks, existing typed resource dependencies, denied request
+dispatch and singleton conflicts. The downstream example exercises real
+catalogue/cache responses, native handle cleanup and rollback. Plugin-based
+jobs/events tests exercise aggregate supervisor capacity and accepted-event
+drain before resource stop. CLI tests keep discovery/check free of resource
+I/O and preserve healthy/incomplete/failed-start/failed-cleanup outcomes.
+These are test sources, not a claim that the Rust tests executed locally.
+
+### Local evidence and toolchain limitation
+
+The editing environment has no `cargo`, `rustc` or `rustfmt`. An HTTPS request
+to the official Rust distribution host timed out. No local Rust build, test,
+formatter, Clippy, actual CLI binary, MSRV, audit/deny or public-API check is
+reported as passed. No unsupported compiler or weakened assertion substitutes
+for those checks.
+
+Executed local checks:
+
+- Existing Python measurement tests: **40/40 passed**.
+- `scripts/security/check-policy.py`: exception policies agree and are unexpired;
+  this is not a dependency vulnerability or license audit.
+- The plugin CLI smoke and dependency-graph scripts parse as Python. Actual
+  execution requires their missing Rust binary/Cargo prerequisites.
+- Product/benchmark manifests and lockfiles parse, package identities are
+  unique and lockfile dependency references resolve. All seven product members
+  inherit the unchanged MSRV, license and publication settings. The benchmark
+  facade forwards the new optional feature alongside all existing features.
+- Source whitespace, workflow YAML and local documentation link checks are
+  recorded with the PR's local evidence. These are not compiler/type checks.
+
+The existing locked `semver 1.0.28` package and checksum are reused. Only its
+facade dependency edges and the new downstream workspace package are added to
+the product/benchmark locks; no third-party version is updated. Because Cargo
+is unavailable, these lock edits have **not** been regenerated or confirmed by
+`cargo update --workspace --locked`. The unchanged committed-lock gates remain
+authoritative and can still reject this candidate.
+
+### Required candidate execution
+
+Existing CI jobs retain all format, committed-lock, default/all-feature,
+Linux/Windows, service, MSRV, warning, advisory/license, real-base SemVer,
+contract/SDK and measurement gates. The existing HTTP job gains the isolated
+`plugins` test configuration; the existing workspace verification job builds
+the downstream cache example once and runs its real CLI smoke script. No new
+workflow or matrix job, manual dispatch, retry or threshold exception is added.
+The dependency-isolation script checks that enabling only `plugins` adds no
+normal/build package beyond the optional semantic-version parser.
+
+The cache example's `doctor` deliberately expects exit **2** with two
+`AK_HEALTH_UNPROBED` diagnostics from existing native resources. This incomplete
+result remains visible; it is not relabelled as a healthy probe. Functional
+fixtures separately require actual payload assertions and zero failed/skipped
+cases. Current-head CI results are reported in the PR; pending, blocked or
+unrun gates are not passes. Runtime overhead, feature cost, productivity and
+production readiness remain unverified under the unchanged product targets.
+
 ## Integration candidate — PRs #27, #28 and #29
 
 Base main: `b6eeae77c85f192439965b034d48ddf2de820f8a`.

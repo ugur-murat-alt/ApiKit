@@ -16,6 +16,7 @@ async-trait = "0.1"
 
 [features]
 default = []
+plugins = ["apikit/plugins"]
 jobs = ["apikit/jobs"]
 events = ["apikit/events"]
 webhooks = ["apikit/webhooks"]

@@ -114,6 +114,7 @@ dependencies = [
  "reqwest",
  "rustls",
  "schemars",
+ "semver",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -172,6 +173,19 @@ dependencies = [
  "tokio-util",
  "uuid",
  "zeroize",
+]
+
+[[package]]
+name = "apikit-external-plugins"
+version = "0.3.0"
+dependencies = [
+ "apikit",
+ "apikit-cli",
+ "async-trait",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
 ]
 
 [[package]]

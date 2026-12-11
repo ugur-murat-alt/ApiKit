@@ -27,6 +27,8 @@ pub mod jobs;
 #[cfg(feature = "macros")]
 mod model;
 mod pagination;
+#[cfg(feature = "plugins")]
+pub mod plugins;
 mod policy;
 #[cfg(feature = "rate-limit")]
 pub mod rate_limit;

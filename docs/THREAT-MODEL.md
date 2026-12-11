@@ -223,3 +223,26 @@ their presence. No external target or production credentials are probed.
 Production TLS/mTLS/proxy, online entitlement changes, noncooperative work and
 load/soak acceptance remain application/deployment gates. This amendment is an
 ownership/contract review, not a production security certification.
+
+## Static plugin boundary (ADR 0028)
+
+The plugin interface composes reviewed, statically linked Rust code with the
+same trust level as application resources, handlers and authenticators. It
+does not add a binary loader, remote installation, code execution from request
+data or a sandbox. The manifest's capabilities and version requirements are
+bounded compatibility/configuration assertions; they do not establish code
+provenance, identity, tenant membership or business authorization.
+
+| Boundary | Enforced design | Remaining responsibility or limit |
+|---|---|---|
+| Incompatible or ambiguous composition | Public plugin identity, versions/interface, required compiled features and prior dependencies are validated before the plugin callback; duplicates and conflicting singleton contributions fail, and the first failure prevents resource startup. | A compatible manifest is not behavioral or security proof; review and test the downstream crate and its dependencies. |
+| Ownership and cleanup | Typed registrar contributions enter the existing ResourceGraph and application task infrastructure; dependent resources retain explicit typed edges, bounded startup/rollback/shutdown and shared cancellation. | Registration callbacks must be bounded and free of I/O. Trusted Rust code can call arbitrary APIs outside the registrar; detached/blocking work and process termination remain outside the lifecycle contract. |
+| Authentication or tenant policy bypass | Plugin routes and adapters use existing registration/validation and request/delivery policies; capability declarations grant no PrincipalContext or access policy exception. | Custom verifier/domain correctness and authoritative object/tenant checks remain application responsibilities. |
+| Metadata or error disclosure | Inventory contains bounded public manifest metadata; plugin failures use categorical diagnostics rather than arbitrary callback/configuration errors. | Do not put secrets in public IDs/version requirements, contract schemas, application logs or downstream errors. Static metadata is not intended as a secret store. |
+| Supply-chain or feature expansion | `plugins` is default-disabled, its semantic-version dependency is optional, and native integrations retain explicit Cargo features and existing audit/license/MSRV/API gates. | Cargo build scripts and dependency feature unification are ordinary trusted build behavior; the interface does not authenticate plugin authors or certify the complete downstream graph. |
+
+The owned downstream examples and negative compatibility/lifecycle tests
+exercise this boundary without loading untrusted code or probing external
+targets. Their execution status is recorded separately in VERIFICATION.
+Plugin registration/discovery is not health, live connectivity, production
+security acceptance or a measured runtime-cost guarantee. See [PLUGINS](PLUGINS.md).

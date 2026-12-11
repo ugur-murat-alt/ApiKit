@@ -6,6 +6,14 @@ infrastructure; domain rules and business verification belong to the application
 This guide describes implemented commands in the unpublished 0.3 line. Wider
 roadmap targets remain open.
 
+For a reusable downstream integration, enable `plugins` and follow the
+[static plugin guide](PLUGINS.md). Implement `Plugin`, declare compatibility
+and capabilities, register dependencies first and contribute through typed
+`PluginRegistrar` methods. The [external consumer](../examples/external-plugins/README.md)
+packages a real resource-backed catalog and optional native cache; its CLI
+uses the same commands below. Plugin manifests are public metadata, not
+permissions or health evidence.
+
 For a protobuf service, enable the optional `grpc` feature and start with the
 [gRPC guide](GRPC.md) and [shared REST/gRPC example](../examples/quickstart/examples/grpc.rs).
 `discover --json` includes registered protobuf service/method contracts;
@@ -42,6 +50,7 @@ The app factory must itself remain free of I/O, as for all existing static comma
 | `jobs` | Typed registered job definitions and explicit policies when installed; no payloads, results or execution evidence |
 | `events` | Installed local bus and its actual registered event names/versions, handlers and bounded delivery policies; null when absent |
 | `webhooks` | Explicit static sender/verifier declarations, format and limits; no destination URL/path, tenant, keys or delivery probe |
+| `plugins`, `plugin_interface_version` | When `plugins` is compiled: successfully registered static plugin manifests and interface version 1; identity, versions, capabilities and prerequisites, never runtime configuration or health proof |
 | `features` | All actual facade Cargo features and their `compiled` state; compilation alone does not mean runtime activation |
 | `runtime_configuration` | Installed authentication, CORS, metrics, schema validation, polling and isolation attestation |
 | `policies` | Application/profile/endpoint limits resolved by the real policy resolver; all applicable capacity scopes remain active; traffic rules when compiled |
@@ -80,6 +89,9 @@ The legacy top-level `error_code` and `hint` keep their meanings.
 | `AK_FIXTURE_INVALID`, `AK_FIXTURE_ROUTE` | Correct fixture version/IDs/checks or the concrete route selection |
 | `AK_EVENT_CONFIGURATION`, `AK_EVENT_TASK_CAPACITY` | Use a fresh valid bus for each app instance, correct typed handler registration and fit workers plus health polling into the shared task budget |
 | `AK_WEBHOOK_CONTRACT` | Correct invalid or duplicate static webhook declarations; names must be unique per direction |
+| `AK_PLUGIN_IDENTITY`, `AK_PLUGIN_VERSION`, `AK_PLUGIN_INTERFACE` | Correct bounded public metadata and supported plugin/APIKit/interface versions |
+| `AK_PLUGIN_DEPENDENCY`, `AK_PLUGIN_FEATURE` | Register compatible prerequisite plugins first and explicitly enable required facade features |
+| `AK_PLUGIN_CAPABILITY`, `AK_PLUGIN_DUPLICATE`, `AK_PLUGIN_REGISTRATION`, `AK_PLUGIN_CAPACITY` | Correct contributions, ownership conflicts or registration bounds; reconstruct the application after a latched failure |
 | `AK_HEALTH_UNPROBED` | Add a real adapter health probe; startup alone remains incomplete, exit 2 |
 | `AK_RESOURCE_START`, `AK_HEALTH_UNHEALTHY`, `AK_HEALTH_TIMEOUT` | Investigate the owned dependency and redacted logs |
 | `AK_CLEANUP_FAILED` | Confirm bounded cleanup before reusing disposable infrastructure; timeout is not rollback |
@@ -88,6 +100,14 @@ Use `check --fixtures FILE --json` to validate an added fixture file offline.
 Use `doctor` only when starting and probing the configured resources is intended.
 Failed startup and failed cleanup are reported together. A skipped test, unprobed
 resource or partial execution never becomes business-rule proof.
+
+Plugin-enabled `check` includes registered plugin metadata. `doctor`/`health`
+report `plugin_health_basis: "resource_reports"` with that same metadata and
+the existing resource probes. They do not start a separate plugin lifecycle
+or turn registration into a healthy result. Plugin dependencies establish
+registration compatibility; resource lifetime dependencies still need explicit
+`ResourceSpec` edges. Static Rust callbacks and app factories must remain
+free of I/O themselves.
 
 ## Typed inputs and generated clients
 

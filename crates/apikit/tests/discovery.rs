@@ -193,3 +193,37 @@ fn inventory_rejects_invalid_configuration_without_running_resources() {
         Value::Array(vec![])
     );
 }
+
+#[test]
+fn plugin_diagnostics_preserve_codes_without_reflecting_registration_payloads() {
+    for code in [
+        "AK_PLUGIN_IDENTITY",
+        "AK_PLUGIN_VERSION",
+        "AK_PLUGIN_INTERFACE",
+        "AK_PLUGIN_DEPENDENCY",
+        "AK_PLUGIN_CAPABILITY",
+        "AK_PLUGIN_FEATURE",
+        "AK_PLUGIN_DUPLICATE",
+        "AK_PLUGIN_REGISTRATION",
+        "AK_PLUGIN_CAPACITY",
+    ] {
+        let diagnostics = AppError::Invalid(format!("plugins: {code}")).diagnostics();
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0].code, code);
+        assert_eq!(diagnostics[0].contract, "docs/PLUGINS.md");
+        assert!(!diagnostics[0].remediation.is_empty());
+    }
+    let private = "plugin-provider-private-credential";
+    let diagnostics = AppError::Invalid(format!("plugins: {private}")).diagnostics();
+    assert_eq!(diagnostics[0].code, "AK_PLUGIN_REGISTRATION");
+    assert!(!serde_json::to_string(&diagnostics)
+        .unwrap()
+        .contains(private));
+}
+
+#[test]
+fn empty_plugin_catalogue_is_available_without_optional_feature_activation() {
+    // CLI inspection must also compile when another dependency enables plugins
+    // on the facade but the CLI's forwarding feature itself is disabled.
+    assert_eq!(Api::new("No plugins").plugin_inventory(), json!([]));
+}

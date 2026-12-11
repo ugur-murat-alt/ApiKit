@@ -85,6 +85,8 @@ jobs:
           components: clippy
       # Preserve PR #2's independent router/policy gates after combining CI.
       - run: cargo test --locked -p apikit --all-targets
+      - name: Verify static plugins without unrelated feature unification
+        run: cargo test --locked -p apikit --no-default-features --features plugins --test plugins
       - run: cargo test --locked -p apikit --all-targets --all-features
       - run: cargo clippy --locked -p apikit --all-targets --all-features -- -D warnings
   lifecycle-soak:
@@ -115,6 +117,11 @@ jobs:
       - run: cargo check --locked -p apikit --no-default-features
       - run: cargo test --locked --workspace --all-targets --all-features
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - name: Build the downstream plugin example with native cache
+        run: cargo build --locked -p apikit-external-plugins --features cache
+      - name: Verify static plugin CLI and real external adapter fixtures
+        shell: bash
+        run: python3 scripts/verify-plugins.py --binary target/debug/external-plugin-demo${{ runner.os == 'Windows' && '.exe' || '' }} --cache
       - name: Verify real WebSocket and SSE fixture exchange
         env:
           APIKIT_REALTIME_KEY: isolated-realtime-ci-key-at-least-32-bytes

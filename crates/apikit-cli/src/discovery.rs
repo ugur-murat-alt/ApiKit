@@ -89,6 +89,7 @@ pub(crate) fn extend(
             "name": command.get_name(), "description": command.get_about().map(ToString::to_string),
         })).collect::<Vec<_>>(),
         "features": [
+            {"name": "plugins", "compiled": cfg!(feature = "plugins")},
             {"name": "jobs", "compiled": cfg!(feature = "jobs")},
             {"name": "migrate-mysql", "compiled": cfg!(feature = "migrate-mysql")},
             {"name": "migrate-postgres", "compiled": cfg!(feature = "migrate-postgres")},
@@ -104,13 +105,14 @@ pub(crate) fn extend(
 
 pub(crate) fn human(document: &Value) -> String {
     format!(
-        "{} — static inventory v{}\n{} endpoints, {} resources, {} schemas, {} test cases\nEvents configured: {}, {} webhook declarations\nCompiled features: {}\nTests: {}, isolation attested: {} (no tests executed)\nUse discover --json for complete contracts; check --json before execution.\nGuide: docs/AGENT-GUIDE.md",
+        "{} — static inventory v{}\n{} endpoints, {} resources, {} schemas, {} test cases\n{} plugins, events configured: {}, {} webhook declarations\nCompiled features: {}\nTests: {}, isolation attested: {} (no tests executed)\nUse discover --json for complete contracts; check --json before execution.\nGuide: docs/AGENT-GUIDE.md",
         document["api"]["name"].as_str().unwrap_or("API"),
         document["inventory_version"],
         document["endpoints"].as_array().map_or(0, Vec::len),
         document["resources"].as_array().map_or(0, Vec::len),
         document["schemas"].as_array().map_or(0, Vec::len),
         document["tests"]["total"],
+        document["plugins"].as_array().map_or(0, Vec::len),
         !document["events"].is_null(),
         document["webhooks"].as_array().map_or(0, Vec::len),
         document["features"].as_array().into_iter().flatten()
@@ -164,5 +166,35 @@ mod tests {
         assert_eq!(case["teardown_steps"], 1);
         assert_eq!(document["tests"]["isolation_attested"], false);
         assert_eq!(document["tests"]["executed"], false);
+    }
+
+    #[test]
+    fn cli_extension_retains_plugin_catalogue_and_reports_feature_compilation() {
+        let api = Api::new("Plugin inventory");
+        let mut inventory = api.inventory().unwrap();
+        // The CLI extends the facade's authoritative catalogue instead of
+        // discovering, loading or instantiating plugins a second time.
+        let plugins = json!([{"id": "example.catalog", "version": "1.0.0"}]);
+        inventory["plugins"] = plugins.clone();
+        inventory["plugin_interface_version"] = json!(1);
+        let document = extend(
+            inventory,
+            &api,
+            TestSuite::new(),
+            false,
+            &crate::RunnerServices::default(),
+        )
+        .unwrap();
+        assert_eq!(document["plugins"], plugins);
+        assert_eq!(document["plugin_interface_version"], 1);
+        assert_eq!(document["executed"], false);
+        let feature = document["cli"]["features"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|feature| feature["name"] == "plugins")
+            .unwrap();
+        assert_eq!(feature["compiled"], cfg!(feature = "plugins"));
+        assert!(human(&document).contains("1 plugins"));
     }
 }
