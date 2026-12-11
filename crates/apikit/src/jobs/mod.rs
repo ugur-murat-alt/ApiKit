@@ -1249,7 +1249,11 @@ impl Drop for RunGuard {
 }
 
 /// Initial and recurring schedules use the same checked monotonic arithmetic.
-fn schedule_window(now: Instant, delay: Duration, queue_wait_ms: u64) -> Option<(Instant, Instant)> {
+fn schedule_window(
+    now: Instant,
+    delay: Duration,
+    queue_wait_ms: u64,
+) -> Option<(Instant, Instant)> {
     let due = now.checked_add(delay)?;
     let expires = due.checked_add(Duration::from_millis(queue_wait_ms))?;
     Some((due, expires))
