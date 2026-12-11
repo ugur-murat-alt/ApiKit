@@ -253,6 +253,13 @@ pub(crate) fn check_endpoint_schemas(endpoint: &apikit::Endpoint) -> Result<(), 
     Ok(())
 }
 
+pub(crate) fn check_header_schemas(headers: &[apikit::HeaderContract]) -> Result<(), String> {
+    for header in headers {
+        compile_schema(header.schema())?;
+    }
+    Ok(())
+}
+
 /// Parse repeatable `--assert-json POINTER=JSON` arguments. Duplicate targets
 /// are errors, so one assertion cannot silently overwrite another.
 pub fn parse_json_assertions(values: Vec<String>) -> Result<BTreeMap<String, Value>, String> {
@@ -497,6 +504,43 @@ mod tests {
             },
             None,
         )
+    }
+
+    #[test]
+    fn typed_header_schemas_use_the_same_offline_compiler_and_reject_invalid_patterns() {
+        #[derive(Clone)]
+        struct FixtureHeader<const KIND: u8>;
+        impl<const KIND: u8> apikit::HeaderSpec for FixtureHeader<KIND> {
+            const NAME: &'static str = "x-fixture";
+            fn schema() -> Value {
+                match KIND {
+                    0 => json!({"type":"string", "pattern":"^[a-z]+$", "maxLength":16}),
+                    1 => json!({"type":"string", "pattern":"["}),
+                    _ => json!({"type":"string", "$ref":"https://schema.invalid/private"}),
+                }
+            }
+            fn parse(_: &str) -> Result<Self, apikit::HeaderValueError> {
+                Ok(Self)
+            }
+        }
+        fn headers<const KIND: u8>() -> Vec<apikit::HeaderContract> {
+            apikit::Api::new("Header preflight")
+                .route(
+                    apikit::Endpoint::new(
+                        apikit::HttpMethod::Get,
+                        "/",
+                        apikit::Access::Public,
+                        200,
+                    ),
+                    || async {},
+                )
+                .request_header::<FixtureHeader<KIND>>(apikit::HttpMethod::Get, "/")
+                .request_headers(apikit::HttpMethod::Get, "/")
+        }
+        assert!(check_header_schemas(&headers::<0>()).is_ok());
+        assert!(check_header_schemas(&headers::<1>()).is_err());
+        let error = check_header_schemas(&headers::<2>()).unwrap_err();
+        assert!(!error.contains("schema.invalid"));
     }
 
     #[test]

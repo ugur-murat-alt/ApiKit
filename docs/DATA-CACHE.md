@@ -34,6 +34,86 @@ transaction_sqlite(&pool, &budget, |conn| Box::pin(async move {
 
 Import SQLx using apikit::integrations::sql::sqlx or a direct compatible dependency. Do not execute COMMIT/ROLLBACK, change transaction mode or use MySQL implicit-commit DDL in the callback. Handle CommitOutcomeUnknown and RollbackUnconfirmed explicitly; never blindly retry. Dropping a future is not proof a write did not happen. Use OperationMode::Once around a mutation/invalidation sequence unless the whole operation is proven repeatable. A transient cache invalidation error after commit must not cause a second SQL write. Resilience bulkheads bound logical operations, while PoolBudget bounds native connections; neither silently resizes the other.
 
+### Typed transaction errors
+
+`transaction_postgres_typed`, `transaction_sqlite_typed` and
+`transaction_mysql_typed` accept `TransactionFuture<'a, T, E>` and return
+`Result<T, TransactionError<E>>`. `E` only needs to be `Send`; it does not need
+`Clone`, `Debug` or a conversion into `SqlError`. The existing `transaction_*`
+functions and two-argument `TransactionFuture<'a, T>` remain available.
+
+```rust,ignore
+let result = transaction_postgres_typed(&pool, &budget, |connection| {
+    Box::pin(async move { domain::reserve_inventory(connection, command).await })
+}).await;
+match result {
+    Ok(order) => Ok(order),
+    Err(TransactionError::Body(domain)) => Err(map_domain_error(domain)),
+    Err(TransactionError::Sql(SqlError::CommitOutcomeUnknown
+        | SqlError::RollbackUnconfirmed)) => Err(require_reconciliation()),
+    Err(TransactionError::Sql(error)) => Err(map_database_error(error)),
+}
+```
+
+A body error is returned only after confirmed rollback. Timeout, cancellation or
+rollback failure must never release a domain error that would imply a safe
+retry. An uncertain commit remains `Sql(CommitOutcomeUnknown)` and is never
+retried. The wrapper's `Debug`, `Display` and `Error::source` do not disclose
+body contents; applications explicitly map their safe public error categories.
+Both helper families share one implementation, original budget and observation
+owner. Callback SQL and domain-error mapping remain application code.
+
+### Provider references and native options
+
+`Postgres::from_secret(reference, provider, budget)` and
+`Mysql::from_secret(reference, provider, budget)` resolve any explicit
+`Arc<dyn SecretProvider>` at resource startup. The graph supplies the original
+resource `OperationContext` to both secret resolution and connection creation;
+resolving a secret does not renew the startup deadline. The existing `from_env`
+constructors remain available and retain their original concrete types and
+unwind-safety auto traits. Provider/native factories and opt-in customization
+return `ConfiguredPostgres` / `ConfiguredMysql`, which implement `Resource`
+with the same native pool handle. These explicit types contain the trusted
+provider/hook state; the old resource types are not marked unwind-safe by fiat. Direct low-level `Resource::start` calls use a
+finite `PoolBudget::acquire_timeout`; use the graph for application ownership.
+`start_with_context` is the graph's adapter entry point: the graph bounds the
+complete future and retains successful handles for shutdown/rollback, even if
+cancellation arrives in the same completion poll.
+Native SQLx reconnection uses the configured pool options: this does not rotate
+credentials or replace an already published pool.
+
+For trusted native configuration, PostgreSQL/MySQL also accept `from_options`
+and `with_connect_options`. All three drivers accept `with_pool_options`, which
+can install SQLx's native `after_connect` callback. No connection is opened by
+these builders. For example, process-wide, operator-controlled settings can be
+installed without repeating a custom resource adapter:
+
+```rust,ignore
+let database = Postgres::from_secret(database_ref, provider, PoolBudget::default())
+    .with_connect_options(|options| options.application_name("inventory-api"))
+    .with_pool_options(|options| options.after_connect(|connection, _metadata| {
+        Box::pin(async move {
+            sqlx::query("SET statement_timeout = '5s'").execute(connection).await
+                .map_err(|_| sqlx::Error::Protocol("connection initialization failed".into()))?;
+            Ok(())
+        })
+    }));
+```
+
+After customization APIKit reapplies PostgreSQL `VerifyFull` / MySQL
+`VerifyIdentity`, disables native statement logging, and reapplies the explicit
+pool maximum/minimum, acquisition deadline and idle lifetime. SQLite's
+`in_memory` still owns one non-evicting connection even if a hook tries to change
+those settings. The existing test-only plaintext opt-out stays explicit.
+Callbacks are trusted, cooperative application code inside the native driver.
+SQLx can log callback errors and repeat connection initialization under its
+native connection budget: return safe static error categories and restrict
+these callbacks to repeatable session setup, never business transactions.
+They must not spawn detached work or turn per-request tenant identity into
+connection-global mutable state. Reference schema selection remains
+transaction-local. Raw pools and native SQLx still exist as lower-level escape
+hatches with their own responsibilities.
+
 For optional observation, register an `OperationKind::Sql` handle once in the common `Metrics` catalog and attach it with `budget.with_sql_metrics(handle)?`. The existing `acquire_*` and `transaction_*` helpers then record bounded operation outcomes and native pool samples; their signatures and lifecycle remain unchanged. Budget clones and `tightened()` preserve this handle and the original deadline/cancellation. Pool waiter counts remain unknown (`None`); inconsistent concurrent counter samples are omitted. Acquisition timing ends when a connection is returned and does not measure its later retention. Raw driver statements and migration calls are not automatically instrumented. Use `ResilienceManager::with_metrics(&metrics)` or `ResilienceResource::with_metrics(&metrics)` to observe the same configured dependency's actual attempts, retry, rejection and state. See [the operation guide](OBSERVABILITY-OUTBOUND.md#shared-dependency-contracts).
 
 Migrations: separately enable sql-migrate and the driver. From a deployment/admin process, resolve the trusted migration directory with sqlx::migrate::Migrator::new, verify target and source, then call migrate_postgres/migrate_sqlite/migrate_mysql with MigrationApproval::reviewed_target_and_migrations() and an explicit standalone OperationBudget. Inspect migration ledger after any failure. No migration runs as a side effect of API construction, startup, or readiness. Native driver constraints apply (e.g. MySQL DDL implicit commits).
@@ -50,9 +130,40 @@ Compose Arc<dyn CacheStore> handles with LayeredCache::new when local TTL stalen
 
 Share one CacheAside instance per namespace/consistency boundary, select Strict or BypassUnavailable explicitly, and use get_or_load with the request budget and already authorized origin loader. A cache failure under bypass can return the origin value, but never bypass authorization, invalid scope, oversized values, cancellation or closed resources. Admission saturation rejects even in bypass mode. Invoke invalidate after successful mutation through that same instance; failed invalidation is a real application error, not proof of rollback. Loads/invalidation are serialized only inside that instance; cross-process races and stale replica reads need an application-owned version/consistency protocol.
 
+`get_or_try_load` accepts a loader with its own error type and returns
+`CacheLoadError<E>::Loader(E)` for a domain/loader failure or
+`CacheLoadError<E>::Cache(CacheError)` for the cache, admission and operation
+boundary. Existing `get_or_load` keeps its `CacheError` contract.
+
+```rust,ignore
+match cache.get_or_try_load(&key, &budget, async {
+    domain::load_public_catalog_bytes(&database, product_id).await
+}).await {
+    Ok(bytes) => Ok(bytes),
+    Err(CacheLoadError::Loader(domain)) => Err(map_domain_error(domain)),
+    Err(CacheLoadError::Cache(error)) => Err(map_cache_error(error)),
+}
+```
+
+The caller still supplies an already authorized loader and correctly scoped key.
+Loader errors are not stored or retried, strict cache errors are not translated
+into domain failures, and the original deadline/cancellation takes precedence.
+The same admission, lock stripes, value limits, failure policy and metrics apply
+to both methods. Loader payloads are omitted from `Debug`, `Display` and
+`Error::source`; inspect the enum deliberately when translating domain errors.
+No application side-channel or additional task is needed.
+
+`RedisCacheResource::from_secret(reference, provider, config)` selects an explicit
+SecretProvider for startup and in-place recovery. The same graph operation
+context bounds resolution and native reconnect; no new lifecycle is introduced.
+The env constructor remains available. Verified TLS and native connection slot
+bounds still apply after secret resolution; a provider failure cannot select a
+fallback credential. This opt-in API does not provide background rotation or
+replay uncertain commands.
+
 Attach `CacheAside::with_metrics(cache_handle)?` using a pre-registered `OperationKind::Cache` handle to record hit/miss, successful storage/invalidation, loader failure, rejected capacity and terminal outcomes. No cache key, user or tenant is a label. Cancellation and dropped futures release active accounting without changing cache policy. HTTP response caching forwards its configured route handle into that same cache-aside instance; normal non-storable responses and HEAD/cache-only misses are not reported as loader failures. Successful cache lookup accounting and the enclosing HTTP status remain separate measurements. Native Moka/Redis escape hatches and custom `CacheStore` calls are not intercepted automatically.
 
-Configuration/secret integration remains explicit: Settings references are not plaintext DSNs. PostgreSQL/MySQL and Redis constructors keep env-based startup/recovery resolution and do not accept an arbitrary SecretProvider automatically; only pass an env key after checking the reference provider is env. Custom provider adoption and rotation remain separate work. No production writes or migrations are performed by ordinary tests. See ADR 0009 and VERIFICATION for verification status.
+Configuration/secret integration remains explicit: Settings references are not plaintext DSNs. SQL provider-backed startup and native options are described above; existing env constructors remain compatible. Credentials are never resolved while merely constructing a resource. Rotation of already published pools remains separate work. No production writes or migrations are performed by ordinary tests. See ADR 0009, ADR 0020 and VERIFICATION for verification status.
 
 ## Explicit CLI migration workflow
 

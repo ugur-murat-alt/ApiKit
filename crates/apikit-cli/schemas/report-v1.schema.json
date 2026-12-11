@@ -8,7 +8,8 @@
     "command": {"type": "string", "minLength": 1},
     "ok": {"type": "boolean"},
     "exit_code": {"type": "integer", "minimum": 0, "maximum": 3},
-    "error": {"type": "string"}
+    "error": {"type": "string"},
+    "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}}
   },
   "allOf": [
     {
@@ -49,8 +50,101 @@
         }
       }
     }
+    ,
+    {
+      "if": {
+        "properties": {
+          "command": {
+            "const": "discover"
+          }
+        },
+        "required": [
+          "endpoints"
+        ]
+      },
+      "then": {
+        "required": [
+          "inventory_version",
+          "api",
+          "executed",
+          "endpoints",
+          "resources",
+          "features",
+          "policies",
+          "schemas",
+          "openapi",
+          "tests",
+          "cli"
+        ],
+        "properties": {
+          "inventory_version": {
+            "const": 1
+          },
+          "executed": {
+            "const": false
+          },
+          "endpoints": {
+            "type": "array"
+          },
+          "resources": {
+            "type": "array"
+          },
+          "features": {
+            "type": "array"
+          },
+          "policies": {
+            "type": "object"
+          },
+          "schemas": {
+            "type": "array"
+          },
+          "openapi": {
+            "type": "object"
+          },
+          "tests": {
+            "type": "object",
+            "required": [
+              "cases",
+              "total",
+              "isolation",
+              "executed"
+            ]
+          }
+        }
+      }
+    }
   ],
   "$defs": {
+    "diagnostic": {
+      "type": "object",
+      "required": [
+        "code",
+        "message",
+        "contract",
+        "remediation"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "^AK_[A-Z_]+$"
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1
+        },
+        "contract": {
+          "type": "string",
+          "minLength": 1
+        },
+        "remediation": {
+          "type": "string",
+          "minLength": 1
+        },
+        "subject": {
+          "type": "string"
+        }
+      }
+    },
     "count": {"type": "integer", "minimum": 0},
     "step": {
       "type": "object",

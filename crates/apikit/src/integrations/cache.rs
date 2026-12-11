@@ -9,7 +9,7 @@ use std::{
     collections::hash_map::RandomState, future::Future, hash::BuildHasher, sync::Arc,
     time::Duration,
 };
-use tokio::sync::{Mutex, Semaphore};
+use tokio::sync::{Mutex, Semaphore, SemaphorePermit, TryAcquireError};
 
 #[derive(Debug, thiserror::Error)]
 pub enum CacheError {
@@ -29,6 +29,61 @@ pub enum CacheError {
     Closed,
     #[error(transparent)]
     Budget(#[from] OperationError),
+}
+
+/// A loader's typed failure is distinct from cache infrastructure failure.
+/// Loader errors are never stored or retried. Formatting deliberately hides the
+/// application payload; explicitly match `Loader` to inspect or map it.
+pub enum CacheLoadError<E> {
+    Cache(CacheError),
+    Loader(E),
+}
+
+impl<E> std::fmt::Debug for CacheLoadError<E> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Cache(error) => f.debug_tuple("Cache").field(error).finish(),
+            Self::Loader(_) => f.write_str("Loader([REDACTED])"),
+        }
+    }
+}
+
+impl<E> std::fmt::Display for CacheLoadError<E> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Cache(error) => std::fmt::Display::fmt(error, f),
+            Self::Loader(_) => f.write_str("cache loader failed"),
+        }
+    }
+}
+
+impl<E> std::error::Error for CacheLoadError<E> {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Cache(error) => Some(error),
+            Self::Loader(_) => None,
+        }
+    }
+}
+
+impl<E> From<CacheError> for CacheLoadError<E> {
+    fn from(error: CacheError) -> Self {
+        Self::Cache(error)
+    }
+}
+
+impl<E> From<OperationError> for CacheLoadError<E> {
+    fn from(error: OperationError) -> Self {
+        Self::Cache(CacheError::Budget(error))
+    }
+}
+
+impl CacheLoadError<CacheError> {
+    fn into_legacy(self) -> CacheError {
+        match self {
+            Self::Cache(error) | Self::Loader(error) => error,
+        }
+    }
 }
 
 /// Scope is explicit; construct only after app-owned authorization.
@@ -144,6 +199,28 @@ impl CacheAside {
         Ok(self)
     }
 
+    /// Stop admission through this shared owner. Already executing loaders keep
+    /// their caller-owned deadline/cancellation; the application lifecycle must
+    /// drain accepted work before stopping the underlying cache resource.
+    pub fn close(&self) {
+        self.admission.close();
+    }
+
+    fn admit(&self) -> Result<SemaphorePermit<'_>, CacheError> {
+        self.admission.try_acquire().map_err(|error| match error {
+            TryAcquireError::Closed => CacheError::Closed,
+            TryAcquireError::NoPermits => CacheError::Capacity,
+        })
+    }
+
+    fn check_open(&self) -> Result<(), CacheError> {
+        if self.admission.is_closed() {
+            Err(CacheError::Closed)
+        } else {
+            Ok(())
+        }
+    }
+
     fn record(&self, event: CacheEvent) {
         if let Some(metrics) = &self.metrics {
             let _ = metrics.record_cache(event);
@@ -154,15 +231,21 @@ impl CacheAside {
         if let Some(observation) = observation {
             let outcome = match result {
                 Ok(_) => OperationOutcome::Success,
-                Err(CacheError::Budget(OperationError::Cancelled)) => OperationOutcome::Cancelled,
-                Err(CacheError::Budget(OperationError::Deadline)) => OperationOutcome::Deadline,
-                Err(CacheError::Capacity) => {
-                    self.record(CacheEvent::CapacityRejected);
-                    OperationOutcome::Rejected
-                }
-                Err(_) => OperationOutcome::Failure,
+                Err(error) => self.cache_outcome(error),
             };
             observation.finish(outcome);
+        }
+    }
+
+    fn cache_outcome(&self, error: &CacheError) -> OperationOutcome {
+        match error {
+            CacheError::Budget(OperationError::Cancelled) => OperationOutcome::Cancelled,
+            CacheError::Budget(OperationError::Deadline) => OperationOutcome::Deadline,
+            CacheError::Capacity => {
+                self.record(CacheEvent::CapacityRejected);
+                OperationOutcome::Rejected
+            }
+            _ => OperationOutcome::Failure,
         }
     }
 
@@ -187,6 +270,36 @@ impl CacheAside {
             .ok_or(CacheError::Load)
     }
 
+    /// Load an already authorized value while preserving an application error.
+    /// A cache hit does not poll the loader. Cache reads/writes, synchronization
+    /// and the loader share the original budget; cancellation/deadline wins over
+    /// a loader result observed after interruption. Strict cache failures remain
+    /// `Cache`, even if a loader succeeded before a failed write.
+    pub async fn get_or_try_load<F, E>(
+        &self,
+        key: &ScopedKey,
+        budget: &OperationBudget,
+        loader: F,
+    ) -> Result<CacheValue, CacheLoadError<E>>
+    where
+        F: Future<Output = Result<CacheValue, E>>,
+    {
+        let observation = self.metrics.as_ref().map(OperationMetrics::start);
+        let result = self
+            .get_or_load_inner(key, budget, async { loader.await.map(Some) })
+            .await
+            .and_then(|value| value.ok_or_else(|| CacheError::Load.into()));
+        if let Some(observation) = observation {
+            let outcome = match &result {
+                Ok(_) => OperationOutcome::Success,
+                Err(CacheLoadError::Cache(error)) => self.cache_outcome(error),
+                Err(CacheLoadError::Loader(_)) => OperationOutcome::Failure,
+            };
+            observation.finish(outcome);
+        }
+        result
+    }
+
     pub(crate) async fn get_or_load_optional<F>(
         &self,
         key: &ScopedKey,
@@ -197,62 +310,72 @@ impl CacheAside {
         F: Future<Output = Result<Option<CacheValue>, CacheError>>,
     {
         let observation = self.metrics.as_ref().map(OperationMetrics::start);
-        let result = async {
-            budget.check()?;
-            let _permit = self
-                .admission
-                .try_acquire()
-                .map_err(|_| CacheError::Capacity)?;
-            let _guard = budget.run(self.stripe(key).lock()).await?;
-            let cache_value = match budget.run(self.store.get(key)).await? {
-                Ok(Some(value)) => {
-                    self.record(CacheEvent::Hit);
-                    return Ok(Some(value));
-                }
-                Ok(None) => {
-                    self.record(CacheEvent::Miss);
-                    true
-                }
-                Err(error) if self.policy.bypass(&error) => false,
-                Err(error) => return Err(error),
-            };
-            let value = {
-                // Own the loader once. Nested budget futures only borrow its
-                // pinned state, avoiding amplification of a large SQL future.
-                // This scope drops it before storage or admission release.
-                let loader = std::pin::pin!(loader);
-                self.load(budget, loader).await?
-            };
-            if !cache_value {
-                return Ok(value);
-            }
-            let Some(value) = value else {
-                return Ok(None);
-            };
-            match budget.run(self.store.put(key, value.clone())).await? {
-                Ok(()) => {
-                    self.record(CacheEvent::Stored);
-                    Ok(Some(value))
-                }
-                Err(error) if self.policy.bypass(&error) => Ok(Some(value)),
-                Err(error) => Err(error),
-            }
-        }
-        .await;
+        let result = self
+            .get_or_load_inner(key, budget, loader)
+            .await
+            .map_err(CacheLoadError::into_legacy);
         self.finish(observation, &result);
         result
     }
 
-    async fn load<F>(
+    async fn get_or_load_inner<F, E>(
+        &self,
+        key: &ScopedKey,
+        budget: &OperationBudget,
+        loader: F,
+    ) -> Result<Option<CacheValue>, CacheLoadError<E>>
+    where
+        F: Future<Output = Result<Option<CacheValue>, E>>,
+    {
+        budget.check()?;
+        let _permit = self.admit()?;
+        let _guard = budget.run(self.stripe(key).lock()).await?;
+        self.check_open()?;
+        let cache_value = match budget.run(self.store.get(key)).await? {
+            Ok(Some(value)) => {
+                self.record(CacheEvent::Hit);
+                return Ok(Some(value));
+            }
+            Ok(None) => {
+                self.record(CacheEvent::Miss);
+                true
+            }
+            Err(error) if self.policy.bypass(&error) => false,
+            Err(error) => return Err(error.into()),
+        };
+        let value = {
+            // Own the loader once. Nested budget futures only borrow its
+            // pinned state, avoiding amplification of a large SQL future.
+            // This scope drops it before storage or admission release.
+            let loader = std::pin::pin!(loader);
+            self.load(budget, loader).await?
+        };
+        if !cache_value {
+            return Ok(value);
+        }
+        let Some(value) = value else {
+            return Ok(None);
+        };
+        match budget.run(self.store.put(key, value.clone())).await? {
+            Ok(()) => {
+                self.record(CacheEvent::Stored);
+                Ok(Some(value))
+            }
+            Err(error) if self.policy.bypass(&error) => Ok(Some(value)),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    async fn load<F, E>(
         &self,
         budget: &OperationBudget,
         loader: F,
-    ) -> Result<Option<CacheValue>, CacheError>
+    ) -> Result<Option<CacheValue>, CacheLoadError<E>>
     where
-        F: Future<Output = Result<Option<CacheValue>, CacheError>>,
+        F: Future<Output = Result<Option<CacheValue>, E>>,
     {
         let result = match budget.run(loader).await {
-            Ok(result) => result,
+            Ok(result) => result.map_err(CacheLoadError::Loader),
             Err(error) => Err(error.into()),
         };
         if result.is_err() {
@@ -271,11 +394,9 @@ impl CacheAside {
         let observation = self.metrics.as_ref().map(OperationMetrics::start);
         let result = async {
             budget.check()?;
-            let _permit = self
-                .admission
-                .try_acquire()
-                .map_err(|_| CacheError::Capacity)?;
+            let _permit = self.admit()?;
             let _guard = budget.run(self.stripe(key).lock()).await?;
+            self.check_open()?;
             budget.run(self.store.invalidate(key)).await??;
             self.record(CacheEvent::Invalidated);
             Ok(())
@@ -377,6 +498,82 @@ mod tests {
                 Ordering::SeqCst,
             );
         }
+    }
+
+    struct TypedDropOrderLoader(DropOrderLoader);
+
+    impl Future for TypedDropOrderLoader {
+        type Output = Result<CacheValue, ()>;
+
+        fn poll(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Self::Output> {
+            if self.0.pending {
+                Poll::Pending
+            } else {
+                Poll::Ready(Ok(Arc::from(&self.0.payload[..1])))
+            }
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn typed_loader_drops_before_store_and_serialization_release() {
+        tokio::spawn(async {
+            for (unavailable, pending) in [(false, false), (true, false), (false, true)] {
+                let dropped = Arc::new(AtomicBool::new(false));
+                let store = Arc::new(DropOrderStore {
+                    unavailable,
+                    loader_dropped_while_locked: dropped.clone(),
+                    puts: AtomicUsize::new(0),
+                });
+                let cache = Arc::new(
+                    CacheAside::new(store.clone(), FailurePolicy::BypassUnavailable, 1, 1).unwrap(),
+                );
+                let key = ScopedKey::public("typed-drop-order", "value").unwrap();
+                let cancellation = crate::RequestCancellation::new();
+                let budget = OperationBudget::new(
+                    Instant::now() + Duration::from_secs(5),
+                    cancellation.clone(),
+                );
+                let loader = TypedDropOrderLoader(DropOrderLoader {
+                    cache: cache.clone(),
+                    key: key.clone(),
+                    dropped_while_locked: dropped.clone(),
+                    pending,
+                    payload: [7; 16 * 1024],
+                    _pin: PhantomPinned,
+                });
+                let request = cache.get_or_try_load(&key, &budget, loader);
+                tokio::pin!(request);
+                if pending {
+                    assert!(futures_util::poll!(&mut request).is_pending());
+                    cancellation.cancel();
+                }
+                let result = request.await;
+                if pending {
+                    assert!(matches!(
+                        result,
+                        Err(CacheLoadError::Cache(CacheError::Budget(
+                            OperationError::Cancelled
+                        )))
+                    ));
+                } else {
+                    assert_eq!(&*result.unwrap(), &[7]);
+                }
+                assert!(dropped.load(Ordering::SeqCst));
+                assert_eq!(
+                    store.puts.load(Ordering::SeqCst),
+                    usize::from(!unavailable && !pending)
+                );
+                cache
+                    .invalidate(
+                        &key,
+                        &OperationBudget::standalone(Duration::from_secs(5)).unwrap(),
+                    )
+                    .await
+                    .unwrap();
+            }
+        })
+        .await
+        .unwrap();
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

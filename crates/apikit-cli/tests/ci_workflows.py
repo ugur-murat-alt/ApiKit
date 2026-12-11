@@ -18,6 +18,7 @@ import sys
 import tempfile
 import threading
 import time
+import watch_cli
 
 
 REPO = Path(__file__).resolve().parents[3]
@@ -256,6 +257,8 @@ def main():
                 )
                 assert watched["watch"]["selection"] == "all", watched
                 assert watched["watch"]["cycle"] == 1 and watched["failed"] == 1, watched
+                watch_evidence = watch_cli.exercise(LAUNCHER, project, name, ENV)
+                assert watch_evidence["narrowed_cases"] < watch_evidence["full_inventory"], watch_evidence
                 dev_and_live_acceptance(app, project)
                 # Build failure must never report a previous executable as usable.
                 source = project / "src" / "main.rs"

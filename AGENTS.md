@@ -1,5 +1,7 @@
 # APIKit agent development contract
 
+For application work, start with `discover --json` and [docs/AGENT-GUIDE.md](docs/AGENT-GUIDE.md); it describes only implemented public APIs. Do not read the entire framework to discover existing capabilities.
+
 Read README, ROADMAP, docs/FEATURES, docs/ARCHITECTURE and relevant ADR before changes. Security/dependency/public API changes also follow SECURITY, docs/THREAT-MODEL, docs/SUPPLY-CHAIN and docs/RELEASE-POLICY (ADR 0018). Roadmap is the product contract. Do not treat planned work as implemented. Keep feature matrix current in the same change as code.
 
 - APIKit automates common API standards; do not reimplement Axum/Tokio/SQLx/Moka/Redis, invent an ORM or add an orchestration platform. Keep domain code with app. Prefer one small facade, transport-neutral core, separate optional integrations/CLI; split crates only when justified.

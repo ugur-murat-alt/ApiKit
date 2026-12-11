@@ -14,6 +14,11 @@ Status: accepted implementation slice; source PR #6 passed CI and combined-revis
 
 ## Consequences
 
+[ADR 0020](0020-typed-infrastructure-composition.md) extends this slice with
+explicit shared provider/metrics construction and context-aware native adapter
+startup/recovery. It preserves this manager, OperationContext and ResourceGraph;
+provider resolution is explicit and pool credential rotation remains outside scope.
+
 Application code owns operation repeatability and failure classification. A timeout or cancellation does not reverse external effects or establish that a write did not commit. Bulkheads bound concurrent awaited logical operations, not driver internals or process memory. Retry is bounded per call and dependency capacity, not a distributed/time-window quota. Circuit state is per manager instance, not distributed health or automatic Resource recovery. Secret zeroization covers only owned buffers; literal masking cannot cover encodings or unknown sensitive data. Config parsing errors are deliberately generic. No production-readiness or performance claims.
 
 ## Verification

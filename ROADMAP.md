@@ -1,12 +1,79 @@
 # APIKit roadmap
 
-## Current integration — PRs #17, #18 and #19
+## Integration of PRs #21, #22, #23 and #24
 
-Base main: `c001c292b458a05eda96ca9e6a4959d29339b39d` (merged PR #16).
+The integration candidate is based on main `c59de8c` and retains all four source heads. Independent workflow results below remain historical evidence, not combined verification. Combined CI, actual message exchanges, reference acceptance, SDK, templates and performance gates remain pending until the exact integration revision is tested.
+
+## Independent increment — developer and agent discovery (ADR 0021)
+
+Base: merged PR #20, `c59de8cda0474919a5ea8191118689716cd62321`.
+[ADR 0021](docs/adr/0021-developer-agent-discovery.md) adds static machine discovery
+from the existing route/resource/policy/schema/test inventories, safe actionable
+check/doctor diagnostics, typed request headers and referenced scalar/enum query
+export for the existing SDK adapters. Explicit PostgreSQL fixture ownership
+reuses ResourceGraph/SQLx. Watch forwards accumulated content changes to the
+existing conservative selector; CLI bench delegates to the existing local
+measurement harness. [AGENT-GUIDE](docs/AGENT-GUIDE.md) starts from actual metadata
+and executable examples. Current-head CI evidence is recorded in VERIFICATION.
+
+No second registry, runner or SDK compiler; no new dependency/default feature,
+package release, merge or production-readiness claim. Public Contract/Endpoint
+shapes and CLI report v1 semantics remain compatible. Broader schema shapes,
+other SQL fixture backends, service orchestration, compiler-derived change maps,
+all production/performance gates below remain open.
+
+## Optional realtime increment after PR #20
+
+Baseline: merged main `c59de8cda0474919a5ea8191118689716cd62321`.
+[ADR 0022](docs/adr/0022-realtime-transports.md) adds opt-in typed JSON
+WebSocket/SSE through the existing registry, verified principal, resource
+lifecycle and TaskSupervisor. HTTP admission/deadline ends at committed
+handshake; separate bounded connection/queue/idle/heartbeat/expiry policies
+own the session. Existing CLI fixtures test actual loopback exchanges.
+[Usage and limits](docs/REALTIME.md); current execution evidence stays in
+VERIFICATION. This is the initial P2 slice, not completion of P0/P1/P2,
+production readiness or performance acceptance.
+
+## Independent increment — typed infrastructure composition (ADR 0020)
+
+Baseline: `c59de8cda0474919a5ea8191118689716cd62321`, main after merged PR #20.
+The objective is less infrastructure code in APIKit consumers, not a smaller
+framework implementation. [The composition guide](docs/COMPOSITION.md) and
+[ADR 0020](docs/adr/0020-typed-infrastructure-composition.md) describe the additive
+general mechanisms used by the SQL/enterprise templates and orders reference.
+
+- `Infrastructure` shares explicit SecretProvider/optional Metrics configuration
+  across the existing Api, native adapters, authentication, cache and resilience.
+  Typed ResourceKey dependencies are validated before I/O; the existing graph
+  remains the only owner. RoutePolicy reuses existing route configuration.
+- Native SQL/Redis startup consumes the existing lifecycle operation context.
+  Trusted native SQL options remain constrained by verified TLS, statement-log
+  redaction and pool budgets; there is no implicit migration or credential rotation.
+- Typed transaction/cache errors remove application side channels. Confirmed
+  rollback is required before returning a domain error; unknown outcomes and
+  strict cache failures preserve their precedence and original deadline.
+- Prepared audit records use the existing redaction contract without a staging
+  sink; the application still persists them in its business transaction.
+
+Reference findings 1, 3, 5 and 6 have general API solutions. Typed request-header
+and referenced-query SDK export work remain open. Fixture ownership and unknown
+idempotency cleanup remain explicit application responsibilities. Existing
+default/all-feature/MSRV/feature/platform/security/service/CLI/SDK gates provide
+candidate evidence in [VERIFICATION](VERIFICATION.md). Source implementation is
+not an executed success. No ORM, DI container, second lifecycle, new dependency,
+merge, package publication or production-readiness claim is introduced. The
+>=80% source-reduction and <3% throughput / <5% P99 targets remain open.
+
+## Historical integration — PRs #17, #18 and #19
+
+Original integration base: `c001c292b458a05eda96ca9e6a4959d29339b39d` (merged PR #16).
 The separate `integration/pr-17-18-19` branch preserves source heads
 `f56a625` (security), `80f48b9` (runtime costs) and `f90e89a`
 (real orders/inventory reference). Their independent green workflows do not
 verify the combined revision; [VERIFICATION](VERIFICATION.md) records that evidence.
+GitHub subsequently records maintainer merge of #20 as `c59de8c`; its tree is
+identical to measured product `f9a826f`. The final evidence documents are a
+separate unmerged Markdown-only follow-up; exact repository state is in VERIFICATION.
 
 APIKit 0.3.0, Rust 1.95.0, SQLx 0.9.1 and the patched SQLite floor apply to the
 product, benchmark and reference dependency graphs. The existing request
@@ -23,6 +90,23 @@ security-only control for active SQLx workloads; the latter is PR #17's exact
 head, not old main. Security-mandated SQLx/SQLite/crypto dependency changes are
 reported with provenance. No advanced module, release or production-readiness
 claim is introduced.
+
+The composed product revision `f9a826f1b2bbada624464148f6eae1d681f0f933`
+passed [real reference acceptance](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550004)
+on actual Rust 1.95.0: each Redis/Valkey profile passed 33 scenario groups,
+20/20 in-process and 20/20 local fixtures, including 201 replay and one stock
+effect. Real Rust/TypeScript SDK consumers and the existing CLI build/dev flow
+also passed. Native cache-loader state and coordination expiry-boundary repairs
+retain ownership, quotas, deadlines and fail-closed checks; historical failed
+runs and the unknown cause of the earlier quota assertion remain recorded.
+
+The integrated application measurement is **1,333 / 1,440** infrastructure lines,
+plus **628** shared business lines per application: **7.43%** infrastructure and
+**5.17%** total runtime-source reduction. The >=80% goal remains unmet. Of the
+eleven reference findings, the local authority defect is fixed; six general
+API/SDK ergonomics gaps remain open. Fixture and disposable namespace ownership
+remain explicit application responsibilities, and verified migration TLS remains
+required. No additional advanced framework module is introduced.
 
 [Integration decisions and remaining issues](docs/INTEGRATION-PRS-17-18-19.md),
 [performance evidence](docs/PERFORMANCE.md), [reference findings](docs/REFERENCE-API.md)
@@ -132,9 +216,9 @@ The earlier integration combined PRs #5 (data/cache), #6 (configuration/secrets/
 | Resource lifecycle | Bounded DAG/startup/rollback/cleanup; current snapshots; explicit recovery plus opt-in supervised polling, finite automatic attempts, capped backoff and hysteresis | Failed-start replacement, transition-event stream, distributed retry coordination and production-scale soak |
 | HTTP lifecycle and policy | One coordinator and absolute deadline; scoped permits through response EOF/error/drop; restrictive access/limits; correlated errors; native HEAD; bounded connection capacity and graceful/forced drain | CPU/response-byte budgets, raw-driver propagation, complete policy export and full transport-disconnect guarantees |
 | Task supervision | Existing bounded/named owner, stable IDs/outcomes, bounded completion history and absolute shutdown deadlines; facade shares owner with application tasks and health polling before resource cleanup | Arbitrary-task discovery, restart policy, blocking-work isolation and process-memory bounds |
-| CLI/test runner | One runner for in-process, owned loopback and named authorized read-only live targets; per-case factory with bounded setup/teardown requests; shared SecretProvider credentials; response assertions; additive v1 reports/stable exits; new/add/generate profiles, build/dev/watch and explicit SQLx migrate | Compiler-derived dependency maps, dependency-aware watch narrowing, production TLS/proxy acceptance, transactional fixtures, automatic property/fault generation and bench |
+| CLI/test runner | One runner for in-process, owned loopback and named authorized read-only live targets; per-case factory with bounded setup/teardown requests; shared SecretProvider credentials; response assertions; additive v1 reports/stable exits; new/add/generate profiles, build/dev/watch and explicit SQLx migrate | Compiler-derived dependency maps, compiler-derived incremental selection, production TLS/proxy acceptance, fixture backends beyond explicit PostgreSQL scopes/SQLite in-memory, automatic property/fault generation |
 | Contract | Optional endpoint/model macros; typed Draft 2020-12 schemas and status/media registry; OpenAPI 3.1 security metadata; CLI registered response checks | Complete stream/binary/query schema enforcement and broader client schema/media coverage; ADR 0015 adds bounded runtime body checks and breaking gates |
-| Optional adapters | Integrated PostgreSQL/SQLite/MySQL, SQLx migration/transactions, Moka/Redis/Valkey scoped cache-aside/L1-L2; legacy reqwest plus explicit managed outbound egress, body/capacity/deadline and resilience binding | Automatic native-resource provider adoption, production TLS/DNS/failure acceptance and HTTP2/live-socket pooling |
+| Optional adapters | Integrated PostgreSQL/SQLite/MySQL, SQLx migration/typed transactions, Moka/Redis/Valkey typed cache-aside/L1-L2; explicit provider-backed startup and controlled native options (ADR 0020); legacy reqwest plus managed outbound egress/deadline/resilience | Secret rotation, production TLS/DNS/failure acceptance and HTTP2/live-socket pooling |
 | Verification | Linux/Windows/default/all-feature/no-default/Clippy, source/lock, CLI, 34 feature combinations plus CLI migration combinations and generated-project jobs and isolated services; paired measurement workflow and explicitly executed bounded lifecycle soak | Exact head results in VERIFICATION; ADR 0018 adds declared MSRV and dependency/license gates; production-scale performance acceptance and publication decision remain open |
 
 ### Historical completed implementation slices
@@ -164,14 +248,14 @@ The integration additionally checks the boundaries between these capabilities: f
 - [ ] Verification and release baseline (`partial`): the prior 0.2 integration passed combined Linux/Windows/default/all-feature/no-default checks, Clippy, locked resolution, formatting, CLI scenarios and PostgreSQL service tests. The independent optional-feature matrix and service gates are present; current candidate results remain separate. ADR 0018 declares MSRV and dependency/license/public API gates; candidate verification, future advisory review, performance acceptance and package-name/publication decisions remain open. Combined CI success does not establish release readiness.
 - [ ] Resource lifecycle (`partial`): DAG validation, typed handles, bounded waves, cancellation-safe startup, global startup/shutdown budgets, rollback and current state are implemented. ADR 0016 adds opt-in automatic in-place recovery/polling, finite attempts/backoff and hysteresis. Failed-start replacement/process restart, event delivery and production-scale stress/soak remain open.
 - [ ] Request lifecycle (`partial`): request IDs, single deadline, authorization, scoped capacity, input limits, validated extractors, normalized errors and bounded traces are implemented. ADR 0016 extends ownership/deadline/cancellation through response EOF/error/drop. Complete disconnect coverage, response byte quotas and blocking/CPU isolation remain open.
-- [ ] API builder/policy (`partial`): explicit access, fail-closed missing-provider/profile checks, typed restrictive overrides, route inventory, version/deprecation and contract validation are implemented. Complete resolved-policy export and an audited Axum escape-hatch contract remain open; lower-scope limits never relax authorization.
+- [ ] API builder/policy (`partial`): explicit access, fail-closed missing-provider/profile checks, typed restrictive overrides, route inventory, version/deprecation and contract validation are implemented. Static resolved-policy export is available through discovery; richer policy tiers and an audited Axum escape-hatch contract remain open; lower-scope limits never relax authorization.
 - [ ] Configuration/secrets (`partial`): programmatic bounded `Config` and CLI environment credential references/redaction exist. Shared typed settings, explicit JSON file/profile/environment precedence, and a deadline-bound secret-provider contract with env implementation and opt-in redaction are implemented in source (ADR 0008); the CLI uses this provider contract (ADR 0014); rotation, additional providers and application-specific config schemas remain open. No hot reload.
 - [ ] Task supervisor (`partial`): bounded ownership/admission, names/IDs, cancellation/deadlines, drain/abort and bounded outcome records are implemented. The facade uses the same owner for submitted application tasks and health polling, joining before resource stop. Automatic discovery, restart/blocking-work policy and process-memory bounds remain open.
 - [ ] Resource budget (`partial`): scoped permits now cover response-body lifetime; resource/app startup/cleanup, server grace/force, task and connection limits are explicit (ADR 0016). Request, secret, resilience and adapter operations keep the same deadline/cancellation primitive. Driver capacity auto-sizing, CPU/response-byte quotas and hard process-memory limits remain open.
 - [ ] Health manager (`partial`): startup evidence, bounded probes/dependency propagation, unprobed status and in-place recovery exist. Opt-in supervised polling and bounded automatic recovery use consecutive-observation hysteresis without masking live unhealthy reports. On-demand whole-graph deadlines and adaptive/distributed scheduling remain open. CLI unprobed evidence stays incomplete.
 - [ ] Macros (`partial`): opt-in `#[endpoint]`, `ApiModel` + Schemars derive, explicit validation adapter, typed `routes!` and trybuild fixtures. Builder remains canonical; unsupported signatures use the builder. ADR 0015 extends optional JSON, named paths, HTTP parts, text/header responses and Cargo crate-name hygiene. Multipart/custom extractors and arbitrary response wrappers remain open; current CI evidence is tracked separately.
 - [ ] OpenAPI (`partial`): single route/schema inventory exports OpenAPI 3.1 with typed request/response schemas, named path and object-query metadata, explicit error/status/media and bearer/header-key schemes; CLI consumes standalone Draft 2020-12 schemas. ADR 0015 adds optional offline JSON/text runtime checks, snapshots and compatibility gates. Streams/binary/parameter encodings, broader auth schemes and semantic linting remain open.
-- [ ] CLI/test runner (`partial`): `routes`, `check`, `doctor`, `health`, `call`, `test`, `trace`, `openapi`, `serve`, fixture inventory, per-case factory isolation, credential references, negative cases, body/header/schema checks and report/exit semantics are implemented. Loopback, conservative `--changed` selection and bounded serial launcher `watch` exist. ADR 0014 adds explicit read-only live transport, provider-backed credentials, bounded isolated setup/teardown requests, generators, `dev`, standalone `build` and `migrate`. Compiler-derived dependencies, transactional fixture adapters and `bench` remain planned. Skipped/empty/failed runs must remain non-green.
+- [ ] CLI/test runner (`partial`): `routes`, `check`, `doctor`, `health`, `call`, `test`, `trace`, `openapi`, `serve`, fixture inventory, per-case factory isolation, credential references, negative cases, body/header/schema checks and report/exit semantics are implemented. Loopback, conservative `--changed` selection and bounded serial launcher `watch` exist. ADR 0014 adds explicit read-only live transport, provider-backed credentials, bounded isolated setup/teardown requests, generators, `dev`, standalone `build` and `migrate`. ADR 0021 adds static discovery, actionable diagnostics, owned PostgreSQL fixture scopes, dependency-aware watch via the same conservative selector, and `bench` over the existing local harness. Compiler-derived dependencies and general transactional rollback fixtures remain planned. Skipped/empty/failed runs must remain non-green.
 
 **Exit gate remains open:** earlier revisions have build/lifecycle/CLI evidence; current combined-head evidence is recorded separately in VERIFICATION. The remaining P0 workstreams, declared MSRV/gate verification, release decisions and benchmark acceptance still require completion. Source completeness, package count or CI success alone cannot substitute for the whole gate.
 
@@ -190,21 +274,21 @@ Adapter increment: see [ADR 0009](docs/adr/0009-data-cache-adapters.md) and [dat
 - [x] Standard data helper slice: bounded cursor/offset pagination, typed scope/version/order binding, explicit unique sort tie-breaker, strict overfetch progress and typed filter validation (ADR 0015). Query predicates, authorization, collation and snapshot isolation remain application-owned; cursors are not authentication.
 - [x] Contract compatibility slice: deterministic registry snapshots, pinned oasdiff breaking gate against base, explicit URL-major and deprecation/sunset workflow (ADR 0015). Broader semantic linting, schema/media coverage and release approval remain separate.
 - [ ] Audit trail (`partial`): typed actor/action/resource/outcome, issuer-safe verified-principal factory and trace correlation; bounded opaque identifiers and default delivery/Debug redaction; optional AuditSink append/flush contract with explicit buffered/durable receipts, fail-fast capacity, OperationContext, ResourceGraph shutdown and supervised-task usage are implemented (ADR 0013). No default store/queue/retry; persistence implementation, retention/access isolation, transactional coupling and integrity guarantees remain adapter/application work.
-- [ ] Test harness (`partial`): per-case setup/teardown request sequences, fresh test resources, negative authorization/validation cases and replayable v1 reports are implemented. Real database fixture adapters, transactional isolation, property-based generation and fault injection remain broader work; do not treat OpenAPI success as domain correctness.
+- [ ] Test harness (`partial`): per-case setup/teardown request sequences, fresh test resources, negative authorization/validation cases and replayable v1 reports are implemented. Explicit PostgreSQL schema fixture ownership is implemented by ADR 0021; other backend scopes, automatic transactional business rollback, property-based generation and fault injection remain broader work; do not treat OpenAPI success as domain correctness.
 - [ ] SDK generation (`partial`): Rust/TypeScript via pinned OpenAPI Generator, typed compilation and actual quickstart acceptance gates are implemented (ADR 0015); exact-head execution is in VERIFICATION. Additional languages, all OpenAPI 3.1 schema shapes, packaging/publication and consumer-specific acceptance remain open.
 
 **Exit gate:** real adapter integration tests in CI; bounded failure behavior; no hidden dependencies; resource budget/load tests; compatibility checks; audited auth/cache/idempotency decisions. Compare bare Axum and APIKit with equivalent behavior.
 
 ## Phase 2: optional advanced modules (P2)
 
-- [ ] WebSocket/SSE: connection lifetime, per-client queue and slow consumer handling, cancellation, stream-specific auth/quotas, heartbeat, shutdown; no default caching.
+- [ ] WebSocket/SSE (`partial`, ADR 0022): optional typed JSON WS/SSE, separate handshake/session budgets, verified tenant context, bounded connections/queues/serialization, slow peers, heartbeat/idle/expiry, supervised shutdown and real local CLI tests implemented. Production TLS/proxy/load, online revocation, per-message quota policy, HTTP/2 WS, replay and realtime SDK/schema export remain open. No default caching/idempotency.
 - [ ] gRPC (Tonic): share resource lifecycle/policies, preserve transport-specific semantics. REST remains first-class.
 - [ ] Background jobs: supervised bounded workers, scheduling semantics, retries/idempotency; optional persistent queue adapter only when justified.
 - [ ] Event bus/webhook adapters: delivery verification, signing via proven crypto, retries/deadlines, event versioning; explicit delivery guarantees.
 - [ ] Transactional outbox: atomically persist business change and outbox event in the same DB transaction, at-least-once dispatcher, deduplication.
 - [ ] Object storage adapter with resource lifecycle, upload bounds and presigned access via existing clients.
 - [ ] Plugin interface: Rust traits + explicit registration/feature flags first. No unstable Rust ABI dynamic libraries or arbitrary runtime code loading without a separately reviewed protocol.
-- [ ] Advanced tooling (`partial`): minimal/SQL/enterprise scaffold profiles and generated-project CI are implemented (ADR 0014). Pinned SDK integration and contract diff are implemented by ADR 0015; JUnit, measured incremental/watch workflow and statistical benchmark regression detection remain open.
+- [ ] Advanced tooling (`partial`): minimal/SQL/enterprise scaffold profiles and generated-project CI are implemented (ADR 0014). Pinned SDK integration and contract diff are implemented by ADR 0015; ADR 0021 adds conservative incremental watch and the existing benchmark CLI adapter; JUnit, quantified developer-loop speed and statistical benchmark acceptance remain open.
 
 ## Phase 3: stable 1.0
 

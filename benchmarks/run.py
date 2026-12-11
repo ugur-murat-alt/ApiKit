@@ -815,6 +815,13 @@ def main():
         parser.error("bounded measurement settings required")
     if platform.system() != "Linux":
         parser.error("CPU/RSS collection currently requires Linux /proc")
+    # The CLI owns this process and gives it a bounded SIGTERM grace. Unwind
+    # existing Server/worker owners before exiting nonzero; partial artifacts
+    # must never imply a completed measurement.
+    def interrupted(_signum, _frame):
+        raise KeyboardInterrupt("benchmark interrupted; partial measurements retained")
+
+    signal.signal(signal.SIGTERM, interrupted)
     if args.mode == "compare":
         comparison(args)
     elif args.mode == "allocations":

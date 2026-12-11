@@ -11,9 +11,7 @@ function client(key: string): DefaultApi {
   assert.ok(credential);
   return new DefaultApi(new Configuration({
     basePath,
-    // The current registry cannot declare Idempotency-Key parameters. Explicit
-    // consumer integration keeps the generated source/spec unchanged.
-    headers: { "x-api-key": credential, "idempotency-key": "typescript-sdk-order" },
+    headers: { "x-api-key": credential },
     fetchApi: (input, init) => fetch(input, { ...init, redirect: "error", signal: AbortSignal.timeout(5000) }),
   }));
 }
@@ -34,7 +32,7 @@ async function rejection(call: Promise<unknown>, status: number): Promise<void> 
 async function main(): Promise<void> {
   const admin = client("ORDER_TENANT_A_ADMIN_KEY");
   const before = await admin.getProduct({ id: product });
-  const input = { createOrder: { items: [{ productId: product, quantity: 2 }] } };
+  const input = { idempotencyKey: "typescript-sdk-order", createOrder: { items: [{ productId: product, quantity: 2 }] } };
   const created = await admin.createOrder(input);
   assert.equal(created.totalMinor, 200);
   assert.equal(created.status, "confirmed");

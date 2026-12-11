@@ -148,3 +148,21 @@ version of an externally supplied system library.
 
 Repository: https://github.com/ugur-murat-alt/ApiKit
 Version: c001c292b458a05eda96ca9e6a4959d29339b39d plus the security/release-stability changes described above
+
+## Optional realtime boundary (ADR 0022)
+
+The initial WS/SSE slice retains verified handshake identity and typed tenant
+policy, with separate connection lifetime/cancellation and finite queue/native
+buffers. Supplied Origin is checked against an exact configured allowlist.
+Credential expiry closes a silent session; online revocation remains explicit.
+Authoritative per-message resource checks use the existing AuthorizationPolicy.
+HTTP cache/idempotency do not apply automatically. A private committed handoff
+prevents rejected handshakes from starting domain callbacks. Supervisor factory
+RAII cancellation covers body drop, panic and abort; resources stop after owned
+workers. Fair WS I/O retains cancellation priority without starving heartbeats.
+
+Regression sources cover these feature boundaries on owned loopback; exact
+executed CI evidence remains separate in VERIFICATION. No external endpoint or
+production credentials were probed. Native TLS/proxy/browser-session acceptance,
+application object policy and sustained-load/resource limits remain deployment
+gates. [Usage and limitations](REALTIME.md).

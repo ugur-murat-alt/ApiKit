@@ -27,6 +27,191 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/v1/contract-echo": {
+      "get": {
+        "operationId": "contractEcho",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "description": "Opaque-to-client URL-safe token. Encoding is neither encryption nor signing.",
+              "maxLength": 4096,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "header",
+            "name": "x-client-label",
+            "required": true,
+            "schema": {
+              "maxLength": 32,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "type": "string"
+            },
+            "style": "simple",
+            "x-apikit-single-value": true
+          },
+          {
+            "explode": false,
+            "in": "header",
+            "name": "x-view-mode",
+            "required": false,
+            "schema": {
+              "enum": [
+                "compact",
+                "full"
+              ],
+              "maxLength": 7,
+              "type": "string"
+            },
+            "style": "simple",
+            "x-apikit-single-value": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "properties": {
+                    "cursor_present": {
+                      "type": "boolean"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "mode": {
+                      "type": "string"
+                    },
+                    "sort": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "cursor_present",
+                    "sort",
+                    "mode"
+                  ],
+                  "title": "ContractEcho",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Declared success response"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "const": 400,
+                      "maximum": 599,
+                      "minimum": 400,
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "code",
+                    "detail"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "maximum": 599,
+                      "minimum": 400,
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "code",
+                    "detail"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Other responses; managed errors use application/problem+json"
+          }
+        },
+        "security": [],
+        "summary": "Exercise typed headers and referenced query parameters",
+        "x-apikit-access": {
+          "kind": "public"
+        }
+      }
+    },
     "/v1/products": {
       "get": {
         "operationId": "listProducts",

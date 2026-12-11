@@ -237,6 +237,45 @@ background delivery, use the existing bounded `TaskSupervisor::spawn_until`,
 its cancellation token and the same deadline to construct `OperationContext`.
 The caller owns and joins those tasks; APIKit adds no detached audit worker.
 
+### Preparing audit for a business transaction
+
+`AuditEvent::prepare(&operation)` returns a serializable `AuditRecord` with the
+same default identifier redaction as `AuditTrail::record`. It is synchronous,
+checks the existing operation deadline/cancellation before and after preparing
+the bounded record, and performs no sink call. For explicit preservation of
+application-vetted opaque identifiers, use
+`event.prepare_with_redaction(AuditRedaction::PreserveOpaqueIdentifiers, &operation)`.
+Typed actor/code/identifier constructors remain the validation boundary; neither
+preparation method accepts arbitrary JSON, metadata or credential fields.
+
+```rust
+let actor = AuditActor::from_principal(AuditActorKind::Service, &principal)?;
+let event = AuditEvent::new(
+    actor,
+    AuditCode::new("document.updated")?,
+    AuditResourceRef::new(AuditCode::new("document")?),
+    AuditOutcome::Succeeded,
+).with_correlation(&trace);
+let record = event.prepare(&operation)?;
+// Serialize/bind record in the same transaction as the business change.
+// The native INSERT and successful COMMIT establish persistence.
+```
+
+An existing trail also exposes `trail.prepare(event, &operation)` to apply that
+trail's configured policy; it rejects a closed trail. It does not acquire a
+delivery permit or reserve sink capacity. Preparation has no durability receipt,
+does not append or flush, and creates no new resource owner. A prepared record
+does not imply that the business operation succeeded or that any audit was
+persisted. The caller supplies the truthful outcome and retains the original
+transaction deadline, access isolation, rollback/unknown-commit handling and
+shutdown ownership. Trail shutdown drains its accepted sink writes, not external
+transactions using already prepared records.
+
+The orders/inventory reference uses this boundary directly and persists the
+redacted record with stock/order changes in one PostgreSQL transaction. Its
+mandatory-audit failure case still requires all business changes to roll back;
+there is no temporary buffering sink or fabricated delivery acknowledgment.
+
 ## Managed outbound HTTP
 
 Enable `http-client`. Existing `HttpClient -> reqwest::Client` remains available

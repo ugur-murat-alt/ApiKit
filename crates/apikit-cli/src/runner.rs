@@ -334,6 +334,8 @@ struct Plan {
     read_only: bool,
     setup: Vec<StepPlan>,
     teardown: Vec<StepPlan>,
+    #[cfg(any(feature = "websocket", feature = "sse"))]
+    exchange: Option<crate::RealtimeExchange>,
 }
 
 struct StepPlan {
@@ -373,8 +375,12 @@ pub(crate) async fn run_with_api_services(
     }
     api.check().map_err(|_| RunnerError::configuration())?;
     let endpoints = api.endpoints();
+    #[cfg(any(feature = "websocket", feature = "sse"))]
+    let connections = api.connection_contracts();
     let expected_inventory =
         serde_json::to_value(&endpoints).map_err(|_| RunnerError::configuration())?;
+    #[cfg(any(feature = "websocket", feature = "sse"))]
+    crate::exchange::validate_inventory(&suite, &services.exchanges)?;
     let suite = inventory(&api, suite, options.include_smoke)?;
     let inventory_total = suite.cases.len();
     let dependencies = suite
@@ -423,7 +429,23 @@ pub(crate) async fn run_with_api_services(
         .into_iter()
         .filter(|case| selected.contains(case.id.as_str()))
     {
+        #[cfg(any(feature = "websocket", feature = "sse"))]
+        let exchange = services.exchanges.get(&fixture.id).cloned();
+        #[cfg(any(feature = "websocket", feature = "sse"))]
+        if exchange.is_some() && (!options.local || services.live.is_some() || factory.is_none()) {
+            return Err(RunnerError::usage(
+                "realtime exchanges require --local and a per-case app factory; live targets are not supported",
+            ));
+        }
         let endpoint = find_endpoint(&endpoints, &fixture.request.method, &fixture.request.path);
+        #[cfg(any(feature = "websocket", feature = "sse"))]
+        let successful_realtime = endpoint.is_some_and(|endpoint| {
+            fixture.expected == endpoint.success
+                && connections.iter().any(|connection| {
+                    connection.endpoint.method == endpoint.method
+                        && connection.endpoint.path == endpoint.path
+                })
+        });
         let path = endpoint
             .map(|endpoint| endpoint.path.clone())
             .unwrap_or_else(|| "<unmatched>".into());
@@ -439,8 +461,16 @@ pub(crate) async fn run_with_api_services(
         }
         // HEAD has no body; negative cases select only their declared status.
         let endpoint = endpoint.filter(|_| fixture.request.method != "HEAD");
-        let checks = PreparedChecks::for_endpoint(&checks, endpoint, fixture.expected)
-            .map_err(RunnerError::usage)?;
+        #[cfg(any(feature = "websocket", feature = "sse"))]
+        let stream = exchange.is_some();
+        #[cfg(not(any(feature = "websocket", feature = "sse")))]
+        let stream = false;
+        let checks = if stream {
+            PreparedChecks::new(&checks, None)
+        } else {
+            PreparedChecks::for_endpoint(&checks, endpoint, fixture.expected)
+        }
+        .map_err(RunnerError::usage)?;
         let has_steps = !fixture.setup.is_empty() || !fixture.teardown.is_empty();
         if has_steps && (services.live.is_some() || factory.is_none()) {
             return Err(RunnerError::usage("fixture setup/teardown requires a local per-case factory; live and shared modes cannot execute steps"));
@@ -450,8 +480,23 @@ pub(crate) async fn run_with_api_services(
                 .url(&fixture.request.path)
                 .map_err(RunnerError::usage)?;
         }
-        let read_only = fixture.request.read_only() && !has_steps;
+        #[cfg(any(feature = "websocket", feature = "sse"))]
+        let sends = exchange
+            .as_ref()
+            .is_some_and(crate::RealtimeExchange::requires_write);
+        #[cfg(not(any(feature = "websocket", feature = "sse")))]
+        let sends = false;
+        let read_only = fixture.request.read_only() && !has_steps && !sends;
         case.reason = fixture.skip;
+        #[cfg(any(feature = "websocket", feature = "sse"))]
+        if case.reason.is_none() && successful_realtime && exchange.is_none() {
+            case.reason =
+                Some("successful realtime coverage requires an explicit message exchange".into());
+            case.error_code = Some("realtime_exchange_required");
+            case.hint = Some(
+                "Add a RealtimeExchange for this fixture and run with --local; WebSocket also requires isolated resources and --allow-write.",
+            );
+        }
         if case.reason.is_none() && services.live.is_some() && !fixture.request.read_only() {
             case.reason = Some("live tests are read-only; mutating methods are blocked".into());
             case.error_code = Some("live_write_blocked");
@@ -489,6 +534,15 @@ pub(crate) async fn run_with_api_services(
         if let Some(request) = &request {
             account_prepared(request, &mut prepared_bytes)?;
         }
+        #[cfg(any(feature = "websocket", feature = "sse"))]
+        if let Some(exchange) = &exchange {
+            prepared_bytes = prepared_bytes.saturating_add(exchange.validate()?);
+            if prepared_bytes > MAX_PREPARED_BYTES {
+                return Err(RunnerError::usage(
+                    "prepared requests and realtime payloads exceed the 16 MiB suite limit",
+                ));
+            }
+        }
         let (setup, teardown) = if request.is_some() {
             (
                 prepare_steps(
@@ -518,6 +572,8 @@ pub(crate) async fn run_with_api_services(
             read_only,
             setup,
             teardown,
+            #[cfg(any(feature = "websocket", feature = "sse"))]
+            exchange,
         });
     }
     let deadline = Duration::from_millis(options.timeout_ms);
@@ -588,9 +644,8 @@ pub(crate) async fn run_with_api_services(
                     )
                     .await;
                     if setup_ok {
-                        execute_plan(
-                            &mut plan.case,
-                            &plan.checks,
+                        execute_case_plan(
+                            &mut plan,
                             &running,
                             request,
                             options.local,
@@ -625,9 +680,8 @@ pub(crate) async fn run_with_api_services(
                 let running = Arc::new(running);
                 for mut plan in plans {
                     if let Some(request) = plan.request.take() {
-                        execute_plan(
-                            &mut plan.case,
-                            &plan.checks,
+                        execute_case_plan(
+                            &mut plan,
                             &running,
                             request,
                             options.local,
@@ -668,6 +722,45 @@ pub(crate) async fn run_with_api_services(
         report.target = Some(target.name().into());
     }
     Ok(report)
+}
+
+async fn execute_case_plan(
+    plan: &mut Plan,
+    running: &Arc<apikit::RunningApi>,
+    request: PreparedRequest,
+    local: bool,
+    deadline: Duration,
+    listener: Option<&Arc<tokio::net::TcpListener>>,
+) {
+    #[cfg(any(feature = "websocket", feature = "sse"))]
+    if let Some(exchange) = &plan.exchange {
+        let Some(listener) = listener else {
+            plan.case
+                .runtime_error("realtime fixture has no owned loopback listener");
+            return;
+        };
+        let result = transport::dispatch_exchange(
+            running.router(),
+            request.request,
+            deadline,
+            Some(running.clone()),
+            listener.clone(),
+            exchange,
+        )
+        .await;
+        record_response(&mut plan.case, &plan.checks, result, &request.redactor);
+        return;
+    }
+    execute_plan(
+        &mut plan.case,
+        &plan.checks,
+        running,
+        request,
+        local,
+        deadline,
+        listener,
+    )
+    .await;
 }
 
 async fn execute_plan(
@@ -727,6 +820,8 @@ fn record_response(
                 .into_iter()
                 .map(|failure| redactor.redact_str(&failure))
                 .collect();
+            #[cfg(any(feature = "websocket", feature = "sse"))]
+            case.failures.extend(response.exchange_failures);
             case.result = if case.failures.is_empty() {
                 CaseResult::Passed
             } else {

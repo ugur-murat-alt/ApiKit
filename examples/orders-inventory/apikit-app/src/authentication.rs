@@ -5,11 +5,10 @@ use apikit::{
         SubjectId,
     },
     prelude::*,
-    secrets::{EnvironmentSecretProvider, SecretRef},
+    secrets::SecretRef,
 };
-use std::sync::Arc;
 
-pub fn authenticator() -> ApiKeyAuthenticator {
+pub fn authenticator(infrastructure: &Infrastructure) -> ApiKeyAuthenticator {
     let identities = [
         (
             "ORDER_TENANT_A_ADMIN_KEY",
@@ -65,12 +64,9 @@ pub fn authenticator() -> ApiKeyAuthenticator {
             )
         })
         .collect();
-    ApiKeyAuthenticator::new(
-        "x-api-key",
-        Arc::new(EnvironmentSecretProvider),
-        credentials,
-    )
-    .expect("static authenticator")
+    infrastructure
+        .api_keys("x-api-key", credentials)
+        .expect("static authenticator")
 }
 
 pub fn policy(permission: &str, admin: bool) -> AuthorizationPolicy {

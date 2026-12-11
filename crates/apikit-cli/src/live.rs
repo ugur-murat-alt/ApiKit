@@ -199,6 +199,8 @@ impl LiveTarget {
                 headers,
                 body,
                 trace: Vec::new(),
+                #[cfg(any(feature = "websocket", feature = "sse"))]
+                exchange_failures: Vec::new(),
             })
         })
         .await

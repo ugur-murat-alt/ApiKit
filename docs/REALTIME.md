@@ -1,0 +1,234 @@
+# Typed WebSocket and Server-Sent Events
+
+The independently optional `websocket` and `sse` features attach bounded sessions
+to the existing Api, authentication, route registry, resource lifecycle and task
+owner. Both are disabled by default. Enable only the required transport:
+
+```toml
+[dependencies]
+apikit = { path = "../ApiKit/crates/apikit", features = ["websocket", "sse"] }
+```
+
+The native protocols remain Axum WebSocket/SSE. No package publication, event bus,
+subscription manager or custom protocol engine is introduced.
+[ADR 0022](adr/0022-realtime-transports.md) records the design.
+
+## Small public API
+
+```rust
+use apikit::{Access, Api, Endpoint, HttpMethod};
+use apikit::realtime::ConnectionPolicy;
+use serde::{Deserialize, Serialize};
+
+#[derive(Deserialize)]
+struct Command { sequence: u64 }
+#[derive(Serialize)]
+struct Update { sequence: u64 }
+
+let api = Api::new("updates")
+    .websocket::<Command, Update, _, _>(
+        Endpoint::new(HttpMethod::Get, "/socket", Access::Public, 101),
+        ConnectionPolicy::default(),
+        |_, mut connection| async move {
+            while let Some(command) = connection.recv().await? {
+                connection.send(Update { sequence: command.sequence }).await?;
+            }
+            Ok(())
+        },
+    )
+    .sse::<Update, _, _>(
+        Endpoint::new(HttpMethod::Get, "/events", Access::Public, 200),
+        ConnectionPolicy::default(),
+        |_, connection| async move {
+            connection.send(Update { sequence: 1 }).await?;
+            Ok(())
+        },
+    );
+```
+
+This small sample deliberately serves public counters. Protected application data
+uses an existing Authenticator plus authenticated/permission Access. The
+`websocket_authorized` and `sse_authorized` variants take Endpoint,
+AuthorizationPolicy, ConnectionPolicy, callback. A callback receives the same
+AppState (including resources/tasks) and a typed connection, returning
+`Result<(), ConnectionError>`.
+
+WS `recv()` decodes JSON text as its incoming type; binary application messages
+are outside this initial contract. `send(value)` and cloneable `sender()`
+accept output into a bounded queue. SSE `send_event(SseEvent::new(value)
+.event("update")?.id("42")?)` adds validated event metadata.
+Event IDs and `context().last_event_id()` are not a replay store; the latter
+is an untrusted cursor for application validation.
+
+Successful send means queued, not remotely delivered. Successful callback
+completion drains accepted output within remaining limits. Once headers are
+sent, categorical errors terminate the connection; they cannot produce a new
+HTTP problem response. No automatic retry or delivery guarantee is added.
+
+## Independent budgets and ownership
+
+| Boundary | Owner |
+|---|---|
+| Handshake | Existing HTTP deadline, admission, auth/authz and error normalization |
+| Successful session | ConnectionPolicy capacity, lifetime, idle, heartbeat and send deadlines |
+| Domain operations | `context().operation(timeout)?` supplies an existing OperationContext bounded by session lifetime/cancellation |
+| Workers | Existing AppState.tasks() / TaskSupervisor |
+| Shutdown | Application drain, native close/EOF, supervised join, existing forced cleanup, then resources |
+
+A short HTTP timeout therefore does not terminate an admitted long-lived session.
+Ordinary HTTP streams keep their current deadline through EOF/error/drop.
+Connection routes use GET only; HEAD receives 405 with Allow: GET and starts no
+producer. This first WS implementation is HTTP/1 upgrade; HTTP/2 extended
+CONNECT is not represented by the current HttpMethod registry.
+
+The worker is reserved before handoff. It cannot run application code until the
+coordinator completes final status, deadline and credential checks. Axum's WS
+upgrade callback only transfers its socket to that owned worker. SSE body drop
+cancels the producer. Cooperative workers finish before managed resources stop.
+
+## ConnectionPolicy
+
+| Setting | Default | Purpose |
+|---|---:|---|
+| max_connections | 128 | Route connections, including pending handoff |
+| max_lifetime | 1 hour | Absolute cap; credential expiry may shorten it |
+| idle_timeout | 60 seconds | Application inactivity |
+| heartbeat_interval | 15 seconds | Native WS ping / SSE comment |
+| heartbeat_timeout | 10 seconds | Outstanding WS ping acknowledgement |
+| send_timeout | 5 seconds | Queue/native-write/slow-consumer wait |
+| queue_capacity | 32 | Messages per bounded queue |
+| max_message_bytes | 65,536 | Encoded/native message limit |
+| allowed_origins | Empty | Exact allowlist for supplied Origin headers |
+
+Zero/excessive bounds and malformed allowlists fail before resource startup.
+Queue capacity times maximum message bytes cannot exceed 64 MiB per configured
+queue. Producers reserve a slot before bounded JSON serialization. Native WS
+frame, message and write buffers are bounded too. Full queues do not silently
+drop output; slow consumers encounter an explicit bounded error/closure.
+
+SSE heartbeat comments do not renew application idle. SSE has no client pong
+channel. Global LifecycleConfig connection/task capacity remains applicable;
+a route policy does not bypass a full application supervisor.
+
+These are cooperative logical limits. Custom serialization/deserialization,
+application values, blocking work, OS buffers and process RSS are not bounded
+by an async queue.
+
+## Verified identity and message authorization
+
+Protected connections require an Authenticator producing PrincipalContext.
+The same verifier, typed route policy and optional additional Authorizer run
+before admission. Legacy Authorizer alone cannot supply a verified session
+identity. Client headers, path or message data cannot replace the trusted tenant.
+
+The context exposes the immutable principal/tenant and request/trace correlation.
+Credential expiry closes even a silent session. An immutable snapshot does not
+discover online revocation or role changes: reconnect or application-driven
+authority checks are necessary where that freshness is required.
+
+For each object/subscription, load authoritative metadata through the same
+AppState resources and call the existing authorization contract:
+
+```rust,ignore
+connection.context().authorize(
+    &AuthorizationPolicy::authenticated().same_tenant(),
+    &authoritative_resource,
+)?;
+let operation = connection.context().operation(Duration::from_secs(2))?;
+// Pass operation to managed SQL/cache/resilience; do not reuse a stale
+// handshake RequestContext for subsequent messages.
+```
+
+The application owns resource lookup and invoking these checks before effects or
+data exposure. A socket is not an unrestricted grant to all tenant objects.
+
+Origin is independent of identity: a supplied value must exactly match the
+allowlist; no Origin supports native clients. CORS remains separate. The
+included API-key example targets native clients and the CLI. Browser
+WebSocket/EventSource cannot set arbitrary headers, so a browser deployment
+needs an explicitly implemented supported authentication flow and its own
+cookie/CSRF policy. This increment adds no browser session flow.
+
+## HTTP reuse, validation and observation
+
+Real-time builders do not attach HTTP cache/idempotency and reject incompatible
+reuse policies. Existing configured handshake rate limits still apply.
+Message quotas, domain idempotency and repeatability remain explicit.
+
+Runtime schema validation retains handshake input/error checks and never
+collects a successful stream into its HTTP body buffer. Rust Serde types define
+JSON message shape; domain validation remains application code.
+
+`Api::connection_contracts()`, CLI routes output and OpenAPI's
+`x-apikit-realtime` describe the same route registrations. Rust type names are
+diagnostic identities, not exported JSON schemas. Existing OpenAPI generators
+are not claimed to generate realtime client SDKs.
+
+The existing finite Metrics catalog records connection activity/outcome/duration
+and sent/received messages separately from handshake observations. Names derive
+only from registered routes. Payloads, secrets, tenant and principal identifiers
+are excluded from labels and categorical transport errors. Tracing keeps
+request/W3C correlation; exporters remain opt-in.
+
+## Executable example and CLI tests
+
+[realtime.rs](../examples/quickstart/examples/realtime.rs) combines provider-backed
+API-key verification, fixed trusted tenant authorization, typed WS echo and SSE
+notifications. Each test gets a fresh app with no persistent/shared data store.
+
+Set APIKIT_REALTIME_KEY outside code and command arguments to an externally
+generated high-entropy 32..=4096-byte printable key. Then:
+
+```sh
+cargo run --locked -p quickstart --example realtime --features realtime -- check --json
+cargo run --locked -p quickstart --example realtime --features realtime -- routes --json
+cargo run --locked -p quickstart --example realtime --features realtime -- test --all --local --allow-write --json
+cargo run --locked -p quickstart --example realtime --features realtime -- serve --addr 127.0.0.1:8080
+```
+
+[realtime.json](../examples/quickstart/fixtures/realtime.json) is an optional
+replacement fixture document. An explicit top-level exchanges map replaces the
+registered suite and its exchange bindings together; ordinary v1 fixture files
+without that map preserve their existing additive behavior. It adds:
+
+```json
+{
+  "exchanges": {
+    "echo": {
+      "transport": "websocket",
+      "send": [{"kind": "echo", "sequence": 9}],
+      "receive": [{"kind": "echo_ack", "sequence": 9}]
+    },
+    "notifications": {
+      "transport": "sse",
+      "receive": [{"sequence": 1, "message": "ready"}]
+    }
+  }
+}
+```
+
+The keys must refer to declared cases. Programmatic fixtures use
+`RunnerServices::with_realtime_exchange(id, exchange)?` with the existing
+`run_with_factory_services` / `run_suite_with_services`.
+Existing exhaustive TestFixture/TestSuite fields and report version stay intact.
+
+Exchanges require --local and a per-case factory; live/in-process modes are
+rejected before setup. Every WS exchange additionally requires --allow-write
+and genuine application isolation, because GET upgrade can carry mutating
+messages. Existing setup/main/teardown share their actual loopback authority.
+
+The exchange uses bounded real messages (1..=16 expected, at most 16 sends,
+64 KiB/message, 1 MiB/exchange). Equality failures are assertions; socket/deadline/
+cleanup failures are runtime errors. Reports contain no message payloads.
+Skipped cases remain incomplete. No second runner is introduced.
+
+## Evidence and remaining scope
+
+[VERIFICATION](../VERIFICATION.md) records executed candidate checks separately
+from source presence. Default/all-feature/Linux/Windows/MSRV/dependency/API
+gates remain, with independent WS/SSE feature checks and real CLI exchange.
+
+Production TLS/proxy acceptance, browser credentials, online revocation,
+HTTP/2 WS, live realtime testing, automatic message schemas/SDKs, replay,
+cross-process messaging and production-duration load/soak remain open.
+Compile-time feature gating is not a measured runtime/binary-size improvement.

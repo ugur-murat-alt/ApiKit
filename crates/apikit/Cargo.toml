@@ -26,6 +26,8 @@ httpdate = "1.0.3"
 
 [features]
 default = []
+websocket = ["axum/ws", "dep:futures-util", "futures-util/sink"]
+sse = ["dep:futures-util"]
 macros = ["dep:apikit-macros", "dep:schemars"]
 schema-validation = ["dep:jsonschema"]
 postgres = ["dep:sqlx", "sqlx/postgres", "sqlx/tls-rustls"]
@@ -46,6 +48,10 @@ auth-jwt = ["dep:jsonwebtoken", "dep:ed25519-dalek", "dep:p256", "dep:p384"]
 auth-oidc = ["auth-jwt", "http-client"]
 prometheus = []
 opentelemetry = ["dep:opentelemetry"]
+
+[dependencies.futures-util]
+workspace = true
+optional = true
 
 [dependencies.opentelemetry]
 version = "0.31"
@@ -71,6 +77,7 @@ optional = true
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util", "io-util"] }
 futures-util.workspace = true
+tokio-tungstenite.workspace = true
 trybuild = "1"
 
 [dependencies.sqlx]
