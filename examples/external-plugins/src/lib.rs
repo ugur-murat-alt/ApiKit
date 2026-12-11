@@ -87,12 +87,7 @@ impl Resource for CatalogResource {
     }
 
     async fn health(&self, catalog: Arc<Catalog>) -> Result<Option<()>, ResourceError> {
-        if catalog
-            .entries
-            .lock()
-            .map_err(|_| ResourceError)?
-            .is_some()
-        {
+        if catalog.entries.lock().map_err(|_| ResourceError)?.is_some() {
             Ok(Some(()))
         } else {
             Err(ResourceError)
@@ -183,10 +178,7 @@ pub fn suite() -> TestSuite {
         200,
     );
     found.checks.json.insert("/id".into(), json!(1));
-    found
-        .checks
-        .json
-        .insert("/name".into(), json!("Notebook"));
+    found.checks.json.insert("/name".into(), json!("Notebook"));
     let mut missing = TestFixture::new(
         "catalog.missing",
         RequestSpec::new("GET", "/v1/catalog/999"),

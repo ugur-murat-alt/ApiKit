@@ -212,11 +212,9 @@ fn identifier(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= MAX_TEXT_BYTES
         && value.as_bytes()[0].is_ascii_lowercase()
-        && value
-            .bytes()
-            .all(|byte| {
-                byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"-_.".contains(&byte)
-            })
+        && value.bytes().all(|byte| {
+            byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"-_.".contains(&byte)
+        })
 }
 
 fn parse_version(value: &str) -> Result<Version, PluginError> {
@@ -372,7 +370,9 @@ impl PluginRegistrar {
         H: Handler<T, AppState>,
         T: 'static,
     {
-        self.update(PluginCapability::Transport, |api| api.route(endpoint, handler))
+        self.update(PluginCapability::Transport, |api| {
+            api.route(endpoint, handler)
+        })
     }
 
     pub fn route_with_policy<H, T>(
@@ -407,7 +407,9 @@ impl PluginRegistrar {
 
     pub fn authorizer(&mut self, authorizer: impl Authorizer) -> Result<(), PluginError> {
         self.singleton(PluginCapability::Authorization)?;
-        self.update(PluginCapability::Authorization, |api| api.authorizer(authorizer))
+        self.update(PluginCapability::Authorization, |api| {
+            api.authorizer(authorizer)
+        })
     }
 
     pub fn metrics(&mut self, metrics: crate::metrics::Metrics) -> Result<(), PluginError> {

@@ -80,12 +80,7 @@ async fn external_catalog_plugin_serves_domain_data_and_reports_real_health() {
         response(running.router(), "/v1/catalog/1", StatusCode::OK).await,
         json!({"id": 1, "name": "Notebook"})
     );
-    let missing = response(
-        running.router(),
-        "/v1/catalog/999",
-        StatusCode::NOT_FOUND,
-    )
-    .await;
+    let missing = response(running.router(), "/v1/catalog/999", StatusCode::NOT_FOUND).await;
     assert_eq!(missing["code"], "catalog_not_found");
     assert_eq!(missing["status"], 404);
     assert!(missing["request_id"].is_string());
@@ -171,11 +166,9 @@ struct Incompatible {
 
 impl Plugin for Incompatible {
     fn manifest(&self) -> PluginManifest {
-        PluginManifest::new("example.incompatible", "1.0.0", self.apikit_requirement)
-            .dependency(PluginDependency::new(
-                "example.catalog",
-                self.dependency_requirement,
-            ))
+        PluginManifest::new("example.incompatible", "1.0.0", self.apikit_requirement).dependency(
+            PluginDependency::new("example.catalog", self.dependency_requirement),
+        )
     }
 
     fn register(self, _: &mut PluginRegistrar) -> Result<(), PluginError> {
@@ -186,8 +179,7 @@ impl Plugin for Incompatible {
 
 #[test]
 fn downstream_requirements_are_checked_before_registration_callbacks() {
-    for (apikit_requirement, dependency_requirement) in
-        [("^9.0.0", "^1.0.0"), ("^0.3.0", "^2.0.0")]
+    for (apikit_requirement, dependency_requirement) in [("^9.0.0", "^1.0.0"), ("^0.3.0", "^2.0.0")]
     {
         let registered = Arc::new(AtomicBool::new(false));
         let api = Api::new("incompatible consumer")
@@ -226,9 +218,7 @@ mod cache {
         },
         secrets::EnvironmentSecretProvider,
     };
-    use apikit_external_plugins::{
-        CachedCatalogPlugin, CATALOG_CACHE, CATALOG_CACHE_STORE,
-    };
+    use apikit_external_plugins::{CachedCatalogPlugin, CATALOG_CACHE, CATALOG_CACHE_STORE};
     use std::time::Duration;
 
     #[tokio::test]
@@ -259,7 +249,11 @@ mod cache {
                 json!({"id": 1, "name": "Notebook"})
             );
         }
-        assert_eq!(catalog.lookup_count(), 1, "second response uses native cache");
+        assert_eq!(
+            catalog.lookup_count(),
+            1,
+            "second response uses native cache"
+        );
         for _ in 0..2 {
             let missing = response(
                 running.router(),

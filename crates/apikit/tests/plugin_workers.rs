@@ -132,14 +132,15 @@ fn event_policy() -> EventBusPolicy {
 
 fn idle_workers() -> WorkerPlugin {
     WorkerPlugin {
-        jobs: Jobs::new(job_config())
-            .register(PUBLISH, JobPolicy::default(), |_, value| async move { Ok(value) }),
+        jobs: Jobs::new(job_config()).register(
+            PUBLISH,
+            JobPolicy::default(),
+            |_, value| async move { Ok(value) },
+        ),
         events: LocalEventBusBuilder::new(event_policy())
-            .subscribe::<Published, _, _>(
-                "idle",
-                EventHandlerPolicy::default(),
-                |_, _| async { Ok(()) },
-            )
+            .subscribe::<Published, _, _>("idle", EventHandlerPolicy::default(), |_, _| async {
+                Ok(())
+            })
             .unwrap()
             .build()
             .unwrap(),
@@ -211,35 +212,31 @@ async fn plugin_job_publishes_a_real_event_and_shared_shutdown_drains_before_res
     let release = Arc::new(Semaphore::new(0));
     let (entered, mut observed) = mpsc::channel(1);
     let events = LocalEventBusBuilder::new(event_policy())
-        .subscribe::<Published, _, _>(
-            "record",
-            EventHandlerPolicy::default().timeout(WAIT),
-            {
+        .subscribe::<Published, _, _>("record", EventHandlerPolicy::default().timeout(WAIT), {
+            let release = release.clone();
+            move |event, context| {
                 let release = release.clone();
-                move |event, context| {
-                    let release = release.clone();
-                    let entered = entered.clone();
-                    async move {
-                        let state = STATE
-                            .require(context.resources())
-                            .map_err(|_| EventError::HandlerFailed)?;
-                        state.active_handlers.fetch_add(1, Ordering::SeqCst);
-                        let _active = ActiveHandler(state.clone());
-                        entered.try_send(()).unwrap();
-                        let _permit = context
-                            .operation()
-                            .run(release.acquire())
-                            .await?
-                            .map_err(|_| EventError::HandlerFailed)?;
-                        assert!(!state.stopped.load(Ordering::SeqCst));
-                        state
-                            .observed
-                            .store(event.payload().value as usize, Ordering::SeqCst);
-                        Ok(())
-                    }
+                let entered = entered.clone();
+                async move {
+                    let state = STATE
+                        .require(context.resources())
+                        .map_err(|_| EventError::HandlerFailed)?;
+                    state.active_handlers.fetch_add(1, Ordering::SeqCst);
+                    let _active = ActiveHandler(state.clone());
+                    entered.try_send(()).unwrap();
+                    let _permit = context
+                        .operation()
+                        .run(release.acquire())
+                        .await?
+                        .map_err(|_| EventError::HandlerFailed)?;
+                    assert!(!state.stopped.load(Ordering::SeqCst));
+                    state
+                        .observed
+                        .store(event.payload().value as usize, Ordering::SeqCst);
+                    Ok(())
                 }
-            },
-        )
+            }
+        })
         .unwrap()
         .build()
         .unwrap();
@@ -279,7 +276,10 @@ async fn plugin_job_publishes_a_real_event_and_shared_shutdown_drains_before_res
     assert_eq!(tasks.report().unfinished, 2);
     let queue = running.jobs().unwrap().clone();
     let submitted = queue.submit(PUBLISH, 42).unwrap();
-    assert_eq!(submitted.wait(WAIT).await.unwrap().state, JobState::Succeeded);
+    assert_eq!(
+        submitted.wait(WAIT).await.unwrap().state,
+        JobState::Succeeded
+    );
     assert_eq!(submitted.result().unwrap(), Some(42));
     tokio::time::timeout(WAIT, observed.recv())
         .await

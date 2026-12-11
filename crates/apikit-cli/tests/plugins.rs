@@ -91,8 +91,7 @@ impl Plugin for OwnedPlugin {
 }
 
 fn manifest() -> PluginManifest {
-    PluginManifest::new("test.lifecycle", "1.0.0", "^0.3.0")
-        .capability(PluginCapability::Resource)
+    PluginManifest::new("test.lifecycle", "1.0.0", "^0.3.0").capability(PluginCapability::Resource)
 }
 
 fn app(counts: &Arc<Counts>, outcome: Outcome) -> Api {
@@ -108,11 +107,7 @@ async fn discovery_and_check_never_start_or_probe_plugin_resources() {
     let counts = Arc::new(Counts::default());
     for command in ["discover", "check"] {
         assert_eq!(
-            run_from(
-                app(&counts, Outcome::Healthy),
-                ["app", command, "--json"],
-            )
-            .await,
+            run_from(app(&counts, Outcome::Healthy), ["app", command, "--json"],).await,
             0
         );
     }

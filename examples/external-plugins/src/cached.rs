@@ -91,8 +91,8 @@ async fn get_cached_item(
         .map_err(|_| ApiError::internal())?;
     // These two records are deliberately public. Protected data must use a key
     // derived from the verified tenant/principal after domain authorization.
-    let key = ScopedKey::public("example-catalog", &id.to_string())
-        .map_err(|_| ApiError::internal())?;
+    let key =
+        ScopedKey::public("example-catalog", &id.to_string()).map_err(|_| ApiError::internal())?;
     let budget = OperationBudget::from_request(&context, &cancellation);
     let value = cache
         .get_or_try_load(&key, &budget, async {
@@ -136,10 +136,7 @@ pub(super) fn fixtures(suite: TestSuite) -> TestSuite {
         200,
     );
     found.checks.json.insert("/id".into(), json!(1));
-    found
-        .checks
-        .json
-        .insert("/name".into(), json!("Notebook"));
+    found.checks.json.insert("/name".into(), json!("Notebook"));
     let mut missing = TestFixture::new(
         "catalog.cached-missing",
         RequestSpec::new("GET", "/v1/catalog-cached/999"),

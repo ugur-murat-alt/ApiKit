@@ -42,9 +42,9 @@ Executed local checks:
 The existing locked `semver 1.0.28` package and checksum are reused. Only its
 facade dependency edges and the new downstream workspace package are added to
 the product/benchmark locks; no third-party version is updated. Because Cargo
-is unavailable, these lock edits have **not** been regenerated or confirmed by
-`cargo update --workspace --locked`. The unchanged committed-lock gates remain
-authoritative and can still reject this candidate.
+is unavailable locally, these lock edits were **not locally regenerated or
+confirmed**. The first CI results below separately confirm unchanged locked
+resolution; subsequent commits still require their own unchanged gates.
 
 ### Required candidate execution
 
@@ -64,6 +64,34 @@ fixtures separately require actual payload assertions and zero failed/skipped
 cases. Current-head CI results are reported in the PR; pending, blocked or
 unrun gates are not passes. Runtime overhead, feature cost, productivity and
 production readiness remain unverified under the unchanged product targets.
+
+### First plugin candidate `797ac58`
+
+Exact head: `797ac58abf1de39bf2447c2b8953b71c04ed1ae8`.
+The [root source check](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48849907717),
+[reference source check](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48849907633)
+and [benchmark source check](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48849907593)
+passed committed-lock verification without regeneration, but failed formatting.
+The actual plugins-only dependency-isolation check, reference acceptance-source
+and reproducible-measurement checks, and 40 Python measurement tests passed.
+Downstream jobs blocked by those failed source gates are not passing evidence.
+
+The generated source artifact `16557710617` belongs to this head (the artifact
+name uses its PR merge ref). Its ZIP SHA-256 was independently checked before
+import: `95ab3fd5170b92bfc1d1ee468b6a07eb6ac8acdad558b0695d4d66a10575a775`.
+It changes only formatting in eight reviewed Rust files; both lockfiles and
+all unrelated sources match the candidate. Applying the correction preserves
+the original failed results; the corrected head needs its own format/test CI.
+
+All **4/4** jobs passed in the [security run](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48849907561):
+native audit/license checks, Linux/Windows MSRV compilation and public API
+compatibility against the actual PR base.
+Both MSRV jobs compiled the minimal facade plus every product, reference and
+benchmark target/feature; their explicit compiler selection remains **1.95.0**.
+The [Contract/SDK run](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48849907642)
+also passed. Compiler/contract success does not establish plugin runtime tests
+that were blocked by the source gate. Corrected-head checks are recorded in
+the PR without another documentation-only CI cycle.
 
 ## Integration candidate — PRs #27, #28 and #29
 

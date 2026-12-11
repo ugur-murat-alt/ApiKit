@@ -1449,8 +1449,7 @@ impl Api {
         #[cfg(feature = "plugins")]
         let inventory = {
             let mut inventory = inventory;
-            inventory["plugin_interface_version"] =
-                json!(crate::plugins::PLUGIN_INTERFACE_VERSION);
+            inventory["plugin_interface_version"] = json!(crate::plugins::PLUGIN_INTERFACE_VERSION);
             inventory
         };
         #[cfg(feature = "grpc")]

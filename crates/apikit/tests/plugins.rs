@@ -70,10 +70,22 @@ async fn invalid_metadata_never_calls_registration_or_starts_host_resources() {
     let cases = [
         (manifest("", "1.0.0"), "AK_PLUGIN_IDENTITY"),
         (manifest("secret://private", "1.0.0"), "AK_PLUGIN_IDENTITY"),
-        (manifest("test", "credentials-not-a-version"), "AK_PLUGIN_VERSION"),
-        (PluginManifest::new("test", "1.0.0", "^9"), "AK_PLUGIN_VERSION"),
-        (PluginManifest::new("test", "1.0.0", ""), "AK_PLUGIN_VERSION"),
-        (manifest("test", "1.0.0").interface_version(2), "AK_PLUGIN_INTERFACE"),
+        (
+            manifest("test", "credentials-not-a-version"),
+            "AK_PLUGIN_VERSION",
+        ),
+        (
+            PluginManifest::new("test", "1.0.0", "^9"),
+            "AK_PLUGIN_VERSION",
+        ),
+        (
+            PluginManifest::new("test", "1.0.0", ""),
+            "AK_PLUGIN_VERSION",
+        ),
+        (
+            manifest("test", "1.0.0").interface_version(2),
+            "AK_PLUGIN_INTERFACE",
+        ),
         (
             manifest("test", "1.0.0").requires_feature("not-a-feature"),
             "AK_PLUGIN_FEATURE",
@@ -120,7 +132,11 @@ fn dependency_versions_and_required_capabilities_use_the_declared_provider() {
         ("1.2.3", "not-a-requirement", Some("AK_PLUGIN_DEPENDENCY")),
     ] {
         let calls = Arc::new(AtomicUsize::new(0));
-        let api = declare(Api::new("dependencies"), manifest("provider", version), &calls);
+        let api = declare(
+            Api::new("dependencies"),
+            manifest("provider", version),
+            &calls,
+        );
         let api = declare(
             api,
             manifest("consumer", "1.0.0").dependency(
@@ -143,7 +159,11 @@ fn dependency_versions_and_required_capabilities_use_the_declared_provider() {
         }
     }
     let calls = Arc::new(AtomicUsize::new(0));
-    let api = declare(Api::new("capabilities"), manifest("provider", "1.0.0"), &calls);
+    let api = declare(
+        Api::new("capabilities"),
+        manifest("provider", "1.0.0"),
+        &calls,
+    );
     let api = declare(
         api,
         manifest("consumer", "1.0.0").dependency(
@@ -151,7 +171,10 @@ fn dependency_versions_and_required_capabilities_use_the_declared_provider() {
         ),
         &calls,
     );
-    assert_eq!(api.check().unwrap_err().diagnostics()[0].code, "AK_PLUGIN_CAPABILITY");
+    assert_eq!(
+        api.check().unwrap_err().diagnostics()[0].code,
+        "AK_PLUGIN_CAPABILITY"
+    );
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
 
@@ -160,7 +183,10 @@ fn duplicate_forward_and_cyclic_registrations_cannot_be_repaired_silently() {
     let calls = Arc::new(AtomicUsize::new(0));
     let api = declare(Api::new("duplicate"), manifest("same", "1.0.0"), &calls);
     let api = declare(api, manifest("same", "2.0.0"), &calls);
-    assert_eq!(api.check().unwrap_err().diagnostics()[0].code, "AK_PLUGIN_DUPLICATE");
+    assert_eq!(
+        api.check().unwrap_err().diagnostics()[0].code,
+        "AK_PLUGIN_DUPLICATE"
+    );
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 
     let calls = Arc::new(AtomicUsize::new(0));
@@ -174,7 +200,10 @@ fn duplicate_forward_and_cyclic_registrations_cannot_be_repaired_silently() {
         manifest("b", "1.0.0").dependency(PluginDependency::new("a", "^1")),
         &calls,
     );
-    assert_eq!(api.check().unwrap_err().diagnostics()[0].code, "AK_PLUGIN_DEPENDENCY");
+    assert_eq!(
+        api.check().unwrap_err().diagnostics()[0].code,
+        "AK_PLUGIN_DEPENDENCY"
+    );
     assert_eq!(calls.load(Ordering::SeqCst), 0);
 }
 
@@ -187,7 +216,10 @@ fn metadata_capacities_reject_before_the_excess_callback() {
     }
     api.check().unwrap();
     let api = declare(api, manifest("excess", "1.0.0"), &calls);
-    assert_eq!(api.check().unwrap_err().diagnostics()[0].code, "AK_PLUGIN_CAPACITY");
+    assert_eq!(
+        api.check().unwrap_err().diagnostics()[0].code,
+        "AK_PLUGIN_CAPACITY"
+    );
     assert_eq!(calls.load(Ordering::SeqCst), MAX_PLUGINS);
 }
 
@@ -250,9 +282,8 @@ impl Plugin for TypedDependency {
     fn register(self, registration: &mut PluginRegistrar) -> Result<(), PluginError> {
         // The host registers (), while this declaration requires u64.
         let wrong_type = ResourceKey::<u64>::new("host");
-        registration.resource(
-            ResourceSpec::new("dependent", Starts(self.0)).depends_on_key(&wrong_type),
-        )
+        registration
+            .resource(ResourceSpec::new("dependent", Starts(self.0)).depends_on_key(&wrong_type))
     }
 }
 
@@ -262,7 +293,11 @@ async fn plugin_resources_reuse_existing_typed_dependency_validation() {
     let api = Api::new("typed")
         .resource(ResourceSpec::new("host", Starts(starts.clone())))
         .plugin(TypedDependency(starts.clone()));
-    assert!(api.check().unwrap_err().to_string().contains("incompatible typed dependency"));
+    assert!(api
+        .check()
+        .unwrap_err()
+        .to_string()
+        .contains("incompatible typed dependency"));
     assert!(api.build().await.is_err());
     assert_eq!(starts.load(Ordering::SeqCst), 0);
 }
@@ -312,7 +347,12 @@ async fn authentication_plugins_keep_fail_closed_dispatch_and_reject_replacement
     let app = api.build().await.unwrap();
     let response = app
         .router()
-        .oneshot(Request::builder().uri("/private").body(Body::empty()).unwrap())
+        .oneshot(
+            Request::builder()
+                .uri("/private")
+                .body(Body::empty())
+                .unwrap(),
+        )
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
@@ -320,8 +360,13 @@ async fn authentication_plugins_keep_fail_closed_dispatch_and_reject_replacement
     assert_eq!(calls.load(Ordering::SeqCst), 0);
     app.shutdown().await.unwrap();
 
-    let api = Api::new("existing").authenticator(RejectCredentials).plugin(AuthPlugin);
-    assert_eq!(api.check().unwrap_err().diagnostics()[0].code, "AK_PLUGIN_DUPLICATE");
+    let api = Api::new("existing")
+        .authenticator(RejectCredentials)
+        .plugin(AuthPlugin);
+    assert_eq!(
+        api.check().unwrap_err().diagnostics()[0].code,
+        "AK_PLUGIN_DUPLICATE"
+    );
 }
 
 #[test]
@@ -336,5 +381,8 @@ fn capability_metadata_does_not_install_authentication_or_grant_access() {
         Endpoint::new(HttpMethod::Get, "/private", Access::Authenticated, 200),
         || async { "private" },
     );
-    assert_eq!(api.check().unwrap_err().diagnostics()[0].code, "AK_AUTH_PROVIDER");
+    assert_eq!(
+        api.check().unwrap_err().diagnostics()[0].code,
+        "AK_AUTH_PROVIDER"
+    );
 }
