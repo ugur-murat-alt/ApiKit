@@ -111,6 +111,10 @@ pub struct CoordinationBackend {
 }
 
 impl CoordinationBackend {
+    pub fn from_key<S: CoordinationStore + 'static>(key: &crate::core::ResourceKey<S>) -> Self {
+        Self::resource::<S>(key.name())
+    }
+
     pub fn resource<S: CoordinationStore + 'static>(name: impl Into<String>) -> Self {
         Self {
             name: name.into(),
@@ -274,6 +278,20 @@ pub struct RateRule {
 
 #[cfg(feature = "rate-limit")]
 impl RateRule {
+    fn inventory(&self) -> serde_json::Value {
+        serde_json::json!({
+            "resource": self.backend.name,
+            "scope": match self.scope {
+                KeyScope::Shared => "shared",
+                KeyScope::Tenant => "tenant",
+                KeyScope::Principal => "principal",
+            },
+            "limit": self.policy.limit(),
+            "window_ms": self.policy.window().as_millis(),
+            "max_inflight": self.max_inflight,
+        })
+    }
+
     pub fn new(
         backend: CoordinationBackend,
         policy: crate::rate_limit::RatePolicy,
@@ -378,6 +396,54 @@ pub struct TrafficPolicy {
 }
 
 impl TrafficPolicy {
+    pub(crate) fn inventory(&self) -> serde_json::Value {
+        // No keys, credentials, identity assertions or persistence namespace.
+        // Values describe only the explicitly installed policy and its bounds.
+        #[allow(unused_mut)]
+        let mut result = serde_json::json!({
+            "rate_limit": null, "idempotency": null, "http_cache": null,
+        });
+        #[cfg(feature = "rate-limit")]
+        if let Some(rule) = &self.rate {
+            result["rate_limit"] = rule.inventory();
+        }
+        #[cfg(feature = "idempotency")]
+        if let Some(rule) = &self.idempotency {
+            result["idempotency"] = serde_json::json!({
+                "resource": rule.backend.name,
+                "scope": match rule.scope {
+                    IdempotencyScope::Tenant => "tenant",
+                    IdempotencyScope::Principal => "principal",
+                },
+                "replay_ttl_ms": rule.policy.replay_ttl.as_millis(),
+                "processing_timeout_ms": rule.policy.processing_timeout.as_millis(),
+                "max_key_bytes": rule.policy.max_key_bytes,
+                "max_request_body_bytes": rule.policy.max_request_body_bytes,
+                "max_response_body_bytes": rule.policy.max_response_body_bytes,
+                "fingerprint_headers": rule.policy.fingerprint_headers.iter().map(|h| h.as_str()).collect::<Vec<_>>(),
+                "replay_headers": rule.policy.replay_headers.iter().map(|h| h.as_str()).collect::<Vec<_>>(),
+                "unknown_outcomes": "retained",
+            });
+        }
+        #[cfg(feature = "http-cache")]
+        if let Some(rule) = &self.cache {
+            result["http_cache"] = serde_json::json!({
+                "resource": rule.backend.name,
+                "scope": match rule.policy.scope {
+                    crate::http_cache::HttpCacheScope::Public => "public",
+                    crate::http_cache::HttpCacheScope::Tenant => "tenant",
+                    crate::http_cache::HttpCacheScope::Principal => "principal",
+                },
+                "max_age_ms": rule.policy.max_age.as_millis(),
+                "max_body_bytes": rule.policy.max_body_bytes,
+                "max_header_bytes": rule.policy.max_header_bytes,
+                "max_inflight": rule.policy.max_inflight,
+                "vary": rule.policy.vary.iter().map(|h| h.as_str()).collect::<Vec<_>>(),
+            });
+        }
+        result
+    }
+
     pub fn new() -> Self {
         Self::default()
     }
@@ -467,6 +533,40 @@ pub struct TrafficConfig {
 }
 
 impl TrafficConfig {
+    pub(crate) fn inventory(&self) -> serde_json::Value {
+        #[allow(unused_mut)]
+        let mut result = serde_json::json!({
+            "configured": true, "namespace_disclosed": false,
+            "global_rate_limit": null, "principal_rate_limit": null,
+            "policy_rate_limits": [], "resilience": self.resilience.is_some(),
+        });
+        #[cfg(feature = "rate-limit")]
+        {
+            result["global_rate_limit"] = self
+                .global
+                .as_ref()
+                .map(RateRule::inventory)
+                .unwrap_or(serde_json::Value::Null);
+            result["principal_rate_limit"] = self
+                .principal
+                .as_ref()
+                .map(RateRule::inventory)
+                .unwrap_or(serde_json::Value::Null);
+            let mut profiles = self
+                .profiles
+                .iter()
+                .map(|(name, rule)| {
+                    serde_json::json!({
+                        "name": name, "rate_limit": rule.inventory(),
+                    })
+                })
+                .collect::<Vec<_>>();
+            profiles.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+            result["policy_rate_limits"] = serde_json::json!(profiles);
+        }
+        result
+    }
+
     /// A stable, versioned, application-specific namespace. Do not share it with unrelated APIs.
     pub fn new(namespace: impl Into<String>) -> Self {
         Self {

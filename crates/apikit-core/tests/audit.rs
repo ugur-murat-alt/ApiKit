@@ -106,6 +106,92 @@ async fn retaining_opaque_identifiers_is_explicit_and_debug_remains_redacted() {
     assert!(!format!("{:?}", records[0]).contains("private-"));
 }
 
+#[tokio::test]
+async fn prepared_record_matches_delivery_without_calling_or_reserving_a_sink() {
+    let sink = Arc::new(MemorySink::default());
+    let trail = AuditTrail::new(sink.clone(), 1).unwrap();
+    let event = event();
+    let prepared = event.clone().prepare(&context()).unwrap();
+    let from_trail = trail.prepare(event.clone(), &context()).unwrap();
+    assert_eq!(prepared.event_id, event.event_id());
+    assert_eq!(prepared.record_version, 1);
+    assert_eq!(prepared.actor_id.as_deref(), Some("[REDACTED]"));
+    assert_eq!(prepared.tenant_id.as_deref(), Some("[REDACTED]"));
+    assert_eq!(prepared.resource_id.as_deref(), Some("[REDACTED]"));
+    assert!(prepared.correlation.is_some());
+    assert_eq!(
+        serde_json::to_value(&prepared).unwrap(),
+        serde_json::to_value(from_trail).unwrap()
+    );
+    assert!(sink.records.lock().unwrap().is_empty());
+    assert_eq!(sink.flushed.load(Ordering::SeqCst), 0);
+    // Holding the prepared record does not occupy delivery capacity. Delivery
+    // still produces the adapter's actual receipt, independent of preparation.
+    let receipt = trail.record(event, &context()).await.unwrap();
+    assert_eq!(receipt.durability, AuditDurability::Buffered);
+    assert_eq!(
+        serde_json::to_value(prepared).unwrap(),
+        serde_json::to_value(&sink.records.lock().unwrap()[0]).unwrap()
+    );
+}
+
+#[test]
+fn explicit_preparation_redaction_preserves_only_typed_identifiers() {
+    let sink = Arc::new(MemorySink::default());
+    let trail =
+        AuditTrail::with_redaction(sink.clone(), 1, AuditRedaction::PreserveOpaqueIdentifiers)
+            .unwrap();
+    let event = event();
+    let record = event
+        .clone()
+        .prepare_with_redaction(AuditRedaction::PreserveOpaqueIdentifiers, &context())
+        .unwrap();
+    let from_trail = trail.prepare(event, &context()).unwrap();
+    assert_eq!(record.actor_id.as_deref(), Some("private-user"));
+    assert_eq!(record.tenant_id.as_deref(), Some("private-tenant"));
+    assert_eq!(record.resource_id.as_deref(), Some("private-document"));
+    assert!(!format!("{record:?}").contains("private-"));
+    assert_eq!(
+        serde_json::to_value(record).unwrap(),
+        serde_json::to_value(from_trail).unwrap()
+    );
+    assert!(sink.records.lock().unwrap().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn preparation_rejects_cancelled_expired_and_closed_operations_without_io() {
+    let sink = Arc::new(MemorySink::default());
+    let trail = AuditTrail::new(sink.clone(), 1).unwrap();
+    let cancelled = CancellationToken::new();
+    cancelled.cancel();
+    let cancelled = OperationContext::new(Instant::now() + Duration::from_secs(1), cancelled);
+    let expired = OperationContext::new(Instant::now(), CancellationToken::new());
+    for (context, expected) in [
+        (cancelled, OperationError::Cancelled),
+        (expired, OperationError::Deadline),
+    ] {
+        assert!(matches!(
+            event().prepare(&context),
+            Err(AuditError::Operation(actual)) if actual == expected
+        ));
+        assert!(matches!(
+            event().prepare_with_redaction(AuditRedaction::PreserveOpaqueIdentifiers, &context),
+            Err(AuditError::Operation(actual)) if actual == expected
+        ));
+        assert!(matches!(
+            trail.prepare(event(), &context),
+            Err(AuditError::Operation(actual)) if actual == expected
+        ));
+    }
+    trail.close();
+    assert!(matches!(
+        trail.prepare(event(), &context()),
+        Err(AuditError::Closed)
+    ));
+    assert!(sink.records.lock().unwrap().is_empty());
+    assert_eq!(sink.flushed.load(Ordering::SeqCst), 0);
+}
+
 #[test]
 fn vocabulary_identity_and_capacity_are_bounded() {
     for invalid in [

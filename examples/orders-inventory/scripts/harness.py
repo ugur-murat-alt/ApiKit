@@ -92,10 +92,11 @@ def cli(binary, arguments, report_path, *, env, expected=0, timeout=60):
             f"CLI exited {result.returncode} without valid JSON; see {failure_path.name}"
         ) from None
     report_path.write_text(json.dumps(report, indent=2) + "\n")
-    assert result.returncode == expected, f"CLI returned {result.returncode}, expected {expected}; see {report_path.name}"
+    accepted = (expected,) if isinstance(expected, int) else expected
+    assert result.returncode in accepted, f"CLI returned {result.returncode}, expected {accepted}; see {report_path.name}"
     assert report["report_version"] == 1
-    assert report["exit_code"] == expected
-    assert report["ok"] is (expected == 0)
+    assert report["exit_code"] == result.returncode
+    assert report["ok"] is (result.returncode == 0)
     return report
 
 

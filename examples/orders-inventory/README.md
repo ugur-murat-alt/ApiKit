@@ -1,9 +1,13 @@
 # Orders and inventory reference API
 
-This unpublished example exercises the APIKit public APIs on the post-PR-16
-`main` baseline (`c001c292b458a05eda96ca9e6a4959d29339b39d`). It is an isolated
-workspace: its real database/cache dependencies do not widen quickstart or the
-framework's default Cargo features. No core runtime source is changed.
+This unpublished example was introduced against the post-PR-16 `main` baseline
+(`c001c292b458a05eda96ca9e6a4959d29339b39d`). The #17–#19 integration uses APIKit
+0.3.0, SQLx 0.9.1 and Rust 1.95.0. It remains an isolated workspace: its real
+database/cache dependencies do not widen quickstart or the framework's default
+Cargo features. Framework changes and exact combined-source execution results
+are recorded in [VERIFICATION](../../VERIFICATION.md).
+
+The composed reference also adopts typed infrastructure and disposable PostgreSQL fixtures; the integration's execution evidence is tracked separately in VERIFICATION.md.
 
 | Directory | Responsibility |
 |---|---|
@@ -79,14 +83,19 @@ always come from their authoritative sources. External catalog edits can remain
 stale until TTL: cross-replica coherence is not claimed. Strict cache failure and
 Redis-backed quotas fail closed.
 
-The existing `AuditTrail` applies its default identifier redaction and W3C trace
-correlation to a typed event. Its current API exposes a redacted record only to
-an `AuditSink`, so a request-scoped, one-record sink returns a truthful
-`Buffered` receipt. The handler transfers that record to the business SQL
-transaction; it never interprets buffering as durability. A successful commit
+`AuditEvent::prepare` applies the existing default identifier redaction and W3C
+trace correlation to a typed event without a temporary sink or delivery receipt.
+The handler persists that record inside the business SQL transaction; preparing
+a record is not durability. A successful commit
 persists business state and audit together. Relational tenant/principal/resource
 columns are access-controlled business identifiers; the delivered audit payload
 remains redacted. The historical fixture audit is explicitly fixture data.
+
+The application shares one explicit SecretProvider and Metrics catalog through
+`Infrastructure`, binds native/cache resources with `ResourceKey`, and uses
+typed transaction/cache errors without Mutex result slots. General mechanisms,
+security boundaries and native SQL customization are documented in
+[COMPOSITION](../../docs/COMPOSITION.md) and [ADR 0020](../../docs/adr/0020-typed-infrastructure-composition.md).
 
 ## Run with disposable local services
 
@@ -130,6 +139,7 @@ For a manual APIKit factory session after the environment is loaded, run from
 
 ```sh
 export ORDER_TEST_ISOLATION=1
+./target/debug/orders-apikit discover --json
 ./target/debug/orders-apikit check --json
 ./target/debug/orders-apikit routes --json
 ./target/debug/orders-apikit test --all --allow-write --json
@@ -139,6 +149,7 @@ export ORDER_TEST_ISOLATION=1
 
 `ORDER_TEST_ISOLATION=1` requires `ORDER_ALLOW_TEST_DATABASE=1` and loopback
 database/cache URLs. Each API factory has its own schema and cache namespaces.
+`PostgresFixture` and a fresh `DisposableScope` reuse the existing resource graph.
 A fixture cleanup resource is already owned before schema setup can commit;
 an advisory transaction fence prevents cleanup racing an uncertain setup commit.
 Native SQLx rollback handles uncommitted setup, and bounded shutdown reports
@@ -181,18 +192,22 @@ and exercises them against an owned APIKit process. UUID fields and exact
 integer totals are asserted through those clients, along with readback, replay,
 permission denial and a missing resource.
 
-The current `Contract` has no arbitrary request-header parameter API. Therefore
-the generated `createOrder` method cannot expose its required `Idempotency-Key`
-as a typed argument. The unmodified generated clients use their supported
-default-header configuration for both API key and idempotency key. The snapshot
-is never patched into a second specification to conceal this gap.
+The typed `OrderKey: HeaderSpec` and `RequestHeader<OrderKey>` share the required
+header contract with OpenAPI. Unmodified generated clients now receive the
+idempotency key as a typed method argument; API-key credentials retain the
+existing client configuration. Regenerating the reference SDK therefore replaces
+the previous global idempotency-header workaround with `idempotency_key`.
+The server already required that key. The old snapshot's omission produces a
+real oasdiff finding, preserved with the narrowly reviewed metadata correction
+in ADR 0021; unrelated incompatibilities still fail.
 
-The pinned Rust generator also failed on referenced nullable scalar and enum
-query parameters. The application inlines the real `CursorToken` and
-`SortDirection` schemas on query fields; their Rust validation types and schema
-constraints remain intact. Omitted cursor parameters remain optional, without
-advertising a JSON `null` query value. Generated source is never patched. The
-Rust consumer matches the generator's actual `reqwest` 0.13 dependency.
+The real `CursorToken` and `SortDirection` query types now use the shared
+exporter's bounded referenced-scalar normalization. Their Rust validation and
+schema constraints remain intact, with no field-level `schema_with` workaround.
+Absent referenced optional parameters are omitted on the wire; existing inline
+nullable fields such as `min_price` keep their published schemas. Neither the
+snapshot nor generated source is patched manually. The Rust consumer matches
+the generator's actual `reqwest` 0.13 dependency.
 
 The registered CLI suite covers every route plus authorization, bad input,
 rollback, duplicate isolation and actual setup/teardown requests. The live

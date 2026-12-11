@@ -116,7 +116,7 @@ Concurrency regressions use explicit notifications/channels with bounded waits. 
 
 CLI unit/integration suites exercise fresh resources for repeated writes, isolation rechecks, actual authorization/extractors over both transports, negative statuses and success/error schema selection. They cover status/header/JSON/schema failures together, runtime/cleanup exit precedence, retained assertion evidence, missing-secret preflight, invalid fixture/version/schema input, skipped/empty scope, bounded/redacted capture, route-pattern reports, JSON null/pointers and report-v1 conformance.
 
-The launcher tests exact Cargo artifact selection, build-failure behavior, argument/report validation, process ownership and bounded file fingerprints. Changed selection tests exact maps and conservative full fallback. Watch always rebuilds and runs the full suite; process timeout or interruption is not transaction rollback. See [CLI-RUNNER.md](CLI-RUNNER.md) for limits and the [report schema](../crates/apikit-cli/schemas/report-v1.schema.json).
+The launcher tests exact Cargo artifact selection, build-failure behavior, argument/report validation, process ownership and bounded file fingerprints. Changed selection tests exact maps and conservative full fallback. Watch always checks a fresh Cargo artifact. Its first successful cycle covers the full inventory; later accumulated changes pass through the same conservative selector. Failed or superseded edits remain pending, and deleted/shared/unknown paths retain full fallback. Process timeout or interruption is not transaction rollback. See [CLI-RUNNER.md](CLI-RUNNER.md) for limits and the [report schema](../crates/apikit-cli/schemas/report-v1.schema.json).
 
 ### Daily workflow acceptance (ADR 0014)
 
@@ -124,7 +124,7 @@ The new `daily_runner` suite exercises bounded setup/teardown requests through b
 
 Launcher regressions cover generator admission/registration and non-overwrite behavior, Cargo flag/artifact selection, build/dev bounds and child stop/reap. Migration regressions prove offline plans do not resolve credentials, read-only status creates neither database nor ledger, apply requires every acknowledgement and native SQLite apply/checksum behavior is preserved.
 
-`crates/apikit-cli/tests/ci_workflows.py` is a CI process/project owner, not a second API test runner: it invokes the emitted app's existing `test` command for every API assertion. It generates and compiles minimal/SQL/enterprise projects on Linux and Windows, checks protected fixtures with a disposable CI-only key, executes generated routes and verifies missing domain code remains a failure, including through the existing one-shot full-suite watch. It also owns a local dev server, edits its source, verifies the changed response through named live mode, and checks the old server is gone after timeout. SQL migrations use private temporary SQLite files. No third-party target is contacted or production data modified.
+`crates/apikit-cli/tests/ci_workflows.py` is a CI process/project owner, not a second API test runner: it invokes the emitted app's existing `test` command for every API assertion. It generates and compiles minimal/SQL/enterprise projects on Linux and Windows, checks protected fixtures with a disposable CI-only key, executes generated routes and verifies missing domain code remains a failure, including through the existing one-shot full-suite watch. The same project acceptance calls `watch_cli.py` to exercise actual full-to-partial selection, unchanged saves, retention of failed edits, and deleted/shared-file fallback. It also owns a local dev server, edits its source, verifies the changed response through named live mode, and checks the old server is gone after timeout. SQL migrations use private temporary SQLite files. No third-party target is contacted or production data modified.
 
 Existing 42 baseline jobs remain; two generated-project jobs and three independent CLI migration-driver jobs bring the workflow to 47 jobs. Job declarations are not passing evidence: consult the exact revision/run in VERIFICATION.
 
@@ -254,3 +254,17 @@ The PR #9–#11 union was **31 feature configurations and 42 jobs**. ADR 0016 re
 
 Authored test source and prior PR results are not execution evidence. Current
 head, failures and verified artifacts are tracked in `VERIFICATION.md`.
+
+## Realtime first slice (ADR 0022)
+
+Facade `realtime.rs` verifies short HTTP versus session deadlines, HTTP
+admission release, GET-only/Origin behavior, connection slots/body drop,
+verified tenant and credential expiry, idle and native WS exchanges. The
+`realtime_resources.rs` tests prove callback drop before Resource.stop,
+existing-supervisor saturation recovery and panic cancellation of escaped
+handles. CLI `realtime.rs` verifies real exchanges and assertions in the same
+fixture/phase/cleanup runner, strict preflight, isolated writes, replacement
+fixture documents and no payload leakage. The executable quickstart realtime
+example is also exercised by the existing verification job. Independent
+WS-only, SSE-only and combined feature checks complement Linux/Windows all
+features. These sources are not execution evidence; see VERIFICATION.

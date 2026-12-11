@@ -20,6 +20,8 @@ pub(crate) struct ResponseData {
     pub headers: HeaderMap,
     pub body: Vec<u8>,
     pub trace: Vec<apikit::TraceEvent>,
+    #[cfg(any(feature = "websocket", feature = "sse"))]
+    pub exchange_failures: Vec<String>,
 }
 
 pub(crate) async fn dispatch(
@@ -54,6 +56,8 @@ pub(crate) async fn dispatch(
             headers,
             body,
             trace: trace.events(),
+            #[cfg(any(feature = "websocket", feature = "sse"))]
+            exchange_failures: Vec::new(),
         })
     })
     .await;
@@ -109,40 +113,7 @@ pub(crate) async fn dispatch_local(
     let address = listener
         .local_addr()
         .map_err(|_| "could not read loopback listener address")?;
-    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-    let mut server = OwnedServer(tokio::spawn(async move {
-        // Declare the lease before the connection so cancellation drops its
-        // handler/body first. The caller may already have dropped its owner.
-        let _resources = resources;
-        // A dispatch accepts exactly one local request. The fixture owner may
-        // retain the listener for its next phase, but this task owns only one
-        // connection future, with no detached accept/request tasks or keep-alive.
-        let connection = async move {
-            let (stream, _) = listener
-                .accept()
-                .await
-                .map_err(|_| "could not accept loopback connection".to_string())?;
-            drop(listener);
-            let mut protocol = hyper::server::conn::http1::Builder::new();
-            protocol
-                .keep_alive(false)
-                .header_read_timeout(None)
-                .max_buf_size(128 * 1024);
-            protocol
-                .serve_connection(TokioIo::new(stream), TowerToHyperService::new(router))
-                .await
-                .map_err(|_| "loopback HTTP connection failed".to_string())
-        };
-        tokio::select! {
-            // Client completion or cancellation drops the owned connection,
-            // including a pending handler or a pending response-body stream.
-            _ = stopped => Ok(()),
-            result = tokio::time::timeout(deadline, connection) => match result {
-                Ok(result) => result,
-                Err(_) => Err("loopback server request deadline exceeded".into()),
-            },
-        }
-    }));
+    let (server, stop) = spawn_local_server(router, deadline, resources, listener);
     let started = Instant::now();
     let result: Result<ResponseData, String> = async {
         let mut response = client
@@ -171,10 +142,66 @@ pub(crate) async fn dispatch_local(
             headers,
             body: data,
             trace: Vec::new(),
+            #[cfg(any(feature = "websocket", feature = "sse"))]
+            exchange_failures: Vec::new(),
         })
     }
     .await;
     drop(client);
+    finish_local_server(server, stop, result).await
+}
+
+fn spawn_local_server(
+    router: Router,
+    deadline: Duration,
+    resources: Option<Arc<apikit::RunningApi>>,
+    listener: Arc<tokio::net::TcpListener>,
+) -> (OwnedServer, tokio::sync::oneshot::Sender<()>) {
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let server = OwnedServer(tokio::spawn(async move {
+        // Declare the lease before the connection so cancellation drops its
+        // handler/body first. The caller may already have dropped its owner.
+        let _resources = resources;
+        // A dispatch accepts exactly one local request. The fixture owner may
+        // retain the listener for its next phase, but this task owns only one
+        // connection future, with no detached accept/request tasks or keep-alive.
+        let connection = async move {
+            let (stream, _) = listener
+                .accept()
+                .await
+                .map_err(|_| "could not accept loopback connection".to_string())?;
+            drop(listener);
+            let mut protocol = hyper::server::conn::http1::Builder::new();
+            protocol
+                .keep_alive(false)
+                .header_read_timeout(None)
+                .max_buf_size(128 * 1024);
+            let connection =
+                protocol.serve_connection(TokioIo::new(stream), TowerToHyperService::new(router));
+            #[cfg(feature = "websocket")]
+            let connection = connection.with_upgrades();
+            connection
+                .await
+                .map_err(|_| "loopback HTTP connection failed".to_string())
+        };
+        tokio::select! {
+            // Client completion or cancellation drops the owned connection,
+            // including a pending handler or a pending response-body stream.
+            _ = stopped => Ok(()),
+            result = tokio::time::timeout(deadline, connection) => match result {
+                Ok(result) => result,
+                Err(_) => Err("loopback server request deadline exceeded".into()),
+            },
+        }
+    }));
+    (server, stop)
+}
+
+async fn finish_local_server(
+    mut server: OwnedServer,
+    stop: tokio::sync::oneshot::Sender<()>,
+    result: Result<ResponseData, String>,
+) -> Result<ResponseData, String> {
     let _ = stop.send(());
     match tokio::time::timeout(Duration::from_secs(2), &mut server.0).await {
         Ok(Ok(Ok(()))) => result,
@@ -193,6 +220,41 @@ pub(crate) async fn dispatch_local(
             let _ = tokio::time::timeout(Duration::from_secs(2), &mut server.0).await;
             Err("loopback server shutdown failed".into())
         }
+    }
+}
+
+#[cfg(any(feature = "websocket", feature = "sse"))]
+pub(crate) async fn dispatch_exchange(
+    router: Router,
+    request: Request<Body>,
+    deadline: Duration,
+    resources: Option<Arc<apikit::RunningApi>>,
+    listener: Arc<tokio::net::TcpListener>,
+    exchange: &crate::RealtimeExchange,
+) -> Result<ResponseData, String> {
+    let address = listener
+        .local_addr()
+        .map_err(|_| "could not read loopback listener address")?;
+    let (server, stop) = spawn_local_server(router, deadline, resources, listener);
+    let result = tokio::time::timeout(
+        deadline,
+        crate::exchange::dispatch(request, address, exchange),
+    )
+    .await
+    .map_err(|_| "realtime exchange deadline exceeded".to_string())
+    .and_then(|result| result);
+    match result {
+        Ok(completed) => {
+            #[cfg(feature = "sse")]
+            let client = completed.client;
+            let result = finish_local_server(server, stop, completed.response).await;
+            // The server body/producer is now dropped or its failure reported.
+            // Only then close the intentionally unfinished native SSE response.
+            #[cfg(feature = "sse")]
+            drop(client);
+            result
+        }
+        Err(error) => finish_local_server(server, stop, Err(error)).await,
     }
 }
 
@@ -278,5 +340,176 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(2), dropped.notified())
             .await
             .unwrap();
+    }
+
+    #[cfg(feature = "sse")]
+    mod sse_ownership {
+        use super::super::*;
+        use apikit::axum::{body::Bytes, http::Response, routing::get};
+        use hyper::body::{Body as HttpBody, Frame};
+        use serde_json::json;
+        use std::{
+            pin::Pin,
+            sync::{
+                atomic::{AtomicBool, Ordering},
+                Mutex,
+            },
+            task::{Context, Poll},
+        };
+        use tokio::sync::mpsc;
+
+        type Chunk = Result<Bytes, std::io::Error>;
+
+        struct StreamBody {
+            chunks: mpsc::Receiver<Chunk>,
+            dropped: Arc<AtomicBool>,
+        }
+
+        impl HttpBody for StreamBody {
+            type Data = Bytes;
+            type Error = std::io::Error;
+
+            fn poll_frame(
+                self: Pin<&mut Self>,
+                cx: &mut Context<'_>,
+            ) -> Poll<Option<Result<Frame<Bytes>, Self::Error>>> {
+                self.get_mut()
+                    .chunks
+                    .poll_recv(cx)
+                    .map(|chunk| chunk.map(|chunk| chunk.map(Frame::data)))
+            }
+        }
+
+        impl Drop for StreamBody {
+            fn drop(&mut self) {
+                self.dropped.store(true, Ordering::SeqCst);
+            }
+        }
+
+        fn streaming_router(chunks: mpsc::Receiver<Chunk>, dropped: Arc<AtomicBool>) -> Router {
+            let chunks = Arc::new(Mutex::new(Some(chunks)));
+            Router::new().route(
+                "/stream",
+                get(move || {
+                    let chunks = chunks.clone();
+                    let dropped = dropped.clone();
+                    async move {
+                        let chunks = chunks.lock().unwrap().take().unwrap();
+                        Response::builder()
+                            .header("content-type", "text/event-stream")
+                            .body(Body::new(StreamBody { chunks, dropped }))
+                            .unwrap()
+                    }
+                }),
+            )
+        }
+
+        async fn prefix_probe(
+            chunks: mpsc::Receiver<Chunk>,
+            dropped: Arc<AtomicBool>,
+        ) -> (
+            crate::exchange::ExchangeResult,
+            OwnedServer,
+            tokio::sync::oneshot::Sender<()>,
+        ) {
+            let listener = local_listener().await.unwrap();
+            let address = listener.local_addr().unwrap();
+            let (server, stop) = spawn_local_server(
+                streaming_router(chunks, dropped),
+                Duration::from_secs(5),
+                None,
+                listener,
+            );
+            let request = Request::builder()
+                .uri("/stream")
+                .body(Body::empty())
+                .unwrap();
+            let exchange = crate::RealtimeExchange::Sse {
+                receive: vec![json!({"value": 7})],
+            };
+            let completed = tokio::time::timeout(
+                Duration::from_secs(2),
+                crate::exchange::dispatch(request, address, &exchange),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+            let response = completed.response.as_ref().unwrap();
+            assert_eq!(response.status, 200);
+            assert!(response.exchange_failures.is_empty());
+            (completed, server, stop)
+        }
+
+        #[tokio::test]
+        async fn sse_prefix_keeps_native_client_open_until_server_body_is_dropped() {
+            let (sender, receiver) = mpsc::channel(2);
+            let dropped = Arc::new(AtomicBool::new(false));
+            sender
+                .send(Ok(Bytes::from_static(b"data: {\"value\":7}\n\n")))
+                .await
+                .unwrap();
+            let (mut completed, server, stop) = prefix_probe(receiver, dropped.clone()).await;
+            assert!(!dropped.load(Ordering::SeqCst));
+
+            // The fixture already observed its expected prefix. The native peer
+            // must still be usable while the server owns a longer, open stream.
+            let tail = Bytes::from(format!("data: \"{}\"\n\n", "x".repeat(16 * 1024)));
+            let tail_len = tail.len();
+            sender.send(Ok(tail)).await.unwrap();
+            let native = &mut completed.client.as_mut().unwrap().0;
+            tokio::time::timeout(Duration::from_secs(2), async {
+                let mut bytes = 0;
+                while bytes < tail_len {
+                    bytes += native.chunk().await.unwrap().unwrap().len();
+                }
+            })
+            .await
+            .unwrap();
+            assert!(!dropped.load(Ordering::SeqCst));
+
+            let client = completed.client.take();
+            let response = finish_local_server(server, stop, completed.response)
+                .await
+                .unwrap();
+            // The producer has been dropped while the response/client lease is
+            // still held, so no client-initiated reset can race this shutdown.
+            assert!(dropped.load(Ordering::SeqCst));
+            assert!(client.is_some());
+            assert_eq!(response.status, 200);
+            drop(client);
+        }
+
+        #[tokio::test]
+        async fn owned_server_body_failure_still_overrides_a_successful_sse_prefix() {
+            let (sender, receiver) = mpsc::channel(2);
+            let dropped = Arc::new(AtomicBool::new(false));
+            sender
+                .send(Ok(Bytes::from_static(b"data: {\"value\":7}\n\n")))
+                .await
+                .unwrap();
+            let (mut completed, server, stop) = prefix_probe(receiver, dropped.clone()).await;
+            sender
+                .send(Err(std::io::Error::other("private native body failure")))
+                .await
+                .unwrap();
+            // Make the native body error precede the deliberate stop signal.
+            // is_finished observes completion without consuming the join result.
+            tokio::time::timeout(Duration::from_secs(2), async {
+                while !server.0.is_finished() {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .unwrap();
+            let client = completed.client.take();
+            let result = finish_local_server(server, stop, completed.response).await;
+            assert!(dropped.load(Ordering::SeqCst));
+            assert!(client.is_some());
+            match result {
+                Err(error) => assert_eq!(error, "loopback HTTP connection failed"),
+                Ok(_) => panic!("a real server body failure must remain a runtime error"),
+            }
+            drop(client);
+        }
     }
 }

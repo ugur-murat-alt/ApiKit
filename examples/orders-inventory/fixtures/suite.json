@@ -460,7 +460,11 @@
         }
       },
       "expected": 400,
-      "checks": {}
+      "checks": {
+        "json": {
+          "/code": "idempotency_key_invalid"
+        }
+      }
     },
     {
       "id": "products.missing",

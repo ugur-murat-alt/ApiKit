@@ -1,10 +1,22 @@
 # APIKit
 
-**Rust API geliştirme standartlarını tekrar yazmak yerine uygulayan, hafif ve modüler bir API altyapısı.**
+**İnsanlar ve kodlama ajanları için kapsamlı, modüler ve düşük çalışma zamanı maliyeti hedefleyen Rust API geliştirme altyapısı.**
 
-APIKit HTTP motoru veya ORM değildir. Axum, Tower ve Tokio üzerinde uygulamanın ihtiyaç duyduğu ortak API davranışlarını tanımlar, kaynakları yönetir ve CLI üzerinden doğrular. İş mantığı ve veri modeli uygulamaya aittir.
+APIKit HTTP motoru veya ORM değildir. Axum, Tower ve Tokio üzerinde uygulamanın ihtiyaç duyduğu ortak API davranışlarını tanımlar, kaynakları yönetir ve CLI üzerinden doğrular. İş mantığı ve veri modeli uygulamaya aittir. Amaç APIKit'in kendi kaynak kodunu küçültmek değil, onu kullanan uygulamaların altyapı işini ve toplam geliştirme maliyetini azaltmaktır.
 
 > Durum: **0.3.0 pre-alpha.** Core, HTTP, CLI, veri/cache, configuration/resilience ve macro geliştirmelerinin ayrı CI kanıtları mevcut; güncel bütünleşik dalın doğrulaması [VERIFICATION.md](VERIFICATION.md) içinde ayrı izlenir. P0 ve production-readiness kabulü tamamlanmış değildir. Mevcut `main` dalındaki ürün sahibi kararıyla lisans **MIT OR Apache-2.0**; bu entegrasyon lisans kararı değiştirmez. MSRV **Rust 1.95.0**; paket adı/yayımlama kararı açık ve tüm paketler `publish = false`. Güvenlik ve sürüm politikası [ADR 0018](docs/adr/0018-security-release-stability.md), [threat model](docs/THREAT-MODEL.md) ve [release policy](docs/RELEASE-POLICY.md) içinde tanımlıdır; yeni kapıların gerçek sonuçları doğrulama kaydında izlenir.
+
+## Geliştirici ve ajan keşfi
+
+`discover --json`, aynı kayıt üzerinden endpoint, kaynak, derlenmiş feature,
+çözümlenmiş policy, şema ve test envanterini verir; kaynak başlatmaz. `check` ve
+`doctor` mevcut rapor v1 sözleşmesine düzeltme önerili diagnostic kodları ekler.
+Tipli request header'lar runtime/OpenAPI/SDK akışını birleştirir. PostgreSQL
+fixture sahipliği, değişiklikleri mevcut test seçicisine taşıyan watch ve mevcut
+benchmark aracını çalıştıran `bench` bu geliştirme akışına dahildir.
+[Geliştirici/ajan kılavuzu](docs/AGENT-GUIDE.md), [SQL fixture](docs/SQL-FIXTURES.md)
+ve [ADR 0021](docs/adr/0021-developer-agent-discovery.md). Gerçek CI sonuçları
+[VERIFICATION](VERIFICATION.md) içinde ayrı kaydedilir.
 
 ## 0.3.0 geçiş notu
 
@@ -16,12 +28,20 @@ Paket yayımlanmadı; uygulamanın HTTP sürümü ve CLI rapor v1 sözleşmesi d
 
 ## Gerçek uygulama referansı
 
+Yeni [tipli altyapı bileşimi](docs/COMPOSITION.md), aynı `SecretProvider` ve metrik
+kataloğunu SQL/Redis/authentication/resilience ile bağlar; `ResourceKey` kaynak
+adlarını ve bağımlılık türlerini ortaklaştırır. Tipli transaction/cache hataları
+ve sink gerektirmeyen audit hazırlama, uygulamadaki hata köprülerini kaldırır.
+Mevcut düşük seviyeli API'ler ve tek Resource Lifecycle korunur.
+[ADR 0020](docs/adr/0020-typed-infrastructure-composition.md).
+
 [Çok kiracılı sipariş ve stok API'si](examples/orders-inventory/README.md),
 PostgreSQL transaction/migration, tenant/rol/permission, Redis/Valkey + yerel
 cache, idempotency, audit, pagination ve gözlemlenebilirliği aynı uygulamada
 birleştirir. Ayrı workspace içindeki aynı iş mantıklı Axum uygulamasıyla
-altyapı kodu miktarı açık kapsamla ölçülür; %80 hedefi otomatik olarak sağlanmış
-sayılmaz. Gerçek CLI, generated SDK ve arıza senaryolarının doğrulaması ayrı CI'da
+altyapı kodu miktarı açık kapsamla ölçülür. Uygulanabilir, eşdeğer altyapı
+karşılaştırmalarında yeni asgari hedef %20 azalmadır; eski %80 hipotezi tarihsel
+kayıttır. Bu örnek tam ürün eşdeğerliğini veya hedef kabulünü tek başına kanıtlamaz. Gerçek CLI, generated SDK ve arıza senaryolarının doğrulaması ayrı CI'da
 izlenir. [Kullanım engelleri](docs/REFERENCE-API.md),
 [ADR 0019](docs/adr/0019-orders-inventory-reference.md) ve
 [doğrulama kaydı](VERIFICATION.md).
@@ -37,6 +57,17 @@ bildirimleri eklendi. `schema-validation` feature'ı ve açık uygulama seçimi,
 kayıtlı JSON/text gövdelerini mevcut request lifecycle içinde denetler.
 [Contract kılavuzu](docs/CONTRACTS.md), [CLI/SDK](docs/CONTRACT-TOOLING.md),
 [sayfalama](docs/PAGINATION.md), [ADR 0015](docs/adr/0015-contract-evolution-sdk-pagination.md).
+
+## Gerçek zamanlı iletişim (opsiyonel)
+
+Ayrı `websocket` ve `sse` feature'ları; tipli JSON mesajları, doğrulanmış
+PrincipalContext/tenant, sınırlı bağlantı ve gönderim kuyrukları, heartbeat,
+idle/kimlik süresi ve TaskSupervisor kapanışı sağlar. HTTP açılış bütçesi ile
+uzun bağlantı ömrü ayrıdır; cache/idempotency otomatik uygulanmaz.
+Mevcut CLI fixture runner'ı gerçek yerel bağlantı ve mesajları doğrular.
+[Kullanım ve sınırlar](docs/REALTIME.md), [çalışan örnek](examples/quickstart/examples/realtime.rs),
+[ADR 0022](docs/adr/0022-realtime-transports.md). CI kanıtı VERIFICATION'da
+ayrı kaydedilir; üretim/performance kabulü iddiası yoktur.
 
 ## Trafik ve mükerrer işlem politikaları (opsiyonel)
 
@@ -85,6 +116,7 @@ Durum ve kalan kapsam: [ROADMAP.md](ROADMAP.md), [özellik envanteri](docs/FEATU
 Rust **1.95.0 veya üzeri** + Cargo kurulu olmalıdır. Depo kökünde:
 
 ```sh
+cargo run --locked -q -p quickstart -- discover --json
 cargo run --locked -q -p quickstart -- routes
 cargo run --locked -q -p quickstart -- check
 cargo run --locked -q -p quickstart -- doctor --json
@@ -149,7 +181,7 @@ Kaynak adaptörü, validation ve state kullanımı için [quickstart](examples/q
 - `test --all`: kayıtlı pozitif/negatif fixture'ları ve eksik pozitif kapsam için smoke vakalarını çalıştırır. `--fixtures FILE`, `--case ID`, `--list` desteklenir. Atlanan testler görünürdür ve başarı sayılmaz. Quickstart factory kullanır; her vaka kaynaklarını başlatıp kapatır. Eski `run(Api)` girişi ortak lifecycle davranışını korur ve raporda `isolation: "shared"` yazar.
 - `--header NAME=VALUE`, `--header-env NAME=ENV`, `--bearer-env ENV`: gerçek request/middleware üzerinden header ve auth. Hassas header'larda düz metin kabul edilmez; referanslar çalıştırma sırasında çözülür.
 - Yazma istekleri hem `--allow-write` hem gerçekten izole kaynak seçen uygulamanın `.isolated_test_environment(true)` bildirimini gerektirir. Negatif testlerde de bu koşul geçerlidir; bu mekanizma sandbox değildir.
-- `test --all --changed PATH`: ancak tamlığı açıkça beyan edilen bağımlılık eşlemesi güvenilir olduğunda daraltır; eksik, ortak veya bilinmeyen değişiklikte tüm envanteri seçer. `apikit --bin quickstart watch -- test --all --json` yeniden derleyip çalıştırır; watch temeli her değişimde tüm suite'e döner.
+- `test --all --changed PATH`: ancak tamlığı açıkça beyan edilen bağımlılık eşlemesi güvenilir olduğunda daraltır; eksik, ortak veya bilinmeyen değişiklikte tüm envanteri seçer. `apikit --bin quickstart watch -- test --all --json` yeniden derleyip çalıştırır; watch ilk turda tüm suite'i seçer; sonraki birikmiş içerik değişiklikleri aynı seçiciye iletilir, belirsizlikte tüm suite korunur.
 - `--json`: `report_version: 1`, `command`, `ok`, `exit_code` alanları tutarlıdır. Test raporu seçim nedenini, atlanan vakaları, assertion ve lifecycle hatalarını içerir. Normal komut tek JSON, sürekli watch satır başına JSON üretir. Loglar stderr'e gider; uygulama/adaptör stdout'u rapor kanalıdır.
 - Exit code: 0 başarı, 1 doğrulama/test hatası, 2 eksik kapsam/geçersiz kullanım, 3 çalışma/derleme/kaynak hatası. Test önceliği 3 > 1 > 2 > 0. `doctor`/`health`, yalnız başlangıç kanıtı olan `Unprobed` kaynakları eksik doğrulama (2) sayar.
 
@@ -167,6 +199,7 @@ Fixture örneği aynı ürün ID'sini iki ayrı vakada oluşturur; her vakada ye
 ## Tasarım dokümanları
 
 - [ROADMAP.md](ROADMAP.md): tüm ürün yol haritası ve kabul kriterleri
+- [docs/PRODUCT-TARGETS.md](docs/PRODUCT-TARGETS.md): güncel verimlilik, performans, ajan deneyimi ve karşılaştırma hedefleri
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): çalışma/derleme mimarisi
 - [docs/FEATURES.md](docs/FEATURES.md): özellik ve kapsam matrisi
 - [docs/TESTING.md](docs/TESTING.md): test ve performans stratejisi

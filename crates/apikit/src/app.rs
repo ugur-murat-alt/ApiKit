@@ -282,11 +282,63 @@ impl AppState {
 
 struct Registered {
     endpoint: Endpoint,
+    headers: Vec<crate::headers::RegisteredHeader>,
     limits: RequestLimits,
     authorization: Option<AuthorizationPolicy>,
     router: MethodRouter<AppState>,
+    #[cfg(any(feature = "websocket", feature = "sse"))]
+    connection: Option<ConnectionRegistration>,
     #[cfg(feature = "traffic")]
     traffic: crate::traffic::TrafficPolicy,
+}
+
+#[cfg(any(feature = "websocket", feature = "sse"))]
+#[derive(Clone, Copy)]
+enum ConnectionTransport {
+    #[cfg(feature = "websocket")]
+    WebSocket,
+    #[cfg(feature = "sse")]
+    Sse,
+}
+
+#[cfg(any(feature = "websocket", feature = "sse"))]
+impl ConnectionTransport {
+    fn name(self) -> &'static str {
+        match self {
+            #[cfg(feature = "websocket")]
+            Self::WebSocket => "websocket",
+            #[cfg(feature = "sse")]
+            Self::Sse => "sse",
+        }
+    }
+
+    fn success(self) -> u16 {
+        match self {
+            #[cfg(feature = "websocket")]
+            Self::WebSocket => 101,
+            #[cfg(feature = "sse")]
+            Self::Sse => 200,
+        }
+    }
+}
+
+#[cfg(any(feature = "websocket", feature = "sse"))]
+struct ConnectionRegistration {
+    transport: ConnectionTransport,
+    policy: crate::realtime::ConnectionPolicy,
+    incoming_type: Option<&'static str>,
+    outgoing_type: &'static str,
+}
+
+/// Connection metadata from the same canonical route registry as HTTP endpoints.
+/// Rust type names identify the compile-time contract; they are not wire schemas.
+#[cfg(any(feature = "websocket", feature = "sse"))]
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct ConnectionContract {
+    pub endpoint: Endpoint,
+    pub transport: &'static str,
+    pub incoming_type: Option<&'static str>,
+    pub outgoing_type: &'static str,
 }
 
 pub struct Api {
@@ -298,6 +350,7 @@ pub struct Api {
     health_polling: Option<HealthPollingPolicy>,
     graph: ResourceGraph,
     routes: Vec<Registered>,
+    header_registration_error: Option<&'static str>,
     authorizer: Option<Arc<dyn Authorizer>>,
     authenticator: Option<Arc<dyn Authenticator>>,
     cors: Option<CorsPolicy>,
@@ -321,6 +374,7 @@ impl Api {
             health_polling: None,
             graph: ResourceGraph::default(),
             routes: Vec::new(),
+            header_registration_error: None,
             authorizer: None,
             authenticator: None,
             cors: None,
@@ -351,6 +405,15 @@ impl Api {
     pub fn resource(mut self, resource: ResourceSpec) -> Self {
         self.graph.add(resource);
         self
+    }
+    /// Register a resource using the same typed key used by its consumers.
+    /// Use `key.spec(adapter)` with `resource` for dependency/recovery options.
+    pub fn resource_key<R: apikit_core::Resource>(
+        self,
+        key: &apikit_core::ResourceKey<R::Handle>,
+        adapter: R,
+    ) -> Self {
+        self.resource(key.spec(adapter))
     }
     pub fn resource_parallelism(mut self, count: usize) -> Self {
         self.graph.set_parallelism(count);
@@ -426,12 +489,40 @@ impl Api {
         T: 'static,
     {
         self.routes.push(Registered {
+            headers: Vec::new(),
             router: on(endpoint.method.filter(), handler),
+            #[cfg(any(feature = "websocket", feature = "sse"))]
+            connection: None,
             endpoint,
             limits: RequestLimits::default(),
             authorization: None,
             #[cfg(feature = "traffic")]
             traffic: crate::traffic::TrafficPolicy::default(),
+        });
+        self
+    }
+    /// Apply reusable limits, authorization and optional traffic configuration.
+    /// Validation and execution are identical to the existing route methods.
+    pub fn route_with_policy<H, T>(
+        mut self,
+        endpoint: Endpoint,
+        policy: &crate::RoutePolicy,
+        handler: H,
+    ) -> Self
+    where
+        H: Handler<T, AppState>,
+        T: 'static,
+    {
+        self.routes.push(Registered {
+            headers: Vec::new(),
+            #[cfg(any(feature = "websocket", feature = "sse"))]
+            connection: None,
+            router: on(endpoint.method.filter(), handler),
+            endpoint,
+            limits: policy.limits,
+            authorization: policy.authorization.clone(),
+            #[cfg(feature = "traffic")]
+            traffic: policy.traffic.clone(),
         });
         self
     }
@@ -448,7 +539,10 @@ impl Api {
         T: 'static,
     {
         self.routes.push(Registered {
+            headers: Vec::new(),
             router: on(endpoint.method.filter(), handler),
+            #[cfg(any(feature = "websocket", feature = "sse"))]
+            connection: None,
             endpoint,
             limits,
             authorization: None,
@@ -484,7 +578,10 @@ impl Api {
         T: 'static,
     {
         self.routes.push(Registered {
+            headers: Vec::new(),
             router: on(endpoint.method.filter(), handler),
+            #[cfg(any(feature = "websocket", feature = "sse"))]
+            connection: None,
             endpoint,
             limits,
             traffic,
@@ -526,7 +623,10 @@ impl Api {
         T: 'static,
     {
         self.routes.push(Registered {
+            headers: Vec::new(),
             router: on(endpoint.method.filter(), handler),
+            #[cfg(any(feature = "websocket", feature = "sse"))]
+            connection: None,
             endpoint,
             limits,
             authorization: Some(authorization),
@@ -573,13 +673,301 @@ impl Api {
         T: 'static,
     {
         self.routes.push(Registered {
+            headers: Vec::new(),
             router: on(endpoint.method.filter(), handler),
+            #[cfg(any(feature = "websocket", feature = "sse"))]
+            connection: None,
             endpoint,
             limits,
             traffic,
             authorization: Some(authorization),
         });
         self
+    }
+
+    /// Attach a required typed header to an already registered method/path.
+    /// The same route entry owns runtime validation and OpenAPI discovery.
+    pub fn request_header<H: crate::HeaderSpec>(
+        self,
+        method: crate::HttpMethod,
+        path: &str,
+    ) -> Self {
+        self.register_header::<H>(method, path, true)
+    }
+
+    /// Optional absence is allowed; duplicate and invalid present values fail.
+    pub fn optional_request_header<H: crate::HeaderSpec>(
+        self,
+        method: crate::HttpMethod,
+        path: &str,
+    ) -> Self {
+        self.register_header::<H>(method, path, false)
+    }
+
+    fn register_header<H: crate::HeaderSpec>(
+        mut self,
+        method: crate::HttpMethod,
+        path: &str,
+        required: bool,
+    ) -> Self {
+        let Some(route) = self
+            .routes
+            .iter_mut()
+            .find(|route| route.endpoint.method == method && route.endpoint.path == path)
+        else {
+            self.header_registration_error = Some("request header requires an existing route");
+            return self;
+        };
+        if route.headers.len() >= 32
+            || route
+                .headers
+                .iter()
+                .any(|header| header.contract.name().eq_ignore_ascii_case(H::NAME))
+        {
+            self.header_registration_error = Some("duplicate or excessive request headers");
+            return self;
+        }
+        route
+            .headers
+            .push(crate::headers::RegisteredHeader::new::<H>(required));
+        self
+    }
+
+    /// Registered header contracts; no resources are started and no values exposed.
+    pub fn request_headers(
+        &self,
+        method: crate::HttpMethod,
+        path: &str,
+    ) -> Vec<crate::HeaderContract> {
+        self.routes
+            .iter()
+            .find(|route| route.endpoint.method == method && route.endpoint.path == path)
+            .map(|route| {
+                route
+                    .headers
+                    .iter()
+                    .map(|header| header.contract.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Register a typed JSON WebSocket connection. The HTTP request policy ends
+    /// at the accepted upgrade; the connection policy owns the subsequent work.
+    #[cfg(feature = "websocket")]
+    pub fn websocket<I, O, F, Fut>(
+        mut self,
+        endpoint: Endpoint,
+        policy: crate::realtime::ConnectionPolicy,
+        callback: F,
+    ) -> Self
+    where
+        I: serde::de::DeserializeOwned + Send + 'static,
+        O: serde::Serialize + Send + 'static,
+        F: Fn(AppState, crate::realtime::WebSocketConnection<I, O>) -> Fut
+            + Clone
+            + Send
+            + Sync
+            + 'static,
+        Fut: Future<Output = Result<(), crate::realtime::ConnectionError>> + Send + 'static,
+    {
+        let handler = move |axum::extract::State(state): axum::extract::State<AppState>,
+                            axum::Extension(admission): axum::Extension<
+            crate::realtime::ConnectionAdmission,
+        >,
+                            upgrade: axum::extract::ws::WebSocketUpgrade| {
+            let callback = callback.clone();
+            async move {
+                crate::realtime::websocket::upgrade::<I, O, F, Fut>(
+                    upgrade, state, admission, callback,
+                )
+            }
+        };
+        self.routes.push(Registered {
+            headers: Vec::new(),
+            router: on(endpoint.method.filter(), handler),
+            endpoint,
+            limits: RequestLimits::default(),
+            authorization: None,
+            connection: Some(ConnectionRegistration {
+                transport: ConnectionTransport::WebSocket,
+                policy,
+                incoming_type: Some(std::any::type_name::<I>()),
+                outgoing_type: std::any::type_name::<O>(),
+            }),
+            #[cfg(feature = "traffic")]
+            traffic: crate::traffic::TrafficPolicy::default(),
+        });
+        self
+    }
+
+    /// Add verified role, permission or tenant requirements to a WebSocket
+    /// handshake. Domain resource checks remain explicit per message.
+    #[cfg(feature = "websocket")]
+    pub fn websocket_authorized<I, O, F, Fut>(
+        self,
+        endpoint: Endpoint,
+        authorization: AuthorizationPolicy,
+        policy: crate::realtime::ConnectionPolicy,
+        callback: F,
+    ) -> Self
+    where
+        I: serde::de::DeserializeOwned + Send + 'static,
+        O: serde::Serialize + Send + 'static,
+        F: Fn(AppState, crate::realtime::WebSocketConnection<I, O>) -> Fut
+            + Clone
+            + Send
+            + Sync
+            + 'static,
+        Fut: Future<Output = Result<(), crate::realtime::ConnectionError>> + Send + 'static,
+    {
+        let mut api = self.websocket(endpoint, policy, callback);
+        api.routes
+            .last_mut()
+            .expect("connection route was registered")
+            .authorization = Some(authorization);
+        api
+    }
+
+    /// Compose the existing request and authorization policy with connection limits.
+    #[cfg(feature = "websocket")]
+    pub fn websocket_with_policy<I, O, F, Fut>(
+        self,
+        endpoint: Endpoint,
+        route_policy: &crate::RoutePolicy,
+        policy: crate::realtime::ConnectionPolicy,
+        callback: F,
+    ) -> Self
+    where
+        I: serde::de::DeserializeOwned + Send + 'static,
+        O: serde::Serialize + Send + 'static,
+        F: Fn(AppState, crate::realtime::WebSocketConnection<I, O>) -> Fut
+            + Clone
+            + Send
+            + Sync
+            + 'static,
+        Fut: Future<Output = Result<(), crate::realtime::ConnectionError>> + Send + 'static,
+    {
+        let mut api = self.websocket(endpoint, policy, callback);
+        let route = api
+            .routes
+            .last_mut()
+            .expect("connection route was registered");
+        route.limits = route_policy.limits;
+        route.authorization = route_policy.authorization.clone();
+        #[cfg(feature = "traffic")]
+        {
+            route.traffic = route_policy.traffic.clone();
+        }
+        api
+    }
+
+    /// Register a typed JSON event stream. Each accepted connection has its own
+    /// bounded queue, producer task, cancellation scope and connection policy.
+    #[cfg(feature = "sse")]
+    pub fn sse<O, F, Fut>(
+        mut self,
+        endpoint: Endpoint,
+        policy: crate::realtime::ConnectionPolicy,
+        callback: F,
+    ) -> Self
+    where
+        O: serde::Serialize + Send + 'static,
+        F: Fn(AppState, crate::realtime::SseConnection<O>) -> Fut + Clone + Send + Sync + 'static,
+        Fut: Future<Output = Result<(), crate::realtime::ConnectionError>> + Send + 'static,
+    {
+        let handler = move |axum::extract::State(state): axum::extract::State<AppState>,
+                            axum::Extension(admission): axum::Extension<
+            crate::realtime::ConnectionAdmission,
+        >| {
+            let callback = callback.clone();
+            async move { crate::realtime::sse::connect::<O, F, Fut>(state, admission, callback) }
+        };
+        self.routes.push(Registered {
+            headers: Vec::new(),
+            router: on(endpoint.method.filter(), handler),
+            endpoint,
+            limits: RequestLimits::default(),
+            authorization: None,
+            connection: Some(ConnectionRegistration {
+                transport: ConnectionTransport::Sse,
+                policy,
+                incoming_type: None,
+                outgoing_type: std::any::type_name::<O>(),
+            }),
+            #[cfg(feature = "traffic")]
+            traffic: crate::traffic::TrafficPolicy::default(),
+        });
+        self
+    }
+
+    /// Add verified role, permission or tenant requirements to an event stream.
+    #[cfg(feature = "sse")]
+    pub fn sse_authorized<O, F, Fut>(
+        self,
+        endpoint: Endpoint,
+        authorization: AuthorizationPolicy,
+        policy: crate::realtime::ConnectionPolicy,
+        callback: F,
+    ) -> Self
+    where
+        O: serde::Serialize + Send + 'static,
+        F: Fn(AppState, crate::realtime::SseConnection<O>) -> Fut + Clone + Send + Sync + 'static,
+        Fut: Future<Output = Result<(), crate::realtime::ConnectionError>> + Send + 'static,
+    {
+        let mut api = self.sse(endpoint, policy, callback);
+        api.routes
+            .last_mut()
+            .expect("connection route was registered")
+            .authorization = Some(authorization);
+        api
+    }
+
+    /// Compose the existing request and authorization policy with connection limits.
+    #[cfg(feature = "sse")]
+    pub fn sse_with_policy<O, F, Fut>(
+        self,
+        endpoint: Endpoint,
+        route_policy: &crate::RoutePolicy,
+        policy: crate::realtime::ConnectionPolicy,
+        callback: F,
+    ) -> Self
+    where
+        O: serde::Serialize + Send + 'static,
+        F: Fn(AppState, crate::realtime::SseConnection<O>) -> Fut + Clone + Send + Sync + 'static,
+        Fut: Future<Output = Result<(), crate::realtime::ConnectionError>> + Send + 'static,
+    {
+        let mut api = self.sse(endpoint, policy, callback);
+        let route = api
+            .routes
+            .last_mut()
+            .expect("connection route was registered");
+        route.limits = route_policy.limits;
+        route.authorization = route_policy.authorization.clone();
+        #[cfg(feature = "traffic")]
+        {
+            route.traffic = route_policy.traffic.clone();
+        }
+        api
+    }
+
+    /// Discover typed connection declarations without starting resources.
+    /// This is a view of the existing route registry, not a separate catalog.
+    #[cfg(any(feature = "websocket", feature = "sse"))]
+    pub fn connection_contracts(&self) -> Vec<ConnectionContract> {
+        self.routes
+            .iter()
+            .zip(self.endpoints())
+            .filter_map(|(route, endpoint)| {
+                let connection = route.connection.as_ref()?;
+                Some(ConnectionContract {
+                    endpoint,
+                    transport: connection.transport.name(),
+                    incoming_type: connection.incoming_type,
+                    outgoing_type: connection.outgoing_type,
+                })
+            })
+            .collect()
     }
 
     pub fn endpoints(&self) -> Vec<Endpoint> {
@@ -618,6 +1006,117 @@ impl Api {
             .and_then(|route| route.authorization.as_ref())
     }
 
+    /// Versioned static discovery derived from the existing route/resource
+    /// registry. This validates configuration but never starts resources, reads
+    /// credentials or executes handlers. Compiled features are not activation.
+    pub fn inventory(&self) -> Result<serde_json::Value, AppError> {
+        let document = self.openapi()?;
+        let mut endpoints = self.endpoints();
+        endpoints.sort_by(|a, b| (&a.path, a.method.as_str()).cmp(&(&b.path, b.method.as_str())));
+        let mut profiles = self
+            .policies
+            .iter()
+            .map(|(name, profile)| {
+                json!({
+                    "name": name, "access": profile.access,
+                    "timeout_ms": profile.timeout.as_millis(),
+                    "concurrency": profile.concurrency,
+                })
+            })
+            .collect::<Vec<_>>();
+        profiles.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+        let mut policies = Vec::new();
+        for endpoint in &endpoints {
+            let route = self
+                .routes
+                .iter()
+                .find(|route| {
+                    route.endpoint.method == endpoint.method && route.endpoint.path == endpoint.path
+                })
+                .expect("checked route remains registered");
+            let profile = endpoint.policy.as_ref().and_then(|name| {
+                self.policies
+                    .iter()
+                    .find(|(registered, _)| registered == name)
+                    .map(|(_, profile)| profile)
+            });
+            let limits = resolve_limits(&self.config, profile, route.limits)?;
+            let method = endpoint.method.as_str().to_ascii_lowercase();
+            let operation = &document["paths"][&endpoint.path][&method];
+            policies.push(json!({
+                "method": endpoint.method, "path": endpoint.path,
+                "access": endpoint.access, "profile": endpoint.policy,
+                "timeout_ms": limits.timeout.as_millis(),
+                "max_body_bytes": limits.max_body_bytes,
+                "capacity": {
+                    "global": self.config.max_concurrent_requests,
+                    "profile": profile.map(|profile| profile.concurrency),
+                    "endpoint": limits.endpoint_concurrency,
+                    "admission": "all_applicable_scopes",
+                },
+                "verified_principal": self.authenticator.is_some() && endpoint.access != Access::Public,
+                "authorization": operation.get("x-apikit-authorization"),
+                "security": operation.get("security"),
+            }));
+            #[cfg(feature = "traffic")]
+            {
+                policies.last_mut().expect("just inserted")["traffic"] = route.traffic.inventory();
+            }
+        }
+        #[cfg(feature = "schema-validation")]
+        let schema_validation = self.schema_validation.is_some();
+        #[cfg(not(feature = "schema-validation"))]
+        let schema_validation = false;
+        #[cfg(feature = "traffic")]
+        let traffic = self
+            .traffic
+            .as_ref()
+            .map(crate::traffic::TrafficConfig::inventory);
+        #[cfg(not(feature = "traffic"))]
+        let traffic: Option<serde_json::Value> = None;
+        let endpoint_inventory = endpoints
+            .iter()
+            .map(|endpoint| {
+                let mut entry = json!(endpoint);
+                entry["request_headers"] =
+                    json!(self.request_headers(endpoint.method, &endpoint.path));
+                let method = endpoint.method.as_str().to_ascii_lowercase();
+                if let Some(realtime) =
+                    document["paths"][&endpoint.path][&method].get("x-apikit-realtime")
+                {
+                    entry["realtime"] = realtime.clone();
+                }
+                entry
+            })
+            .collect::<Vec<_>>();
+        Ok(json!({
+            "inventory_version": crate::discovery::INVENTORY_VERSION,
+            "api": {"name": self.name, "version": self.version, "apikit_version": env!("CARGO_PKG_VERSION")},
+            "executed": false,
+            "endpoints": endpoint_inventory,
+            "resources": self.graph.inventory(),
+            "resource_start_order": self.graph.order()?,
+            "features": crate::discovery::features(),
+            "policies": {
+                "global": {"timeout_ms": self.config.request_timeout.as_millis(),
+                    "concurrency": self.config.max_concurrent_requests,
+                    "max_body_bytes": self.config.max_body_bytes},
+                "profiles": profiles, "endpoints": policies,
+                "traffic": traffic,
+            },
+            "runtime_configuration": {
+                "authentication": self.authenticator.is_some(),
+                "legacy_authorizer": self.authorizer.is_some(),
+                "cors": self.cors.is_some(), "metrics": self.metrics.is_some(),
+                "health_polling": self.health_polling.is_some(),
+                "schema_validation": schema_validation,
+                "isolated_test_environment": self.isolated_test,
+            },
+            "schemas": crate::discovery::schemas(&document),
+            "openapi": document,
+        }))
+    }
+
     /// Does not start resources or send requests.
     pub fn check(&self) -> Result<(), AppError> {
         self.check_inner(
@@ -634,6 +1133,9 @@ impl Api {
     ) -> Result<(), AppError> {
         self.config.check()?;
         self.lifecycle.check()?;
+        if let Some(error) = self.header_registration_error {
+            return Err(AppError::Invalid(error.into()));
+        }
         if let Some(policy) = &self.health_polling {
             policy
                 .validate()
@@ -676,6 +1178,43 @@ impl Api {
         let mut shapes = BTreeMap::<String, String>::new();
         for route in &self.routes {
             let e = &route.endpoint;
+            for header in &route.headers {
+                header.check()?;
+            }
+            #[cfg(any(feature = "websocket", feature = "sse"))]
+            if let Some(connection) = &route.connection {
+                connection.policy.check()?;
+                if e.method != crate::HttpMethod::Get || e.success != connection.transport.success()
+                {
+                    return Err(AppError::Invalid(
+                        "realtime endpoint requires GET and its declared transport success status"
+                            .into(),
+                    ));
+                }
+                if e.access != Access::Public && self.authenticator.is_none() {
+                    return Err(AppError::Invalid(
+                        "protected realtime endpoint requires a verified authenticator".into(),
+                    ));
+                }
+                if e.contract.response_schema.is_some()
+                    || e.contract.responses.iter().any(|response| {
+                        response.status == e.success
+                            && (connection.transport.name() != "sse"
+                                || response.content_type != "text/event-stream")
+                    })
+                {
+                    return Err(AppError::Invalid(
+                        "realtime success uses its transport contract, not an HTTP body schema"
+                            .into(),
+                    ));
+                }
+                #[cfg(feature = "traffic")]
+                if route.traffic.enabled() {
+                    return Err(AppError::Invalid(
+                        "realtime endpoint does not support HTTP response reuse policies".into(),
+                    ));
+                }
+            }
             #[cfg(feature = "traffic")]
             {
                 if route.traffic.enabled() && self.traffic.is_none() {
@@ -719,7 +1258,14 @@ impl Api {
                     e.path
                 )));
             }
-            if !(200..300).contains(&e.success) {
+            let valid_success = (200..300).contains(&e.success);
+            #[cfg(any(feature = "websocket", feature = "sse"))]
+            let valid_success = valid_success
+                || route
+                    .connection
+                    .as_ref()
+                    .is_some_and(|connection| e.success == connection.transport.success());
+            if !valid_success {
                 return Err(AppError::Invalid(format!(
                     "expected success must be 2xx: {}",
                     e.path
@@ -815,7 +1361,25 @@ impl Api {
             }
             let mut problem = None;
             for route in &self.routes {
-                let validation = policy.prepare(&route.endpoint, &mut problem)?;
+                let endpoint = &route.endpoint;
+                #[cfg(any(feature = "websocket", feature = "sse"))]
+                let handshake;
+                #[cfg(any(feature = "websocket", feature = "sse"))]
+                let endpoint = if route.connection.is_some() {
+                    // Validate the handshake and error representations without
+                    // compiling a streaming success into a buffered body schema.
+                    let mut declared = endpoint.clone();
+                    declared.contract.response_schema = None;
+                    declared
+                        .contract
+                        .responses
+                        .retain(|response| response.status != declared.success);
+                    handshake = declared;
+                    &handshake
+                } else {
+                    endpoint
+                };
+                let validation = policy.prepare(endpoint, &mut problem)?;
                 if let Some(prepared) = &mut prepared_validation {
                     prepared.push(Arc::new(validation));
                 }
@@ -857,6 +1421,11 @@ impl Api {
             authorization: None,
             metrics: None,
             deprecation: None,
+            headers: None,
+            #[cfg(any(feature = "websocket", feature = "sse"))]
+            connection: None,
+            #[cfg(any(feature = "websocket", feature = "sse"))]
+            connection_success: None,
             #[cfg(feature = "schema-validation")]
             schema_validation: None,
             #[cfg(feature = "traffic")]
@@ -909,6 +1478,33 @@ impl Api {
                 authorizer: self.authorizer.clone(),
                 authenticator: self.authenticator.clone(),
                 authorization: route.authorization.clone(),
+                headers: (!route.headers.is_empty()).then(|| {
+                    route
+                        .headers
+                        .iter()
+                        .map(crate::headers::RegisteredHeader::prepare)
+                        .collect::<Vec<_>>()
+                        .into()
+                }),
+                #[cfg(any(feature = "websocket", feature = "sse"))]
+                connection: route
+                    .connection
+                    .as_ref()
+                    .map(|connection| {
+                        crate::realtime::ConnectionRuntime::new(
+                            connection.policy.clone(),
+                            control.connection_drain.clone(),
+                            self.metrics.as_ref(),
+                            &format!("{} {}", endpoint.method.as_str(), endpoint.path),
+                        )
+                        .map(Arc::new)
+                    })
+                    .transpose()?,
+                #[cfg(any(feature = "websocket", feature = "sse"))]
+                connection_success: route
+                    .connection
+                    .as_ref()
+                    .map(|connection| connection.transport.success()),
                 metrics: None,
                 deprecation: endpoint
                     .contract

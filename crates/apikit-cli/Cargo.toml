@@ -15,6 +15,8 @@ path = "src/bin/apikit.rs"
 
 [features]
 default = []
+websocket = ["apikit/websocket", "dep:tokio-tungstenite", "dep:futures-util"]
+sse = ["apikit/sse"]
 migrate-sqlite = ["apikit/sqlite", "apikit/sql-migrate"]
 migrate-postgres = ["apikit/postgres", "apikit/sql-migrate"]
 migrate-mysql = ["apikit/mysql", "apikit/sql-migrate"]
@@ -32,6 +34,15 @@ jsonschema.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
 uuid.workspace = true
+
+[dependencies.tokio-tungstenite]
+workspace = true
+optional = true
+
+[dependencies.futures-util]
+workspace = true
+features = ["sink"]
+optional = true
 
 [dev-dependencies]
 async-trait.workspace = true

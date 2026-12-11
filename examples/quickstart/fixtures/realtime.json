@@ -1,0 +1,69 @@
+{
+  "fixture_version": 1,
+  "cases": [
+    {
+      "id": "echo",
+      "request": {
+        "method": "GET",
+        "path": "/v1/echo",
+        "headers": {
+          "x-api-key": {
+            "env": "APIKIT_REALTIME_KEY"
+          }
+        }
+      },
+      "expected": 101
+    },
+    {
+      "id": "notifications",
+      "request": {
+        "method": "GET",
+        "path": "/v1/notifications",
+        "headers": {
+          "x-api-key": {
+            "env": "APIKIT_REALTIME_KEY"
+          }
+        }
+      },
+      "expected": 200
+    },
+    {
+      "id": "unauthorized",
+      "request": {
+        "method": "GET",
+        "path": "/v1/notifications"
+      },
+      "expected": 401
+    }
+  ],
+  "exchanges": {
+    "echo": {
+      "transport": "websocket",
+      "send": [
+        {
+          "kind": "echo",
+          "sequence": 9
+        }
+      ],
+      "receive": [
+        {
+          "kind": "echo_ack",
+          "sequence": 9
+        }
+      ]
+    },
+    "notifications": {
+      "transport": "sse",
+      "receive": [
+        {
+          "sequence": 1,
+          "message": "ready"
+        },
+        {
+          "sequence": 2,
+          "message": "ready"
+        }
+      ]
+    }
+  }
+}

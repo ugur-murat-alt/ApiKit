@@ -4,21 +4,56 @@ Baseline: merged PR #16, `c001c292b458a05eda96ca9e6a4959d29339b39d`.
 Implementation: [examples/orders-inventory](../examples/orders-inventory).
 Decision: [ADR 0019](adr/0019-orders-inventory-reference.md).
 
+## Post-PR #20 implementation (ADR 0021)
+
+[ADR 0021](adr/0021-developer-agent-discovery.md) addresses findings **2, 4 and 11**
+in the actual reference: typed Idempotency-Key request metadata/extraction and
+generated SDK arguments; reusable PostgreSQL scope/owner/setup resources; and
+referenced query scalar/enum normalization in the single OpenAPI exporter.
+The existing missing-key error, auth/tenant policy, commit fence, verified TLS,
+20-case in-process/local acceptance and service ownership remain required.
+The former global SDK header and query schema_with workarounds are removed.
+The generated create-order method now requires its typed `idempotency_key`
+argument; callers migrate from the global-header workaround. This corrects the
+old snapshot's omission of an already-enforced runtime requirement. The raw
+oasdiff result remains incompatible and is retained with a narrowly scoped
+review record; unrelated findings still fail the reference compatibility gate.
+Already-inline nullable query schemas, including `min_price`, remain unchanged.
+[SQL-FIXTURES](SQL-FIXTURES.md) documents the reusable boundary. Finding 7 retains
+explicit disposal of the owned Redis/Valkey service; it does not authorize
+clearing uncertain production claims. Findings 1, 3, 5, 6 and the broader
+infrastructure-reduction target remain open. Exact candidate CI evidence belongs
+in VERIFICATION, separately from this implementation description.
+
+The table and numbered descriptions below retain the original PR #19/#20
+findings as historical context; they do not override this current disposition.
+
+## General ergonomics follow-up after PR #20
+
+On main `c59de8c`, [ADR 0020](adr/0020-typed-infrastructure-composition.md) provides
+general API solutions for findings 1, 3, 5 and 6. The reference now uses typed
+transaction/cache failures, direct redacted audit preparation, shared explicit
+SecretProvider/metrics construction and typed graph-owned cache composition.
+Native SQL option hooks are available for operator configuration; this example
+keeps transaction-local schema selection and its fixture cleanup fence.
+[COMPOSITION](COMPOSITION.md) covers minimal/SQL/enterprise use. Implementation
+and exact candidate CI results remain distinct in VERIFICATION.
+
 ## Existing capabilities exercised together
 
 | Concern | Existing public mechanism | Application responsibility |
 |---|---|---|
-| SQL | `Postgres`, `PoolBudget`, `transaction_postgres`, original `OperationBudget` | Tenant predicates, row lock order, unique business command key, schema/search path, native SQL and constraints |
+| SQL | Provider-backed `Postgres`, `PoolBudget`, `transaction_postgres_typed`, original `OperationBudget` | Tenant predicates, row lock order, unique business command key, schema/search path, native SQL and constraints |
 | Migration | Embedded CLI `migrate` and native SQLx migration ledger | Explicit test target, verified TLS, migration review and isolated schema |
 | Identity | `ApiKeyAuthenticator`, environment `SecretProvider`, `PrincipalContext` | Trusted service-user assignments and grants; no credential literals |
 | Authorization | `AuthorizationPolicy`, roles, permissions and `require_tenant` | Access-controlled relational queries; never tenant authority from headers/cursors |
 | Caching | Managed Moka/Redis, `LayeredCache`, `CacheAside`, `ScopedKey` | Metadata-only data selection, TTL policy and environment/tenant namespace |
 | Traffic | `RedisCoordinationResource`, principal rate policy, route idempotency | No-eviction deployment, separate bounded namespaces, authoritative recovery investigation |
 | Pagination | `CursorQuery`, `CursorCodec`, `StableSort`, `FilterSet`, overfetch verification | Parameterized SQL, UUID tie-breaker, PostgreSQL C collation, filter/scope binding |
-| Audit | `AuditActor::from_principal`, typed event, `AuditTrail`, bounded `AuditSink` | Transactional persistence of an actually redacted record and tenant-restricted readback |
+| Audit | `AuditActor::from_principal`, typed event, sink-free `AuditEvent::prepare` | Same-transaction persistence of the redacted record and tenant-restricted readback; preparation is not durability |
 | Observation | `Metrics`, SQL/cache metric handles, `PrometheusExporter`, W3C context | Explicit scrape authorization; no unbounded per-user labels |
-| Ownership | `ResourceSpec`, finite recovery policy, supervised health polling, bounded server drain | Fixture schema lifetime and application-owned external process acceptance |
-| Contracts | Registry JSON schemas, `SchemaValidation`, snapshots, oasdiff, existing generator adapters | UUID-string and bounded-money DTOs, generated client consumption, extra header configuration |
+| Ownership | Typed ResourceKey/ResourceSpec dependencies, shared Infrastructure builder, finite recovery, supervised health polling, bounded server drain | Fixture schema lifetime and application-owned external process acceptance |
+| Contracts | Registry JSON schemas, typed request headers, `SchemaValidation`, snapshots, oasdiff, existing generator adapters | UUID-string and bounded-money DTOs and typed generated client consumption |
 | CLI | Existing factory fixture runner, migrations, local/live, build/dev and contract commands | Disposable targets, complete fixture inventory, explicit writes and business assertions |
 
 The reference is deliberately separate from quickstart and the minimal/SQL/
@@ -26,7 +61,7 @@ enterprise generators. Quickstart remains useful without services; current SQL
 templates demonstrate SQLite. The reference provides the PostgreSQL/Redis
 composition and failure evidence that templates alone cannot establish.
 
-## Confirmed ergonomics and contract gaps
+## Confirmed findings and current disposition
 
 These findings were recorded by the PR #19 application against merged PR #16.
 The #17–#19 integration evaluates each one below. Existing domain workarounds
@@ -35,17 +70,24 @@ modules merely to reduce the application line count.
 
 | Finding | Integration disposition |
 |---|---|
-| 1. Transaction body errors | Open API ergonomics work. Preserve rollback-confirmation and unknown-commit precedence; keep the tested domain-error bridge. |
+| 1. Transaction body errors | Addressed by `transaction_*_typed` / `TransactionError<E>`; reference side channel removed. Domain error requires confirmed rollback; unknown outcomes retain precedence. |
 | 2. Typed request-header contract | Open contract/SDK work. The registry remains authoritative; use the generated clients' supported header extension and keep missing-key rejection. |
-| 3. Transactional audit preparation | Open ergonomics work. Keep redaction through the bounded sink and SQL audit in the same business transaction. |
+| 3. Transactional audit preparation | Addressed by `AuditEvent::prepare` / `AuditTrail::prepare`; temporary sink removed. Default redaction and same-business-transaction persistence remain. |
 | 4. Fixture scope owner | Application-owned by design in this reference; generic support remains open. Preserve bounded cleanup and the setup-commit fence. |
-| 5. Native pool options | Open configuration ergonomics work. Keep validated per-transaction schema selection and verified migration TLS. |
-| 6. Typed cache loader errors | Open API ergonomics work. Keep the bounded result slot, strict cache failures and existing request deadline. |
+| 5. Native pool options | Addressed by explicit native connect/pool hooks with final TLS/budget enforcement. The reference retains per-transaction schema selection and verified migration TLS. |
+| 6. Typed cache loader errors | Addressed by `get_or_try_load` / `CacheLoadError<E>`; reference result slot removed. Strict failures, pin/drop ordering and original deadline remain. |
 | 7. Disposable coordination cleanup | Explicit owned-service disposal remains required. Unknown production claims must survive shutdown. |
 | 8. Migration TLS | Retained security requirement, not a gate to relax. Both reference profiles use a verified local PostgreSQL certificate. |
-| 9. Infrastructure volume | Measurement stays below the 80% reduction target; no convenience claim substitutes for counted evidence. |
+| 9. Infrastructure volume | The historical 80% hypothesis was not met. New assessments use the [current >=20% applicable minimum](PRODUCT-TARGETS.md) with comparable scope; no convenience claim substitutes for counted evidence. |
 | 10. Local fixture authority | Direct integration fix: one reserved real loopback listener across setup/main/teardown. Require all 20 local cases and single-effect replay in CI. |
 | 11. Referenced query generator shapes | Existing field-level schema workaround retained; general shared SDK fixture/export support remains open. No generated source or snapshot patching. |
+
+### Historical evidence from the original reference
+
+The numbered descriptions below retain the original PR #19 findings and
+workarounds. For current implementation status, use the disposition table above;
+the old transaction/cache slots and audit staging sink have been removed by
+ADR 0020. Header/SDK and fixture responsibilities remain as stated.
 
 1. **Transaction callbacks erase business errors.** `TransactionFuture<T>` is
    fixed to `Result<T, SqlError>`. Rejecting insufficient stock must both roll
@@ -92,7 +134,8 @@ modules merely to reduce the application line count.
 9. **A feature-rich example still needs substantial infrastructure glue.**
    DTO schemas, route grants, error bridges, fixture cleanup and transaction audit
    each add code. The committed raw counts and behavior scope are the evidence
-   for the 80% hypothesis; framework convenience alone is not its proof.
+   for the historical 80% hypothesis; framework convenience alone is not its proof.
+   Use the current product-target methodology for new assessments.
 10. **CLI loopback fixture phases originally changed HTTP authority.**
     In PR #19, [`dispatch_local`](../crates/apikit-cli/src/transport.rs) bound a
     new ephemeral port for every setup/main/teardown request. The unchanged
@@ -150,7 +193,47 @@ unknown claims or retry arbitrary transactions. The business ledger prevents
 duplicate orders if a previously completed replay record is absent; this is not
 proof of exactly-once distributed execution or Redis failover durability.
 
+## Integrated acceptance results
+
+Exact source commit `f9a826f1b2bbada624464148f6eae1d681f0f933` passed
+[reference run 48627550004](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550004)
+on the recorded Rust 1.95.0 compiler:
+
+| Service profile | In-process fixtures | Local HTTP fixtures | Explicit scenario groups |
+|---|---:|---:|---:|
+| [Redis](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550004/job/149442599153) | 20/20 | 20/20 | 33 |
+| [Valkey](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550004/job/149442599058) | 20/20 | 20/20 | 33 |
+
+Both profiles recorded zero fixture skips, failures or runtime errors, actual
+201 local replay and one stock effect. The existing acceptance gates also passed
+transaction rollback, tenant/business isolation, dependency and quota recovery,
+process restart with an empty cache namespace, and bounded graceful drain of an
+in-flight SQL write. The groups are the same bounded profile repeated across
+backends, not a claim of production failover coverage.
+
+The Redis job additionally passed registry export, snapshot/compatibility gates,
+unmodified generated Rust/TypeScript SDK compilation and real SQL-backed client
+acceptance, plus CLI build/dev readiness and cleanup. These results retain the
+eleven dispositions above: typed headers, generator export shapes and the other
+general API ergonomics remain open.
+
+The earlier catalog stack abort and `33bfcbe` Redis quota-recovery failure remain
+recorded in [VERIFICATION](../VERIFICATION.md). The old quota assertion lacked
+status detail, so its exact cause remains unknown. The later successful run
+includes the independently justified Redis expiry-boundary correction; that
+sequence alone does not prove the earlier failure's cause.
+
 ## Measurement interpretation
+
+The integrated measurement records **1,333 APIKit infrastructure lines** versus
+**1,440 raw Axum lines**, plus **628 shared business lines** for each. This is
+**7.43% infrastructure reduction** and **5.17% total runtime-source reduction**.
+The former **80% hypothesis was not met** at that checkpoint. The subsequent
+combined product `d0d37ec` records 1,198 / 1,440 infrastructure lines (16.81%),
+628 shared business lines per application and 11.70% total runtime-source
+reduction. This arithmetic is below the current 20% minimum and does not
+establish matched whole-product acceptance. These figures measure source size, not runtime
+speed or reduced security responsibilities.
 
 Both servers call exactly the same `orders-domain` functions and use the same
 schema and seed. Infrastructure counts include handlers' wiring, public contract
@@ -163,7 +246,8 @@ APIKit additionally supplies its CLI/OpenAPI registry, runtime schema checks,
 full metrics catalog, ResourceGraph health/recovery records and general
 response-body/drain lifecycle. These capabilities are explicitly unequal in
 the comparison manifest. Therefore an arithmetic line reduction is neither
-complete product parity nor acceptance of the roadmap's 80% target. No runtime
+complete product parity nor acceptance of the current [product targets](PRODUCT-TARGETS.md).
+The former 80% target is historical. No runtime
 throughput/latency claim is inferred from this source-size experiment.
 
 See [comparison methodology](../examples/orders-inventory/COMPARISON.md),

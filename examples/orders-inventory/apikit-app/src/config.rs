@@ -1,3 +1,4 @@
+use apikit::integrations::fixtures::DisposableScope;
 use std::{env, time::Duration};
 
 #[derive(Clone)]
@@ -5,6 +6,7 @@ pub struct Settings {
     pub schema: String,
     pub namespace: String,
     pub isolated: bool,
+    pub(crate) fixture_scope: Option<DisposableScope>,
     pub allow_test: bool,
     pub rate_limit: u64,
     pub rate_window: Duration,
@@ -35,6 +37,7 @@ impl Settings {
             schema,
             namespace,
             isolated,
+            fixture_scope: None,
             allow_test,
             rate_limit: number("ORDER_RATE_LIMIT", 120, 1, 10_000)?,
             rate_window: Duration::from_secs(number("ORDER_RATE_WINDOW_SECONDS", 60, 1, 3600)?),
@@ -44,9 +47,10 @@ impl Settings {
     pub fn for_factory(&self) -> Self {
         let mut settings = self.clone();
         if settings.isolated {
-            let instance = uuid::Uuid::new_v4().simple().to_string();
-            settings.schema = format!("fixture_{instance}");
-            settings.namespace = format!("fixture-{instance}");
+            let scope = DisposableScope::new();
+            settings.schema = scope.name().to_owned();
+            settings.namespace = scope.name().to_owned();
+            settings.fixture_scope = Some(scope);
         }
         settings
     }

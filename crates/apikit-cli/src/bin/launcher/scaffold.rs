@@ -842,7 +842,8 @@ mod tests {
             if template == "enterprise" {
                 let auth = read_file(&root.join("src/authentication.rs")).unwrap();
                 assert!(
-                    auth.contains("EnvironmentSecretProvider")
+                    main.contains("EnvironmentSecretProvider")
+                        && main.contains("Infrastructure::new")
                         && auth.contains("Access::Authenticated")
                 );
             }

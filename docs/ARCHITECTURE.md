@@ -19,6 +19,15 @@ flowchart TD
 
 ## Resource graph, health and task lifecycle
 
+ADR 0020 adds build-time `Infrastructure` composition over the existing Api and
+graph, sharing an explicitly supplied SecretProvider and optional Metrics.
+ResourceKey binds names to native handle types; typed dependency mismatches fail
+graph preflight before I/O. Cache composition creates ordinary graph resources,
+and RoutePolicy fills the existing route registration. Neither adds a runtime
+registry, lookup resolver, owner or task. Context-aware start/recovery hooks pass
+the graph's existing deadline/cancellation to native adapter setup and providers;
+successful handle handoff remains ahead of cleanup decisions. See [COMPOSITION](COMPOSITION.md).
+
 Graph validation precedes I/O: names, dependency references/cycles, parallelism and timeouts must be valid. Stable topological waves start at bounded parallelism (default four, configurable 1..=64); adapters receive only declared dependencies. Registry handles are named `Arc<T>` values with checked downcasts and remain immutable during an instance.
 
 Required failure aborts startup; optional failure is recorded and propagates unavailable dependencies. A required dependent of a failed optional resource still aborts. The startup coordinator records every successfully completed sibling before reverse rollback and owns successful resources through result delivery. Dropping the startup waiter or losing the receiver triggers cleanup; it cannot discard a successfully returned handle without scheduling rollback.
@@ -138,6 +147,13 @@ Core owns typed metrics/trace/audit contracts without an HTTP dependency. The fa
 
 AuditTrail bounds concurrent direct sink appends and uses the caller's OperationContext; raw events are not serializable, and only policy-redacted versioned records reach a sink. Optional AuditResource drains/flushes under lifecycle bounds. Applications using background work pass their existing TaskSupervisor deadline/token and own any bounded queue. Storage durability, retention/isolation and transactional coupling remain explicit adapter responsibilities.
 
+ADR 0020 exposes that same redaction boundary as AuditEvent/AuditTrail preparation,
+without sink I/O, admission or a delivery receipt. Applications can persist a
+prepared record in a native business transaction. Typed SQL transaction errors
+release a domain error only after confirmed rollback; typed cache errors keep
+loader/domain failures distinct from strict cache infrastructure failures. Old
+methods delegate to the shared implementations and preserve their public results.
+
 ManagedHttpClient keeps configured exact origins, validated DNS/pins, global/per-destination logical-call permits and separate HTTP/1 exchange slots. Body consumption, redirects and explicitly bound ResilienceManager attempts share the original deadline; native retries, automatic redirect/proxy/decompression and idle pooling are disabled. Drop/close releases cooperative work; OS closing sockets and DNS runtime internals are not controlled. Legacy raw HttpClient remains available with caller-owned policies. Inbound Access/Authorizer and outbound destination/redirect policies are independent.
 ## Traffic coordination and response policy (ADR 0012)
 
@@ -191,3 +207,14 @@ lookup and bounded document traversal do not remove body/schema checks.
 Schema buffering is request work and keeps the same operation/capacity owner; rebuilding a validated body must not complete the request before its final response is consumed. Cache representations are checked before conditional HEAD/304 conversion and before replay delivery, behind the existing authorization/scope path. Persistence still validates origin responses before a successful record can be committed. The private immutable registry is shared with `Arc<Registry>`; `resources() -> &Registry` and core snapshots retain their public behavior.
 
 The launcher retains all embedded contract/SDK and migration commands while using explicit owned shutdown for development servers. Generated templates and generated clients are exercised against the integration checkout. See [the integration ledger](INTEGRATION-PRS-13-14-15.md) for exact tests, CI and remaining limits.
+
+## Realtime ownership (ADR 0022)
+
+Optional WS/SSE stays in the canonical Registered route and existing request
+coordinator. After verified auth and final completion checks, a private marker
+commits the supervised worker and ends the HTTP lease. ConnectionContext keeps
+separate lifetime/cancellation and immutable principal/trace; native Axum sockets
+or SSE bodies retain bounded transport ownership. Application drain signals the
+same supervised work before resource shutdown. No additional event bus,
+connection manager or protocol engine is introduced. [Realtime guide](REALTIME.md)
+and [ADR 0022](adr/0022-realtime-transports.md) detail the budgets and limits.

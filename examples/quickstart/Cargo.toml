@@ -13,3 +13,11 @@ serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 async-trait.workspace = true
+
+[features]
+realtime = ["apikit/websocket", "apikit/sse", "apikit/auth-api-key", "apikit-cli/websocket", "apikit-cli/sse"]
+
+[[example]]
+name = "realtime"
+path = "examples/realtime.rs"
+required-features = ["realtime"]

@@ -16,6 +16,8 @@ async-trait = "0.1"
 
 [features]
 default = []
+websocket = ["apikit/websocket"]
+sse = ["apikit/sse"]
 macros = ["apikit/macros"]
 schema-validation = ["apikit/schema-validation"]
 postgres = ["apikit/postgres"]

@@ -1,6 +1,332 @@
 # APIKit verification
 
-## Current integration — PRs #17, #18 and #19
+## Product candidate verification and target-policy integration (#25 / #26)
+
+Product revision `d0d37ec118f3ecc47df6006ee3395431c89763b8` passed all five workflows, **72/72 jobs**, with no failed, cancelled or skipped jobs in the final job results:
+
+| Workflow | Jobs | Evidence |
+|---|---:|---|
+| Rust CI | 55/55 | [48686131492](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48686131492) |
+| Security and compatibility | 4/4 | [48686131486](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48686131486) |
+| Contract and SDK | 1/1 | [48686131552](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48686131552) |
+| Orders reference API | 3/3 | [48686131534](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48686131534) |
+| Performance and allocation baseline | 9/9 | [48686131519](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48686131519) |
+
+The product candidate's recorded source measurement is 1,198 / 1,440 infrastructure lines (16.81%), with 628 shared business lines and 11.70% total runtime-source reduction. Workflow/job success is verified independently of any detailed benchmark-artifact interpretation. It does not establish either level of the new performance targets.
+
+The documentation head `ab23b15599a203b368f9a1782117a023f0202a82` (#26) independently passed 68/68 jobs. [Rust CI](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48686155013), [security](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48686155002), [contracts](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48686154994), [reference](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48686154988), [performance](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48686155016).
+
+The integration preserves both parents and changes only Markdown relative to the tested product candidate. [PRODUCT-TARGETS](docs/PRODUCT-TARGETS.md) replaces the historical 80% hypothesis with the applicable 20% minimum / 40% advanced objective. Existing reports, numerical observations, product source, manifests, locks, fixtures, benchmark tools and workflow gates are preserved. Earlier pending/failed statements below are historical checkpoint evidence. The merged documentation candidate must pass its own CI before main merge; the independent 140/140 jobs are not a substitute for that check.
+
+The first combined candidate `c3d8f2c` failed the existing formatting gates in [Rust CI](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48685881166), [reference](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48685881150) and [performance](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48685881149). Imported the actual runner rustfmt diffs and reference correction bytes with SHA-256 verification; the regenerated reference measurement is 1,198 / 1,440 infrastructure lines (16.81%), 628 shared business lines and 11.70% total runtime-source reduction. The failed runs remain failed; the new exact revision needs full CI.
+
+**Combined revision status:** pending CI. Source heads: #21 e72e07e, #22 8e752e8, #23 b32c9d2, #24 c631a3e. All five workflows on each independent head succeeded; none proves the combined revision. Reference provisional measurement: 1,199 infrastructure lines vs 1,440 raw Axum, 628 shared business lines, 16.74% infrastructure and 11.65% total source reduction. Existing lock, format, MSRV, security, contract/SDK, reference Redis/Valkey, realtime loopback, template and performance gates are retained. CI must validate the measurement and source formatting. No combined throughput, P99 or production-readiness claim is made.
+
+## Integration of PRs #21, #22, #23 and #24
+
+The integration candidate is based on main `c59de8c` and retains all four source heads. Independent workflow results below remain historical evidence, not combined verification. Combined CI, actual message exchanges, reference acceptance, SDK, templates and performance gates remain pending until the exact integration revision is tested.
+
+## Independent increment — developer and agent discovery
+
+Base main: merged PR #20, `c59de8cda0474919a5ea8191118689716cd62321`.
+Branch: `feat/agent-discovery-tooling`. ADR 0021 describes implemented scope.
+Current source adds discovery/diagnostic, typed header/query SDK, SQL fixture,
+watch and bench tests to the existing GitHub workflows. The local environment
+has no Cargo/rustfmt; no local Rust compile, service, SDK or performance run is
+claimed. Exact CI results and genuine formatting/snapshot corrections will be
+recorded below after execution. Prior PR #20 results are historical evidence.
+No merge, release, performance-target or production-readiness claim is made.
+
+### Initial candidate 841ba09
+
+[PR #22](https://github.com/ugur-murat-alt/ApiKit/pull/22) starts from the merged
+PR #20 tree. The initial [Rust source gate](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48636100685)
+and [reference source gate](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48636100696)
+passed locked resolution and failed formatting. Dependent tests were skipped,
+not passed. Genuine formatting artifacts were reviewed and imported; their ZIP
+SHA-256 values are `00e1b060c3618ba18deb62469e9f76e701f2727e1eb83d59c4dc7ddcb00ccb1b`
+and `9b625320785d6eb7da8b3bff4af51273b8b9c275d3e2ae3745268c2878f47e95`.
+
+The [Contract/SDK run](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48636101379)
+compiled the registry app, generated and compiled both actual SDKs, and passed
+real quickstart calls including typed required/optional headers and referenced
+query scalars/enums. Its only failing step was the committed snapshot drift.
+The exact exported snapshot is adopted with SHA-256
+`99b2c6c71cc93b8d72895e4ed9ab104eabf76073304647badcf9081fc052d558`.
+This is partial workflow evidence, not a green final workflow or orders acceptance.
+The performance source job passed its 23 Python regressions and locked dependency
+check, then stopped on formatting; no measurement is claimed for that run.
+
+### Composed acceptance and corrections — 61c6617
+
+[Contract/SDK 48636741775](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48636741775)
+and [Security/compatibility 48636741909](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48636741909)
+completed successfully. The latter includes actual Rust 1.95 Linux/Windows,
+locked dependency/license checks and public Rust API compatibility.
+[Linux verify 149476985894](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48636741688/job/149476985894)
+passed default/all-feature workspace tests, strict Clippy and the discovery-driven
+CLI smoke. [PostgreSQL 149476986081](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48636741688/job/149476986081)
+passed all five real disposable-fixture isolation/setup/cancellation/cleanup tests.
+
+Both [reference profiles](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48636742169)
+passed the 33 business/failure/drain checks and all **20/20 in-process plus
+20/20 local** fixtures without skips or filtered failures. Redis also passed
+real Rust/TypeScript SDK generation, consumer compilation and owned SQL API
+calls. Its genuine evidence ZIP SHA-256 is
+`3199c8150b85c6a6e8c88e84545beaef53962905840eb74486102bae862d7e56`.
+The workflow remained failed: the orders snapshot drifted and oasdiff reported
+the newly documented required header plus an unintended `min_price` nullability
+narrowing. The exporter now preserves already-inline nullable schemas. The
+header correction is explicitly reviewed in ADR 0021; the raw incompatible
+oasdiff report stays visible and extra findings remain fatal. The existing
+missing-key fixture additionally checks the unchanged error code.
+
+Generated-project acceptance failed on both platforms before watch execution:
+the test assumed `hello.rs` but the actual scaffold emits `hello/mod.rs`. The
+test now uses a genuine temporary leaf module while preserving shared-module
+full fallback and every incremental/failure-retention assertion. Windows verify
+also exposed a test-only CRLF assumption in the Cargo feature inventory check;
+the test now normalizes checkout line endings. These are observed failures,
+not successful watch/Windows evidence. The next committed candidate must pass.
+
+Local verification used the seven bounded metadata-review negative/positive Python
+tests and the unchanged source measurement script, not a Rust/service substitute.
+Measured reference infrastructure is **1,272 / 1,440** lines (**11.67%** reduction),
+with **628** shared business lines each and **8.12%** total-runtime reduction.
+The original comparison categories and >=80% target remain unchanged and unmet.
+
+The new CLI's full 135-run public measurement and its real plan/no-execution,
+stale-output rejection and deadline/descendant cleanup checks passed in
+[paired job 149476471558](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48636741764/job/149476471558).
+That superseded workflow is not counted as a complete final performance pass.
+
+Candidate `2191be9` passed the seven reference review tests and locked source
+measurement, but the workspace/reference source gates found one test assertion
+chain requiring rustfmt line wrapping. The exact emitted layout is adopted.
+Dependent runtime jobs were skipped, not passed. See
+[Rust 48642113339](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48642113339)
+and [Reference 48642112878](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48642112878).
+
+### Genuine orders export and SDK acceptance — d1c7453
+
+[Contract/SDK 48642541375](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48642541375)
+and [Security/compatibility 48642541197](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48642541197)
+completed successfully. Both [reference profiles](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48642541168)
+passed 33 real business/failure/drain checks, all 20 in-process plus 20 local
+fixtures, and the existing dev lifecycle. Redis passed both unmodified SDK
+generators, both typed consumer compilations and actual SQL application calls.
+Its compatibility gate passed with the explicitly reviewed existing-header
+correction; the raw oasdiff report remains `compatible: false`, with exactly one
+finding. The previously unintended nullable-query finding is absent.
+
+The only failing reference step was the still-old committed snapshot. The exact
+CI export is now adopted, not reconstructed: artifact ZIP SHA-256
+`c309defbf7e74b0c1da7cbb25f01ab74c7391a04b7ca6966e23c78dd653cfdf0`,
+orders snapshot SHA-256
+`cb06102296c863a26086d136851e5e48b297b7e40fba80cc4e968495e409baab`.
+The exported `min_price` parameter was independently compared with the actual
+base snapshot and is identical, including nullable metadata. Generic breaking
+rules, raw reports, base provenance and unrelated-finding rejection are retained.
+
+[Linux generated projects 149496067952](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48642541177/job/149496067952)
+and [Windows 149496068010](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48642541177/job/149496068010)
+passed the three actual templates and all seven corrected watch cycles. Full to
+partial selection, unchanged-content saves, failure retention and deletion/shared
+fallback used the original embedded test runner. Final candidate outcomes after
+the snapshot import are recorded in [PR #22](https://github.com/ugur-murat-alt/ApiKit/pull/22).
+
+## Realtime increment after PR #20
+
+Baseline: `c59de8cda0474919a5ea8191118689716cd62321`.
+The optional WS/SSE source, lifecycle/tenant/queue tests, real local CLI exchanges,
+example and ADR 0022 are implemented on `feat/realtime-websocket-sse`.
+[PR #23](https://github.com/ugur-murat-alt/ApiKit/pull/23) records the current
+candidate and executed workflow outcomes; historical results below must not be
+treated as evidence for a later commit.
+
+The local execution environment failed before any terminal command ran.
+No local Cargo/fmt/test success is claimed. Existing GitHub source correction,
+Rust, security/MSRV/API, contract, reference and performance workflows provide
+candidate evidence. Generated corrections are reviewed and committed; their
+presence in an artifact never turns a failed gate green.
+
+### Reviewed source corrections
+
+Initial head `4a7630b` failed committed root-lock and formatting gates
+([Rust source](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48636291552/job/149473437576)).
+The benchmark parser also correctly rejected missing forwarding for the newly
+declared product features
+([benchmark source](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48636291754/job/149473437944)).
+The generated root lock and rustfmt output were applied together with the
+benchmark feature forwarding. Dependent skipped jobs did not count as passes.
+
+Head `02e52e7` passed the committed root-lock gate but exposed two remaining
+layouts in newly added CLI regression tests
+([source correction](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48637520542/job/149477819114)).
+Benchmark measurement regressions passed; its separate lockfile then correctly
+required the native WebSocket dependency graph
+([generated benchmark lock](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48637520360/job/149477817904)).
+The exact Cargo-produced benchmark lock and remaining rustfmt layouts were
+reviewed for the next candidate. The existing public API compatibility check
+passed on this head
+([compatibility job](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48637520565/job/149477818486));
+that result alone does not establish runtime or feature-combination correctness.
+
+The Windows Rust 1.95 MSRV job on `02e52e7` compiled the minimal facade, all
+workspace targets/features and the reference workspace; its final benchmark
+check stopped at the separate lock drift above
+([MSRV job](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48637520565/job/149477819382)).
+Compilation is not a substitute for executed behavioral tests.
+
+### Executed realtime behavior — `9f87233`
+
+The committed source/lock gate and security/compatibility workflow passed,
+including both Rust 1.95 platforms, advisory/license policy and public API
+compatibility. Contract/SDK also completed successfully:
+[security](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48638225463),
+[contract/SDK](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48638225586).
+
+[Linux facade job](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48638225409/job/149480615430)
+passed both default and all-feature test commands, including **20 new realtime
+behavior tests** (six unit, ten route/wire, one busy-queue fairness and three
+resource/supervisor tests). The job then failed its strict Clippy step solely on
+`field_reassign_with_default` in the negative-policy unit-test setup.
+The setup is rewritten with struct initializers; assertions and production
+behavior are unchanged, and no lint allowance is added.
+
+[SSE-only CLI job](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48638225409/job/149480616867)
+also passed its independent facade check and CLI unit/real-exchange tests.
+The [WS-only CLI job](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48638225409/job/149480616912)
+passed as well. The [Linux workspace job](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48638225409/job/149480615494)
+passed default and all-feature tests, including ten realtime CLI integration
+tests and both exchange parser/decoder unit tests. Its Clippy step reported the
+same test-initializer lint; the subsequent example acceptance step was skipped,
+not counted as passed. The [reference workflow](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48638225504)
+completed successfully for both Redis and Valkey.
+
+Remaining/current candidate outcomes are attached to PR #23 by exact head.
+
+### Windows SSE example cleanup — `0f78240`
+
+On `0f78240`, 54 of the 55 Rust jobs passed. Linux workspace/facade and
+Windows facade test/Clippy jobs passed, as did every independent transport
+feature job. The Linux example accepted all three cases (echo, notifications,
+unauthorized) with no skips/runtime errors.
+
+The [Windows workspace job](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48641152758/job/149491213172)
+also passed its default/all-feature workspace tests and strict Clippy, then
+failed the standalone example: echo/unauthorized passed, while notifications
+reported `loopback HTTP connection failed` during owned-server completion
+(exit 3, two passed and one runtime error). This failure is not waived.
+
+The example receives two of four SSE notifications. The CLI dropped its native
+response before signalling its directly owned Hyper server to stop; Windows
+could observe that early connection reset before the deliberate stop. The
+client's successful parsed prefix was then correctly overridden by the server
+error. The source correction retains native response/client ownership through
+server stop and join, then drops the client. Genuine server/task/timeout errors
+remain errors; there is no platform-specific error suppression or assertion
+relaxation. Two new native loopback regressions verify that a completed prefix
+can still read a further 16 KiB event before server stop, that the server body is
+dropped while the client is retained, and that an injected native body failure
+still overrides successful prefix assertions. The existing four-produced/
+two-expected example is unchanged. Exact corrected-head outcomes are recorded
+with PR #23.
+
+### Bounded fairness fixture — `6db690f`
+
+The corrected SSE ownership tests passed in the standalone SSE and combined CLI
+jobs. Linux facade/workspace and all independent feature jobs passed.
+A [Windows facade run](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48645426582/job/149506525348)
+passed all ten route/wire tests, then its busy-output fairness test observed a
+Close after 1.20 seconds. That assertion did not print the Close category, so
+the log cannot establish whether send backpressure or heartbeat expiry caused
+it. The [Windows workspace job](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48645426582/job/149506525282)
+reported the same fairness failure after 1.29 seconds, so its later example
+acceptance step was skipped. The same production driver had passed the
+preceding Windows candidate.
+
+The fixture produced unlimited total TCP traffic despite a four-message
+application queue. Its claim of no early Close therefore also depended on host
+throughput and slow-consumer policy. The revised fixture bounds outstanding
+traffic to 16 messages and returns eight credits per eight received messages.
+Concurrent writer/reader work, queue capacity four, 20 ms heartbeat, one-second
+heartbeat/send limits and four-second overall deadline are unchanged.
+It still requires two native Pings, eight data messages and inbound value seven;
+every premature Close still fails, now including its code/reason and progress
+counts. Production transport code and backpressure limits are unchanged.
+This is isolation of protocol progress from an unlimited throughput workload,
+not proof of the earlier unknown Close category.
+
+The acceptance surface includes owned native WS/SSE message exchange,
+HTTP/session deadline separation, verified tenant scope, credential expiry,
+queue backpressure, fair heartbeat/input scheduling, HEAD/Origin handling,
+supervisor capacity, body-drop/panic cancellation and resource shutdown order.
+The existing feature matrix also runs the CLI with WS-only, SSE-only and both
+transports so workspace feature unification cannot hide missing dependencies.
+Production TLS/proxy acceptance, online revocation, distributed delivery,
+message schema/SDK export and production-duration performance/soak remain open.
+
+## Independent increment — infrastructure ergonomics after PR #20
+
+Base main: `c59de8cda0474919a5ea8191118689716cd62321`.
+Branch: `feat/typed-infrastructure-composition`.
+Decision: [ADR 0020](docs/adr/0020-typed-infrastructure-composition.md).
+
+Source adds typed resource composition, context-aware adapter startup/recovery,
+shared provider/metrics construction, typed transaction/cache errors and audit
+preparation. The reference and SQL/enterprise templates adopt these public APIs.
+Focused regressions extend the existing suites and real-service tests; no
+assertion, security check, test inventory or production restriction is relaxed.
+
+The editing environment has no installed Cargo toolchain. A standalone official
+rustfmt component and matching compiler runtime are used only for formatting;
+no local Cargo build, service/SDK acceptance or benchmark success is claimed.
+The existing PR CI remains the execution gate for locks, default/all features,
+MSRV/Linux/Windows, Clippy, dependency/license/API, native services and the complete
+reference/SDK/CLI fixtures. Pending gates are not passes. Their actual commit/run
+results will be reported on the PR and in the task completion record.
+
+Source measurement is regenerated with the unchanged committed comparison
+method after formatting. It does not establish whole-product equivalence or the
+>=80% recurring infrastructure reduction target. Runtime acceptance targets and
+production readiness remain open. No package publication or merge is performed.
+
+Local source checks: standalone rustfmt 1.11.0 (stable Rust 1.100.1 component),
+`git diff --check`, and the existing `measure_code.py` calculation. The reference
+now contains **1,252 APIKit / 1,440 raw Axum** infrastructure lines: **13.06%**
+reduction, or **9.09%** including 628 shared business lines each. Compared with
+the post-#20 APIKit baseline, 81 infrastructure lines are removed (**6.08%**).
+Per-file hashes and unchanged scope are in the committed measurement. This
+source-only observation is not service acceptance or a runtime performance win.
+
+### Initial ergonomics candidate — d4b0d96
+
+[PR #24](https://github.com/ugur-murat-alt/ApiKit/pull/24) initially contained
+`d4b0d966e5780c15f2bd3ea6752190d6e1d33f5f`. Rust, reference and benchmark source
+gates passed their committed lock/format checks. The dependency/security gate
+[149474199311](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48636500650/job/149474199311)
+passed all committed-lock audits, license/source policy and inventory export.
+[Contract/SDK 149474199408](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48636500498/job/149474199408)
+passed generated Rust/TypeScript client acceptance. The Valkey reference profile
+[149474359399](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48636500837/job/149474359399)
+passed 33 scenario groups and 20/20 in-process plus 20/20 local cases, including
+replay 201 and a single stock effect. These are initial-revision results only.
+
+MSRV jobs failed to compile two new test assertions because SQLx's native TLS
+enums do not implement PartialEq. Exact variant matches preserve the assertions.
+The public API gate
+[149474199808](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48636500650/job/149474199808)
+also correctly rejected loss of UnwindSafe/RefUnwindSafe on three environment-only
+resource types after adding arbitrary provider/callback fields. The correction
+retains the original concrete types and uses additive configured resource types;
+no auto-trait suppression, release-type relaxation or version bump is used.
+The same correction allows SQLite's explicitly customized native max_lifetime
+for ordinary pools while preserving keep_alive's required no-eviction override.
+The corrected head must pass the unchanged gates; failed initial checks remain
+failed evidence and are not relabeled as successes.
+
+## Historical integration — PRs #17, #18 and #19
 
 Integration branch: `integration/pr-17-18-19`; base main:
 `c001c292b458a05eda96ca9e6a4959d29339b39d`.
@@ -11,10 +337,11 @@ Integration branch: `integration/pr-17-18-19`; base main:
 | #18 runtime costs | `80f48b94e6d4f35fa45747364d0cb1c6809087fe` | Rust, contract/SDK and performance all completed successfully |
 | #19 reference application | `f90e89abd96875cd2fe56a105a71cb5b51c79380` | Rust, reference, contract/SDK and performance all completed successfully |
 
-Those source results are not combined-head evidence. Combined locked-source,
-stable/MSRV, audit/license/SemVer, feature, SDK, real reference and benchmark
-workflows will run on the integration PR. Any failed gate and correction must
-remain recorded here; no pending, skipped or historical result counts as passed.
+Those source results are not combined-head evidence. The verified combined
+product revision is `f9a826f1b2bbada624464148f6eae1d681f0f933`. Its exact
+correctness and acceptance outcomes appear below; paired performance results
+are recorded separately in PERFORMANCE. Failed gates and corrections remain
+in the history; pending, skipped or historical results never count as passed.
 
 The execution environment could not start its terminal service. File integration
 uses reviewed source blobs and Git history; no local Cargo, rustfmt, service,
@@ -26,6 +353,126 @@ in its historical record below. The integrated reference requires all 20 local
 fixtures, including replay, with no known-limitation filtering. New results are
 recorded only after execution. Performance and >=80% infrastructure-reduction
 targets stay open.
+
+### Repository state during report finalization
+
+After the measured product completed CI, GitHub recorded
+[PR #20](https://github.com/ugur-murat-alt/ApiKit/pull/20) as merged by
+`ugur-murat-alt` at **2026-12-10 19:52:00 UTC** into
+`c59de8cda0474919a5ea8191118689716cd62321`. This authoring session did not
+issue a merge operation. The merge commit and measured product `f9a826f`
+have the exact same Git tree,
+`1070cffe02a31a8ad41a97204e37ffc52af9acde`.
+
+The final evidence update is therefore a separate Markdown-only follow-up from
+that current main, on `docs/pr-17-18-19-integration-results`. The recorded
+68-job results and measurements refer to `f9a826f`; they are not relabeled as
+a test run of the later documentation commit. Product source, tests, manifests,
+locks, workflows, fixtures, SDK consumers and benchmark inputs remain identical.
+The documentation follow-up is left unmerged.
+
+### Verified combined product — f9a826f
+
+Exact product revision:
+[`f9a826f1b2bbada624464148f6eae1d681f0f933`](https://github.com/ugur-murat-alt/ApiKit/commit/f9a826f1b2bbada624464148f6eae1d681f0f933).
+All **68/68 jobs passed**: 59 correctness, compatibility and acceptance jobs,
+plus nine performance measurement/provenance jobs. Passing the measurement
+workflow does **not** mean the throughput/P99 targets are met.
+
+| Workflow | Completed jobs | Scope |
+|---|---:|---|
+| [Rust CI 48627550117](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550117) | 51/51 | Linux/Windows workspace and independent crates, strict Clippy, feature combinations, native services, CLI drivers/generated projects and bounded lifecycle soak |
+| [Security/compatibility 48627550116](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550116) | 4/4 | Five tracked lock audits, product/reference license and source policies, actual Rust 1.95 on both platforms and three-crate Rust API comparison |
+| [Contract/SDK 48627550025](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550025) | 1/1 | Existing quickstart registry, compatibility and actual generated Rust/TypeScript clients |
+| [Orders reference 48627550004](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550004) | 3/3 | Source/lock/measurement gate plus complete Redis and Valkey application profiles |
+| [Performance 48627550002](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550002) | 9/9 | Public main/head pairs, active security-control/head pairs, six optional-feature jobs, separate allocation/instruction profiles and 11 uploaded evidence artifacts |
+
+Each reference backend reported **20/20 in-process and 20/20 local fixtures**,
+zero fixture skips/failures/runtime errors, actual local replay **201** and one
+stock effect. Each passed **33 explicit scenario groups** for the same bounded
+APIKit/raw-Axum business profile; these are not 66 distinct scenarios.
+The existing tenant/role, transactional audit/rollback, concurrency, dependency
+failure/recovery, process restart, quota and in-flight SQL graceful-drain gates
+remained enabled. The Redis job also passed real Rust/TypeScript SDK consumers,
+registry/snapshot/compatibility checks and actual CLI build/dev readiness/cleanup.
+Both reference profiles logged Rust 1.95.0. Exact reference and SDK job links
+are in [ADR 0019](docs/adr/0019-orders-inventory-reference.md).
+
+The new native authority/cleanup and cache-loader ownership regressions passed
+within the platform/feature suites. The existing explicitly provisioned
+coordination test, including the deterministic index-cutoff assertion, passed
+with [Redis 7.4](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550117/job/149442410534)
+and [Valkey 8](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550117/job/149442410631).
+Ordinary-suite service-test ignores are not successes; the dedicated jobs
+actually executed their provisioned cases.
+
+Actual Linux/Windows MSRV covers minimal facade, all product targets/features,
+reference and benchmark workspaces. Rust API tooling uses its separately pinned
+1.100.1 compiler: each of three crates reports 235 applicable checks passed and
+44 tool checks skipped. This does not erase the intentional native SQLx migration
+or prove behavioral compatibility. Duplicate-version and inherited GitHub action
+runtime deprecation warnings remain visible under existing policies; no
+warning-free dependency/tooling claim is made. See [ADR 0018](docs/adr/0018-security-release-stability.md)
+for exact compiler, audit and API evidence.
+
+| Application source | Infrastructure lines | Shared business lines | Total runtime-source lines |
+|---|---:|---:|---:|
+| APIKit reference | 1,333 | 628 | 1,961 |
+| Raw Axum reference | 1,440 | 628 | 2,068 |
+
+The arithmetic reductions are **7.43% infrastructure** and **5.17% total**.
+The **>=80% target is not met**; the comparison's explicit capability differences
+also prevent treating the ratio as full product equivalence. All eleven
+[ergonomics dispositions](docs/REFERENCE-API.md) remain explicit. Six general
+API/SDK gaps stay open, fixture/coordination cleanup remains application-owned,
+and VerifyFull migration TLS remains required.
+
+The earlier native stack aborts and Redis quota assertion failure are preserved
+below. Both current full profiles pass after the narrow fixes; the old quota
+log omitted status and implementation, so its exact causal attribution remains
+unknown. No failure is retrospectively rewritten as a passing run.
+
+### Combined performance evidence — f9a826f
+
+[Run 48627550002](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48627550002)
+completed all nine jobs with **Rust 1.100.1** on the exact product revision
+above. This is distinct from actual Rust 1.95 compatibility/acceptance evidence.
+The existing nine paired trials, balanced execution order, two-second warmup,
+five-second measured intervals and bootstrap effect intervals were retained.
+Full latency, CPU/RSS, allocation, instruction, binary/dependency, provenance
+and artifact-digest tables are in [PERFORMANCE](docs/PERFORMANCE.md).
+
+| Selected paired result | Throughput change, 95% interval | P99 change, 95% interval | Interpretation |
+|---|---:|---:|---|
+| Public resources, zero resources: head / actual main | +4.44% [+0.19, +8.43] | -8.30% [-11.90, -1.67] | Improvement against prior APIKit; does not establish raw-Axum target |
+| Public resources, zero resources: head / raw Axum | -11.61% [-15.51, -9.79] | +11.68% [+9.70, +17.75] | Outside targets |
+| Active SQLite: head / raw Axum | -7.31% [-10.02, -5.13] | +3.96% [-22.98, +22.66] | Outside targets on throughput |
+| Active schema: head / security-only control | +2.08% [-0.92, +10.86] | -13.33% [-25.25, -0.80] | Within targets relative to control only |
+
+Four of five public head/raw scenarios are outside targets; echo is
+inconclusive. Active SQLite is outside targets, while active auth, cache and
+schema head/raw comparisons remain inconclusive. **The <3% throughput-loss and
+<5% P99-growth goals are not closed.** Closed-loop client saturation and hosted
+runner variance limit throughput/capacity conclusions.
+
+Public DHAT resources allocations fall from **62 to 52/request**, and allocated
+bytes from **19,220 to 16,922/request**, at both zero and 32 resources. Separate
+Callgrind marginal instructions fall from **48,860.2 to 43,898.8/request**; these
+are simulated instructions, not release cycles or latency. Active control/head
+allocations fall from 81.992 to 65.000 for auth and 100.000 to 80.992 for schema.
+Unused schema feature cost remains **528,328 stripped bytes** (2,821,976 to
+3,350,304) and 40 normal/build dependency packages (82 to 122).
+
+Public comparisons use main `c001c292b458a05eda96ca9e6a4959d29339b39d`.
+Active comparisons use security-only #17
+`f56a625a609195d864c7de05d15f1adadcfacfe2` so raw/control/head share the patched
+SQLx 0.9.1 / libsqlite3-sys 0.40 graph. The security migration changes SQLx
+0.8.6 to 0.9.1, libsqlite3-sys 0.30.1 to 0.40.0 and optional MySQL RSA 0.9.10
+to 0.10.0. Active results **do not isolate the cost of that migration against
+old main**. Provenance records the baseline harness adaptation and inactive
+dependency differences; active pin drift still fails. Remote PostgreSQL,
+Redis/Valkey, JWT/OIDC and production-duration load are not covered by these
+microbenchmarks; their functional reference/service checks remain separate.
 
 ### Initial combined source gates — f908677
 
@@ -225,7 +672,7 @@ checks and the independent principal request. The old assertion recorded neither
 implementation kind nor actual status/elapsed time; it does not establish which
 side of that assertion failed. This incomplete historical diagnosis is retained,
 not rewritten as a fully passing reference run. New diagnostics preserve the
-same 4-second recovery bound, 150-ms polling and expected HTTP statuses.
+same four-second polling cutoff, 150-ms polling and expected HTTP statuses.
 
 Source inspection identified a distinct exact-millisecond inconsistency:
 the coordination sorted-set cleanup removed scores **less than or equal to**
@@ -300,8 +747,11 @@ No lock entries or checksums were synthesized by hand.
 At head `c825215b7c2f9d592d00343f1fde4cbec556b939`,
 [Security 48567532712](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48567532712)
 passed **4/4 jobs**: all three lockfile audits, product dependency/license/source
-policy and inventory, Linux/Windows Rust 1.95.0 minimal/all-target/all-feature
-checks, and the three-crate public API comparison against actual base `c001c29`.
+policy and inventory, Linux/Windows MSRV-labelled minimal/all-target/all-feature
+jobs (subject to the compiler-selection limitation recorded above), and the
+three-crate public API comparison against actual base `c001c29`. These historical
+job labels do not establish actual Rust 1.95 execution; the verified compiler-floor
+evidence is the combined `f9a826f` run above.
 [Contract/SDK 48567532827](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48567532827)
 passed **1/1**, including actual base compatibility and generated-client acceptance.
 

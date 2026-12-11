@@ -12,30 +12,43 @@ use apikit::{
     idempotency::IdempotencyPolicy,
     integrations::{
         coordination::CoordinationConfig,
+        fixtures::PostgresFixture,
         memory::{MemoryCacheConfig, MemoryCacheResource},
-        redis::{RedisCacheConfig, RedisCacheResource},
-        redis_coordination::{RedisCoordinationResource, RedisCoordinationStore},
-        sql::{PoolBudget, Postgres},
+        redis::RedisCacheConfig,
+        redis_coordination::RedisCoordinationResource,
+        sql::PoolBudget,
     },
     metrics::Metrics,
     prelude::*,
     rate_limit::RatePolicy,
+    secrets::{EnvironmentSecretProvider, SecretRef},
     traffic::{
         CoordinationBackend, IdempotencyRule, IdempotencyScope, KeyScope, RateRule, TrafficConfig,
         TrafficPolicy,
     },
-    Config, LifecycleConfig,
+    CacheAsideConfig, Config, LifecycleConfig,
 };
 use config::Settings;
 use orders_domain::{AdjustStock, AuditEntry, CatalogProduct, CreateOrder, Order, Product};
-use std::time::Duration;
+use resources::{
+    APPLICATION, CATALOG, DATABASE, FIXTURE_OWNER, FIXTURE_READY, IDEMPOTENCY, LAYERED, LOCAL,
+    QUOTA, REDIS, TARGET,
+};
+use std::{sync::Arc, time::Duration};
 
 /// Construction is offline. Native adapters begin I/O only when APIKit starts
 /// resources; normal server startup never creates schema or seed data.
 pub fn application(settings: Settings) -> Api {
+    let settings = if settings.isolated && settings.fixture_scope.is_none() {
+        settings.for_factory()
+    } else {
+        settings
+    };
     let metrics = Metrics::new(64).expect("finite static metrics catalog");
-    let mut database = Postgres::from_env(
-        "ORDER_DATABASE_URL",
+    let infrastructure =
+        Infrastructure::new(Arc::new(EnvironmentSecretProvider)).with_metrics(metrics.clone());
+    let mut database = infrastructure.postgres(
+        SecretRef::parse("env:ORDER_DATABASE_URL").expect("static reference"),
         PoolBudget {
             max_connections: 8,
             min_connections: 0,
@@ -43,8 +56,8 @@ pub fn application(settings: Settings) -> Api {
             idle_timeout: Duration::from_secs(30),
         },
     );
-    let mut redis = RedisCacheResource::from_env(
-        "ORDER_REDIS_URL",
+    let mut redis = infrastructure.redis(
+        SecretRef::parse("env:ORDER_REDIS_URL").expect("static reference"),
         RedisCacheConfig {
             connections: 16,
             connect_timeout: Duration::from_millis(750),
@@ -65,10 +78,22 @@ pub fn application(settings: Settings) -> Api {
         default_ttl: Duration::from_secs(600),
         max_inflight: 64,
     };
-    let quota = CoordinationBackend::resource::<RedisCoordinationStore>("quota");
-    let idempotency = CoordinationBackend::resource::<RedisCoordinationStore>("idempotency");
+    let quota = CoordinationBackend::from_key(&QUOTA);
+    let idempotency = CoordinationBackend::from_key(&IDEMPOTENCY);
     let namespace = settings.namespace.clone();
-    let api = Api::new("Orders and inventory reference")
+    let mut application_resource = APPLICATION
+        .spec(resources::ApplicationResource {
+            settings: settings.clone(),
+            metrics,
+        })
+        .depends_on_key(&DATABASE)
+        .depends_on_key(&CATALOG)
+        .health_timeout(Duration::from_secs(1));
+    if settings.isolated {
+        application_resource = application_resource.depends_on_key(&FIXTURE_READY);
+    }
+    let api = infrastructure
+        .api("Orders and inventory reference")
         .version("1.0.0")
         .path_versioning()
         .config(Config {
@@ -93,32 +118,19 @@ pub fn application(settings: Settings) -> Api {
             healthy_threshold: 2,
         })
         .isolated_test_environment(settings.isolated)
-        .authenticator(authentication::authenticator())
-        .metrics(metrics.clone())
+        .authenticator(authentication::authenticator(&infrastructure))
         .schema_validation(SchemaValidation::new(256 * 1024))
-        .resource(ResourceSpec::new(
-            "target-guard",
-            resources::TargetGuard(settings.allow_test),
-        ))
+        .resource_key(&TARGET, resources::TargetGuard(settings.allow_test))
         .resource(
-            ResourceSpec::new("database", database)
-                .depends_on("target-guard")
+            DATABASE
+                .spec(database)
+                .depends_on_key(&TARGET)
                 .health_timeout(Duration::from_secs(1)),
         )
         .resource(
-            ResourceSpec::new(
-                "fixture-cleanup",
-                resources::FixtureCleanup {
-                    schema: settings.schema.clone(),
-                    enabled: settings.isolated,
-                },
-            )
-            .depends_on("database")
-            .health_timeout(Duration::from_secs(1)),
-        )
-        .resource(
-            ResourceSpec::new("redis", redis)
-                .depends_on("target-guard")
+            REDIS
+                .spec(redis)
+                .depends_on_key(&TARGET)
                 .health_timeout(Duration::from_secs(1))
                 .recovery_timeout(Duration::from_secs(3))
                 .automatic_recovery(RecoveryPolicy {
@@ -127,8 +139,8 @@ pub fn application(settings: Settings) -> Api {
                     max_attempts: 10,
                 }),
         )
-        .resource(ResourceSpec::new(
-            "catalog-local",
+        .resource_key(
+            &LOCAL,
             MemoryCacheResource(MemoryCacheConfig {
                 capacity_bytes: 1024 * 1024,
                 max_key_bytes: 512,
@@ -136,45 +148,38 @@ pub fn application(settings: Settings) -> Api {
                 ttl: Duration::from_secs(2),
                 tti: None,
             }),
-        ))
+        )
+        .resource(infrastructure.layered_cache(&LAYERED, &LOCAL, &REDIS))
         .resource(
-            ResourceSpec::new(
-                "quota",
-                RedisCoordinationResource::new(
-                    "redis",
-                    format!("{namespace}-quota"),
-                    coordination.clone(),
+            infrastructure
+                .cache_aside(&CATALOG, &LAYERED, CacheAsideConfig::default())
+                .expect("static cache configuration"),
+        )
+        .resource(
+            QUOTA
+                .spec(
+                    RedisCoordinationResource::new(
+                        REDIS.name(),
+                        format!("{namespace}-quota"),
+                        coordination.clone(),
+                    )
+                    .acknowledge_noeviction(),
                 )
-                .acknowledge_noeviction(),
-            )
-            .depends_on("redis"),
+                .depends_on_key(&REDIS),
         )
         .resource(
-            ResourceSpec::new(
-                "idempotency",
-                RedisCoordinationResource::new(
-                    "redis",
-                    format!("{namespace}-orders"),
-                    coordination,
+            IDEMPOTENCY
+                .spec(
+                    RedisCoordinationResource::new(
+                        REDIS.name(),
+                        format!("{namespace}-orders"),
+                        coordination,
+                    )
+                    .acknowledge_noeviction(),
                 )
-                .acknowledge_noeviction(),
-            )
-            .depends_on("redis"),
+                .depends_on_key(&REDIS),
         )
-        .resource(
-            ResourceSpec::new(
-                "application",
-                resources::ApplicationResource {
-                    settings: settings.clone(),
-                    metrics,
-                },
-            )
-            .depends_on("database")
-            .depends_on("fixture-cleanup")
-            .depends_on("redis")
-            .depends_on("catalog-local")
-            .health_timeout(Duration::from_secs(1)),
-        )
+        .resource(application_resource)
         .traffic(
             TrafficConfig::new(namespace).principal_rate_limit(RateRule::new(
                 quota,
@@ -184,8 +189,23 @@ pub fn application(settings: Settings) -> Api {
             )),
         );
 
+    let api = if let Some(scope) = settings.fixture_scope {
+        let (owner, setup) = PostgresFixture::new(DATABASE.name(), scope)
+            .acknowledge_disposable_database()
+            .setup_sql(include_str!("../../migrations/0001_orders.sql"))
+            .setup_sql(orders_domain::SEED_SQL)
+            .resources(FIXTURE_OWNER.name(), FIXTURE_READY.name());
+        api.resource(owner).resource(setup)
+    } else {
+        api
+    };
+
+    let product_reads =
+        RoutePolicy::new().authorization(authentication::policy("products:read", false));
+    let order_reads =
+        RoutePolicy::new().authorization(authentication::policy("orders:read", false));
     let api = api
-        .route_authorized(
+        .route_with_policy(
             endpoint::<CursorPage<Product>>(
                 HttpMethod::Get,
                 "/v1/products",
@@ -200,10 +220,10 @@ pub fn application(settings: Settings) -> Api {
                 )
                 .query(apikit::request_schema::<queries::ProductQuery>()),
             ),
-            authentication::policy("products:read", false),
+            &product_reads,
             handlers::products,
         )
-        .route_authorized(
+        .route_with_policy(
             endpoint::<Product>(
                 HttpMethod::Get,
                 "/v1/products/{id}",
@@ -211,10 +231,10 @@ pub fn application(settings: Settings) -> Api {
                 "getProduct",
                 "Read authoritative product stock",
             ),
-            authentication::policy("products:read", false),
+            &product_reads,
             handlers::product,
         )
-        .route_authorized(
+        .route_with_policy(
             endpoint::<CatalogProduct>(
                 HttpMethod::Get,
                 "/v1/catalog/{id}",
@@ -222,7 +242,7 @@ pub fn application(settings: Settings) -> Api {
                 "getCatalogProduct",
                 "Read metadata through local and distributed cache; stock is excluded",
             ),
-            authentication::policy("products:read", false),
+            &product_reads,
             handlers::catalog,
         )
         .route_authorized_with_traffic(
@@ -254,7 +274,8 @@ pub fn application(settings: Settings) -> Api {
             )),
             handlers::create_order,
         )
-        .route_authorized(
+        .request_header::<handlers::OrderKey>(HttpMethod::Post, "/v1/orders")
+        .route_with_policy(
             endpoint::<CursorPage<Order>>(
                 HttpMethod::Get,
                 "/v1/orders",
@@ -269,10 +290,10 @@ pub fn application(settings: Settings) -> Api {
                 )
                 .query(apikit::request_schema::<queries::PageParams>()),
             ),
-            authentication::policy("orders:read", false),
+            &order_reads,
             handlers::orders,
         )
-        .route_authorized(
+        .route_with_policy(
             endpoint::<Order>(
                 HttpMethod::Get,
                 "/v1/orders/{id}",
@@ -280,7 +301,7 @@ pub fn application(settings: Settings) -> Api {
                 "getOrder",
                 "Read an order within the verified tenant",
             ),
-            authentication::policy("orders:read", false),
+            &order_reads,
             handlers::order,
         )
         .route_authorized(

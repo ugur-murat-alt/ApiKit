@@ -76,6 +76,43 @@ impl RequestLimits {
     }
 }
 
+/// Reusable route configuration resolved by the existing request coordinator.
+/// Endpoint access remains explicit; authorization cannot make a public route
+/// protected implicitly or relax an existing profile. Cloning occurs at build
+/// time and does not introduce a policy resolver on the request path.
+#[derive(Clone, Default)]
+pub struct RoutePolicy {
+    pub(crate) limits: RequestLimits,
+    pub(crate) authorization: Option<apikit_core::identity::AuthorizationPolicy>,
+    #[cfg(feature = "traffic")]
+    pub(crate) traffic: crate::traffic::TrafficPolicy,
+}
+
+impl RoutePolicy {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn limits(mut self, limits: RequestLimits) -> Self {
+        self.limits = limits;
+        self
+    }
+
+    pub fn authorization(
+        mut self,
+        authorization: apikit_core::identity::AuthorizationPolicy,
+    ) -> Self {
+        self.authorization = Some(authorization);
+        self
+    }
+
+    #[cfg(feature = "traffic")]
+    pub fn traffic(mut self, traffic: crate::traffic::TrafficPolicy) -> Self {
+        self.traffic = traffic;
+        self
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BudgetScope {
     Global,

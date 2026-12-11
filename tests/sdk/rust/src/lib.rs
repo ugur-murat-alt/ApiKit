@@ -19,6 +19,18 @@ mod tests {
             let all = default_api::list_products(&config).await.unwrap();
             assert!(all.iter().any(|product| product.id == 1));
 
+            let echoed = default_api::contract_echo(&config, "rust_sdk", Some("abc_123"), Some("desc"), Some("full")).await.unwrap();
+            assert_eq!(echoed.label, "rust_sdk");
+            assert!(echoed.cursor_present);
+            assert_eq!(echoed.sort, "desc");
+            assert_eq!(echoed.mode, "full");
+            let omitted = default_api::contract_echo(&config, "rust_sdk", None, None, None).await.unwrap();
+            assert!(!omitted.cursor_present);
+            assert_eq!(omitted.sort, "asc");
+            assert_eq!(omitted.mode, "compact");
+            assert_problem(default_api::contract_echo(&config, "invalid label", None, None, None).await.unwrap_err(), 400, "invalid_request_header");
+            assert_problem(default_api::contract_echo(&config, "rust_sdk", None, None, Some("invalid")).await.unwrap_err(), 400, "invalid_request_header");
+
             let input = serde_json::from_value(json!({"id":2,"name":"Rust SDK item"})).unwrap();
             let created = default_api::create_product(&config, input).await.unwrap();
             assert_eq!(created.id, 2);

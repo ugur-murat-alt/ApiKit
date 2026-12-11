@@ -199,6 +199,8 @@ async fn dev(launch: &Launch, args: &DevArgs, shutdown: &mut Shutdown) -> Result
         poll: Duration::from_millis(args.poll_ms),
         dirty: false,
         last_change: Instant::now(),
+        pending: BTreeSet::new(),
+        full_selection: true,
     };
     let mut cycle = 0;
     loop {
@@ -295,10 +297,20 @@ pub(super) async fn stop_server(
     child: &mut Child,
     grace: Duration,
 ) -> Result<&'static str, LaunchError> {
+    stop_process(child, grace, true).await
+}
+
+/// An interrupted measurement harness exits nonzero after unwinding its own
+/// process owners. Its caller retains the original failed/interrupted outcome.
+pub(super) async fn stop_process(
+    child: &mut Child,
+    grace: Duration,
+    require_success: bool,
+) -> Result<&'static str, LaunchError> {
     if let Some(status) = child.try_wait().map_err(|_| {
         LaunchError::runtime("dev_cleanup_failed", "could not inspect application exit")
     })? {
-        return clean_exit(status);
+        return clean_exit(status, require_success);
     }
     #[cfg(unix)]
     if let Some(id) = child.id() {
@@ -312,7 +324,7 @@ pub(super) async fn stop_server(
             .kill_on_drop(true);
         let _ = tokio::time::timeout(Duration::from_secs(1), signal.status()).await;
         if let Ok(Ok(status)) = tokio::time::timeout(grace, child.wait()).await {
-            return clean_exit(status);
+            return clean_exit(status, require_success);
         }
     }
     #[cfg(not(unix))]
@@ -341,9 +353,11 @@ pub(super) async fn stop_server(
     }
 }
 
-fn clean_exit(status: ExitStatus) -> Result<&'static str, LaunchError> {
+fn clean_exit(status: ExitStatus, require_success: bool) -> Result<&'static str, LaunchError> {
     if status.success() {
         Ok("graceful")
+    } else if !require_success {
+        Ok("stopped_after_signal")
     } else {
         Err(LaunchError::runtime(
             "dev_cleanup_failed",
