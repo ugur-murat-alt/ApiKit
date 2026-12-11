@@ -2,8 +2,7 @@ use crate::config::{require_loopback, valid_schema, Settings};
 use apikit::{
     integrations::{
         cache::CacheAside, fixtures::PostgresFixtureHandle, layered::LayeredCache,
-        memory::MemoryCache, redis::RedisCache,
-        redis_coordination::RedisCoordinationStore,
+        memory::MemoryCache, redis::RedisCache, redis_coordination::RedisCoordinationStore,
     },
     metrics::{Metrics, OperationKind, OperationMetrics},
     prelude::*,

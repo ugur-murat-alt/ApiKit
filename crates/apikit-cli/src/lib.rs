@@ -529,7 +529,8 @@ async fn execute(
                     error.diagnostics(),
                 );
             }
-            let (suite, _services) = match merge_fixture_file(suite, fixtures.as_deref(), services) {
+            let (suite, _services) = match merge_fixture_file(suite, fixtures.as_deref(), services)
+            {
                 Ok(parts) => parts,
                 Err(error) => {
                     return fail_diagnostics(

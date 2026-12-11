@@ -13,7 +13,7 @@
       ]
     },
     "apikit_infrastructure": {
-      "code_lines": 1199,
+      "code_lines": 1198,
       "files": [
         {
           "code_lines": 21,
@@ -72,11 +72,11 @@
           "sha256": "340623c3c5967eb67ce82188361da81a60f5853b090a6bd96c81751635a49b83"
         },
         {
-          "code_lines": 108,
+          "code_lines": 107,
           "excluded_trailing_test_lines": 0,
           "path": "apikit-app/src/resources.rs",
-          "physical_lines": 122,
-          "sha256": "8435b0d09b991da5578dd37b39d39aaffac9c70429724655b98a94210893ba02"
+          "physical_lines": 121,
+          "sha256": "4f86aad5e3ff0fa712d13c9cf61451687711874360dc1467d87e61e51ca2d147"
         }
       ]
     },
@@ -277,12 +277,12 @@
     }
   },
   "comparison": {
-    "apikit_infrastructure_lines": 1199,
+    "apikit_infrastructure_lines": 1198,
     "arithmetic_80_percent_threshold_met": false,
     "axum_infrastructure_lines": 1440,
-    "infrastructure_reduction_percent": 16.74,
+    "infrastructure_reduction_percent": 16.81,
     "shared_business_lines_counted_for_each": 628,
-    "total_runtime_reduction_percent": 11.65,
+    "total_runtime_reduction_percent": 11.7,
     "verdict_reason": "Source size is measured honestly, but unequal framework/tooling/lifecycle scope prevents treating a numerical ratio alone as the roadmap acceptance result. The same owned-server acceptance is required for the explicitly bounded common profile.",
     "whole_product_target_verdict": "not_established"
   },

@@ -47,12 +47,12 @@ Independent historical results were 1,333 / 1,440 (7.43%, #20), 1,272 / 1,440
 
 | Application-written runtime source | APIKit | Raw Axum |
 |---|---:|---:|
-| Infrastructure | 1,199 | 1,440 |
+| Infrastructure | 1,198 | 1,440 |
 | Shared business logic and schema, counted equally | 628 | 628 |
-| Total runtime source | 1,827 | 2,068 |
+| Total runtime source | 1,826 | 2,068 |
 
-The arithmetic infrastructure reduction is **16.74%**; including the identical
-business code gives **11.65%**. The **80% target is not met** by this source measurement.
+The arithmetic infrastructure reduction is **16.81%**; including the identical
+business code gives **11.70%**. The **80% target is not met** by this source measurement.
 The scope differences below prevent treating this ratio as complete framework
 equivalence, developer-time savings or runtime performance. Exact candidate
 acceptance is pending combined CI.

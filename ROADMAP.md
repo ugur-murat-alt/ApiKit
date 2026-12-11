@@ -1,6 +1,6 @@
 # APIKit roadmap
 
-**Combined candidate:** preserve ADR 0020/0021/0022 in one source tree, including typed fixture dependencies and real-time routes composed with RoutePolicy and typed headers. Reference infrastructure is provisionally 1,199 vs 1,440 lines (16.74%); shared business code is unchanged at 628 lines. Formatting/measurement and all execution gates must confirm this candidate. The >=80% and runtime performance targets remain unproven.
+**Combined candidate:** preserve ADR 0020/0021/0022 in one source tree, including typed fixture dependencies and real-time routes composed with RoutePolicy and typed headers. Reference infrastructure is provisionally 1,198 vs 1,440 lines (16.81%); shared business code is unchanged at 628 lines. Formatting/measurement and all execution gates must confirm this candidate. The >=80% and runtime performance targets remain unproven.
 
 ## Integration of PRs #21, #22, #23 and #24
 

@@ -157,7 +157,9 @@ impl PostgresFixture {
                 scripts: self.scripts,
             },
         )
-        .depends_on_key(&crate::core::ResourceKey::<PostgresFixtureHandle>::named(owner_name));
+        .depends_on_key(&crate::core::ResourceKey::<PostgresFixtureHandle>::named(
+            owner_name,
+        ));
         (owner, setup)
     }
 }

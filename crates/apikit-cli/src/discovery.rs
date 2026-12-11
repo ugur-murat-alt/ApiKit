@@ -29,7 +29,8 @@ pub(crate) fn extend(
             #[cfg(any(feature = "websocket", feature = "sse"))]
             let exchange = _services.exchanges.get(&case.id);
             #[cfg(any(feature = "websocket", feature = "sse"))]
-            let write_required = write_required || exchange.is_some_and(crate::RealtimeExchange::requires_write);
+            let write_required =
+                write_required || exchange.is_some_and(crate::RealtimeExchange::requires_write);
             let entry = json!({
                 "id": case.id, "method": case.request.method,
                 // Never disclose query values, concrete identifiers, body/header

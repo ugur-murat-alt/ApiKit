@@ -169,10 +169,9 @@ fn authenticated_request(path: &str) -> RequestSpec {
             env: "APIKIT_REALTIME_KEY".into(),
         },
     );
-    request.headers.insert(
-        "x-client-version".into(),
-        HeaderSource::Literal("1".into()),
-    );
+    request
+        .headers
+        .insert("x-client-version".into(), HeaderSource::Literal("1".into()));
     request
 }
 
@@ -181,10 +180,9 @@ async fn main() -> std::process::ExitCode {
     let mut missing_header = authenticated_request("/v1/notifications");
     missing_header.headers.remove("x-client-version");
     let mut invalid_header = authenticated_request("/v1/notifications");
-    invalid_header.headers.insert(
-        "x-client-version".into(),
-        HeaderSource::Literal("2".into()),
-    );
+    invalid_header
+        .headers
+        .insert("x-client-version".into(), HeaderSource::Literal("2".into()));
     let suite = TestSuite::new()
         .case(TestFixture::new(
             "echo",

@@ -1,5 +1,7 @@
 # APIKit verification
 
+The first combined candidate `c3d8f2c` failed the existing formatting gates in [Rust CI](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48685881166), [reference](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48685881150) and [performance](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48685881149). Imported the actual runner rustfmt diffs and reference correction bytes with SHA-256 verification; the regenerated reference measurement is 1,198 / 1,440 infrastructure lines (16.81%), 628 shared business lines and 11.70% total runtime-source reduction. The failed runs remain failed; the new exact revision needs full CI.
+
 **Combined revision status:** pending CI. Source heads: #21 e72e07e, #22 8e752e8, #23 b32c9d2, #24 c631a3e. All five workflows on each independent head succeeded; none proves the combined revision. Reference provisional measurement: 1,199 infrastructure lines vs 1,440 raw Axum, 628 shared business lines, 16.74% infrastructure and 11.65% total source reduction. Existing lock, format, MSRV, security, contract/SDK, reference Redis/Valkey, realtime loopback, template and performance gates are retained. CI must validate the measurement and source formatting. No combined throughput, P99 or production-readiness claim is made.
 
 ## Integration of PRs #21, #22, #23 and #24
