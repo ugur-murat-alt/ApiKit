@@ -134,6 +134,19 @@ native/bundled sources; a passing SPDX check is not a legal distribution opinion
 The schema graph's [`borrow-or-share 0.2.4` manifest](https://docs.rs/crate/borrow-or-share/0.2.4/source/Cargo.toml.orig)
 declares `MIT-0` (MIT No Attribution). That exact package/version has a narrow
 license exception; `MIT-0` is not enabled for arbitrary future dependencies.
+On 2026-12-12 the product owner approved a narrow exception for
+`tiny-keccak@2.0.2` (CC0-1.0), introduced through the optional OpenDAL S3
+dependency chain (ADR 0027). This is the compile-time `const-random-macro`
+dependency, not a new APIKit signer. CC0 permits commercial copying,
+modification and distribution but does not grant patent or trademark rights;
+see the [CC0 terms](https://creativecommons.org/publicdomain/zero/1.0/legalcode).
+Keep the upstream license text and applicable notices with distribution
+materials. This approval accepts the exact package/version, not CC0 generally,
+and does not change APIKit's MIT OR Apache-2.0 license. A version change
+requires a fresh license review. No advisory, source, dependency ban or
+security check is waived. The original failed license check remains recorded;
+a fresh native license check is required on the integrated candidate.
+
 Unused `Apache-2.0 WITH LLVM-exception` and `OpenSSL` allowances were removed after
 the initial supported-target inventory showed neither expression was required.
 
@@ -192,9 +205,9 @@ The S3 graph is absent from default and contract-only facade dependency trees;
 the independent feature-isolation check covers those states and enabled
 composition. Existing Rust 1.95.0, license, advisory and public API checks are
 unchanged. Lockfile/source presence is not proof of a successful MSRV or audit
-run: consult VERIFICATION for actual executed checks and limitations. No
-dependency exception, advisory suppression, package publication or license
-change is introduced by this adapter.
+run: consult VERIFICATION for actual executed checks and limitations. The only subsequent license-policy change is the explicitly approved exact-version
+CC0 exception documented above. No advisory suppression, package publication
+or change to APIKit's own license is introduced by this adapter.
 
 ## Public API and compiler warnings
 

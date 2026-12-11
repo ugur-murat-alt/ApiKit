@@ -1,5 +1,20 @@
 # APIKit verification
 
+## Object storage license decision — 2026-12-12
+
+The product owner explicitly approved the exact package
+`tiny-keccak@2.0.2` for its CC0-1.0 license. `deny.toml` now contains that
+narrow license exception only; the general allow list and all existing
+advisory, source, ban, security, compatibility and test gates remain intact.
+APIKit's own license and the provider implementation/dependency locks are
+unchanged. The prior root cargo-deny failure below remains historical
+evidence, not a success. This policy/documentation commit has no new native
+cargo-deny or remote CI result. To conserve the limited CI budget, the draft
+source PR does not request a separate CI cycle; the integrated PR must
+execute the full existing gates, including the native license check and
+real S3 fixture, without skipping CI. Do not treat this approval as a test
+pass or merge authorization.
+
 ## Bounded optional object storage — ADR 0027 (2026-12-11)
 
 Base main: merged PR #30,

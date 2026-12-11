@@ -192,6 +192,21 @@ the existing API-key verifier, typed header, request lifecycle, ResourceKey,
 factory test runner, isolation attestation and write opt-in. Its first-page
 HTTP list does not pretend to serialize the opaque Rust cursor.
 
+## Product-owner license decision (2026-12-12)
+
+The original root license audit rejected the mandatory transitive
+`tiny-keccak 2.0.2` package's CC0-1.0 declaration. The product owner approved
+accepting that exact version through cargo-deny's per-package license
+exception. The selected OpenDAL adapter, lockfiles, package licenses and
+APIKit's MIT OR Apache-2.0 license are unchanged. CC0 is not added to the
+global allow list. The review acknowledges CC0's lack of an express patent
+or trademark license; retain the upstream license text and applicable
+notices. See [supply-chain policy](../SUPPLY-CHAIN.md) and the
+[original dependency evidence](../evidence/object-storage-dependencies.json).
+Future versions require review. The policy decision is not evidence of a
+passing native audit: retain the original failure and rerun the existing
+license/security and integration gates on the actual integrated candidate.
+
 ## Verification and acceptance
 
 Focused tests cover identity/tenant and path boundaries, size/chunk/length

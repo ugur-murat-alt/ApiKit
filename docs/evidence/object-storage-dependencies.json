@@ -465,5 +465,14 @@
     "const-random",
     "const-random-macro",
     "tiny-keccak 2.0.2"
-  ]
+  ],
+  "subsequent_product_owner_decision": {
+    "date": "2026-12-12",
+    "crate": "tiny-keccak@2.0.2",
+    "license": "CC0-1.0",
+    "decision": "approved exact-version cargo-deny license exception",
+    "scope": "license only; no global CC0 allowance, advisory exception, package license change or APIKit license change",
+    "previous_observation_preserved": true,
+    "revalidation": "pending native license check and full integrated CI"
+  }
 }
