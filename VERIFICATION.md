@@ -3,8 +3,10 @@
 ## ADR 0025 — typed events and signed webhooks
 
 Base: merged PR #25, `b6eeae77c85f192439965b034d48ddf2de820f8a`.
-Branch: `feat/events-webhooks`. Current-candidate execution is **pending GitHub
-CI**; the historical results below do not verify this increment.
+Branch: `feat/events-webhooks`. Exact current-candidate workflow results are
+recorded in [PR #28](https://github.com/ugur-murat-alt/ApiKit/pull/28); historical
+results below do not verify a later revision. Each correction must pass the
+existing GitHub CI gates on its own commit.
 
 The existing CI now covers independent `events`/`webhooks` feature builds and
 regressions, application task-capacity/ownership/drain behavior, the actual CLI
@@ -15,8 +17,9 @@ contract/SDK and performance gates remain enabled.
 Local work used source review, rustfmt and Cargo's `update --workspace` to
 generate the lockfile. No local Cargo compile/check/test/Clippy or benchmark
 execution is claimed. Root resolution adds the official Standard Webhooks
-library and its dependencies; benchmark/reference resolutions retain their
-existing selected packages. Exact workflow results belong to the candidate
+library and its dependencies. Benchmark feature forwarding adds the same
+dependency slice; the reference resolution retains its selected packages.
+Exact workflow results belong to the candidate
 commit and PR evidence, not to source inspection or lock generation.
 
 This is a bounded, optional capability slice. It makes no production-readiness,
@@ -33,6 +36,17 @@ the benchmark lock through Cargo. Root source/format, reference source, Linux
 MSRV and dependency gates passed in this run; remaining checks were still
 running when this correction was prepared. This failed run is not current-head
 verification.
+
+### Follow-up candidate `033b3b4`
+
+The [Linux HTTP runtime job](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48767766720/job/149924052186)
+passed its default and all-feature tests, including the event/webhook lifecycle
+regressions, then failed strict Clippy because Rust 1.100 deprecates
+`AtomicU64::fetch_update`. Replace it with `try_update`, already used by the
+existing metrics implementation and available at the supported Rust 1.95
+minimum. Saturating accounting and relaxed memory ordering remain unchanged;
+no lint is suppressed. Security/MSRV, contract/SDK and reference workflows
+passed on this revision. These results do not substitute for final-head CI.
 
 ## Product candidate verification and target-policy integration (#25 / #26)
 
