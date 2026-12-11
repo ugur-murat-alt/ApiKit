@@ -129,7 +129,7 @@ pub struct AppTasks {
 struct AppTaskState {
     supervisor: Option<TaskSupervisor>,
     report: TaskReport,
-    #[cfg(feature = "jobs")]
+    #[cfg(any(feature = "jobs", feature = "outbox"))]
     admission_closed: CancellationToken,
 }
 
@@ -139,7 +139,7 @@ impl AppTasks {
             inner: Arc::new(Mutex::new(AppTaskState {
                 supervisor: Some(TaskSupervisor::with_owner("application", capacity)?),
                 report: TaskReport::default(),
-                #[cfg(feature = "jobs")]
+                #[cfg(any(feature = "jobs", feature = "outbox"))]
                 admission_closed: CancellationToken::new(),
             })),
         })
@@ -182,14 +182,14 @@ impl AppTasks {
 
     pub(crate) fn close_admission(&self) {
         let mut inner = self.inner.lock().unwrap_or_else(|error| error.into_inner());
-        #[cfg(feature = "jobs")]
+        #[cfg(any(feature = "jobs", feature = "outbox"))]
         inner.admission_closed.cancel();
         if let Some(supervisor) = &mut inner.supervisor {
             supervisor.close();
         }
     }
 
-    #[cfg(feature = "jobs")]
+    #[cfg(any(feature = "jobs", feature = "outbox"))]
     pub(crate) fn admission_closed_token(&self) -> CancellationToken {
         self.inner
             .lock()
@@ -283,10 +283,25 @@ pub struct AppState {
     jobs: Option<crate::jobs::JobsHandle>,
     #[cfg(feature = "events")]
     events: Option<crate::events::LocalEventBus>,
+    #[cfg(feature = "outbox")]
+    outbox: Option<crate::outbox::OutboxHandle>,
     #[cfg(feature = "traffic")]
     traffic: Arc<crate::traffic::TrafficHandles>,
 }
 impl AppState {
+    #[cfg(feature = "outbox")]
+    pub fn outbox(&self) -> Option<&crate::outbox::OutboxHandle> {
+        self.outbox.as_ref()
+    }
+    /// Explicit application-owned activation, for example from an authorized
+    /// isolated fixture operation. Merely extracting state never starts workers.
+    #[cfg(feature = "outbox")]
+    pub fn start_outbox(&self) -> Result<(), crate::outbox::OutboxError> {
+        self.outbox
+            .as_ref()
+            .ok_or(crate::outbox::OutboxError::NotStarted)?
+            .start(&self.tasks)
+    }
     /// The optional process-local queue shares this application's task owner.
     #[cfg(feature = "jobs")]
     pub fn jobs(&self) -> Option<&crate::jobs::JobsHandle> {
@@ -392,6 +407,8 @@ pub struct Api {
     jobs: Option<crate::jobs::Jobs>,
     #[cfg(feature = "events")]
     events: Option<crate::events::LocalEventBus>,
+    #[cfg(feature = "outbox")]
+    outbox: Option<crate::outbox::Outbox>,
     #[cfg(feature = "webhooks")]
     webhooks: Vec<crate::webhooks::WebhookContract>,
     #[cfg(feature = "schema-validation")]
@@ -422,6 +439,8 @@ impl Api {
             jobs: None,
             #[cfg(feature = "events")]
             events: None,
+            #[cfg(feature = "outbox")]
+            outbox: None,
             #[cfg(feature = "webhooks")]
             webhooks: Vec::new(),
             #[cfg(feature = "schema-validation")]
@@ -450,6 +469,15 @@ impl Api {
     #[cfg(feature = "events")]
     pub fn events(mut self, bus: crate::events::LocalEventBus) -> Self {
         self.events = Some(bus);
+        self
+    }
+
+    /// Bind an outbox store and its delivery contracts. Build/discovery perform
+    /// no claims or dispatch; explicitly call `RunningApi::start_outbox` to run
+    /// the bounded workers under this application's TaskSupervisor.
+    #[cfg(feature = "outbox")]
+    pub fn outbox(mut self, outbox: crate::outbox::Outbox) -> Self {
+        self.outbox = Some(outbox);
         self
     }
 
@@ -1307,6 +1335,10 @@ impl Api {
             .map(crate::events::LocalEventBus::inventory);
         #[cfg(not(feature = "events"))]
         let events: Option<serde_json::Value> = None;
+        #[cfg(feature = "outbox")]
+        let outbox = self.outbox.as_ref().map(crate::outbox::Outbox::inventory);
+        #[cfg(not(feature = "outbox"))]
+        let outbox: Option<serde_json::Value> = None;
         #[cfg(feature = "webhooks")]
         let webhooks = {
             let mut contracts = self.webhooks.clone();
@@ -1325,6 +1357,7 @@ impl Api {
             "features": crate::discovery::features(),
             "jobs": jobs,
             "events": events,
+            "outbox": outbox,
             "webhooks": webhooks,
             "policies": {
                 "global": {"timeout_ms": self.config.request_timeout.as_millis(),
@@ -1389,6 +1422,22 @@ impl Api {
                 .check()
                 .map_err(|_| AppError::Invalid("invalid event bus configuration".into()))?;
         }
+        #[cfg(feature = "outbox")]
+        if let Some(outbox) = &self.outbox {
+            outbox
+                .check()
+                .map_err(|_| AppError::Invalid("invalid outbox configuration".into()))?;
+            if !self
+                .graph
+                .inventory()
+                .iter()
+                .any(|entry| entry.name == outbox.resource_name())
+            {
+                return Err(AppError::Invalid(
+                    "outbox storage resource is not registered".into(),
+                ));
+            }
+        }
         // Every installed worker belongs to the same supervisor. Checking each
         // capability separately lets a valid-looking composition exceed it only
         // after resource I/O has started. Dynamic gRPC/realtime tasks use the
@@ -1407,11 +1456,19 @@ impl Api {
             .map_or(0, crate::events::LocalEventBus::worker_count);
         #[cfg(not(feature = "events"))]
         let event_workers = 0usize;
+        #[cfg(feature = "outbox")]
+        let outbox_workers = self
+            .outbox
+            .as_ref()
+            .map_or(0, crate::outbox::Outbox::worker_count);
+        #[cfg(not(feature = "outbox"))]
+        let outbox_workers = 0usize;
         let reserved = job_workers
             .saturating_add(event_workers)
+            .saturating_add(outbox_workers)
             .saturating_add(usize::from(self.health_polling.is_some()));
         if reserved > self.lifecycle.max_background_tasks {
-            let message = if job_workers > 0 && event_workers > 0 {
+            let message = if (job_workers > 0 && event_workers > 0) || outbox_workers > 0 {
                 "combined background workers exceed application task capacity"
             } else if job_workers > 0 {
                 "jobs: worker and health capacity exceeds application task capacity"
@@ -1944,6 +2001,23 @@ impl Api {
             }
             resources
         };
+        #[cfg(feature = "outbox")]
+        let resources = {
+            let mut resources = resources;
+            if let Some(outbox) = self.outbox {
+                match outbox.bind(&tasks, &resources.get().registry(), self.metrics.as_ref()) {
+                    Ok(handle) => resources.outbox = Some(handle),
+                    Err(_) => {
+                        return Err(build_failure(
+                            resources,
+                            AppError::Invalid("outbox resource binding failed".into()),
+                        )
+                        .await);
+                    }
+                }
+            }
+            resources
+        };
         if let Some(policy) = self.health_polling {
             if let Err(error) = tasks.supervise(resources.get().health_view(), policy) {
                 return Err(build_failure(resources, error).await);
@@ -2021,6 +2095,8 @@ impl Api {
             jobs: resources.jobs.clone(),
             #[cfg(feature = "events")]
             events: resources.events.clone(),
+            #[cfg(feature = "outbox")]
+            outbox: resources.outbox.clone(),
             #[cfg(feature = "traffic")]
             traffic: traffic_handles.clone(),
         };
@@ -2177,6 +2253,8 @@ struct OwnedResources {
     jobs: Option<crate::jobs::JobsHandle>,
     #[cfg(feature = "events")]
     events: Option<crate::events::LocalEventBus>,
+    #[cfg(feature = "outbox")]
+    outbox: Option<crate::outbox::OutboxHandle>,
 }
 
 impl OwnedResources {
@@ -2196,6 +2274,8 @@ impl OwnedResources {
             jobs: None,
             #[cfg(feature = "events")]
             events: None,
+            #[cfg(feature = "outbox")]
+            outbox: None,
         }
     }
 
@@ -2204,6 +2284,10 @@ impl OwnedResources {
     }
 
     async fn shutdown(mut self) -> Result<Vec<StopFailure>, AppError> {
+        #[cfg(feature = "outbox")]
+        if let Some(outbox) = &self.outbox {
+            outbox.close();
+        }
         #[cfg(feature = "jobs")]
         if let Some(jobs) = &self.jobs {
             jobs.close();
@@ -2342,6 +2426,24 @@ pub struct RunningApi {
 }
 
 impl RunningApi {
+    /// Observe retained outbox status. Reading this handle does not activate
+    /// workers, claim records or send any event/webhook.
+    #[cfg(feature = "outbox")]
+    pub fn outbox(&self) -> Option<&crate::outbox::OutboxHandle> {
+        self.resources.outbox.as_ref()
+    }
+
+    /// Explicitly activate the registered outbox once. `build`, `serve`, CLI
+    /// discovery/doctor and status never implicitly dispatch stored work.
+    #[cfg(feature = "outbox")]
+    pub fn start_outbox(&self) -> Result<(), crate::outbox::OutboxError> {
+        self.resources
+            .outbox
+            .as_ref()
+            .ok_or(crate::outbox::OutboxError::NotStarted)?
+            .start(&self.resources.tasks)
+    }
+
     /// Access jobs belonging to this process and this application instance.
     #[cfg(feature = "jobs")]
     pub fn jobs(&self) -> Option<&crate::jobs::JobsHandle> {

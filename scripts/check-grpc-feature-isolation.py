@@ -22,12 +22,13 @@ def is_grpc_dependency(name):
     return name == "prost" or name.startswith(("tonic", "prost-", "protoc-"))
 
 
-def require_graph(package, features, required=(), *, grpc=False, webhooks=False):
+def require_graph(package, features, required=(), *, grpc=False, webhooks=False, sql=False):
     packages = active_packages(package, features)
     unexpected = sorted(
         name for name in packages
         if (is_grpc_dependency(name) and not grpc)
         or (name == "standardwebhooks" and not webhooks)
+        or (name.startswith("sqlx") and not sql)
         or name.startswith("protoc-")
         or name in {"tonic-build", "tonic-prost-build", "prost-build"}
     )
@@ -44,6 +45,8 @@ def main():
     for package in ("apikit", "apikit-cli"):
         require_graph(package, "")
         require_graph(package, "jobs")
+        require_graph(package, "outbox")
+        require_graph(package, "outbox-postgres", {"sqlx", "sqlx-postgres"}, sql=True)
         require_graph(package, "grpc", {"tonic", "prost"}, grpc=True)
         require_graph(package, "grpc,jobs", {"tonic", "prost"}, grpc=True)
     require_graph("apikit", "events")

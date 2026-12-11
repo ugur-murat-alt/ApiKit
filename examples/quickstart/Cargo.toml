@@ -28,6 +28,7 @@ tower.workspace = true
 [features]
 realtime = ["apikit/websocket", "apikit/sse", "apikit/auth-api-key", "apikit-cli/websocket", "apikit-cli/sse"]
 jobs = ["apikit/jobs", "apikit-cli/jobs"]
+outbox-postgres = ["apikit/outbox-postgres", "apikit-cli/outbox-postgres"]
 events-webhooks = ["apikit/events", "apikit/webhooks"]
 grpc = ["apikit/grpc", "apikit/auth-api-key", "apikit-cli/grpc", "dep:tonic", "dep:tonic-prost", "dep:prost", "dep:futures-util", "dep:tonic-prost-build", "dep:protoc-bin-vendored"]
 
@@ -35,6 +36,11 @@ grpc = ["apikit/grpc", "apikit/auth-api-key", "apikit-cli/grpc", "dep:tonic", "d
 name = "realtime"
 path = "examples/realtime.rs"
 required-features = ["realtime"]
+
+[[example]]
+name = "transactional_outbox"
+path = "examples/transactional_outbox.rs"
+required-features = ["outbox-postgres"]
 
 [[example]]
 name = "jobs"

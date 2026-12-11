@@ -1,5 +1,18 @@
 # Feature inventory
 
+## Transactional outbox after PR #30 (ADR 0026)
+
+Default-disabled `outbox` and `outbox-postgres` add typed delivery records, an
+explicit storage protocol and native PostgreSQL implementation. The business
+change and outbox row share one SQLx transaction. Bounded workers use the
+existing TaskSupervisor, database leases/fences, persisted retry/outcome state
+and recovery. Dispatch requires explicit activation after build; discovery,
+health and bounded persisted status do not deliver work. Local queue admission
+is never promoted to durable acknowledgement. [OUTBOX](OUTBOX.md) and
+[ADR 0026](adr/0026-transactional-outbox.md) define conditional at-least-once
+delivery, duplicate/unknown outcomes and the receiver's idempotency boundary.
+Current-candidate verification remains separate from implementation status.
+
 ## Combined ADR 0023 / 0024 / 0025 candidate
 
 Native gRPC, jobs, events and signed webhooks share the existing resource/task
@@ -22,7 +35,8 @@ retain missed, inconclusive and unverified target outcomes.
 the existing application TaskSupervisor. Queue, workers, schedules and retained
 outcomes are bounded; registrations do not execute jobs. Delivery is volatile
 and process-local. Persistence is a separate explicit adapter boundary; no
-durable backend or Transactional Outbox is supplied. The Event Bus composes
+durable job backend is supplied. The separate ADR 0026 outbox does not change
+that volatile job contract. The Event Bus composes
 through ADR 0025. [JOBS](JOBS.md)
 defines scheduling, failure, overlap and CLI guarantees. Exact-head evidence
 remains in VERIFICATION, separately from capability implementation.
@@ -112,7 +126,7 @@ The measured 7.43% infrastructure-code reduction at that checkpoint did not meet
 | Observability | Partial | Bounded request/dependency catalogs, counters/active/outcomes/errors, histograms and cumulative P50/P95/P99 upper-bound estimates; SQL acquisition/transaction/pool, CacheAside hit/miss/store/invalidation, resilience attempts/state and finite traffic observations; optional Prometheus and OTel API instruments, shared OperationContext W3C context and explicit native span helper (ADR 0013) | No metrics server/global provider/exporter worker; raw-driver calls require explicit instrumentation; no exact rolling percentiles, CPU/RAM collector or performance claim |
 | Audit trail | Partial | Verified-principal actor factory preserving issuer/tenant boundaries, bounded vocabulary, default redaction/trace, v1 record/persistence contract, sink-free or trail-policy preparation (ADR 0020), fail-fast delivery and existing deadline/lifecycle ownership | Preparation is not delivery/durability; app persists inside its business transaction; retention, isolation and integrity remain app-owned; no default store, queue or retries |
 | Discovery / agent workflow | Implemented bounded slice | Versioned `Api::inventory` and `discover --json`: resources, actual compiled features, resolved policies, headers/OpenAPI schemas, typed jobs and runner fixtures; actionable check/doctor diagnostics | Static metadata is not health/coverage evidence; no runtime credentials or concrete test payloads; see ADRs 0021/0024 |
-| Embedded CLI / reports | Partial | `contract snapshot/breaking/sdk`, `discover/routes/check/doctor/health/openapi/call/trace/test/serve/migrate`, optional `jobs list/test/status`; additive v1 envelopes, stable exits, phase evidence; skipped/empty/unprobed outcomes stay incomplete | Business-rule correctness is not implied by status/schema checks; saved job status is explicitly non-live |
+| Embedded CLI / reports | Partial | `contract snapshot/breaking/sdk`, `discover/routes/check/doctor/health/openapi/call/trace/test/serve/migrate`, optional `jobs list/test/status` and `outbox list/status`; additive v1 envelopes, stable exits, phase evidence; skipped/empty/unprobed outcomes stay incomplete | Business-rule correctness is not implied by status/schema checks; saved job status is explicitly non-live; outbox status reads a bounded persisted snapshot without activating dispatch |
 | Fixture / response runner | Partial | Strict fixture v1, shared SecretProvider and legacy env flags, negative requests through real middleware, per-case factory, bounded isolated setup/teardown request steps, schema/header/JSON assertions and retained phase/cleanup evidence | Factory must select disposable resources; ADR 0021 supplies explicit PostgreSQL schema owner/setup with commit fencing; SQLite uses existing in-memory resources; arbitrary hooks/all-backend rollback are not supplied |
 | Local / live / changed / watch modes | Partial | Owned loopback; named authorized read-only live HTTP(S) with origin/path bounds, no redirect/proxy/retry; in-process trace; explicit complete changed map with full fallback; serial fresh-build watch/dev; accumulated content changes reuse the conservative selector | Production TLS/provider acceptance, remote writes, native file events, compiler-derived maps and outside-workspace watching |
 | CLI generator / build / dev / migrate | Implemented bounded slice | `new/add/generate`; minimal/SQL/enterprise profiles; exact Cargo-artifact build and owned dev reload; offline migration plan, read-only ledger status and explicitly confirmed dev/test apply via native SQLx | Generated-project customization beyond managed module files is app-owned; no production apply, down/reset or process-tree containment; bench delegates to the existing local harness |
@@ -126,7 +140,8 @@ The measured 7.43% infrastructure-code reduction at that checkpoint did not meet
 | Events / local publish-subscribe | Implemented bounded first slice; broader area partial | Opt-in typed versioned envelopes, explicit registered subscriptions, bounded atomic local fan-out admission, finite queue/consumer budgets, shared OperationContext/PrincipalContext and application TaskSupervisor; static discovery (ADR 0025) | Process-local queues; acceptance is not handler success; no automatic local retry/deduplication, durable replay, transaction coupling or exactly-once guarantee |
 | Webhooks | Implemented bounded first slice; broader area partial | Optional proven-library signing/raw-body verification, SecretProvider, existing managed HTTP egress and ResilienceManager, delivery outcomes and bounded receiver deduplication (ADR 0025) | Process-local delivery/dedup state; remote effects can be uncertain after timeout; production TLS/interoperability, persisted delivery ledger and transactional completion remain open |
 | External messaging adapters | Contract implemented; native adapters planned | Transport-neutral versioned event/envelope and explicit delivery contract reusable by optional integrations | No Kafka/NATS/RabbitMQ/Redis Streams driver, broker, consumer-offset store or distributed delivery guarantee is installed |
-| Transactional outbox / object storage | Planned | No transactional dispatcher or object-storage adapter | Separate transaction, delivery and lifecycle guarantees; next workstream |
+| Transactional outbox | Implemented bounded first slice; broader area partial | Optional typed records/storage contract, same-transaction native PostgreSQL insertion, bounded supervised consumers, lease/fencing, persisted delivery/retry/unknown state, restart recovery and completion-aware local/webhook destinations; static discovery and read-only persisted CLI status (ADR 0026) | Conditional at-least-once delivery; duplicates and uncertain effects possible; no exactly-once, global ordering, automatic retention/reconciliation or durable job scheduler; production HA/soak and matched performance/productivity remain unverified; [guide](OUTBOX.md) |
+| Object storage | Planned | No object-storage adapter | Explicit upload, access and lifecycle guarantees remain future work |
 | Plugin interface | Planned | No runtime plugin loader | Compile-time trait registration first |
 
 ## Workspace boundary

@@ -26,6 +26,8 @@ pub mod integrations;
 pub mod jobs;
 #[cfg(feature = "macros")]
 mod model;
+#[cfg(feature = "outbox")]
+pub mod outbox;
 mod pagination;
 mod policy;
 #[cfg(feature = "rate-limit")]

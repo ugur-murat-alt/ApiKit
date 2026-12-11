@@ -13,6 +13,8 @@ pub mod inputs;
 mod jobs;
 pub mod live;
 pub mod migration;
+#[cfg(feature = "outbox")]
+mod outbox;
 pub mod report;
 pub mod runner;
 pub mod selection;
@@ -98,6 +100,9 @@ enum Command {
     /// Discover registered jobs and test them through the application task owner.
     #[cfg(feature = "jobs")]
     Jobs(jobs::JobArgs),
+    /// Discover outbox configuration or read persisted delivery metadata.
+    #[cfg(feature = "outbox")]
+    Outbox(outbox::OutboxArgs),
     /// Inspect or explicitly apply configured SQLx migrations.
     Migrate(migration::MigrationArgs),
 }
@@ -662,6 +667,8 @@ async fn execute(
         Command::Test(args) => test(api, factory, suite, *args, services).await,
         #[cfg(feature = "jobs")]
         Command::Jobs(args) => jobs::execute(api, factory, args).await,
+        #[cfg(feature = "outbox")]
+        Command::Outbox(args) => outbox::execute(api, args).await,
         Command::Migrate(args) => migration::run(args, services.secret_provider.as_ref()).await,
     }
 }

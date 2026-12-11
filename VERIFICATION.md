@@ -1,5 +1,70 @@
 # APIKit verification
 
+## Transactional Outbox — candidate after PR #30
+
+Local verification date: 2026-12-11. Base main:
+`e07133b43df0f1213b2bb47bf697601711cdff04`; branch:
+`feat/transactional-outbox-20261211`. This section records the implementation
+before its single publication commit; it does not reuse the prior integration's
+CI results as evidence for the new source.
+
+Environment: Linux x86_64, Rust/Cargo 1.100.1, PostgreSQL 17.12 on a disposable
+loopback service with `fsync` and `synchronous_commit` enabled. Compilation used
+`CARGO_BUILD_JOBS=4 CARGO_PROFILE_DEV_DEBUG=0`; all Cargo commands used the
+committed lockfile. PostgreSQL fixtures created isolated schemas and removed
+them through the existing fixture lifecycle.
+
+| Executed local gate | Observed result |
+|---|---|
+| `cargo test --locked -p apikit -p apikit-cli --no-default-features --all-targets` | 255 passed; 1 explicitly ignored soak test |
+| `cargo test --locked -p apikit --no-default-features --features outbox --test outbox_runtime` | 12 passed |
+| `cargo test --locked --workspace --all-targets --all-features --no-fail-fast` | 734 passed; 27 explicitly ignored service/soak tests |
+| Real PostgreSQL tests from that final all-feature build: `postgres_service_smoke`, `postgres_service_transaction`, `sql_fixtures`, `outbox_postgres`, explicitly selecting `--ignored` | 20 passed, including all 13 new outbox tests |
+| Isolated CLI `outbox` library and integration test run | 58 library + 4 integration tests passed; these overlap the whole-workspace lane |
+| Built `quickstart --example transactional_outbox --features outbox-postgres`; `python3 scripts/verify-outbox.py --binary target/debug/examples/transactional_outbox` | Passed static commands, write opt-in rejection, 2 real CLI fixtures and end-to-end durable delivery/demo |
+| `cargo clippy --locked --workspace --all-targets --all-features -- -D warnings` | Passed |
+| `cargo fmt --all --check`, `git diff --check`, `cargo update --workspace --locked` | Passed; no lockfile change |
+| `python3 scripts/check-grpc-feature-isolation.py` | 16 dependency graphs passed; default and protocol-only outbox do not pull SQLx |
+
+The new PostgreSQL cases execute actual business/outbox commit and rollback,
+pre-commit invisibility, immutable deduplication, concurrent capacity and claims,
+lease renewal/expiry, stale fencing, cross-namespace/schema lease rejection,
+unknown/retry/exhaustion state, fresh-connection restart recovery, bounded
+retention, cancellation and existing typed transaction error precedence. The
+expiry regression waits on a real row lock before checking database time.
+Runtime tests distinguish volatile admission from completed handlers, exercise
+lost webhook responses, partial failures, panic/cancellation, partial task
+admission, aggregate jobs/events/outbox capacity, inert build/status and resource
+shutdown ordering. The example proves a receiver-side durable deduplication row
+and business effect before asserting persisted outbox acknowledgement.
+
+Development failures were fixed before the passing final runs: an initial
+PostgreSQL invocation could not reach a service started in a different execution
+session; the corrected gate owns service startup/tests/shutdown in one session.
+The first example smoke exposed a missing direct `fixture-database` dependency
+in its scoped resource; it was declared explicitly and the real smoke rerun.
+An intermediate all-feature capacity test used an invalid empty jobs definition;
+the fixture now registers an actual job. Strict Clippy rejected a manual
+divisibility expression; its standard-library equivalent was applied and both
+Clippy and whole-workspace tests rerun. None of these failed attempts is counted
+as a pass, and no assertion, quality gate or required service test was removed.
+
+The all-feature lane's 27 ignored cases include the 20 PostgreSQL cases executed
+separately above. The remaining 5 Redis/Valkey cases, 1 MySQL case and 1 lifecycle
+soak were not executed locally. Windows, actual Rust 1.95 MSRV, cargo-audit,
+cargo-deny/license checks, cargo-semver-checks, generated Rust/TypeScript SDK
+acceptance, the full orders reference deployment and performance/productivity
+benchmarks are also **unverified for this candidate**. Source inspection,
+unchanged dependency locks and passing Linux tests do not replace those gates.
+No performance, HA/failover or production acceptance claim is made.
+
+The existing PostgreSQL CI job now runs the real outbox tests and example;
+isolated feature coverage adds `outbox` and `outbox-postgres`. Existing gates
+remain enabled and unchanged in meaning. Remote exact-head CI results must be
+observed on the PR; this pre-publication record claims no remote pass and no
+budget-blocked job as successful. No intermediate publication or CI rerun was
+used for the local implementation work.
+
 ## Integration candidate — PRs #27, #28 and #29
 
 Base main: `b6eeae77c85f192439965b034d48ddf2de820f8a`.

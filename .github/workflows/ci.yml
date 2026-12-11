@@ -190,6 +190,12 @@ jobs:
       - run: cargo test --locked -p apikit --features postgres --test data_adapters postgres_service_transaction -- --ignored
       - name: Verify owned SQL fixture isolation and failure cleanup
         run: cargo test --locked -p apikit --features postgres --test sql_fixtures -- --ignored
+      - name: Verify transactional outbox atomicity, durable recovery and fenced ownership
+        run: cargo test --locked -p apikit --features outbox-postgres,webhooks,jobs --test outbox_postgres -- --ignored --test-threads=2
+      - name: Build the real PostgreSQL outbox example once
+        run: cargo build --locked -p quickstart --example transactional_outbox --features outbox-postgres
+      - name: Verify actual outbox storage, completed delivery and isolated CLI fixtures
+        run: python3 scripts/verify-outbox.py --binary target/debug/examples/transactional_outbox
   adapter-features:
     needs: source-checks
     runs-on: ubuntu-latest
@@ -199,6 +205,8 @@ jobs:
       matrix:
         features:
           - jobs
+          - outbox
+          - outbox-postgres
           - events
           - webhooks
           - grpc
@@ -252,6 +260,11 @@ jobs:
       - name: Run isolated jobs CLI contracts without feature unification
         if: ${{ matrix.features == 'jobs' }}
         run: cargo test --locked -p apikit-cli --no-default-features --features jobs --lib --test jobs
+      - name: Run isolated outbox runtime and read-only CLI contracts
+        if: ${{ matrix.features == 'outbox' }}
+        run: |
+          cargo test --locked -p apikit --no-default-features --features outbox --test outbox_runtime
+          cargo test --locked -p apikit-cli --no-default-features --features outbox --lib --test outbox
       - name: Run isolated event and webhook contracts
         if: ${{ matrix.features == 'events' || matrix.features == 'webhooks' }}
         run: cargo test --locked -p apikit --no-default-features --features "${{ matrix.features }}" --test events --test events_application --test webhooks --test event_webhook

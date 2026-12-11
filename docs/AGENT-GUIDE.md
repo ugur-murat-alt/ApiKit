@@ -42,6 +42,7 @@ The app factory must itself remain free of I/O, as for all existing static comma
 | `jobs` | Typed registered job definitions and explicit policies when installed; no payloads, results or execution evidence |
 | `events` | Installed local bus and its actual registered event names/versions, handlers and bounded delivery policies; null when absent |
 | `webhooks` | Explicit static sender/verifier declarations, format and limits; no destination URL/path, tenant, keys or delivery probe |
+| `outbox` | Installed storage resource, named destinations, bounded dispatch policy and explicit activation contract; null when absent, no payloads or delivery evidence |
 | `features` | All actual facade Cargo features and their `compiled` state; compilation alone does not mean runtime activation |
 | `runtime_configuration` | Installed authentication, CORS, metrics, schema validation, polling and isolation attestation |
 | `policies` | Application/profile/endpoint limits resolved by the real policy resolver; all applicable capacity scopes remain active; traffic rules when compiled |
@@ -80,6 +81,8 @@ The legacy top-level `error_code` and `hint` keep their meanings.
 | `AK_FIXTURE_INVALID`, `AK_FIXTURE_ROUTE` | Correct fixture version/IDs/checks or the concrete route selection |
 | `AK_EVENT_CONFIGURATION`, `AK_EVENT_TASK_CAPACITY` | Use a fresh valid bus for each app instance, correct typed handler registration and fit workers plus health polling into the shared task budget |
 | `AK_WEBHOOK_CONTRACT` | Correct invalid or duplicate static webhook declarations; names must be unique per direction |
+| `AK_OUTBOX_CONFIGURATION` | Register the typed storage resource and destinations; keep worker/batch/deadline bounds valid and apply migrations explicitly |
+| `AK_OUTBOX_NOT_CONFIGURED`, `AK_OUTBOX_STATUS_UNAVAILABLE` | Select the application's registered store and inspect storage/migration availability; status does not accept arbitrary DSNs or dispatch work |
 | `AK_HEALTH_UNPROBED` | Add a real adapter health probe; startup alone remains incomplete, exit 2 |
 | `AK_RESOURCE_START`, `AK_HEALTH_UNHEALTHY`, `AK_HEALTH_TIMEOUT` | Investigate the owned dependency and redacted logs |
 | `AK_CLEANUP_FAILED` | Confirm bounded cleanup before reusing disposable infrastructure; timeout is not rollback |
@@ -188,6 +191,29 @@ apply. `jobs status --report FILE` reads saved metadata and explicitly reports
 `live: false`. A new CLI invocation cannot read another process's volatile queue.
 For a live in-process view, use `RunningApi::jobs()` and its bounded snapshot.
 
+## Transactional outbox
+
+Use `apikit/outbox-postgres` for the real PostgreSQL adapter and
+`apikit-cli/outbox` for `outbox list` / `outbox status`. Start from
+`discover --json`; persist business SQL and `OutboxRecord` using the same
+native SQLx transaction. The [outbox guide](OUTBOX.md) documents retry,
+deduplication, lease/fencing and unknown outcomes. Do not use a local queue
+receipt as a durable delivery acknowledgement.
+
+`Api::build` creates an inert outbox handle. A serving application explicitly
+calls `RunningApi::start_outbox`; `doctor`, health and `outbox status` never do
+so. `outbox status --limit 50 --json` reads a bounded persisted snapshot from
+the registered resource, then shuts down. It accepts no arbitrary connection
+string and applies no migration. The status path is an operator capability,
+not an authenticated tenant API.
+
+Use existing isolated fixture tests with `--allow-write` for actual business
+transaction/receiver assertions. At-least-once conditions, finite exhaustion
+and receiver-side durable idempotency must be part of the acceptance case.
+The [PostgreSQL example](../examples/quickstart/examples/transactional_outbox.rs)
+uses this same lifecycle. Current-candidate verification is separate from
+source presence; no exactly-once guarantee is supplied.
+
 ## Evidence and limits
 
 For event consumers use `Api::events` and the existing application task owner.
@@ -197,8 +223,9 @@ do not prove receiver availability or install an inbound route. Follow
 [EVENTS-WEBHOOKS](EVENTS-WEBHOOKS.md) and the two executable quickstart examples.
 Use the `orders.handled` fixture to verify actual local consumption after
 admission. A publish receipt or HTTP 202 alone does not establish that result.
-No native broker adapter, Transactional Outbox or Background Jobs scheduler is
-provided by this increment.
+ADR 0025 supplies no native broker adapter or durable scheduler. Transactional
+Outbox is the separate ADR 0026 feature described above; jobs retain ADR 0024's
+volatile scheduling contract.
 
 The [CI discovery smoke](../scripts/verify-discovery.py) discovers a case and
 executes it through the original runner, checks schema provenance and verifies

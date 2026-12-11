@@ -4,6 +4,16 @@ This document describes the integrated code. Verification of a particular revisi
 
 ## Layers and public boundaries
 
+ADR 0026 adds optional transactional outbox contracts and a native PostgreSQL
+adapter over the existing SQLx pool. Business SQL and typed event staging share
+the existing transaction owner; namespace quotas, leases, scope-bound fencing,
+attempts and acknowledgements are stored in PostgreSQL. Explicitly activated
+workers use the same AppTasks/TaskSupervisor, and join before resource cleanup.
+Build/doctor/status never dispatch retained records. Local delivery awaits
+handler completion; webhook delivery awaits the existing managed transport's
+HTTP acknowledgement. See [OUTBOX](OUTBOX.md) for conditional at-least-once,
+unknown outcomes, durable consumer deduplication and recovery limits.
+
 ```mermaid
 flowchart TD
     App[Application domain and resources] --> Kit[apikit facade]

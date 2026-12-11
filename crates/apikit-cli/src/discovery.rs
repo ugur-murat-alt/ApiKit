@@ -90,6 +90,8 @@ pub(crate) fn extend(
         })).collect::<Vec<_>>(),
         "features": [
             {"name": "jobs", "compiled": cfg!(feature = "jobs")},
+            {"name": "outbox", "compiled": cfg!(feature = "outbox")},
+            {"name": "outbox-postgres", "compiled": cfg!(feature = "outbox-postgres")},
             {"name": "migrate-mysql", "compiled": cfg!(feature = "migrate-mysql")},
             {"name": "migrate-postgres", "compiled": cfg!(feature = "migrate-postgres")},
             {"name": "migrate-sqlite", "compiled": cfg!(feature = "migrate-sqlite")},

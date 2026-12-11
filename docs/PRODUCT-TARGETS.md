@@ -288,3 +288,37 @@ overhead are **unverified** here. Existing orders/inventory counts and earlier
 HTTP benchmark results cannot establish those measurements. All primary and
 advanced thresholds, uncertainty rules and correctness/security gates above
 remain unchanged.
+
+## Transactional outbox measurement scope (ADR 0026)
+
+The [PostgreSQL outbox](OUTBOX.md) extends the background-processing and
+distributed-services capability/technical-quality profiles after PR #30.
+Declare a matched comparison with business SQL and outbox insertion in the same
+transaction, bounded concurrent claim/lease/fencing, persisted attempt/outcome
+state, restart recovery, explicit activation/shutdown, scope-aware insertion
+deduplication and actual destination acknowledgement. A volatile queue or a
+benchmark that omits receiver effects is not an equivalent comparator.
+
+Functional acceptance distinguishes committed business/outbox data, volatile
+admission, handler completion, HTTP acknowledgement and persisted settlement.
+Exercise rollback, conflicting duplicates, concurrent consumers, lease expiry,
+stale completion, process/adapter reconstruction and uncertain effects using
+isolated real PostgreSQL resources. Protocol mocks do not establish database
+durability. Bounded retry exhaustion, unavailable services and unexecuted checks
+remain visible; no exactly-once or unconditional eventual-delivery claim is
+part of this acceptance profile.
+
+For future measurements, report consumer-authored transaction wiring, migration
+configuration, destination/inbox policy and operational setup separately from
+shared domain code. Runtime trials must match database durability/isolation,
+payload sizes, retry/acknowledgement semantics, worker/batch bounds and receiver
+behavior, and separate disabled, enabled-unused and active costs. The existing
+orders reference, job/event results and hosted HTTP measurements cannot stand
+in for this new profile.
+
+No matched consumer-source, human/agent productivity or repeated outbox runtime
+measurement is supplied by implementation alone. Their primary and advanced
+verdicts remain **unverified**. Database HA/failover, retention/reconciliation,
+receiver production behavior and sustained operational load are separate
+acceptance work. Existing target-set identifiers, historical evidence and all
+quality gates remain unchanged.

@@ -92,12 +92,31 @@ Webhooks imzalama/doğrulamasını ekler. Teslimat sonucu ve alıcı tarafındak
 sınırlı, süreç içi deduplication açıkça izlenir.
 
 Yerel kuyruklar kalıcı değildir; retry ancak açık politika ile etkinleşir.
-Exactly-once veya Transactional Outbox garantisi verilmez. Ayrı bir Background
+Bu yerel bus tek başına Transactional Outbox veya exactly-once garantisi vermez.
+Ayrı bir Background
 Jobs yöneticisi eklenmez. [Kullanım ve teslimat sınırları](docs/EVENTS-WEBHOOKS.md),
 [CLI event örneği](examples/quickstart/examples/events_webhooks.rs),
 [gerçek webhook alışverişi](examples/quickstart/examples/webhook_delivery.rs) ve
 [ADR 0025](docs/adr/0025-events-webhooks.md). Güncel CI kanıtı ile ölçülmemiş
 verimlilik/performans hedefleri ayrı tutulur.
+
+## Transactional Outbox (opsiyonel)
+
+`outbox` ve `outbox-postgres`, iş verisi ile event kaydını aynı SQLx PostgreSQL
+transaction'ında saklar. Sınırlı batch/worker, veritabanı lease/fencing,
+kalıcı retry/teslimat durumu ve yeniden başlatma sonrası recovery mevcut
+Resource Lifecycle ve TaskSupervisor ile çalışır. Event Bus kuyruğuna kabul
+teslimat başarısı değildir; yerel handler tamamlanması veya webhook alıcı onayı
+ayrı kanıttır. Belirsiz sonuçlar ve mükerrer teslim ihtimali korunur.
+
+Dispatch, build sonrasında `RunningApi::start_outbox()` ile açıkça başlatılır.
+`discover`, `outbox list`, `doctor` ve `outbox status` teslimat başlatmaz.
+Migration uygulama tarafından açıkça yapılır. At-least-once koşulları ve sonlu
+retry sınırları [kılavuzda](docs/OUTBOX.md) tanımlıdır; exactly-once iddiası yoktur.
+[Gerçek PostgreSQL örneği](examples/quickstart/examples/transactional_outbox.rs),
+[ADR 0026](docs/adr/0026-transactional-outbox.md). Güncel çalıştırma kanıtı ve
+bütçe nedeniyle doğrulanamayan kontroller [VERIFICATION](VERIFICATION.md) içinde
+ayrı izlenir.
 
 ## gRPC (opsiyonel)
 

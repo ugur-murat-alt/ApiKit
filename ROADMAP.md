@@ -18,7 +18,8 @@ PR checks.
 Existing measurement tools add `product-targets-2026-12-11-v1` primary/advanced
 verdicts without reinterpreting legacy fields or overwriting historical reports.
 Missing or unequal measurements remain unverified. Transactional Outbox, Object
-Storage and Plugin Interface are deferred to the next workstream; no phase,
+Storage and Plugin Interface were deferred by that integration; ADR 0026 below
+now supplies the first outbox slice. No phase,
 production-readiness or numerical target completion is claimed.
 
 The [combined measurements](docs/PERFORMANCE.md) do not close runtime or
@@ -27,13 +28,33 @@ both target levels, the cache regression lane has an observed throughput loss,
 and applicable source reduction is unverified for the unequal reference scope.
 These findings remain visible alongside successful functional verification.
 
+## Transactional outbox after PR #30 (ADR 0026)
+
+Baseline: merged main `e07133b43df0f1213b2bb47bf697601711cdff04`.
+The optional `outbox` / `outbox-postgres` increment adds typed event records,
+an explicit storage protocol and a real PostgreSQL adapter. Business changes
+and outbox insertion share one SQLx transaction; bounded supervised consumers
+use leases and fencing, persisted outcomes/retries and expired-lease recovery.
+Existing Event Bus completion, signed webhook acknowledgements, resources and
+resilience retain their owners. Build is inert: `RunningApi::start_outbox()`
+explicitly activates dispatch, while CLI discovery/status cannot deliver work.
+
+[OUTBOX](docs/OUTBOX.md) defines conditional at-least-once attempts, finite retry
+exhaustion, duplicate delivery and uncertain outcomes. Volatile queue admission
+never establishes durable delivery. Receiver-side transactional idempotency,
+production database/HA acceptance, retention operations and soak remain open;
+no exactly-once or numerical product-target claim is made. Current-candidate
+execution, including budget-limited unverified checks, is tracked separately
+in [VERIFICATION](VERIFICATION.md). [ADR 0026](docs/adr/0026-transactional-outbox.md).
+
 **Background-job increment (ADR 0024):** the optional `jobs` module adds typed
 registration, bounded in-process queues and workers, explicit one-off/delayed/
 fixed-delay schedules, job outcomes and cancellation under the existing
 application TaskSupervisor. [JOBS.md](docs/JOBS.md) defines the volatile delivery
 contract and the separate persistence extension boundary. CLI discovery and
 isolated job execution share the application registry and lifecycle. Event Bus
-is composed through ADR 0025; Transactional Outbox remains planned. Current-head verification
+is composed through ADR 0025; separate Transactional Outbox support is described
+by ADR 0026 above. Current-head verification
 is recorded in [VERIFICATION.md](VERIFICATION.md); source implementation alone
 does not establish productivity, performance or production acceptance.
 
@@ -363,7 +384,7 @@ Adapter increment: see [ADR 0009](docs/adr/0009-data-cache-adapters.md) and [dat
 - [ ] gRPC (`partial`, ADR 0023): optional native Tonic/Prost unary/server-streaming/client-streaming/bidirectional RPCs; existing principal/authz, bounded request/stream lifetime, resources/tasks/shutdown, protobuf discovery/export, generated Rust client and real local CLI contracts. REST shares domain behavior in the quote example. Production TLS/proxy/load, online revocation, reflection, additional generated languages and measured distributed-services targets remain open.
 - [ ] Background jobs (`partial`, ADR 0024): optional typed registration, bounded volatile queues and supervised workers, one-off/delayed/fixed-delay execution, explicit repeatable retries, timeout/cancellation, outcomes and overlap control; CLI discovery and isolated real job tests. Persistence is an explicit adapter contract, not an implemented durable backend. Distributed scheduling, restart recovery, transactional delivery and production stress/soak remain open.
 - [ ] Event bus/webhook adapters (`partial`, ADR 0025): opt-in typed event/version/envelope contracts, bounded local publish/subscribe and registered handlers, explicit external-adapter boundary, shared supervised ownership, signed managed-HTTP delivery/verification, bounded retry and deduplication, static discovery and owned integration examples. Local queues and deduplication are process-local; durable broker implementations, production TLS/interoperability/soak and delivery persistence remain open. No exactly-once guarantee.
-- [ ] Transactional outbox: atomically persist business change and outbox event in the same DB transaction, at-least-once dispatcher, deduplication.
+- [ ] Transactional outbox (`partial`, ADR 0026): optional typed records/storage protocol, native PostgreSQL insertion in the business transaction, bounded supervised dispatch, lease/fencing, persisted attempts/retry/unknown outcomes and restart recovery, completion-aware Event Bus/signed webhook destinations, static discovery and read-only persisted CLI status. At-least-once delivery is conditional on retained committed records, eventual recovery/acknowledgement and retry policy; duplicates remain possible. Production HA/failover/soak, operator reconciliation, retention and additional adapters remain open; no exactly-once guarantee.
 - [ ] Object storage adapter with resource lifecycle, upload bounds and presigned access via existing clients.
 - [ ] Plugin interface: Rust traits + explicit registration/feature flags first. No unstable Rust ABI dynamic libraries or arbitrary runtime code loading without a separately reviewed protocol.
 - [ ] Advanced tooling (`partial`): minimal/SQL/enterprise scaffold profiles and generated-project CI are implemented (ADR 0014). Pinned SDK integration and contract diff are implemented by ADR 0015; ADR 0021 adds conservative incremental watch and the existing benchmark CLI adapter; JUnit, quantified developer-loop speed and statistical benchmark acceptance remain open.
