@@ -107,8 +107,21 @@ unrelated transport dependencies into consumer graphs.
 Cross-module regressions exercise aggregate startup capacity, actual typed
 gRPC-to-job-to-event-to-signed-webhook work against owned loopback resources,
 and cancellation/drain before resource cleanup. CLI composition regressions
-keep discovery/probes distinct from real isolated job execution. Their presence
-is not execution evidence; exact combined CI results remain separately recorded.
+keep discovery/probes distinct from real isolated job execution. All five new
+regressions actually passed on Linux and Windows at combined product
+`a3a70ecacd9dd861a54966d7991fc91b50e45ab8`. The separate `grpc,jobs` feature job
+passed 9/9 CLI regressions without all-feature unification. All five exact-head
+workflows passed **82/82 jobs**, with no failed, cancelled or skipped jobs;
+[VERIFICATION](../VERIFICATION.md) records the run links and the earlier failed
+formatting checkpoint without rewriting it as success.
+
+The [measured results](PERFORMANCE.md) are narrower than functional acceptance.
+Authentication/cache direct-Axum CPU overhead misses both target levels; the
+separate cache comparison with main shows a statistically bounded throughput
+loss. Other timing results are mixed; allocation confidence, new active-module
+performance and matched productivity remain unverified. The source snapshot's
+16.81% infrastructure and 16.92% infrastructure/configuration reductions have
+unequal capability scope and cannot pass the applicable 20%/40% targets.
 
 Transactional Outbox, Object Storage and Plugin Interface remain next-round
 work. There is no package publication, license/MSRV change, production-readiness

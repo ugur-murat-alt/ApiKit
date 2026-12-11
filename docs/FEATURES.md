@@ -10,6 +10,12 @@ legacy Rust report contracts are retained. [Integration details](INTEGRATION-PRS
 separate source CI, combined execution and versioned primary/advanced product
 measurements; current results are in [VERIFICATION](../VERIFICATION.md).
 
+Combined product `a3a70ec` passed **82/82 GitHub CI jobs**, including five new
+composition regressions on Linux and Windows and the separate `grpc,jobs` CLI
+feature job. This is functional/compatibility evidence, not whole-product
+performance or productivity acceptance; [measured costs](PERFORMANCE.md)
+retain missed, inconclusive and unverified target outcomes.
+
 ## Supervised background jobs after PR #25
 
 [ADR 0024](adr/0024-supervised-background-jobs.md) adds optional typed jobs over

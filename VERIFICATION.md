@@ -49,6 +49,75 @@ It changes four Rust files' formatting, with no lockfile change. A correction
 artifact does not turn any of the failed gates green; the corrected revision
 requires a fresh complete CI run.
 
+### Corrected combined product `a3a70ec`
+
+Exact revision: `a3a70ecacd9dd861a54966d7991fc91b50e45ab8`.
+All five exact-head workflows completed on attempt 1: **82/82 jobs passed**,
+with no failed, cancelled or skipped jobs. Conditional steps and service tests
+that execute in dedicated jobs are not counted as extra passes.
+
+| Workflow | Observed result |
+|---|---:|
+| [Rust CI](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48800973746) | 64/64 |
+| [Security and compatibility](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48800973846) | 4/4 |
+| [Orders reference API](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48800973670) | 3/3 |
+| [Contract and SDK](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48800974223) | 1/1 |
+| [Performance and allocation baseline](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48800973691) | 10/10 |
+
+The [Rust CI run](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48800973746)
+passed **64/64 jobs**, including 47 independent facade feature configurations,
+Linux/Windows default and all-feature tests, strict Clippy, existing service
+gates and the separate `grpc,jobs` CLI composition job. Committed root,
+benchmark and reference lockfiles resolved without regeneration.
+The [security/compatibility run](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48800973846)
+passed all four jobs, including actual Rust 1.95.0 on Linux/Windows, dependency
+audit/license and the unchanged real-base public API check. The
+[Contract/SDK run](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48800974223)
+passed its generated Rust and TypeScript client acceptance.
+
+The [Orders reference run](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48800973670)
+passed **3/3 jobs**. Both Redis and Valkey executed **33 scenario groups** and
+**20/20 in-process + 20/20 local CLI fixtures**, with zero skipped, failed or
+runtime-error cases, HTTP 201 replay and a single stock effect. The Redis lane
+also verified the existing build/dev launcher and generated Rust/TypeScript
+clients against the actual PostgreSQL-backed API.
+
+The [Linux all-feature job](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48800973746/job/150038740380)
+and [Windows all-feature job](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48800973746/job/150038740320)
+executed all five new composition regressions successfully: aggregate static
+capacity, job cancellation versus accepted-event drain, the actual generated
+gRPC/job/event/signed-webhook chain and both combined CLI cases. Legacy external
+Rust report compatibility tests passed. Actual CLI smoke also passed **5/5
+WS/SSE**, **3/3 event** and **8/8 mixed native gRPC/REST** cases on both platforms
+with zero skips. The real resource-backed jobs example, schedules and isolated
+job CLI contracts also completed on both platforms.
+The independent
+[`grpc,jobs` job](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48800973746/job/150038741222)
+passed **9/9 CLI regressions** without all-feature unification. No test-source
+or zero-test feature group is substituted for these executions.
+
+The measurement workflow executed **40/40 Python regressions**, including the
+17 new additive target-assessment cases. Successful measurement execution does
+not imply target acceptance: direct-Axum authentication and cache CPU/request
+exceeded both primary and advanced limits, while other metric intervals are
+mixed. The separate cache comparison with previous main observed a throughput
+loss of **8.91% [4.01%, 12.71%]**. Allocation observations lack repeated
+independent confidence; new active transport/worker performance and matched
+human/agent productivity remain unverified. Exact artifact provenance,
+per-metric verdicts and enabled-unused costs are recorded in
+[PERFORMANCE](docs/PERFORMANCE.md).
+
+The reference snapshot retains **1,198 / 1,440 infrastructure lines (16.81%)**,
+**628 shared business lines**, and **1,218 / 1,466 authored infrastructure plus
+configuration lines (16.92%)**. The unequal capability scopes make primary and
+advanced acceptance unverified; the arithmetic also falls below 20% and 40%.
+Historical snapshots and their original 80% field are preserved.
+
+The final evidence commit changes only documentation relative to this tested
+product. Its own current-head checks remain visible on
+[PR #30](https://github.com/ugur-murat-alt/ApiKit/pull/30/checks); a later revision
+does not inherit a success merely from these recorded runs. No PR is merged.
+
 ## Supervised background jobs — ADR 0024
 
 Base main: merged PR #25, `b6eeae77c85f192439965b034d48ddf2de820f8a`.

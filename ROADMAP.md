@@ -4,19 +4,28 @@
 
 ## Integration of PRs #27, #28 and #29
 
-The combined candidate on main `b6eeae7` retains native gRPC, bounded jobs,
+The combined candidate based on main `b6eeae7` retains native gRPC, bounded jobs,
 events and signed webhooks under the existing Resource Lifecycle and
 TaskSupervisor. Aggregate job/event/health capacity is validated before resource
 I/O; real combined workflows and CLI composition have focused regressions.
 The [integration ledger](docs/INTEGRATION-PRS-27-28-29.md) records exact source
-heads and their independent CI. Combined execution belongs in
-[VERIFICATION](VERIFICATION.md), not inferred from the source PRs.
+heads and their independent CI. Combined product `a3a70ec` passed all five
+GitHub workflows (**82/82 jobs**), including the actual native gRPC/job/event/
+signed-webhook chain and Linux/Windows CLI regressions. Exact evidence is in
+[VERIFICATION](VERIFICATION.md); later documentation commits have their own
+PR checks.
 
 Existing measurement tools add `product-targets-2026-12-11-v1` primary/advanced
 verdicts without reinterpreting legacy fields or overwriting historical reports.
 Missing or unequal measurements remain unverified. Transactional Outbox, Object
 Storage and Plugin Interface are deferred to the next workstream; no phase,
 production-readiness or numerical target completion is claimed.
+
+The [combined measurements](docs/PERFORMANCE.md) do not close runtime or
+productivity acceptance: direct-Axum authentication/cache CPU overhead misses
+both target levels, the cache regression lane has an observed throughput loss,
+and applicable source reduction is unverified for the unequal reference scope.
+These findings remain visible alongside successful functional verification.
 
 **Background-job increment (ADR 0024):** the optional `jobs` module adds typed
 registration, bounded in-process queues and workers, explicit one-off/delayed/
