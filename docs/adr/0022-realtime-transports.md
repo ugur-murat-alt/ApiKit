@@ -171,3 +171,7 @@ VERIFICATION and the PR, not inferred from source presence.
 - [Tokio bounded mpsc](https://docs.rs/tokio/latest/tokio/sync/mpsc/index.html)
 - [ADR 0007](0007-http-request-lifecycle.md), [ADR 0011](0011-authentication-authorization.md),
   [ADR 0013](0013-observability-audit-outbound.md), [ADR 0016](0016-performance-lifecycle.md).
+
+## Integration with ADRs 0020 and 0021
+
+The additive websocket_with_policy and sse_with_policy APIs reuse RoutePolicy's limits, authorization and optional traffic declaration; existing connection policy and owner remain authoritative for connection work. Existing checks still reject unsupported realtime HTTP response reuse. The realtime quickstart composes the shared route policy and a required typed client-version header, including successful exchanges and missing/invalid header and unauthorized cases. Check/discover/doctor run in the existing CI verify job. No separate message registry, task supervisor or SDK generator is added. Runtime verification must refer to the actual combined commit.

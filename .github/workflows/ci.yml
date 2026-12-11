@@ -115,7 +115,11 @@ jobs:
       - name: Verify real WebSocket and SSE fixture exchange
         env:
           APIKIT_REALTIME_KEY: isolated-realtime-ci-key-at-least-32-bytes
-        run: cargo run --locked -q -p quickstart --example realtime --features realtime -- test --all --local --allow-write --json
+        run: |
+          cargo run --locked -q -p quickstart --example realtime --features realtime -- check --json
+          cargo run --locked -q -p quickstart --example realtime --features realtime -- discover --json
+          cargo run --locked -q -p quickstart --example realtime --features realtime -- doctor --json
+          cargo run --locked -q -p quickstart --example realtime --features realtime -- test --all --local --allow-write --json
       - run: cargo run --locked -q -p quickstart -- check --json
       - run: cargo run --locked -q -p quickstart -- routes --json
       - run: cargo run --locked -q -p quickstart -- doctor --json

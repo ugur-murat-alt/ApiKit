@@ -1,5 +1,9 @@
 # Feature inventory
 
+## Integrated ADR 0020 / 0021 / 0022 candidate
+
+Typed infrastructure and disposable fixture ownership share the ResourceGraph; realtime route declarations use RoutePolicy and typed headers, the existing authentication and connection/task lifecycle. Static discovery and CLI check/doctor report registered realtime contracts; doctor does not perform a message exchange. Existing HTTP SDK contracts remain separate from the realtime message schema gap. Combined tests and measurements remain pending; independent results are not integration evidence.
+
 `Implemented` means the stated bounded capability exists. `Partial` means the broader area has the explicit gaps in the last column. `Planned` means roadmap only. Implementation status and CI verification are separate: see [VERIFICATION.md](../VERIFICATION.md) for exact commits and results, and [ROADMAP.md](../ROADMAP.md) for phase acceptance gates. No production-readiness or performance claim follows from this inventory.
 
 ## Developer and agent tooling after PR #20

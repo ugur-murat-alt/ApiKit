@@ -829,6 +829,36 @@ impl Api {
         api
     }
 
+    /// Compose the existing request and authorization policy with connection limits.
+    #[cfg(feature = "websocket")]
+    pub fn websocket_with_policy<I, O, F, Fut>(
+        self,
+        endpoint: Endpoint,
+        route_policy: &crate::RoutePolicy,
+        policy: crate::realtime::ConnectionPolicy,
+        callback: F,
+    ) -> Self
+    where
+        I: serde::de::DeserializeOwned + Send + 'static,
+        O: serde::Serialize + Send + 'static,
+        F: Fn(AppState, crate::realtime::WebSocketConnection<I, O>) -> Fut
+            + Clone
+            + Send
+            + Sync
+            + 'static,
+        Fut: Future<Output = Result<(), crate::realtime::ConnectionError>> + Send + 'static,
+    {
+        let mut api = self.websocket(endpoint, policy, callback);
+        let route = api.routes.last_mut().expect("connection route was registered");
+        route.limits = route_policy.limits;
+        route.authorization = route_policy.authorization.clone();
+        #[cfg(feature = "traffic")]
+        {
+            route.traffic = route_policy.traffic.clone();
+        }
+        api
+    }
+
     /// Register a typed JSON event stream. Each accepted connection has its own
     /// bounded queue, producer task, cancellation scope and connection policy.
     #[cfg(feature = "sse")]
@@ -887,6 +917,31 @@ impl Api {
             .last_mut()
             .expect("connection route was registered")
             .authorization = Some(authorization);
+        api
+    }
+
+    /// Compose the existing request and authorization policy with connection limits.
+    #[cfg(feature = "sse")]
+    pub fn sse_with_policy<O, F, Fut>(
+        self,
+        endpoint: Endpoint,
+        route_policy: &crate::RoutePolicy,
+        policy: crate::realtime::ConnectionPolicy,
+        callback: F,
+    ) -> Self
+    where
+        O: serde::Serialize + Send + 'static,
+        F: Fn(AppState, crate::realtime::SseConnection<O>) -> Fut + Clone + Send + Sync + 'static,
+        Fut: Future<Output = Result<(), crate::realtime::ConnectionError>> + Send + 'static,
+    {
+        let mut api = self.sse(endpoint, policy, callback);
+        let route = api.routes.last_mut().expect("connection route was registered");
+        route.limits = route_policy.limits;
+        route.authorization = route_policy.authorization.clone();
+        #[cfg(feature = "traffic")]
+        {
+            route.traffic = route_policy.traffic.clone();
+        }
         api
     }
 
@@ -1019,6 +1074,10 @@ impl Api {
                 let mut entry = json!(endpoint);
                 entry["request_headers"] =
                     json!(self.request_headers(endpoint.method, &endpoint.path));
+                let method = endpoint.method.as_str().to_ascii_lowercase();
+                if let Some(realtime) = document["paths"][&endpoint.path][&method].get("x-apikit-realtime") {
+                    entry["realtime"] = realtime.clone();
+                }
                 entry
             })
             .collect::<Vec<_>>();

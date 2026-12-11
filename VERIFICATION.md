@@ -1,5 +1,7 @@
 # APIKit verification
 
+**Combined revision status:** pending CI. Source heads: #21 e72e07e, #22 8e752e8, #23 b32c9d2, #24 c631a3e. All five workflows on each independent head succeeded; none proves the combined revision. Reference provisional measurement: 1,199 infrastructure lines vs 1,440 raw Axum, 628 shared business lines, 16.74% infrastructure and 11.65% total source reduction. Existing lock, format, MSRV, security, contract/SDK, reference Redis/Valkey, realtime loopback, template and performance gates are retained. CI must validate the measurement and source formatting. No combined throughput, P99 or production-readiness claim is made.
+
 ## Integration of PRs #21, #22, #23 and #24
 
 The integration candidate is based on main `c59de8c` and retains all four source heads. Independent workflow results below remain historical evidence, not combined verification. Combined CI, actual message exchanges, reference acceptance, SDK, templates and performance gates remain pending until the exact integration revision is tested.

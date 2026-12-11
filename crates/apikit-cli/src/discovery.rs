@@ -9,6 +9,7 @@ pub(crate) fn extend(
     api: &Api,
     suite: TestSuite,
     factory: bool,
+    _services: &crate::RunnerServices,
 ) -> Result<Value, RunnerError> {
     let registered = suite
         .cases
@@ -25,14 +26,18 @@ pub(crate) fn extend(
                 .chain(case.setup.iter().map(|step| &step.request))
                 .chain(case.teardown.iter().map(|step| &step.request))
                 .any(|request| !matches!(request.method.as_str(), "GET" | "HEAD" | "OPTIONS"));
-            json!({
+            #[cfg(any(feature = "websocket", feature = "sse"))]
+            let exchange = _services.exchanges.get(&case.id);
+            #[cfg(any(feature = "websocket", feature = "sse"))]
+            let write_required = write_required || exchange.is_some_and(crate::RealtimeExchange::requires_write);
+            let entry = json!({
                 "id": case.id, "method": case.request.method,
                 // Never disclose query values, concrete identifiers, body/header
                 // values, skip text, credentials or assertion payloads.
                 "path": runner::find_endpoint(&endpoints, &case.request.method, &case.request.path)
                     .map(|endpoint| endpoint.path.as_str()).unwrap_or("<unmatched>"),
                 "expected": case.expected, "disabled": case.skip.is_some(),
-                "negative": !(200..300).contains(&case.expected),
+                "negative": !(200..300).contains(&case.expected) && case.expected != 101,
                 "source": if registered.contains(&case.id) { "fixture" } else { "smoke" },
                 "depends_on": case.depends_on,
                 "setup_steps": case.setup.len(), "teardown_steps": case.teardown.len(),
@@ -41,7 +46,14 @@ pub(crate) fn extend(
                     "json": case.checks.json.len(), "headers": case.checks.headers.len(),
                     "explicit_schema": case.checks.schema.is_some(),
                 },
-            })
+            });
+            #[cfg(any(feature = "websocket", feature = "sse"))]
+            let entry = {
+                let mut entry = entry;
+                entry["exchange_registered"] = json!(exchange.is_some());
+                entry
+            };
+            entry
         })
         .collect::<Vec<_>>();
     tests.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
@@ -63,6 +75,8 @@ pub(crate) fn extend(
             {"name": "migrate-mysql", "compiled": cfg!(feature = "migrate-mysql")},
             {"name": "migrate-postgres", "compiled": cfg!(feature = "migrate-postgres")},
             {"name": "migrate-sqlite", "compiled": cfg!(feature = "migrate-sqlite")},
+            {"name": "websocket", "compiled": cfg!(feature = "websocket")},
+            {"name": "sse", "compiled": cfg!(feature = "sse")},
         ],
         "guide": "docs/AGENT-GUIDE.md",
     });
@@ -116,6 +130,7 @@ mod tests {
             &api,
             TestSuite::new().case(case),
             true,
+            &crate::RunnerServices::default(),
         )
         .unwrap();
         let text = document.to_string();

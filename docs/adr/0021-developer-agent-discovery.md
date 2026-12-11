@@ -92,3 +92,7 @@ query regressions, real generated SDK calls, disposable PostgreSQL setup/cleanup
 failures, full Redis/Valkey reference acceptance, watch cycles and real bench
 dispatch. Source implementation, execution evidence and unmet production gates
 remain distinct in FEATURES, ROADMAP and VERIFICATION.
+
+## Integration with ADRs 0020 and 0022
+
+Discovery includes realtime declarations from the registered OpenAPI operation and the same route registry; feature inventory includes websocket and sse. Check/discover load the same bounded realtime fixture document and exchange inventory while preserving credential sources and write opt-in. Discovery marks registered exchanges without emitting messages or credentials. Doctor reports declared connections separately from resource probes; it does not claim a live message exchange. Typed request headers are registered on realtime routes and remain part of pre-dispatch validation. Combined CI evidence is pending.

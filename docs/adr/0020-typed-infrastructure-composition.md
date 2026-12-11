@@ -105,3 +105,7 @@ regression source is not an executed success. Source measurement retains the
 same per-file method and raw Axum/business baseline. The >=80% infrastructure
 reduction and <3% throughput / <5% P99 targets remain open; this API increment
 does not establish a performance win or production readiness.
+
+## Integration with ADRs 0021 and 0022
+
+The orders reference uses typed ResourceKey dependencies for the disposable PostgreSQL fixture owner and setup resource. The application depends on setup only in the isolated profile; the same graph owns cleanup and keeps the database alive until dependent resources stop. The shared Infrastructure still supplies SecretProvider and metrics. The application retains typed transaction/cache errors and prepared transactional audit. No new lifecycle manager or public reset endpoint is introduced. Combined execution and source formatting are subject to the existing CI gates.

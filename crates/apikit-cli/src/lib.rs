@@ -367,18 +367,42 @@ fn fail_diagnostics(
 fn merge_fixture_file(
     mut suite: TestSuite,
     path: Option<&std::path::Path>,
-) -> Result<TestSuite, RunnerError> {
+    services: &RunnerServices,
+) -> Result<(TestSuite, RunnerServices), RunnerError> {
+    #[cfg(any(feature = "websocket", feature = "sse"))]
+    let mut services = services.clone();
+    #[cfg(not(any(feature = "websocket", feature = "sse")))]
+    let services = services.clone();
     if let Some(path) = path {
-        let added = TestSuite::from_file(path)?;
-        suite.dependency_map_complete = if suite.cases.is_empty() {
-            added.dependency_map_complete
-        } else {
-            suite.dependency_map_complete && added.dependency_map_complete
+        #[cfg(any(feature = "websocket", feature = "sse"))]
+        let (added, replace_registered) = {
+            let document = RealtimeSuite::from_file(path)?;
+            let replace = document.replaces_registered();
+            let mut file_services = services.clone();
+            if replace {
+                file_services.exchanges.clear();
+            }
+            let (added, updated_services) = document.into_runner_parts(file_services)?;
+            services = updated_services;
+            (added, replace)
         };
-        suite.cases.extend(added.cases);
+        #[cfg(not(any(feature = "websocket", feature = "sse")))]
+        let (added, replace_registered) = (TestSuite::from_file(path)?, false);
+        if replace_registered {
+            suite = added;
+        } else {
+            suite.dependency_map_complete = if suite.cases.is_empty() {
+                added.dependency_map_complete
+            } else {
+                suite.dependency_map_complete && added.dependency_map_complete
+            };
+            suite.cases.extend(added.cases);
+        }
     }
     suite.validate()?;
-    Ok(suite)
+    #[cfg(any(feature = "websocket", feature = "sse"))]
+    exchange::validate_inventory(&suite, &services.exchanges)?;
+    Ok((suite, services))
 }
 
 fn fixture_diagnostic() -> Diagnostic {
@@ -454,8 +478,8 @@ async fn execute(
             json: machine,
             fixtures,
         } => {
-            let suite = match merge_fixture_file(suite, fixtures.as_deref()) {
-                Ok(suite) => suite,
+            let (suite, services) = match merge_fixture_file(suite, fixtures.as_deref(), services) {
+                Ok(parts) => parts,
                 Err(error) => {
                     return fail_diagnostics(
                         machine,
@@ -478,7 +502,7 @@ async fn execute(
                     )
                 }
             };
-            match discovery::extend(document, &api, suite, factory.is_some()) {
+            match discovery::extend(document, &api, suite, factory.is_some(), &services) {
                 Ok(document) => {
                     let human = discovery::human(&document);
                     emit(machine, "discover", 0, document, human)
@@ -505,8 +529,8 @@ async fn execute(
                     error.diagnostics(),
                 );
             }
-            let suite = match merge_fixture_file(suite, fixtures.as_deref()) {
-                Ok(suite) => suite,
+            let (suite, _services) = match merge_fixture_file(suite, fixtures.as_deref(), services) {
+                Ok(parts) => parts,
                 Err(error) => {
                     return fail_diagnostics(
                         machine,
@@ -517,10 +541,6 @@ async fn execute(
                     )
                 }
             };
-            #[cfg(any(feature = "websocket", feature = "sse"))]
-            if let Err(error) = exchange::validate_inventory(&suite, &services.exchanges) {
-                return fail(machine, "check", error.message, error.exit_code);
-            }
             for endpoint in api.endpoints() {
                 if validation::check_endpoint_schemas(&endpoint)
                     .and_then(|()| {
@@ -554,11 +574,18 @@ async fn execute(
                     );
                 }
             }
+            let payload = json!({"endpoints": api.endpoints().len(), "registered_fixtures": suite.cases.len(), "diagnostics": []});
+            #[cfg(any(feature = "websocket", feature = "sse"))]
+            let payload = {
+                let mut payload = payload;
+                payload["connections"] = json!(api.connection_contracts());
+                payload
+            };
             emit(
                 machine,
                 "check",
                 0,
-                json!({"endpoints": api.endpoints().len(), "registered_fixtures": suite.cases.len(), "diagnostics": []}),
+                payload,
                 "OK: static resource, route and response contracts",
             )
         }
@@ -603,6 +630,8 @@ async fn doctor(api: Api, machine: bool, command: &str) -> u8 {
             error.diagnostics(),
         );
     }
+    #[cfg(any(feature = "websocket", feature = "sse"))]
+    let connections = api.connection_contracts();
     let running = match api.build().await {
         Ok(running) => running,
         Err(error) => {
@@ -671,15 +700,23 @@ async fn doctor(api: Api, machine: bool, command: &str) -> u8 {
     for diagnostic in &diagnostics {
         human.push_str(&format!("\n{diagnostic}"));
     }
+    let payload = json!({
+        "basis": "on_demand", "unprobed": unprobed, "resources": reports,
+        "shutdown_failed": shutdown_failed,
+        "diagnostics": diagnostics,
+    });
+    #[cfg(any(feature = "websocket", feature = "sse"))]
+    let payload = {
+        let mut payload = payload;
+        payload["connections"] = json!(connections);
+        payload["connection_probe_performed"] = json!(false);
+        payload
+    };
     emit(
         machine,
         command,
         exit,
-        json!({
-            "basis": "on_demand", "unprobed": unprobed, "resources": reports,
-            "shutdown_failed": shutdown_failed,
-            "diagnostics": diagnostics,
-        }),
+        payload,
         format!("{state} ({unprobed} unprobed)\n{human}"),
     )
 }
