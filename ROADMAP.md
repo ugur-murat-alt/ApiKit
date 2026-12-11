@@ -1,10 +1,12 @@
 # APIKit roadmap
 
-**Combined candidate:** preserve ADR 0020/0021/0022 in one source tree, including typed fixture dependencies and real-time routes composed with RoutePolicy and typed headers. Reference infrastructure is provisionally 1,198 vs 1,440 lines (16.81%); shared business code is unchanged at 628 lines. Formatting/measurement and all execution gates must confirm this candidate. The >=80% and runtime performance targets remain unproven.
+**Current product targets:** [PRODUCT-TARGETS.md](docs/PRODUCT-TARGETS.md) defines the minimum 20% recurring consumer-infrastructure reduction for applicable comparable workloads, productivity and performance target levels, comparison lanes and evidence requirements. It supersedes the old 80% hypothesis for future assessment; historical records and CI gates remain intact. APIKit's own source size is not a reduction target.
+
+**Combined candidate:** preserve ADR 0020/0021/0022 in one source tree, including typed fixture dependencies and real-time routes composed with RoutePolicy and typed headers. Reference infrastructure is 1,198 vs 1,440 lines (16.81%); shared business code is unchanged at 628 lines. Product revision `d0d37ec` passed all 72 CI jobs. Its source arithmetic remains below the new 20% applicable minimum and is not a whole-product equivalence or runtime acceptance verdict. The product-targets documentation integration requires its own CI verification.
 
 ## Integration of PRs #21, #22, #23 and #24
 
-The integration candidate is based on main `c59de8c` and retains all four source heads. Independent workflow results below remain historical evidence, not combined verification. Combined CI, actual message exchanges, reference acceptance, SDK, templates and performance gates remain pending until the exact integration revision is tested.
+The integration candidate is based on main `c59de8c` and retains all four source heads. Independent workflow results below remain historical evidence, not combined verification. The exact product revision `d0d37ec` passed all five workflows (72/72 jobs); see the [verification record](VERIFICATION.md). The subsequent target-policy integration preserves that product tree and requires verification of its own head.
 
 ## Independent increment — developer and agent discovery (ADR 0021)
 
@@ -64,7 +66,7 @@ default/all-feature/MSRV/feature/platform/security/service/CLI/SDK gates provide
 candidate evidence in [VERIFICATION](VERIFICATION.md). Source implementation is
 not an executed success. No ORM, DI container, second lifecycle, new dependency,
 merge, package publication or production-readiness claim is introduced. The
->=80% source-reduction and <3% throughput / <5% P99 targets remain open.
+original >=80% source-reduction hypothesis was not met and is now historical; the strict throughput/P99 targets remain advanced objectives under PRODUCT-TARGETS.
 
 ## Historical integration — PRs #17, #18 and #19
 
@@ -85,8 +87,9 @@ own one loopback address per case, preserving Host in the idempotency fingerprin
 The reference uses upstream SQLx's checked SQL contract for validated schema
 identifiers and keeps values bound.
 
-The unchanged acceptance targets remain open: <3% throughput loss, <5% P99
-increase and >=80% recurring infrastructure reduction. New paired measurements
+At this integration checkpoint, the original <3% throughput loss, <5% P99
+increase and >=80% recurring infrastructure reduction targets were open. The
+80% figure is now historical; see the current product targets above. Paired measurements
 distinguish actual-main public workloads from an explicitly identified
 security-only control for active SQLx workloads; the latter is PR #17's exact
 head, not old main. Security-mandated SQLx/SQLite/crypto dependency changes are
@@ -104,7 +107,7 @@ runs and the unknown cause of the earlier quota assertion remain recorded.
 
 The integrated application measurement is **1,333 / 1,440** infrastructure lines,
 plus **628** shared business lines per application: **7.43%** infrastructure and
-**5.17%** total runtime-source reduction. The >=80% goal remains unmet. Of the
+**5.17%** total runtime-source reduction. The original >=80% hypothesis was not met and is now historical. Of the
 eleven reference findings, the local authority defect is fixed; six general
 API/SDK ergonomics gaps remain open. Fixture and disposable namespace ownership
 remain explicit application responsibilities, and verified migration TLS remains
@@ -165,8 +168,8 @@ and active behavior remain distinct. Exact results and remaining limits belong
 in [PERFORMANCE](docs/PERFORMANCE.md), [VERIFICATION](VERIFICATION.md) and
 [ADR 0017](docs/adr/0017-runtime-cost-reduction.md).
 
-The <3% throughput-loss / <5% P99-increase acceptance targets below remain
-unchanged and open. Final head/Axum public plaintext/echo and active auth/cache
+The original strict <3% throughput-loss / <5% P99-increase targets remain
+open as advanced performance objectives (see PRODUCT-TARGETS). Final head/Axum public plaintext/echo and active auth/cache
 are outside those targets; the other comparisons are inconclusive. Shared-runner
 observations do not close the dedicated-hardware,
 open-loop, production-duration soak or P0/P1 gates. No validation, cancellation,
@@ -185,8 +188,9 @@ remain separate in [VERIFICATION](VERIFICATION.md).
 
 The raw Axum application calls the same domain functions. Per-file infrastructure
 and shared business counts are reproducible, with tooling/lifecycle differences
-explicitly disclosed. **The >=80% recurring infrastructure reduction target stays
-open** until the measured ratio and adequate behavioral equivalence support it.
+explicitly disclosed. The original >=80% recurring infrastructure reduction
+hypothesis was not met. It is historical; future comparable infrastructure
+assessments use the >=20% minimum in PRODUCT-TARGETS.
 [ADR 0019](docs/adr/0019-orders-inventory-reference.md) and
 [confirmed integration findings](docs/REFERENCE-API.md) record application-facing
 contract/ergonomics gaps; this increment makes no core runtime changes.
@@ -238,7 +242,7 @@ The integration additionally checks the boundaries between these capabilities: f
 ## Product principles
 
 1. API-first, contract-first, type-safe, explicit policies, automated checks, backward compatibility.
-2. API developers describe behavior; shared standards are infrastructure. Domain rules are never inferred.
+2. API developers describe behavior; shared standards are infrastructure. Domain rules are never inferred. Optimize consumer effort, not the size of APIKit itself; keep comprehensive optional capabilities useful to humans and coding agents.
 3. Start with REST/JSON; transport-neutral resource lifecycle and policy definitions must allow future transports.
 4. Use Axum/Tower/Hyper/Tokio/Serde, SQLx, Moka, Redis/Valkey etc. rather than reimplementing proven drivers and algorithms.
 5. Optional integrations are independently compiled/activated; no mandatory DB, cache, Redis, OIDC, metrics exporter or cloud service.
@@ -299,10 +303,13 @@ Adapter increment: see [ADR 0009](docs/adr/0009-data-cache-adapters.md) and [dat
 - [ ] Stress/soak and dependency-failure scenarios; CPU/RAM/binary-size/dependency graph measurements. Publish raw benchmark methodology and results.
 - [ ] Public APIs audited for explicit failure states and optional module isolation. Fix or document every known blocker before claiming production-ready.
 
-## Performance acceptance targets (not established by CI measurements)
+## Product acceptance targets (not established by CI measurements)
 
-- Reduce recurring infrastructure code by >=80% on comparable reference apps.
-- <3% throughput loss and <5% P99 latency increase versus equivalent bare Axum; also publish minimal baseline overhead and confidence/variance. Do not compare feature-rich APIKit against a behaviorless handler as proof of equivalence.
-- Disabled optional integrations have no runtime work; ensure feature-tree and binary-size measurements (Cargo feature unification may still bring dependencies transitively).
-- No unbounded framework-owned queues, tasks, caches or retries. No universal guarantee about application code, OS or allocator RSS.
-- Validate compiler diagnostics, latency and failure semantics, not just line counts. Reject abstraction that materially worsens reliability or cannot be measured.
+The authoritative thresholds and measurement protocol are in [PRODUCT-TARGETS.md](docs/PRODUCT-TARGETS.md).
+
+- Applicable comparable recurring consumer infrastructure: at least 20% reduction; advanced 40%. The former 80% hypothesis is historical.
+- Primary developer time / agent token / agent tool-call / correction-cycle / configuration-operation reductions: 30% / 25% / 25% / 30% / 30%, with separate advanced objectives and success evidence.
+- Primary equivalent-Axum overhead limits: 10% throughput loss, 10% P50, 15% P99, 15% CPU/request, 20% RAM and 15% allocation-count increases. Advanced throughput loss / P99 increase: 3% / 5%. Report uncertainty and active versus disabled features; do not claim equivalence from a behaviorless handler.
+- Use separate runtime, developer, agent, product-capability and technical-quality comparisons across the reference portfolio. Full portfolio measurements and additive target-aware reporting are planned; existing artifacts retain their historical definitions.
+- Disabled optional integrations have no measurable additional runtime work. Preserve feature-tree/binary-size evidence, bounded ownership and all security, correctness and compatibility gates. No universal guarantee about application code, OS or allocator RSS.
+- Evaluate usable capabilities, total application effort and reliability rather than APIKit's own line count. Reject metric gaming; CI success alone does not establish target acceptance.

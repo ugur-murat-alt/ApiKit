@@ -1,5 +1,12 @@
 # Performance baseline and measurement contract
 
+Current primary and advanced product thresholds and comparison rules are in
+[PRODUCT-TARGETS.md](PRODUCT-TARGETS.md). The existing harness and historical
+artifacts use the original strict throughput/P99 observation thresholds; these
+remain advanced evidence. A successful workflow or legacy target label is not
+a verdict on the new primary metrics. Preserve these artifacts and integrity
+gates; add explicit dual-level reporting in a reviewed measurement increment.
+
 This document records the measurement system and measured runtime work after
 merged PR #16. Source changes alone do not establish a throughput target,
 production readiness or a performance improvement. Exact executed revisions and observations belong in

@@ -1,5 +1,23 @@
 # APIKit verification
 
+## Product candidate verification and target-policy integration (#25 / #26)
+
+Product revision `d0d37ec118f3ecc47df6006ee3395431c89763b8` passed all five workflows, **72/72 jobs**, with no failed, cancelled or skipped jobs in the final job results:
+
+| Workflow | Jobs | Evidence |
+|---|---:|---|
+| Rust CI | 55/55 | [48686131492](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48686131492) |
+| Security and compatibility | 4/4 | [48686131486](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48686131486) |
+| Contract and SDK | 1/1 | [48686131552](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48686131552) |
+| Orders reference API | 3/3 | [48686131534](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48686131534) |
+| Performance and allocation baseline | 9/9 | [48686131519](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48686131519) |
+
+The product candidate's recorded source measurement is 1,198 / 1,440 infrastructure lines (16.81%), with 628 shared business lines and 11.70% total runtime-source reduction. Workflow/job success is verified independently of any detailed benchmark-artifact interpretation. It does not establish either level of the new performance targets.
+
+The documentation head `ab23b15599a203b368f9a1782117a023f0202a82` (#26) independently passed 68/68 jobs. [Rust CI](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48686155013), [security](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48686155002), [contracts](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48686154994), [reference](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48686154988), [performance](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48686155016).
+
+The integration preserves both parents and changes only Markdown relative to the tested product candidate. [PRODUCT-TARGETS](docs/PRODUCT-TARGETS.md) replaces the historical 80% hypothesis with the applicable 20% minimum / 40% advanced objective. Existing reports, numerical observations, product source, manifests, locks, fixtures, benchmark tools and workflow gates are preserved. Earlier pending/failed statements below are historical checkpoint evidence. The merged documentation candidate must pass its own CI before main merge; the independent 140/140 jobs are not a substitute for that check.
+
 The first combined candidate `c3d8f2c` failed the existing formatting gates in [Rust CI](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48685881166), [reference](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48685881150) and [performance](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48685881149). Imported the actual runner rustfmt diffs and reference correction bytes with SHA-256 verification; the regenerated reference measurement is 1,198 / 1,440 infrastructure lines (16.81%), 628 shared business lines and 11.70% total runtime-source reduction. The failed runs remain failed; the new exact revision needs full CI.
 
 **Combined revision status:** pending CI. Source heads: #21 e72e07e, #22 8e752e8, #23 b32c9d2, #24 c631a3e. All five workflows on each independent head succeeded; none proves the combined revision. Reference provisional measurement: 1,199 infrastructure lines vs 1,440 raw Axum, 628 shared business lines, 16.74% infrastructure and 11.65% total source reduction. Existing lock, format, MSRV, security, contract/SDK, reference Redis/Valkey, realtime loopback, template and performance gates are retained. CI must validate the measurement and source formatting. No combined throughput, P99 or production-readiness claim is made.

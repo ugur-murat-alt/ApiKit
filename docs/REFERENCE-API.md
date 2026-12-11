@@ -78,7 +78,7 @@ modules merely to reduce the application line count.
 | 6. Typed cache loader errors | Addressed by `get_or_try_load` / `CacheLoadError<E>`; reference result slot removed. Strict failures, pin/drop ordering and original deadline remain. |
 | 7. Disposable coordination cleanup | Explicit owned-service disposal remains required. Unknown production claims must survive shutdown. |
 | 8. Migration TLS | Retained security requirement, not a gate to relax. Both reference profiles use a verified local PostgreSQL certificate. |
-| 9. Infrastructure volume | Measurement stays below the 80% reduction target; no convenience claim substitutes for counted evidence. |
+| 9. Infrastructure volume | The historical 80% hypothesis was not met. New assessments use the [current >=20% applicable minimum](PRODUCT-TARGETS.md) with comparable scope; no convenience claim substitutes for counted evidence. |
 | 10. Local fixture authority | Direct integration fix: one reserved real loopback listener across setup/main/teardown. Require all 20 local cases and single-effect replay in CI. |
 | 11. Referenced query generator shapes | Existing field-level schema workaround retained; general shared SDK fixture/export support remains open. No generated source or snapshot patching. |
 
@@ -134,7 +134,8 @@ ADR 0020. Header/SDK and fixture responsibilities remain as stated.
 9. **A feature-rich example still needs substantial infrastructure glue.**
    DTO schemas, route grants, error bridges, fixture cleanup and transaction audit
    each add code. The committed raw counts and behavior scope are the evidence
-   for the 80% hypothesis; framework convenience alone is not its proof.
+   for the historical 80% hypothesis; framework convenience alone is not its proof.
+   Use the current product-target methodology for new assessments.
 10. **CLI loopback fixture phases originally changed HTTP authority.**
     In PR #19, [`dispatch_local`](../crates/apikit-cli/src/transport.rs) bound a
     new ephemeral port for every setup/main/teardown request. The unchanged
@@ -227,7 +228,11 @@ sequence alone does not prove the earlier failure's cause.
 The integrated measurement records **1,333 APIKit infrastructure lines** versus
 **1,440 raw Axum lines**, plus **628 shared business lines** for each. This is
 **7.43% infrastructure reduction** and **5.17% total runtime-source reduction**.
-The **80% target is not met**. These figures measure source size, not runtime
+The former **80% hypothesis was not met** at that checkpoint. The subsequent
+combined product `d0d37ec` records 1,198 / 1,440 infrastructure lines (16.81%),
+628 shared business lines per application and 11.70% total runtime-source
+reduction. This arithmetic is below the current 20% minimum and does not
+establish matched whole-product acceptance. These figures measure source size, not runtime
 speed or reduced security responsibilities.
 
 Both servers call exactly the same `orders-domain` functions and use the same
@@ -241,7 +246,8 @@ APIKit additionally supplies its CLI/OpenAPI registry, runtime schema checks,
 full metrics catalog, ResourceGraph health/recovery records and general
 response-body/drain lifecycle. These capabilities are explicitly unequal in
 the comparison manifest. Therefore an arithmetic line reduction is neither
-complete product parity nor acceptance of the roadmap's 80% target. No runtime
+complete product parity nor acceptance of the current [product targets](PRODUCT-TARGETS.md).
+The former 80% target is historical. No runtime
 throughput/latency claim is inferred from this source-size experiment.
 
 See [comparison methodology](../examples/orders-inventory/COMPARISON.md),

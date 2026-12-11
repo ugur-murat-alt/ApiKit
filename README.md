@@ -1,8 +1,8 @@
 # APIKit
 
-**Rust API geliştirme standartlarını tekrar yazmak yerine uygulayan, hafif ve modüler bir API altyapısı.**
+**İnsanlar ve kodlama ajanları için kapsamlı, modüler ve düşük çalışma zamanı maliyeti hedefleyen Rust API geliştirme altyapısı.**
 
-APIKit HTTP motoru veya ORM değildir. Axum, Tower ve Tokio üzerinde uygulamanın ihtiyaç duyduğu ortak API davranışlarını tanımlar, kaynakları yönetir ve CLI üzerinden doğrular. İş mantığı ve veri modeli uygulamaya aittir.
+APIKit HTTP motoru veya ORM değildir. Axum, Tower ve Tokio üzerinde uygulamanın ihtiyaç duyduğu ortak API davranışlarını tanımlar, kaynakları yönetir ve CLI üzerinden doğrular. İş mantığı ve veri modeli uygulamaya aittir. Amaç APIKit'in kendi kaynak kodunu küçültmek değil, onu kullanan uygulamaların altyapı işini ve toplam geliştirme maliyetini azaltmaktır.
 
 > Durum: **0.3.0 pre-alpha.** Core, HTTP, CLI, veri/cache, configuration/resilience ve macro geliştirmelerinin ayrı CI kanıtları mevcut; güncel bütünleşik dalın doğrulaması [VERIFICATION.md](VERIFICATION.md) içinde ayrı izlenir. P0 ve production-readiness kabulü tamamlanmış değildir. Mevcut `main` dalındaki ürün sahibi kararıyla lisans **MIT OR Apache-2.0**; bu entegrasyon lisans kararı değiştirmez. MSRV **Rust 1.95.0**; paket adı/yayımlama kararı açık ve tüm paketler `publish = false`. Güvenlik ve sürüm politikası [ADR 0018](docs/adr/0018-security-release-stability.md), [threat model](docs/THREAT-MODEL.md) ve [release policy](docs/RELEASE-POLICY.md) içinde tanımlıdır; yeni kapıların gerçek sonuçları doğrulama kaydında izlenir.
 
@@ -39,8 +39,9 @@ Mevcut düşük seviyeli API'ler ve tek Resource Lifecycle korunur.
 PostgreSQL transaction/migration, tenant/rol/permission, Redis/Valkey + yerel
 cache, idempotency, audit, pagination ve gözlemlenebilirliği aynı uygulamada
 birleştirir. Ayrı workspace içindeki aynı iş mantıklı Axum uygulamasıyla
-altyapı kodu miktarı açık kapsamla ölçülür; %80 hedefi otomatik olarak sağlanmış
-sayılmaz. Gerçek CLI, generated SDK ve arıza senaryolarının doğrulaması ayrı CI'da
+altyapı kodu miktarı açık kapsamla ölçülür. Uygulanabilir, eşdeğer altyapı
+karşılaştırmalarında yeni asgari hedef %20 azalmadır; eski %80 hipotezi tarihsel
+kayıttır. Bu örnek tam ürün eşdeğerliğini veya hedef kabulünü tek başına kanıtlamaz. Gerçek CLI, generated SDK ve arıza senaryolarının doğrulaması ayrı CI'da
 izlenir. [Kullanım engelleri](docs/REFERENCE-API.md),
 [ADR 0019](docs/adr/0019-orders-inventory-reference.md) ve
 [doğrulama kaydı](VERIFICATION.md).
@@ -198,6 +199,7 @@ Fixture örneği aynı ürün ID'sini iki ayrı vakada oluşturur; her vakada ye
 ## Tasarım dokümanları
 
 - [ROADMAP.md](ROADMAP.md): tüm ürün yol haritası ve kabul kriterleri
+- [docs/PRODUCT-TARGETS.md](docs/PRODUCT-TARGETS.md): güncel verimlilik, performans, ajan deneyimi ve karşılaştırma hedefleri
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): çalışma/derleme mimarisi
 - [docs/FEATURES.md](docs/FEATURES.md): özellik ve kapsam matrisi
 - [docs/TESTING.md](docs/TESTING.md): test ve performans stratejisi

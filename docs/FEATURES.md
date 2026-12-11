@@ -2,7 +2,7 @@
 
 ## Integrated ADR 0020 / 0021 / 0022 candidate
 
-Typed infrastructure and disposable fixture ownership share the ResourceGraph; realtime route declarations use RoutePolicy and typed headers, the existing authentication and connection/task lifecycle. Static discovery and CLI check/doctor report registered realtime contracts; doctor does not perform a message exchange. Existing HTTP SDK contracts remain separate from the realtime message schema gap. Combined tests and measurements remain pending; independent results are not integration evidence.
+Typed infrastructure and disposable fixture ownership share the ResourceGraph; realtime route declarations use RoutePolicy and typed headers, the existing authentication and connection/task lifecycle. Static discovery and CLI check/doctor report registered realtime contracts; doctor does not perform a message exchange. Existing HTTP SDK contracts remain separate from the realtime message schema gap. The combined product revision `d0d37ec` passed all 72 CI jobs; independent results remain historical. The subsequent target-policy integration requires its own exact-head verification.
 
 `Implemented` means the stated bounded capability exists. `Partial` means the broader area has the explicit gaps in the last column. `Planned` means roadmap only. Implementation status and CI verification are separate: see [VERIFICATION.md](../VERIFICATION.md) for exact commits and results, and [ROADMAP.md](../ROADMAP.md) for phase acceptance gates. No production-readiness or performance claim follows from this inventory.
 
@@ -43,12 +43,12 @@ lexical pin owner through its existing budget; started loaders drop before cache
 storage and serialization release. Redis/Valkey index pruning matches the native
 strict expiry boundary while missing-state checks still fail closed. These
 repairs do not close the typed loader-error or other general API ergonomics gaps.
-The measured 7.43% infrastructure-code reduction remains below the 80% goal.
+The measured 7.43% infrastructure-code reduction at that checkpoint did not meet the former 80% hypothesis, now historical.
 
 | Area | Status | Current behavior | Remaining work / limits |
 |---|---|---|---|
 | Infrastructure composition | Implemented bounded slice | Shared explicit provider/optional Metrics, type-checked ResourceKey registration and dependency preflight, existing lifecycle contexts passed to adapters, graph-owned cache composition, reusable RoutePolicy (ADR 0020) | No DI container, automatic dependency discovery, secret rotation, policy inference or new runtime owner; source-reduction/performance acceptance remains measured separately |
-| Orders/inventory reference | Implemented example; CI evidence separate | Isolated APIKit/raw Axum apps share real PostgreSQL business rules; verified tenant grants, transaction-atomic stock/order/audit, durable order key, Redis/Valkey replay/quota and metadata cache, typed pagination, registry/SDK and existing CLI acceptance | See ADR 0019 and REFERENCE-API for error/header/audit/fixture ergonomics; source-size ratio is not whole-product parity, 80% acceptance, production readiness or runtime performance |
+| Orders/inventory reference | Implemented example; CI evidence separate | Isolated APIKit/raw Axum apps share real PostgreSQL business rules; verified tenant grants, transaction-atomic stock/order/audit, durable order key, Redis/Valkey replay/quota and metadata cache, typed pagination, registry/SDK and existing CLI acceptance | See ADR 0019 and REFERENCE-API for error/header/audit/fixture ergonomics; source-size ratio is not whole-product parity, current [20% minimum target](PRODUCT-TARGETS.md) acceptance, production readiness or runtime performance |
 | HTTP runtime | Partial | Axum/Tower/Tokio managed GET/POST/PUT/PATCH/DELETE; per-method access/budgets; native HEAD and 404/405; connection capacity and bounded graceful/forced server drain | CPU isolation, complete disconnect coverage and protocol-specific stream policies |
 | Resource DAG / registry | Partial | Bounded startup waves, immutable typed registry, required/optional behavior, sibling rollback, cancellation-safe ownership, global startup/shutdown budgets and reverse cleanup | Failed-start handle replacement and production-scale stress/soak |
 | Resource state / recovery | Partial | Historical startup versus current state; explicit in-place recovery; opt-in finite automatic attempts, capped backoff, consecutive-observation hysteresis and inspectable exhaustion (ADR 0016) | Event streaming, failed-start replacement and distributed retry coordination |
