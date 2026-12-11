@@ -210,7 +210,9 @@ async fn within<T>(future: impl Future<Output = T>) -> T {
 
 fn authenticated<T>(message: T) -> Request<T> {
     let mut request = Request::new(message);
-    request.metadata_mut().insert("x-api-key", TEST_KEY.parse().unwrap());
+    request
+        .metadata_mut()
+        .insert("x-api-key", TEST_KEY.parse().unwrap());
     request
 }
 
@@ -273,12 +275,8 @@ async fn verified_grpc_job_event_webhook_share_capacity_identity_and_shutdown() 
         ..WebhookPolicy::default()
     };
     let webhook_contract = WebhookContract::outbound("quotes", &webhook_policy, false).unwrap();
-    let signer = WebhookSigner::new(
-        provider.clone(),
-        references.clone(),
-        webhook_policy.clone(),
-    )
-    .unwrap();
+    let signer =
+        WebhookSigner::new(provider.clone(), references.clone(), webhook_policy.clone()).unwrap();
     let verifier = WebhookVerifier::new(
         WebhookScope::new("quotes", "fixture-key-namespace")
             .unwrap()
@@ -354,7 +352,11 @@ async fn verified_grpc_job_event_webhook_share_capacity_identity_and_shutdown() 
                             .map_err(|_| EventError::HandlerFailed)?;
                         assert!(!client.snapshot().closed);
                         let sender = WebhookSender::new(
-                            "quotes", client.as_ref().clone(), signer, "receiver", "/quotes",
+                            "quotes",
+                            client.as_ref().clone(),
+                            signer,
+                            "receiver",
+                            "/quotes",
                         )
                         .map_err(|_| EventError::HandlerFailed)?;
                         let delivery = WebhookDelivery::from_event(&event, 4096)
@@ -400,23 +402,35 @@ async fn verified_grpc_job_event_webhook_share_capacity_identity_and_shutdown() 
                 let records = RECORDS
                     .require(context.resources())
                     .map_err(|_| JobFailure::Permanent)?;
-                let record = records.pending.lock().unwrap().take()
+                let record = records
+                    .pending
+                    .lock()
+                    .unwrap()
+                    .take()
                     .ok_or(JobFailure::Permanent)?;
                 // Reload domain policy from the authoritative resource. A job
                 // input key alone never authenticates or grants tenant access.
                 let book = PRICE_BOOK
                     .require(context.resources())
                     .map_err(|_| JobFailure::Permanent)?;
-                let quote = book.quote(
-                    &record.principal, &record.quote.product_id, record.quote.quantity,
-                )
-                .map_err(|_| JobFailure::Permanent)?;
+                let quote = book
+                    .quote(
+                        &record.principal,
+                        &record.quote.product_id,
+                        record.quote.quantity,
+                    )
+                    .map_err(|_| JobFailure::Permanent)?;
                 let event = EventEnvelope::new(
-                    "verified-quote", QuoteCreated { total_minor: quote.total_minor },
+                    "verified-quote",
+                    QuoteCreated {
+                        total_minor: quote.total_minor,
+                    },
                 )
                 .and_then(|event| event.with_principal(&record.principal))
                 .map_err(|_| JobFailure::Permanent)?;
-                let accepted = bus.publish(context.operation(), event).await
+                let accepted = bus
+                    .publish(context.operation(), event)
+                    .await
                     .map_err(|_| JobFailure::Permanent)?;
                 if accepted.accepted_handlers != 1 {
                     return Err(JobFailure::Permanent);
@@ -443,7 +457,10 @@ async fn verified_grpc_job_event_webhook_share_capacity_identity_and_shutdown() 
         .authenticator(authenticator(provider))
         .resource_key(&PRICE_BOOK, PriceBookResource)
         .resource_key(&RECORDS, records.clone())
-        .resource_key(&HTTP, ManagedHttpClient::new(OutboundPolicy::default(), vec![destination]))
+        .resource_key(
+            &HTTP,
+            ManagedHttpClient::new(OutboundPolicy::default(), vec![destination]),
+        )
         .jobs(jobs)
         .events(bus.clone())
         .webhook(webhook_contract)
@@ -474,20 +491,29 @@ async fn verified_grpc_job_event_webhook_share_capacity_identity_and_shutdown() 
         .unwrap();
     assert_eq!(
         within(client.get_quote(Request::new(quote("coffee"))))
-            .await.unwrap_err().code(),
+            .await
+            .unwrap_err()
+            .code(),
         Code::Unauthenticated
     );
     let mut cross_tenant = authenticated(quote("private"));
-    cross_tenant.metadata_mut().insert("x-tenant-id", "tenant-b".parse().unwrap());
+    cross_tenant
+        .metadata_mut()
+        .insert("x-tenant-id", "tenant-b".parse().unwrap());
     assert_eq!(
-        within(client.get_quote(cross_tenant)).await.unwrap_err().code(),
+        within(client.get_quote(cross_tenant))
+            .await
+            .unwrap_err()
+            .code(),
         Code::PermissionDenied
     );
     assert_eq!(queue.snapshot().accepted, 0);
     assert_eq!(records.admitted.load(Ordering::SeqCst), 0);
     assert_eq!(
         within(client.list_quotes(authenticated(ListQuotesRequest { quantity: 1 })))
-            .await.unwrap_err().code(),
+            .await
+            .unwrap_err()
+            .code(),
         Code::ResourceExhausted,
         "native producers must use the same full supervisor"
     );
@@ -520,6 +546,14 @@ async fn verified_grpc_job_event_webhook_share_capacity_identity_and_shutdown() 
     assert_eq!(other_tenant.load(Ordering::SeqCst), 0);
     assert_eq!(tasks.report().unfinished, 0);
     assert!(records.stopped.load(Ordering::SeqCst));
-    assert!(retained_client.lock().unwrap().as_ref().unwrap().snapshot().closed);
+    assert!(
+        retained_client
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .snapshot()
+            .closed
+    );
     receiver.close().await;
 }

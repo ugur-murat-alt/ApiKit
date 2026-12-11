@@ -192,14 +192,20 @@ async fn shutdown_cancels_jobs_but_drains_accepted_events_before_resource_stop()
     let tasks = running.tasks().clone();
     let queue = running.jobs().unwrap().clone();
     let job = queue.submit(JOB, ()).unwrap();
-    tokio::time::timeout(WAIT, job_observed.recv()).await.unwrap().unwrap();
+    tokio::time::timeout(WAIT, job_observed.recv())
+        .await
+        .unwrap()
+        .unwrap();
     let publish_cancel = CancellationToken::new();
     let publish = OperationContext::new(Instant::now() + WAIT, publish_cancel.clone());
     bus.publish(&publish, EventEnvelope::new("fixture", Message).unwrap())
         .await
         .unwrap();
     publish_cancel.cancel();
-    tokio::time::timeout(WAIT, event_observed.recv()).await.unwrap().unwrap();
+    tokio::time::timeout(WAIT, event_observed.recv())
+        .await
+        .unwrap()
+        .unwrap();
     let shutdown = running.shutdown();
     tokio::pin!(shutdown);
     tokio::select! {
@@ -211,16 +217,22 @@ async fn shutdown_cancels_jobs_but_drains_accepted_events_before_resource_stop()
     assert_eq!(queue.submit(JOB, ()).unwrap_err(), JobError::Closed);
     assert!(!tracked.stopped.load(Ordering::SeqCst));
     release.add_permits(1);
-    tokio::time::timeout(WAIT, &mut shutdown).await.unwrap().unwrap();
+    tokio::time::timeout(WAIT, &mut shutdown)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(bus.snapshot().completed, 1);
     assert_eq!(bus.snapshot().cancelled, 0);
     assert_eq!(bus.snapshot().pending, 0);
     assert_eq!(tasks.report().unfinished, 0);
     assert!(tracked.stopped.load(Ordering::SeqCst));
     assert_eq!(
-        bus.publish(&operation(), EventEnvelope::new("fixture", Message).unwrap())
-            .await
-            .unwrap_err(),
+        bus.publish(
+            &operation(),
+            EventEnvelope::new("fixture", Message).unwrap()
+        )
+        .await
+        .unwrap_err(),
         EventError::Closed
     );
 }

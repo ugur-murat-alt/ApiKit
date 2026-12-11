@@ -1394,7 +1394,10 @@ impl Api {
         // after resource I/O has started. Dynamic gRPC/realtime tasks use the
         // remaining slots and retain their existing fail-fast admission.
         #[cfg(feature = "jobs")]
-        let job_workers = self.jobs.as_ref().map_or(0, crate::jobs::Jobs::worker_count);
+        let job_workers = self
+            .jobs
+            .as_ref()
+            .map_or(0, crate::jobs::Jobs::worker_count);
         #[cfg(not(feature = "jobs"))]
         let job_workers = 0usize;
         #[cfg(feature = "events")]

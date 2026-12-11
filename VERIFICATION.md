@@ -30,6 +30,25 @@ Combined candidate results and any correction evidence are recorded below when
 observed. Source presence, a correction artifact or a successful measurement
 workflow alone cannot establish product-target or production acceptance.
 
+### Initial combined candidate `77f1ee6`
+
+The [Rust source gate](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48800472009),
+[reference source gate](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48800471953)
+and [benchmark source gate](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48800472063)
+all rejected the same unformatted composition changes; their path-dependency
+formatting scopes include the product sources. Root, reference and benchmark
+locked resolution passed unchanged. The benchmark gate also executed all
+**40/40 Python measurement tests** successfully, and the reference source
+snapshot check passed. Dependency/security checks passed separately in
+[the security run](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48800471962);
+other pending or skipped jobs are not passing evidence.
+
+The actual CI rustfmt artifact was imported only after verifying its archive
+SHA-256 `196defa029c52a5fd0b5db269bfa58cca47c6b3df78ad34835e44f0b3e1709b5`.
+It changes four Rust files' formatting, with no lockfile change. A correction
+artifact does not turn any of the failed gates green; the corrected revision
+requires a fresh complete CI run.
+
 ## Supervised background jobs — ADR 0024
 
 Base main: merged PR #25, `b6eeae77c85f192439965b034d48ddf2de820f8a`.

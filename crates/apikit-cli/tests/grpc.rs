@@ -507,8 +507,8 @@ mod jobs_integration {
         assert_eq!(counts.stopped.load(Ordering::SeqCst), 1);
         assert_eq!(counts.executed.load(Ordering::SeqCst), 0);
 
-        let path = std::env::temp_dir()
-            .join(format!("apikit-combined-job-{}.json", uuid::Uuid::new_v4()));
+        let path =
+            std::env::temp_dir().join(format!("apikit-combined-job-{}.json", uuid::Uuid::new_v4()));
         let input = InputFile(path);
         std::fs::write(&input.0, "7").unwrap();
         assert_eq!(
