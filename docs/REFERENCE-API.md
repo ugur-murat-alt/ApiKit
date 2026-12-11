@@ -253,3 +253,10 @@ throughput/latency claim is inferred from this source-size experiment.
 See [comparison methodology](../examples/orders-inventory/COMPARISON.md),
 [per-file measurements](../examples/orders-inventory/measurements/code-volume.json)
 and [verification](../VERIFICATION.md) for the recorded result.
+
+The #27–#29 integration preserves that historical file and adds a
+[versioned current assessment](../examples/orders-inventory/measurements/code-volume-pr-27-28-29.json).
+Runtime infrastructure stays 1,198 / 1,440 lines (16.81%). Including authored
+configuration yields 1,218 / 1,466 (16.92%). Separate primary/advanced statuses
+remain unverified because the counted whole-application scopes are unequal;
+unmeasured task/agent productivity is not inferred from either count.

@@ -68,12 +68,23 @@ proxy, principal, tenant or deadline.
 | Unsafe outbound destination/redirect | `integrations/http/managed.rs` checks approved exact origins, public DNS addresses or explicit pinned private services, and same-origin redirects. Proxy/native retry/decompression are disabled in managed transport. | Network egress policy and custom/raw adapters; allowed origins do not make all returned data trustworthy. |
 | Resource exhaustion | Existing request/body/concurrency, connection, startup/shutdown, key cardinality, capture, token and schema bounds. Offline schemas reject external retrieval. Tasks use the existing supervisor. | Async timeout cannot preempt crypto/CPU/blocking code. Logical bounds are not hard process RAM, global socket or cross-process quotas; CORS preflight is outside managed request accounting. |
 | CLI writes or production test impact | One runner, explicit named live authorization, read-only live methods, write opt-in plus isolated factory assertion, and production migration-apply rejection. | A factory pointing to production is not isolation; a misbehaving GET can still cause effects. Local filesystem/code execution permissions remain trusted. |
+| Background-job exhaustion or repeated effects (ADR 0024) | Optional jobs have fixed supervised workers, bounded outstanding entries/serialized payloads/results/history, per-definition concurrency, deadlines and explicit repeatable retries. CLI execution requires factory isolation plus write opt-in; static discovery submits no work. | Volatile accepted work can be lost on process death. Retry/timeout/cancellation may leave committed effects; application idempotency and current tenant/object authorization remain required. No durable/transactional delivery or CPU isolation is implied. |
 | Dependency/release drift | Committed locks, audit/deny policy, explicit MSRV, strict Clippy, Rust public API and existing OpenAPI/SDK/feature CI checks. | Advisory databases and static compatibility tools are incomplete. Reviewed exceptions, upstream notices, distribution obligations and behavioral review remain necessary. |
 
 Paths in the table are under `crates/apikit/src` unless qualified. The core
 architecture and ADRs 0008–0016 remain authoritative for existing owners and
 bounded behavior; [ADR 0018](adr/0018-security-release-stability.md) records this
 increment.
+
+The job submission handle is a trusted in-process capability. It does not verify
+an HTTP caller or turn serialized tenant/principal IDs into authority. Reload
+current authoritative access/business state for delayed or recurring work where
+required. Job traces, discovery and CLI reports omit payloads/results and raw
+failure/panic text. The storage extension redacts document contents and durable
+IDs from Debug and distinguishes unknown commit outcomes; its fencing contract
+protects queue state only. No backend is installed or independently validated by
+the first version, and no Event Bus/Transactional Outbox is introduced. See
+[JOBS](JOBS.md) and [ADR 0024](adr/0024-supervised-background-jobs.md).
 
 ## Findings and disposition
 
@@ -166,3 +177,49 @@ executed CI evidence remains separate in VERIFICATION. No external endpoint or
 production credentials were probed. Native TLS/proxy/browser-session acceptance,
 application object policy and sustained-load/resource limits remain deployment
 gates. [Usage and limitations](REALTIME.md).
+
+## Optional event and webhook boundary (ADR 0025)
+
+This extension is based on post-PR-25 main
+`b6eeae77c85f192439965b034d48ddf2de820f8a`. It does not change the historical
+review baseline or imply that a production receiver or broker was tested.
+
+| Boundary | Enforced design | Remaining responsibility or limit |
+|---|---|---|
+| Forged event attribution | Typed envelope validation separates event/envelope versions; serialized actor/tenant fields never reconstruct PrincipalContext. Local policy checks trusted principal/tenant and current expiry. | Application-owned ingress verifies external producers and performs authoritative object checks; a signed payload does not establish all business permissions. |
+| Event overload and cancellation | Finite subscription/consumer/queue-byte budgets, checked 256 MiB aggregate configured-wire ceiling, atomic local fan-out admission and deadline-bound accepted work use the existing application task owner. Close/drain and forced cutoff are distinct. | Application serializers and blocking/non-yielding code are trusted; logical quotas are not hard RSS. Process termination can lose accepted events. |
+| Forged or stale webhook | Official Standard Webhooks verification covers raw body, delivery ID and timestamp before decoding or claiming deduplication. Body/header/key counts and freshness are bounded; duplicate signing headers fail closed. | TLS termination, accurate clocks, secret generation/distribution and rotation are deployment responsibilities. Signature validity is not durable processing or user authentication. |
+| Cross-scope replay | Receiver claims partition configured endpoint/key scope, trusted tenant and delivery ID; event/header IDs and trusted tenant must agree. Rotation retains the same logical scope. | Configure separate secrets/scopes for independent receivers. Shared keys can authorize multiple senders; APIKit cannot infer their intended business authority. |
+| Repeated/uncertain effects | Explicit repeatable delivery uses existing bounded ResilienceManager attempts. Receiver pending claims are not expired/evicted; completed claims have finite retention and only explicit post-domain completion succeeds. | Uncompleted claim drop allows redelivery. A prior operation may already have committed; handlers need business idempotency. Claims are process-local and not atomic with a business transaction. |
+| Unsafe outbound service or information disclosure | ManagedHttpClient retains named approved origins, checked DNS/pins, POST redirect restrictions, finite budgets and categorical errors. Secrets/signatures/payloads/identity values stay out of inventory and metric labels. | Approved receiver compromise, application logs, raw-client escape hatches and network egress controls remain outside this module. |
+
+The local bus and webhook receiver supply no durable exactly-once or distributed
+at-least-once guarantee. Durable external adapters and Transactional Outbox need
+their own persistence/acknowledgement/recovery review. Existing isolated CI
+regressions and owned loopback examples test the implemented boundary; their
+actual results remain in VERIFICATION and the PR. [Delivery contract](EVENTS-WEBHOOKS.md).
+
+## Optional gRPC boundary (ADR 0023)
+
+The new transport accepts untrusted native HTTP/2 metadata, protobuf messages,
+RPC timing and flow-control behavior. It reuses existing request admission,
+verified identity, typed authorization, resource/task owners and finite
+operation deadlines. Metadata cannot establish PrincipalContext or tenant
+membership. A client-supplied grpc-timeout can only reduce the configured
+budget. Native message limits and bounded supervised output queues supplement
+the existing capacity and shutdown controls.
+
+Native gRPC statuses/trailers remain separate from HTTP JSON normalization and
+cache/replay. Domain Status details are trusted application output and require
+redaction. Static protobuf descriptors expose contract metadata only; offline
+export does not enable server reflection, external discovery or schema fetching.
+The existing CLI runs generated/typed clients only against owned loopback with
+explicit isolation/write gates, including expected access/domain failures.
+
+The shared REST/gRPC quote domain checks tenant membership against its managed
+authoritative catalog. Regression sources also exercise stream cancellation,
+deadlines and cleanup; exact executed coverage is recorded separately from
+their presence. No external target or production credentials are probed.
+Production TLS/mTLS/proxy, online entitlement changes, noncooperative work and
+load/soak acceptance remain application/deployment gates. This amendment is an
+ownership/contract review, not a production security certification.

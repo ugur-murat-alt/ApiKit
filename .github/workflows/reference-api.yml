@@ -9,6 +9,7 @@ on:
       - 'Cargo.lock'
       - '.github/workflows/reference-api.yml'
       - 'scripts/contract-tools/**'
+      - 'benchmarks/product_targets.py'
   pull_request:
     paths:
       - 'examples/orders-inventory/**'
@@ -17,6 +18,7 @@ on:
       - 'Cargo.lock'
       - '.github/workflows/reference-api.yml'
       - 'scripts/contract-tools/**'
+      - 'benchmarks/product_targets.py'
 permissions:
   contents: read
 concurrency:
@@ -52,7 +54,7 @@ jobs:
       - name: Check reproducible source measurement
         id: measurement
         if: ${{ !cancelled() }}
-        run: python3 examples/orders-inventory/scripts/measure_code.py --check examples/orders-inventory/measurements/code-volume.json
+        run: python3 examples/orders-inventory/scripts/measure_code.py --check examples/orders-inventory/measurements/code-volume-pr-27-28-29.json
       - name: Materialize a genuine lock correction after a failed gate
         if: ${{ failure() && steps.lock.outcome == 'failure' }}
         # Unlock the old links=sqlite3 pin as required by the patched native floor.
@@ -65,11 +67,11 @@ jobs:
       - name: Preserve reproducible source corrections without changing the failed result
         if: ${{ failure() && (steps.lock.outcome == 'failure' || steps.format.outcome == 'failure' || steps.measurement.outcome == 'failure') }}
         run: |
-          python3 examples/orders-inventory/scripts/measure_code.py --output examples/orders-inventory/measurements/code-volume.json
+          python3 examples/orders-inventory/scripts/measure_code.py --output examples/orders-inventory/measurements/code-volume-pr-27-28-29.json
           python3 - <<'PY'
           import base64, hashlib, pathlib, subprocess, textwrap
           root = pathlib.Path("examples/orders-inventory")
-          paths = {root / "Cargo.lock", root / "measurements/code-volume.json"}
+          paths = {root / "Cargo.lock", root / "measurements/code-volume-pr-27-28-29.json"}
           changed = subprocess.check_output(["git", "diff", "--name-only", "--", str(root)], text=True).splitlines()
           paths.update(pathlib.Path(name) for name in changed if name.endswith(".rs"))
           for path in sorted(paths):
@@ -88,7 +90,7 @@ jobs:
           path: |
             examples/orders-inventory/Cargo.lock
             examples/orders-inventory/**/*.rs
-            examples/orders-inventory/measurements/code-volume.json
+            examples/orders-inventory/measurements/code-volume-pr-27-28-29.json
           retention-days: 3
           if-no-files-found: error
   reference:
@@ -171,7 +173,7 @@ jobs:
         run: python3 examples/orders-inventory/scripts/verify_dev.py --launcher target/debug/apikit --binary target/debug/orders-apikit --reports target/orders-reference/reports --allow-write
       - name: Measure classified source without changing the target
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: python3 examples/orders-inventory/scripts/measure_code.py --check examples/orders-inventory/measurements/code-volume.json
+        run: python3 examples/orders-inventory/scripts/measure_code.py --check examples/orders-inventory/measurements/code-volume-pr-27-28-29.json
       - uses: actions/setup-go@v5
         if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.cache == 'redis' }}
         with:

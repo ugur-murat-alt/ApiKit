@@ -1,5 +1,194 @@
 # APIKit verification
 
+## Integration candidate — PRs #27, #28 and #29
+
+Base main: `b6eeae77c85f192439965b034d48ddf2de820f8a`.
+Branch: `integration/pr-27-28-29`. All three source histories and historical
+verification sections below are retained. On 2026-12-11, current source heads
+#27 `435b44c`, #28 `125ef65` and #29 `fd6d139` respectively passed 73/73,
+74/74 and 75/75 GitHub Actions jobs across five workflows each; exact SHA/run
+links are in [the integration ledger](docs/INTEGRATION-PRS-27-28-29.md).
+No failed, cancelled or skipped source jobs were observed. These independent
+results do not verify the combined candidate.
+
+The integration fixes aggregate job/event/health supervisor-capacity preflight,
+retains CLI/gRPC report compatibility, adds real combined lifecycle/transport
+and CLI regressions, expands isolated Cargo feature/dependency checks and adds
+versioned primary/advanced measurement verdicts without changing historical
+fields or results. Transactional Outbox, Object Storage and Plugin Interface
+remain out of scope.
+
+Local Rust/Cargo/rustfmt is unavailable. No local Rust build, test, lint or
+benchmark pass is claimed; existing GitHub CI is the execution authority.
+The Python measurement suite passed **40/40** tests (23 existing and 17 new
+target-assessment regressions); the new current source snapshot reproduced
+exactly. All workflow YAML parsed with duplicate-key rejection, all tracked
+Cargo manifests/locks parsed without duplicate package identities, and
+`git diff --check` was clean. These local checks are not Rust compilation,
+runtime performance or a dependency audit.
+Combined candidate results and any correction evidence are recorded below when
+observed. Source presence, a correction artifact or a successful measurement
+workflow alone cannot establish product-target or production acceptance.
+
+## Supervised background jobs — ADR 0024
+
+Base main: merged PR #25, `b6eeae77c85f192439965b034d48ddf2de820f8a`.
+Branch: `feat/supervised-background-jobs`. This increment adds optional typed,
+bounded, volatile jobs under the existing application TaskSupervisor, explicit
+delayed/fixed-delay submission, CLI execution assertions and a documented
+persistence extension contract. Event Bus and Transactional Outbox are excluded.
+
+The local environment has no Rust compiler/Cargo/rustfmt. No local Rust test,
+format, compiler or lint pass is claimed. Existing GitHub workflows remain the
+validation authority: default/all-feature Linux/Windows, independent jobs feature,
+MSRV, public API, dependency, reference/SDK and performance regression gates.
+The real resource-backed jobs example is built once and exercised by the new
+CI smoke script. Queue bounds, overlap, retries, cancellation, timeout, panic,
+retention, resource cleanup and CLI isolation have dedicated regressions.
+Candidate results will be recorded separately from historical evidence below.
+No durability, exactly-once, production-readiness or productivity/performance
+target acceptance follows merely from adding this capability. No merge/release.
+
+### Initial candidate 91423a6
+
+[PR #27](https://github.com/ugur-murat-alt/ApiKit/pull/27) initial source/format
+gate failed in [Rust CI](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48765430913)
+and the [reference source gate](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48765430856).
+The actual runner formatting artifact was imported after verifying SHA-256
+`8567ce3e91f451896a61b793ef0023c759b0dbc53d8660a21454fb6bac1400ab`.
+The Linux [MSRV job](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48765430989/job/149915805359)
+found E0373 in a new test closure; its future must own the captured input.
+The [performance source gate](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48765430930)
+also correctly rejected the missing `jobs` feature forwarding in the benchmark
+consumer. These are corrected without weakening assertions or feature gates.
+The initial dependency audit/license and real-base public API jobs passed. The
+[contract/SDK run](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48765430920)
+stopped before SDK validation because Maven returned HTTP 429 while downloading
+the pinned OpenAPI Generator. Other skipped or incomplete jobs are not passing
+evidence; the corrected exact revision requires fresh CI. After restoring
+benchmark feature forwarding, its 23 Python measurement tests also passed
+locally; this is not a Rust or runtime measurement result.
+
+## ADR 0025 — typed events and signed webhooks
+
+Base: merged PR #25, `b6eeae77c85f192439965b034d48ddf2de820f8a`.
+Branch: `feat/events-webhooks`. Exact current-candidate workflow results are
+recorded in [PR #28](https://github.com/ugur-murat-alt/ApiKit/pull/28); historical
+results below do not verify a later revision. Each correction must pass the
+existing GitHub CI gates on its own commit.
+
+The existing CI now covers independent `events`/`webhooks` feature builds and
+regressions, application task-capacity/ownership/drain behavior, the actual CLI
+event fixture and a signed loopback webhook exchange. All previous default,
+all-feature, Linux/Windows, MSRV, lint, audit/license, SemVer, reference,
+contract/SDK and performance gates remain enabled.
+
+Local work used source review, rustfmt and Cargo's `update --workspace` to
+generate the lockfile. No local Cargo compile/check/test/Clippy or benchmark
+execution is claimed. Root resolution adds the official Standard Webhooks
+library and its dependencies. Benchmark feature forwarding adds the same
+dependency slice; the reference resolution retains its selected packages.
+Exact workflow results belong to the candidate
+commit and PR evidence, not to source inspection or lock generation.
+
+This is a bounded, optional capability slice. It makes no production-readiness,
+durable-delivery, exactly-once, benchmark-target or productivity acceptance
+claim. Transactional Outbox and Background Jobs remain separate workstreams.
+
+### Initial candidate `3a21592`
+
+The initial [benchmark source gate](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48767161376)
+rejected missing forwarding for the new product features in the existing
+benchmark facade. Its tests correctly require an exact feature mapping; the
+assertion remains unchanged. Add `events`/`webhooks` forwarding and regenerate
+the benchmark lock through Cargo. Root source/format, reference source, Linux
+MSRV and dependency gates passed in this run; remaining checks were still
+running when this correction was prepared. This failed run is not current-head
+verification.
+
+### Follow-up candidate `033b3b4`
+
+The [Linux HTTP runtime job](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48767766720/job/149924052186)
+passed its default and all-feature tests, including the event/webhook lifecycle
+regressions, then failed strict Clippy because Rust 1.100 deprecates
+`AtomicU64::fetch_update`. Replace it with `try_update`, already used by the
+existing metrics implementation and available at the supported Rust 1.95
+minimum. Saturating accounting and relaxed memory ordering remain unchanged;
+no lint is suppressed. Security/MSRV, contract/SDK and reference workflows
+passed on this revision. These results do not substitute for final-head CI.
+
+## Optional gRPC increment (ADR 0023)
+
+Baseline: merged PR #25 main `b6eeae7`; branch `feat/grpc-transport-20261211`.
+The candidate adds native Tonic/Prost registration, all four RPC forms, shared
+request/resource/task ownership, typed CLI exchanges, protobuf export and a
+shared-domain REST/gRPC example. Existing historical evidence below is unchanged.
+
+Local checks used Rust 1.95.0 and the committed Cargo resolution (Tonic 0.14.10,
+Prost 0.14.6). The scoped example/test-target compile passed. The seven CLI gRPC
+preflight/selection tests passed. Nineteen quickstart native/CLI acceptance tests
+passed together; the additional shared-profile/discovery regression passed in
+an isolated rerun after correcting its fixture permission spelling. Thus all
+27 targeted integration cases have passing local evidence, without claiming a
+full workspace, supported-platform or production run. Formatting, whitespace
+and the default/explicit-gRPC dependency graph isolation checks also passed.
+Root and benchmark lock changes were generated by Cargo; reference resolution
+required no lock change.
+
+The first targeted run exposed a test assumption: native Tonic's client timeout
+maps TimeoutExpired to Cancelled and races an equal server timeout. The revised
+client test uses Endpoint::timeout without sending grpc-timeout and requires
+Cancelled plus released capacity. Separate server and streaming tests still
+require exact DeadlineExceeded. A later static profile test initially used a
+different permission spelling and correctly failed the existing access-match
+gate; its fixture was corrected and the isolated test passed. Neither failure
+was hidden by relaxing the underlying runtime policy.
+
+GitHub CI must verify the exact PR head: existing default/all-feature,
+Linux/Windows/MSRV, strict Clippy, dependency/license, public-API, REST/SDK,
+reference and performance jobs remain. New protobuf-export/timeout parser unit
+checks and the build-once example CLI acceptance are included there. The new
+optional-feature measurement compares an enabled-unused feature only; active
+gRPC runtime/productivity/production targets remain unverified. See
+[GRPC](docs/GRPC.md) and [PRODUCT-TARGETS](docs/PRODUCT-TARGETS.md).
+
+Candidate CI status at source submission: pending. No merge or publication.
+
+### PR #29 public-report compatibility correction
+
+The initial head `d2bd4f5f727c034753357dbb42cf292e54308c3f` subsequently completed
+**74/75 CI jobs successfully**. The remaining
+[`public-api` job](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48767937981/job/149924347692)
+failed `constructible_struct_adds_field` for `CaseReport.grpc`: adding a public
+field breaks existing downstream struct literals. This was a real Rust source
+compatibility failure, despite the additive JSON representation.
+
+The correction restores the original `CaseReport`, `TestReport` and existing
+runner return types. A new opaque `DetailedTestReport` owns native diagnostics
+per execution, and the embedded CLI retains the same `cases[].grpc` wire fields
+and human output. The same runner still performs typed payload/native-code
+assertions and records skipped, runtime and cleanup outcomes. No version,
+SemVer exception, baseline or CI gate was changed.
+
+The external-consumer regression constructs and exhaustively destructures the
+original public report types and fixes the original runner future output to
+`Result<TestReport, RunnerError>`. It has no feature-specific escape hatch.
+Native reporting regressions cover all four RPC forms, expected authentication
+failure, wrong payload/code, skipped and pre-dispatch runtime errors, mixed
+REST/gRPC JSON, redaction and two independently owned reports with the same
+fixture ID. Removing only `cases[].grpc` from detailed JSON must reproduce the
+legacy report exactly.
+
+Focused local evidence (Rust 1.95.0):
+`cargo test --locked -p apikit-cli -p quickstart --features grpc --test report_compatibility --test grpc`
+passed all **30 tests** (3 external-consumer compatibility, 7 CLI gRPC and 20
+native/example acceptance). Formatting and whitespace checks passed. Broad
+workspace, platform, dependency and SemVer validation remains in GitHub CI.
+
+The correction's exact-head comprehensive results belong to the existing
+[PR #29 checks](https://github.com/ugur-murat-alt/ApiKit/pull/29/checks); the
+initial failure above remains part of the verification record.
+
 ## Product candidate verification and target-policy integration (#25 / #26)
 
 Product revision `d0d37ec118f3ecc47df6006ee3395431c89763b8` passed all five workflows, **72/72 jobs**, with no failed, cancelled or skipped jobs in the final job results:

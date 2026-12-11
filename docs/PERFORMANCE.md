@@ -1,5 +1,32 @@
 # Performance baseline and measurement contract
 
+## Additive primary and advanced assessments
+
+The #27–#29 integration adds `product_targets` to the existing timing,
+allocation and reference-source reports. Target set
+`product-targets-2026-12-11-v1` uses evaluation schema 1 and the inclusive
+thresholds in PRODUCT-TARGETS. Existing report versions, strict legacy
+`targets` classifications and previously recorded results retain their meaning.
+This is reporting, not a new hosted-runner performance merge gate.
+
+Timing assessments cover successful complete-response throughput, P50, P99,
+CPU per completed request and sampled peak RSS. They require matching recorded
+binary/build/fixture inputs, complete behavior-parity checks, all declared
+successful trials and at least six paired observations with a 95% interval.
+An interval crossing the threshold is inconclusive; missing, failed, stale or
+unequal evidence is unverified. Previous-APIKit regression, active-feature and
+enabled-unused comparisons remain distinct from direct-Axum acceptance.
+
+The existing allocation N/2N observations remain visible, but one process pair
+provides no independent repeated interval and cannot establish full primary or
+advanced acceptance. Disabled-module work, active gRPC/jobs/events/webhooks and
+unmeasured developer/agent metrics remain unverified. The source report adds
+combined authored infrastructure/configuration burden without overwriting its
+historical snapshot or treating the unequal reference profile as a pass.
+See [the integration ledger](INTEGRATION-PRS-27-28-29.md) for current scope.
+
+## Existing measurement contract and historical evidence
+
 Current primary and advanced product thresholds and comparison rules are in
 [PRODUCT-TARGETS.md](PRODUCT-TARGETS.md). The existing harness and historical
 artifacts use the original strict throughput/P99 observation thresholds; these

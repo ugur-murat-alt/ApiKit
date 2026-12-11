@@ -982,6 +982,8 @@ impl Api {
         #[cfg(any(feature = "websocket", feature = "sse"))]
         let connections = self.connection_contracts();
         let mut endpoints = self.endpoints();
+        #[cfg(feature = "grpc")]
+        endpoints.retain(|endpoint| !self.is_grpc(endpoint));
         endpoints.sort_by(|a, b| (&a.path, a.method.as_str()).cmp(&(&b.path, b.method.as_str())));
         for endpoint in endpoints {
             let contract = &endpoint.contract;

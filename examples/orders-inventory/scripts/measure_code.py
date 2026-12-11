@@ -6,9 +6,12 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import sys
 
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT.parents[1] / "benchmarks"))
+from product_targets import code_report
 
 
 def source_count(path: Path) -> dict:
@@ -93,7 +96,7 @@ def measure() -> dict:
         raise ValueError("Axum infrastructure denominator is zero")
     reduction = 100 * (1 - apikit / axum)
     total_reduction = 100 * (1 - (apikit + business) / (axum + business))
-    return {
+    result = {
         "measurement_version": 1,
         "metric": manifest["metric"],
         "categories": categories,
@@ -111,6 +114,8 @@ def measure() -> dict:
         "non_equivalent_capabilities": manifest["non_equivalent_capabilities"],
         "excluded_from_runtime_count": manifest["excluded_from_runtime_count"],
     }
+    result["product_targets"] = code_report(result)
+    return result
 
 
 def main() -> int:

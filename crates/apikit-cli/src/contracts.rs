@@ -31,6 +31,16 @@ pub(crate) struct ContractArgs {
 
 #[derive(Subcommand, Debug)]
 enum ContractCommand {
+    /// Export a deterministic descriptor set from registered protobuf services.
+    #[cfg(feature = "grpc")]
+    Protobuf {
+        #[arg(long, alias = "output")]
+        out: PathBuf,
+        #[arg(long)]
+        check: bool,
+        #[arg(long)]
+        json: bool,
+    },
     /// Write a deterministic registry snapshot, or compare a committed snapshot.
     Snapshot {
         #[arg(long)]
@@ -90,6 +100,8 @@ impl Failure {
 
 pub(crate) async fn execute(api: Api, args: ContractArgs) -> u8 {
     let (machine, name) = match &args.command {
+        #[cfg(feature = "grpc")]
+        ContractCommand::Protobuf { json, .. } => (*json, "contract.protobuf"),
         ContractCommand::Snapshot { json, .. } => (*json, "contract.snapshot"),
         ContractCommand::Breaking { json, .. } => (*json, "contract.breaking"),
         ContractCommand::Sdk { json, .. } => (*json, "contract.sdk"),
@@ -99,6 +111,8 @@ pub(crate) async fn execute(api: Api, args: ContractArgs) -> u8 {
         Err(_) => return crate::fail(machine, name, "invalid application contract", 1),
     };
     let result = match args.command {
+        #[cfg(feature = "grpc")]
+        ContractCommand::Protobuf { out, check, .. } => protobuf(&api, &out, check),
         ContractCommand::Snapshot { output, check, .. } => snapshot(&document, &output, check),
         ContractCommand::Breaking {
             baseline,
@@ -128,6 +142,177 @@ pub(crate) async fn execute(api: Api, args: ContractArgs) -> u8 {
         ),
         Err(error) => crate::fail(machine, name, error.kind, error.exit),
     }
+}
+
+// FileDescriptorSet contains repeated FileDescriptorProto messages. Keep each
+// embedded file as its original Prost-decoded bytes so custom protobuf options
+// unknown to prost-types survive export exactly; no wire codec is implemented.
+#[cfg(feature = "grpc")]
+#[derive(Clone, PartialEq, prost::Message)]
+struct DescriptorArtifact {
+    #[prost(bytes = "vec", repeated, tag = "1")]
+    files: Vec<Vec<u8>>,
+}
+
+#[cfg(feature = "grpc")]
+fn merged_protobuf(sets: &[Vec<u8>]) -> Result<(Vec<u8>, usize), Failure> {
+    use prost::Message;
+    let mut files = BTreeMap::<String, Vec<u8>>::new();
+    let mut symbols = std::collections::BTreeSet::new();
+    let mut total = 0usize;
+    for bytes in sets {
+        total = total.saturating_add(bytes.len());
+        if total > MAX_DOCUMENT {
+            return Err(Failure::input("protobuf_descriptor_limit"));
+        }
+        let set = DescriptorArtifact::decode(bytes.as_slice())
+            .map_err(|_| Failure::input("invalid_protobuf_descriptor"))?;
+        for raw in set.files {
+            let file = prost_types::FileDescriptorProto::decode(raw.as_slice())
+                .map_err(|_| Failure::input("invalid_protobuf_descriptor"))?;
+            let name = file
+                .name
+                .as_deref()
+                .filter(|name| !name.is_empty() && name.len() <= 1024)
+                .ok_or_else(|| Failure::input("protobuf_file_name_required"))?;
+            if let Some(previous) = files.get(name) {
+                if previous != &raw {
+                    return Err(Failure::input("protobuf_file_conflict"));
+                }
+                continue;
+            }
+            if files.len() >= 4096 {
+                return Err(Failure::input("protobuf_file_limit"));
+            }
+            let package = file.package.as_deref().unwrap_or("");
+            for message in &file.message_type {
+                protobuf_message_symbols(package, message, &mut symbols, 0)?;
+            }
+            for name in file
+                .enum_type
+                .iter()
+                .filter_map(|value| value.name.as_deref())
+                .chain(
+                    file.service
+                        .iter()
+                        .filter_map(|value| value.name.as_deref()),
+                )
+            {
+                protobuf_symbol(package, name, &mut symbols)?;
+            }
+            files.insert(name.to_owned(), raw);
+        }
+    }
+    if files.is_empty() {
+        return Err(Failure::input("no_registered_protobuf_descriptors"));
+    }
+    for raw in files.values() {
+        let file = prost_types::FileDescriptorProto::decode(raw.as_slice())
+            .map_err(|_| Failure::input("invalid_protobuf_descriptor"))?;
+        if file
+            .dependency
+            .iter()
+            .any(|dependency| !files.contains_key(dependency))
+        {
+            return Err(Failure::input("protobuf_import_missing"));
+        }
+    }
+    let count = files.len();
+    let artifact = DescriptorArtifact {
+        files: files.into_values().collect(),
+    }
+    .encode_to_vec();
+    Ok((artifact, count))
+}
+
+#[cfg(feature = "grpc")]
+fn protobuf_symbol(
+    parent: &str,
+    name: &str,
+    symbols: &mut std::collections::BTreeSet<String>,
+) -> Result<String, Failure> {
+    if name.is_empty()
+        || name.len() > 256
+        || !name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+    {
+        return Err(Failure::input("invalid_protobuf_symbol"));
+    }
+    let full = if parent.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{parent}.{name}")
+    };
+    if symbols.len() >= 65_536 || !symbols.insert(full.clone()) {
+        return Err(Failure::input("protobuf_symbol_conflict"));
+    }
+    Ok(full)
+}
+
+#[cfg(feature = "grpc")]
+fn protobuf_message_symbols(
+    parent: &str,
+    message: &prost_types::DescriptorProto,
+    symbols: &mut std::collections::BTreeSet<String>,
+    depth: usize,
+) -> Result<(), Failure> {
+    if depth > 64 {
+        return Err(Failure::input("protobuf_nesting_limit"));
+    }
+    let name = protobuf_symbol(parent, message.name.as_deref().unwrap_or(""), symbols)?;
+    for nested in &message.nested_type {
+        protobuf_message_symbols(&name, nested, symbols, depth + 1)?;
+    }
+    for nested in &message.enum_type {
+        protobuf_symbol(&name, nested.name.as_deref().unwrap_or(""), symbols)?;
+    }
+    Ok(())
+}
+
+#[cfg(feature = "grpc")]
+fn protobuf(api: &Api, output: &Path, check: bool) -> Result<(u8, Value), Failure> {
+    protobuf_snapshot(&api.protobuf_descriptor_sets(), output, check)
+}
+
+#[cfg(feature = "grpc")]
+fn protobuf_snapshot(sets: &[Vec<u8>], output: &Path, check: bool) -> Result<(u8, Value), Failure> {
+    let (bytes, files) = merged_protobuf(sets)?;
+    if check {
+        let file =
+            fs::File::open(output).map_err(|_| Failure::input("protobuf_snapshot_not_readable"))?;
+        if !file
+            .metadata()
+            .map_err(|_| Failure::input("protobuf_snapshot_not_readable"))?
+            .is_file()
+        {
+            return Err(Failure::input("protobuf_snapshot_not_a_file"));
+        }
+        let mut previous = Vec::new();
+        file.take(MAX_DOCUMENT as u64 + 1)
+            .read_to_end(&mut previous)
+            .map_err(|_| Failure::input("protobuf_snapshot_not_readable"))?;
+        let (previous, _) = merged_protobuf(&[previous])?;
+        let unchanged = previous == bytes;
+        return Ok((
+            u8::from(!unchanged),
+            json!({"format":"protobuf_file_descriptor_set","mode":"check","unchanged":unchanged,"files":files,"bytes":bytes.len(),"compatibility_checked":false}),
+        ));
+    }
+    if fs::symlink_metadata(output).is_ok_and(|meta| !meta.is_file()) {
+        return Err(Failure::input(
+            "protobuf_snapshot_target_must_be_a_regular_file",
+        ));
+    }
+    let temporary = Temporary::new(parent(output))?;
+    let pending = temporary.path.join("descriptor.bin");
+    write_new(&pending, &bytes)?;
+    fs::rename(pending, output)
+        .map_err(|_| Failure::runtime("protobuf_snapshot_replace_failed"))?;
+    Ok((
+        0,
+        json!({"format":"protobuf_file_descriptor_set","mode":"write","files":files,"bytes":bytes.len(),"compatibility_checked":false}),
+    ))
 }
 
 fn sorted(value: &Value) -> Value {
@@ -486,6 +671,134 @@ async fn sdk(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "grpc")]
+    fn descriptor(name: &str, message: &str) -> Vec<u8> {
+        use prost::Message;
+        prost_types::FileDescriptorSet {
+            file: vec![prost_types::FileDescriptorProto {
+                name: Some(name.into()),
+                package: Some("fixture".into()),
+                syntax: Some("proto3".into()),
+                message_type: vec![prost_types::DescriptorProto {
+                    name: Some(message.into()),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+        }
+        .encode_to_vec()
+    }
+
+    #[cfg(feature = "grpc")]
+    #[test]
+    fn protobuf_merge_is_deterministic_and_rejects_file_symbol_and_import_conflicts() {
+        let a = descriptor("a.proto", "A");
+        let b = descriptor("b.proto", "B");
+        assert_eq!(
+            merged_protobuf(&[a.clone(), b.clone()]).unwrap(),
+            merged_protobuf(&[b, a.clone()]).unwrap(),
+        );
+        assert_eq!(merged_protobuf(&[a.clone(), a.clone()]).unwrap().1, 1);
+        assert_eq!(
+            merged_protobuf(&[a.clone(), descriptor("a.proto", "Different")])
+                .unwrap_err()
+                .kind,
+            "protobuf_file_conflict"
+        );
+        assert_eq!(
+            merged_protobuf(&[a, descriptor("b.proto", "A")])
+                .unwrap_err()
+                .kind,
+            "protobuf_symbol_conflict"
+        );
+        assert_eq!(
+            merged_protobuf(&[]).unwrap_err().kind,
+            "no_registered_protobuf_descriptors"
+        );
+        assert!(merged_protobuf(&[vec![0xff]]).is_err());
+        use prost::Message;
+        let missing = prost_types::FileDescriptorSet {
+            file: vec![prost_types::FileDescriptorProto {
+                name: Some("imports.proto".into()),
+                dependency: vec!["missing.proto".into()],
+                ..Default::default()
+            }],
+        }
+        .encode_to_vec();
+        assert_eq!(
+            merged_protobuf(&[missing]).unwrap_err().kind,
+            "protobuf_import_missing"
+        );
+    }
+
+    #[cfg(feature = "grpc")]
+    #[test]
+    fn protobuf_export_preserves_custom_options_unknown_to_prost_types() {
+        use prost::Message;
+        #[derive(Clone, PartialEq, Message)]
+        struct CustomOptions {
+            #[prost(string, tag = "50000")]
+            private_option: String,
+        }
+        #[derive(Clone, PartialEq, Message)]
+        struct RawFile {
+            #[prost(string, tag = "1")]
+            name: String,
+            #[prost(bytes = "vec", tag = "8")]
+            options: Vec<u8>,
+        }
+        let raw = RawFile {
+            name: "custom.proto".into(),
+            options: CustomOptions {
+                private_option: "retained-custom-option".into(),
+            }
+            .encode_to_vec(),
+        }
+        .encode_to_vec();
+        let source = DescriptorArtifact {
+            files: vec![raw.clone()],
+        }
+        .encode_to_vec();
+        let (exported, count) = merged_protobuf(&[source]).unwrap();
+        assert_eq!(count, 1);
+        assert_eq!(
+            DescriptorArtifact::decode(exported.as_slice())
+                .unwrap()
+                .files,
+            vec![raw]
+        );
+    }
+
+    #[cfg(feature = "grpc")]
+    #[test]
+    fn protobuf_snapshot_checks_are_read_only_and_drift_is_not_a_compatibility_pass() {
+        let directory = Temporary::new(&std::env::temp_dir()).unwrap();
+        let output = directory.path.join("contract.bin");
+        let baseline = [descriptor("service.proto", "Before")];
+        assert_eq!(
+            protobuf_snapshot(&baseline, &output, true)
+                .unwrap_err()
+                .exit,
+            2
+        );
+        assert!(!output.exists());
+        assert_eq!(protobuf_snapshot(&baseline, &output, false).unwrap().0, 0);
+        let original = fs::read(&output).unwrap();
+        let (exit, report) = protobuf_snapshot(&baseline, &output, true).unwrap();
+        assert_eq!(exit, 0);
+        assert_eq!(report["compatibility_checked"], false);
+        let changed = [descriptor("service.proto", "After")];
+        assert_eq!(protobuf_snapshot(&changed, &output, true).unwrap().0, 1);
+        assert_eq!(fs::read(&output).unwrap(), original);
+        fs::write(&output, [0xff]).unwrap();
+        assert_eq!(
+            protobuf_snapshot(&baseline, &output, true)
+                .unwrap_err()
+                .exit,
+            2
+        );
+    }
 
     fn spec() -> Value {
         json!({"openapi":"3.1.0", "info":{"title":"Test", "version":"1.0.0"}, "paths":{

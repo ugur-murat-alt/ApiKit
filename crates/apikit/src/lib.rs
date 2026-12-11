@@ -12,12 +12,18 @@ mod cors;
 pub mod discovery;
 mod endpoint;
 mod error;
+#[cfg(feature = "events")]
+pub mod events;
+#[cfg(feature = "grpc")]
+pub mod grpc;
 mod headers;
 #[cfg(feature = "http-cache")]
 pub mod http_cache;
 #[cfg(feature = "idempotency")]
 pub mod idempotency;
 pub mod integrations;
+#[cfg(feature = "jobs")]
+pub mod jobs;
 #[cfg(feature = "macros")]
 mod model;
 mod pagination;
@@ -37,6 +43,8 @@ mod trace;
 #[cfg(feature = "traffic")]
 pub mod traffic;
 mod validation;
+#[cfg(feature = "webhooks")]
+pub mod webhooks;
 
 pub use apikit_core as core;
 pub use apikit_core::trace_context::TraceContext;
@@ -82,6 +90,8 @@ pub mod prelude {
         Json,
     };
     pub use crate::core::{Registry, Resource, ResourceError, ResourceKey, ResourceSpec};
+    #[cfg(feature = "jobs")]
+    pub use crate::jobs::{Job, JobConfig, JobContext, JobFailure, JobPolicy, Jobs};
     #[cfg(feature = "schema-validation")]
     pub use crate::SchemaValidation;
     #[cfg(feature = "macros")]

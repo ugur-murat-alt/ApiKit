@@ -5,6 +5,23 @@ registry as the runtime. It does not start resources, read a second API inventor
 compile SDK source itself, or install/download tools. A snapshot is an exported
 artifact of the registry, never an independent route definition.
 
+## Protobuf contracts (optional gRPC)
+
+With the `grpc` feature, `contract protobuf --out FILE --json` exports the
+registered services' merged `FileDescriptorSet`; `--check` compares the existing
+file without writing it. Duplicate file names with different definitions fail
+instead of choosing an arbitrary schema. Export and discovery start no
+resources and perform no remote reflection. This is a protobuf contract artifact,
+not an OpenAPI document or a generated-client execution result.
+
+Rust client/server source generation uses upstream `tonic-prost-build` from the
+application's `.proto` files. The [quickstart build](../examples/quickstart/build.rs)
+and [gRPC guide](GRPC.md) show optional build dependencies and real generated
+client acceptance. APIKit does not translate gRPC into the existing OpenAPI
+Generator adapter, infer protobuf compatibility from HTTP snapshots or add a
+new compiler. Protobuf wire/schema evolution remains application-owned; reserve
+removed field numbers/names and review service/signature changes explicitly.
+
 ## Snapshots and compatibility
 
 ```sh

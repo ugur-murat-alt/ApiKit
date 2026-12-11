@@ -1,5 +1,79 @@
 # Testing and benchmarks
 
+## Combined gRPC, jobs, events and webhooks
+
+The #27–#29 integration keeps all independent module suites. The additional
+`background_composition` facade tests exercise aggregate task-capacity preflight
+before resource startup and accepted-event drain alongside job cancellation.
+The quickstart `capability_composition` tests exercise real generated gRPC,
+typed jobs, verified event scope and signed webhook delivery against owned
+loopback resources, including capacity/shutdown outcomes. Existing workspace
+all-target/all-feature jobs execute these on Linux and Windows.
+
+The CLI's `grpc` suite adds `jobs`-gated composition cases for static discovery,
+check/list behavior, actual doctor resource lifecycle without hidden job writes,
+and isolated job execution with native registrations still installed. An
+independent `grpc,jobs` feature job executes those cases without all-feature
+unification. Invalid/failed/skipped results retain existing nonzero exits.
+
+Python measurement tests cover legacy field preservation and the versioned
+primary/advanced target logic, including threshold overlap, missing measurements,
+non-equivalent comparison lanes and complete provenance. Historical source
+snapshots remain unchanged; CI reproduces the new separately named current
+snapshot. Source tests are not executed results; see [VERIFICATION](../VERIFICATION.md).
+
+## Background-job verification (ADR 0024)
+
+The optional `jobs` feature retains existing owner/resource gates and adds
+behavioral regression coverage for bounded outstanding/worker/history capacity,
+typed registration, per-definition overlap, delayed/fixed-delay execution,
+explicit retry versus permanent failure, whole/attempt deadlines, cancellation,
+panic, retained results and worker-before-resource shutdown. Use deterministic
+time and explicit synchronization for concurrency/deadline assertions; a terminal
+label alone does not prove side-effect cleanup or worker release.
+
+`crates/apikit/tests/background_jobs.rs` verifies the facade/task/resource
+boundaries; the jobs module supplies focused runtime regressions.
+`crates/apikit-cli/tests/jobs.rs` and the CLI jobs module cover static discovery,
+factory/isolation/write gates, real execution/result assertions, expected domain
+failure, observer expiry, explicit cleanup and redacted saved status. Storage
+contract tests validate input/batch/lease limits and redacted Debug, not an actual
+durable store or crash recovery. No service or production data is required.
+
+The Linux/Windows `verify` jobs build the actual jobs example once and invoke
+`scripts/verify-jobs.py` against that binary. It performs metadata discovery,
+summary output assertions, wrong-assertion/unknown/malformed/opt-in failures,
+saved-report status and a real immediate/delayed/periodic resource-backed demo.
+An independent `jobs` feature-matrix entry also executes CLI contracts without
+unrelated feature unification. Existing default/all-feature/MSRV/Clippy/security,
+contract/SDK/reference and benchmark gates remain. Configured checks are not
+passing evidence: [VERIFICATION](../VERIFICATION.md) records the exact revision.
+No new productivity, resource-cost or performance acceptance is inferred.
+
+## Optional gRPC verification (ADR 0023)
+
+The existing Rust CI adds independent `grpc` and `grpc,auth-api-key` facade
+configurations, an isolated CLI grpc feature test, and the native generated
+quote example on Linux/Windows. All-feature/platform/MSRV/security/public-API
+gates remain. The example's optional build dependencies supply protoc and
+Tonic/Prost generation without a global compiler installation.
+
+`examples/quickstart/tests/grpc.rs` exercises generated clients against owned
+HTTP/2 loopback and the same REST/resource domain, including all four RPC forms,
+authorization/tenant/domain rejection and bounded lifecycle behavior.
+`crates/apikit-cli/tests/grpc.rs` covers the existing runner's native status/typed
+message checks and error/isolation/report boundaries. Descriptor discovery and
+`contract protobuf --out ... --check` run without starting resources; mismatched
+or missing contract output cannot pass. Test source is not execution evidence.
+
+`scripts/check-grpc-feature-isolation.py` rejects Tonic/Prost/codegen packages in
+default facade/CLI normal/build graphs while requiring native dependencies for
+explicit grpc activation. The benchmark facade forwards the feature and the
+existing optional-feature-costs job measures disabled versus enabled-unused
+ordinary REST workloads. This is not an active gRPC throughput/latency result or
+a direct-Tonic productivity comparison. Current-head CI and measured provenance
+belong in VERIFICATION/the PR; all product phase gates remain separate.
+
 ## PR #17–#19 combined verification
 
 The combined PR retains every existing locked-source, format, strict Clippy,

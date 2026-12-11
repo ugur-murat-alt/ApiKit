@@ -13,6 +13,8 @@ pub use operation::*;
 
 pub mod audit;
 pub mod configuration;
+#[cfg(feature = "events")]
+pub mod events;
 pub mod identity;
 pub mod metrics;
 pub mod resilience;

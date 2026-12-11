@@ -12,8 +12,8 @@ operations fail visibly, rather than returning simulated success.
 From this directory run:
 
 ```sh
-python3 scripts/measure_code.py --output measurements/code-volume.json
-python3 scripts/measure_code.py --check measurements/code-volume.json
+python3 scripts/measure_code.py --output measurements/code-volume-pr-27-28-29.json
+python3 scripts/measure_code.py --check measurements/code-volume-pr-27-28-29.json
 ```
 
 `comparison.json` is the reviewable input manifest. The output identifies every
@@ -59,6 +59,30 @@ The scope differences below prevent treating this ratio as complete framework
 equivalence, developer-time savings or runtime performance. Product revision
 `d0d37ec` passed all five CI workflows; target-policy integration requires its
 own CI, and whole-product target acceptance remains unestablished.
+
+## Versioned assessment after the #27–#29 integration
+
+The new `measurements/code-volume-pr-27-28-29.json` keeps the same runtime
+counts and historical comparison fields, including the original 80% arithmetic
+verdict. The older `measurements/code-volume.json` is retained unchanged.
+The additive `product_targets` block identifies
+`product-targets-2026-12-11-v1`, evaluation schema 1, the comparator, exclusions,
+data and separate primary/advanced statuses.
+
+Runtime infrastructure remains **1,198 / 1,440 lines (16.81% reduction)**.
+Including authored Cargo configuration and the existing Rust wiring/manual
+glue gives **1,218 / 1,466 nonblank/noncomment lines (16.92%)**, or **1,340 /
+1,524 physical lines**. Shared domain code, verification/scripts/fixtures and
+generated output retain their separately reported classifications. These are
+source counts, not measured configuration operations or developer time.
+
+Both arithmetic reductions are below the current 20% primary and 40% advanced
+source objectives. The declared non-equivalent capabilities below prevent
+matched product acceptance, so the versioned source verdict remains
+**unverified**, with the actual counts visible. Development time, agent
+tokens/tool calls, correction cycles and configuration operations were not
+measured and also remain unverified. Neither workflow success nor added
+framework capabilities changes those observations.
 
 ## Equivalence boundaries
 
