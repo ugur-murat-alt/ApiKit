@@ -1,0 +1,237 @@
+# Product targets and acceptance methodology
+
+Status: product-owner-directed target revision, effective for new development
+once merged. This is the current product measurement contract, not evidence
+that a target is already met and not authorization to publish or declare 1.0.
+[ROADMAP](../ROADMAP.md) remains the scope and phase plan; [AGENTS](../AGENTS.md)
+defines the implementation contract. Existing ADRs, verification ledgers,
+benchmark artifacts and historical results retain their original scope and
+thresholds. Where a historical target conflicts with this document, use this
+document for future product assessment.
+
+## Purpose and boundaries
+
+APIKit is a comprehensive, modular Rust API development infrastructure for
+humans and coding agents. Its job is to remove repeated application-level
+infrastructure work, make standard behavior safe and discoverable, and let
+developers focus on domain behavior, data and explicit business/security
+policies. APIKit's own source-line count is not a minimization target.
+A justified addition to APIKit is beneficial if it reduces recurring consumer
+effort or provides a useful, verified capability without sacrificing quality.
+Unused optional mechanisms should impose no measurable runtime work.
+Keep domain decisions with the application and retain controlled access to
+native libraries. Continue the full roadmap, including optional advanced
+transports and integrations; do not narrow the product around one example,
+one benchmark or one language-model workload.
+
+## 1. Developer and coding-agent productivity
+
+Reductions are relative to an independently reasonable implementation of the
+same declared task and acceptance profile without APIKit (or a named comparable
+tool, clearly identified). All targets are hypotheses to verify.
+
+| Metric | Primary target | Advanced target |
+|---|---:|---:|
+| Recurring application infrastructure source code | **>=20% reduction (minimum)** | >=40% |
+| End-to-end API development time | >=30% reduction | >=50% |
+| Agent token consumption | >=25% reduction | >=50% |
+| Agent tool calls | >=25% reduction | >=50% |
+| Error-correction cycles | >=30% reduction | >=50% |
+| Infrastructure configuration operations | >=30% reduction | >=60% |
+
+The 20% minimum applies to relevant application profiles and tasks with
+substantial recurring infrastructure that APIKit is intended to manage, not
+to domain logic or to every trivial endpoint. Declare applicable profiles,
+tasks, acceptance conditions and exclusions before collecting results. Report
+each applicable profile independently; do not hide a failing result behind a
+portfolio average or retrospectively declare it out of scope. For minimal
+profiles with little or no reducible infrastructure, report absolute counts
+and mark the reduction target not applicable with a reason.
+
+### Code accounting
+
+- Use the same domain requirements, data model and business semantics. Count
+  application-authored infrastructure (routing, policy registration, lifecycle,
+  configuration/wiring, validation/error mapping, data and cache integration,
+  telemetry, contract and similar code) separately from domain logic.
+- Publish physical and nonblank/noncomment source lines, counting rules,
+  per-file classifications and hashes, including both implementations'
+  application-level wiring. Report authored configuration, manual contracts,
+  scripts, fixtures/tests and generated output separately. Also report a
+  combined authored-infrastructure burden including configuration and manual
+  glue; moving code into configuration, build scripts or generated templates
+  that consumers must maintain is not by itself a productivity win.
+- For a predeclared metric with baseline B > 0 and candidate C, reduction is
+  100 * (B - C) / B. Report increases as negative reductions and report absolute
+  values; a zero denominator is not a percentage success.
+- Exclude dependency/library implementation source and unmodified generated
+  output symmetrically. Count necessary hand-written edits, including generated
+  code workarounds. Keep the measured business behavior and quality equal.
+  Do not pad the comparator, manipulate formatting, reclassify business code,
+  delete requirements, or replace useful explicit policy with unsafe magic to
+  achieve a line target.
+
+### Time and agent accounting
+
+Use a fixed written task and executable acceptance suite. For human tasks,
+report elapsed task-to-accepted-result time, including debugging, dependency
+and configuration setup and required verification; record machine wait time
+separately. For agent tasks, use matched model/version, effort, permission and
+tool budget, initial context, available documentation, repositories, hardware
+and warm/cold cache conditions. Each implementation starts in a clean
+independent workspace; avoid transferring the answer from the first variant
+into the second. Record all attempted runs and failures or timeouts.
+
+Record wall time, total reported input and output tokens (cache/reasoning and
+billed cost separately when available; unavailable data is unknown), actual
+tool invocations including failed calls, correction cycles (a failed required
+check followed by a corrective attempt), and distinct manual configuration
+operations. Count documentation lookup, retries and verification in both
+variants. Automation is part of the benefit, but required checks may not be
+skipped. Use multiple matched trials, publish distributions and success rates
+and separate cold from warm results. Do not claim a productivity win from
+fewer tokens or faster failed/incomplete tasks. Report time-to-success on
+successful tasks alongside the full attempt count; do not discard failed
+tasks silently. Unmeasured metrics remain unmeasured.
+
+## 2. Runtime performance and resource efficiency
+
+Compare APIKit with an application using Axum/Tokio and the necessary mature
+dependencies directly, under matched **observable behavior and safety
+guarantees** for the workload. A separate comparison against the preceding
+APIKit main measures regression/improvement, not raw Axum overhead.
+Raw Axum is a baseline application without APIKit, not a competing package
+that duplicates APIKit's product scope.
+
+| Metric (relative to equivalent direct Axum application) | Primary maximum overhead | Advanced maximum overhead |
+|---|---:|---:|
+| Throughput loss (successful complete responses/sec) | <=10% | <=3% |
+| P50 latency increase | <=10% | <=3% |
+| P99 latency increase | <=15% | <=5% |
+| Server CPU per successful completed request increase | <=15% | <=5% |
+| Server RAM (sampled peak RSS) increase | <=20% | <=10% |
+| Allocation count per successful completed request increase | <=15% | <=5% |
+| Disabled optional modules' runtime work | No measurable additional work | No measurable additional work |
+
+For matched load, also report P95, error/timeout counts, total server and load
+generator CPU, allocated bytes/request, live allocations, peak and idle memory,
+startup, release binary sizes and feature/dependency/build cost. Report
+enabled-but-unused features separately from disabled and actively exercised
+features. A small observed difference inside measurement uncertainty is not
+proof of literal zero cost; use feature graph and code-path evidence as well.
+
+Use the existing [performance harness](PERFORMANCE.md) and provenance rules:
+same host, compiler/build profile, equivalent dependency pins or documented
+necessary differences, inputs, concurrency, protocol, security policies,
+response consumption, error conditions and resource limits. Record exact
+revisions, feature flags, hashes, repetitions and raw results. Ensure the
+load generator is not the capacity bottleneck for a capacity claim.
+Separate instrumentation from timing. Use repeated paired trials with 95%
+confidence intervals; where the interval overlaps a threshold, report
+inconclusive, not pass. A missing measurement or materially unequal
+workload is unverified. Failed/invalid response measurements do not prove
+performance acceptance. Preserve separate per-scenario results, including
+regressions. Dedicated hardware, independent load generation/open-loop
+overload, production-like transport/services and relevant long soaks are
+required for production performance claims.
+
+Primary and advanced are two distinct target levels, not automatic CI merge
+gates on shared runners. For upper-bounded overhead, a measured confidence
+interval entirely at or below the limit supports a pass, entirely beyond it
+supports a miss, and otherwise is inconclusive; use corresponding lower-bound
+logic for reductions. Metrics without repeated or comparable evidence cannot
+be promoted to full acceptance. Existing benchmark reports classify their
+legacy strict throughput/P99 thresholds (<3% loss / <5% increase), which
+remain useful advanced evidence. Do not relabel old reports as primary passes.
+A future measured-reporting change may add both target levels and the missing
+metrics additively; no existing CI correctness, security, compatibility or
+measurement integrity gate is weakened by this document.
+
+## 3. CLI and agent experience
+
+| Capability | Target / evidence |
+|---|---|
+| Fast endpoint result | <1 second for a simple, service-free local test on an already built/warm application; measure command invocation to complete report, including startup/cleanup attributable to the command, excluding compilation; report cold/real-service paths separately |
+| Project and endpoint creation | One documented command per operation, verified with actual generated projects |
+| OpenAPI | Automatic generation from the single authoritative route/schema registry |
+| SDK | One documented command per supported target; generated code compiles and talks to the actual API |
+| Discoverability | Machine-readable endpoint/resource/policy/feature/schema/test inventory from actual implementation |
+| Diagnostics | Stable error code, relevant resource/contract and actionable fix when known; no invented commands |
+| Documentation | Executable, CI-verified examples; clear supported feature combinations and migration notes |
+| Test selection | Prefer affected tests when completeness is established; conservative broader fallback otherwise |
+| Agent workflow | Complete representative tasks using the public documentation, discovery and diagnostics without scanning the entire library source; record actual model/tool evidence |
+
+These are product experience targets, not a claim that every command or
+transport already implements them. Retain real runner, registry and report
+contracts; failures and skipped required cases remain visible and non-green.
+
+## 4. Comparison lanes and reference portfolio
+
+Keep comparison lanes separate:
+
+| Lane | Comparator | What may be concluded |
+|---|---|---|
+| Runtime overhead | Behavior-equivalent direct Axum application and separately previous APIKit revision | Per-workload runtime/resource cost and regression |
+| Developer productivity | Reasonable independent implementations of the same feature and acceptance brief | Authored burden, task-to-success time and maintenance effort |
+| Agent productivity | Matched coding-agent trials on the same task, different implementation approach | Token/tool/correction costs, success rate and time |
+| Product capabilities | Version-pinned higher-level alternatives, e.g. Loco and Poem OpenAPI where applicable | Feature coverage, supported behavior, ergonomics and tradeoffs; not blanket framework parity |
+| Technical quality | Explicit shared correctness, failure and safety acceptance | Reliability, isolation, compatibility and operability within tested scope |
+
+Select references across the roadmap instead of treating orders/inventory as
+the entire product:
+
+| Profile | Coverage focus |
+|---|---|
+| Minimal REST | Basic routes, validation/errors and core overhead |
+| SQL CRUD | Native SQL, migration, transaction, validation and pagination |
+| Multi-tenant enterprise | Authentication/authorization, data isolation, cache, idempotency, audit and tooling |
+| Financial API | Bounded execution, transactional correctness, concurrent operations, idempotency and latency |
+| Realtime | WebSocket/SSE connection lifecycle, message flow, backpressure and cleanup |
+| Distributed services | gRPC, resilience, messaging/event delivery and shared ownership |
+| Background processing | Jobs, transactional outbox, task supervision, storage/worker failure behavior as applicable |
+
+Existing quickstart and orders/inventory references remain useful; the full
+portfolio is planned work, not a list of implemented examples. Each profile
+has a versioned capability matrix, comparable behavior/acceptance scenarios,
+declared exclusions and provenance. A partial common-profile code comparison
+cannot establish whole-product parity. For unequal product scopes, show extra
+capabilities separately rather than assigning them zero value or inflating the
+comparator with unnecessary hand-built features. Use established tools for
+both implementations when reasonable.
+
+## 5. Non-negotiable quality and prioritization
+
+Security, correctness, explicit access/tenant policy, resource ownership,
+bounded queues/tasks/connections/retries, deadline/cancellation, optional
+feature isolation, compatibility, real integration tests, safe native escape
+hatches and secret redaction are mandatory. Existing audit, license, MSRV,
+SemVer, format, lint, contract and functional gates remain. A missing capability,
+failed check, skipped acceptance or unverified claim cannot count as success.
+Do not sacrifice a guarantee to improve a metric.
+
+Suggested planning weights (not a composite acceptance score or permission
+to trade security for speed): developer/agent productivity 30%, security and
+reliability 25%, runtime performance/resource efficiency 20%, capability
+coverage 15%, maintainability/compatibility 10%. Keep advancing useful roadmap
+capabilities and ergonomic improvements together. The product owner's
+acceptance of a scope or release is separate from these measurements.
+
+## 6. Target history and reporting transition
+
+The original >=80% infrastructure reduction figure was an unmeasured starting
+hypothesis. It is retired as an active acceptance target, not deleted from
+history. The new minimum is >=20% in applicable matched infrastructure
+comparisons; the advanced goal is >=40%. Earlier 3% throughput and 5% P99
+limits survive as advanced objectives; the primary limits are 10% and 15%.
+The historical strict classifier is preserved until an explicitly reviewed
+reporting change. Existing artifacts and fields such as
+`arithmetic_80_percent_threshold_met` retain their original meaning; do not
+silently reinterpret them or regenerate past evidence with a new threshold.
+
+At the next relevant integration/measurement task, add explicit target-set
+version and applicable primary/advanced verdicts to the existing measurement
+tools without replacing historical fields or producing a false pass for
+unmatched profiles. Record the data, comparator, applicability, confidence,
+known exclusions and status (met / missed / inconclusive / unverified /
+not applicable) for each metric. The target revision by itself implements no
+new product feature and proves no new acceptance result.

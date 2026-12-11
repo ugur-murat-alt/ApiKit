@@ -2,7 +2,8 @@
 
 Both applications execute the same `orders-domain` crate and PostgreSQL schema.
 The Axum application depends directly on Axum, Tokio, SQLx, Redis, Moka, Serde and
-established hash/comparison libraries; it has **no APIKit dependency**. It uses
+established hash/comparison libraries; it has **no APIKit dependency**. This is
+a direct Axum baseline application, not a competing APIKit-like package. It uses
 real Redis commands and SQL transactions. Failed dependencies and uncertain
 operations fail visibly, rather than returning simulated success.
 
@@ -35,7 +36,7 @@ Infrastructure reduction is `100 × (1 − APIKit infrastructure / Axum
 infrastructure)`. Total runtime reduction includes common business code in both
 numerator and denominator. A negative percentage is retained if APIKit wiring is
 larger. Neither the denominator nor file classification is adjusted to force the
-roadmap's 80% target.
+historical 80% hypothesis or the new targets. The [current product methodology](../../docs/PRODUCT-TARGETS.md) sets a >=20% minimum for applicable comparable infrastructure and >=40% advanced.
 
 ## Recorded source result
 
@@ -49,7 +50,8 @@ the #17–#19 integration and the common formatting gate. Per-file hashes make t
 | Total runtime source | 1,961 | 2,068 |
 
 The arithmetic infrastructure reduction is **7.43%**; including the identical
-business code gives **5.17%**. The **80% target is not met** by this reference.
+business code gives **5.17%**. The historical **80% hypothesis was not met** by
+this reference; the recorded arithmetic is also below the new 20% minimum.
 The scope differences below also prevent treating this ratio as a complete
 framework equivalence result. Test/fixture code, manifests and generated output
 do not enter either runtime denominator; their categories remain visible in the
@@ -80,9 +82,10 @@ ownership contract. The raw example has a simpler metrics format, JSON-only
 buffering and native Axum graceful serving. Its cursors preserve the same page
 semantics but are not interchange tokens.
 
-These differences are explicit in `comparison.json`. **A whole-product 80% code
+These differences are explicit in `comparison.json`. **A whole-product code
 reduction claim remains unestablished**, even if a source-line ratio happens to
-cross 80%. A common-profile acceptance result establishes only the scenarios
+cross a target. Use predeclared equivalent scope for the new target assessment;
+keep historical measurement fields and values unchanged. A common-profile acceptance result establishes only the scenarios
 actually executed. It does not certify general transport, cancellation, fault or
 resource-state equivalence. Adding hand-written replacements for every APIKit
 facility would inflate the baseline and defeat the purpose of evaluating the

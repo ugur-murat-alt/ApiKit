@@ -43,7 +43,7 @@ modules merely to reduce the application line count.
 | 6. Typed cache loader errors | Open API ergonomics work. Keep the bounded result slot, strict cache failures and existing request deadline. |
 | 7. Disposable coordination cleanup | Explicit owned-service disposal remains required. Unknown production claims must survive shutdown. |
 | 8. Migration TLS | Retained security requirement, not a gate to relax. Both reference profiles use a verified local PostgreSQL certificate. |
-| 9. Infrastructure volume | Measurement stays below the 80% reduction target; no convenience claim substitutes for counted evidence. |
+| 9. Infrastructure volume | The historical 80% hypothesis was not met. New assessments use the [current >=20% applicable minimum](PRODUCT-TARGETS.md) with comparable scope; no convenience claim substitutes for counted evidence. |
 | 10. Local fixture authority | Direct integration fix: one reserved real loopback listener across setup/main/teardown. Require all 20 local cases and single-effect replay in CI. |
 | 11. Referenced query generator shapes | Existing field-level schema workaround retained; general shared SDK fixture/export support remains open. No generated source or snapshot patching. |
 
@@ -92,7 +92,8 @@ modules merely to reduce the application line count.
 9. **A feature-rich example still needs substantial infrastructure glue.**
    DTO schemas, route grants, error bridges, fixture cleanup and transaction audit
    each add code. The committed raw counts and behavior scope are the evidence
-   for the 80% hypothesis; framework convenience alone is not its proof.
+   for the historical 80% hypothesis; framework convenience alone is not its proof.
+   Use the current product-target methodology for new assessments.
 10. **CLI loopback fixture phases originally changed HTTP authority.**
     In PR #19, [`dispatch_local`](../crates/apikit-cli/src/transport.rs) bound a
     new ephemeral port for every setup/main/teardown request. The unchanged
@@ -163,7 +164,8 @@ APIKit additionally supplies its CLI/OpenAPI registry, runtime schema checks,
 full metrics catalog, ResourceGraph health/recovery records and general
 response-body/drain lifecycle. These capabilities are explicitly unequal in
 the comparison manifest. Therefore an arithmetic line reduction is neither
-complete product parity nor acceptance of the roadmap's 80% target. No runtime
+complete product parity nor acceptance of the current [product targets](PRODUCT-TARGETS.md).
+The former 80% target is historical. No runtime
 throughput/latency claim is inferred from this source-size experiment.
 
 See [comparison methodology](../examples/orders-inventory/COMPARISON.md),
