@@ -1,5 +1,28 @@
 # APIKit verification
 
+## ADR 0025 — typed events and signed webhooks
+
+Base: merged PR #25, `b6eeae77c85f192439965b034d48ddf2de820f8a`.
+Branch: `feat/events-webhooks`. Current-candidate execution is **pending GitHub
+CI**; the historical results below do not verify this increment.
+
+The existing CI now covers independent `events`/`webhooks` feature builds and
+regressions, application task-capacity/ownership/drain behavior, the actual CLI
+event fixture and a signed loopback webhook exchange. All previous default,
+all-feature, Linux/Windows, MSRV, lint, audit/license, SemVer, reference,
+contract/SDK and performance gates remain enabled.
+
+Local work used source review, rustfmt and Cargo's `update --workspace` to
+generate the lockfile. No local Cargo compile/check/test/Clippy or benchmark
+execution is claimed. Root resolution adds the official Standard Webhooks
+library and its dependencies; benchmark/reference resolutions retain their
+existing selected packages. Exact workflow results belong to the candidate
+commit and PR evidence, not to source inspection or lock generation.
+
+This is a bounded, optional capability slice. It makes no production-readiness,
+durable-delivery, exactly-once, benchmark-target or productivity acceptance
+claim. Transactional Outbox and Background Jobs remain separate workstreams.
+
 ## Product candidate verification and target-policy integration (#25 / #26)
 
 Product revision `d0d37ec118f3ecc47df6006ee3395431c89763b8` passed all five workflows, **72/72 jobs**, with no failed, cancelled or skipped jobs in the final job results:

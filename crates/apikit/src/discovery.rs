@@ -121,7 +121,15 @@ impl AppError {
 }
 
 fn configuration_diagnostic(message: &str) -> Diagnostic {
-    let (code, detail, contract, fix) = if message == "invalid request resource limits"
+    let (code, detail, contract, fix) = if message.starts_with("invalid event")
+        || message.starts_with("event consumers")
+    {
+        ("AK_EVENT_CONFIGURATION", "The event bus contract or consumer startup is invalid.", "docs/EVENTS-WEBHOOKS.md", "Check event type/version declarations, unique handler names, bounded policies and a fresh bus per application instance.")
+    } else if message == "event workers exceed application task capacity" {
+        ("AK_EVENT_TASK_CAPACITY", "Event consumers exceed the shared application task capacity.", "docs/EVENTS-WEBHOOKS.md", "Reduce event consumer concurrency or raise LifecycleConfig.max_background_tasks explicitly; health polling uses one slot in the same supervisor.")
+    } else if message.starts_with("invalid webhook") || message.starts_with("duplicate webhook") {
+        ("AK_WEBHOOK_CONTRACT", "A webhook declaration is invalid or duplicated.", "docs/EVENTS-WEBHOOKS.md", "Register each sender or verifier contract once, using a unique static name per direction and valid bounded policies.")
+    } else if message == "invalid request resource limits"
         || message == "invalid application lifecycle limits"
         || message.starts_with("policy timeout")
         || message.starts_with("policy concurrency")
@@ -225,6 +233,7 @@ pub fn features() -> Vec<Value> {
         "cache-memory",
         "cache-redis",
         "default",
+        "events",
         "http-cache",
         "http-client",
         "idempotency",
@@ -240,6 +249,7 @@ pub fn features() -> Vec<Value> {
         "traffic",
         "sse",
         "websocket",
+        "webhooks",
     )
 }
 

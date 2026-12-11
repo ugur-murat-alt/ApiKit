@@ -218,3 +218,38 @@ or SSE bodies retain bounded transport ownership. Application drain signals the
 same supervised work before resource shutdown. No additional event bus,
 connection manager or protocol engine is introduced. [Realtime guide](REALTIME.md)
 and [ADR 0022](adr/0022-realtime-transports.md) detail the budgets and limits.
+
+## Events and webhooks ownership (ADR 0025)
+
+Optional `events` adds transport-neutral typed/versioned envelope contracts in
+core and local subscription registration in the facade. `Api::events` binds the
+local bus to the existing application AppTasks/TaskSupervisor after resource
+startup. Handler code receives those same resource handles. A finite set of
+bounded Tokio queues and consumers provides publish/subscribe; no broker,
+scheduler, parallel lifecycle or default background service is created.
+
+Publish reserves all matching subscription slots before admission, so a full
+recipient does not create partial local fan-out. The caller's OperationContext
+bounds admission only. Accepted events receive a supervised absolute handler
+deadline from acceptance time, including queue wait; caller cancellation after
+acceptance does not remove them. Principal validity is checked at delivery and
+its expiry tightens execution. Serialized actor/tenant attribution cannot
+restore a trusted PrincipalContext. Close rejects new publications and drains
+accepted work; forced cutoff remains visible as cancellation, not success.
+
+Optional `webhooks` composes the same events with SecretProvider, official
+Standard Webhooks signing/verification and the existing managed HTTP client.
+Named destination/egress and native connection bounds remain with that client;
+explicit repeatable delivery and its ResilienceManager binding are required
+for retry. No independent retry loop or persistent queue is installed. Receiver
+verification uses raw bytes before typed decoding and a bounded instance-local
+deduplication claim; explicit completion follows domain success. Claim release,
+retention expiry, process loss or another replica can allow redelivery.
+
+Static event/webhook contracts extend the current discovery/check path; local
+queue acceptance, callback completion and observed remote 2xx remain separate.
+Metrics/tracing reuse existing finite operation catalogs without identity or
+payload labels. Durable messaging adapters and Transactional Outbox remain
+future work; Background Jobs shares the same existing task owner. See
+[EVENTS-WEBHOOKS](EVENTS-WEBHOOKS.md) and
+[ADR 0025](adr/0025-events-webhooks.md).

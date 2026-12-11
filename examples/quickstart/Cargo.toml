@@ -16,8 +16,19 @@ async-trait.workspace = true
 
 [features]
 realtime = ["apikit/websocket", "apikit/sse", "apikit/auth-api-key", "apikit-cli/websocket", "apikit-cli/sse"]
+events-webhooks = ["apikit/events", "apikit/webhooks"]
 
 [[example]]
 name = "realtime"
 path = "examples/realtime.rs"
 required-features = ["realtime"]
+
+[[example]]
+name = "events_webhooks"
+path = "examples/events_webhooks.rs"
+required-features = ["events-webhooks"]
+
+[[example]]
+name = "webhook_delivery"
+path = "examples/webhook_delivery.rs"
+required-features = ["events-webhooks"]

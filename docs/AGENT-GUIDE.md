@@ -30,6 +30,8 @@ The app factory must itself remain free of I/O, as for all existing static comma
 | `inventory_version` | Discovery schema version, currently 1; distinct from CLI `report_version: 1` |
 | `endpoints` | Registered methods, route patterns, access, operation IDs, contracts and typed request-header declarations |
 | `resources`, `resource_start_order` | Names, dependency DAG, required/optional state and lifecycle budgets; no adapter settings/DSNs |
+| `events` | Installed local bus and its actual registered event names/versions, handlers and bounded delivery policies; null when absent |
+| `webhooks` | Explicit static sender/verifier declarations, format and limits; no destination URL/path, tenant, keys or delivery probe |
 | `features` | All actual facade Cargo features and their `compiled` state; compilation alone does not mean runtime activation |
 | `runtime_configuration` | Installed authentication, CORS, metrics, schema validation, polling and isolation attestation |
 | `policies` | Application/profile/endpoint limits resolved by the real policy resolver; all applicable capacity scopes remain active; traffic rules when compiled |
@@ -66,6 +68,8 @@ The legacy top-level `error_code` and `hint` keep their meanings.
 | `AK_RESOURCE_DUPLICATE`, `AK_RESOURCE_DEPENDENCY`, `AK_RESOURCE_CYCLE` | Correct the existing resource DAG |
 | `AK_HEADER_CONTRACT`, `AK_CONTRACT_INVALID`, `AK_SCHEMA_UNSUPPORTED` | Correct the declared contract or unsupported schema shape |
 | `AK_FIXTURE_INVALID`, `AK_FIXTURE_ROUTE` | Correct fixture version/IDs/checks or the concrete route selection |
+| `AK_EVENT_CONFIGURATION`, `AK_EVENT_TASK_CAPACITY` | Use a fresh valid bus for each app instance, correct typed handler registration and fit workers plus health polling into the shared task budget |
+| `AK_WEBHOOK_CONTRACT` | Correct invalid or duplicate static webhook declarations; names must be unique per direction |
 | `AK_HEALTH_UNPROBED` | Add a real adapter health probe; startup alone remains incomplete, exit 2 |
 | `AK_RESOURCE_START`, `AK_HEALTH_UNHEALTHY`, `AK_HEALTH_TIMEOUT` | Investigate the owned dependency and redacted logs |
 | `AK_CLEANUP_FAILED` | Confirm bounded cleanup before reusing disposable infrastructure; timeout is not rollback |
@@ -148,6 +152,16 @@ and provenance. Keep benchmark evidence separate from functional tests and do
 not infer roadmap performance targets from a successful smoke command.
 
 ## Evidence and limits
+
+For event consumers use `Api::events` and the existing application task owner.
+For webhooks use SecretProvider and the managed HTTP/resilience contracts;
+`Api::webhook` only registers static discovery metadata. Build-time declarations
+do not prove receiver availability or install an inbound route. Follow
+[EVENTS-WEBHOOKS](EVENTS-WEBHOOKS.md) and the two executable quickstart examples.
+Use the `orders.handled` fixture to verify actual local consumption after
+admission. A publish receipt or HTTP 202 alone does not establish that result.
+No native broker adapter, Transactional Outbox or Background Jobs scheduler is
+provided by this increment.
 
 The [CI discovery smoke](../scripts/verify-discovery.py) discovers a case and
 executes it through the original runner, checks schema provenance and verifies

@@ -86,13 +86,15 @@ pub(crate) fn extend(
 
 pub(crate) fn human(document: &Value) -> String {
     format!(
-        "{} — static inventory v{}\n{} endpoints, {} resources, {} schemas, {} test cases\nCompiled features: {}\nTests: {}, isolation attested: {} (no tests executed)\nUse discover --json for complete contracts; check --json before execution.\nGuide: docs/AGENT-GUIDE.md",
+        "{} — static inventory v{}\n{} endpoints, {} resources, {} schemas, {} test cases\nEvents configured: {}, {} webhook declarations\nCompiled features: {}\nTests: {}, isolation attested: {} (no tests executed)\nUse discover --json for complete contracts; check --json before execution.\nGuide: docs/AGENT-GUIDE.md",
         document["api"]["name"].as_str().unwrap_or("API"),
         document["inventory_version"],
         document["endpoints"].as_array().map_or(0, Vec::len),
         document["resources"].as_array().map_or(0, Vec::len),
         document["schemas"].as_array().map_or(0, Vec::len),
         document["tests"]["total"],
+        !document["events"].is_null(),
+        document["webhooks"].as_array().map_or(0, Vec::len),
         document["features"].as_array().into_iter().flatten()
             .filter(|feature| feature["compiled"] == true)
             .filter_map(|feature| feature["name"].as_str()).collect::<Vec<_>>().join(", "),

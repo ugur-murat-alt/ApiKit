@@ -26,6 +26,8 @@ httpdate = "1.0.3"
 
 [features]
 default = []
+events = ["apikit-core/events"]
+webhooks = ["events", "http-client", "dep:standardwebhooks"]
 websocket = ["axum/ws", "dep:futures-util", "futures-util/sink"]
 sse = ["dep:futures-util"]
 macros = ["dep:apikit-macros", "dep:schemars"]
@@ -51,6 +53,10 @@ opentelemetry = ["dep:opentelemetry"]
 
 [dependencies.futures-util]
 workspace = true
+optional = true
+
+[dependencies.standardwebhooks]
+version = "1.4.2"
 optional = true
 
 [dependencies.opentelemetry]

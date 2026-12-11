@@ -235,3 +235,27 @@ unmatched profiles. Record the data, comparator, applicability, confidence,
 known exclusions and status (met / missed / inconclusive / unverified /
 not applicable) for each metric. The target revision by itself implements no
 new product feature and proves no new acceptance result.
+
+## Events and webhooks measurement scope (ADR 0025)
+
+The first [event/webhook slice](EVENTS-WEBHOOKS.md) belongs to the distributed
+services capability and technical-quality lanes. Its declared scope is typed
+versioned events, process-local bounded subscriptions, external-adapter
+contracts and signed webhook delivery/verification over the existing managed
+HTTP/resilience/task infrastructure. Broker persistence, transactional outbox,
+Background Jobs scheduling and production delivery operations are excluded
+from this increment, not removed from the product roadmap.
+
+Functional acceptance must distinguish queue admission, handler result and
+receiver HTTP acknowledgement; exercise bounded overload, cancellation/drain,
+identity/tenant boundaries, signature failures, replay and transient delivery
+failures without contacting production targets. A successful fixture is evidence
+only for its asserted outcome and cleanup.
+
+No matched independent consumer implementation or repeated event/webhook load
+trial is included in this increment. Infrastructure-source reduction,
+developer/agent time/tokens/tool calls and active/disabled-feature runtime
+overhead are **unverified** here. Existing orders/inventory counts and earlier
+HTTP benchmark results cannot establish those measurements. All primary and
+advanced thresholds, uncertainty rules and correctness/security gates above
+remain unchanged.

@@ -2,6 +2,24 @@
 
 **Current product targets:** [PRODUCT-TARGETS.md](docs/PRODUCT-TARGETS.md) defines the minimum 20% recurring consumer-infrastructure reduction for applicable comparable workloads, productivity and performance target levels, comparison lanes and evidence requirements. It supersedes the old 80% hypothesis for future assessment; historical records and CI gates remain intact. APIKit's own source size is not a reduction target.
 
+## Optional events and webhooks after PR #25
+
+Baseline: merged main `b6eeae77c85f192439965b034d48ddf2de820f8a`.
+[ADR 0025](docs/adr/0025-events-webhooks.md) defines the first optional event and
+webhook slice: typed versioned envelopes, explicit handler/subscription
+registration, a bounded local bus, an external-adapter contract and signed
+managed-HTTP delivery/verification. Consumers share the existing application
+TaskSupervisor; providers, identity, operation budgets, resilience and metrics
+retain their current ownership. [Usage and delivery limits](docs/EVENTS-WEBHOOKS.md).
+
+This is capability and technical-quality work. Consumer source reduction,
+developer/agent productivity and event/webhook runtime overhead remain
+unmeasured; existing product targets and historical measurements are unchanged.
+Local admission, handler completion and receiver acknowledgement are distinct
+evidence. No durable broker, exactly-once delivery, transactional outbox or
+Background Jobs scheduler is supplied by this slice. Current-head execution
+belongs in VERIFICATION and the PR; source/test presence is not a passing result.
+
 **Combined candidate:** preserve ADR 0020/0021/0022 in one source tree, including typed fixture dependencies and real-time routes composed with RoutePolicy and typed headers. Reference infrastructure is 1,198 vs 1,440 lines (16.81%); shared business code is unchanged at 628 lines. Product revision `d0d37ec` passed all 72 CI jobs. Its source arithmetic remains below the new 20% applicable minimum and is not a whole-product equivalence or runtime acceptance verdict. The product-targets documentation integration requires its own CI verification.
 
 ## Integration of PRs #21, #22, #23 and #24
@@ -290,7 +308,7 @@ Adapter increment: see [ADR 0009](docs/adr/0009-data-cache-adapters.md) and [dat
 - [ ] WebSocket/SSE (`partial`, ADR 0022): optional typed JSON WS/SSE, separate handshake/session budgets, verified tenant context, bounded connections/queues/serialization, slow peers, heartbeat/idle/expiry, supervised shutdown and real local CLI tests implemented. Production TLS/proxy/load, online revocation, per-message quota policy, HTTP/2 WS, replay and realtime SDK/schema export remain open. No default caching/idempotency.
 - [ ] gRPC (Tonic): share resource lifecycle/policies, preserve transport-specific semantics. REST remains first-class.
 - [ ] Background jobs: supervised bounded workers, scheduling semantics, retries/idempotency; optional persistent queue adapter only when justified.
-- [ ] Event bus/webhook adapters: delivery verification, signing via proven crypto, retries/deadlines, event versioning; explicit delivery guarantees.
+- [ ] Event bus/webhook adapters (`partial`, ADR 0025): opt-in typed event/version/envelope contracts, bounded local publish/subscribe and registered handlers, explicit external-adapter boundary, shared supervised ownership, signed managed-HTTP delivery/verification, bounded retry and deduplication, static discovery and owned integration examples. Local queues and deduplication are process-local; durable broker implementations, production TLS/interoperability/soak and delivery persistence remain open. No exactly-once guarantee.
 - [ ] Transactional outbox: atomically persist business change and outbox event in the same DB transaction, at-least-once dispatcher, deduplication.
 - [ ] Object storage adapter with resource lifecycle, upload bounds and presigned access via existing clients.
 - [ ] Plugin interface: Rust traits + explicit registration/feature flags first. No unstable Rust ABI dynamic libraries or arbitrary runtime code loading without a separately reviewed protocol.

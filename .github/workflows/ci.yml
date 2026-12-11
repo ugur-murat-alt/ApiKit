@@ -120,6 +120,13 @@ jobs:
           cargo run --locked -q -p quickstart --example realtime --features realtime -- discover --json
           cargo run --locked -q -p quickstart --example realtime --features realtime -- doctor --json
           cargo run --locked -q -p quickstart --example realtime --features realtime -- test --all --local --allow-write --json
+      - name: Verify event fixtures and real signed webhook delivery
+        run: |
+          cargo run --locked -q -p quickstart --example events_webhooks --features events-webhooks -- check --json
+          cargo run --locked -q -p quickstart --example events_webhooks --features events-webhooks -- discover --json
+          cargo run --locked -q -p quickstart --example events_webhooks --features events-webhooks -- doctor --json
+          cargo run --locked -q -p quickstart --example events_webhooks --features events-webhooks -- test --all --local --allow-write --json
+          cargo run --locked -q -p quickstart --example webhook_delivery --features events-webhooks
       - run: cargo run --locked -q -p quickstart -- check --json
       - run: cargo run --locked -q -p quickstart -- routes --json
       - run: cargo run --locked -q -p quickstart -- doctor --json
@@ -170,6 +177,8 @@ jobs:
       fail-fast: false
       matrix:
         features:
+          - events
+          - webhooks
           - websocket
           - sse
           - "websocket,sse"
@@ -212,6 +221,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo check --locked -p apikit --all-targets --no-default-features --features "${{ matrix.features }}"
+      - name: Run isolated event and webhook contracts
+        if: ${{ matrix.features == 'events' || matrix.features == 'webhooks' }}
+        run: cargo test --locked -p apikit --no-default-features --features "${{ matrix.features }}" --test events --test events_application --test webhooks
       # Workspace/all-feature builds can mask coupling to an unrelated adapter.
       - name: Run independent realtime CLI contracts
         if: ${{ matrix.features == 'websocket' || matrix.features == 'sse' || matrix.features == 'websocket,sse' }}

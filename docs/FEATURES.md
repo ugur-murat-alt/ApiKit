@@ -1,5 +1,14 @@
 # Feature inventory
 
+## Optional events and webhooks (ADR 0025)
+
+The post-PR-25 slice adds typed event envelopes, bounded local subscriptions and
+managed signed webhooks under the existing task/resource/operation owners.
+[EVENTS-WEBHOOKS](EVENTS-WEBHOOKS.md) distinguishes admission, processing and
+receiver acknowledgement. External messaging is an explicit adapter contract;
+no bundled broker, durable dispatcher or exactly-once guarantee is implied.
+Current-head CI and product-target measurements remain separate evidence.
+
 ## Integrated ADR 0020 / 0021 / 0022 candidate
 
 Typed infrastructure and disposable fixture ownership share the ResourceGraph; realtime route declarations use RoutePolicy and typed headers, the existing authentication and connection/task lifecycle. Static discovery and CLI check/doctor report registered realtime contracts; doctor does not perform a message exchange. Existing HTTP SDK contracts remain separate from the realtime message schema gap. The combined product revision `d0d37ec` passed all 72 CI jobs; independent results remain historical. The subsequent target-policy integration requires its own exact-head verification.
@@ -86,7 +95,10 @@ The measured 7.43% infrastructure-code reduction at that checkpoint did not meet
 | Security / release stability | Implemented bounded slice | Defensive owned-source threat model; raw-JSON known-secret redaction; production live HTTPS; native TLS provider ownership; Rust 1.95.0/MSRV inheritance, strict warnings, audit/deny and Rust API compatibility CI; SemVer/deprecation/disclosure policy and explicit unpublished 0.3 native SQLx boundary (ADR 0018) | Current-head evidence in VERIFICATION; documented advisory exceptions, real TLS/issuer/proxy acceptance, behavioral compatibility and publication decision remain open |
 | WebSocket / SSE | Implemented bounded first slice; broader area partial | Independent opt-in features, typed JSON callbacks, verified tenant context, separate handshake/session budgets, bounded connections/queues/serialization, native heartbeat, idle/expiry, supervised shutdown, finite metrics and real local CLI exchanges (ADR 0022) | HTTP/1 WS only; production TLS/proxy/load, online revocation, per-message domain quotas, replay and message schema/SDK export remain open; [guide](REALTIME.md) |
 | gRPC | Planned | No gRPC implementation | Transport-specific ownership, quotas and shutdown |
-| Jobs / events / outbox / webhooks / storage | Planned | TaskSupervisor is an in-process task owner | Explicit adapter delivery/transaction guarantees |
+| Events / local publish-subscribe | Implemented bounded first slice; broader area partial | Opt-in typed versioned envelopes, explicit registered subscriptions, bounded atomic local fan-out admission, finite queue/consumer budgets, shared OperationContext/PrincipalContext and application TaskSupervisor; static discovery (ADR 0025) | Process-local queues; acceptance is not handler success; no automatic local retry/deduplication, durable replay, transaction coupling or exactly-once guarantee |
+| Webhooks | Implemented bounded first slice; broader area partial | Optional proven-library signing/raw-body verification, SecretProvider, existing managed HTTP egress and ResilienceManager, delivery outcomes and bounded receiver deduplication (ADR 0025) | Process-local delivery/dedup state; remote effects can be uncertain after timeout; production TLS/interoperability, persisted delivery ledger and transactional completion remain open |
+| External messaging adapters | Contract implemented; native adapters planned | Transport-neutral versioned event/envelope and explicit delivery contract reusable by optional integrations | No Kafka/NATS/RabbitMQ/Redis Streams driver, broker, consumer-offset store or distributed delivery guarantee is installed |
+| Jobs / transactional outbox / storage | Planned | Existing TaskSupervisor remains the in-process owner; event consumers reuse it | Separate Background Jobs and transactional-outbox work; no new scheduler or transaction/delivery guarantee in ADR 0025 |
 | Plugin interface | Planned | No runtime plugin loader | Compile-time trait registration first |
 
 ## Workspace boundary

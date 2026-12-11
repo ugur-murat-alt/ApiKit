@@ -166,3 +166,24 @@ executed CI evidence remains separate in VERIFICATION. No external endpoint or
 production credentials were probed. Native TLS/proxy/browser-session acceptance,
 application object policy and sustained-load/resource limits remain deployment
 gates. [Usage and limitations](REALTIME.md).
+
+## Optional event and webhook boundary (ADR 0025)
+
+This extension is based on post-PR-25 main
+`b6eeae77c85f192439965b034d48ddf2de820f8a`. It does not change the historical
+review baseline or imply that a production receiver or broker was tested.
+
+| Boundary | Enforced design | Remaining responsibility or limit |
+|---|---|---|
+| Forged event attribution | Typed envelope validation separates event/envelope versions; serialized actor/tenant fields never reconstruct PrincipalContext. Local policy checks trusted principal/tenant and current expiry. | Application-owned ingress verifies external producers and performs authoritative object checks; a signed payload does not establish all business permissions. |
+| Event overload and cancellation | Finite subscription/consumer/queue-byte budgets, checked 256 MiB aggregate configured-wire ceiling, atomic local fan-out admission and deadline-bound accepted work use the existing application task owner. Close/drain and forced cutoff are distinct. | Application serializers and blocking/non-yielding code are trusted; logical quotas are not hard RSS. Process termination can lose accepted events. |
+| Forged or stale webhook | Official Standard Webhooks verification covers raw body, delivery ID and timestamp before decoding or claiming deduplication. Body/header/key counts and freshness are bounded; duplicate signing headers fail closed. | TLS termination, accurate clocks, secret generation/distribution and rotation are deployment responsibilities. Signature validity is not durable processing or user authentication. |
+| Cross-scope replay | Receiver claims partition configured endpoint/key scope, trusted tenant and delivery ID; event/header IDs and trusted tenant must agree. Rotation retains the same logical scope. | Configure separate secrets/scopes for independent receivers. Shared keys can authorize multiple senders; APIKit cannot infer their intended business authority. |
+| Repeated/uncertain effects | Explicit repeatable delivery uses existing bounded ResilienceManager attempts. Receiver pending claims are not expired/evicted; completed claims have finite retention and only explicit post-domain completion succeeds. | Uncompleted claim drop allows redelivery. A prior operation may already have committed; handlers need business idempotency. Claims are process-local and not atomic with a business transaction. |
+| Unsafe outbound service or information disclosure | ManagedHttpClient retains named approved origins, checked DNS/pins, POST redirect restrictions, finite budgets and categorical errors. Secrets/signatures/payloads/identity values stay out of inventory and metric labels. | Approved receiver compromise, application logs, raw-client escape hatches and network egress controls remain outside this module. |
+
+The local bus and webhook receiver supply no durable exactly-once or distributed
+at-least-once guarantee. Durable external adapters and Transactional Outbox need
+their own persistence/acknowledgement/recovery review. Existing isolated CI
+regressions and owned loopback examples test the implemented boundary; their
+actual results remain in VERIFICATION and the PR. [Delivery contract](EVENTS-WEBHOOKS.md).

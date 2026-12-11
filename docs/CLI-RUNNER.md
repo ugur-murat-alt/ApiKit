@@ -571,3 +571,41 @@ fixture structs and report v1 remain compatible. See [the complete example and
 JSON shape](REALTIME.md#executable-example-and-cli-tests).
 
 A successful realtime route fixture (including generated smoke) without an explicit exchange is reported as skipped with `realtime_exchange_required`, an actionable hint, and incomplete exit code 2 before credentials or resources start. Negative handshake HTTP fixtures still exercise the normal middleware path.
+
+## Events and webhook integration (ADR 0025)
+
+`discover --json` adds `events` and `webhooks` to the same inventory v1. Events
+come from the bus actually attached by `Api::events`; webhook declarations come
+from `Api::webhook` with a sender/verifier contract or an explicitly prepared
+outbound declaration. Registration is static: no consumer starts, secret
+resolves, message publishes or HTTP request runs during discovery/check.
+Webhook declarations omit paths, origins, tenant values and key references.
+`doctor` keeps its existing resource-health meaning; it is not a delivery test.
+
+The [events example](../examples/quickstart/examples/events_webhooks.rs) runs
+through the existing `run_with_factory` fixture path. A fresh bus and resource
+set are created per case. `orders.admitted` checks acceptance; `orders.handled`
+publishes in setup and separately observes the real consumer result. The latter
+is the processing assertion. Invalid domain input is exercised through the
+ordinary extractor and managed error response.
+
+```sh
+cargo build --locked -p quickstart --features events-webhooks --examples
+target/debug/examples/events_webhooks discover --json
+target/debug/examples/events_webhooks check --json
+target/debug/examples/events_webhooks test --case orders.handled --allow-write --json
+target/debug/examples/events_webhooks test --all --local --allow-write --json
+target/debug/examples/webhook_delivery
+```
+
+The standalone `webhook_delivery` example contacts only its owned loopback
+receiver and uses the real managed HTTP client, signature verifier and bounded
+deduplication state. It complements the CLI fixture test; it does not add a
+runner, a remote delivery command or permission to send to production endpoints.
+
+Existing write opt-in, true factory isolation, bounded setup/main/teardown,
+report v1, nonzero failure/skip exits and cleanup evidence remain authoritative.
+`AK_EVENT_CONFIGURATION`, `AK_EVENT_TASK_CAPACITY` and `AK_WEBHOOK_CONTRACT`
+provide corrective configuration guidance. Event workers share the configured
+application TaskSupervisor capacity with polling and other tasks. Details,
+outcome definitions and retry/replay limits are in [EVENTS-WEBHOOKS](EVENTS-WEBHOOKS.md).

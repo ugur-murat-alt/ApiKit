@@ -12,6 +12,8 @@ mod cors;
 pub mod discovery;
 mod endpoint;
 mod error;
+#[cfg(feature = "events")]
+pub mod events;
 mod headers;
 #[cfg(feature = "http-cache")]
 pub mod http_cache;
@@ -37,6 +39,8 @@ mod trace;
 #[cfg(feature = "traffic")]
 pub mod traffic;
 mod validation;
+#[cfg(feature = "webhooks")]
+pub mod webhooks;
 
 pub use apikit_core as core;
 pub use apikit_core::trace_context::TraceContext;
