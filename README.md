@@ -9,7 +9,8 @@ APIKit HTTP motoru veya ORM değildir. Axum, Tower ve Tokio üzerinde uygulaman�
 ## Geliştirici ve ajan keşfi
 
 `discover --json`, aynı kayıt üzerinden endpoint, kaynak, derlenmiş feature,
-çözümlenmiş policy, şema ve test envanterini verir; kaynak başlatmaz. `check` ve
+çözümlenmiş policy, şema ve test envanterini; `plugins` etkinse statik plugin
+envanterini verir. Kaynak başlatmaz. `check` ve
 `doctor` mevcut rapor v1 sözleşmesine düzeltme önerili diagnostic kodları ekler.
 Tipli request header'lar runtime/OpenAPI/SDK akışını birleştirir. PostgreSQL
 fixture sahipliği, değişiklikleri mevcut test seçicisine taşıyan watch ve mevcut
@@ -92,12 +93,31 @@ Webhooks imzalama/doğrulamasını ekler. Teslimat sonucu ve alıcı tarafındak
 sınırlı, süreç içi deduplication açıkça izlenir.
 
 Yerel kuyruklar kalıcı değildir; retry ancak açık politika ile etkinleşir.
-Exactly-once veya Transactional Outbox garantisi verilmez. Ayrı bir Background
+Bu yerel bus tek başına Transactional Outbox veya exactly-once garantisi vermez.
+Ayrı bir Background
 Jobs yöneticisi eklenmez. [Kullanım ve teslimat sınırları](docs/EVENTS-WEBHOOKS.md),
 [CLI event örneği](examples/quickstart/examples/events_webhooks.rs),
 [gerçek webhook alışverişi](examples/quickstart/examples/webhook_delivery.rs) ve
 [ADR 0025](docs/adr/0025-events-webhooks.md). Güncel CI kanıtı ile ölçülmemiş
 verimlilik/performans hedefleri ayrı tutulur.
+
+## Transactional Outbox (opsiyonel)
+
+`outbox` ve `outbox-postgres`, iş verisi ile event kaydını aynı SQLx PostgreSQL
+transaction'ında saklar. Sınırlı batch/worker, veritabanı lease/fencing,
+kalıcı retry/teslimat durumu ve yeniden başlatma sonrası recovery mevcut
+Resource Lifecycle ve TaskSupervisor ile çalışır. Event Bus kuyruğuna kabul
+teslimat başarısı değildir; yerel handler tamamlanması veya webhook alıcı onayı
+ayrı kanıttır. Belirsiz sonuçlar ve mükerrer teslim ihtimali korunur.
+
+Dispatch, build sonrasında `RunningApi::start_outbox()` ile açıkça başlatılır.
+`discover`, `outbox list`, `doctor` ve `outbox status` teslimat başlatmaz.
+Migration uygulama tarafından açıkça yapılır. At-least-once koşulları ve sonlu
+retry sınırları [kılavuzda](docs/OUTBOX.md) tanımlıdır; exactly-once iddiası yoktur.
+[Gerçek PostgreSQL örneği](examples/quickstart/examples/transactional_outbox.rs),
+[ADR 0026](docs/adr/0026-transactional-outbox.md). Güncel çalıştırma kanıtı ve
+bütçe nedeniyle doğrulanamayan kontroller [VERIFICATION](VERIFICATION.md) içinde
+ayrı izlenir.
 
 ## gRPC (opsiyonel)
 
@@ -115,6 +135,40 @@ descriptor set'i dışa aktarır. Rust istemci/sunucu üretimi native
 default tüketici bağımlılık grafiği ve derlenmiş fakat kullanılmayan feature
 maliyeti mevcut CI'da ayrı incelenir. [Kullanım ve sınırlar](docs/GRPC.md),
 [ADR 0023](docs/adr/0023-grpc-transport.md).
+
+## Nesne depolama (opsiyonel)
+
+`object-storage` ortak adapter sözleşmesini, `object-storage-s3` olgun
+Apache OpenDAL kütüphanesiyle S3 uyumlu desteği etkinleştirir. Doğrulanmış tenant
+ve izinler, streaming upload/download, metadata/listeleme/silme, sınırlı parça
+belleğiyle multipart ve yarım yükleme temizliği mevcut kaynak yaşam döngüsüne
+bağlanır. SecretProvider, ortak deadline/iptal, açık metadata retry politikası
+ve metrikler korunur.
+
+Süreli presigned **GET** desteklenir. Tam dosya boyutunu zorunlu kılan native
+presigned PUT sözleşmesi doğrulanmadığı için S3 presigned PUT kapalıdır;
+yüklemeler sınırlı yönetilen akıştan yapılır. Süreç çökmesi veya kayıp upload ID
+için bucket lifecycle kuralı gerekir. [Kullanım ve sınırlar](docs/OBJECT-STORAGE.md),
+[çalışan dosya API'si](examples/quickstart/examples/object_storage.rs) ve
+[ADR 0027](docs/adr/0027-object-storage.md). Gerçek çalıştırma kanıtları ayrı
+raporlanır; performans ve üretim kabulü iddiası yoktur.
+
+## Statik Rust plugin arayüzü (opsiyonel)
+
+`plugins` feature'ı, harici Rust crate'lerinin mevcut kaynak, transport, policy
+ve adapter kayıtlarını tip güvenli `Plugin` / `PluginRegistrar` üzerinden
+paketlemesini sağlar. Kimlik, SemVer uyumluluğu, yetenek ve derlenmiş feature
+gereksinimleri açık manifest'te tanımlanır; bağımlılıklar önce kaydedilir.
+Geçersiz plugin bileşimi kaynaklar başlatılmadan reddedilir.
+
+Plugin kaynakları aynı Resource Lifecycle'a, arka plan işleri aynı
+TaskSupervisor'a aittir. `discover`, `check` ve `doctor` mevcut envanter ve
+sağlık kanıtlarını kullanır. Statik plugin uygulama ile aynı güven düzeyinde
+Rust kodudur; dinamik kütüphane veya runtime kod yükleme eklenmez.
+[Geliştirme kılavuzu](docs/PLUGINS.md),
+[harici plugin örnekleri](examples/external-plugins/README.md) ve
+[ADR 0028](docs/adr/0028-static-plugin-interface.md). Bu sürümün çalıştırılmış
+kontrolleri [VERIFICATION](VERIFICATION.md) içinde ayrı tutulur.
 
 ## Trafik ve mükerrer işlem politikaları (opsiyonel)
 
@@ -250,6 +304,7 @@ Fixture örneği aynı ürün ID'sini iki ayrı vakada oluşturur; her vakada ye
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): çalışma/derleme mimarisi
 - [docs/FEATURES.md](docs/FEATURES.md): özellik ve kapsam matrisi
 - [docs/EVENTS-WEBHOOKS.md](docs/EVENTS-WEBHOOKS.md): tipli olaylar, webhook imzalama/doğrulama ve teslimat sınırları
+- [docs/PLUGINS.md](docs/PLUGINS.md): statik Rust plugin sözleşmesi, açık kayıt, uyumluluk ve yaşam döngüsü
 - [docs/TESTING.md](docs/TESTING.md): test ve performans stratejisi
 - [docs/GRPC.md](docs/GRPC.md): opsiyonel native gRPC, protobuf ve ortak REST iş mantığı
 - [SECURITY.md](SECURITY.md): güvenlik bildirim süreci ve destek sınırı

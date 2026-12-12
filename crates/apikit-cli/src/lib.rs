@@ -13,6 +13,8 @@ pub mod inputs;
 mod jobs;
 pub mod live;
 pub mod migration;
+#[cfg(feature = "outbox")]
+mod outbox;
 pub mod report;
 pub mod runner;
 pub mod selection;
@@ -59,14 +61,14 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Discover endpoint, resource, feature, policy, schema and test metadata without startup.
+    /// Discover endpoint, resource, plugin, feature, policy, schema and test metadata without startup.
     Discover {
         #[arg(long)]
         json: bool,
         #[arg(long)]
         fixtures: Option<PathBuf>,
     },
-    /// Validate static resource, route and response contracts without resource I/O.
+    /// Validate static resource, plugin, route and response contracts without resource I/O.
     Check {
         #[arg(long)]
         json: bool,
@@ -98,6 +100,9 @@ enum Command {
     /// Discover registered jobs and test them through the application task owner.
     #[cfg(feature = "jobs")]
     Jobs(jobs::JobArgs),
+    /// Discover outbox configuration or read persisted delivery metadata.
+    #[cfg(feature = "outbox")]
+    Outbox(outbox::OutboxArgs),
     /// Inspect or explicitly apply configured SQLx migrations.
     Migrate(migration::MigrationArgs),
 }
@@ -611,7 +616,7 @@ async fn execute(
                     );
                 }
             }
-            let payload = json!({"endpoints": api.endpoints().len(), "registered_fixtures": suite.cases.len(), "diagnostics": []});
+            let payload = json!({"endpoints": api.endpoints().len(), "registered_fixtures": suite.cases.len(), "plugins": api.plugin_inventory(), "diagnostics": []});
             #[cfg(feature = "grpc")]
             let payload = {
                 let mut payload = payload;
@@ -630,7 +635,7 @@ async fn execute(
                 "check",
                 0,
                 payload,
-                "OK: static resource, route and response contracts",
+                "OK: static resource, plugin, route and response contracts",
             )
         }
         Command::Openapi { pretty } => match api.openapi() {
@@ -662,6 +667,8 @@ async fn execute(
         Command::Test(args) => test(api, factory, suite, *args, services).await,
         #[cfg(feature = "jobs")]
         Command::Jobs(args) => jobs::execute(api, factory, args).await,
+        #[cfg(feature = "outbox")]
+        Command::Outbox(args) => outbox::execute(api, args).await,
         Command::Migrate(args) => migration::run(args, services.secret_provider.as_ref()).await,
     }
 }
@@ -680,6 +687,7 @@ async fn doctor(api: Api, machine: bool, command: &str) -> u8 {
     let connections = api.connection_contracts();
     #[cfg(feature = "grpc")]
     let grpc_contracts = api.grpc_contracts();
+    let plugins = api.plugin_inventory();
     let running = match api.build().await {
         Ok(running) => running,
         Err(error) => {
@@ -752,6 +760,8 @@ async fn doctor(api: Api, machine: bool, command: &str) -> u8 {
         "basis": "on_demand", "unprobed": unprobed, "resources": reports,
         "shutdown_failed": shutdown_failed,
         "diagnostics": diagnostics,
+        "plugins": plugins,
+        "plugin_health_basis": "resource_reports",
     });
     #[cfg(any(feature = "websocket", feature = "sse"))]
     let payload = {

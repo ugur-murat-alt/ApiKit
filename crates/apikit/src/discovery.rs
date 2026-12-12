@@ -121,14 +121,20 @@ impl AppError {
 }
 
 fn configuration_diagnostic(message: &str) -> Diagnostic {
-    let (code, detail, contract, fix) = if message.starts_with("invalid event")
-        || message.starts_with("event consumers")
+    if let Some(code) = message.strip_prefix("plugins: ") {
+        return plugin_diagnostic(code);
+    }
+    let (code, detail, contract, fix) = if message.starts_with("invalid outbox")
+        || message.starts_with("outbox storage")
+        || message.starts_with("outbox resource")
     {
+        ("AK_OUTBOX_CONFIGURATION", "The outbox registration, storage binding or bounded dispatch policy is invalid.", "docs/OUTBOX.md", "Register the typed storage resource and unique named destinations; check batch/worker limits and lease, delivery and storage budgets. Apply schema migrations explicitly before dispatch.")
+    } else if message.starts_with("invalid event") || message.starts_with("event consumers") {
         ("AK_EVENT_CONFIGURATION", "The event bus contract or consumer startup is invalid.", "docs/EVENTS-WEBHOOKS.md", "Check event type/version declarations, unique handler names, bounded policies and a fresh bus per application instance.")
     } else if message == "event workers exceed application task capacity" {
         ("AK_EVENT_TASK_CAPACITY", "Event consumers exceed the shared application task capacity.", "docs/EVENTS-WEBHOOKS.md", "Reduce event consumer concurrency or raise LifecycleConfig.max_background_tasks explicitly; health polling uses one slot in the same supervisor.")
     } else if message == "combined background workers exceed application task capacity" {
-        ("AK_BACKGROUND_TASK_CAPACITY", "Installed background workers exceed the shared application task capacity.", "docs/CORE-LIFECYCLE.md", "Sum job workers, event consumers and the health polling slot; reduce their concurrency or raise LifecycleConfig.max_background_tasks explicitly, retaining capacity for dynamic gRPC and realtime work.")
+        ("AK_BACKGROUND_TASK_CAPACITY", "Installed background workers exceed the shared application task capacity.", "docs/CORE-LIFECYCLE.md", "Sum job workers, event consumers, outbox workers and the health polling slot; reduce their concurrency or raise LifecycleConfig.max_background_tasks explicitly, retaining capacity for dynamic gRPC and realtime work.")
     } else if message.starts_with("invalid webhook") || message.starts_with("duplicate webhook") {
         ("AK_WEBHOOK_CONTRACT", "A webhook declaration is invalid or duplicated.", "docs/EVENTS-WEBHOOKS.md", "Register each sender or verifier contract once, using a unique static name per direction and valid bounded policies.")
     } else if message == "invalid request resource limits"
@@ -193,6 +199,57 @@ fn configuration_diagnostic(message: &str) -> Diagnostic {
     Diagnostic::new(code, detail, contract, fix)
 }
 
+fn plugin_diagnostic(code: &str) -> Diagnostic {
+    let (code, message, remediation) = match code {
+        "AK_PLUGIN_IDENTITY" => (
+            "AK_PLUGIN_IDENTITY",
+            "The plugin identity or declared metadata is invalid.",
+            "Use a bounded public plugin identifier and static metadata; keep credentials and runtime configuration out of the manifest.",
+        ),
+        "AK_PLUGIN_VERSION" => (
+            "AK_PLUGIN_VERSION",
+            "The plugin version or APIKit compatibility requirement is invalid or incompatible.",
+            "Declare a valid plugin version and an APIKit requirement matching the compiled host; do not bypass the compatibility check.",
+        ),
+        "AK_PLUGIN_INTERFACE" => (
+            "AK_PLUGIN_INTERFACE",
+            "The plugin interface version is incompatible with this host.",
+            "Rebuild the plugin against the supported static Plugin interface and declare its matching interface version.",
+        ),
+        "AK_PLUGIN_DEPENDENCY" => (
+            "AK_PLUGIN_DEPENDENCY",
+            "A required plugin is absent, incompatible or not registered first.",
+            "Register dependencies explicitly before their consumers with compatible versions; remove cycles instead of weakening requirements.",
+        ),
+        "AK_PLUGIN_CAPABILITY" => (
+            "AK_PLUGIN_CAPABILITY",
+            "A plugin contribution does not match its declared capabilities.",
+            "Declare each capability actually used by plugin registration and use its typed registrar method.",
+        ),
+        "AK_PLUGIN_FEATURE" => (
+            "AK_PLUGIN_FEATURE",
+            "A plugin requires a Cargo feature that is not compiled into the host.",
+            "Enable the explicitly required optional feature in the application, or omit that plugin; compilation does not activate a plugin automatically.",
+        ),
+        "AK_PLUGIN_DUPLICATE" => (
+            "AK_PLUGIN_DUPLICATE",
+            "A plugin identity or singleton application mechanism is already registered.",
+            "Register each plugin identity once and preserve the existing authenticator, authorizer, metrics, jobs, outbox or event bus; coordinate singleton configuration explicitly in the host.",
+        ),
+        "AK_PLUGIN_CAPACITY" => (
+            "AK_PLUGIN_CAPACITY",
+            "The plugin catalogue or a manifest exceeds its bounded capacity.",
+            "Reduce the number or size of plugin declarations and dependencies; keep registration metadata finite.",
+        ),
+        _ => (
+            "AK_PLUGIN_REGISTRATION",
+            "Static plugin registration failed.",
+            "Inspect the plugin's typed registration and existing resource, policy and route contracts; keep registration free of I/O and detached tasks.",
+        ),
+    };
+    Diagnostic::new(code, message, "docs/PLUGINS.md", remediation)
+}
+
 pub fn cleanup_diagnostic() -> Diagnostic {
     Diagnostic::new(
         "AK_CLEANUP_FAILED", "Application cleanup failed or exceeded its deadline.",
@@ -250,7 +307,12 @@ pub fn features() -> Vec<Value> {
         "jobs",
         "macros",
         "mysql",
+        "object-storage",
+        "object-storage-s3",
         "opentelemetry",
+        "outbox",
+        "outbox-postgres",
+        "plugins",
         "postgres",
         "prometheus",
         "rate-limit",

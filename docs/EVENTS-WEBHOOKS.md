@@ -1,5 +1,12 @@
 # Typed events and webhooks
 
+For business-transaction coupling and durable retries/recovery, enable the
+separate [transactional outbox](OUTBOX.md) (ADR 0026). It preserves the evidence
+distinctions below: local queue admission alone never settles an outbox row as
+delivered, and webhook 2xx remains the receiver's HTTP acknowledgement. Existing
+local queue/replay state stays volatile; receiver-side durable idempotency is
+still required across restarts when duplicate effects are unacceptable.
+
 Enable facade `events` for the local bus and transport-neutral contracts.
 Enable `webhooks` for signing, receiver verification and delivery through the
 existing managed HTTP client; it includes `events` and `http-client`. Both

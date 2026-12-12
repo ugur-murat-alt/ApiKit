@@ -6,6 +6,14 @@ infrastructure; domain rules and business verification belong to the application
 This guide describes implemented commands in the unpublished 0.3 line. Wider
 roadmap targets remain open.
 
+For a reusable downstream integration, enable `plugins` and follow the
+[static plugin guide](PLUGINS.md). Implement `Plugin`, declare compatibility
+and capabilities, register dependencies first and contribute through typed
+`PluginRegistrar` methods. The [external consumer](../examples/external-plugins/README.md)
+packages a real resource-backed catalog and optional native cache; its CLI
+uses the same commands below. Plugin manifests are public metadata, not
+permissions or health evidence.
+
 For a protobuf service, enable the optional `grpc` feature and start with the
 [gRPC guide](GRPC.md) and [shared REST/gRPC example](../examples/quickstart/examples/grpc.rs).
 `discover --json` includes registered protobuf service/method contracts;
@@ -14,6 +22,16 @@ resource I/O. Native `tonic-prost-build` supplies Rust client/server generation.
 Real gRPC fixture calls use the existing `test --local --allow-write` flow.
 All RPC methods require the write/isolation acknowledgements because HTTP POST
 does not declare domain repeatability or safety.
+
+For tenant file management, enable `object-storage-s3` and use the
+[object-storage guide](OBJECT-STORAGE.md) and
+[streaming file API](../examples/quickstart/examples/object_storage.rs).
+`discover --json` reports the compiled storage features, resource DAG and
+protected route/fixture contracts without resolving storage credentials.
+Use the existing typed ResourceKey and request OperationContext; callers must
+pass a verified tenant principal. S3 presigned access is GET-only. The dedicated
+disposable-service runner owns its loopback server and requires write opt-in;
+static discovery and unprobed startup are not backend verification.
 
 ## Discover, check, change, verify
 
@@ -42,6 +60,8 @@ The app factory must itself remain free of I/O, as for all existing static comma
 | `jobs` | Typed registered job definitions and explicit policies when installed; no payloads, results or execution evidence |
 | `events` | Installed local bus and its actual registered event names/versions, handlers and bounded delivery policies; null when absent |
 | `webhooks` | Explicit static sender/verifier declarations, format and limits; no destination URL/path, tenant, keys or delivery probe |
+| `outbox` | Installed storage resource, named destinations, bounded dispatch policy and explicit activation contract; null when absent, no payloads or delivery evidence |
+| `plugins`, `plugin_interface_version` | When `plugins` is compiled: successfully registered static plugin manifests and interface version 1; identity, versions, capabilities and prerequisites, never runtime configuration or health proof |
 | `features` | All actual facade Cargo features and their `compiled` state; compilation alone does not mean runtime activation |
 | `runtime_configuration` | Installed authentication, CORS, metrics, schema validation, polling and isolation attestation |
 | `policies` | Application/profile/endpoint limits resolved by the real policy resolver; all applicable capacity scopes remain active; traffic rules when compiled |
@@ -80,6 +100,11 @@ The legacy top-level `error_code` and `hint` keep their meanings.
 | `AK_FIXTURE_INVALID`, `AK_FIXTURE_ROUTE` | Correct fixture version/IDs/checks or the concrete route selection |
 | `AK_EVENT_CONFIGURATION`, `AK_EVENT_TASK_CAPACITY` | Use a fresh valid bus for each app instance, correct typed handler registration and fit workers plus health polling into the shared task budget |
 | `AK_WEBHOOK_CONTRACT` | Correct invalid or duplicate static webhook declarations; names must be unique per direction |
+| `AK_OUTBOX_CONFIGURATION` | Register the typed storage resource and destinations; keep worker/batch/deadline bounds valid and apply migrations explicitly |
+| `AK_OUTBOX_NOT_CONFIGURED`, `AK_OUTBOX_STATUS_UNAVAILABLE` | Select the application's registered store and inspect storage/migration availability; status does not accept arbitrary DSNs or dispatch work |
+| `AK_PLUGIN_IDENTITY`, `AK_PLUGIN_VERSION`, `AK_PLUGIN_INTERFACE` | Correct bounded public metadata and supported plugin/APIKit/interface versions |
+| `AK_PLUGIN_DEPENDENCY`, `AK_PLUGIN_FEATURE` | Register compatible prerequisite plugins first and explicitly enable required facade features |
+| `AK_PLUGIN_CAPABILITY`, `AK_PLUGIN_DUPLICATE`, `AK_PLUGIN_REGISTRATION`, `AK_PLUGIN_CAPACITY` | Correct contributions, ownership conflicts or registration bounds; reconstruct the application after a latched failure |
 | `AK_HEALTH_UNPROBED` | Add a real adapter health probe; startup alone remains incomplete, exit 2 |
 | `AK_RESOURCE_START`, `AK_HEALTH_UNHEALTHY`, `AK_HEALTH_TIMEOUT` | Investigate the owned dependency and redacted logs |
 | `AK_CLEANUP_FAILED` | Confirm bounded cleanup before reusing disposable infrastructure; timeout is not rollback |
@@ -88,6 +113,14 @@ Use `check --fixtures FILE --json` to validate an added fixture file offline.
 Use `doctor` only when starting and probing the configured resources is intended.
 Failed startup and failed cleanup are reported together. A skipped test, unprobed
 resource or partial execution never becomes business-rule proof.
+
+Plugin-enabled `check` includes registered plugin metadata. `doctor`/`health`
+report `plugin_health_basis: "resource_reports"` with that same metadata and
+the existing resource probes. They do not start a separate plugin lifecycle
+or turn registration into a healthy result. Plugin dependencies establish
+registration compatibility; resource lifetime dependencies still need explicit
+`ResourceSpec` edges. Static Rust callbacks and app factories must remain
+free of I/O themselves.
 
 ## Typed inputs and generated clients
 
@@ -188,6 +221,29 @@ apply. `jobs status --report FILE` reads saved metadata and explicitly reports
 `live: false`. A new CLI invocation cannot read another process's volatile queue.
 For a live in-process view, use `RunningApi::jobs()` and its bounded snapshot.
 
+## Transactional outbox
+
+Use `apikit/outbox-postgres` for the real PostgreSQL adapter and
+`apikit-cli/outbox` for `outbox list` / `outbox status`. Start from
+`discover --json`; persist business SQL and `OutboxRecord` using the same
+native SQLx transaction. The [outbox guide](OUTBOX.md) documents retry,
+deduplication, lease/fencing and unknown outcomes. Do not use a local queue
+receipt as a durable delivery acknowledgement.
+
+`Api::build` creates an inert outbox handle. A serving application explicitly
+calls `RunningApi::start_outbox`; `doctor`, health and `outbox status` never do
+so. `outbox status --limit 50 --json` reads a bounded persisted snapshot from
+the registered resource, then shuts down. It accepts no arbitrary connection
+string and applies no migration. The status path is an operator capability,
+not an authenticated tenant API.
+
+Use existing isolated fixture tests with `--allow-write` for actual business
+transaction/receiver assertions. At-least-once conditions, finite exhaustion
+and receiver-side durable idempotency must be part of the acceptance case.
+The [PostgreSQL example](../examples/quickstart/examples/transactional_outbox.rs)
+uses this same lifecycle. Current-candidate verification is separate from
+source presence; no exactly-once guarantee is supplied.
+
 ## Evidence and limits
 
 For event consumers use `Api::events` and the existing application task owner.
@@ -197,8 +253,9 @@ do not prove receiver availability or install an inbound route. Follow
 [EVENTS-WEBHOOKS](EVENTS-WEBHOOKS.md) and the two executable quickstart examples.
 Use the `orders.handled` fixture to verify actual local consumption after
 admission. A publish receipt or HTTP 202 alone does not establish that result.
-No native broker adapter, Transactional Outbox or Background Jobs scheduler is
-provided by this increment.
+ADR 0025 supplies no native broker adapter or durable scheduler. Transactional
+Outbox is the separate ADR 0026 feature described above; jobs retain ADR 0024's
+volatile scheduling contract.
 
 The [CI discovery smoke](../scripts/verify-discovery.py) discovers a case and
 executes it through the original runner, checks schema provenance and verifies

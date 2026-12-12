@@ -70,6 +70,7 @@ proxy, principal, tenant or deadline.
 | CLI writes or production test impact | One runner, explicit named live authorization, read-only live methods, write opt-in plus isolated factory assertion, and production migration-apply rejection. | A factory pointing to production is not isolation; a misbehaving GET can still cause effects. Local filesystem/code execution permissions remain trusted. |
 | Background-job exhaustion or repeated effects (ADR 0024) | Optional jobs have fixed supervised workers, bounded outstanding entries/serialized payloads/results/history, per-definition concurrency, deadlines and explicit repeatable retries. CLI execution requires factory isolation plus write opt-in; static discovery submits no work. | Volatile accepted work can be lost on process death. Retry/timeout/cancellation may leave committed effects; application idempotency and current tenant/object authorization remain required. No durable/transactional delivery or CPU isolation is implied. |
 | Dependency/release drift | Committed locks, audit/deny policy, explicit MSRV, strict Clippy, Rust public API and existing OpenAPI/SDK/feature CI checks. | Advisory databases and static compatibility tools are incomplete. Reviewed exceptions, upstream notices, distribution obligations and behavioral review remain necessary. |
+| Object-storage tenant escape, unbounded transfer or capability disclosure (ADR 0027) | Optional managed storage requires verified tenant/permissions, validated relative keys and scope-bound cursors; exact byte/chunk limits, finite buffer/operation admission, owned multipart cleanup and redacted categorical errors. S3 uses native OpenDAL signing/transport with HTTPS, no redirects/proxy/implicit retries; presigned GET has finite tenant/identity-bound issuance. PUT presigning fails closed because exact-length enforcement is not verified. | Domain object ACL/IAM and endpoint/egress policy remain app/operator-owned. URLs are reusable bearer credentials outside process quotas; no online revocation. Provider lifecycle must clean unknown-ID/crash leftovers; timeout is not rollback. Buffer accounting is not RSS, and production TLS/provider/load acceptance remains open. |
 
 Paths in the table are under `crates/apikit/src` unless qualified. The core
 architecture and ADRs 0008–0016 remain authoritative for existing owners and
@@ -83,7 +84,7 @@ required. Job traces, discovery and CLI reports omit payloads/results and raw
 failure/panic text. The storage extension redacts document contents and durable
 IDs from Debug and distinguishes unknown commit outcomes; its fencing contract
 protects queue state only. No backend is installed or independently validated by
-the first version, and no Event Bus/Transactional Outbox is introduced. See
+the jobs module. Event Bus and Transactional Outbox have separate contracts. See
 [JOBS](JOBS.md) and [ADR 0024](adr/0024-supervised-background-jobs.md).
 
 ## Findings and disposition
@@ -223,3 +224,26 @@ their presence. No external target or production credentials are probed.
 Production TLS/mTLS/proxy, online entitlement changes, noncooperative work and
 load/soak acceptance remain application/deployment gates. This amendment is an
 ownership/contract review, not a production security certification.
+
+## Static plugin boundary (ADR 0028)
+
+The plugin interface composes reviewed, statically linked Rust code with the
+same trust level as application resources, handlers and authenticators. It
+does not add a binary loader, remote installation, code execution from request
+data or a sandbox. The manifest's capabilities and version requirements are
+bounded compatibility/configuration assertions; they do not establish code
+provenance, identity, tenant membership or business authorization.
+
+| Boundary | Enforced design | Remaining responsibility or limit |
+|---|---|---|
+| Incompatible or ambiguous composition | Public plugin identity, versions/interface, required compiled features and prior dependencies are validated before the plugin callback; duplicates and conflicting singleton contributions fail, and the first failure prevents resource startup. | A compatible manifest is not behavioral or security proof; review and test the downstream crate and its dependencies. |
+| Ownership and cleanup | Typed registrar contributions enter the existing ResourceGraph and application task infrastructure; dependent resources retain explicit typed edges, bounded startup/rollback/shutdown and shared cancellation. | Registration callbacks must be bounded and free of I/O. Trusted Rust code can call arbitrary APIs outside the registrar; detached/blocking work and process termination remain outside the lifecycle contract. |
+| Authentication or tenant policy bypass | Plugin routes and adapters use existing registration/validation and request/delivery policies; capability declarations grant no PrincipalContext or access policy exception. | Custom verifier/domain correctness and authoritative object/tenant checks remain application responsibilities. |
+| Metadata or error disclosure | Inventory contains bounded public manifest metadata; plugin failures use categorical diagnostics rather than arbitrary callback/configuration errors. | Do not put secrets in public IDs/version requirements, contract schemas, application logs or downstream errors. Static metadata is not intended as a secret store. |
+| Supply-chain or feature expansion | `plugins` is default-disabled, its semantic-version dependency is optional, and native integrations retain explicit Cargo features and existing audit/license/MSRV/API gates. | Cargo build scripts and dependency feature unification are ordinary trusted build behavior; the interface does not authenticate plugin authors or certify the complete downstream graph. |
+
+The owned downstream examples and negative compatibility/lifecycle tests
+exercise this boundary without loading untrusted code or probing external
+targets. Their execution status is recorded separately in VERIFICATION.
+Plugin registration/discovery is not health, live connectivity, production
+security acceptance or a measured runtime-cost guarantee. See [PLUGINS](PLUGINS.md).

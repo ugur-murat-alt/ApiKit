@@ -618,9 +618,9 @@ async fn sdk(
         .collect();
     if operations.is_empty()
         || operations.iter().any(|operation| {
-            !operation["operationId"]
+            operation["operationId"]
                 .as_str()
-                .is_some_and(|id| !id.trim().is_empty())
+                .is_none_or(|id| id.trim().is_empty())
         })
     {
         return Err(Failure::input("sdk_requires_named_operations"));

@@ -2,6 +2,59 @@
 
 **Current product targets:** [PRODUCT-TARGETS.md](docs/PRODUCT-TARGETS.md) defines the minimum 20% recurring consumer-infrastructure reduction for applicable comparable workloads, productivity and performance target levels, comparison lanes and evidence requirements. It supersedes the old 80% hypothesis for future assessment; historical records and CI gates remain intact. APIKit's own source size is not a reduction target.
 
+## Integration of PRs #31, #32 and #33
+
+ADRs 0026–0028 compose through the [typed plugin registrar](docs/PLUGINS.md).
+The host retains dispatch activation and shared worker capacity. Storage
+retains its resource lifetime, byte limits and verified tenant checks.
+[Verification](VERIFICATION.md) separates local checks from integrated CI.
+The phase and product acceptance thresholds are unchanged.
+
+## Optional object storage after PR #30
+
+Baseline: merged main `e07133b43df0f1213b2bb47bf697601711cdff04`.
+[ADR 0027](docs/adr/0027-object-storage.md) adds an optional provider-neutral
+contract and native Apache OpenDAL S3-compatible adapter with verified tenant access, streamed
+upload/download, bounded metadata/list/delete, sequential multipart and owned
+cleanup. Resource Lifecycle, SecretProvider, OperationContext, optional metadata
+resilience and finite metrics remain the existing shared mechanisms. The
+[file API example and guide](docs/OBJECT-STORAGE.md) use the existing CLI;
+discovery resolves no secrets and executes no storage I/O.
+
+S3 presigned GET is supported with bounded lifetime and explicit sharing grant.
+S3 presigned PUT is deliberately unsupported because no native exact-length
+capability contract is verified for this increment; nominal header metadata is
+not an enforced upload limit. Managed uploads remain bounded. Crash/unknown-ID multipart cleanup needs
+the bucket's native lifecycle rule; no durable local journal or exactly-once
+write claim is introduced. Default health is unprobed; service evidence is separate.
+
+The existing MSRV, optional dependency isolation and CI gates are preserved.
+Current-head compilation, regression/service checks and any unavailable checks
+belong in VERIFICATION and the PR; source presence is not a pass. Matched
+consumer-productivity/runtime measurements and production acceptance remain open.
+
+## Static plugin interface after PR #30
+
+Baseline: merged main `e07133b43df0f1213b2bb47bf697601711cdff04`.
+[ADR 0028](docs/adr/0028-static-plugin-interface.md) adds the default-disabled
+`plugins` feature, typed Rust plugin/registrar contracts, bounded public
+identity/version/capability metadata and dependency-first compatibility checks.
+Contributions use the existing resource, route, policy and optional adapter
+registration; Resource Lifecycle and TaskSupervisor retain runtime ownership.
+Invalid registration fails static validation before resource startup.
+
+[The guide](docs/PLUGINS.md) documents human/agent development, discovery,
+diagnostics and trust boundaries. [External consumer examples](examples/external-plugins/README.md)
+exercise a managed catalog and optional native cache composition. CLI
+discovery/check/doctor use the same application and resource inventory.
+Plugin metadata is not a sandbox or an authorization grant; no dynamic
+libraries, runtime loading, hot replacement or separate plugin manager is added.
+
+This implements the first bounded P2 plugin interface. Current-head execution
+remains in [VERIFICATION](VERIFICATION.md); functional source or historical
+PR #30 success does not establish a passing candidate, productivity target,
+zero runtime cost or production readiness. Existing quality gates remain.
+
 ## Integration of PRs #27, #28 and #29
 
 The combined candidate based on main `b6eeae7` retains native gRPC, bounded jobs,
@@ -17,8 +70,7 @@ PR checks.
 
 Existing measurement tools add `product-targets-2026-12-11-v1` primary/advanced
 verdicts without reinterpreting legacy fields or overwriting historical reports.
-Missing or unequal measurements remain unverified. Transactional Outbox, Object
-Storage and Plugin Interface are deferred to the next workstream; no phase,
+Missing or unequal measurements remain unverified. ADRs 0026–0028 cover the three subsequent increments. No phase,
 production-readiness or numerical target completion is claimed.
 
 The [combined measurements](docs/PERFORMANCE.md) do not close runtime or
@@ -27,13 +79,33 @@ both target levels, the cache regression lane has an observed throughput loss,
 and applicable source reduction is unverified for the unequal reference scope.
 These findings remain visible alongside successful functional verification.
 
+## Transactional outbox after PR #30 (ADR 0026)
+
+Baseline: merged main `e07133b43df0f1213b2bb47bf697601711cdff04`.
+The optional `outbox` / `outbox-postgres` increment adds typed event records,
+an explicit storage protocol and a real PostgreSQL adapter. Business changes
+and outbox insertion share one SQLx transaction; bounded supervised consumers
+use leases and fencing, persisted outcomes/retries and expired-lease recovery.
+Existing Event Bus completion, signed webhook acknowledgements, resources and
+resilience retain their owners. Build is inert: `RunningApi::start_outbox()`
+explicitly activates dispatch, while CLI discovery/status cannot deliver work.
+
+[OUTBOX](docs/OUTBOX.md) defines conditional at-least-once attempts, finite retry
+exhaustion, duplicate delivery and uncertain outcomes. Volatile queue admission
+never establishes durable delivery. Receiver-side transactional idempotency,
+production database/HA acceptance, retention operations and soak remain open;
+no exactly-once or numerical product-target claim is made. Current-candidate
+execution, including budget-limited unverified checks, is tracked separately
+in [VERIFICATION](VERIFICATION.md). [ADR 0026](docs/adr/0026-transactional-outbox.md).
+
 **Background-job increment (ADR 0024):** the optional `jobs` module adds typed
 registration, bounded in-process queues and workers, explicit one-off/delayed/
 fixed-delay schedules, job outcomes and cancellation under the existing
 application TaskSupervisor. [JOBS.md](docs/JOBS.md) defines the volatile delivery
 contract and the separate persistence extension boundary. CLI discovery and
 isolated job execution share the application registry and lifecycle. Event Bus
-is composed through ADR 0025; Transactional Outbox remains planned. Current-head verification
+is composed through ADR 0025; separate Transactional Outbox support is described
+by ADR 0026 above. Current-head verification
 is recorded in [VERIFICATION.md](VERIFICATION.md); source implementation alone
 does not establish productivity, performance or production acceptance.
 
@@ -363,9 +435,11 @@ Adapter increment: see [ADR 0009](docs/adr/0009-data-cache-adapters.md) and [dat
 - [ ] gRPC (`partial`, ADR 0023): optional native Tonic/Prost unary/server-streaming/client-streaming/bidirectional RPCs; existing principal/authz, bounded request/stream lifetime, resources/tasks/shutdown, protobuf discovery/export, generated Rust client and real local CLI contracts. REST shares domain behavior in the quote example. Production TLS/proxy/load, online revocation, reflection, additional generated languages and measured distributed-services targets remain open.
 - [ ] Background jobs (`partial`, ADR 0024): optional typed registration, bounded volatile queues and supervised workers, one-off/delayed/fixed-delay execution, explicit repeatable retries, timeout/cancellation, outcomes and overlap control; CLI discovery and isolated real job tests. Persistence is an explicit adapter contract, not an implemented durable backend. Distributed scheduling, restart recovery, transactional delivery and production stress/soak remain open.
 - [ ] Event bus/webhook adapters (`partial`, ADR 0025): opt-in typed event/version/envelope contracts, bounded local publish/subscribe and registered handlers, explicit external-adapter boundary, shared supervised ownership, signed managed-HTTP delivery/verification, bounded retry and deduplication, static discovery and owned integration examples. Local queues and deduplication are process-local; durable broker implementations, production TLS/interoperability/soak and delivery persistence remain open. No exactly-once guarantee.
-- [ ] Transactional outbox: atomically persist business change and outbox event in the same DB transaction, at-least-once dispatcher, deduplication.
-- [ ] Object storage adapter with resource lifecycle, upload bounds and presigned access via existing clients.
-- [ ] Plugin interface: Rust traits + explicit registration/feature flags first. No unstable Rust ABI dynamic libraries or arbitrary runtime code loading without a separately reviewed protocol.
+- [ ] Transactional outbox (`partial`, ADR 0026): optional typed records/storage protocol, native PostgreSQL insertion in the business transaction, bounded supervised dispatch, lease/fencing, persisted attempts/retry/unknown outcomes and restart recovery, completion-aware Event Bus/signed webhook destinations, static discovery and read-only persisted CLI status. At-least-once delivery is conditional on retained committed records, eventual recovery/acknowledgement and retry policy; duplicates remain possible. Production HA/failover/soak, operator reconciliation, retention and additional adapters remain open; no exactly-once guarantee.
+
+- [ ] Object storage (`partial`, ADR 0027): optional provider-neutral contract and native OpenDAL S3 adapter; tenant-scoped exact-length streaming, bounded operations/buffers/listing, sequential multipart and owned-handle cleanup, SecretProvider/resource/deadline/cancellation, explicit metadata resilience, metrics, GET presigning, CLI discovery and disposable-service/file-API tests. S3 presigned PUT fails closed because no exact-length capability contract is verified. Crash cleanup requires provider lifecycle; durable journals, broader adapters, production TLS/IAM/interoperability/load and matched productivity/runtime acceptance remain open.
+
+- [ ] Plugin interface (`partial`, ADR 0028): default-disabled typed Rust trait/registrar, explicit identity/version/capability metadata, dependency-first compatibility and feature checks, existing Resource Lifecycle/task ownership, static CLI inventory/diagnostics, developer/agent guide and external consumer examples. Broader plugin ecosystem and production acceptance remain open; no unstable Rust ABI, dynamic libraries, arbitrary runtime loading, hot replacement or sandbox is supplied.
 - [ ] Advanced tooling (`partial`): minimal/SQL/enterprise scaffold profiles and generated-project CI are implemented (ADR 0014). Pinned SDK integration and contract diff are implemented by ADR 0015; ADR 0021 adds conservative incremental watch and the existing benchmark CLI adapter; JUnit, quantified developer-loop speed and statistical benchmark acceptance remain open.
 
 ## Phase 3: stable 1.0

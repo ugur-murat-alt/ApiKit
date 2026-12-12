@@ -4,6 +4,16 @@ This document describes the integrated code. Verification of a particular revisi
 
 ## Layers and public boundaries
 
+ADR 0026 adds optional transactional outbox contracts and a native PostgreSQL
+adapter over the existing SQLx pool. Business SQL and typed event staging share
+the existing transaction owner; namespace quotas, leases, scope-bound fencing,
+attempts and acknowledgements are stored in PostgreSQL. Explicitly activated
+workers use the same AppTasks/TaskSupervisor, and join before resource cleanup.
+Build/doctor/status never dispatch retained records. Local delivery awaits
+handler completion; webhook delivery awaits the existing managed transport's
+HTTP acknowledgement. See [OUTBOX](OUTBOX.md) for conditional at-least-once,
+unknown outcomes, durable consumer deduplication and recovery limits.
+
 ```mermaid
 flowchart TD
     App[Application domain and resources] --> Kit[apikit facade]
@@ -16,6 +26,45 @@ flowchart TD
 ```
 
 `apikit-core` has no Axum dependency. The facade owns the router, HTTP policy and integration with managed resources. `apikit-cli` is an optional consumer of those public contracts; deployed APIs may call `Api::build()` and `RunningApi::serve()` directly. Optional `postgres`, `sqlite`, `mysql`, `cache-memory`, `cache-redis` and `http-client` features expose native SQLx/Moka/reqwest types rather than a parallel ORM, cache or HTTP implementation. The CLI's loopback transport uses Hyper; it does not make optional facade adapters mandatory.
+
+Optional `object-storage` supplies the tenant-aware managed contract;
+`object-storage-s3` delegates provider protocol/signing to Apache OpenDAL
+and transport to native reqwest. Its ResourceGraph-owned handle retains finite
+operation/buffer admission and download stream leases. Sequential multipart
+uses a bounded cleanup journal owning opaque local native-writer handles,
+explicit abort and shutdown; native OpenDAL retains provider IDs. Memory
+reservation includes both assembly and native retained parts. Drop
+never starts a detached transfer/cleanup task. Bucket lifecycle handles
+process-death/unknown-ID recovery. This adds neither a storage server nor a
+second task owner. S3 presigned access is GET-only until an exact-length native
+PUT capability contract is verified. See [OBJECT-STORAGE](OBJECT-STORAGE.md)
+and [ADR 0027](adr/0027-object-storage.md) for capability and accounting limits.
+
+## Static plugin composition (ADR 0028)
+
+The optional facade `plugins` feature is a build-time composition boundary over
+the existing API builder. `Plugin` supplies bounded public metadata and a typed
+synchronous registration callback. `Api::plugin` checks identity, semantic
+version/interface compatibility, required features and already-registered
+prerequisites before calling the registrar. Dependency-first registration
+rejects forward/cyclic references without adding another runtime DAG or
+scheduler. Invalid registration is latched and rejects check/build before I/O.
+
+`PluginRegistrar` delegates resource, route, policy and optional adapter
+contributions to their existing registration paths. Singleton conflicts fail
+instead of replacing a previously installed mechanism. Runtime resources still
+use `ResourceSpec`, typed registry handles and explicit resource dependency
+edges; plugin prerequisites do not establish resource start/stop order. Tasks
+still use the application TaskSupervisor. Plugin traits have no separate
+start/stop hooks, runtime state machine or request-path dispatch.
+
+Discovery exposes the successful public manifests and interface version
+without configuration or secrets. Doctor reports existing resource health,
+not a parallel plugin health result. The statically linked implementation is
+trusted application code; capabilities do not sandbox Rust or grant route/
+tenant authority. Cargo features control compilation, while registration
+controls actual contributions. See [PLUGINS](PLUGINS.md) and
+[ADR 0028](adr/0028-static-plugin-interface.md).
 
 ## Resource graph, health and task lifecycle
 
@@ -61,7 +110,7 @@ realtime sessions and other supervised tasks.
 Queue/state/results are process-local and non-durable. The `JobStore` trait is a
 separate protocol boundary with durable receipts, bounded documents, leases and
 fenced settlement; it is not attached to this executor and has no supplied
-backend. The Event Bus composes through ADR 0025; Transactional Outbox remains planned.
+backend. The Event Bus composes through ADR 0025; ADR 0026 adds separately activated transactional delivery.
 
 In the combined ADR 0023/0024/0025 application, startup preflight sums job
 workers, event consumers and the optional health worker against the same task
@@ -281,8 +330,8 @@ retention expiry, process loss or another replica can allow redelivery.
 Static event/webhook contracts extend the current discovery/check path; local
 queue acceptance, callback completion and observed remote 2xx remain separate.
 Metrics/tracing reuse existing finite operation catalogs without identity or
-payload labels. Durable messaging adapters and Transactional Outbox remain
-future work; Background Jobs shares the same existing task owner. See
+payload labels. Durable broker adapters remain
+future work. The ADR 0026 outbox and Background Jobs share the task owner. See
 [EVENTS-WEBHOOKS](EVENTS-WEBHOOKS.md) and
 [ADR 0025](adr/0025-events-webhooks.md).
 
