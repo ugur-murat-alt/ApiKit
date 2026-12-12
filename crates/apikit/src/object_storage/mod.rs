@@ -649,7 +649,10 @@ impl ObjectStorage {
                     )
                     .await
                     .map_err(mutation_error)?;
-                validate_put_receipt(&receipt)?;
+                // The PUT has already been dispatched. An invalid receipt does
+                // not establish rollback; keep the same uncertainty contract
+                // as multipart completion so callers reconcile before retry.
+                validate_put_receipt(&receipt).map_err(mutation_error)?;
                 Ok(receipt)
             }
         }

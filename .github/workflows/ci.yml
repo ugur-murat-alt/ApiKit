@@ -24,6 +24,16 @@ jobs:
         id: format
         if: ${{ !cancelled() }}
         run: cargo fmt --all --check
+      - name: Verify unpublished source candidate integrity
+        if: ${{ !cancelled() }}
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: python3 -m unittest discover -s scripts/release -p 'test_*.py' -v
+      - name: Verify recovery fixture process ownership and failure reporting
+        if: ${{ !cancelled() }}
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: python3 scripts/tests/test_postgres_recovery.py
       - name: Verify optional transport, worker and storage dependency isolation
         if: ${{ !cancelled() && steps.lock.outcome == 'success' }}
         run: python3 scripts/check-grpc-feature-isolation.py
@@ -164,6 +174,9 @@ jobs:
       - name: Exercise discovery-driven development using the built application
         shell: bash
         run: python3 scripts/verify-discovery.py --binary target/debug/quickstart${{ runner.os == 'Windows' && '.exe' || '' }}
+      - name: Verify owned TLS proxy, certificate checks and service restart
+        if: ${{ runner.os == 'Linux' }}
+        run: python3 scripts/run-transport-tests.py --binary target/debug/quickstart --output target/transport-tls-proxy.json
       - name: Build the supervised jobs example once
         run: cargo build --locked -p quickstart --example jobs --features jobs
       - name: Execute real jobs, schedules and isolated CLI contracts

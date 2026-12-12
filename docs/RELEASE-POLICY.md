@@ -19,6 +19,21 @@ MIT OR Apache-2.0 licensing is unchanged.
 | Stored coordination evidence | Cache and idempotency key format, namespace, scope and persistence semantics need explicit migration analysis. A version bump does not authorize dropping pending/unknown business outcomes. |
 | Operations | Deadline/cancellation, resource ownership, startup/shutdown, safe defaults and tested platforms are reviewed behavior. Performance improvements need the separate measured evidence; no zero-cost or production-readiness claim follows from CI success. |
 
+The contract job also uses native [Buf 1.76.0](https://github.com/bufbuild/buf/releases/tag/v1.76.0)
+with a committed SHA-256 pin for its Linux x86_64 executable. Its `FILE` breaking
+rules compare the quickstart's generated registry descriptor against the exact
+Git base's committed descriptor. For the first baseline without a committed
+descriptor, native Buf compiles the complete historical proto directory and
+records `baseline_kind: exact-base-proto-source`; missing imports fail. A
+bidirectional comparison between the current generated registry and current
+source-built descriptor verifies that this path represents the same schema
+scope. Separate fixtures require unchanged/additive acceptance and rejection of
+field renumbering, RPC streaming changes, empty and malformed inputs. Native
+diagnostics, both descriptor hashes, base/candidate revisions and gate results
+are retained. This covers the declared quickstart protobuf schema, not arbitrary
+downstream schemas, authorization semantics, deployment TLS or every generated
+language; their own acceptance remains required.
+
 Native escape hatches remain native APIs. Their upstream types can expose an
 upstream compatibility boundary; dependency updates must check consumer-facing
 effects, not just successful workspace compilation. Internal/private items and
@@ -127,3 +142,54 @@ version, supported platform/feature matrix, migration notes, advisory dispositio
 and remaining production gates. Tags/packages are not created by CI in this
 change. Incident handling and private disclosure are described in
 [SECURITY](../SECURITY.md).
+
+## Source candidate preparation (ADR 0031)
+
+`scripts/release/prepare-source.py` prepares a **local unpublished source
+archive** from a clean exact checkout. It uses Python 3.11+ and Git, accesses no
+registry and never invokes `cargo publish`, creates a tag, signs an artifact or
+changes `publish = false`. It is callable on demand; its fast integrity
+regressions reuse the existing source-check CI job without adding another build
+matrix or automatic release workflow.
+
+Run after the reviewed source and verification record are committed:
+
+```sh
+revision=$(git rev-parse HEAD)
+python3 scripts/release/prepare-source.py --revision "$revision" --output target/release-candidate/first
+python3 scripts/release/prepare-source.py --revision "$revision" --output target/release-candidate/second
+diff -r target/release-candidate/first target/release-candidate/second
+(cd target/release-candidate/first && sha256sum --check SHA256SUMS)
+```
+
+Each output includes a `.tar.gz`, a versioned JSON inventory and `SHA256SUMS`.
+The inventory binds the full commit and tree to source paths, executable modes,
+byte lengths, SHA-256 digests, committed workspace metadata and lockfiles. The
+tar metadata uses the commit timestamp, zero UID/GID and sorted paths; gzip
+omits the current clock and local filename. Repeated builds under the same
+Python/zlib implementation must be byte-identical. Record the actual Python,
+zlib and Git versions with verification; cross-implementation compressed-byte
+reproducibility is not promised by this source tool.
+
+Dirty tracked/index state, nonignored untracked files, publication-enabled root
+members, missing release inputs, submodules, out-of-tree symlinks and Git export
+attributes that alter/omit committed blobs fail with a nonzero exit before
+writing an archive. Ignored local files are never read into the package.
+Existing different output evidence is refused rather than overwritten. Exit 0
+means only `status: prepared`; `production_accepted` and
+`publication_authorized` remain false. Artifact digests provide integrity
+comparison, not publisher authenticity or a signature.
+
+The source archive does **not** replace these remaining publication gates:
+
+| Gate | Acceptance evidence still required |
+|---|---|
+| Cargo registry packages | Owner-approved names/version, resolvable versioned internal dependencies, reviewed package file lists/notices and successful native `cargo package` verification for every approved crate. Current path-only unpublished workspace wiring is not a publication claim. |
+| Binaries and SDK distribution | Defined supported target/feature set, clean pinned builds, generated-client acceptance, artifact checksums and reviewed third-party notices for each distribution. |
+| Reproducibility and provenance | Independent clean builds of each actual distribution artifact, recorded toolchains/environment and reviewed signing/attestation verification. Source-archive equality cannot certify binary equality. |
+| Candidate verification | Required actual-commit stable/default/all-feature/feature-isolation, CLI/report, OpenAPI/SDK/protobuf, service, lifecycle, MSRV, advisory/license and real-base SemVer results. Skipped/unavailable/failed evidence blocks acceptance. |
+| Operations and product targets | The P0–P3 matrix, deployment TLS/proxy/issuer/IAM/data-isolation/failure/recovery/soak evidence and applicable PRODUCT-TARGETS measurements; explicit remaining blocker disposition. |
+| Release decision | Product-owner approval of the concrete candidate, migration/changelog, supported scope and publication/deployment action. Preparing an archive or a PR is not that approval. |
+
+Publication remains disabled until a separate owner-approved change satisfies
+these gates. Neither the source tool nor its tests mark a roadmap phase complete.

@@ -27,7 +27,9 @@ into an issue or diagnostic attachment.
 - [Threat model and reviewed surfaces](docs/THREAT-MODEL.md)
 - [Dependency, license and MSRV gates](docs/SUPPLY-CHAIN.md)
 - [Public API and release policy](docs/RELEASE-POLICY.md)
+- [P0–P3 production acceptance and remaining blockers](docs/PRODUCTION-READINESS.md)
 - [ADR 0018](docs/adr/0018-security-release-stability.md)
+- [ADR 0031: production acceptance and failure evidence](docs/adr/0031-production-readiness.md)
 - [Exact revision verification](VERIFICATION.md)
 
 Passing source/dependency checks is not a production-security guarantee. Real

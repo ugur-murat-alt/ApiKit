@@ -76,6 +76,7 @@ struct Store {
     settled: Arc<Notify>,
     late_claim: Arc<AtomicBool>,
     claim_returned: Arc<Notify>,
+    lose_settlement_response: Arc<AtomicBool>,
 }
 
 impl Store {
@@ -151,6 +152,10 @@ impl OutboxStore for Store {
         assert!(!self.stopped.load(Ordering::SeqCst));
         self.outcomes.lock().unwrap().push(outcome);
         self.settled.notify_one();
+        if self.lose_settlement_response.load(Ordering::SeqCst) {
+            // Storage may have committed; the runtime only sees response loss.
+            return Err(OutboxError::Storage);
+        }
         Ok(match outcome {
             DeliveryOutcome::Acknowledged(_) => Settlement::Delivered,
             DeliveryOutcome::Retryable => Settlement::RetryScheduled,
@@ -476,6 +481,42 @@ async fn shutdown_joins_delivery_before_storage_stop_and_never_acknowledges_canc
         .unwrap();
     assert!(store.stopped.load(Ordering::SeqCst));
     assert!(store.outcomes.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn acknowledged_delivery_with_lost_settlement_is_unknown_not_delivered() {
+    let store = Store::queued();
+    store.lose_settlement_response.store(true, Ordering::SeqCst);
+    let deliveries = Arc::new(AtomicUsize::new(0));
+    let running = Api::new("outbox-lost-settlement")
+        .resource_key(&STORE, store.clone())
+        .outbox(
+            Outbox::new(&STORE, policy())
+                .destination("sink", Arc::new(Complete(deliveries.clone())))
+                .unwrap(),
+        )
+        .build()
+        .await
+        .unwrap();
+    let handle = running.outbox().unwrap().clone();
+    running.start_outbox().unwrap();
+    store.wait_settled().await;
+    handle.close();
+    running.shutdown().await.unwrap();
+    assert_eq!(deliveries.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        *store.outcomes.lock().unwrap(),
+        [DeliveryOutcome::Acknowledged(
+            Acknowledgement::DurablyAccepted
+        )]
+    );
+    let snapshot = handle.snapshot();
+    assert_eq!(snapshot.delivered, 0);
+    assert_eq!(snapshot.unknown, 1);
+    assert_eq!(snapshot.storage_failures, 1);
+    assert_eq!(snapshot.workers, 0);
+    assert!(snapshot.closed);
+    assert!(store.stopped.load(Ordering::SeqCst));
 }
 
 struct Panics;

@@ -16,12 +16,24 @@ these documents certifies a production deployment.
 
 ## Pre-production gates
 
+The post-PR-34 [P0–P3 acceptance matrix](PRODUCTION-READINESS.md) identifies
+candidate/platform evidence, deployment responsibilities and unresolved blockers.
+Owned loopback TLS fixtures do not certify production ingress, identity-provider
+rotation, native-service IAM or network ACLs.
+
 1. Verify compilation and CI, lock dependencies, scan dependency advisories/license inventory, document supported Rust version.
 2. Negative access tests for every protected endpoint, identity verification, authorization at object and tenant level, and non-disclosure of secrets.
 3. Check request size/time/concurrency limits, slow clients, streams, queue/fan-out, pool exhaustion, graceful stop and failed startup rollback.
 4. HTTP semantics: safe/idempotent methods, correct status and headers; schema validation; no response cache without explicit privacy and invalidation policy.
 5. Real production TLS, network/proxy, auth provider and DB acceptance. Audit logs must be scoped, redacted and bound to retention/access policy.
 6. Keep the ADR 0018 threat model, source review and disclosure process current; verify the private reporting channel and resolve release blockers before any stable public release.
+
+External writes retain uncertainty after dispatch: an invalid/lost small-PUT
+receipt, lost multipart completion response or lost outbox settlement can follow
+a committed effect. Keep the unknown outcome and reconciliation evidence; do
+not automatically retry or claim rollback. In-process cleanup owns its writer
+and buffer; crash orphan cleanup still requires provider lifecycle policy.
+[ADR 0031](adr/0031-production-readiness.md) records the test-proven receipt fix.
 
 Standards to follow: RFC 9110 HTTP semantics, RFC 9111 caching, RFC 9457 problem details, OWASP API Security Top 10, OpenAPI specification. Dependencies supply crypto/transport implementations; never hand-roll cryptography.
 
