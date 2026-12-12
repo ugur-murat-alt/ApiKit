@@ -8,7 +8,7 @@ use apikit::{
         CancellationToken, HealthPollingPolicy, Registry, Resource, ResourceError, ResourceSpec,
         SpawnError, TaskFailure,
     },
-    Access, Api, AppError, AppState, Endpoint, HttpMethod, LifecycleConfig,
+    Access, Api, AppError, AppState, Config, Endpoint, HttpMethod, LifecycleConfig,
 };
 use async_trait::async_trait;
 use std::{
@@ -442,4 +442,157 @@ async fn task_admission_closes_when_shutdown_starts_while_accepted_request_drain
     );
     within(shutdown).await.unwrap();
     assert_eq!(tracked.stops.load(Ordering::SeqCst), 1);
+}
+
+struct PeerWork {
+    tracked: Tracked,
+    dropped: Arc<Notify>,
+    first_frame: bool,
+}
+
+impl futures_util::Stream for PeerWork {
+    type Item = Result<Bytes, std::io::Error>;
+
+    fn poll_next(
+        mut self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Self::Item>> {
+        if std::mem::take(&mut self.first_frame) {
+            std::task::Poll::Ready(Some(Ok(Bytes::from_static(b"started"))))
+        } else {
+            std::task::Poll::Pending
+        }
+    }
+}
+
+impl Drop for PeerWork {
+    fn drop(&mut self) {
+        assert_eq!(self.tracked.stops.load(Ordering::SeqCst), 0);
+        self.tracked
+            .events
+            .lock()
+            .unwrap()
+            .push("peer_work_dropped");
+        self.dropped.notify_one();
+    }
+}
+
+async fn disconnected_peer_returns_capacity(streaming: bool) {
+    let tracked = Tracked::default();
+    let entered = Arc::new(Notify::new());
+    let dropped = Arc::new(Notify::new());
+    let running = Api::new("peer-disconnect")
+        .config(Config {
+            // Longer than the assertion deadline: request timeout must not
+            // masquerade as cleanup caused by the remote peer disconnect.
+            request_timeout: Duration::from_secs(30),
+            max_concurrent_requests: 1,
+            max_body_bytes: 1024,
+        })
+        .lifecycle(LifecycleConfig {
+            max_connections: 1,
+            ..short_limits()
+        })
+        .resource(ResourceSpec::new("tracked", tracked.clone()))
+        .route(
+            Endpoint::new(HttpMethod::Get, "/work", Access::Public, 200),
+            {
+                let tracked = tracked.clone();
+                let entered = entered.clone();
+                let dropped = dropped.clone();
+                move || {
+                    let work = PeerWork {
+                        tracked: tracked.clone(),
+                        dropped: dropped.clone(),
+                        first_frame: true,
+                    };
+                    let entered = entered.clone();
+                    async move {
+                        entered.notify_one();
+                        if streaming {
+                            Body::from_stream(work)
+                        } else {
+                            let _work = work;
+                            pending::<Body>().await
+                        }
+                    }
+                }
+            },
+        )
+        .build()
+        .await
+        .unwrap();
+    let reserved = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = reserved.local_addr().unwrap();
+    drop(reserved);
+    let shutdown = CancellationToken::new();
+    let serve = tokio::spawn(running.serve_with_shutdown(address, shutdown.clone()));
+    let client = connect(address).await;
+    write_request(&client, "/work").await;
+    within(entered.notified()).await;
+    if streaming {
+        // Establish that headers/body crossed the actual socket before closing
+        // the peer. The handler-only case disconnects before response headers.
+        within(async {
+            let mut response = Vec::new();
+            let mut buffer = [0; 1024];
+            while !response.windows(7).any(|window| window == b"started") {
+                client.readable().await.unwrap();
+                match client.try_read(&mut buffer) {
+                    Ok(0) => panic!("peer closed before the first response frame"),
+                    Ok(count) => {
+                        response.extend_from_slice(&buffer[..count]);
+                        assert!(response.len() <= 4096, "bounded fixture response");
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+                    Err(error) => panic!("loopback response failed: {error}"),
+                }
+            }
+            assert!(response.starts_with(b"HTTP/1.1 200"));
+        })
+        .await;
+    }
+    drop(client);
+    within(dropped.notified()).await;
+    assert_eq!(tracked.stops.load(Ordering::SeqCst), 0);
+
+    let next = connect(address).await;
+    write_request(&next, "/health/live").await;
+    let response = within(async {
+        let mut response = Vec::new();
+        let mut buffer = [0; 1024];
+        loop {
+            next.readable().await.unwrap();
+            match next.try_read(&mut buffer) {
+                Ok(0) => break response,
+                Ok(count) => {
+                    response.extend_from_slice(&buffer[..count]);
+                    assert!(response.len() <= 4096, "bounded fixture response");
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+                Err(error) => panic!("loopback response failed: {error}"),
+            }
+        }
+    })
+    .await;
+    assert!(response.starts_with(b"HTTP/1.1 200"));
+    drop(next);
+    shutdown.cancel();
+    within(serve).await.unwrap().unwrap();
+    assert_eq!(
+        *tracked.events.lock().unwrap(),
+        ["peer_work_dropped", "resource_stopped"]
+    );
+    assert_eq!(tracked.starts.load(Ordering::SeqCst), 1);
+    assert_eq!(tracked.stops.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn peer_disconnect_before_headers_drops_handler_and_returns_capacity() {
+    disconnected_peer_returns_capacity(false).await;
+}
+
+#[tokio::test]
+async fn peer_disconnect_after_headers_drops_body_and_returns_capacity() {
+    disconnected_peer_returns_capacity(true).await;
 }

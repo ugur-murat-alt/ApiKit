@@ -1,5 +1,77 @@
 # Testing and benchmarks
 
+## Production acceptance evidence (ADR 0031)
+
+[PRODUCTION-READINESS](PRODUCTION-READINESS.md) maps every P0–P3 criterion to
+evidence and remaining acceptance. Protocol doubles, native services, owned
+TLS fixtures and production deployment evidence remain separately identified.
+
+- `application_lifecycle`: a real peer disconnects before headers and during a
+  streamed body; permits/cooperative work release before resource stop.
+- `outbound_http`: a real peer truncates a response, becomes unavailable and
+  restarts at the same address; request/connection capacity remains usable.
+- `object_storage::tests`: an invalid post-dispatch small-PUT receipt stays
+  unknown, lost multipart completion does not imply rollback, and dropping
+  a cleanup waiter retains exclusive writer/buffer ownership.
+- `outbox_runtime`: destination acknowledgement followed by failed settlement
+  does not become delivered state or successful accounting.
+
+```sh
+cargo test --locked -p apikit --all-features --test application_lifecycle --test outbound_http
+cargo test --locked -p apikit --features object-storage,outbox --lib object_storage::tests
+cargo test --locked -p apikit --features outbox --test outbox_runtime
+cargo test --locked -p apikit --test lifecycle_soak -- --ignored --nocapture
+```
+
+The ignored ownership soak defaults to 20 seconds. Set
+`APIKIT_LIFECYCLE_SOAK_SECONDS` explicitly for 20–3600 seconds; shorter/invalid
+durations fail. Work remains finite, and exhausting its iteration cap before
+the requested duration fails as incomplete acceptance. Output records requested
+and actual duration, completed requests, worker count and cap. This is an
+ownership/cleanup test, not a process-RSS or production-duration guarantee.
+
+`scripts/run-transport-tests.py --binary target/debug/quickstart` owns the actual
+compiled application and a temporary native TLS-terminating proxy. It checks
+verified HTTPS JSON exchange, wrong-host/untrusted/expired-certificate refusal,
+backend outage/restart and child/listener cleanup. Build quickstart first; a
+missing prerequisite is blocked/nonzero. This is HTTP/1 fixture ingress
+evidence, not native inbound TLS, private-CA outbound, OIDC/mTLS,
+WebSocket/gRPC proxy or production acceptance.
+
+Native PostgreSQL/S3 tests remain distinct requirements: `outbox_postgres`,
+`sql_fixtures`, `scripts/verify-outbox.py` and
+`scripts/run-object-storage-tests.py --allow-write`. Use only the documented
+isolated resources, never production dependencies. Pool reconstruction,
+database process restart and cluster failover are different experiments.
+For actual single-node PostgreSQL process-crash recovery, the POSIX-only
+`scripts/run-postgres-recovery-tests.py --allow-write --pg-bin <directory>`
+owns a temporary cluster and requires all 13 outbox tests, five SQL fixture
+tests, the existing CLI acceptance, empty fixture inventory and successful
+teardown. See [OUTBOX](OUTBOX.md) for prerequisites and the non-HA scope.
+
+Source integrity regressions reuse the existing source CI job:
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/release -p 'test_*.py' -v
+PYTHONDONTWRITEBYTECODE=1 python3 scripts/tests/test_postgres_recovery.py
+```
+
+These verify source provenance/reproducibility, refusal of dirty/incomplete
+input and recovery-fixture process ownership/failure reporting without running
+a database. They do not prove Cargo packaging, binary/SDK reproducibility, signatures
+or release authorization. Preserve pre-fix failures and record exact candidate
+results in [VERIFICATION](../VERIFICATION.md). Unexecuted platform/service/long
+soak gates stay open.
+
+The existing contract job also uses SHA-256-pinned Buf 1.76.0 with native FILE
+rules against the actual base descriptor. During first bootstrap the complete
+historical proto directory is compiled by Buf; current source/generated registry
+equivalence is checked in both directions. `check-protobuf.py` exercises unchanged,
+additive, renumbered-field, changed-RPC-streaming, empty and malformed fixtures.
+Native exit 100 and the expected rule are required for incompatibility cases;
+arbitrary tool failure is not a successful negative test. Generated Rust/TS and
+native gRPC runtime acceptance retain their separate roles.
+
 ## Combined gRPC, jobs, events and webhooks
 
 The #27–#29 integration keeps all independent module suites. The additional

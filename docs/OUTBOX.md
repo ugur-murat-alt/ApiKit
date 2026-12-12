@@ -361,6 +361,53 @@ delivery test. [The PostgreSQL example](../examples/quickstart/examples/transact
 demonstrates the same public APIs without creating a separate test framework.
 An unavailable PostgreSQL service is not a passing durability test.
 
+### Owned PostgreSQL process-recovery fixture
+
+With native PostgreSQL tools already installed, run the opt-in fixture from the
+repository root. Select a new or empty output directory so earlier evidence is
+retained:
+
+```sh
+python3 scripts/run-postgres-recovery-tests.py --allow-write \
+  --pg-bin /path/to/postgresql/bin --output target/postgres-recovery
+```
+
+`--cargo` optionally selects the Cargo executable; the current Rust toolchain,
+Cargo cache and build environment are inherited. The script builds the existing
+all-feature outbox/SQL-fixture tests and outbox example, creates a private
+temporary cluster on numeric loopback TCP, and supplies synthetic credentials.
+It accepts neither a database URL nor an existing data directory and does not
+download tools or schedule CI. The fixture requires POSIX process groups and
+Python assertions enabled (`-O`, `-OO` and `PYTHONOPTIMIZE` are rejected). Native
+Windows fixture execution is not claimed; the library's Windows gates remain
+separate.
+
+The fixture runs the 13 outbox service cases, five SQL-fixture cases and existing
+CLI verification. During the recovery case it immediately stops its own
+PostgreSQL process and restarts the same data directory with `fsync`,
+`synchronous_commit` and `full_page_writes` enabled. The test checks changed
+postmaster start time, committed business/event data, fencing and repeated
+settlement rejection. Tests run serially around this interruption. Missing or
+skipped required tests, a missing restart handshake, schema residue or failed
+cleanup produce a nonzero exit. `report.json` and retained logs distinguish
+test results, process restart and cleanup; previous output is never overwritten.
+
+The parent owns bounded process stop/start and final cleanup, including failed
+test runs. Timeout/interruption cleanup signals each command's owned process
+group, including descendants after its leader exits; PostgreSQL additionally
+retains its exact data-directory owner. A failed graceful stop remains a failed
+acceptance even if an immediate-stop fallback cleans up. If native shutdown
+itself fails, the report identifies the retained private fixture instead of
+claiming cleanup. The recorded validation environment
+is PostgreSQL 16.4 on Linux; candidate results remain in [VERIFICATION](../VERIFICATION.md).
+This is single-node process/WAL-recovery evidence; it does
+not establish replica failover, disk/OS power-loss or sustained-load acceptance.
+Running `outbox_postgres` without this fixture still exercises pool/adapter
+reconstruction and explicitly leaves database-process restart unverified.
+The fixture's timeout, descendant cleanup, failed-stop and Python-assertion
+regressions run without Cargo or PostgreSQL via
+`python3 scripts/tests/test_postgres_recovery.py`.
+
 ## Operational and acceptance limits
 
 Keep the existing format, lint, default/all-feature, feature isolation, MSRV,

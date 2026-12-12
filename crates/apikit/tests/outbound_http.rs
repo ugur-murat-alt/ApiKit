@@ -41,9 +41,11 @@ struct Server {
 
 impl Server {
     async fn start(router: Router) -> Self {
-        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-            .await
-            .unwrap();
+        Self::start_at(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)), router).await
+    }
+
+    async fn start_at(address: SocketAddr, router: Router) -> Self {
+        let listener = tokio::net::TcpListener::bind(address).await.unwrap();
         let address = listener.local_addr().unwrap();
         let stop = CancellationToken::new();
         let cancellation = stop.clone();
@@ -827,6 +829,93 @@ async fn parent_deadline_covers_response_body_and_releases_capacity() {
     release.cancel();
     client.close_and_drain().await;
     server.shutdown().await;
+}
+
+#[tokio::test]
+async fn interrupted_response_and_service_restart_preserve_client_capacity() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let address = listener.local_addr().unwrap();
+    let client = ManagedHttpClient::new(
+        OutboundPolicy {
+            max_in_flight: 1,
+            max_connections: 1,
+            ..Default::default()
+        },
+        vec![Destination::private_service(
+            "test-service",
+            &format!("http://{address}"),
+            IpAddr::V4(Ipv4Addr::LOCALHOST),
+            1,
+        )
+        .unwrap()],
+    )
+    .start(&Registry::default())
+    .await
+    .unwrap();
+    let interrupted = tokio::spawn(async move {
+        tokio::time::timeout(Duration::from_secs(5), async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            let mut buffer = [0; 1024];
+            while !request.windows(4).any(|window| window == b"\r\n\r\n") {
+                let count = socket.read(&mut buffer).await.unwrap();
+                assert_ne!(count, 0, "client closed before owned fixture request");
+                request.extend_from_slice(&buffer[..count]);
+                assert!(request.len() <= 4096, "bounded fixture request");
+            }
+            // The dependency disappears after a success status and some body
+            // bytes. Neither a partial result nor its occupied slots may survive.
+            socket
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 20\r\nConnection: close\r\n\r\npartial",
+                )
+                .await
+                .unwrap();
+            socket.shutdown().await.unwrap();
+        })
+        .await
+        .expect("owned interruption fixture has a finite lifetime");
+    });
+    assert_eq!(
+        client.execute(request("/"), &context()).await.unwrap_err(),
+        OutboundError::Transport
+    );
+    tokio::time::timeout(Duration::from_secs(5), interrupted)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(client.snapshot().active_requests, 0);
+    assert_eq!(client.snapshot().active_connection_slots, 0);
+    // No retry policy is configured: a new call while the service is absent
+    // fails explicitly and still returns both independent capacities.
+    assert_eq!(
+        client.execute(request("/"), &context()).await.unwrap_err(),
+        OutboundError::Transport
+    );
+    assert_eq!(client.snapshot().active_requests, 0);
+    assert_eq!(client.snapshot().active_connection_slots, 0);
+
+    let restarted = Server::start_at(
+        address,
+        Router::new().route("/", get(|| async { "recovered" })),
+    )
+    .await;
+    assert_eq!(
+        client
+            .execute(request("/"), &context())
+            .await
+            .unwrap()
+            .body(),
+        b"recovered"
+    );
+    assert_eq!(client.snapshot().active_requests, 0);
+    assert_eq!(client.snapshot().active_connection_slots, 0);
+    client.close_and_drain().await;
+    restarted.shutdown().await;
 }
 
 #[test]

@@ -22,6 +22,10 @@ struct Fake {
     download_overflow: AtomicBool,
     foreign_listing: AtomicBool,
     cancelled_put: AtomicBool,
+    invalid_put_receipt: AtomicBool,
+    lost_completion: AtomicBool,
+    abort_block: AtomicBool,
+    abort_started: Notify,
 }
 
 #[async_trait]
@@ -36,6 +40,12 @@ impl ObjectStorageAdapter for Fake {
         lock(&self.objects).insert(key.into(), (body, options.content_type.clone()));
         if self.cancelled_put.load(Ordering::Relaxed) {
             return Err(StorageError::Unavailable);
+        }
+        if self.invalid_put_receipt.load(Ordering::Relaxed) {
+            return Ok(PutReceipt {
+                etag: Some("invalid\nreceipt".into()),
+                ..PutReceipt::default()
+            });
         }
         Ok(PutReceipt::default())
     }
@@ -143,10 +153,18 @@ impl ObjectStorageAdapter for Fake {
             .flat_map(|bytes| bytes.iter().copied())
             .collect::<Vec<_>>();
         lock(&self.objects).insert(key.into(), (Bytes::from(bytes), None));
+        if self.lost_completion.load(Ordering::Relaxed) {
+            // The remote commit happened, but the response did not arrive.
+            return Err(StorageError::Unavailable);
+        }
         Ok(PutReceipt::default())
     }
     async fn abort_multipart(&self, key: &str, _: &str) -> Result<(), StorageError> {
         self.aborts.fetch_add(1, Ordering::Relaxed);
+        if self.abort_block.load(Ordering::Relaxed) {
+            self.abort_started.notify_one();
+            std::future::pending::<()>().await;
+        }
         if self.fail_abort.load(Ordering::Relaxed) {
             return Err(StorageError::Unavailable);
         }
@@ -579,6 +597,119 @@ async fn failed_cleanup_keeps_evidence_and_bounds_future_multipart_admission() {
     fake.fail_abort.store(false, Ordering::Relaxed);
     assert_eq!(storage.cleanup_pending(&context()).await.unwrap(), 1);
     assert_eq!(storage.snapshot().pending_multipart_uploads, 0);
+}
+
+#[tokio::test]
+async fn dropped_cleanup_retains_writer_and_memory_for_a_later_owner() {
+    let (storage, fake) = fixture(StoragePolicy::default());
+    fake.part_block.store(true, Ordering::Relaxed);
+    let principal = user("a");
+    let ctx = context();
+    let size = 5 * MIB + 1;
+    let mut upload = Box::pin(storage.upload(
+        &principal,
+        "abandoned",
+        options(size as u64),
+        body(size),
+        &ctx,
+    ));
+    tokio::select! {
+        biased;
+        result = &mut upload => panic!("unexpected completion: {result:?}"),
+        _ = fake.part_started.notified() => {},
+    }
+    drop(upload);
+    let retained = storage.snapshot().reserved_buffer_bytes;
+    assert!(retained >= 10 * MIB);
+
+    fake.abort_block.store(true, Ordering::Relaxed);
+    let cleanup_context = context();
+    let mut cleanup = Box::pin(storage.cleanup_pending(&cleanup_context));
+    tokio::select! {
+        biased;
+        result = &mut cleanup => panic!("unexpected cleanup: {result:?}"),
+        _ = fake.abort_started.notified() => {},
+    }
+    // Another owner must not concurrently abort the same native writer.
+    assert_eq!(storage.cleanup_pending(&context()).await.unwrap(), 0);
+    assert_eq!(fake.aborts.load(Ordering::Relaxed), 1);
+    drop(cleanup);
+    assert_eq!(storage.snapshot().active_operations, 0);
+    assert_eq!(storage.snapshot().pending_multipart_uploads, 1);
+    assert_eq!(storage.snapshot().reserved_buffer_bytes, retained);
+
+    fake.abort_block.store(false, Ordering::Relaxed);
+    assert_eq!(storage.cleanup_pending(&context()).await.unwrap(), 1);
+    assert_eq!(fake.aborts.load(Ordering::Relaxed), 2);
+    assert!(lock(&fake.uploads).is_empty());
+    assert_eq!(storage.snapshot().pending_multipart_uploads, 0);
+    assert_eq!(storage.snapshot().reserved_buffer_bytes, 0);
+    storage.shutdown(&context()).await.unwrap();
+}
+
+#[tokio::test]
+async fn lost_multipart_completion_does_not_claim_rollback_or_retry_the_commit() {
+    let (storage, fake) = fixture(StoragePolicy::default());
+    fake.lost_completion.store(true, Ordering::Relaxed);
+    let size = 5 * MIB + 1;
+    assert_eq!(
+        storage
+            .upload(
+                &user("a"),
+                "committed",
+                options(size as u64),
+                body(size),
+                &context()
+            )
+            .await
+            .unwrap_err(),
+        StorageError::OutcomeUnknown
+    );
+    // One initiation, two parts and one completion; no replay after response loss.
+    assert_eq!(fake.calls.load(Ordering::Relaxed), 4);
+    assert_eq!(fake.aborts.load(Ordering::Relaxed), 1);
+    assert_eq!(storage.snapshot().pending_multipart_uploads, 0);
+    assert_eq!(storage.snapshot().reserved_buffer_bytes, 0);
+    assert_eq!(storage.snapshot().uploaded_bytes, 0);
+    assert_eq!(
+        storage
+            .metadata(&user("a"), "committed", &context())
+            .await
+            .unwrap()
+            .size,
+        size as u64
+    );
+    // Abort cleans incomplete uploads; it cannot undo an already committed object.
+    assert!(lock(&fake.uploads).is_empty());
+    assert_eq!(lock(&fake.objects).len(), 1);
+    storage.shutdown(&context()).await.unwrap();
+}
+
+#[tokio::test]
+async fn invalid_small_put_receipt_preserves_the_unknown_committed_outcome() {
+    let (storage, fake) = fixture(StoragePolicy::default());
+    fake.invalid_put_receipt.store(true, Ordering::Relaxed);
+    assert_eq!(
+        storage
+            .upload(&user("a"), "committed", options(3), body(3), &context())
+            .await
+            .unwrap_err(),
+        StorageError::OutcomeUnknown
+    );
+    assert_eq!(fake.calls.load(Ordering::Relaxed), 1);
+    assert_eq!(lock(&fake.objects).len(), 1);
+    assert_eq!(storage.snapshot().uploaded_bytes, 0);
+    assert_eq!(storage.snapshot().reserved_buffer_bytes, 0);
+    assert_eq!(storage.snapshot().active_operations, 0);
+    assert_eq!(
+        storage
+            .metadata(&user("a"), "committed", &context())
+            .await
+            .unwrap()
+            .size,
+        3
+    );
+    storage.shutdown(&context()).await.unwrap();
 }
 
 #[tokio::test]

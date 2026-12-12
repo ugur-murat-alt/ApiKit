@@ -25,6 +25,24 @@ The current applicable infrastructure counts are 134/161 lines for SQLite
 20% minimum; authored configuration, capability differences and unmeasured
 development/token/tool costs remain visible in the measurement report.
 
+## Production acceptance after PR #34 (ADR 0031)
+
+[The P0–P3 acceptance matrix](docs/PRODUCTION-READINESS.md) assesses every open
+phase criterion, its executable evidence and remaining release condition.
+Candidate verification, deployment acceptance and product-owner publication
+approval remain separate. No phase or parent criterion is closed by this work.
+
+The bounded increment adds native peer-disconnect and service-restart
+regressions, owned TLS-proxy acceptance, uncertain storage/outbox settlement
+tests, actual-base protobuf compatibility and unpublished source-candidate
+preparation. A test-proven small-PUT receipt fix preserves unknown outcomes
+after a possible remote commit. Actual results and unexecuted gates remain in
+[VERIFICATION](VERIFICATION.md). Production identity/IAM, native HA/failover,
+orphan multipart lifecycle, long deployment soak, full platform compatibility,
+signed/registry packaging and owner decisions stay open. Performance and
+developer-productivity workstreams retain their existing targets.
+[ADR 0031](docs/adr/0031-production-readiness.md).
+
 ## Integration of PRs #31, #32 and #33
 
 ADRs 0026–0028 compose through the [typed plugin registrar](docs/PLUGINS.md).

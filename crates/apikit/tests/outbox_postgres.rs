@@ -329,8 +329,51 @@ async fn postgres_outbox_concurrent_claims_are_disjoint_and_bounded() {
 #[ignore = "requires explicitly provisioned isolated PostgreSQL service"]
 async fn postgres_outbox_restart_recovers_expired_lease_and_fences_old_owner() {
     let fixture = Fixture::new(4).await;
+    // The normal service gate reconstructs the adapter and pool. An explicitly
+    // opted-in parent fixture can additionally restart its own PostgreSQL process;
+    // this test never executes pg_ctl or accepts a process/data-directory target.
+    let restart_control =
+        std::env::var_os("APIKIT_TEST_POSTGRES_RESTART_CONTROL").map(std::path::PathBuf::from);
+    let restart_opt_in = std::env::var("APIKIT_TEST_POSTGRES_RESTART").ok();
+    assert!(
+        restart_opt_in.as_deref().is_none_or(|value| value == "1"),
+        "the process restart opt-in must be exactly 1 when present"
+    );
+    assert_eq!(
+        restart_control.is_some(),
+        restart_opt_in.as_deref() == Some("1"),
+        "process restart requires both explicit opt-in and a parent-owned control directory"
+    );
+    if let Some(control) = &restart_control {
+        assert!(control.is_absolute() && control.is_dir());
+        assert!(!control.join("ready").exists());
+        assert!(!control.join("restarted").exists());
+        let durability: (String, String) = sqlx::query_as(
+            "SELECT current_setting('fsync'), current_setting('synchronous_commit')",
+        )
+        .fetch_one(fixture.pool.as_ref())
+        .await
+        .unwrap();
+        assert_eq!(durability, ("on".into(), "on".into()));
+    }
+    let original_server_start: String =
+        sqlx::query_scalar("SELECT pg_postmaster_start_time()::text")
+            .fetch_one(fixture.pool.as_ref())
+            .await
+            .unwrap();
     let value = record(1, retry(3));
-    fixture.insert(&value).await;
+    let mut transaction = fixture.pool.begin().await.unwrap();
+    sqlx::query("INSERT INTO business_rows VALUES (1)")
+        .execute(&mut *transaction)
+        .await
+        .unwrap();
+    assert_eq!(
+        OutboxWriter::stage(&fixture.store, &mut transaction, &context(), &value)
+            .await
+            .unwrap(),
+        StageReceipt::Staged
+    );
+    transaction.commit().await.unwrap();
     let original = fixture.reopen();
     let old = original
         .claim(&context(), &claim_request(1, 250))
@@ -370,6 +413,20 @@ async fn postgres_outbox_restart_recovers_expired_lease_and_fences_old_owner() {
     // Only the separate fixture cleanup owner remains; no adapter/pool state is
     // transferred to the newly established SQLx pool.
     fixture.pool.close().await;
+    if let Some(control) = &restart_control {
+        use std::io::Write;
+        std::fs::File::create_new(control.join("ready"))
+            .unwrap()
+            .write_all(original_server_start.as_bytes())
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(30), async {
+            while !control.join("restarted").exists() {
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        })
+        .await
+        .expect("the parent fixture must restart its owned database within the bound");
+    }
     let search_path = format!("\"{schema}\",pg_catalog");
     let reopened_pool = Arc::new(
         sqlx::postgres::PgPoolOptions::new()
@@ -389,6 +446,23 @@ async fn postgres_outbox_restart_recovers_expired_lease_and_fences_old_owner() {
             .await
             .unwrap(),
     );
+    let current_server_start: String =
+        sqlx::query_scalar("SELECT pg_postmaster_start_time()::text")
+            .fetch_one(reopened_pool.as_ref())
+            .await
+            .unwrap();
+    if restart_control.is_some() {
+        assert_ne!(original_server_start, current_server_start);
+        eprintln!("outbox recovery mode: actual PostgreSQL process restart verified");
+    } else {
+        assert_eq!(original_server_start, current_server_start);
+        eprintln!("outbox recovery mode: pool reconstruction only; process restart unverified");
+    }
+    let business_rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM business_rows WHERE id=1")
+        .fetch_one(reopened_pool.as_ref())
+        .await
+        .unwrap();
+    assert_eq!(business_rows, 1);
     let restarted =
         PostgresOutbox::new(reopened_pool.clone(), &fixture.namespace, fixture.capacity).unwrap();
     let new = restarted
@@ -425,6 +499,18 @@ async fn postgres_outbox_restart_recovers_expired_lease_and_fences_old_owner() {
     assert_eq!(status.state, OutboxState::Delivered);
     assert_eq!(status.attempts, 2);
     assert!(status.had_unknown_outcome);
+    // A repeated acknowledgement cannot count a second successful settlement.
+    assert_eq!(
+        restarted
+            .settle(
+                &context(),
+                &new,
+                DeliveryOutcome::Acknowledged(Acknowledgement::DurablyAccepted)
+            )
+            .await,
+        Err(OutboxError::LeaseLost)
+    );
+    assert_eq!(restarted.list(&context(), 4).await.unwrap().len(), 1);
     drop(restarted);
     reopened_pool.close().await;
     fixture.close().await;
@@ -866,10 +952,14 @@ async fn postgres_outbox_retention_is_explicit_bounded_and_keeps_unresolved_reco
 #[tokio::test]
 #[ignore = "requires explicitly provisioned isolated PostgreSQL service"]
 async fn postgres_outbox_expiry_while_waiting_for_row_lock_cannot_renew_or_settle() {
-    let fixture = Fixture::new(4).await;
-    let value = record(1, retry(4));
-    fixture.insert(&value).await;
     for renew in [false, true] {
+        // A failed mutation drops its SQLx transaction, which queues rollback.
+        // Reusing that row immediately could make SKIP LOCKED truthfully return
+        // no lease before rollback is flushed. Keep the two lock-expiry cases
+        // independent; neither case depends on asynchronous cleanup of the other.
+        let fixture = Fixture::new(4).await;
+        let value = record(1, retry(4));
+        fixture.insert(&value).await;
         let lease = fixture
             .store
             .claim(&context(), &claim_request(1, 150))
@@ -880,39 +970,41 @@ async fn postgres_outbox_expiry_while_waiting_for_row_lock_cannot_renew_or_settl
         sqlx::query("SELECT event_id FROM apikit_outbox_records_v1 WHERE namespace=$1 AND destination=$2 AND event_id=$3 FOR UPDATE")
             .bind(&fixture.namespace).bind(value.key().destination()).bind(value.key().event_id())
             .fetch_one(&mut *holder).await.unwrap();
-        let context = context();
-        let mutation = async {
-            if renew {
-                fixture
-                    .store
-                    .renew(&context, &lease, Duration::from_secs(1))
+        {
+            let context = context();
+            let mutation = async {
+                if renew {
+                    fixture
+                        .store
+                        .renew(&context, &lease, Duration::from_secs(1))
+                        .await
+                        .map(|_| ())
+                } else {
+                    fixture
+                        .store
+                        .settle(
+                            &context,
+                            &lease,
+                            DeliveryOutcome::Acknowledged(Acknowledgement::RemoteAcknowledged),
+                        )
+                        .await
+                        .map(|_| ())
+                }
+            };
+            tokio::pin!(mutation);
+            // Poll the real query while another transaction owns the row lock.
+            // Keeping the pinned future preserves the same pending SQL operation.
+            assert!(
+                tokio::time::timeout(Duration::from_millis(25), &mut mutation)
                     .await
-                    .map(|_| ())
-            } else {
-                fixture
-                    .store
-                    .settle(
-                        &context,
-                        &lease,
-                        DeliveryOutcome::Acknowledged(Acknowledgement::RemoteAcknowledged),
-                    )
-                    .await
-                    .map(|_| ())
-            }
-        };
-        tokio::pin!(mutation);
-        // Poll the real query while another transaction owns the row lock.
-        // Keeping the pinned future preserves the same pending SQL operation.
-        assert!(
-            tokio::time::timeout(Duration::from_millis(25), &mut mutation)
-                .await
-                .is_err()
-        );
-        fixture.database_wait(220).await;
-        holder.rollback().await.unwrap();
-        assert_eq!(mutation.await, Err(OutboxError::LeaseLost));
+                    .is_err()
+            );
+            fixture.database_wait(220).await;
+            holder.rollback().await.unwrap();
+            assert_eq!(mutation.await, Err(OutboxError::LeaseLost));
+        }
+        fixture.close().await;
     }
-    fixture.close().await;
 }
 
 #[tokio::test]
