@@ -89,13 +89,10 @@ fn options() -> RunOptions {
     }
 }
 fn sequence(id: &str) -> TestFixture {
-    let mut case = TestFixture::new(id, RequestSpec::new("GET", "/value"), 200);
-    case.checks.json.insert("/value".into(), json!(7));
-    case.setup
-        .push(FixtureStep::new(RequestSpec::new("POST", "/seed"), 201));
-    case.teardown
-        .push(FixtureStep::new(RequestSpec::new("DELETE", "/seed"), 204));
-    case
+    TestFixture::new(id, RequestSpec::new("GET", "/value"), 200)
+        .assert_json("/value", json!(7))
+        .setup(FixtureStep::new(RequestSpec::new("POST", "/seed"), 201))
+        .teardown(FixtureStep::new(RequestSpec::new("DELETE", "/seed"), 204))
 }
 
 #[tokio::test]

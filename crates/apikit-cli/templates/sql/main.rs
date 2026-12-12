@@ -18,20 +18,19 @@ fn application() -> Api {
 }
 
 fn fixtures() -> TestSuite {
-    let mut hello = TestFixture::new("hello.read", RequestSpec::new("GET", "/v1/hello"), 200);
-    hello
-        .checks
-        .json
-        .insert("/message".into(), serde_json::json!("Hello from APIKit"));
-    let mut sql = TestFixture::new(
-        "database.read",
-        RequestSpec::new("GET", "/v1/database"),
-        200,
-    );
-    sql.checks
-        .json
-        .insert("/value".into(), serde_json::json!(1));
-    TestSuite::new().case(hello).case(sql)
+    TestSuite::new()
+        .case(
+            TestFixture::new("hello.read", RequestSpec::new("GET", "/v1/hello"), 200)
+                .assert_json("/message", serde_json::json!("Hello from APIKit")),
+        )
+        .case(
+            TestFixture::new(
+                "database.read",
+                RequestSpec::new("GET", "/v1/database"),
+                200,
+            )
+            .assert_json("/value", serde_json::json!(1)),
+        )
 }
 
 #[tokio::main]

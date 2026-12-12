@@ -499,14 +499,14 @@ fn expand_endpoint(options: Options, func: ItemFn) -> syn::Result<Tokens> {
         .smoke
         .map(|smoke| quote!(let metadata = metadata.smoke(#smoke);));
     let visibility = &func.vis;
-    let header_registrations = headers.iter().map(|(header, optional)| {
+    let header_registrations: Vec<_> = headers.iter().map(|(header, optional)| {
         let registration = if *optional {
             quote!(optional_request_header)
         } else {
             quote!(request_header)
         };
         quote!(let api = api.#registration::<#header>(#facade::HttpMethod::#method_variant, #path);)
-    });
+    }).collect();
     // A function and module can share a name (value and type namespaces).
     // Mirror conditional availability and visibility for cross-module registration.
     let cfgs: Vec<_> = func
@@ -534,6 +534,14 @@ fn expand_endpoint(options: Options, func: ItemFn) -> syn::Result<Tokens> {
             }
             pub fn register(api: #facade::Api) -> #facade::Api {
                 let api = api.route(metadata(), super::#name);
+                #(#header_registrations)*
+                api
+            }
+            pub fn register_with_policy(
+                api: #facade::Api,
+                policy: &#facade::RoutePolicy,
+            ) -> #facade::Api {
+                let api = api.route_with_policy(metadata(), policy, super::#name);
                 #(#header_registrations)*
                 api
             }
@@ -582,6 +590,56 @@ pub fn routes(input: TokenStream) -> TokenStream {
         registrations.push(quote!(let api = #path::register(api);));
     }
     quote!({ let api = #api; #(#registrations)* api }).into()
+}
+
+struct PolicyRoutes {
+    api: Expr,
+    policy: Expr,
+    paths: Punctuated<Path, Token![,]>,
+}
+
+impl Parse for PolicyRoutes {
+    fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
+        let api = input.parse()?;
+        input.parse::<Token![,]>()?;
+        let policy = input.parse()?;
+        input.parse::<Token![,]>()?;
+        let paths = Punctuated::parse_terminated(input)?;
+        Ok(Self { api, policy, paths })
+    }
+}
+
+fn expand_policy_routes(routes: PolicyRoutes) -> syn::Result<Tokens> {
+    let PolicyRoutes { api, policy, paths } = routes;
+    if paths.is_empty() {
+        return Err(Error::new_spanned(
+            api,
+            "routes_with_policy! requires at least one endpoint",
+        ));
+    }
+    let mut seen = BTreeSet::new();
+    let mut registrations = Vec::new();
+    for path in paths {
+        if !seen.insert(path.to_token_stream().to_string()) {
+            return Err(Error::new_spanned(
+                path,
+                "duplicate endpoint in routes_with_policy!",
+            ));
+        }
+        registrations.push(quote!(let api = #path::register_with_policy(api, policy);));
+    }
+    // Evaluate both caller expressions before introducing local names. In
+    // particular, a caller's policy can itself be named `api`.
+    Ok(quote!({ let (api, policy) = (#api, #policy); #(#registrations)* api }))
+}
+
+/// Register typed endpoints with one explicit reusable RoutePolicy.
+/// Endpoint access and named profiles remain unchanged and are checked by Api.
+#[proc_macro]
+pub fn routes_with_policy(input: TokenStream) -> TokenStream {
+    expand_policy_routes(parse_macro_input!(input as PolicyRoutes))
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
 }
 
 fn expand_model(input: DeriveInput) -> syn::Result<Tokens> {
@@ -634,6 +692,20 @@ pub fn api_model(input: TokenStream) -> TokenStream {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn policy_routes_reject_empty_and_duplicate_endpoint_lists() {
+        for input in [
+            quote!(application, &policy,),
+            quote!(application, &policy, a::get, a::get),
+        ] {
+            assert!(expand_policy_routes(syn::parse2(input).unwrap()).is_err());
+        }
+        assert!(expand_policy_routes(
+            syn::parse2(quote!(application, &policy, a::get, b::get,)).unwrap()
+        )
+        .is_ok());
+    }
 
     #[test]
     fn cargo_dependency_aliases_use_valid_rust_identifiers() {

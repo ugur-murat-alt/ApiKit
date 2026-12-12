@@ -1,0 +1,521 @@
+{
+  "categories": {
+    "apikit_configuration": {
+      "code_lines": 20,
+      "files": [
+        {
+          "code_lines": 20,
+          "excluded_trailing_test_lines": 0,
+          "path": "apikit-app/Cargo.toml",
+          "physical_lines": 22,
+          "sha256": "213d554fd7f46db3c5687e5048896a5d413968f345bfbaec1cf3b68570400d21"
+        }
+      ]
+    },
+    "apikit_infrastructure": {
+      "code_lines": 1193,
+      "files": [
+        {
+          "code_lines": 21,
+          "excluded_trailing_test_lines": 0,
+          "path": "apikit-app/src/audit.rs",
+          "physical_lines": 24,
+          "sha256": "e5e2ff5a419c5eaa70eab188b9b5bc5489490ffd3f175911003acbe71ae2c5e8"
+        },
+        {
+          "code_lines": 79,
+          "excluded_trailing_test_lines": 0,
+          "path": "apikit-app/src/authentication.rs",
+          "physical_lines": 81,
+          "sha256": "052cf2bbc8a8330717a1ac5e88c19f252318e4f8901b6997edc2e5c3edd5ed86"
+        },
+        {
+          "code_lines": 101,
+          "excluded_trailing_test_lines": 39,
+          "path": "apikit-app/src/config.rs",
+          "physical_lines": 152,
+          "sha256": "354e53e002a955acdae83064d708a293f79c3b04abf438de2eada276a5ea7df5"
+        },
+        {
+          "code_lines": 64,
+          "excluded_trailing_test_lines": 0,
+          "path": "apikit-app/src/database.rs",
+          "physical_lines": 73,
+          "sha256": "fb9fe895ccea769c5498c5818542f066e80e25c2d5d93e6969d484445ef99115"
+        },
+        {
+          "code_lines": 298,
+          "excluded_trailing_test_lines": 0,
+          "path": "apikit-app/src/handlers.rs",
+          "physical_lines": 317,
+          "sha256": "f75d4dba1eb88c996e5c05cc3d73e724b9444f632d716eee473a34f9a8a6ca57"
+        },
+        {
+          "code_lines": 374,
+          "excluded_trailing_test_lines": 0,
+          "path": "apikit-app/src/lib.rs",
+          "physical_lines": 383,
+          "sha256": "406a87d70e1acd44f654f9f7b4fd0a4e56989bc837a689b0f64240ca834122d3"
+        },
+        {
+          "code_lines": 23,
+          "excluded_trailing_test_lines": 0,
+          "path": "apikit-app/src/main.rs",
+          "physical_lines": 24,
+          "sha256": "d0bcad3c413cf7bd63a97ecda7ca61b9af51798437ae556308011c123ea99bec"
+        },
+        {
+          "code_lines": 126,
+          "excluded_trailing_test_lines": 0,
+          "path": "apikit-app/src/queries.rs",
+          "physical_lines": 137,
+          "sha256": "340623c3c5967eb67ce82188361da81a60f5853b090a6bd96c81751635a49b83"
+        },
+        {
+          "code_lines": 107,
+          "excluded_trailing_test_lines": 0,
+          "path": "apikit-app/src/resources.rs",
+          "physical_lines": 121,
+          "sha256": "4f86aad5e3ff0fa712d13c9cf61451687711874360dc1467d87e61e51ca2d147"
+        }
+      ]
+    },
+    "axum_configuration": {
+      "code_lines": 26,
+      "files": [
+        {
+          "code_lines": 26,
+          "excluded_trailing_test_lines": 0,
+          "path": "axum-app/Cargo.toml",
+          "physical_lines": 27,
+          "sha256": "794ed7e79bf9949bfb593e3e72cd1819aa4f4e282204cedea0a8283792ceeba8"
+        }
+      ]
+    },
+    "axum_infrastructure": {
+      "code_lines": 1440,
+      "files": [
+        {
+          "code_lines": 83,
+          "excluded_trailing_test_lines": 0,
+          "path": "axum-app/src/auth.rs",
+          "physical_lines": 86,
+          "sha256": "f4ce67e22ae1471966d98ba7fd775c63d68638c3e9f2ddd319ed9ca582c8e74a"
+        },
+        {
+          "code_lines": 80,
+          "excluded_trailing_test_lines": 0,
+          "path": "axum-app/src/error.rs",
+          "physical_lines": 82,
+          "sha256": "216c0671af2347428ce165cf2f663c900d5b4fcd8a51d3fb196c5f24ebf9f8b5"
+        },
+        {
+          "code_lines": 311,
+          "excluded_trailing_test_lines": 0,
+          "path": "axum-app/src/handlers.rs",
+          "physical_lines": 313,
+          "sha256": "4ee324659c9c8353ab60e98133a59eb5b6b9fd3efe44c5ed9d50bcd4d4e794b3"
+        },
+        {
+          "code_lines": 111,
+          "excluded_trailing_test_lines": 0,
+          "path": "axum-app/src/main.rs",
+          "physical_lines": 115,
+          "sha256": "f729b8844246a885e08be0c00c3c5468a12a6e25aab29e4c35e8455d731bb89d"
+        },
+        {
+          "code_lines": 193,
+          "excluded_trailing_test_lines": 0,
+          "path": "axum-app/src/middleware.rs",
+          "physical_lines": 197,
+          "sha256": "efa8f3faff36948e4ed3d64756a3b1cd397eb43b8c12ea8bb1fc72e42f834955"
+        },
+        {
+          "code_lines": 137,
+          "excluded_trailing_test_lines": 0,
+          "path": "axum-app/src/pagination.rs",
+          "physical_lines": 139,
+          "sha256": "966268beeeda90a29af9683c66bdae340be3c83005405c0aa9171e5dd051feb0"
+        },
+        {
+          "code_lines": 226,
+          "excluded_trailing_test_lines": 20,
+          "path": "axum-app/src/state.rs",
+          "physical_lines": 255,
+          "sha256": "69ed8baedc38f0e4a6bb2c1ad28706113fcb0b35b37ff4ad8d26dca8a1d61109"
+        },
+        {
+          "code_lines": 299,
+          "excluded_trailing_test_lines": 0,
+          "path": "axum-app/src/traffic.rs",
+          "physical_lines": 310,
+          "sha256": "8b8117d1fdfe0a36dc793ba923a78ff376461d5ada3dca91ed77ee8b2a7e2236"
+        }
+      ]
+    },
+    "shared_business": {
+      "code_lines": 628,
+      "files": [
+        {
+          "code_lines": 13,
+          "excluded_trailing_test_lines": 0,
+          "path": "domain/src/lib.rs",
+          "physical_lines": 26,
+          "sha256": "2b371e6893d4f78893a0639374bf10f34a2a55403c24be8871037846a6539c1d"
+        },
+        {
+          "code_lines": 170,
+          "excluded_trailing_test_lines": 55,
+          "path": "domain/src/models.rs",
+          "physical_lines": 253,
+          "sha256": "933c5c4a2867a1d04374e0b4a3adbda5185655bc48718f434fdd544f288bfa56"
+        },
+        {
+          "code_lines": 400,
+          "excluded_trailing_test_lines": 0,
+          "path": "domain/src/repository.rs",
+          "physical_lines": 426,
+          "sha256": "4e6a7359b43567371d53a5df10cf6ecbb2806129459c40629a1ab981da33d0ee"
+        },
+        {
+          "code_lines": 45,
+          "excluded_trailing_test_lines": 0,
+          "path": "migrations/0001_orders.sql",
+          "physical_lines": 51,
+          "sha256": "aef5afa8b52fe292797c71f060cabf796649c0a177a5b51e25c9001b8a16b604"
+        }
+      ]
+    },
+    "verification_and_fixtures": {
+      "code_lines": 1570,
+      "files": [
+        {
+          "code_lines": 18,
+          "excluded_trailing_test_lines": 0,
+          "path": "domain/fixtures/seed.sql",
+          "physical_lines": 21,
+          "sha256": "0e9ce9e1692153931b8caf6884cc4ec2cb52f32948ff3d57bdc8565cba94833b"
+        },
+        {
+          "code_lines": 484,
+          "excluded_trailing_test_lines": 0,
+          "path": "fixtures/suite.json",
+          "physical_lines": 484,
+          "sha256": "a3d5b375cb6b937806e70e880a5554d9131f6dbc5aa6d309969f6af4f9f00537"
+        },
+        {
+          "code_lines": 341,
+          "excluded_trailing_test_lines": 0,
+          "path": "scripts/acceptance.py",
+          "physical_lines": 393,
+          "sha256": "dd1030b334734e88c5fdb448bbc8f29b49da2995ee2fb84f5f94a52529c030aa"
+        },
+        {
+          "code_lines": 229,
+          "excluded_trailing_test_lines": 0,
+          "path": "scripts/harness.py",
+          "physical_lines": 259,
+          "sha256": "64c82ed15ce4a1439e259949573d3dec394c0d62d6f1ee6bdd9a2d539ad7d37a"
+        },
+        {
+          "code_lines": 124,
+          "excluded_trailing_test_lines": 0,
+          "path": "scripts/measure_code.py",
+          "physical_lines": 138,
+          "sha256": "ef1797936eeb31b73ff88022148b900b9dbbfa1114d4b3b16ab88082e6e95fb9"
+        },
+        {
+          "code_lines": 91,
+          "excluded_trailing_test_lines": 0,
+          "path": "scripts/prepare_environment.py",
+          "physical_lines": 100,
+          "sha256": "ca59ff26f79e4535f965ba842b25c676f11424c66155a1f3129d060e8bffdf73"
+        },
+        {
+          "code_lines": 54,
+          "excluded_trailing_test_lines": 0,
+          "path": "scripts/test_contract_review.py",
+          "physical_lines": 69,
+          "sha256": "fd18e6db603944dcee0f6054127cd4da2777dedadc50fff03b065e4572214eef"
+        },
+        {
+          "code_lines": 85,
+          "excluded_trailing_test_lines": 0,
+          "path": "scripts/verify_contract.py",
+          "physical_lines": 104,
+          "sha256": "538ab1d5b88398a7c6d04802e1c45e6399e55b8d13060be1aa0b2ee6ee03a94a"
+        },
+        {
+          "code_lines": 70,
+          "excluded_trailing_test_lines": 0,
+          "path": "scripts/verify_dev.py",
+          "physical_lines": 77,
+          "sha256": "86062c33e6f3e01bf89e3f23e52b40c72c35347048d9b1a6444ca34409119cb7"
+        },
+        {
+          "code_lines": 32,
+          "excluded_trailing_test_lines": 0,
+          "path": "scripts/verify_sdk.py",
+          "physical_lines": 38,
+          "sha256": "8d9abcfc0fb95387a70b931542a2c951e5eb139c753d6b2f8207578206c6627b"
+        },
+        {
+          "code_lines": 0,
+          "excluded_trailing_test_lines": 96,
+          "path": "sdk/rust/src/lib.rs",
+          "physical_lines": 98,
+          "sha256": "44a5cd9b7e7729834170af62f3c1363829d3dcff95b7c28a5bd0f7223130c350"
+        },
+        {
+          "code_lines": 42,
+          "excluded_trailing_test_lines": 0,
+          "path": "sdk/typescript/acceptance.ts",
+          "physical_lines": 47,
+          "sha256": "2d48d1734d612243f115b598750b0ccb1b1b39d1780f6c4e8d71de3c4a96fb80"
+        }
+      ]
+    }
+  },
+  "comparison": {
+    "apikit_infrastructure_lines": 1193,
+    "arithmetic_80_percent_threshold_met": false,
+    "axum_infrastructure_lines": 1440,
+    "infrastructure_reduction_percent": 17.15,
+    "shared_business_lines_counted_for_each": 628,
+    "total_runtime_reduction_percent": 11.94,
+    "verdict_reason": "Source size is measured honestly, but unequal framework/tooling/lifecycle scope prevents treating a numerical ratio alone as the roadmap acceptance result. The same owned-server acceptance is required for the explicitly bounded common profile.",
+    "whole_product_target_verdict": "not_established"
+  },
+  "equivalent_profile": [
+    "The same shared PostgreSQL business functions, schema and seed data",
+    "Server-assigned API-key tenant and admin/reader grant mapping",
+    "Parameterised tenant queries and stable bounded keyset pagination",
+    "Atomic stock/order/audit transaction and durable per-principal business request key",
+    "Bounded Redis replay with persistent uncertain claim and exact request fingerprint",
+    "Protected-route principal rate quota with fail-closed Redis dependency",
+    "Immutable catalog metadata in local and distributed TTL caches",
+    "Bounded buffered JSON requests/responses, safe errors and request correlation",
+    "Dependency readiness, native-driver recovery and signal-driven shutdown"
+  ],
+  "excluded_from_runtime_count": [
+    "All upstream framework and dependency sources",
+    "Generated SDK and OpenAPI output",
+    "Unit-test modules beginning at a trailing #[cfg(test)] line",
+    "Acceptance scripts, CI orchestration, fixtures, documentation, lockfiles"
+  ],
+  "measurement_version": 1,
+  "metric": "nonblank_noncomment_physical_source_lines",
+  "non_equivalent_capabilities": [
+    "APIKit single-source OpenAPI, runtime schema checks and SDK/CLI integration are additional functionality",
+    "Raw Axum metrics have a simpler Prometheus exposition and do not implement APIKit dependency/latency histogram catalogues",
+    "Raw Axum does not implement the APIKit ResourceGraph state machine, health hysteresis or finite supervised recovery records",
+    "Raw Axum buffers this example's JSON responses; it does not reproduce general streamed-body lease, force-drain or bounded transport connection semantics",
+    "Cursor tokens are private per implementation and are not interchangeable; page content and ordering are compared",
+    "Admission, backend failure and clock edge cases require broader parity evidence than the bounded acceptance suite"
+  ],
+  "product_targets": {
+    "authored_infrastructure_burden": {
+      "counts": {
+        "apikit": {
+          "categories": [
+            "apikit_infrastructure",
+            "apikit_configuration"
+          ],
+          "nonblank_noncomment_lines": 1213,
+          "physical_lines": 1334
+        },
+        "axum": {
+          "categories": [
+            "axum_infrastructure",
+            "axum_configuration"
+          ],
+          "nonblank_noncomment_lines": 1466,
+          "physical_lines": 1524
+        }
+      },
+      "reason": "The counted whole-application scope includes declared non-equivalent capabilities; no matched source-only profile is established.",
+      "reduction_percent": 17.257844474761256,
+      "scope": "Runtime infrastructure including all Rust wiring/manual glue, plus authored Cargo configuration. Shared domain, verification/scripts/fixtures and unmodified generated output remain separately reported or excluded symmetrically.",
+      "status": "unverified"
+    },
+    "comparator": {
+      "candidate": "APIKit application",
+      "manifest": "examples/orders-inventory/comparison.json",
+      "reference": "direct Axum application"
+    },
+    "evaluator_sha256": "e9f85f1ff2817028a9660b29f08482bb2da2679aedf6dbf017b3251e019d8e98",
+    "hard_ci_gate": false,
+    "lane": "developer_productivity",
+    "metrics": [
+      {
+        "advanced": {
+          "inclusive": true,
+          "status": "unverified",
+          "threshold_percent": 40
+        },
+        "applicable": true,
+        "comparable": false,
+        "confidence": {
+          "method": "exact declared source inventory with per-file SHA-256; not a sampled trial"
+        },
+        "data": {
+          "candidate": 1193,
+          "reference": 1440,
+          "unit": "nonblank_noncomment_physical_source_lines"
+        },
+        "direction": "minimum",
+        "exclusions": [
+          "APIKit single-source OpenAPI, runtime schema checks and SDK/CLI integration are additional functionality",
+          "Raw Axum metrics have a simpler Prometheus exposition and do not implement APIKit dependency/latency histogram catalogues",
+          "Raw Axum does not implement the APIKit ResourceGraph state machine, health hysteresis or finite supervised recovery records",
+          "Raw Axum buffers this example's JSON responses; it does not reproduce general streamed-body lease, force-drain or bounded transport connection semantics",
+          "Cursor tokens are private per implementation and are not interchangeable; page content and ordering are compared",
+          "Admission, backend failure and clock edge cases require broader parity evidence than the bounded acceptance suite"
+        ],
+        "interval_percent": [
+          17.15277777777778,
+          17.15277777777778
+        ],
+        "metric": "infrastructure_source_reduction_percent",
+        "observed_percent": 17.15277777777778,
+        "primary": {
+          "inclusive": true,
+          "status": "unverified",
+          "threshold_percent": 20
+        },
+        "reason": "The counted whole-application scope includes declared non-equivalent capabilities; no matched source-only profile is established.",
+        "unit": "percent"
+      },
+      {
+        "advanced": {
+          "inclusive": true,
+          "status": "unverified",
+          "threshold_percent": 50
+        },
+        "applicable": null,
+        "comparable": false,
+        "confidence": null,
+        "data": null,
+        "direction": "minimum",
+        "exclusions": [
+          "Framework capability and CI correctness are separate evidence lanes."
+        ],
+        "interval_percent": null,
+        "metric": "development_time_reduction_percent",
+        "observed_percent": null,
+        "primary": {
+          "inclusive": true,
+          "status": "unverified",
+          "threshold_percent": 30
+        },
+        "reason": "No matched successful task trials or this metric were recorded. Source lines are not a proxy.",
+        "unit": "percent"
+      },
+      {
+        "advanced": {
+          "inclusive": true,
+          "status": "unverified",
+          "threshold_percent": 50
+        },
+        "applicable": null,
+        "comparable": false,
+        "confidence": null,
+        "data": null,
+        "direction": "minimum",
+        "exclusions": [
+          "Framework capability and CI correctness are separate evidence lanes."
+        ],
+        "interval_percent": null,
+        "metric": "agent_tokens_reduction_percent",
+        "observed_percent": null,
+        "primary": {
+          "inclusive": true,
+          "status": "unverified",
+          "threshold_percent": 25
+        },
+        "reason": "No matched successful task trials or this metric were recorded. Source lines are not a proxy.",
+        "unit": "percent"
+      },
+      {
+        "advanced": {
+          "inclusive": true,
+          "status": "unverified",
+          "threshold_percent": 50
+        },
+        "applicable": null,
+        "comparable": false,
+        "confidence": null,
+        "data": null,
+        "direction": "minimum",
+        "exclusions": [
+          "Framework capability and CI correctness are separate evidence lanes."
+        ],
+        "interval_percent": null,
+        "metric": "agent_tool_calls_reduction_percent",
+        "observed_percent": null,
+        "primary": {
+          "inclusive": true,
+          "status": "unverified",
+          "threshold_percent": 25
+        },
+        "reason": "No matched successful task trials or this metric were recorded. Source lines are not a proxy.",
+        "unit": "percent"
+      },
+      {
+        "advanced": {
+          "inclusive": true,
+          "status": "unverified",
+          "threshold_percent": 50
+        },
+        "applicable": null,
+        "comparable": false,
+        "confidence": null,
+        "data": null,
+        "direction": "minimum",
+        "exclusions": [
+          "Framework capability and CI correctness are separate evidence lanes."
+        ],
+        "interval_percent": null,
+        "metric": "correction_cycles_reduction_percent",
+        "observed_percent": null,
+        "primary": {
+          "inclusive": true,
+          "status": "unverified",
+          "threshold_percent": 30
+        },
+        "reason": "No matched successful task trials or this metric were recorded. Source lines are not a proxy.",
+        "unit": "percent"
+      },
+      {
+        "advanced": {
+          "inclusive": true,
+          "status": "unverified",
+          "threshold_percent": 60
+        },
+        "applicable": null,
+        "comparable": false,
+        "confidence": null,
+        "data": null,
+        "direction": "minimum",
+        "exclusions": [
+          "Framework capability and CI correctness are separate evidence lanes."
+        ],
+        "interval_percent": null,
+        "metric": "configuration_operations_reduction_percent",
+        "observed_percent": null,
+        "primary": {
+          "inclusive": true,
+          "status": "unverified",
+          "threshold_percent": 30
+        },
+        "reason": "No matched successful task trials or this metric were recorded. Source lines are not a proxy.",
+        "unit": "percent"
+      }
+    ],
+    "profile": "orders-inventory-v1",
+    "schema_version": 1,
+    "source": "docs/PRODUCT-TARGETS.md",
+    "target_set_version": "product-targets-2026-12-11-v1",
+    "whole_product_acceptance": "unverified"
+  }
+}

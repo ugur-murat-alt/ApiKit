@@ -84,7 +84,7 @@ pub use trace::{extract_trace_context, inject_trace_context, TraceCapture, Trace
 pub use validation::*;
 #[cfg(feature = "macros")]
 pub use {
-    apikit_macros::{endpoint, routes, ApiModel},
+    apikit_macros::{endpoint, routes, routes_with_policy, ApiModel},
     model::*,
     schemars,
 };
@@ -101,7 +101,7 @@ pub mod prelude {
     #[cfg(feature = "schema-validation")]
     pub use crate::SchemaValidation;
     #[cfg(feature = "macros")]
-    pub use crate::{routes, ApiModel, JsonSchema};
+    pub use crate::{routes, routes_with_policy, ApiModel, JsonSchema};
     pub use crate::{
         Access, Api, ApiError, ApiResult, ApiVersion, AppState, AuthenticationError, Authenticator,
         Contract, CorsPolicy, CursorCodec, CursorPage, CursorQuery, CursorRequest, CursorToken,
