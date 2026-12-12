@@ -39,6 +39,13 @@ impl FixtureStep {
             checks: ResponseChecks::default(),
         }
     }
+
+    /// Attach assertions to this existing setup/teardown step. Phase execution
+    /// still requires explicit write opt-in and isolated resources.
+    pub fn checks(mut self, checks: ResponseChecks) -> Self {
+        self.checks = checks;
+        self
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -72,6 +79,45 @@ impl TestFixture {
             setup: Vec::new(),
             teardown: Vec::new(),
         }
+    }
+
+    /// Replace this fixture's response checks without changing its HTTP status,
+    /// execution mode or write/isolation requirements.
+    pub fn checks(mut self, checks: ResponseChecks) -> Self {
+        self.checks = checks;
+        self
+    }
+
+    /// Add an actual response JSON assertion through the existing validator.
+    pub fn assert_json(mut self, pointer: impl Into<String>, expected: serde_json::Value) -> Self {
+        self.checks = self.checks.json(pointer, expected);
+        self
+    }
+
+    /// Add an actual response-header assertion through the existing validator.
+    pub fn assert_header(mut self, name: impl Into<String>, expected: impl Into<String>) -> Self {
+        self.checks = self.checks.header(name, expected);
+        self
+    }
+
+    /// Add one explicit source dependency. Narrow test selection still requires
+    /// the application's complete-map attestation and conservative fallback.
+    pub fn depends_on(mut self, path: impl Into<String>) -> Self {
+        self.depends_on.push(path.into());
+        self
+    }
+
+    /// Add an ordered setup step to the same owned case lifecycle.
+    pub fn setup(mut self, step: FixtureStep) -> Self {
+        self.setup.push(step);
+        self
+    }
+
+    /// Add an ordered teardown step. Teardown and resource cleanup failures
+    /// remain visible even when the main response assertions pass.
+    pub fn teardown(mut self, step: FixtureStep) -> Self {
+        self.teardown.push(step);
+        self
     }
 }
 
@@ -109,6 +155,17 @@ impl TestSuite {
             .map_err(|_| RunnerError::usage("invalid fixture JSON or unknown fixture field"))?;
         suite.validate()?;
         Ok(suite)
+    }
+
+    /// Shared offline assertion check for static commands. Keep this separate
+    /// from structural `validate`: the execution path prepares each selected
+    /// case once, with its actual endpoint contract, and reuses that validator.
+    pub(crate) fn invalid_response_checks(&self) -> Option<&str> {
+        self.cases.iter().find_map(|case| {
+            PreparedChecks::new(&case.checks, None)
+                .is_err()
+                .then_some(case.id.as_str())
+        })
     }
 
     pub fn validate(&self) -> Result<(), RunnerError> {

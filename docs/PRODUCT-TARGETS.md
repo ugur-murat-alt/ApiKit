@@ -94,6 +94,25 @@ fewer tokens or faster failed/incomplete tasks. Report time-to-success on
 successful tasks alongside the full attempt count; do not discard failed
 tasks silently. Unmeasured metrics remain unmeasured.
 
+### ADR 0030 measurement scope
+
+The post-PR-34 [developer portfolio](DEVELOPER-PRODUCTIVITY.md) predeclares
+minimal service-free and disposable SQLite CRUD profiles, and retains the
+enterprise reference as a separate comparison. Minimal's little recurring
+infrastructure makes its percentage target not applicable; absolute counts
+remain visible. SQLite is applicable within its written common acceptance
+scope. Extra APIKit capabilities and unmatched general behavior are disclosed,
+not counted as whole-product equivalence. Each profile retains its own result;
+a portfolio mean cannot hide a missed target.
+
+Physical/nonblank/noncomment source, authored configuration and combined burden
+are separate. Actual acceptance and CLI command durations do not measure
+task-to-success development time. Selected discovery output bytes do not measure
+agent tokens. Human/agent time, tokens, tool calls, correction cycles and manual
+configuration operations require the matched evidence above and remain
+unverified when absent. Existing target identifiers and historical reports are
+unchanged; local executed results are distinct from hosted CI or release approval.
+
 ## 2. Runtime performance and resource efficiency
 
 Compare APIKit with an application using Axum/Tokio and the necessary mature

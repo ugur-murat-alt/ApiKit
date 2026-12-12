@@ -102,6 +102,36 @@ impl RequestSpec {
         }
     }
 
+    /// Set the JSON body, including an explicit JSON null. Validation still
+    /// rejects a request that also declares a raw body.
+    pub fn json_body(mut self, body: Value) -> Self {
+        self.body = Some(body);
+        self
+    }
+
+    /// Set a raw body for a non-JSON request or an intentional negative case.
+    /// This does not clear a JSON body or relax the runner's input limits.
+    pub fn raw_body(mut self, body: impl Into<String>) -> Self {
+        self.raw_body = Some(body.into());
+        self
+    }
+
+    /// Set a header source. Sensitive headers still require an environment or
+    /// SecretProvider reference; this method does not resolve credentials.
+    /// Repeating an identical name replaces its earlier source, as with the
+    /// public map; differently cased duplicates remain validation errors.
+    pub fn header(mut self, name: impl Into<String>, source: HeaderSource) -> Self {
+        self.headers.insert(name.into(), source);
+        self
+    }
+
+    /// Name the environment variable holding a bearer token. Resolution and
+    /// redaction stay with the existing runner; no secret is read here.
+    pub fn bearer_env(mut self, name: impl Into<String>) -> Self {
+        self.bearer_env = Some(name.into());
+        self
+    }
+
     pub fn read_only(&self) -> bool {
         matches!(self.method.as_str(), "GET" | "HEAD" | "OPTIONS")
     }

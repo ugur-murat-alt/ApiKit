@@ -4,6 +4,10 @@ import json
 from pathlib import Path
 import subprocess
 import tempfile
+import tomllib
+
+
+REPO = Path(__file__).resolve().parents[1]
 
 
 def run(binary, *args, code=0):
@@ -40,6 +44,30 @@ def main():
     assert {"auth-jwt", "postgres", "macros", "schema-validation"} <= {
         item["name"] for item in report["features"]
     }
+    assert "selection" not in report
+    focused = run(binary, "discover", "--section", "endpoints,tests", "--section", "tests")
+    assert focused["endpoints"] == report["endpoints"]
+    assert focused["tests"] == report["tests"]
+    assert focused["selection"] == {
+        "sections": ["endpoints", "tests"], "complete_inventory": False,
+        "validation": "full_application_and_fixtures",
+    }
+    assert "resources" not in focused and "openapi" not in focused
+    assert len(json.dumps(focused)) < len(json.dumps(report))
+    schema_report = run(binary, "discover", "--section", "schemas")
+    assert schema_report["schemas"] == report["schemas"]
+    assert schema_report["openapi"] == report["openapi"]
+    for invalid_section in ("", "missing", "endpoints,,tests"):
+        assert run(binary, "discover", "--section", invalid_section, code=2)["ok"] is False
+    guide_report = run(binary, "discover", "--section", "guides,features,cli")
+    with (REPO / "crates/apikit/Cargo.toml").open("rb") as source:
+        facade_features = tomllib.load(source)["features"]
+    with (REPO / "crates/apikit-cli/Cargo.toml").open("rb") as source:
+        cli_features = tomllib.load(source)["features"]
+    for guide in guide_report["guides"]:
+        assert (REPO / guide["guide"]).is_file(), guide
+        assert set(guide["related_facade_features"]) <= facade_features.keys(), guide
+        assert set(guide["related_cli_features"]) <= cli_features.keys(), guide
     for schema in report["schemas"]:
         assert pointer(report["openapi"], schema["location"]) == schema["schema"]
     cases = report["tests"]["cases"]
@@ -61,7 +89,8 @@ def main():
         assert invalid["diagnostics"][0]["contract"]
         assert invalid["diagnostics"][0]["remediation"]
         assert run(binary, "discover", "--fixtures", fixture, code=2)["ok"] is False
-    print("Verified discovery -> check -> discovered case, schema provenance, safe diagnostics and report v1")
+        assert run(binary, "discover", "--fixtures", fixture, "--section", "guides", code=2)["ok"] is False
+    print("Verified focused/full discovery -> check -> discovered case, guide/feature provenance, safe diagnostics and report v1")
 
 
 if __name__ == "__main__":

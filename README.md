@@ -8,6 +8,17 @@ APIKit HTTP motoru veya ORM değildir. Axum, Tower ve Tokio üzerinde uygulaman�
 
 ## Geliştirici ve ajan keşfi
 
+Güncel ergonomi akışı: `discover --section endpoints,policies,tests --json`,
+tam uygulama doğrulamasını koruyarak yalnız gereken bağlamı döndürür;
+`--section guides` modüle ait public kılavuzu ve feature seçeneklerini gösterir.
+`routes_with_policy!`, tipli endpoint sözleşmeleriyle ortak policy kullanımını;
+fluent fixture builder'ları test tanımını sadeleştirir. Mevcut `Infrastructure`
+HTTP/outbox/S3 bağlantılarını da tipli kaynak grafiği üzerinden kurabilir.
+Üretilen üç proje şablonu kendi `AGENTS.md` akışıyla gelir. Düşük seviyeli
+API'ler korunur. [Modül incelemesi](docs/ERGONOMICS-AUDIT.md),
+[ölçüm kapsamı ve sonuçlar](docs/DEVELOPER-PRODUCTIVITY.md),
+[ADR 0030](docs/adr/0030-developer-agent-ergonomics.md).
+
 `discover --json`, aynı kayıt üzerinden endpoint, kaynak, derlenmiş feature,
 çözümlenmiş policy, şema ve test envanterini; `plugins` etkinse statik plugin
 envanterini verir. Kaynak başlatmaz. `check` ve

@@ -313,6 +313,17 @@ impl AppState {
     pub fn resources(&self) -> &Registry {
         &self.registry
     }
+    /// Retrieve a typed resource required by this handler, with the ordinary
+    /// redacted internal API error when the handle is absent or has a different
+    /// type. This does not register a dependency, start a resource or authorize
+    /// access. Use `key.get(state.resources())` for genuinely optional handles.
+    pub fn require<T: Send + Sync + 'static>(
+        &self,
+        key: &apikit_core::ResourceKey<T>,
+    ) -> crate::ApiResult<Arc<T>> {
+        key.require(self.resources())
+            .map_err(|_| ApiError::internal())
+    }
     /// The configured, application-owned local event bus, if installed.
     #[cfg(feature = "events")]
     pub fn events(&self) -> Option<&crate::events::LocalEventBus> {

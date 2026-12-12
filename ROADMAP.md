@@ -2,6 +2,29 @@
 
 **Current product targets:** [PRODUCT-TARGETS.md](docs/PRODUCT-TARGETS.md) defines the minimum 20% recurring consumer-infrastructure reduction for applicable comparable workloads, productivity and performance target levels, comparison lanes and evidence requirements. It supersedes the old 80% hypothesis for future assessment; historical records and CI gates remain intact. APIKit's own source size is not a reduction target.
 
+## Developer and coding-agent ergonomics after PR #34
+
+[ADR 0030](docs/adr/0030-developer-agent-ergonomics.md) extends shared typed
+registration, advanced native-resource composition and fixture builders without
+changing their existing owners or low-level access. Focused discovery validates
+the full application before selecting output and exposes public-document pointers
+for all current modules. The minimal/SQL/enterprise templates emit project-local
+agent instructions and use the current public contracts.
+
+[The module audit](docs/ERGONOMICS-AUDIT.md) records implemented improvements and
+remaining explicit responsibilities. [Developer measurements](docs/DEVELOPER-PRODUCTIVITY.md)
+add minimal and SQLite reference profiles alongside the existing enterprise
+reference. Each profile declares applicable scope, code/configuration accounting,
+behavioral differences and actual execution separately. Unmeasured human/agent
+costs remain unmeasured; the 20% minimum, advanced targets and all phase/quality
+gates are unchanged. Exact candidate validation belongs in
+[VERIFICATION](VERIFICATION.md).
+
+The current applicable infrastructure counts are 134/161 lines for SQLite
+(16.77%) and 1,193/1,440 for enterprise (17.15%). Both remain below the unchanged
+20% minimum; authored configuration, capability differences and unmeasured
+development/token/tool costs remain visible in the measurement report.
+
 ## Integration of PRs #31, #32 and #33
 
 ADRs 0026–0028 compose through the [typed plugin registrar](docs/PLUGINS.md).

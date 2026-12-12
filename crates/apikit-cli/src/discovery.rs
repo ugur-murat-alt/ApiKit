@@ -1,8 +1,78 @@
 //! Combine facade discovery with the existing runner's actual case inventory.
 use crate::{runner, Cli, RunnerError, TestSuite};
 use apikit::Api;
-use clap::CommandFactory;
+use clap::{CommandFactory, ValueEnum};
 use serde_json::{json, Value};
+
+/// Projection is presentation only. The caller validates the complete facade
+/// inventory and fixture suite before selecting any of these sections.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum)]
+pub(crate) enum Section {
+    Endpoints,
+    Resources,
+    Features,
+    Policies,
+    Schemas,
+    Tests,
+    Runtime,
+    Jobs,
+    Events,
+    Webhooks,
+    Outbox,
+    Plugins,
+    Cli,
+    Guides,
+}
+
+impl Section {
+    fn fields(self) -> &'static [&'static str] {
+        match self {
+            Self::Endpoints => &["endpoints", "grpc"],
+            Self::Resources => &["resources", "resource_start_order"],
+            Self::Features => &["features"],
+            Self::Policies => &["policies"],
+            // Preserve the document root for every indexed schema and $ref.
+            Self::Schemas => &["schemas", "openapi"],
+            Self::Tests => &["tests"],
+            Self::Runtime => &["runtime_configuration"],
+            Self::Jobs => &["jobs"],
+            Self::Events => &["events"],
+            Self::Webhooks => &["webhooks"],
+            Self::Outbox => &["outbox"],
+            Self::Plugins => &["plugins", "plugin_interface_version"],
+            Self::Cli => &["cli"],
+            Self::Guides => &["guides"],
+        }
+    }
+}
+
+pub(crate) fn select(mut document: Value, sections: &[Section]) -> Value {
+    if sections.is_empty() {
+        return document;
+    }
+    let fields: std::collections::BTreeSet<_> = sections
+        .iter()
+        .flat_map(|section| section.fields().iter().copied())
+        .chain(["api", "inventory_version", "executed"])
+        .collect();
+    // `extend` receives and returns the facade's JSON object. Keep this
+    // defensive path total without creating an alternate validation result.
+    if let Some(object) = document.as_object_mut() {
+        object.retain(|key, _| fields.contains(key.as_str()));
+        object.insert(
+            "selection".into(),
+            json!({
+                "sections": Section::value_variants().iter()
+                    .filter(|section| sections.contains(section))
+                    .map(|section| section.to_possible_value().expect("visible section").get_name().to_owned())
+                    .collect::<Vec<_>>(),
+                "complete_inventory": false,
+                "validation": "full_application_and_fixtures",
+            }),
+        );
+    }
+    document
+}
 
 pub(crate) fn extend(
     mut document: Value,
@@ -22,6 +92,9 @@ pub(crate) fn extend(
         crate::grpc::validate_inventory(api, &inventory, _services)?;
         crate::grpc::complete_inventory(api, inventory, _services, true)?
     };
+    if inventory.invalid_response_checks().is_some() {
+        return Err(RunnerError::usage("invalid fixture response checks"));
+    }
     let endpoints = api.endpoints();
     let mut tests = inventory
         .cases
@@ -101,8 +174,41 @@ pub(crate) fn extend(
             {"name": "grpc", "compiled": cfg!(feature = "grpc")},
         ],
         "guide": "docs/AGENT-GUIDE.md",
+        "discovery_sections": Section::value_variants().iter()
+            .map(|section| section.to_possible_value().expect("visible section").get_name().to_owned())
+            .collect::<Vec<_>>(),
     });
+    document["guides"] = guides();
     Ok(document)
+}
+
+/// Public-documentation pointers are source-relative, not executable recipes or
+/// a claim that compiled optional modules have been installed by the app.
+fn guides() -> Value {
+    json!([
+        {"capability": "application", "guide": "docs/AGENT-GUIDE.md", "related_facade_features": [], "related_cli_features": []},
+        {"capability": "resources_and_tasks", "guide": "docs/CORE-LIFECYCLE.md", "related_facade_features": [], "related_cli_features": []},
+        {"capability": "composition", "guide": "docs/COMPOSITION.md", "related_facade_features": [], "related_cli_features": []},
+        {"capability": "configuration_and_resilience", "guide": "docs/CONFIGURATION-RESILIENCE.md", "related_facade_features": [], "related_cli_features": []},
+        {"capability": "typed_endpoints", "guide": "docs/ENDPOINT-MACROS.md", "related_facade_features": ["macros"], "related_cli_features": []},
+        {"capability": "contracts_and_sdk", "guide": "docs/CONTRACT-TOOLING.md", "related_facade_features": [], "related_cli_features": []},
+        {"capability": "typed_headers", "guide": "docs/AGENT-GUIDE.md", "related_facade_features": [], "related_cli_features": []},
+        {"capability": "pagination", "guide": "docs/PAGINATION.md", "related_facade_features": [], "related_cli_features": []},
+        {"capability": "errors_and_extractors", "guide": "docs/V0.2-GUIDE.md", "related_facade_features": [], "related_cli_features": []},
+        {"capability": "validation", "guide": "docs/CONTRACTS.md", "related_facade_features": ["schema-validation"], "related_cli_features": []},
+        {"capability": "authentication", "guide": "docs/AUTHENTICATION.md", "related_facade_features": ["auth-api-key", "auth-jwt", "auth-oidc"], "related_cli_features": []},
+        {"capability": "sql_and_data_cache", "guide": "docs/DATA-CACHE.md", "related_facade_features": ["postgres", "sqlite", "mysql", "sql-migrate", "cache-memory", "cache-redis", "cache-layered"], "related_cli_features": ["migrate-postgres", "migrate-sqlite", "migrate-mysql"]},
+        {"capability": "sql_fixtures", "guide": "docs/SQL-FIXTURES.md", "related_facade_features": ["postgres", "sqlite"], "related_cli_features": []},
+        {"capability": "traffic", "guide": "docs/TRAFFIC.md", "related_facade_features": ["rate-limit", "idempotency", "http-cache"], "related_cli_features": []},
+        {"capability": "observability_audit_outbound", "guide": "docs/OBSERVABILITY-OUTBOUND.md", "related_facade_features": ["prometheus", "opentelemetry", "http-client"], "related_cli_features": []},
+        {"capability": "realtime", "guide": "docs/REALTIME.md", "related_facade_features": ["websocket", "sse"], "related_cli_features": ["websocket", "sse"]},
+        {"capability": "grpc", "guide": "docs/GRPC.md", "related_facade_features": ["grpc"], "related_cli_features": ["grpc"]},
+        {"capability": "jobs", "guide": "docs/JOBS.md", "related_facade_features": ["jobs"], "related_cli_features": ["jobs"]},
+        {"capability": "events_and_webhooks", "guide": "docs/EVENTS-WEBHOOKS.md", "related_facade_features": ["events", "webhooks"], "related_cli_features": []},
+        {"capability": "outbox", "guide": "docs/OUTBOX.md", "related_facade_features": ["outbox", "outbox-postgres"], "related_cli_features": ["outbox", "outbox-postgres"]},
+        {"capability": "object_storage", "guide": "docs/OBJECT-STORAGE.md", "related_facade_features": ["object-storage", "object-storage-s3"], "related_cli_features": []},
+        {"capability": "plugins", "guide": "docs/PLUGINS.md", "related_facade_features": ["plugins"], "related_cli_features": ["plugins"]},
+    ])
 }
 
 pub(crate) fn human(document: &Value) -> String {
@@ -130,6 +236,99 @@ mod tests {
     use super::*;
     use crate::{FixtureStep, HeaderSource, RequestSpec, TestFixture};
     use apikit::{Access, Contract, Endpoint, HttpMethod};
+
+    fn example() -> Value {
+        let api = Api::new("Focused inventory").route(
+            Endpoint::new(HttpMethod::Get, "/items/{id}", Access::Public, 200).contract(
+                Contract::default().response_json(json!({
+                    "type": "object", "properties": {"id": {"type": "integer"}}
+                })),
+            ),
+            || async { "ok" },
+        );
+        extend(
+            api.inventory().unwrap(),
+            &api,
+            TestSuite::new().case(
+                TestFixture::new("item.read", RequestSpec::new("GET", "/items/7"), 200)
+                    .assert_json("/id", json!(7)),
+            ),
+            true,
+            &crate::RunnerServices::default(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn focused_inventory_preserves_schema_root_and_explicit_scope() {
+        let complete = example();
+        assert_eq!(select(complete.clone(), &[]), complete);
+        assert!(complete.get("selection").is_none());
+        let selected = select(
+            complete.clone(),
+            &[Section::Tests, Section::Endpoints, Section::Tests],
+        );
+        assert_eq!(selected["tests"], complete["tests"]);
+        assert_eq!(selected["endpoints"], complete["endpoints"]);
+        assert_eq!(selected["api"], complete["api"]);
+        assert_eq!(selected["inventory_version"], 1);
+        assert_eq!(selected["executed"], false);
+        assert_eq!(
+            selected["selection"]["sections"],
+            json!(["endpoints", "tests"])
+        );
+        assert_eq!(selected["selection"]["complete_inventory"], false);
+        assert!(selected.get("resources").is_none());
+        assert!(selected.get("openapi").is_none());
+        let schemas = select(complete.clone(), &[Section::Schemas]);
+        assert_eq!(schemas["openapi"], complete["openapi"]);
+        for schema in schemas["schemas"].as_array().unwrap() {
+            assert_eq!(
+                schemas["openapi"].pointer(schema["location"].as_str().unwrap()),
+                Some(&schema["schema"])
+            );
+        }
+        let resources = select(complete.clone(), &[Section::Resources]);
+        assert_eq!(
+            resources["resource_start_order"],
+            complete["resource_start_order"]
+        );
+        let plugins = select(complete.clone(), &[Section::Plugins]);
+        assert_eq!(plugins["plugins"], complete["plugins"]);
+        assert_eq!(
+            plugins.get("plugin_interface_version"),
+            complete.get("plugin_interface_version")
+        );
+    }
+
+    #[test]
+    fn guide_catalogue_uses_real_features_and_existing_public_documents() {
+        let document = example();
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap();
+        for guide in document["guides"].as_array().unwrap() {
+            assert!(root.join(guide["guide"].as_str().unwrap()).is_file());
+            for (key, inventory) in [
+                ("related_facade_features", &document["features"]),
+                ("related_cli_features", &document["cli"]["features"]),
+            ] {
+                for feature in guide[key].as_array().unwrap() {
+                    assert!(
+                        inventory
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .any(|entry| entry["name"] == *feature),
+                        "unknown feature {feature} in {}",
+                        guide["capability"]
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn discovery_uses_runner_cases_and_omits_request_and_assertion_secrets() {

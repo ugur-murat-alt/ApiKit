@@ -1,4 +1,5 @@
 /target/
+__pycache__/
 /tests/sdk/typescript/node_modules/
 .env
 .env.*

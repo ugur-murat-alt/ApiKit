@@ -27,6 +27,13 @@ jobs:
       - name: Verify optional transport, worker and storage dependency isolation
         if: ${{ !cancelled() && steps.lock.outcome == 'success' }}
         run: python3 scripts/check-grpc-feature-isolation.py
+      - name: Verify developer measurement integrity and current source accounting
+        if: ${{ !cancelled() }}
+        run: |
+          python3 scripts/test_developer_productivity_measurement.py
+          python3 scripts/measure-developer-productivity.py --check examples/developer-productivity/measurements/ergonomics-2026-12-12.json
+          cargo fmt --manifest-path examples/developer-productivity/Cargo.toml --all --check
+          cargo update --manifest-path examples/developer-productivity/Cargo.toml --workspace --locked
       # A correction artifact never turns a failed gate green. Downstream jobs
       # require the committed sources and lockfile to pass unchanged first.
       - name: Prepare updated lockfiles
@@ -395,6 +402,10 @@ jobs:
         run: cargo build --locked -p apikit-cli --bin apikit
       - name: Compile and execute minimal, SQL and enterprise projects
         run: python crates/apikit-cli/tests/ci_workflows.py
+      - name: Execute the scoped minimal and SQLite developer references
+        run: >-
+          cargo run --locked --manifest-path examples/developer-productivity/Cargo.toml
+          --target-dir target --bin productivity-acceptance -- --allow-write
 
   cli-migration-features:
     needs: source-checks

@@ -43,8 +43,9 @@ mod nested {
 }
 
 pub fn application() -> Api {
-    api::routes!(
+    api::routes_with_policy!(
         Api::new("renamed dependency").path_versioning(),
+        &RoutePolicy::new().limits(RequestLimits::new().max_body_bytes(128)),
         nested::create
     )
 }
