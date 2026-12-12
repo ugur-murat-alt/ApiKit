@@ -67,6 +67,42 @@ def process_usage(pid):
     return {"cpu_seconds": cpu, "rss_bytes": rss, "lifetime_peak_rss_bytes": peak}
 
 
+def memory_map_summary(contents):
+    """Account owned-process RSS by mapping class, not guessed Rust objects."""
+    classes, current = {}, None
+    fields = {"Rss", "Pss", "Private_Clean", "Private_Dirty", "Anonymous"}
+    for line in contents.splitlines():
+        match = re.match(r"^[0-9a-f]+-[0-9a-f]+\s+(\S+)\s+\S+\s+\S+\s+\S+\s*(.*)$", line)
+        if match:
+            permissions, name = match.groups()
+            if name == "[heap]":
+                current = "allocator_heap"
+            elif name.startswith("[stack"):
+                current = "named_stack"
+            elif name.startswith("/"):
+                current = "file_executable" if "x" in permissions else "file_other"
+            elif not name or name.startswith("[anon"):
+                current = "anonymous"
+            else:
+                current = "other_special"
+            classes.setdefault(current, {key: 0 for key in fields})
+        elif current is not None:
+            parts = line.split()
+            if len(parts) == 3 and parts[0].rstrip(":") in fields and parts[2] == "kB":
+                classes[current][parts[0].rstrip(":")] += int(parts[1]) * 1024
+    return {"classes_bytes": classes,
+            "totals_bytes": {key: sum(row[key] for row in classes.values()) for key in fields}}
+
+
+def process_memory(pid):
+    try:
+        result = memory_map_summary(Path(f"/proc/{pid}/smaps").read_text())
+        result["scope"] = "mapping RSS/PSS snapshot outside timed work; anonymous includes allocator arenas and unnamed thread stacks; not per-Rust-object attribution"
+        return result
+    except OSError as error:
+        return {"unavailable": type(error).__name__}
+
+
 class Server:
     def __init__(self, binary, directory, resources=0, metrics=False, prefix=None, timeout_ms=2000, capacity=128, active=False):
         self.binary = Path(binary).resolve()
@@ -103,6 +139,7 @@ class Server:
             startup = re.search(r"^STARTUP_ELAPSED_NS=(\d+)$", (self.directory / "server.stderr").read_text(), re.M)
             self.application_startup_seconds = int(startup.group(1)) / 1_000_000_000 if startup else None
             self.startup_usage = process_usage(self.process.pid)
+            self.startup_memory = process_memory(self.process.pid)
             return self
         except BaseException:
             self.__exit__(None, None, None)
@@ -437,6 +474,7 @@ def measure(server, path, seconds, concurrency, workers, directory):
                 if message["kind"] != "ready":
                     raise RuntimeError(f"load worker failed before start: {message}")
                 pending.remove(control)
+        memory_before = process_memory(server.process.pid)
         before = process_usage(server.process.pid)
         start_at = time.monotonic() + .100
         for control in controls:
@@ -455,6 +493,7 @@ def measure(server, path, seconds, concurrency, workers, directory):
                 results.append(message["result"])
                 pending.remove(control)
         after = process_usage(server.process.pid)
+        memory_after = process_memory(server.process.pid)
     finally:
         stop_workers(processes)
         for control in controls:
@@ -479,6 +518,7 @@ def measure(server, path, seconds, concurrency, workers, directory):
         "rss_start_bytes": before["rss_bytes"], "rss_end_bytes": after["rss_bytes"],
         "rss_peak_sampled_bytes": max([before["rss_bytes"], after["rss_bytes"]] + [u[1]["rss_bytes"] for u in usage]),
         "process_lifetime_peak_rss_bytes": after["lifetime_peak_rss_bytes"],
+        "memory_before": memory_before, "memory_after": memory_after,
         "client_cpu_seconds": sum(r["client_cpu_seconds"] for r in results),
         "client_cpu_percent_allocated_workers": 100 * sum(r["client_cpu_seconds"] for r in results) / (workers * elapsed),
         "max_client_start_lag_seconds": max(r["max_start_lag_seconds"] for r in results),
@@ -644,6 +684,7 @@ def comparison(args):
                                application_startup_seconds=server.application_startup_seconds,
                                startup_rss_bytes=server.startup_usage["rss_bytes"],
                                startup_lifetime_peak_rss_bytes=server.startup_usage["lifetime_peak_rss_bytes"],
+                               startup_memory=server.startup_memory,
                                variant_order=[entry[0] for entry in order])
                     report["runs"].append(row)
                 (out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
@@ -699,6 +740,11 @@ def dhat_totals(path):
 
 
 def profile_scenarios(args, instructions=False):
+    if getattr(args, "profile_path", None):
+        allowed = ACTIVE_PATHS if args.active else ("/plaintext", "/json", "/echo", "/resources")
+        if args.profile_path not in allowed:
+            raise ValueError("profile path does not belong to the selected fixture")
+        return [(args.profile_path, 0)]
     if args.active:
         paths = ["/schema"] if instructions or args.quick else ACTIVE_PATHS
         return [(path, 0) for path in paths]
@@ -847,6 +893,8 @@ def main():
     parser.add_argument("--client-workers", type=int, default=2)
     parser.add_argument("--requests", type=int, default=2000)
     parser.add_argument("--quick", action="store_true")
+    parser.add_argument("--profile-path", choices=["/plaintext", "/json", "/echo", "/resources", *ACTIVE_PATHS],
+                        help="select one instrumented workload; does not alter timing comparison scenarios")
     parser.add_argument("--active", action="store_true", help="exercise real API-key, cache, SQLite and schema routes; binaries must enable their features")
     args = parser.parse_args()
     if not (1 <= args.trials <= 30 and .1 <= args.seconds <= 60 and .1 <= args.warmup <= 10

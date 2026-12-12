@@ -36,6 +36,25 @@ reproducibility and signing remain open. Feature defaults, public signatures,
 dependency pins and CLI report v1 are unchanged. Execution is recorded in
 [VERIFICATION](../VERIFICATION.md); no phase or production gate is closed.
 
+## Runtime cost follow-up after PR #34 (ADR 0029)
+
+Managed requests use one native Tower coordinator/body-limit composition.
+Private immutable application state and verified principals share their payload;
+public accessors and existing authorization/lifecycle behavior are retained.
+`TraceContext::traceparent_bytes` adds fixed-width output while preserving the
+String API. Scoped cache keys preserve their byte representation, and managed
+multipart uploads avoid reserving a full extra buffer after the last part.
+
+The [measurement record](performance/runtime-cost-2026-12-12/README.md) contains
+matched HTTP fixtures and separate bounded probes for registry/router/tasks,
+jobs/events, resource/plugin lifecycle, storage, signed-webhook verification,
+native PostgreSQL outbox operations and native gRPC. These are benchmark tools,
+not new production transports or owners. Storage probe data is a deterministic
+sink/source, and probe CPU scopes differ from server-only HTTP CPU/request.
+See [ADR 0029](adr/0029-runtime-cost-followup.md),
+[probe reproduction](RUNTIME-COST-PROBES.md) and
+[verification](../VERIFICATION.md) for exact scope and outstanding acceptance.
+
 ## Transactional outbox after PR #30 (ADR 0026)
 
 Default-disabled `outbox` and `outbox-postgres` add typed delivery records, an

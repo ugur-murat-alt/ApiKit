@@ -11,11 +11,12 @@ use apikit_core::{
     HealthPollingPolicy, LifecycleError, Registry, ResourceGraph, ResourceReport, ResourceSpec,
     RunningResources, SpawnError, StopFailure, TaskFailure, TaskId, TaskReport, TaskSupervisor,
 };
+#[cfg(feature = "schema-validation")]
+use axum::middleware;
 use axum::{
     extract::DefaultBodyLimit,
     handler::Handler,
     http::StatusCode,
-    middleware,
     response::IntoResponse,
     routing::{on, MethodRouter},
     Json, Router,
@@ -31,6 +32,7 @@ use std::{
 use thiserror::Error;
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
+use tower::ServiceBuilder;
 use tower_http::limit::RequestBodyLimitLayer;
 
 #[derive(Clone, Debug)]
@@ -277,7 +279,13 @@ pub enum AppError {
 
 #[derive(Clone)]
 pub struct AppState {
-    registry: Arc<Registry>,
+    inner: Arc<AppStateData>,
+}
+
+// Axum clones application state while dispatching requests. Keep one immutable
+// set of handles; the resource/task owners still control their live lifetime.
+struct AppStateData {
+    registry: Registry,
     tasks: AppTasks,
     #[cfg(feature = "jobs")]
     jobs: Option<crate::jobs::JobsHandle>,
@@ -291,27 +299,28 @@ pub struct AppState {
 impl AppState {
     #[cfg(feature = "outbox")]
     pub fn outbox(&self) -> Option<&crate::outbox::OutboxHandle> {
-        self.outbox.as_ref()
+        self.inner.outbox.as_ref()
     }
     /// Explicit application-owned activation, for example from an authorized
     /// isolated fixture operation. Merely extracting state never starts workers.
     #[cfg(feature = "outbox")]
     pub fn start_outbox(&self) -> Result<(), crate::outbox::OutboxError> {
-        self.outbox
+        self.inner
+            .outbox
             .as_ref()
             .ok_or(crate::outbox::OutboxError::NotStarted)?
-            .start(&self.tasks)
+            .start(&self.inner.tasks)
     }
     /// The optional process-local queue shares this application's task owner.
     #[cfg(feature = "jobs")]
     pub fn jobs(&self) -> Option<&crate::jobs::JobsHandle> {
-        self.jobs.as_ref()
+        self.inner.jobs.as_ref()
     }
     pub fn tasks(&self) -> &AppTasks {
-        &self.tasks
+        &self.inner.tasks
     }
     pub fn resources(&self) -> &Registry {
-        &self.registry
+        &self.inner.registry
     }
     /// Retrieve a typed resource required by this handler, with the ordinary
     /// redacted internal API error when the handle is absent or has a different
@@ -327,11 +336,11 @@ impl AppState {
     /// The configured, application-owned local event bus, if installed.
     #[cfg(feature = "events")]
     pub fn events(&self) -> Option<&crate::events::LocalEventBus> {
-        self.events.as_ref()
+        self.inner.events.as_ref()
     }
     #[cfg(feature = "traffic")]
     pub fn traffic(&self) -> &crate::traffic::TrafficHandles {
-        &self.traffic
+        &self.inner.traffic
     }
 }
 
@@ -2214,16 +2223,18 @@ impl Api {
         #[cfg(feature = "traffic")]
         let traffic_handles = Arc::new(traffic_handles);
         let state = AppState {
-            registry: Arc::new(resources.get().registry()),
-            tasks,
-            #[cfg(feature = "jobs")]
-            jobs: resources.jobs.clone(),
-            #[cfg(feature = "events")]
-            events: resources.events.clone(),
-            #[cfg(feature = "outbox")]
-            outbox: resources.outbox.clone(),
-            #[cfg(feature = "traffic")]
-            traffic: traffic_handles.clone(),
+            inner: Arc::new(AppStateData {
+                registry: resources.get().registry(),
+                tasks,
+                #[cfg(feature = "jobs")]
+                jobs: resources.jobs.clone(),
+                #[cfg(feature = "events")]
+                events: resources.events.clone(),
+                #[cfg(feature = "outbox")]
+                outbox: resources.outbox.clone(),
+                #[cfg(feature = "traffic")]
+                traffic: traffic_handles.clone(),
+            }),
         };
         router = router
             .route("/health/live", managed_route(axum::routing::get(|| async { Json(json!({"status": "alive"})) }), live_runtime))
@@ -2244,16 +2255,16 @@ impl Api {
                     response
                 }
             }), ready_runtime))
-            .fallback(not_found
-                .layer(DefaultBodyLimit::max(self.config.max_body_bytes))
+            .fallback(not_found.layer(ServiceBuilder::new()
+                .layer(request::RequestLayer::new(not_found_runtime))
                 .layer(RequestBodyLimitLayer::new(self.config.max_body_bytes))
-                .layer(middleware::from_fn_with_state(Arc::new(not_found_runtime), request::manage)))
+                .layer(DefaultBodyLimit::max(self.config.max_body_bytes))))
             // Set after every method has been registered/merged. Axum retains
             // native Allow and HEAD semantics outside our managed fallback.
-            .method_not_allowed_fallback(method_not_allowed
-                .layer(DefaultBodyLimit::max(self.config.max_body_bytes))
+            .method_not_allowed_fallback(method_not_allowed.layer(ServiceBuilder::new()
+                .layer(request::RequestLayer::new(method_runtime))
                 .layer(RequestBodyLimitLayer::new(self.config.max_body_bytes))
-                .layer(middleware::from_fn_with_state(Arc::new(method_runtime), request::manage)));
+                .layer(DefaultBodyLimit::max(self.config.max_body_bytes))));
         let mut router: Router = router.with_state(state);
         if let Some(cors_layer) = cors_layer {
             // Browser preflights carry no credentials. The CORS layer handles
@@ -2297,10 +2308,7 @@ fn managed_route(
     if runtime.grpc.is_some() {
         // Native Tonic bounds each decoded/encoded message. An HTTP aggregate
         // body limit would incorrectly truncate client/bidirectional streams.
-        return router.route_layer(middleware::from_fn_with_state(
-            Arc::new(runtime),
-            request::manage,
-        ));
+        return router.route_layer(request::RequestLayer::new(runtime));
     }
     // Ordinary responses are checked once by the outer coordinator. Only
     // traffic that can persist an origin needs a pre-persistence check as well.
@@ -2331,15 +2339,15 @@ fn managed_route(
     } else {
         router
     };
-    router
-        .route_layer(DefaultBodyLimit::max(runtime.limits.max_body_bytes))
-        .route_layer(RequestBodyLimitLayer::new(runtime.limits.max_body_bytes))
-        // The resolved policy is immutable after construction. Native Axum
-        // service clones share it without copying claims or optional policies.
-        .route_layer(middleware::from_fn_with_state(
-            Arc::new(runtime),
-            request::manage,
-        ))
+    let max_body_bytes = runtime.limits.max_body_bytes;
+    // One Axum route boundary retains native Tower layer types and their body
+    // limits. The coordinator remains outside extraction and body-limit errors.
+    router.route_layer(
+        ServiceBuilder::new()
+            .layer(request::RequestLayer::new(runtime))
+            .layer(RequestBodyLimitLayer::new(max_body_bytes))
+            .layer(DefaultBodyLimit::max(max_body_bytes)),
+    )
 }
 
 async fn not_found() -> ApiError {

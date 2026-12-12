@@ -10,13 +10,13 @@ use apikit_core::OperationContext;
 use async_trait::async_trait;
 use axum::{
     body::{Body, Bytes, HttpBody},
-    extract::{MatchedPath, Request, State},
+    extract::{MatchedPath, Request},
     http::{header::HeaderName, HeaderMap, HeaderValue, StatusCode},
-    middleware::Next,
     response::{IntoResponse, Response},
 };
 use pin_project_lite::pin_project;
 use std::{
+    convert::Infallible,
     future::Future,
     pin::Pin,
     sync::{Arc, Mutex},
@@ -25,6 +25,7 @@ use std::{
 };
 use tokio::sync::{Notify, Semaphore};
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
+use tower::{Layer, Service};
 use tracing::Instrument;
 
 #[derive(Clone, Debug)]
@@ -129,10 +130,83 @@ pub(crate) struct RequestMetricHandles {
     pub head: Option<OperationMetrics>,
 }
 
-pub(crate) async fn manage(
-    State(runtime): State<Arc<RequestRuntime>>,
+/// Compose the existing coordinator with native Tower services before Axum
+/// erases the route type. Readiness stays with the exact service that is called;
+/// no per-request boxed `Next` service or extra state extractor is needed.
+#[derive(Clone)]
+pub(crate) struct RequestLayer(Arc<RequestRuntime>);
+
+impl RequestLayer {
+    pub(crate) fn new(runtime: RequestRuntime) -> Self {
+        Self(Arc::new(runtime))
+    }
+}
+
+impl<S> Layer<S> for RequestLayer {
+    type Service = RequestService<S>;
+
+    fn layer(&self, inner: S) -> Self::Service {
+        RequestService {
+            inner,
+            runtime: self.0.clone(),
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct RequestService<S> {
+    inner: S,
+    runtime: Arc<RequestRuntime>,
+}
+
+impl<S> Service<Request> for RequestService<S>
+where
+    S: Service<Request, Error = Infallible> + Clone + Send + 'static,
+    S::Response: IntoResponse,
+    S::Future: Send + 'static,
+{
+    type Response = Response;
+    type Error = Infallible;
+    type Future = Pin<Box<dyn Future<Output = Result<Response, Infallible>> + Send>>;
+
+    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        self.inner.poll_ready(cx)
+    }
+
+    fn call(&mut self, request: Request) -> Self::Future {
+        let replacement = self.inner.clone();
+        let ready = std::mem::replace(&mut self.inner, replacement);
+        let runtime = self.runtime.clone();
+        Box::pin(async move { Ok(manage(runtime, request, NativeDispatch(ready)).await) })
+    }
+}
+
+/// A concrete continuation shared by normal and traffic dispatch. The return
+/// future remains statically typed, including cache/idempotency miss paths.
+pub(crate) trait Dispatch: Send {
+    fn run(self, request: Request) -> impl Future<Output = Response> + Send;
+}
+
+struct NativeDispatch<S>(S);
+
+impl<S> Dispatch for NativeDispatch<S>
+where
+    S: Service<Request, Error = Infallible> + Send,
+    S::Response: IntoResponse,
+    S::Future: Send,
+{
+    async fn run(mut self, request: Request) -> Response {
+        match self.0.call(request).await {
+            Ok(response) => response.into_response(),
+            Err(error) => match error {},
+        }
+    }
+}
+
+async fn manage(
+    runtime: Arc<RequestRuntime>,
     mut request: Request,
-    next: Next,
+    next: impl Dispatch,
 ) -> Response {
     // A context from another dispatch must never bypass this route's verifier.
     // HTTP headers cannot populate this extension either. Public and legacy
@@ -508,7 +582,7 @@ pub(crate) async fn manage(
     // Do not echo the remote tracestate or arbitrary baggage into the response.
     response.headers_mut().insert(
         HeaderName::from_static("traceparent"),
-        HeaderValue::try_from(trace_context.traceparent())
+        HeaderValue::from_bytes(&trace_context.traceparent_bytes())
             .expect("validated trace context is a valid header"),
     );
     let status = response.status();
@@ -1045,5 +1119,120 @@ pub trait Authorizer: Send + Sync + 'static {
     ) -> ApiResult<()> {
         let _ = principal;
         self.authorize(headers, access).await
+    }
+}
+
+#[cfg(test)]
+mod service_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tower::ServiceExt;
+
+    // Readiness belongs to an instance, not its clones. Real Tower services
+    // may reserve capacity in poll_ready, so calling a fresh clone is invalid.
+    struct ReadyRequired {
+        ready: bool,
+        calls: Arc<AtomicUsize>,
+    }
+
+    impl Clone for ReadyRequired {
+        fn clone(&self) -> Self {
+            Self {
+                ready: false,
+                calls: self.calls.clone(),
+            }
+        }
+    }
+
+    impl Service<Request> for ReadyRequired {
+        type Response = Response;
+        type Error = Infallible;
+        type Future = std::future::Ready<Result<Response, Infallible>>;
+
+        fn poll_ready(&mut self, _: &mut Context<'_>) -> Poll<Result<(), Infallible>> {
+            self.ready = true;
+            Poll::Ready(Ok(()))
+        }
+
+        fn call(&mut self, _: Request) -> Self::Future {
+            assert!(std::mem::replace(&mut self.ready, false));
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            std::future::ready(Ok("ready".into_response()))
+        }
+    }
+
+    #[tokio::test]
+    async fn coordinator_calls_ready_instance_and_owns_capacity_through_body() {
+        let control = RequestControl::new(1);
+        let runtime = RequestRuntime {
+            limits: ResolvedLimits {
+                timeout: Duration::from_secs(10),
+                max_body_bytes: 64,
+                endpoint_concurrency: None,
+                deadline_scope: BudgetScope::Global,
+            },
+            budget: RequestBudget::new(control.permits.clone(), None, None),
+            control: control.clone(),
+            access: Access::Public,
+            authorizer: None,
+            authenticator: None,
+            authorization: None,
+            metrics: None,
+            deprecation: None,
+            headers: None,
+            #[cfg(feature = "grpc")]
+            grpc: None,
+            #[cfg(any(feature = "websocket", feature = "sse"))]
+            connection: None,
+            #[cfg(any(feature = "websocket", feature = "sse"))]
+            connection_success: None,
+            #[cfg(feature = "schema-validation")]
+            schema_validation: None,
+            #[cfg(feature = "traffic")]
+            traffic: None,
+        };
+        let calls = Arc::new(AtomicUsize::new(0));
+        let mut service = RequestLayer::new(runtime).layer(ReadyRequired {
+            ready: false,
+            calls: calls.clone(),
+        });
+        let response = service
+            .ready()
+            .await
+            .unwrap()
+            .call(Request::new(Body::empty()))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert_eq!(control.active(), 1);
+
+        let rejected = service
+            .ready()
+            .await
+            .unwrap()
+            .call(Request::new(Body::empty()))
+            .await
+            .unwrap();
+        assert_eq!(rejected.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        drop(rejected);
+        assert_eq!(control.active(), 1);
+        drop(response);
+        assert_eq!(control.active(), 0);
+
+        let response = service
+            .ready()
+            .await
+            .unwrap()
+            .call(Request::new(Body::empty()))
+            .await
+            .unwrap();
+        let body = axum::body::to_bytes(response.into_body(), 64)
+            .await
+            .unwrap();
+        assert_eq!(body.as_ref(), b"ready");
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        assert_eq!(control.active(), 0);
     }
 }

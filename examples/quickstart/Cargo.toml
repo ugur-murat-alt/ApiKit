@@ -67,3 +67,8 @@ required-features = ["object-storage"]
 name = "grpc"
 path = "examples/grpc.rs"
 required-features = ["grpc"]
+
+[[example]]
+name = "runtime_cost_grpc"
+path = "examples/runtime_cost_grpc.rs"
+required-features = ["grpc"]
