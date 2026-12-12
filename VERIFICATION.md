@@ -1,5 +1,88 @@
 # APIKit verification
 
+## Developer and coding-agent ergonomics — ADR 0030 (2026-12-12)
+
+Base main is merged PR #34, `ee4dee40d00299459775b8f365f397d57842059f`.
+Candidate branch: `feat/developer-agent-ergonomics-20261212`. The following
+evidence is local Linux x86-64 evidence for this increment; older sections
+and earlier PR checks are not substituted for candidate checks.
+
+Actual Rust 1.95.0 was used for the workspace test/check lane, focused public
+API regressions, generated applications, enterprise/minimal compilation and
+the paired reference acceptance binary. Actual Rust 1.100.1 was used for
+strict workspace Clippy, the final CLI test/build lane and native
+cargo-semver-checks 0.52.0. Builds used
+locked dependencies, two or four jobs, disabled incremental/debug information
+and, for later builds, stripped debug artifacts to fit the shared host. Test
+assertions, features and quality gates were not disabled to reduce disk use.
+
+| Executed local gate | Observed result |
+|---|---|
+| Rust 1.95.0 `cargo check --locked --workspace --all-targets --all-features` | PASS |
+| Rust 1.95.0 initial `cargo test --locked --workspace --all-targets --all-features --no-fail-fast` | 798 passed, 0 failed, 30 explicitly ignored service/soak tests; this broad run preceded the final macro-hygiene and static fixture-check corrections |
+| Final public API regression selection: `macro_policy`, `advanced_composition`, `infrastructure_composition`, all facade features | 14 passed, including caller-name hygiene, single evaluation, policy/header/tenant behavior and typed dependencies |
+| Final renamed-facade macro routing regression | 1 passed |
+| Minimal facade, `--no-default-features --test infrastructure_composition` | 4 passed |
+| Rust 1.95.0 enterprise workspace, all targets/features; minimal facade check | PASS; enterprise retains the same two existing traffic `CacheBackend` dead-code warnings recorded by PR #34 |
+| Final stable `cargo clippy --locked --workspace --all-targets --all-features -- -D warnings` | PASS |
+| Final stable `cargo test --locked -p apikit-cli --all-features --all-targets` | 177 passed, 0 failed/ignored; includes malformed assertion rejection by full/focused discovery, check and runner before any resource startup |
+| Final default `apikit`/`quickstart` binary build and `scripts/verify-discovery.py` | PASS; full/focused inventories, guide/feature paths, complete schema roots, check and discovered test execution |
+| `python3 scripts/check-grpc-feature-isolation.py` | All optional dependency-graph checks passed |
+| Generated-project acceptance, `crates/apikit-cli/tests/ci_workflows.py` | Minimal, SQL and enterprise compiled; 1/2/4 registered local cases passed respectively; generated routes, contract snapshots, owned development/watch and guarded migration flows passed |
+| Native SemVer against exact base, all features, patch policy: `apikit`, `apikit-cli`, `apikit-core` | All three passed; each reported 235 passed applicable checks and 44 skipped inapplicable checks, with no required SemVer update |
+| Separate paired-reference workspace, Rust 1.95.0 build and strict all-target Clippy | PASS |
+| Final root/reference formatting, `git diff --check`, and locked workspace resolution for the root/paired portfolio | PASS; both lock resolutions changed zero packages |
+| Python measurement-integrity regressions | 5 passed; malformed/partial reports, missing declared inputs and rounded threshold false positives are rejected |
+| `python3 security/check-policy.py` | PASS for policy consistency; this is not a native advisory/license audit |
+
+The generated-project attempt initially failed because the watch regression
+used a stale literal source anchor after templates switched to fluent fixtures.
+Its correction locates the unique fixture function and retains real narrowing,
+unchanged-save, failure-retention, deleted-source and shared-source fallback
+assertions. The complete generated-project script then passed. This failure
+is not counted as a successful run. Review also found a macro variable capture
+case and a discrepancy between discovery and `check` for malformed main fixture
+assertions. Both received regressions; no negative case or quality gate was
+removed. Discovery and `check` now share the same offline assertion validator;
+the runner still prepares and reuses its selected endpoint-bound checks.
+The CLI SemVer check was repeated after that final private implementation
+correction and again passed all 235 applicable checks. The other two public
+surfaces were unchanged after their passing SemVer runs.
+
+The current [source and command report](examples/developer-productivity/measurements/ergonomics-2026-12-12.json)
+retains individual attempts, full command reports, exit status, binary hashes
+and source hashes. The paired reference uses a fresh private SQLite database
+and an explicit write opt-in; it starts no remote service. Its identical
+acceptance checks passed for both implementations: 4 minimal and 161 SQLite
+checks per implementation. These are bounded common-profile checks, not a
+whole-product equivalence or runtime performance result. The first command
+observation is retained separately as
+[initial evidence](examples/developer-productivity/measurements/ergonomics-2026-12-12-initial.json);
+it predates the final static fixture assertion correction and does not verify
+that correction. The initial CLI binary used Rust 1.95.0; the final CLI binary
+uses Rust 1.100.1. The unchanged paired acceptance binary uses Rust 1.95.0.
+These records are not a before/after command-speed comparison. See
+[DEVELOPER-PRODUCTIVITY](docs/DEVELOPER-PRODUCTIVITY.md) for
+source counts, current timing scope and the explicit missing productivity data.
+
+Both applicable source comparisons still fall below the unchanged 20% minimum
+and 40% advanced target: SQLite infrastructure is 134/161 lines (16.77%);
+enterprise is 1,193/1,440 (17.15%). Authored configuration remains separately
+counted. The earlier 1,198/1,440 enterprise report is unchanged. No human/agent
+development-time, token, tool-call, correction-cycle or billed-cost saving is
+claimed. Root dependency locks and default features are unchanged; every
+registry package/version in the new reference lockfile is already in the root
+lockfile.
+
+Windows, real PostgreSQL/Redis/MySQL/S3 service execution for this candidate,
+the ignored soak cases, complete enterprise runtime/SDK acceptance, native
+cargo-audit/cargo-deny and matched runtime/productivity trials remain
+**unverified**. Client construction and dependency graph checks do not prove
+backend behavior. No runtime speed, production-readiness or release claim is
+made. The draft publication uses `[skip ci]` to conserve the owner's CI budget;
+permanent audit, test, compatibility and platform gates remain enabled. Hosted
+checks are not presented as passing, and no merge is requested or performed.
+
 ## Integrated ADRs 0026–0028 (2026-12-12)
 
 The integration joins main `e07133b`, #31 `84b8867`, #32 `8f31d5e` and

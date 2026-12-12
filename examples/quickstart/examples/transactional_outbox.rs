@@ -16,11 +16,11 @@ use apikit::{
         OperationBudget,
     },
     outbox::{
-        postgres::{PostgresOutbox, PostgresOutboxResource},
-        LocalEventDelivery, Outbox, OutboxError, OutboxPolicy, OutboxRecord, OutboxRetry,
-        OutboxState, OutboxStore,
+        postgres::PostgresOutbox, LocalEventDelivery, Outbox, OutboxError, OutboxPolicy,
+        OutboxRecord, OutboxRetry, OutboxState, OutboxStore,
     },
     prelude::*,
+    secrets::EnvironmentSecretProvider,
 };
 use apikit_cli::{FixtureStep, RequestSpec, TestFixture, TestSuite};
 use async_trait::async_trait;
@@ -144,9 +144,7 @@ async fn create_order(
             .map_err(|_| ApiError::internal())?,
     )
     .map_err(|_| ApiError::internal())?;
-    let store = STORE
-        .require(state.resources())
-        .map_err(|_| ApiError::internal())?;
+    let store = state.require(&STORE)?;
     // Existing APIKit typed SQL owner handles commit/rollback and unknown
     // outcomes. No side-channel publication or automatic transaction retry.
     store
@@ -189,12 +187,8 @@ async fn receipt(
     Extension(cancellation): Extension<RequestCancellation>,
 ) -> ApiResult<Json<Value>> {
     let operation = request.operation_context(&cancellation);
-    let store = STORE
-        .require(state.resources())
-        .map_err(|_| ApiError::internal())?;
-    let pool = SQL
-        .require(state.resources())
-        .map_err(|_| ApiError::internal())?;
+    let store = state.require(&STORE)?;
+    let pool = state.require(&SQL)?;
     operation
         .run(async {
             loop {
@@ -228,8 +222,10 @@ async fn receipt(
 }
 
 fn factory(disposable: bool) -> Api {
-    let mut api =
-        Api::new("Transactional outbox PostgreSQL example").isolated_test_environment(disposable);
+    let infrastructure = Infrastructure::new(Arc::new(EnvironmentSecretProvider));
+    let mut api = infrastructure
+        .api("Transactional outbox PostgreSQL example")
+        .isolated_test_environment(disposable);
     if disposable {
         api = api.resource(ResourceSpec::new(
             "fixture-database",
@@ -269,12 +265,9 @@ fn factory(disposable: bool) -> Api {
         );
     }
     api = api.resource(
-        ResourceSpec::new(
-            STORE.name(),
-            PostgresOutboxResource::new(SQL.clone(), "outbox-example", 64)
-                .expect("static outbox configuration"),
-        )
-        .depends_on_key(&SQL),
+        infrastructure
+            .postgres_outbox(&STORE, &SQL, "outbox-example", 64)
+            .expect("static outbox configuration"),
     );
     if disposable {
         api = api.resource(

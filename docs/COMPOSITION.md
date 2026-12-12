@@ -14,7 +14,7 @@ use apikit::{prelude::*, integrations::sql::{sqlx, Sqlite}};
 
 const DATABASE: ResourceKey<sqlx::SqlitePool> = ResourceKey::new("database");
 let api = Api::new("Catalog").resource_key(&DATABASE, Sqlite::in_memory());
-// In a handler: DATABASE.get(state.resources()).ok_or_else(ApiError::internal)?
+// In a handler: state.require(&DATABASE)?
 ```
 
 For timeouts/recovery/dependencies use
@@ -24,6 +24,13 @@ preflight before I/O, including a resource registered with the old string API.
 `ResourceKey::named` supports explicit dynamic instance names. Keys do not imply
 existence, optional availability, authorization or ownership; `get`/`require`
 still report absence. A Resource receives only declared dependencies.
+
+`AppState::require(&key)` returns the same `Arc<T>` as the underlying registry
+and maps a missing or wrong-type handle to the existing categorical internal
+`ApiError`. It does not initialize, authorize or replace a resource and does not
+expose the name or driver details. This removes repeated handler-side error
+mapping. `key.get(state.resources())` and `key.require(...)` remain available
+when the application needs optional availability or its own error policy.
 
 ## Shared provider and observation configuration
 
@@ -61,6 +68,31 @@ ordinary ResilienceResource. Register it with typed dependencies on drivers that
 must outlive it. Retry remains explicitly selected per operation; a builder never
 asserts repeatability for the application. No observation is installed unless
 `with_metrics` was used, and no exporter/server is started.
+
+## Advanced native resources on the same builder
+
+The following additive helpers return ordinary `ResourceSpec` values. Continue
+to use `.startup_timeout(...)`, `.health_timeout(...)`, further typed dependencies
+and existing `Api::resource`/plugin registration to customize their lifecycle.
+
+| Helper | Required facade feature | Repeated wiring handled | Explicit application responsibility |
+|---|---|---|---|
+| `managed_http(&client_key, policy, destinations, Some(&resilience_key))` | `http-client` | Shared metrics, native resilience resource name and its typed dependency edge | Destination/egress, capacities and per-operation retry policy; register the resilience resource separately |
+| `postgres_outbox(&store_key, &pool_key, namespace, capacity)?` | `outbox-postgres` | Native pool key and matching typed graph dependency | Register the pool, explicitly migrate the store, select destinations and call `RunningApi::start_outbox` only in the serving path |
+| `s3(&storage_key, config, credentials, policy)?` | `object-storage-s3` | Existing SecretProvider and optional static metrics binding | Tenant permissions, native provider configuration, transfer/memory bounds and bucket lifecycle |
+
+Passing `None` for managed HTTP's resilience argument adds no dependency or
+retry behavior. Neither outbox construction nor discovery activates dispatch.
+S3 credentials resolve only during the existing resource startup. The original
+`ManagedHttpClient`, `PostgresOutboxResource` and `S3Resource` constructors remain
+available, including native customization. There is no second resource/task
+owner, implicit migration, credential fallback or default retry.
+
+The [outbox example](../examples/quickstart/examples/transactional_outbox.rs)
+and [file API](../examples/quickstart/examples/object_storage.rs) consume these
+helpers. The feature-gated composition regressions verify dependency typing,
+pre-startup validation and no secret resolution during construction/discovery.
+See [ADR 0030](adr/0030-developer-agent-ergonomics.md).
 
 ## Scoped cache resources
 

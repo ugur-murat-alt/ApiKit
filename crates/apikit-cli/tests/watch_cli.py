@@ -11,6 +11,12 @@ import threading
 import time
 
 
+def replace_once(source, anchor, replacement):
+    matches = source.count(anchor)
+    assert matches == 1, ("generated source anchor must occur exactly once", anchor, matches)
+    return source.replace(anchor, replacement, 1)
+
+
 def exercise(launcher, project, binary, env):
     main = project / "src/main.rs"
     hello_module = project / "src/modules/hello/mod.rs"
@@ -27,20 +33,37 @@ def exercise(launcher, project, binary, env):
     hello_module.write_text("mod watch_endpoint;\npub use watch_endpoint::register;\n")
     marker = project / "watch-input.txt"
     marker.write_text("owned fixture input\n")
-    fixture_body = '''
-    hello.depends_on = vec!["src/modules/hello/watch_endpoint.rs".into(), "watch-input.txt".into()];
-    let mut orders = TestFixture::new("orders.read", RequestSpec::new("GET", "/v1/orders"), 200);
-    orders.depends_on = vec!["src/modules/orders/list.rs".into()];
-    orders.checks.json.insert("/orders".into(), serde_json::json!([]));
+    fixture_body = '''fn fixtures() -> TestSuite {
+    let hello = TestFixture::new("hello.read", RequestSpec::new("GET", "/v1/hello"), 200)
+        .assert_json("/message", serde_json::json!("Hello from APIKit"))
+        .depends_on("src/modules/hello/watch_endpoint.rs")
+        .depends_on("watch-input.txt");
+    let orders = TestFixture::new("orders.read", RequestSpec::new("GET", "/v1/orders"), 200)
+        .assert_json("/orders", serde_json::json!([]))
+        .depends_on("src/modules/orders/list.rs");
     let mut suite = TestSuite::new().case(hello).case(orders);
     suite.dependency_map_complete = true;
     suite
+}
 '''
-    assert "TestSuite::new().case(hello)" in originals[main]
-    main.write_text(originals[main].replace("TestSuite::new().case(hello)", fixture_body))
+    # Locate the complete generated fixture function, not its old local-variable
+    # spelling. Keep both business assertions and the exact dependency map while
+    # allowing the template to construct its hello fixture fluently.
+    fixture_start = "fn fixtures() -> TestSuite {\n"
+    entrypoint = "\n#[tokio::main]\n"
+    source = originals[main]
+    assert source.count(fixture_start) == source.count(entrypoint) == 1
+    start, end = source.index(fixture_start), source.index(entrypoint)
+    assert start < end
+    original_fixture = source[start:end]
+    assert original_fixture.count('TestFixture::new("hello.read",') == 1
+    assert original_fixture.count('.assert_json("/message", serde_json::json!("Hello from APIKit"))') == 1
+    main.write_text(replace_once(source, original_fixture, fixture_body))
     # This is a test-only, genuinely implemented read handler. The scaffold's
     # deliberate 501 behavior was independently asserted immediately beforehand.
-    orders.write_text(originals[orders].split("async fn handle()")[0] + '''
+    handler_start = "async fn handle()"
+    assert originals[orders].count(handler_start) == 1
+    orders.write_text(originals[orders].split(handler_start, 1)[0] + '''
 async fn handle() -> ApiResult<Json<serde_json::Value>> {
     Ok(Json(serde_json::json!({"orders": []})))
 }
@@ -107,7 +130,7 @@ async fn handle() -> ApiResult<Json<serde_json::Value>> {
                 pass
             else:
                 raise AssertionError(("unchanged save scheduled a new cycle", unexpected))
-            hello.write_text(hello_source.replace("Hello from APIKit", "Changed response"))
+            hello.write_text(replace_once(hello_source, "Hello from APIKit", "Changed response"))
             failed = result(expected=1)
             assert failed["selection"]["selected"] == ["hello.read"], failed
             orders.write_text(orders.read_text() + "\n// independent source edit\n")

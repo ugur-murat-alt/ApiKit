@@ -1,5 +1,26 @@
 # Feature inventory
 
+## Consumer ergonomics after PR #34 (ADR 0030)
+
+Additive `routes_with_policy!` and generated `register_with_policy` reuse the
+existing RoutePolicy with inferred contracts/typed headers. `Infrastructure`
+adds managed HTTP, PostgreSQL outbox and S3 helpers returning ordinary resource
+specs. Fluent request/check/fixture methods preserve original public fields,
+validators, isolation and lifecycle behavior.
+`AppState::require` provides typed handler lookup with the existing safe internal
+error mapping; native and optional registry access remain available.
+
+`discover --section` selects output only after full validation; schema selection
+retains its OpenAPI root. Additive guide metadata connects current features to
+their public documentation. Existing minimal/SQL/enterprise templates consume
+the APIs and emit project-local `AGENTS.md` plus Rust 1.95.0 metadata. Optional
+services are still explicitly selected. [Module-by-module audit](ERGONOMICS-AUDIT.md),
+[usage](AGENT-GUIDE.md), [ADR 0030](adr/0030-developer-agent-ergonomics.md) and
+[measured reference scope](DEVELOPER-PRODUCTIVITY.md) distinguish implementation,
+executed acceptance and remaining numerical targets. No new runtime owner,
+default dependency, source compatibility waiver or product-wide efficiency
+claim is introduced.
+
 ## Transactional outbox after PR #30 (ADR 0026)
 
 Default-disabled `outbox` and `outbox-postgres` add typed delivery records, an

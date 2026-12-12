@@ -67,6 +67,9 @@ enum Command {
         json: bool,
         #[arg(long)]
         fixtures: Option<PathBuf>,
+        /// Return selected sections after validating the complete application.
+        #[arg(long = "section", value_enum, value_delimiter = ',')]
+        sections: Vec<discovery::Section>,
     },
     /// Validate static resource, plugin, route and response contracts without resource I/O.
     Check {
@@ -508,6 +511,7 @@ async fn execute(
         Command::Discover {
             json: machine,
             fixtures,
+            sections,
         } => {
             let (suite, services) = match merge_fixture_file(suite, fixtures.as_deref(), services) {
                 Ok(parts) => parts,
@@ -535,8 +539,17 @@ async fn execute(
             };
             match discovery::extend(document, &api, suite, factory.is_some(), &services) {
                 Ok(document) => {
-                    let human = discovery::human(&document);
-                    emit(machine, "discover", 0, document, human)
+                    let mut human = discovery::human(&document);
+                    if !sections.is_empty() {
+                        human.push_str("\nCounts above describe the full inventory. JSON returns only the selected sections; the complete application and fixtures were validated.");
+                    }
+                    emit(
+                        machine,
+                        "discover",
+                        0,
+                        discovery::select(document, &sections),
+                        human,
+                    )
                 }
                 Err(error) => fail_diagnostics(
                     machine,
@@ -605,16 +618,14 @@ async fn execute(
                     );
                 }
             }
-            for case in &suite.cases {
-                if validation::PreparedChecks::new(&case.checks, None).is_err() {
-                    return fail_diagnostics(
-                        machine,
-                        "check",
-                        "invalid fixture response checks",
-                        2,
-                        vec![fixture_diagnostic().subject(case.id.clone())],
-                    );
-                }
+            if let Some(id) = suite.invalid_response_checks() {
+                return fail_diagnostics(
+                    machine,
+                    "check",
+                    "invalid fixture response checks",
+                    2,
+                    vec![fixture_diagnostic().subject(id)],
+                );
             }
             let payload = json!({"endpoints": api.endpoints().len(), "registered_fixtures": suite.cases.len(), "plugins": api.plugin_inventory(), "diagnostics": []});
             #[cfg(feature = "grpc")]
@@ -1352,6 +1363,121 @@ mod tests {
             Err(2)
         ));
         assert!(matches!(parse(["app", "unknown", "--json"]), Err(2)));
+    }
+
+    #[test]
+    fn discovery_sections_are_explicit_repeatable_and_reject_invalid_values() {
+        let command = parse([
+            "app",
+            "discover",
+            "--section",
+            "endpoints,tests",
+            "--section",
+            "guides",
+            "--json",
+        ])
+        .unwrap();
+        assert!(matches!(command, Command::Discover { sections, .. }
+            if sections == [discovery::Section::Endpoints, discovery::Section::Tests, discovery::Section::Guides]));
+        for section in ["", "unrecognized", "endpoints,,tests"] {
+            assert!(matches!(
+                parse(["app", "discover", "--section", section, "--json"]),
+                Err(2)
+            ));
+        }
+    }
+
+    #[tokio::test]
+    async fn focused_discovery_does_not_hide_invalid_unselected_contracts() {
+        let api = Api::new("Invalid hidden endpoint").route(
+            apikit::Endpoint::new(
+                apikit::HttpMethod::Get,
+                "/private",
+                apikit::Access::Authenticated,
+                200,
+            ),
+            || async { "protected" },
+        );
+        assert_eq!(
+            run_from(api, ["app", "discover", "--section", "guides", "--json"]).await,
+            1
+        );
+        let invalid = TestSuite::new().case(TestFixture::new(
+            "broken",
+            RequestSpec::new("GET", "https://invalid.example/"),
+            200,
+        ));
+        assert_eq!(
+            run_with_factory_from(
+                || Api::new("Invalid hidden fixture"),
+                invalid,
+                ["app", "discover", "--section", "resources", "--json"],
+            )
+            .await,
+            2
+        );
+    }
+
+    #[tokio::test]
+    async fn discovery_check_and_runner_reject_invalid_fixture_assertions_before_startup() {
+        use apikit::core::{Registry, Resource, ResourceError, ResourceSpec};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct CountStarts(Arc<AtomicUsize>);
+        #[async_trait::async_trait]
+        impl Resource for CountStarts {
+            type Handle = ();
+            async fn start(&self, _: &Registry) -> Result<(), ResourceError> {
+                self.0.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            }
+            async fn stop(&self, _: Arc<()>) -> Result<(), ResourceError> {
+                Ok(())
+            }
+        }
+
+        let starts = Arc::new(AtomicUsize::new(0));
+        let factory = || {
+            Api::new("Static fixture assertions")
+                .resource(ResourceSpec::new("counted", CountStarts(starts.clone())))
+                .route(
+                    apikit::Endpoint::new(
+                        apikit::HttpMethod::Get,
+                        "/ok",
+                        apikit::Access::Public,
+                        200,
+                    ),
+                    || async { apikit::axum::Json(json!({"value": true})) },
+                )
+        };
+        for checks in [
+            ResponseChecks::new().max_ms(0),
+            ResponseChecks::new().json("not-a-json-pointer", json!(true)),
+        ] {
+            let suite = TestSuite::new().case(
+                TestFixture::new("invalid.checks", RequestSpec::new("GET", "/ok"), 200)
+                    .checks(checks),
+            );
+            for args in [
+                vec!["app", "discover", "--json"],
+                vec!["app", "discover", "--section", "guides", "--json"],
+                vec!["app", "check", "--json"],
+            ] {
+                assert_eq!(run_with_factory_from(factory, suite.clone(), args).await, 2);
+            }
+            let error = run_suite(
+                factory,
+                suite,
+                RunOptions {
+                    include_smoke: false,
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap_err();
+            assert_eq!(error.exit_code, 2);
+        }
+        assert_eq!(starts.load(Ordering::SeqCst), 0);
     }
 
     #[tokio::test]

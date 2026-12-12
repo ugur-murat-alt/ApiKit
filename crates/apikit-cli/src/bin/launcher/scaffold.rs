@@ -17,6 +17,7 @@ const STATE_FILE: &str = ".apikit-project.json";
 const MAX_FILE: u64 = 1024 * 1024;
 const MODULES: &str = include_str!("../../../templates/common/modules.rs");
 const HELLO: &str = include_str!("../../../templates/common/hello.rs");
+const AGENT_GUIDE: &str = include_str!("../../../templates/common/AGENTS.md");
 const MINIMAL_MAIN: &str = include_str!("../../../templates/minimal/main.rs");
 const SQL_MAIN: &str = include_str!("../../../templates/sql/main.rs");
 const ENTERPRISE_MAIN: &str = include_str!("../../../templates/enterprise/main.rs");
@@ -397,12 +398,13 @@ fn create_project(args: &Arguments) -> Result<Value, LaunchError> {
     };
     let render = |text: &str| text.replace("{{project_name}}", &args.name);
     let mut changes = vec![
-        Change::new("Cargo.toml", format!("[package]\nname = \"{}\"\nversion = \"0.1.0\"\nedition = \"2021\"\npublish = false\n\n[workspace]\n\n[dependencies]\n{deps}", args.name)),
+        Change::new("Cargo.toml", format!("[package]\nname = \"{}\"\nversion = \"0.1.0\"\nedition = \"2021\"\nrust-version = \"1.95.0\"\npublish = false\n\n[workspace]\n\n[dependencies]\n{deps}", args.name)),
         Change::new(".gitignore", "/target/\n.env\n*.db\n*.db-shm\n*.db-wal\n.apikit-scaffold.lock\n"),
         Change::new("src/main.rs", render(main)),
         Change::new("src/modules/mod.rs", MODULES),
         Change::new("src/modules/hello/mod.rs", HELLO),
         Change::new("README.md", readme(&args.name, template)),
+        Change::new("AGENTS.md", render(AGENT_GUIDE)),
     ];
     if template != "minimal" {
         changes.extend([
@@ -434,7 +436,7 @@ fn create_project(args: &Arguments) -> Result<Value, LaunchError> {
 }
 
 fn readme(name: &str, template: &str) -> String {
-    let mut content = format!("# {name}\n\nGenerated APIKit {template} project. Requires Rust stable and the `apikit` launcher.\nDependencies are explicit local paths or one reviewed immutable Git revision; packages are not published to crates.io.\n\n```sh\napikit build\napikit build --locked\napikit routes --json\napikit test GET /v1/hello --assert-json '/message=\"Hello from APIKit\"' --json\napikit dev\n```\n\nThe first build creates Cargo.lock; commit it and use --locked for reproducible builds.\nThe application embeds the same APIKit router, fixture runner and report contract.\nThe `/v1/hello` route is public. Tests do not bypass application middleware.\n\n```sh\napikit add module orders\napikit generate endpoint list --module orders --method GET --route /v1/orders --access public\n```\n\nThe generated endpoint is registered and deliberately returns HTTP 501 until you implement it.\nIts declared success remains 200, so a scaffold cannot pretend business behavior has passed.\nAuthenticated endpoints require a configured verifier. Write tests require explicit CLI opt-in\nand genuine isolated resources selected by the application.\nGenerator markers and `.apikit-project.json` belong to the scaffold tool; handwritten domain code stays yours.\nNo existing file is silently replaced; --dry-run reports the planned files.\n");
+    let mut content = format!("# {name}\n\nGenerated APIKit {template} project. Requires Rust 1.95.0 or newer and the `apikit` launcher.\nDependencies are explicit local paths or one reviewed immutable Git revision; packages are not published to crates.io.\n\n```sh\napikit build\napikit build --locked\napikit discover --section endpoints,tests --json\napikit discover --section guides,features --json\napikit check --json\napikit routes --json\napikit test GET /v1/hello --assert-json '/message=\"Hello from APIKit\"' --json\napikit dev\n```\n\nThe first build creates Cargo.lock; commit it and use --locked for reproducible builds.\nThe application embeds the same APIKit router, fixture runner and report contract.\nAGENTS.md contains the source-version-aware development and verification flow.\nOptional module guides and related feature choices come from `discover --section guides --json`; features are never enabled automatically.\nThe `/v1/hello` route is public. Tests do not bypass application middleware.\n\n```sh\napikit add module orders\napikit generate endpoint list --module orders --method GET --route /v1/orders --access public\n```\n\nThe generated endpoint is registered and deliberately returns HTTP 501 until you implement it.\nIts declared success remains 200, so a scaffold cannot pretend business behavior has passed.\nAuthenticated endpoints require a configured verifier. Write tests require explicit CLI opt-in\nand genuine isolated resources selected by the application.\nGenerator markers and `.apikit-project.json` belong to the scaffold tool; handwritten domain code stays yours.\nNo existing file is silently replaced; --dry-run reports the planned files.\n");
     if template != "minimal" {
         content.push_str("\n## SQL and migrations\n\nThe sample `/v1/database` route executes SELECT 1 through APIKit's bounded native SQLx helper.\nEvery test case owns a fresh in-memory SQLite resource. There is no automatic schema migration.\nThe separate migration target is a local SQLite file you explicitly select through DATABASE_URL.\nReplacing the sample resource with shared/persistent storage requires removing the isolation attestation.\n\n```sh\n# Set DATABASE_URL to a reviewed local SQLite URL, for example sqlite://development.db.\napikit migrate --config apikit.migrations.json --target local --json\napikit migrate --config apikit.migrations.json --target local --apply --allow-write --confirm-target local --json\napikit migrate --config apikit.migrations.json --target local --status --json\n```\n\nThe generated application enables the `migrate-sqlite` feature; the launcher delegates to that embedded command.\nPlanning does not connect; apply requires explicit target acknowledgement. Never point development tests at production.\n");
     }

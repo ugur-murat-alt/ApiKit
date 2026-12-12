@@ -67,18 +67,12 @@ impl RequestData {
     }
 }
 
-fn services(state: &AppState) -> ApiResult<Arc<Services>> {
-    APPLICATION
-        .get(state.resources())
-        .ok_or_else(ApiError::internal)
-}
-
 pub async fn products(
     State(state): State<AppState>,
     request: RequestData,
     ValidatedQuery(query): ValidatedQuery<ProductQuery>,
 ) -> ApiResult<Json<CursorPage<Product>>> {
-    let services = services(&state)?;
+    let services = state.require(&APPLICATION)?;
     let tenant = request.tenant()?;
     let codec = product_codec(&tenant, &query)?;
     let page = CursorQuery {
@@ -117,7 +111,7 @@ pub async fn product(
     request: RequestData,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Product>> {
-    let services = services(&state)?;
+    let services = state.require(&APPLICATION)?;
     let tenant = request.tenant()?;
     transaction(&services, &request.budget(&services)?, move |connection| {
         Box::pin(async move { orders_domain::get_product(connection, &tenant, &id).await })
@@ -132,7 +126,7 @@ pub async fn catalog(
     Path(id): Path<String>,
 ) -> ApiResult<Json<CatalogProduct>> {
     orders_domain::validate_id(&id).map_err(domain_error)?;
-    let services = services(&state)?;
+    let services = state.require(&APPLICATION)?;
     let tenant = request.tenant()?;
     let key = ScopedKey::tenant(
         &services.settings.namespace,
@@ -195,7 +189,7 @@ pub async fn create_order(
     // Header validation precedes idempotency lookup, including replay. The
     // domain ledger retains exactly the same scoped business key.
     let key = key.0;
-    let services = services(&state)?;
+    let services = state.require(&APPLICATION)?;
     let tenant = request.tenant()?;
     let actor = request.principal.identity().opaque_key();
     let audit = audit::prepare(
@@ -219,7 +213,7 @@ pub async fn order(
     request: RequestData,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Order>> {
-    let services = services(&state)?;
+    let services = state.require(&APPLICATION)?;
     let tenant = request.tenant()?;
     transaction(&services, &request.budget(&services)?, move |connection| {
         Box::pin(async move { orders_domain::get_order(connection, &tenant, &id).await })
@@ -233,7 +227,7 @@ pub async fn orders(
     request: RequestData,
     ValidatedQuery(query): ValidatedQuery<PageParams>,
 ) -> ApiResult<Json<CursorPage<Order>>> {
-    let services = services(&state)?;
+    let services = state.require(&APPLICATION)?;
     let tenant = request.tenant()?;
     let codec = id_codec(&tenant, "orders-v1")?;
     let page = CursorQuery {
@@ -265,7 +259,7 @@ pub async fn adjust_stock(
     Json(input): Json<AdjustStock>,
 ) -> ApiResult<Json<Product>> {
     input.validate().map_err(domain_error)?;
-    let services = services(&state)?;
+    let services = state.require(&APPLICATION)?;
     let tenant = request.tenant()?;
     let actor = request.principal.identity().opaque_key();
     let audit = audit::prepare(
@@ -289,7 +283,7 @@ pub async fn audit_log(
     request: RequestData,
     ValidatedQuery(query): ValidatedQuery<PageParams>,
 ) -> ApiResult<Json<CursorPage<AuditEntry>>> {
-    let services = services(&state)?;
+    let services = state.require(&APPLICATION)?;
     let tenant = request.tenant()?;
     let codec = id_codec(&tenant, "audit-v1")?;
     let page = CursorQuery {
@@ -315,7 +309,7 @@ pub async fn audit_log(
 }
 
 pub async fn metrics(State(state): State<AppState>) -> ApiResult<impl IntoResponse> {
-    let services = services(&state)?;
+    let services = state.require(&APPLICATION)?;
     Ok((
         [(header::CONTENT_TYPE, PrometheusExporter::CONTENT_TYPE)],
         PrometheusExporter::new(services.metrics.clone()).render(),
