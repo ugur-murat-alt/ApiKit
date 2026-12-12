@@ -2,10 +2,7 @@
 //! instruction: the application/exporter owns its recording policy.
 use rand::RngCore;
 use serde::{Serialize, Serializer};
-use std::{
-    collections::BTreeSet,
-    fmt::{self, Write},
-};
+use std::{collections::BTreeSet, fmt};
 
 pub const MAX_TRACEPARENT_BYTES: usize = 512;
 pub const MAX_TRACESTATE_BYTES: usize = 512;
@@ -26,10 +23,9 @@ macro_rules! identifier {
         }
         impl fmt::Display for $name {
             fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                for byte in self.0 {
-                    write!(f, "{byte:02x}")?;
-                }
-                Ok(())
+                let mut encoded = [0; $len * 2];
+                encode_hex(&self.0, &mut encoded);
+                f.write_str(std::str::from_utf8(&encoded).expect("hex is ASCII"))
             }
         }
         impl fmt::Debug for $name {
@@ -156,18 +152,16 @@ impl TraceContext {
     }
 
     pub fn traceparent(&self) -> String {
-        // The emitted v00 form is always 55 ASCII bytes. Display writes each
-        // identifier a byte at a time, so reserve once instead of growing the
-        // String while formatting an otherwise fixed-width header.
-        let mut parent = String::with_capacity(55);
-        write!(
-            parent,
-            "00-{}-{}-{:02x}",
-            self.trace_id,
-            self.span_id,
-            u8::from(self.sampled)
-        )
-        .expect("writing into a String cannot fail");
+        String::from_utf8(self.traceparent_bytes().to_vec()).expect("traceparent is ASCII")
+    }
+
+    /// The same canonical v00 header as `traceparent`, without allocating a
+    /// temporary String. Only the known sampled flag is propagated.
+    pub fn traceparent_bytes(&self) -> [u8; 55] {
+        let mut parent = *b"00-00000000000000000000000000000000-0000000000000000-00";
+        encode_hex(self.trace_id.as_bytes(), &mut parent[3..35]);
+        encode_hex(self.span_id.as_bytes(), &mut parent[36..52]);
+        parent[54] = b'0' + u8::from(self.sampled);
         parent
     }
 
@@ -197,6 +191,14 @@ fn random_nonzero<const N: usize>() -> [u8; N] {
         if bytes.iter().any(|byte| *byte != 0) {
             return bytes;
         }
+    }
+}
+
+fn encode_hex(input: &[u8], output: &mut [u8]) {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    for (byte, pair) in input.iter().zip(output.as_chunks_mut::<2>().0) {
+        pair[0] = HEX[(byte >> 4) as usize];
+        pair[1] = HEX[(byte & 0x0f) as usize];
     }
 }
 

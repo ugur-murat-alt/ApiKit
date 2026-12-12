@@ -95,6 +95,7 @@ dependencies = [
  "apikit",
  "async-trait",
  "axum",
+ "futures-util",
  "serde",
  "serde_json",
  "tokio",

@@ -175,6 +175,53 @@ class ProductTargetTests(unittest.TestCase):
             self.assertEqual(result["lane"], lane)
             self.assertTrue(all(metric["primary"]["status"] == "not_applicable" for metric in result["metrics"]))
 
+    def test_changed_product_bytes_at_same_head_are_a_revision_comparison(self):
+        report = evidence()
+        before = report["variant_provenance"]["raw"]["build"]
+        after = report["variant_provenance"]["head"]["build"]
+        before.update(package="apikit-bench-managed", product_source_sha256="1" * 64)
+        after.update(product_source_sha256="2" * 64, product_worktree_dirty=True)
+        self.assertEqual(before["revision"], after["revision"])
+        result = targets.runtime_report(report)["comparisons"][0]
+        self.assertEqual(result["lane"], "apikit_revision_regression")
+        self.assertEqual(result["comparator"]["product_source_comparison"], "content_sha256")
+        self.assertTrue(all(metric["primary"]["status"] == "not_applicable" for metric in result["metrics"]))
+        after["product_source_sha256"] = before["product_source_sha256"]
+        after["features"] = "all"
+        self.assertEqual(targets.runtime_report(report)["comparisons"][0]["lane"], "enabled_unused_features")
+
+    def test_recorded_build_override_mismatch_or_missing_capture_cannot_pass(self):
+        report = evidence()
+        for record in report["variant_provenance"].values():
+            record["build"]["build_environment"] = dict.fromkeys(targets.BUILD_ENVIRONMENT_KEYS)
+        comparison = targets.runtime_report(report)["comparisons"][0]
+        self.assertEqual(comparison["comparator"]["build_environment_evidence"]["status"], "matched_recorded_variables")
+        self.assertEqual(statuses(report)["cpu_per_request_increase_percent"], ("met", "met"))
+        mutations = (
+            lambda item: item["build_environment"].update(RUSTFLAGS="-C target-cpu=native"),
+            lambda item: item["build_environment"].update(CARGO_PROFILE_RELEASE_LTO="fat"),
+            lambda item: item["build_environment"].pop("CARGO_PROFILE_RELEASE_DEBUG"),
+            lambda item: item.pop("build_environment"),
+            lambda item: item.update(build_environment={}),
+            lambda item: item.update(build_environment=None),
+        )
+        for mutate in mutations:
+            candidate = copy.deepcopy(report)
+            mutate(candidate["variant_provenance"]["head"]["build"])
+            result = targets.runtime_report(candidate)["comparisons"][0]
+            self.assertEqual(result["comparator"]["build_environment_evidence"]["status"], "missing_or_mismatched")
+            self.assertTrue(all(pair == ("unverified", "unverified") for pair in statuses(candidate).values()))
+
+    def test_legacy_build_records_keep_their_explicit_historical_scope(self):
+        report = evidence()
+        original = copy.deepcopy(report)
+        result = targets.runtime_report(report)["comparisons"][0]
+        evidence_scope = result["comparator"]["build_environment_evidence"]
+        self.assertEqual(evidence_scope["status"], "legacy_unrecorded")
+        self.assertIn("not recorded", evidence_scope["scope"])
+        self.assertEqual(statuses(report)["p50_increase_percent"], ("met", "met"))
+        self.assertEqual(report, original)
+
     def test_nonfinite_or_invalid_confidence_has_no_success_verdict(self):
         for value, interval, confidence in ((float("nan"), [0, 0], {"level": .95, "paired_trials": 6}),
                                             (0, [0, float("inf")], {"level": .95, "paired_trials": 6}),

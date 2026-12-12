@@ -2,11 +2,17 @@
 import math
 import hashlib
 from pathlib import Path
+import re
 import statistics
 
 
 TARGET_SET_VERSION = "product-targets-2026-12-11-v1"
 FIXTURE_CONTRACT = "bounded-loopback-http1-v1"
+BUILD_ENVIRONMENT_KEYS = (
+    "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "CARGO_BUILD_JOBS",
+    "CARGO_PROFILE_RELEASE_OPT_LEVEL", "CARGO_PROFILE_RELEASE_DEBUG",
+    "CARGO_PROFILE_RELEASE_LTO", "CARGO_PROFILE_RELEASE_CODEGEN_UNITS",
+)
 REQUIRED_PARITY = [("GET", "/plaintext", 200), ("GET", "/json", 200),
                    ("POST", "/echo", 200), ("GET", "/resources", 200),
                    ("HEAD", "/json", 200), ("GET", "/missing", 404),
@@ -113,17 +119,48 @@ def comparison_scope(report, reference, candidate):
     if not before.get("verified") or not after.get("verified"):
         return "unknown", None, False, "Matching binary/build provenance is unavailable.", comparator
     base, head = before["build"], after["build"]
+    environment_error = None
+    if "build_environment" not in base and "build_environment" not in head:
+        # Retain the historical evaluator's scope for old immutable artifacts;
+        # do not silently present it as new environment-equivalence evidence.
+        comparator["build_environment_evidence"] = {
+            "status": "legacy_unrecorded",
+            "scope": "Historical profile/compiler/lock matching only; explicit environment overrides were not recorded.",
+        }
+    else:
+        environments = [build.get("build_environment") for build in (base, head)]
+        complete = all(isinstance(value, dict)
+                       and set(BUILD_ENVIRONMENT_KEYS).issubset(value)
+                       and all(item is None or isinstance(item, str) for item in value.values())
+                       for value in environments)
+        matched = complete and environments[0] == environments[1]
+        comparator["build_environment_evidence"] = {
+            "status": "matched_recorded_variables" if matched else "missing_or_mismatched",
+            "scope": "Explicit recorded build variables only; not a claim about all external Cargo configuration.",
+        }
+        if not matched:
+            environment_error = "Unmatched or missing build input: build_environment."
     if base.get("package") == head.get("package") == "apikit-bench-managed":
-        if base.get("revision") != head.get("revision"):
+        source_hashes = [build.get("product_source_sha256") for build in (base, head)]
+        source_hashes_known = all(isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value)
+                                  for value in source_hashes)
+        comparator["product_source_comparison"] = "content_sha256" if source_hashes_known else "legacy_revision_only"
+        if (base.get("revision") != head.get("revision")
+                or (source_hashes_known and source_hashes[0] != source_hashes[1])):
             lane = "apikit_revision_regression"
         elif base.get("features") != head.get("features"):
             active = report.get("settings", {}).get("active_adapters", report.get("active_adapters", False))
             lane = "active_feature_comparison" if active else "enabled_unused_features"
         else:
             lane = "apikit_configuration_comparison"
-        return lane, False, False, "Direct-Axum product overhead targets do not apply to this comparison lane.", comparator
+        reason = "Direct-Axum product overhead targets do not apply to this comparison lane."
+        if environment_error:
+            reason += " " + environment_error
+        return lane, False, False, reason, comparator
     if base.get("package") != "apikit-bench-raw" or head.get("package") != "apikit-bench-managed":
         return "unknown", None, False, "The reference is not direct Axum and the candidate is not APIKit.", comparator
+    if environment_error:
+        return "runtime_overhead", True, False, environment_error, comparator
     # Shared sources, pins and compiler are recorded by the existing build tool.
     # A documented but different lock requires an explicit reviewed equivalence
     # assessment, not an automatic pass based on variant labels.

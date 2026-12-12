@@ -79,6 +79,12 @@ successful handle handoff remains ahead of cleanup decisions. See [COMPOSITION](
 
 Graph validation precedes I/O: names, dependency references/cycles, parallelism and timeouts must be valid. Stable topological waves start at bounded parallelism (default four, configurable 1..=64); adapters receive only declared dependencies. Registry handles are named `Arc<T>` values with checked downcasts and remain immutable during an instance.
 
+ADR 0029 gives `AppState` one private immutable shared payload containing that
+registry snapshot and the existing task/optional-module handles. State clones
+share the payload; the registry no longer needs its former separate outer
+`Arc`. Typed resource handles and explicit outbox activation are unchanged.
+Retaining state does not reopen admission or replace resource cleanup ownership.
+
 Required failure aborts startup; optional failure is recorded and propagates unavailable dependencies. A required dependent of a failed optional resource still aborts. The startup coordinator records every successfully completed sibling before reverse rollback and owns successful resources through result delivery. Dropping the startup waiter or losing the receiver triggers cleanup; it cannot discard a successfully returned handle without scheduling rollback.
 
 Separate global startup and shutdown budgets default to 30 seconds. Per-adapter budgets only tighten remaining time. One startup deadline covers all waves; rollback gets its own cleanup budget. Shutdown includes the health/recovery gate and reverse stop calls in one deadline. Stop errors/panics do not prevent further attempts while time remains; stops not attempted by the cutoff are reported as timeouts. After first polling, the core shutdown worker retains ownership if its caller drops the wait. Raw `RunningResources` direct drop or an unpolled raw shutdown future still requires an explicit cleanup owner.
@@ -148,6 +154,22 @@ drop before permit release remain part of the ownership contract.
 Deferred identity checks retain only the immutable verified expiration value;
 the full principal stays in the request extension. Expiration is still checked
 after scoped waits, request validation and outgoing response validation.
+
+[ADR 0029](adr/0029-runtime-cost-followup.md) composes that coordinator through a
+native Tower `RequestLayer` and one `ServiceBuilder` application per method or
+fallback. Readiness belongs to the same inner service passed into dispatch.
+The order remains coordinator, hard body limit, extractor default limit and
+handler; gRPC retains native message limits. A concrete private continuation
+also serves cache/idempotency miss paths, with the same pre-dispatch identity
+checks. The outer request future remains boxed. Response-body ownership and
+interruption semantics above are unchanged.
+
+The verified `PrincipalContext` payload is also privately shared and immutable.
+Cloning does not copy claims or renew expiration; public borrowed getters,
+claim bounds, issuer/tenant/owner comparison and redacted diagnostics retain
+their contracts. Trace headers use fixed-width canonical bytes while the public
+String API remains available. Actual runtime and memory effects, including
+unfavorable or inconclusive results, remain separate measurement evidence.
 
 | Stage | Managed behavior |
 |---|---|

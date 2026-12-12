@@ -2,6 +2,22 @@
 
 **Current product targets:** [PRODUCT-TARGETS.md](docs/PRODUCT-TARGETS.md) defines the minimum 20% recurring consumer-infrastructure reduction for applicable comparable workloads, productivity and performance target levels, comparison lanes and evidence requirements. It supersedes the old 80% hypothesis for future assessment; historical records and CI gates remain intact. APIKit's own source size is not a reduction target.
 
+## Runtime cost follow-up after PR #34
+
+[ADR 0029](docs/adr/0029-runtime-cost-followup.md) reduces concrete request
+composition, immutable-state cloning, trace/key formatting and multipart-buffer
+costs while retaining the existing owners and access checks. The
+[measurement record](docs/performance/runtime-cost-2026-12-12/README.md) separates
+direct-Axum overhead, previous-APIKit regression, compiled-but-unused features
+and active module operations. Native PostgreSQL and HTTP/2 probes add bounded
+operation evidence; they do not establish full service or production acceptance.
+
+Primary and advanced thresholds, phase gates and the complete module roadmap
+remain unchanged. Allocation/instruction samples, short shared-host timings,
+cached builds and missing service/platform checks keep their explicit limits.
+[Verification](VERIFICATION.md) records current local execution separately from
+remote CI and earlier PR results. No phase is closed by this increment.
+
 ## Integration of PRs #31, #32 and #33
 
 ADRs 0026–0028 compose through the [typed plugin registrar](docs/PLUGINS.md).

@@ -606,7 +606,16 @@ impl ObjectStorage {
                                 .await?;
                             validate_receipt(&receipt)?;
                             parts.push(receipt);
-                            buffer = Vec::with_capacity(policy.part_size);
+                            // `received` includes the rest of the current
+                            // chunk. Reserve only bytes still to assemble,
+                            // including that remainder: a final exact part
+                            // needs no replacement allocation at all.
+                            let remaining = options.content_length - received + chunk.len() as u64;
+                            buffer = Vec::with_capacity(
+                                policy
+                                    .part_size
+                                    .min(usize::try_from(remaining).unwrap_or(usize::MAX)),
+                            );
                         }
                     }
                 }

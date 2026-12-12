@@ -12,7 +12,27 @@ fn emitted_parent_retains_fixed_width_ids_and_both_sampling_flags() {
         let emitted = context.traceparent();
         assert_eq!(emitted.len(), 55);
         assert_eq!(emitted, parent);
+        assert_eq!(context.traceparent_bytes().as_slice(), parent.as_bytes());
         assert_eq!(TraceContext::parse(&emitted, None).unwrap(), context);
+    }
+}
+
+#[test]
+fn byte_header_and_identifier_display_preserve_every_hex_byte() {
+    for byte in 0..=u8::MAX {
+        // Keep the IDs nonzero even for byte zero. Formatting here is an
+        // independent reference for the fixed-width encoder used in production.
+        let octet = format!("{byte:02x}");
+        let trace_id = format!("01{}", octet.repeat(15));
+        let span_id = format!("01{}", octet.repeat(7));
+        for sampled in [false, true] {
+            let expected = format!("00-{trace_id}-{span_id}-{:02x}", u8::from(sampled));
+            let context = TraceContext::parse(&expected, None).unwrap();
+            assert_eq!(context.traceparent_bytes().as_slice(), expected.as_bytes());
+            assert_eq!(context.traceparent(), expected);
+            assert_eq!(context.trace_id().to_string(), trace_id);
+            assert_eq!(context.span_id().to_string(), span_id);
+        }
     }
 }
 
@@ -62,6 +82,7 @@ fn future_version_known_prefix_is_downgraded_and_unknown_flags_are_cleared() {
     .unwrap();
     assert!(parent.sampled());
     assert_eq!(parent.traceparent(), PARENT);
+    assert_eq!(parent.traceparent_bytes().as_slice(), PARENT.as_bytes());
 }
 
 #[test]

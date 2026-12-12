@@ -75,10 +75,11 @@ async fn app_state_tasks_share_owner_close_admission_and_finish_before_resources
                     let tracked = tracked.clone();
                     let sender = sender.clone();
                     async move {
+                        let escaped_state = state.clone();
                         state
                             .tasks()
                             .spawn_named("owned-worker", move |token| async move {
-                                sender.send(()).await.unwrap();
+                                sender.send(escaped_state).await.unwrap();
                                 token.cancelled().await;
                                 assert_eq!(tracked.stops.load(Ordering::SeqCst), 0);
                                 tracked.events.lock().unwrap().push("worker_finished");
@@ -107,7 +108,8 @@ async fn app_state_tasks_share_owner_close_admission_and_finish_before_resources
         .unwrap();
     assert_eq!(response.status(), StatusCode::NO_CONTENT);
     drop(response);
-    within(receiver.recv()).await.unwrap();
+    let retained_state = within(receiver.recv()).await.unwrap();
+    assert!(retained_state.resources().contains("tracked"));
     within(running.shutdown()).await.unwrap();
     assert_eq!(
         *tracked.events.lock().unwrap(),
@@ -121,6 +123,16 @@ async fn app_state_tasks_share_owner_close_admission_and_finish_before_resources
         tasks.spawn_named("late", |_| async { Ok(()) }),
         Err(SpawnError::Closed)
     ));
+    assert!(matches!(
+        retained_state
+            .clone()
+            .tasks()
+            .spawn_named("retained-state", |_| async { Ok(()) }),
+        Err(SpawnError::Closed),
+    ));
+    drop(retained_state);
+    assert_eq!(tracked.starts.load(Ordering::SeqCst), 1);
+    assert_eq!(tracked.stops.load(Ordering::SeqCst), 1);
     let rejected = router
         .oneshot(
             Request::builder()

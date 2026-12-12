@@ -443,6 +443,71 @@ async fn multipart_assembles_only_fixed_sized_parts_and_releases_journal() {
 }
 
 #[tokio::test]
+async fn final_multipart_buffer_preserves_partial_chunks_and_checks_eof() {
+    for tail in [0, 17] {
+        let policy = StoragePolicy::default();
+        let size = 2 * policy.part_size + tail;
+        let (storage, fake) = fixture(policy.clone());
+        // This size crosses part boundaries within an input chunk. Completion
+        // must still consume EOF after the declared byte count has arrived.
+        let input = stream::unfold(size, |remaining| async move {
+            if remaining == 0 {
+                None
+            } else {
+                let count = remaining.min(192 * 1024);
+                Some((Ok(Bytes::from(vec![7; count])), remaining - count))
+            }
+        });
+        storage
+            .upload(
+                &user("a"),
+                "boundary",
+                options(size as u64),
+                Box::pin(input.chain(stream::iter([Ok(Bytes::new())]))),
+                &context(),
+            )
+            .await
+            .unwrap();
+        let expected = if tail == 0 {
+            vec![policy.part_size, policy.part_size]
+        } else {
+            vec![policy.part_size, policy.part_size, tail]
+        };
+        assert_eq!(*lock(&fake.part_sizes), expected);
+        {
+            let objects = lock(&fake.objects);
+            let stored = &objects.values().next().unwrap().0;
+            assert_eq!(stored.len(), size);
+            assert!(stored.iter().all(|byte| *byte == 7));
+        }
+        assert_eq!(storage.snapshot().pending_multipart_uploads, 0);
+        assert_eq!(storage.snapshot().reserved_buffer_bytes, 0);
+
+        let (storage, fake) = fixture(policy);
+        let extra = body(size).chain(stream::iter([Ok(Bytes::from_static(&[9]))]));
+        assert_eq!(
+            storage
+                .upload(
+                    &user("a"),
+                    "too-long",
+                    options(size as u64),
+                    Box::pin(extra),
+                    &context(),
+                )
+                .await
+                .unwrap_err(),
+            StorageError::LengthMismatch
+        );
+        assert_eq!(fake.aborts.load(Ordering::Relaxed), 1);
+        assert!(lock(&fake.objects).is_empty());
+        assert!(lock(&fake.uploads).is_empty());
+        assert_eq!(storage.snapshot().pending_multipart_uploads, 0);
+        assert_eq!(storage.snapshot().reserved_buffer_bytes, 0);
+        assert_eq!(storage.snapshot().uploaded_bytes, 0);
+    }
+}
+
+#[tokio::test]
 async fn initiation_cancellation_retains_id_before_postcheck_and_aborts() {
     let (storage, fake) = fixture(StoragePolicy::default());
     let cancellation = CancellationToken::new();

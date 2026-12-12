@@ -1,5 +1,114 @@
 # APIKit verification
 
+## Runtime cost follow-up after PR #34 (ADR 0029)
+
+Baseline: `ee4dee40d00299459775b8f365f397d57842059f`; branch:
+`perf/runtime-cost-20261212`. This increment reconstructs interrupted,
+unpublished work from the available repository. Previous-session success
+claims are not reused as candidate evidence. Actual product bytes, command
+logs, binary identities and measurements are retained in the
+[measurement record](docs/performance/runtime-cost-2026-12-12/README.md).
+
+Local execution uses Linux x86_64 and Rust/Cargo 1.100.1. The MSRV commands
+separately select **Rust 1.95.0**, overriding the repository's `stable` file.
+All Cargo verification/build commands use locked dependencies. Product package
+versions, licenses, root lockfile and feature defaults are unchanged; the
+benchmark manifest adds one direct edge to the already locked `futures-util`.
+
+| Executed local check | Observed result and scope |
+|---|---|
+| Default workspace tests, all targets | 423 passed, 0 failed, 1 ignored lifecycle soak |
+| All-feature workspace tests, all targets | 788 passed, 0 failed, 30 explicitly ignored service/soak cases |
+| Final trace-encoding regression suite | 7 passed after the iterator-only strict-Clippy correction; overlaps the broad suite |
+| Explicit ignored lifecycle soak | 1 passed in 20.01 seconds; completed/dropped bodies returned capacity before resource stop; not a long-duration RSS acceptance test |
+| Workspace all-target/all-feature strict Clippy | Passed with warnings denied |
+| Benchmark workspace all-target/all-feature strict Clippy | Passed after replacing the probe's large const byte array with a static array |
+| Benchmark Python integrity/controller tests | 58 passed; includes provenance drift, malformed/partial measurements, process cleanup, and output-collision rejection |
+| Feature/dependency isolation | All 23 graph checks passed |
+| Native CLI `check`, `discover`, `doctor`, and local `test --all --allow-write` | All completed successfully on the owned quickstart; static doctor is not evidence of external service health |
+| Rust 1.95 minimal facade | Passed |
+| Rust 1.95 all workspace targets/features | Passed |
+| Rust 1.95 orders/inventory and benchmark workspaces, all targets/features | Both passed; the reference graph retains two existing dead-code warnings in the traffic cache adapter |
+| Native cargo-semver-checks 0.52.0, actual base revision, all features, assumed patch | `apikit`, `apikit-cli`, and `apikit-core` each reported 235 passing checks and 44 skipped checks; no version update required; no gate exception or version change |
+| Dependency-exception policy consistency | Passed; no new exception added |
+| Final workspace and benchmark formatting; whitespace review | Both cargo fmt checks and git diff --check passed |
+
+The broad Rust test runs preceded the equivalent fixed-array iterator change
+required by Rust 1.100 Clippy. The focused seven-test trace run, strict Clippy,
+final MSRV checks and actual-base SemVer cover the resulting source. The new
+standalone probes also have their own final builds, functional outcome checks
+and recorded source/binary identities. Counts above describe separate lanes
+and must not be added as unique tests.
+
+The initial native PostgreSQL outbox smoke executed real business/outbox commit,
+durable receiver receipt and fenced delivered-state readback: four rows of each
+kind including warmup, zero nonterminal/failed rows, schema absence independently
+confirmed, and normal PostgreSQL exit 0. `fsync`, `synchronous_commit` and
+`full_page_writes` were on. Subsequent paired operation results and cleanup
+checks belong to the measurement record. This smoke does not replace the full
+PostgreSQL fault/restart/concurrency suite or production durability acceptance.
+
+The final normal measurements completed **234 HTTP/configuration observations**
+with **56,015,107 successful measured responses and zero failed measured
+responses**, plus **192 module/gRPC invocations** and **12 real PostgreSQL
+outbox invocations**. The outbox lane validated 1,200 measured and 120 warmup
+operations, independent schema cleanup after each invocation and normal final
+server exit 0. All eight storage DHAT processes completed their full operation
+and cleanup checks. These counts describe bounded measurements, not production
+or target acceptance. Final product-source hashes match the measured bytes.
+
+### Failed attempts and evidence integrity
+
+Initial strict Clippy findings were corrected in the trace hex iterator and
+the benchmark-only constant array; their original failure logs remain visible.
+The first native PostgreSQL setup attempts encountered this executor's Unix
+socket/background-session boundaries. The owned single-controller TCP fixture
+resolved them. A controller address-format check was corrected to normalize
+PostgreSQL's `inet` host text; the failed setup and successful cleanup were kept.
+
+Pre-measurement artifact review found an identical baseline executable under
+the candidate gRPC metadata. DWARF compilation-unit paths confirmed the wrong
+source origin. Those artifacts were excluded. The probe builder now isolates
+both final and intermediate directories by repository and probe kind, validates
+exact Cargo artifact identity/profile, and checks the copied executable hash.
+Independent DWARF review passed for all four corrected probe binaries and for
+the six original public/active/module artifacts inspected. No timing win is
+derived from the invalid copies. This is an observed artifact-reuse failure,
+not an asserted diagnosis of a specific upstream Cargo defect.
+
+The initial orchestration also reused one directory name for an unused HTTP
+fixture and an active gRPC probe, overwriting its metadata. The unchanged HTTP
+fixture was rebuilt into a distinct directory and its binary hash matched the
+original saved server. Builders now reject existing generated outputs. Original
+records are retained as superseded evidence. A separate reconciliation proves
+that the only post-build change in the HTTP harness digest was an auxiliary
+probe declaration that the explicit HTTP binary does not compile; actual HTTP
+main/common/product bytes stayed unchanged. Metadata hashes are not silently
+rewritten to hide that distinction.
+
+The first optional-feature invocation specified nine variants and was rejected
+by the existing eight-variant limit before any server or timing observation.
+The failure was retained. Before collecting this lane, it was split into four
+separate three-variant groups, each with the same six paired trials and a
+minimal reference. Each group completes two full order rotations; no bound was
+relaxed and no timing result was discarded or rerun to obtain a better score.
+
+### Open checks and acceptance boundaries
+
+Current-candidate Windows execution, native cargo-audit/cargo-deny, generated
+Rust/TypeScript SDK end-to-end acceptance, full reference deployment and the
+remaining real Redis/MySQL/S3/PostgreSQL failure scenarios were not executed
+in this follow-up. Existing locks, prior CI and successful Linux tests do not
+replace them. The ignored-case counts remain visible even when a narrower
+owned probe exercises one of those modules.
+
+No remote workflow pass, production readiness, whole-product performance or
+developer/agent productivity acceptance is claimed. Existing CI gates and
+PRODUCT-TARGETS thresholds remain unchanged. This budget-conscious delivery
+does not dispatch or retry remote workflows and does not merge or publish a
+package. Matched timings, allocation/instruction instrumentation, optional
+features and active module probes retain their distinct comparison scopes.
+
 ## Integrated ADRs 0026–0028 (2026-12-12)
 
 The integration joins main `e07133b`, #31 `84b8867`, #32 `8f31d5e` and

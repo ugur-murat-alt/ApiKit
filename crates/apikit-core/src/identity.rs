@@ -12,6 +12,7 @@ use std::{
     borrow::Borrow,
     collections::BTreeSet,
     fmt,
+    sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -202,6 +203,12 @@ pub enum AuthenticationMethod {
 /// membership. Cloning this context does not renew its credential expiration.
 #[derive(Clone)]
 pub struct PrincipalContext {
+    inner: Arc<VerifiedPrincipal>,
+}
+
+// Verified claims are immutable. Requests and deferred work share their
+// ownership instead of copying claim strings and trees at each boundary.
+struct VerifiedPrincipal {
     identity: PrincipalId,
     tenant: Option<TenantId>,
     roles: BTreeSet<Role>,
@@ -234,58 +241,62 @@ impl PrincipalContext {
             return Err(IdentityError::InvalidExpiration);
         }
         Ok(Self {
-            identity,
-            tenant,
-            roles: bounded_claims(roles)?,
-            permissions: bounded_claims(permissions)?,
-            method,
-            expires_at,
+            inner: Arc::new(VerifiedPrincipal {
+                identity,
+                tenant,
+                roles: bounded_claims(roles)?,
+                permissions: bounded_claims(permissions)?,
+                method,
+                expires_at,
+            }),
         })
     }
 
     pub fn identity(&self) -> &PrincipalId {
-        &self.identity
+        &self.inner.identity
     }
 
     pub fn issuer(&self) -> &IssuerId {
-        self.identity.issuer()
+        self.inner.identity.issuer()
     }
 
     pub fn subject(&self) -> &SubjectId {
-        self.identity.subject()
+        self.inner.identity.subject()
     }
 
     pub fn tenant(&self) -> Option<&TenantId> {
-        self.tenant.as_ref()
+        self.inner.tenant.as_ref()
     }
 
     pub fn roles(&self) -> &BTreeSet<Role> {
-        &self.roles
+        &self.inner.roles
     }
 
     pub fn permissions(&self) -> &BTreeSet<Permission> {
-        &self.permissions
+        &self.inner.permissions
     }
 
     pub fn has_role(&self, role: &str) -> bool {
-        self.roles.contains(role)
+        self.inner.roles.contains(role)
     }
 
     pub fn has_permission(&self, permission: &str) -> bool {
-        self.permissions.contains(permission)
+        self.inner.permissions.contains(permission)
     }
 
     pub fn authentication_method(&self) -> AuthenticationMethod {
-        self.method
+        self.inner.method
     }
 
     pub fn expires_at(&self) -> Option<SystemTime> {
-        self.expires_at
+        self.inner.expires_at
     }
 
     /// Equality with the expiration instant is expired. A clone never resets it.
     pub fn is_current_at(&self, now: SystemTime) -> bool {
-        self.expires_at.is_none_or(|expiration| now < expiration)
+        self.inner
+            .expires_at
+            .is_none_or(|expiration| now < expiration)
     }
 
     pub fn check_validity(&self) -> Result<(), IdentityError> {
@@ -315,11 +326,11 @@ impl fmt::Debug for PrincipalContext {
         formatter
             .debug_struct("PrincipalContext")
             .field("identity", &"[REDACTED]")
-            .field("tenant_present", &self.tenant.is_some())
-            .field("role_count", &self.roles.len())
-            .field("permission_count", &self.permissions.len())
-            .field("authentication_method", &self.method)
-            .field("expires", &self.expires_at.is_some())
+            .field("tenant_present", &self.inner.tenant.is_some())
+            .field("role_count", &self.inner.roles.len())
+            .field("permission_count", &self.inner.permissions.len())
+            .field("authentication_method", &self.inner.method)
+            .field("expires", &self.inner.expires_at.is_some())
             .finish()
     }
 }

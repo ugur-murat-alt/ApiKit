@@ -182,6 +182,64 @@ fn credential_lifetime_is_checked_at_every_policy_use_and_not_renewed_by_cloning
 }
 
 #[test]
+fn retained_clone_preserves_claims_tenant_owner_and_redaction_after_original_drop() {
+    let expiry = UNIX_EPOCH + Duration::from_secs(100);
+    let principal = PrincipalContext::from_verified(
+        identity("https://issuer.example", "private-subject"),
+        Some(TenantId::new("private-tenant").unwrap()),
+        [Role::new("private-role").unwrap()],
+        [Permission::new("private:permission").unwrap()],
+        AuthenticationMethod::Oidc,
+        Some(expiry),
+    )
+    .unwrap();
+    let retained = principal.clone();
+    let authorized_resource = invoice()
+        .tenant(TenantId::new("private-tenant").unwrap())
+        .owner(principal.identity().clone());
+    let foreign_resource = invoice()
+        .tenant(TenantId::new("another-tenant").unwrap())
+        .owner(principal.identity().clone());
+    drop(principal);
+    let policy = AuthorizationPolicy::authenticated()
+        .require_role(Role::new("private-role").unwrap())
+        .require_permission(Permission::new("private:permission").unwrap())
+        .same_tenant()
+        .owner_only();
+    let now = expiry - Duration::from_millis(1);
+    assert_eq!(
+        policy.evaluate_at(Some(&retained), Some(&authorized_resource), now),
+        Ok(())
+    );
+    assert_eq!(
+        policy.evaluate_at(Some(&retained), Some(&foreign_resource), now),
+        Err(AuthorizationError::TenantMismatch)
+    );
+    assert_eq!(
+        policy.evaluate_at(Some(&retained), Some(&authorized_resource), expiry),
+        Err(AuthorizationError::Expired)
+    );
+    assert_eq!(retained.authentication_method(), AuthenticationMethod::Oidc);
+    assert_eq!(retained.subject().as_str(), "private-subject");
+    assert_eq!(retained.issuer().as_str(), "https://issuer.example");
+    assert_eq!(retained.tenant().unwrap().as_str(), "private-tenant");
+    assert_eq!(retained.roles().len(), 1);
+    assert_eq!(retained.permissions().len(), 1);
+    assert!(retained.has_role("private-role"));
+    assert!(retained.has_permission("private:permission"));
+    let debug = format!("{retained:?}");
+    for private in [
+        "https://issuer.example",
+        "private-subject",
+        "private-tenant",
+        "private-role",
+        "private:permission",
+    ] {
+        assert!(!debug.contains(private));
+    }
+}
+
+#[test]
 fn policy_defaults_deny_and_unauthenticated_never_inherits_access() {
     let principal = principal("test-issuer", None);
     assert_eq!(
