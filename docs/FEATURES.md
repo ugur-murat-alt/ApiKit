@@ -1,5 +1,16 @@
 # Feature inventory
 
+## Combined PR #35 / #36 / #37 integration
+
+The ergonomic typed APIs, shared immutable runtime state and production
+hardening retain one set of resource/request/task owners. Added integration
+regressions exercise typed handle identity, verified principal data, restrictive
+route policy, cancellation/re-admission, worker-before-resource shutdown and
+multipart tail cleanup after the buffer optimization. No new module or public
+API is introduced by this integration. [Candidate verification and remaining
+acceptance](INTEGRATION-PRS-35-36-37.md) are separate from the historical source
+PR reports. Fresh productivity/performance evidence keeps unmet targets visible.
+
 ## Consumer ergonomics after PR #34 (ADR 0030)
 
 Additive `routes_with_policy!` and generated `register_with_policy` reuse the

@@ -1,6 +1,21 @@
 # Performance baseline and measurement contract
 
+## Combined PR #35 / #36 / #37 evidence
+
+The [combined-candidate measurement record](performance/integration-pr-35-36-37/README.md)
+is separate from ADR 0029's historical source-PR measurements below. It retains
+the exact main baseline, current product file hashes, rebuilt binaries, paired
+trials and separate instrumentation/module/service scopes. The [integration
+assessment](INTEGRATION-PRS-35-36-37.md) and [target inventory](verification/integration-pr-35-36-37-targets.json)
+keep each workload's primary and advanced verdicts separate. Shared-host timing,
+cache-dependent build costs and native loopback probes do not complete production
+performance acceptance.
+
 ## Runtime cost follow-up after PR #34 — ADR 0029
+
+This section retains PR #37's source-candidate observations at
+`303c27ebc2986545c0a7f829a3ab21cd7a2f5cd1`. References to the candidate within
+this historical section refer to that source PR, not the combined integration.
 
 The current candidate is compared with main
 `ee4dee40d00299459775b8f365f397d57842059f` and, separately, with the existing

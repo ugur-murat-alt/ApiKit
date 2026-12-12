@@ -1,5 +1,24 @@
 # APIKit verification
 
+## Combined PR #35 / #36 / #37 candidate
+
+The [integration record](docs/INTEGRATION-PRS-35-36-37.md) is the current
+candidate assessment on main `ee4dee40d00299459775b8f365f397d57842059f`.
+All three source heads remain in its ancestry. The [local gate ledger](docs/verification/integration-pr-35-36-37.json)
+retains exact commands, outcomes and log hashes, including corrected failures;
+the [target inventory](docs/verification/integration-pr-35-36-37-targets.json)
+classifies every PRODUCT-TARGETS objective. [New runtime evidence](docs/performance/integration-pr-35-36-37/README.md)
+measures the combined source separately from the historical increments below.
+
+Final local Linux broad tests passed with 813 all-feature and 439 default
+test executions. All 30 distinct ignored test definitions ran explicitly in
+native service or lifecycle-soak lanes. The 51 isolated facade configurations
+and three CLI migration configurations required 84 successful commands.
+Actual MSRV, native SemVer, audit/license, generated-project and contract checks
+have their own records. These results do not substitute for current-head hosted
+CI, Windows, the Docker-owned enterprise outage matrix or deployment acceptance.
+No phase, package publication or 1.0 decision follows from this integration.
+
 ## Developer and coding-agent ergonomics — ADR 0030 (2026-12-12)
 
 Base main is merged PR #34, `ee4dee40d00299459775b8f365f397d57842059f`.

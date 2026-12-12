@@ -526,6 +526,76 @@ async fn final_multipart_buffer_preserves_partial_chunks_and_checks_eof() {
 }
 
 #[tokio::test]
+async fn dropped_tail_after_full_part_keeps_cleanup_credit_until_shutdown() {
+    let policy = StoragePolicy::default();
+    let part_size = policy.part_size;
+    let size = part_size + 17;
+    let (storage, fake) = fixture(policy);
+    // The tail is supplied only after the complete first part was accepted
+    // and the smaller replacement buffer was created. Block its native write
+    // to exercise cancellation after the optimization, not at the first part.
+    let tail = stream::once({
+        let fake = fake.clone();
+        async move {
+            fake.part_block.store(true, Ordering::Relaxed);
+            Ok(Bytes::from(vec![7; 17]))
+        }
+    });
+    let input = Box::pin(body(part_size).chain(tail));
+    let principal = user("a");
+    let ctx = context();
+    let mut upload = Box::pin(storage.upload(
+        &principal,
+        "abandoned-tail",
+        options(size as u64),
+        input,
+        &ctx,
+    ));
+    tokio::select! {
+        biased;
+        result = &mut upload => panic!("unexpected completion: {result:?}"),
+        _ = fake.part_started.notified() => {},
+    }
+    assert_eq!(*lock(&fake.part_sizes), [part_size, 17]);
+    assert_eq!(fake.calls.load(Ordering::Relaxed), 3);
+    {
+        let uploads = lock(&fake.uploads);
+        assert_eq!(uploads.len(), 1);
+        let accepted_parts = uploads.values().next().unwrap();
+        assert_eq!(accepted_parts.len(), 1);
+        assert_eq!(accepted_parts[0].len(), part_size);
+        assert!(accepted_parts[0].iter().all(|byte| *byte == 7));
+    }
+    let active = storage.snapshot();
+    assert_eq!(active.active_operations, 1);
+    assert_eq!(active.pending_multipart_uploads, 1);
+    assert!(active.reserved_buffer_bytes >= 2 * part_size);
+
+    drop(upload);
+    let abandoned = storage.snapshot();
+    assert_eq!(abandoned.active_operations, 0);
+    assert_eq!(abandoned.pending_multipart_uploads, 1);
+    assert_eq!(
+        abandoned.reserved_buffer_bytes,
+        active.reserved_buffer_bytes
+    );
+    assert_eq!(abandoned.uploaded_bytes, 0);
+    assert_eq!(fake.aborts.load(Ordering::Relaxed), 0);
+    assert!(lock(&fake.objects).is_empty());
+
+    storage.shutdown(&context()).await.unwrap();
+    assert_eq!(fake.aborts.load(Ordering::Relaxed), 1);
+    assert_eq!(fake.calls.load(Ordering::Relaxed), 3);
+    assert!(lock(&fake.uploads).is_empty());
+    assert!(lock(&fake.objects).is_empty());
+    let stopped = storage.snapshot();
+    assert_eq!(stopped.active_operations, 0);
+    assert_eq!(stopped.pending_multipart_uploads, 0);
+    assert_eq!(stopped.reserved_buffer_bytes, 0);
+    assert_eq!(stopped.uploaded_bytes, 0);
+}
+
+#[tokio::test]
 async fn initiation_cancellation_retains_id_before_postcheck_and_aborts() {
     let (storage, fake) = fixture(StoragePolicy::default());
     let cancellation = CancellationToken::new();

@@ -10,6 +10,13 @@ pointer, not a statement that it passed on the release candidate.
 
 ## What acceptance means
 
+The [PR #35 / #36 / #37 integration record](INTEGRATION-PRS-35-36-37.md)
+adds a fresh combined-candidate execution ledger, complete product-target
+classification and separately measured runtime evidence. The existing phase
+criteria below remain open; local native-service success does not replace
+Windows, hosted/Docker execution, production identity/IAM/networking, long
+deployment soak or product-owner release authorization.
+
 Keep four different decisions visible:
 
 1. **Implemented capability:** the feature inventory describes a bounded public

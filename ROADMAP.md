@@ -2,6 +2,18 @@
 
 **Current product targets:** [PRODUCT-TARGETS.md](docs/PRODUCT-TARGETS.md) defines the minimum 20% recurring consumer-infrastructure reduction for applicable comparable workloads, productivity and performance target levels, comparison lanes and evidence requirements. It supersedes the old 80% hypothesis for future assessment; historical records and CI gates remain intact. APIKit's own source size is not a reduction target.
 
+## Integration of PRs #35, #36 and #37
+
+The [combined candidate](docs/INTEGRATION-PRS-35-36-37.md) composes ADRs
+0029–0031 on the current main while preserving their histories and measurement
+artifacts. New regressions cover typed-policy routes with shared state/principal
+and request/task ownership, plus multipart tail cancellation and shutdown cleanup.
+Fresh source/performance reports assess this candidate; the production matrix and
+[complete target inventory](docs/verification/integration-pr-35-36-37-targets.json)
+retain missed, inconclusive and unverified outcomes. The source-reduction counts
+remain below the primary and advanced thresholds. No roadmap phase is closed and
+no new large module is introduced by integration.
+
 ## Developer and coding-agent ergonomics after PR #34
 
 [ADR 0030](docs/adr/0030-developer-agent-ergonomics.md) extends shared typed
