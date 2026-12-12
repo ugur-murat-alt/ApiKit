@@ -42,6 +42,12 @@ jobs:
           rm -rf target/contract-sdk
           mkdir -p target/contract-tools target/contract-sdk/contracts
           curl --fail --location --retry 2 --max-time 180 --output "$APIKIT_GENERATOR_JAR" https://repo.maven.apache.org/maven2/org/openapitools/openapi-generator-cli/7.20.0/openapi-generator-cli-7.20.0.jar
+          # Repository content pin for the official Maven artifact; this is
+          # not an upstream signature or a published Maven SHA-256 claim.
+          printf '%s  %s\n' '871e0155287a87b579ff31096b2d45b1f95a115edfe631411ec6cff4848d0f03' "$APIKIT_GENERATOR_JAR" | sha256sum --check
+          curl --fail --location --retry 2 --max-time 180 --output target/contract-tools/buf-1.76.0 https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Linux-x86_64
+          printf '%s\n' 'a5207dc47826c273d84ce310b803e802c44d5de7d00e999ab3f240905696a0b8  target/contract-tools/buf-1.76.0' | sha256sum --check
+          chmod +x target/contract-tools/buf-1.76.0
           chmod +x scripts/contract-tools/openapi-generator-cli
           printf '%s\n' "$GITHUB_WORKSPACE/scripts/contract-tools" >> "$GITHUB_PATH"
       - name: Build registry application once
@@ -75,6 +81,51 @@ jobs:
       - name: Exercise unchanged, additive and breaking fixtures with real oasdiff
         if: ${{ !cancelled() && steps.export.outcome == 'success' }}
         run: python3 scripts/contract-tools/check-gate.py --binary target/contract-sdk/quickstart --snapshot target/contract-sdk/contracts/quickstart.openapi.json
+      - name: Build the current generated gRPC registry fixture once
+        id: protobuf_build
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          cargo build --locked -p quickstart --example grpc --features grpc
+          cp target/debug/examples/grpc target/contract-sdk/grpc
+      - name: Export the actual generated registry descriptor
+        id: protobuf_export
+        if: ${{ !cancelled() && steps.protobuf_build.outcome == 'success' }}
+        run: target/contract-sdk/grpc contract protobuf --out target/contract-sdk/contracts/quickstart.protobuf.binpb --json > target/contract-sdk/contracts/protobuf-export.json
+      - name: Check committed generated protobuf descriptor drift
+        if: ${{ !cancelled() && steps.protobuf_export.outcome == 'success' }}
+        run: target/contract-sdk/grpc contract protobuf --out contracts/quickstart.protobuf.binpb --check --json
+      - name: Obtain the descriptor from the exact base revision
+        id: protobuf_baseline
+        if: ${{ !cancelled() && steps.protobuf_export.outcome == 'success' }}
+        shell: bash
+        run: |
+          git cat-file -e "${BASE_SHA}^{commit}"
+          if git cat-file -e "$BASE_SHA:contracts/quickstart.protobuf.binpb" 2>/dev/null; then
+            git show "$BASE_SHA:contracts/quickstart.protobuf.binpb" > target/contract-sdk/contracts/base.protobuf.binpb
+            printf '%s\n' 'kind=committed-descriptor' >> "$GITHUB_OUTPUT"
+          else
+            # Bootstrap only from the complete historical proto directory. Buf
+            # resolves all imports locally and fails if the scope is incomplete.
+            # A detached checkout also preserves inputs that historical
+            # export-ignore/export-subst attributes would alter in git archive.
+            git -c core.autocrlf=false worktree add --detach "$RUNNER_TEMP/apikit-protobuf-base" "$BASE_SHA"
+            trap 'git worktree remove --force "$RUNNER_TEMP/apikit-protobuf-base"' EXIT
+            (cd "$RUNNER_TEMP/apikit-protobuf-base/examples/quickstart/proto" && "$GITHUB_WORKSPACE/target/contract-tools/buf-1.76.0" build . --config '{"version":"v2"}' --as-file-descriptor-set --output "$GITHUB_WORKSPACE/target/contract-sdk/contracts/base.protobuf.binpb" --timeout 20s)
+            printf '%s\n' 'kind=exact-base-proto-source' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check native protobuf compatibility and real gate fixtures
+        if: ${{ !cancelled() && steps.protobuf_export.outcome == 'success' && steps.protobuf_baseline.outcome == 'success' }}
+        env:
+          PROTOBUF_BASELINE_KIND: ${{ steps.protobuf_baseline.outputs.kind }}
+        run: |
+          python3 scripts/contract-tools/check-protobuf.py \
+            --buf target/contract-tools/buf-1.76.0 \
+            --current target/contract-sdk/contracts/quickstart.protobuf.binpb \
+            --baseline target/contract-sdk/contracts/base.protobuf.binpb \
+            --current-source examples/quickstart/proto \
+            --baseline-kind "$PROTOBUF_BASELINE_KIND" \
+            --revision "$(git rev-parse HEAD)" --base-revision "$BASE_SHA" \
+            --output target/contract-sdk/contracts/protobuf-compatibility.json
       - name: Generate Rust and TypeScript clients from the registry
         id: generate
         if: ${{ !cancelled() && steps.export.outcome == 'success' }}

@@ -8,6 +8,29 @@ system was probed. This is a bounded source review, not certification or a claim
 that every vulnerability has been excluded. Exact CI evidence belongs in
 [VERIFICATION](../VERIFICATION.md).
 
+## Post-PR-34 production acceptance amendment (ADR 0031)
+
+Baseline `ee4dee40d00299459775b8f365f397d57842059f`; this amendment preserves
+the earlier source-review history. [Production readiness](PRODUCTION-READINESS.md)
+maps all phase criteria to executed evidence and remaining acceptance.
+
+The new defensive fixtures exercise native peer disconnect/response truncation,
+same-address service restart, owned TLS termination and uncertain mutation
+acknowledgement. A small PUT can commit before its receipt is found invalid;
+`OutcomeUnknown` now preserves this fact, matching multipart completion.
+Successful destination acknowledgement without persisted outbox settlement is
+also not successful durable delivery. Cleanup cancellation retains ownership;
+process death/orphan upload lifecycle and HA reconciliation remain deployment
+responsibilities. No new write retry, authorization policy or implicit rollback
+is introduced.
+
+The TLS fixture uses a temporary CA and owned loopback proxy/application; it
+does not accept a real deployment's ingress/issuer/IAM or native outbound TLS.
+Source packaging checks provenance and never authorize publishing. Fresh
+dependency audits, native compatibility tooling and exact candidate/platform
+results remain required; source presence is not a test result or certification.
+No third-party endpoint or production credentials are probed.
+
 ## Assets, actors and trust assumptions
 
 Assets are protected application data and effects; verified identity/tenant

@@ -1,5 +1,113 @@
 # APIKit verification
 
+## Production acceptance preparation — ADR 0031 (2026-12-12)
+
+Baseline: merged PR #34 main
+`ee4dee40d00299459775b8f365f397d57842059f`. Branch:
+`hardening/production-readiness-20261212`. These are local Linux results for
+the candidate working tree, **not** inherited PR #34 results or a successful
+remote candidate matrix. [The evidence ledger](docs/verification/production-2026-12-12.json)
+binds the tested changes and unchanged lockfiles to SHA-256, records tool
+versions, commands/results and retained raw-log hashes. The final PR records
+its commit and the clean-commit source archive/protobuf checks. No P0–P3 parent
+criterion or release exit gate is closed; see
+[PRODUCTION-READINESS](docs/PRODUCTION-READINESS.md) and
+[ADR 0031](docs/adr/0031-production-readiness.md).
+
+Environment: Linux x86_64/glibc 2.41; Rust/Cargo **1.95.0** for workspace tests,
+default/minimal checks and generated Rust SDK; **1.100.1** for formatting,
+strict Clippy and cargo-semver-checks 0.52.0. Cargo commands use `--locked`
+where supported, 3–4 build workers, disabled dev/test debug information and
+incremental compilation. Python 3.12.16, Python SSL OpenSSL 3.5.9,
+PostgreSQL 16.4 and Garage 2.6.0 own disposable loopback resources. No
+production endpoint or package registry is mutated.
+
+### Executed local gates
+
+| Command / gate | Observed result and scope |
+| --- | --- |
+| `cargo test --locked --workspace --all-targets --all-features` | **790 passed, 0 failed, 30 ignored**, across 97 test harnesses, including zero-test targets. Includes existing tenant/auth/authorization, report compatibility, macro UI, native codegen and composition regressions. |
+| `cargo check --locked --workspace --all-targets`; `cargo check --locked -p apikit --no-default-features` | Both passed on Rust 1.95.0. The full all-feature test above also compiled all workspace targets on that compiler. This does not cover the separate reference/benchmark MSRV jobs. |
+| `cargo fmt --all --check`; `cargo clippy --locked --workspace --all-targets --all-features -- -D warnings` | Both passed on Rust 1.100.1; no lint exemption added. |
+| `python3 scripts/check-grpc-feature-isolation.py` | All **23** resolved dependency graphs passed. This is not execution of the full independent feature-test matrix. |
+| Focused storage unit suite with `--features object-storage,outbox`; outbox runtime suite with `--features outbox` | **18/18** storage and **13/13** outbox runtime tests passed. These overlap the whole-workspace run and are not additional unique tests. |
+| `cargo test --locked -p apikit --all-features --test application_lifecycle --test outbound_http` | **9 + 13** passed, including actual peer disconnect, truncated response, outage/restart and permit/resource cleanup. |
+| `APIKIT_LIFECYCLE_SOAK_SECONDS=120 cargo test --locked -p apikit --test lifecycle_soak -- --ignored --nocapture` | **1/1** passed; requested 120 s, actual **120.004 s**, **1,417,072** request/error/cancellation cycles, 16 workers, cap 600,000 iterations/worker. Tracked work/capacity returned and resource stop occurred once. In-process ownership evidence, not RSS, real network load or production-duration acceptance. |
+| `python3 scripts/run-transport-tests.py --binary target/debug/quickstart --output <report>` | **47/47** owned HTTP/1 TLS/proxy checks passed, including 32 complete JSON exchanges, invalid certificate/hostname refusal, backend/proxy outage/restart and cleanup. Missing prerequisites and optimized Python return blocked/nonzero. This exercises Python/OpenSSL ingress around the real app, not APIKit outbound trust stores or deployment TLS. |
+| `python3 scripts/run-postgres-recovery-tests.py --allow-write --pg-bin <native-bin> --output <new-report-dir>` | **13/13 outbox + 5/5 SQL fixture tests**, existing outbox CLI acceptance and cleanup passed. PostgreSQL was stopped with `-m immediate` and restarted; native start time/PID changed, committed business/event data survived, the new fence increased and stale settlement failed. All three durability settings were on; **0 fixture schemas**, cluster stopped and data removed. Final helper run: 17.321 s including warm builds/setup. |
+| `python3 scripts/run-object-storage-tests.py --allow-write --tools-dir <pinned-tools>` | Final full run: **3/3 native S3 tests + 8/8 file API cases** passed, with **0 incomplete multipart uploads and 0 remaining objects** after cleanup. Garage stopped. Does not certify another provider, IAM/TLS or crash-time bucket lifecycle. |
+| Existing `verify-discovery.py`, `verify-jobs.py`, real CLI examples | Discovery/jobs scripts passed; gRPC **8/8**, realtime **5/5**, events **3/3** cases passed with zero skips/runtime errors. Actual signed webhook delivery passed. |
+| Existing actual-base OpenAPI and SDK tooling | oasdiff **1.42.0** found no incompatible delta; unchanged/additive/breaking controls passed. Generated Rust and TypeScript clients compiled and passed GET/list/create/read-back/404/409/422 against the **same owned API** via `verify-clients.py --allow-write`. OpenAPI and consumer locks remained unchanged. |
+| `scripts/contract-tools/check-protobuf.py` with native Buf **1.76.0** | Actual generated descriptor versus exact-base proto-built descriptor passed; source/registry equivalence passed in both directions; **six** native positive/negative controls passed, with exit 100 plus the expected rule required for incompatible changes. Detached baseline checkout produced the same descriptor bytes as the initially tested baseline. |
+| `scripts/security/check-policy.py`; cargo-audit **0.23.0** on every committed lock | Policy passed; all **five** lockfiles passed with **0 advisories and 0 audit warnings**, fresh RustSec database `9af89d8dc6de67777f9d58b78106c8add835ea2b` (1,641 advisories, last update 2026-12-11). No ignore added. |
+| cargo-deny **0.22.3**, all features, workspace and orders reference | Advisories/licenses/bans/sources passed for both manifests. Existing duplicate-version warnings remain (24 workspace, 13 reference), plus one unused exact tiny-keccak license exception warning in the reference graph. The owner's existing tiny-keccak 2.0.2 CC0 permission is unchanged; distribution notices remain required. |
+| cargo-semver-checks **0.52.0**, `--baseline-rev ee4dee40d00299459775b8f365f397d57842059f --all-features --release-type patch` | Each of **apikit, apikit-cli, apikit-core** completed: **235 checks passed, 44 tool checks skipped**, no SemVer update required. CLI/core completed in separate retries after the disk failure recorded below. No version bump, ignore or gate relaxation. |
+| `python3 -m unittest discover -s scripts/release -p 'test_*.py' -v` | **10/10** source integrity/determinism/refusal controls passed. Python/zlib 3.12.16/1.3.2 and Git 2.56.1; actual clean-commit archive digests belong to the final PR. No Cargo registry package or binary/signature claim. |
+| `python3 scripts/tests/test_postgres_recovery.py` | **4/4** passed: TERM-ignoring grandchild removal after leader exit, failed graceful stop retained after force cleanup, test-cleanup exception still tears down DB/preserves original exit, and optimized-Python refusal/child assertions. No database is started by these controls. |
+
+The **30 ignored Rust tests are not counted as passing** by the broad run.
+Separate opt-in runs above executed **22 of those 30**: 13 outbox, five SQL
+fixture, three S3 and one soak test. The remaining **eight** were not run in
+this session: five Redis/Valkey service tests, the separate PostgreSQL smoke
+and transaction tests, and the MySQL transaction test. The eight file API
+cases and Python/CLI controls are separate from that Rust ignored-test count.
+
+The local generated-client lane used OpenAPI Generator 7.20.0, Java
+21.0.13.1, Node 24.24.0 and TypeScript 5.9.3. CI's Java 17/Node 22 combination
+remains unverified for this candidate. The generator JAR was checked against
+the official Maven SHA-1 and its exact SHA-256 is now pinned in the workflow;
+that repository content pin is not an upstream signature claim. Buf and
+oasdiff native assets were checked against their official release digests.
+
+### Failures retained and resolved
+
+- **Runtime defect:** before the small-PUT receipt fix, the storage suite had
+  **17 passed / 1 failed**: the committed-object fake returned invalid metadata,
+  but the result was `Integrity` rather than `OutcomeUnknown`. The same
+  regression passed after using the existing post-dispatch mutation mapping;
+  the final suite passed all 18. No new write retry or success accounting.
+- **Real PostgreSQL test race:** the first native outbox suite had **12 passed /
+  1 failed** when the expiry test immediately reused a row after transaction
+  drop. SQLx queues rollback asynchronously, so `SKIP LOCKED` could correctly
+  return no row. Independent variants now use separate fixtures; lease expiry,
+  row-lock wait and stale-fence assertions remain. The final 13-test suite,
+  real process restart and all cleanup passed. An intermediate Rust borrow
+  scope compile error was corrected before the final workspace run.
+- **Fixture setup failures:** initial PostgreSQL Unix-socket creation was denied
+  by the environment, so the owned cluster explicitly uses numeric loopback
+  TCP. Initial expired-certificate generation was rejected by native OpenSSL;
+  the fixture now uses explicit past dates with `openssl ca`. These failed
+  attempts are not successful transport/database checks.
+- **Storage/compatibility environment failures:** the first full S3 attempt
+  passed native tests but its API example build ran out of disk; no successful
+  full cleanup was asserted for that attempt. The initial SemVer run completed
+  apikit, then CLI baseline/core builds failed with `No space left on device`.
+  Only this task's completed reproducible build caches were removed. The full
+  S3 run and separate CLI/core SemVer retries then passed with unchanged gates.
+
+### Explicitly unverified / release-blocking
+
+Candidate remote CI is intentionally budget-skipped; Linux default/stable
+independent feature tests, Windows, separate benchmark/reference MSRV/runtime
+acceptance and CI's pinned Java/Node combination remain required. The passing
+local all-feature/MSRV lane cannot silently replace them. Existing CI jobs and
+quality thresholds are retained; fast source/process controls, the Linux TLS
+fixture and native Buf steps reuse existing jobs. No recurring load job or
+new matrix is added.
+
+Real production ingress/proxy/TLS/mTLS/HTTP2, issuer/JWKS/secret rotation,
+permissions/IAM, application/outbox-worker process death, HA/failover/host or
+power loss, native provider orphan cleanup and representative long-duration
+load with process resource accounting remain open. PostgreSQL process-crash
+recovery and Garage fixture cleanup above do not prove those wider claims.
+
+Native Cargo package/dependency-resolution rehearsal, independently reproducible
+distribution artifacts, notices, signing/provenance, package/version/support
+decisions and explicit owner approval remain open. All 14 tracked Cargo
+packages keep `publish = false`; package versions, dependency/consumer locks,
+MSRV and product licenses are unchanged. No tag, release, publication,
+deployment or merge is authorized by these results.
+
 ## Integrated ADRs 0026–0028 (2026-12-12)
 
 The integration joins main `e07133b`, #31 `84b8867`, #32 `8f31d5e` and

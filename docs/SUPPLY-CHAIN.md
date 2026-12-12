@@ -1,5 +1,23 @@
 # Dependency, compiler and CI policy
 
+## Post-PR-34 acceptance tooling
+
+ADR 0031 adds no product dependency, feature default or lockfile change. Native
+protobuf compatibility uses Buf **1.76.0**, SHA-256-pinned to the official Linux
+x86-64 release asset, in the existing contract job. The gate checks the binary
+digest and reported version before execution and retains native failure output.
+The existing OpenAPI Generator **7.20.0** Maven JAR now also has a repository
+SHA-256 content pin. Its official Maven bytes were checked against the upstream
+SHA-1; the SHA-256 is a repository pin, not a claim that Maven publishes that
+digest or an upstream signature. No new workflow/job, advisory ignore, license
+exception or publish capability is introduced.
+
+Unpublished source-candidate preparation and native TLS/PostgreSQL fixtures
+are explicit test/review tools. Their provenance, limits and current execution
+belong to [VERIFICATION](../VERIFICATION.md) and
+[PRODUCTION-READINESS](PRODUCTION-READINESS.md); they do not certify a deployed
+service or satisfy registry/binary signing requirements.
+
 This policy applies to the members of the product workspace, the composed
 orders/inventory reference workspace, and their committed dependency resolution.
 All tracked Rust lockfiles, including benchmark and both SDK consumer locks, are

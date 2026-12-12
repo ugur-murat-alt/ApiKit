@@ -1,5 +1,20 @@
 # Feature inventory
 
+## Production acceptance after PR #34 (ADR 0031)
+
+[Production readiness](PRODUCTION-READINESS.md) maps every open P0–P3 criterion
+to evidence and unresolved acceptance. Added native socket disconnect/restart,
+owned TLS proxy and uncertain storage/outbox settlement regressions reuse
+existing runtime owners. A small PUT's invalid post-dispatch receipt now stays
+`OutcomeUnknown`, matching multipart behavior; it is not retried automatically.
+
+Actual-base native protobuf compatibility complements current descriptor drift.
+Unpublished source-candidate preparation verifies a clean exact Git tree,
+normalized metadata and SHA-256 inventory; registry release, native binary
+reproducibility and signing remain open. Feature defaults, public signatures,
+dependency pins and CLI report v1 are unchanged. Execution is recorded in
+[VERIFICATION](../VERIFICATION.md); no phase or production gate is closed.
+
 ## Transactional outbox after PR #30 (ADR 0026)
 
 Default-disabled `outbox` and `outbox-postgres` add typed delivery records, an
