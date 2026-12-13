@@ -399,3 +399,23 @@ cleanup through an owned HTTP/2 loopback connection. Native gRPC status remains
 distinct from HTTP status in reports. `tonic-prost-build` generates Rust source;
 APIKit does not implement a protocol engine, separate lifecycle or SDK compiler.
 See [GRPC](GRPC.md) and [ADR 0023](adr/0023-grpc-transport.md).
+
+## Managed byte composition (E2)
+
+The optional HTTP byte path uses the canonical route Contract and the existing
+request coordinator. After verified auth/authz, one shared ByteCapacity admits
+the full declared request/response buffer windows and transfer slots against
+global and issuer-qualified tenant budgets. Directional native body wrappers
+reserve before polling and couple compact Bytes ownership to those windows.
+The installed OperationContext remains authoritative even for a native request
+Body that escapes its handler. ManagedBody alone owns response completion and
+the original lease; no detached stream worker or second runtime exists.
+
+Schema validation recognizes only declared managed byte success responses and
+still validates ordinary problem envelopes. Configuration rejects replay/cache
+policies and conflicting representation metadata. The existing realtime owner
+adds explicit JSON/opaque-binary codecs and a separate shared connection/byte
+pool. Native HTTP chunks, WebSocket messages, textual SSE and protobuf/gRPC
+remain distinct framing contracts. Logical quotas are not OS/native/allocator
+RSS bounds. [E2](E2-BYTE-STREAMS.md) specifies exact ownership, slow-peer limits,
+identity lifetime and future transform boundaries.

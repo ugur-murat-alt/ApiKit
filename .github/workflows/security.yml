@@ -101,7 +101,11 @@ jobs:
       - name: Verify minimal facade on the declared MSRV
         run: cargo check --locked -p apikit --no-default-features
       - name: Verify standalone byte streams on the declared MSRV
-        run: cargo check --locked -p apikit --all-targets --no-default-features --features byte-streams
+        run: |
+          cargo check --locked -p apikit --all-targets --no-default-features --features byte-streams
+          cargo check --locked -p apikit-cli --all-targets --no-default-features --features byte-streams
+      - name: Verify composed binary WebSocket on the declared MSRV
+        run: cargo check --locked -p apikit --all-targets --no-default-features --features byte-streams,websocket,auth-api-key
       - name: Verify every workspace target and optional adapter on the MSRV
         run: cargo check --locked --workspace --all-targets --all-features
       - name: Verify the reference workspace on the declared MSRV
@@ -134,8 +138,17 @@ jobs:
         with:
           tool: cargo-semver-checks@0.52.0
           fallback: none
-      - name: Check library API compatibility against the actual PR base
+      - name: Verify exact API disposition failure cases
+        run: python3 scripts/security/test_api_disposition.py
+      - name: Compare the actual PR base and verify the reviewed API disposition
         shell: bash
         run: |
           git cat-file -e "${BASE_SHA}^{commit}"
-          cargo semver-checks --baseline-rev "$BASE_SHA" --all-features --release-type patch -p apikit-core -p apikit -p apikit-cli
+          python3 scripts/security/check-api-disposition.py --base-sha "$BASE_SHA"
+      - name: Retain native compatibility findings and the separate disposition
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: public-api-evidence
+          path: target/api-disposition
+          if-no-files-found: error

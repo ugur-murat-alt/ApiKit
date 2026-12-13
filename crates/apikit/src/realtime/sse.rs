@@ -86,7 +86,9 @@ where
                         context: admission.context.clone(),
                         policy: admission.policy.clone(),
                         activity: activity.clone(),
-                        marker: PhantomData,
+                        window: Arc::downgrade(&admission.lease.window),
+                        encode: encode_json::<O>,
+                        encoded_size: |_| None,
                     },
                     context: admission.context.clone(),
                 };
@@ -157,7 +159,15 @@ where
                         .map(|metrics| metrics.sent.start());
                     // Native Axum formats fields. Metadata was bounded and checked
                     // before enqueue; JSON data contains escaped newlines.
-                    let mut event = Event::default().data(message.data);
+                    let data = match message.data {
+                        WireData::Text(data) => data,
+                        #[cfg(all(feature = "websocket", feature = "byte-streams"))]
+                        WireData::Binary(_) => {
+                            state.end(Err(ConnectionError::InvalidMessage));
+                            return None;
+                        }
+                    };
+                    let mut event = Event::default().data(data);
                     if let Some(name) = message.event {
                         event = event.event(name);
                     }

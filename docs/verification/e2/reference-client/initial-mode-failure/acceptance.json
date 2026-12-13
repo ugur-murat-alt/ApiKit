@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "status": "failed",
+  "steps": [
+    {
+      "name": "check",
+      "arguments": [
+        "check",
+        "--json"
+      ],
+      "status": "passed",
+      "exit_code": 0
+    },
+    {
+      "name": "discover",
+      "arguments": [
+        "discover",
+        "--json"
+      ],
+      "status": "passed",
+      "exit_code": 0
+    },
+    {
+      "name": "in-process",
+      "arguments": [
+        "test",
+        "--all",
+        "--allow-write",
+        "--json"
+      ],
+      "status": "running",
+      "exit_code": 2
+    }
+  ],
+  "binary_sha256": "be2d56201c20361e52158c4bd06fa570c7bb4f6c7cd17d9386587e25c9dcc9a7",
+  "client_sha256": "3642c7c9af7590fc2ccd3369175f84301c594259ec9d3f52a014fafceed725c6",
+  "online_revocation": false,
+  "tls_deployment_acceptance": false,
+  "error": "in-process failed with exit 2"
+}

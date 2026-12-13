@@ -26,7 +26,7 @@ pub mod validation;
 pub use exchange::{RealtimeExchange, RealtimeSuite};
 #[cfg(feature = "grpc")]
 pub use grpc::{GrpcExchange, GrpcReport};
-pub use inputs::{HeaderSource, RequestSpec};
+pub use inputs::{ByteBody, HeaderSource, RequestSpec};
 pub use live::LiveTarget;
 pub use report::{
     CaseReport, CaseResult, DetailedTestReport, StepReport, TestReport, REPORT_VERSION,
@@ -112,11 +112,17 @@ enum Command {
 
 #[derive(Args, Debug, Default)]
 struct RequestArgs {
-    #[arg(long, conflicts_with = "raw_body")]
+    #[arg(long, conflicts_with_all = ["raw_body", "byte_body"])]
     body: Option<PathBuf>,
     /// Raw body file, including intentionally malformed JSON for negative tests.
-    #[arg(long, conflicts_with = "body")]
+    #[arg(long, conflicts_with_all = ["body", "byte_body"])]
     raw_body: Option<PathBuf>,
+    /// Opaque octet file (bounded to 2 MiB), sent in chunks of at most 64 KiB.
+    #[arg(long, conflicts_with_all = ["body", "raw_body"])]
+    byte_body: Option<PathBuf>,
+    /// Send the byte file without a declared length, using native HTTP framing.
+    #[arg(long, requires = "byte_body")]
+    unknown_byte_length: bool,
     #[arg(short = 'H', long = "header", value_name = "NAME=VALUE")]
     headers: Vec<String>,
     #[arg(long = "header-env", value_name = "NAME=ENV")]
@@ -819,6 +825,12 @@ fn request_spec(method: String, path: String, args: RequestArgs) -> Result<Reque
                 .map_err(|_| "raw body must be UTF-8")?,
         );
     }
+    if let Some(path) = args.byte_body {
+        let bytes = inputs::read_bounded(&path)?;
+        let mut body = ByteBody::new(bytes.chunks(64 * 1024).map(<[u8]>::to_vec).collect());
+        body.known_length = !args.unknown_byte_length;
+        request.byte_body = Some(body);
+    }
     Ok(request)
 }
 
@@ -1023,6 +1035,7 @@ async fn test(
     let suite_mode = args.all || args.list || !args.cases.is_empty();
     let request_options = args.request.body.is_some()
         || args.request.raw_body.is_some()
+        || args.request.byte_body.is_some()
         || !args.request.headers.is_empty()
         || !args.request.header_env.is_empty()
         || args.request.bearer_env.is_some()

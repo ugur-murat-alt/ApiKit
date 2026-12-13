@@ -13,8 +13,7 @@ use axum::http::{header, HeaderMap, StatusCode, Uri};
 use serde::Serialize;
 use std::{
     io::{self, Write},
-    marker::PhantomData,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, Weak},
     time::{Duration, SystemTime},
 };
 use tokio::{
@@ -23,14 +22,21 @@ use tokio::{
 };
 use tokio_util::sync::CancellationToken;
 
+mod capacity;
+pub(crate) use capacity::ConnectionCapacity;
+pub use capacity::RealtimeCapacity;
+use capacity::{ByteReservation, ByteWindow};
+
 #[cfg(feature = "sse")]
 pub(crate) mod sse;
 #[cfg(feature = "websocket")]
 pub(crate) mod websocket;
 #[cfg(feature = "sse")]
 pub use sse::SseConnection;
+#[cfg(all(feature = "websocket", feature = "byte-streams"))]
+pub use websocket::BinaryWebSocketConnection;
 #[cfg(feature = "websocket")]
-pub use websocket::WebSocketConnection;
+pub use websocket::{WebSocketCodec, WebSocketConnection};
 
 /// Independent bounds for a registered realtime route.
 ///
@@ -48,6 +54,8 @@ pub struct ConnectionPolicy {
     pub send_timeout: Duration,
     pub queue_capacity: usize,
     pub max_message_bytes: usize,
+    /// Encoded queued/retained bytes shared by both directions of one connection.
+    pub max_buffered_bytes: usize,
     pub allowed_origins: Vec<String>,
 }
 
@@ -62,6 +70,7 @@ impl Default for ConnectionPolicy {
             send_timeout: Duration::from_secs(5),
             queue_capacity: 32,
             max_message_bytes: 64 * 1024,
+            max_buffered_bytes: 4 * 1024 * 1024,
             allowed_origins: Vec::new(),
         }
     }
@@ -100,6 +109,8 @@ impl ConnectionPolicy {
             || self.queue_capacity > 1024
             || self.max_message_bytes == 0
             || self.max_message_bytes > 16 * 1024 * 1024
+            || self.max_buffered_bytes < self.max_message_bytes
+            || self.max_buffered_bytes > 64 * 1024 * 1024
             || self
                 .queue_capacity
                 .checked_mul(self.max_message_bytes)
@@ -134,7 +145,7 @@ pub enum ConnectionError {
     Backpressure,
     #[error("message exceeds the configured bound")]
     MessageTooLarge,
-    #[error("message does not match the typed JSON contract")]
+    #[error("message does not match the declared codec contract")]
     InvalidMessage,
     #[error("message serialization failed")]
     Serialization,
@@ -302,17 +313,35 @@ struct ConnectionMetrics {
 pub(crate) struct ConnectionRuntime {
     policy: Arc<ConnectionPolicy>,
     slots: Arc<Semaphore>,
+    capacity: Arc<ConnectionCapacity>,
     drain: CancellationToken,
     metrics: Option<ConnectionMetrics>,
     route: Arc<str>,
 }
 
 impl ConnectionRuntime {
+    #[cfg(test)]
     pub(crate) fn new(
         policy: ConnectionPolicy,
         drain: CancellationToken,
         metrics: Option<&Metrics>,
         route: &str,
+    ) -> Result<Self, AppError> {
+        Self::with_capacity(
+            policy,
+            drain,
+            metrics,
+            route,
+            Arc::new(ConnectionCapacity::new(RealtimeCapacity::default())?),
+        )
+    }
+
+    pub(crate) fn with_capacity(
+        policy: ConnectionPolicy,
+        drain: CancellationToken,
+        metrics: Option<&Metrics>,
+        route: &str,
+        capacity: Arc<ConnectionCapacity>,
     ) -> Result<Self, AppError> {
         policy.check()?;
         let metric_handles = metrics
@@ -331,6 +360,7 @@ impl ConnectionRuntime {
             .map_err(|error| AppError::Invalid(format!("realtime metrics: {error}")))?;
         Ok(Self {
             slots: Arc::new(Semaphore::new(policy.max_connections)),
+            capacity,
             policy: Arc::new(policy),
             drain,
             metrics: metric_handles,
@@ -432,9 +462,14 @@ impl ConnectionRuntime {
                 "The connection credential has expired.",
             ));
         }
+        let window = match self.capacity.admit(context.principal(), &self.policy) {
+            Ok(window) => window,
+            Err(_) => return Err(reject(observation)),
+        };
         Ok(ConnectionAdmission {
             lease: Arc::new(ConnectionLease {
                 _permit: permit,
+                window,
                 context: context.clone(),
                 observation: Mutex::new(observation),
                 outcome: Mutex::new(None),
@@ -451,6 +486,7 @@ impl ConnectionRuntime {
 
 struct ConnectionLease {
     _permit: OwnedSemaphorePermit,
+    window: Arc<ByteWindow>,
     context: ConnectionContext,
     observation: Mutex<Option<OperationObservation>>,
     outcome: Mutex<Option<OperationOutcome>>,
@@ -517,6 +553,7 @@ impl ConnectionAdmission {
             *outcome = Some(next);
         }
         if let Err(error) = result {
+            self.context.fail(error);
             tracing::debug!(code = error.code(), "realtime_connection_closed");
         }
     }
@@ -552,10 +589,27 @@ impl Connected {
     }
 }
 
+enum WireData {
+    Text(String),
+    #[cfg(all(feature = "websocket", feature = "byte-streams"))]
+    Binary(axum::body::Bytes),
+}
+
+impl WireData {
+    fn len(&self) -> usize {
+        match self {
+            Self::Text(data) => data.len(),
+            #[cfg(all(feature = "websocket", feature = "byte-streams"))]
+            Self::Binary(data) => data.len(),
+        }
+    }
+}
+
 struct Outbound {
-    data: String,
+    data: WireData,
     event: Option<String>,
     id: Option<String>,
+    _reservation: ByteReservation,
 }
 
 #[derive(Clone)]
@@ -591,7 +645,9 @@ pub struct MessageSender<T> {
     context: ConnectionContext,
     policy: Arc<ConnectionPolicy>,
     activity: Activity,
-    marker: PhantomData<fn(T)>,
+    window: Weak<ByteWindow>,
+    encode: fn(&T, usize) -> Result<WireData, ConnectionError>,
+    encoded_size: fn(&T) -> Option<usize>,
 }
 
 impl<T> Clone for MessageSender<T> {
@@ -601,12 +657,14 @@ impl<T> Clone for MessageSender<T> {
             context: self.context.clone(),
             policy: self.policy.clone(),
             activity: self.activity.clone(),
-            marker: PhantomData,
+            window: self.window.clone(),
+            encode: self.encode,
+            encoded_size: self.encoded_size,
         }
     }
 }
 
-impl<T: Serialize + Send> MessageSender<T> {
+impl<T: Send> MessageSender<T> {
     pub async fn send(&self, value: T) -> Result<(), ConnectionError> {
         self.enqueue(value, None, None).await
     }
@@ -649,9 +707,40 @@ impl<T: Serialize + Send> MessageSender<T> {
             .max_message_bytes
             .checked_sub(overhead)
             .ok_or(ConnectionError::MessageTooLarge)?;
-        let data = encode(&value, limit)?;
+        let reserved_bytes = match (self.encoded_size)(&value) {
+            Some(bytes) if bytes > limit => return Err(ConnectionError::MessageTooLarge),
+            Some(bytes) => bytes + overhead,
+            None => self.policy.max_message_bytes,
+        };
+        let window = self.window.upgrade().ok_or(ConnectionError::Closed)?;
+        let mut reservation = tokio::select! {
+            biased;
+            _ = self.context.cancellation.cancelled() => return Err(self.context.cancellation_error()),
+            result = tokio::time::timeout_at(deadline, window.reserve(reserved_bytes)) => {
+                match result {
+                    Ok(result) => result?,
+                    Err(_) => {
+                        let error = if Instant::now() >= self.context.deadline {
+                            ConnectionError::Expired
+                        } else {
+                            ConnectionError::Backpressure
+                        };
+                        self.context.fail(error);
+                        return Err(error);
+                    }
+                }
+            }
+        };
         self.context.check()?;
-        permit.send(Outbound { data, event, id });
+        let data = (self.encode)(&value, limit)?;
+        reservation.shrink_to(data.len() + overhead);
+        self.context.check()?;
+        permit.send(Outbound {
+            data,
+            event,
+            id,
+            _reservation: reservation,
+        });
         self.activity.touch();
         Ok(())
     }
@@ -734,6 +823,10 @@ fn encode(value: &impl Serialize, limit: usize) -> Result<String, ConnectionErro
         });
     }
     String::from_utf8(writer.bytes).map_err(|_| ConnectionError::Serialization)
+}
+
+fn encode_json<T: Serialize>(value: &T, limit: usize) -> Result<WireData, ConnectionError> {
+    encode(value, limit).map(WireData::Text)
 }
 
 fn capacity_error() -> ApiError {
@@ -864,7 +957,9 @@ mod tests {
             context: admission.context.clone(),
             policy: admission.policy.clone(),
             activity: Activity::new(),
-            marker: PhantomData,
+            window: Arc::downgrade(&admission.lease.window),
+            encode: encode_json::<u8>,
+            encoded_size: |_| None,
         };
         sender.send(1_u8).await.unwrap();
         assert_eq!(sender.send(2_u8).await, Err(ConnectionError::Backpressure));

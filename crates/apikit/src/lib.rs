@@ -66,7 +66,8 @@ pub use axum;
 pub use composition::CacheAsideConfig;
 pub use composition::Infrastructure;
 pub use contract::{
-    problem_schema, ApiVersion, Contract, Deprecation, ResponseContract, SecurityScheme,
+    problem_schema, ApiVersion, ByteStreamContract, Contract, Deprecation, ResponseContract,
+    SecurityScheme,
 };
 pub use cors::CorsPolicy;
 pub use endpoint::*;

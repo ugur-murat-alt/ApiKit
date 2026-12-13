@@ -2663,3 +2663,19 @@ Initial source gate [run 48424943221](https://github.com/ugur-murat-alt/ApiKit/a
 ## Endpoint macro branch verification
 
 Source changes target integrated main `f2a9be87e19bfea76768e1636e1e5b45ac4b858b`. No local Cargo build/check/test/clippy was run for this slice. Rust/Cargo/rustfmt are unavailable in the authoring environment. Initial [CI run 48425079258](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48425079258) failed the lock and formatting gates; downstream tests were skipped. The correction artifact SHA-256 `de7dddfd15d5a9b867618651b97259c478d68bb4ce232774e3c0912ba2503812` matched GitHub's reported digest. Cargo-generated lockfile and all eight formatted files were committed with exact artifact Git blob SHA matches. No source gate was weakened. Follow-up [48425584013](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48425584013) verified the corrected `50a3f72` source and passed all eight jobs. A combined revision still requires independent execution.
+
+## E2 continuation: managed HTTP bytes and binary WebSocket
+
+PR #45 continues from `225f1c6c70c892e710e4d3bef80ecc4bd883c720` against actual
+base `b95b3f4372f46bc644dabfaf5ce5ee7d75cf9163`. This continuation has real
+Git/Cargo, stable 1.100.1 and MSRV1.95.0 execution; the earlier environment
+blocker is retained as historical context, not the state of this run.
+
+The dedicated [E2 verification record](docs/verification/e2/README.md) links
+native build/lock/feature tests, final HTTP/realtime lifecycle acceptance,
+real authorized HTTP/1.1/HTTP2/WS reference and CLI results, retained failed
+attempts, exact actual-base API incompatibility disposition, and matched
+performance/idle observations. Local Linux evidence and hosted Windows/final
+commit CI are distinguished. Online revocation, generated streaming SDKs,
+content transforms and deployment performance/reliability acceptance are not
+claimed. No merge, release or licensing decision follows from these results.

@@ -1,0 +1,400 @@
+{
+  "schema_version": 1,
+  "scope": "Observed local Linux gates on the evolving E2 working tree; not a hosted-CI or final-commit claim. Final source checks are retained separately.",
+  "recorded_head": "225f1c6c70c892e710e4d3bef80ecc4bd883c720",
+  "dirty_worktree": true,
+  "toolchains": {
+    "stable": {
+      "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+      "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)"
+    },
+    "msrv": {
+      "rustc": "rustc 1.95.0 (59807616e 2026-04-14)",
+      "cargo": "cargo 1.95.0 (f2d3ce0bd 2026-03-21)"
+    }
+  },
+  "host": "x86_64-unknown-linux-gnu",
+  "git": "git version 2.56.1",
+  "build_environment": {
+    "CARGO_PROFILE_DEV_DEBUG": "0",
+    "CARGO_PROFILE_TEST_DEBUG": "0",
+    "CARGO_BUILD_JOBS": "2",
+    "CARGO_INCREMENTAL": "0"
+  },
+  "checks": [
+    {
+      "name": "initial-format",
+      "command": [
+        "cargo",
+        "fmt",
+        "--all",
+        "--check"
+      ],
+      "exit_code": 0,
+      "log": "initial-rustfmt.log"
+    },
+    {
+      "name": "initial-developer-lock",
+      "command": [
+        "cargo",
+        "update",
+        "--workspace",
+        "--locked",
+        "--manifest-path",
+        "examples/developer-productivity/Cargo.toml"
+      ],
+      "exit_code": 101,
+      "log": "initial-developer-lock.log",
+      "disposition": "Cargo genuinely regenerated the graph; subsequent locked check passed."
+    },
+    {
+      "name": "root-lock",
+      "command": [
+        "cargo",
+        "update",
+        "--workspace",
+        "--locked",
+        "--manifest-path",
+        "Cargo.toml"
+      ],
+      "exit_code": 0,
+      "log": "final-root-lock.log"
+    },
+    {
+      "name": "orders-lock",
+      "command": [
+        "cargo",
+        "update",
+        "--workspace",
+        "--locked",
+        "--manifest-path",
+        "examples/orders-inventory/Cargo.toml"
+      ],
+      "exit_code": 0,
+      "log": "final-orders-lock.log"
+    },
+    {
+      "name": "developer-lock",
+      "command": [
+        "cargo",
+        "update",
+        "--workspace",
+        "--locked",
+        "--manifest-path",
+        "examples/developer-productivity/Cargo.toml"
+      ],
+      "exit_code": 0,
+      "log": "final-developer-lock.log"
+    },
+    {
+      "name": "benchmark-lock",
+      "command": [
+        "cargo",
+        "update",
+        "--workspace",
+        "--locked",
+        "--manifest-path",
+        "benchmarks/Cargo.toml"
+      ],
+      "exit_code": 0,
+      "log": "final-benchmark-lock.log"
+    },
+    {
+      "name": "feature-isolation",
+      "command": [
+        "python3",
+        "scripts/check-grpc-feature-isolation.py"
+      ],
+      "exit_code": 0,
+      "log": "final-feature-isolation.log",
+      "resolved_graphs": 27
+    },
+    {
+      "name": "default-tests-initial-attempt",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--workspace",
+        "--all-targets"
+      ],
+      "exit_code": 130,
+      "log": "final-default-tests.log",
+      "disposition": "Explicitly interrupted before exhausting the shared workspace disk; retained without claiming success."
+    },
+    {
+      "name": "default-tests",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--workspace",
+        "--all-targets"
+      ],
+      "exit_code": 0,
+      "log": "final-default-tests-retry.log",
+      "passed": 466,
+      "failed": 0,
+      "ignored": 1,
+      "test_binaries": 106
+    },
+    {
+      "name": "all-features-clippy",
+      "command": [
+        "cargo",
+        "clippy",
+        "--locked",
+        "--workspace",
+        "--all-targets",
+        "--all-features",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit_code": 0,
+      "log": "final-all-features-clippy.log"
+    },
+    {
+      "name": "msrv-byte-streams",
+      "command": [
+        "cargo",
+        "+1.95.0",
+        "check",
+        "--locked",
+        "-p",
+        "apikit",
+        "--all-targets",
+        "--no-default-features",
+        "--features",
+        "byte-streams"
+      ],
+      "exit_code": 0,
+      "log": "final-msrv-byte-streams.log"
+    },
+    {
+      "name": "msrv-byte-websocket",
+      "command": [
+        "cargo",
+        "+1.95.0",
+        "check",
+        "--locked",
+        "-p",
+        "apikit",
+        "--all-targets",
+        "--no-default-features",
+        "--features",
+        "byte-streams,websocket,auth-api-key"
+      ],
+      "exit_code": 0,
+      "log": "final-msrv-byte-websocket.log"
+    },
+    {
+      "name": "msrv-cli-byte",
+      "command": [
+        "cargo",
+        "+1.95.0",
+        "check",
+        "--locked",
+        "-p",
+        "apikit-cli",
+        "--all-targets",
+        "--no-default-features",
+        "--features",
+        "byte-streams"
+      ],
+      "exit_code": 0,
+      "log": "final-msrv-cli-byte.log"
+    },
+    {
+      "name": "benchmark-python-tests",
+      "command": [
+        "python3",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "benchmarks",
+        "-p",
+        "test_*.py"
+      ],
+      "exit_code": 0,
+      "log": "benchmark-source-tests.log",
+      "passed": 84
+    },
+    {
+      "name": "frozen-msrv-byte-streams",
+      "command": [
+        "cargo",
+        "+1.95.0",
+        "check",
+        "--locked",
+        "-p",
+        "apikit",
+        "--all-targets",
+        "--no-default-features",
+        "--features",
+        "byte-streams"
+      ],
+      "exit_code": 0,
+      "log": "frozen-msrv-byte-streams.log",
+      "source_stage": "After the final empty-body lease correction and source freeze."
+    },
+    {
+      "name": "frozen-msrv-byte-websocket",
+      "command": [
+        "cargo",
+        "+1.95.0",
+        "check",
+        "--locked",
+        "-p",
+        "apikit",
+        "--all-targets",
+        "--no-default-features",
+        "--features",
+        "byte-streams,websocket,auth-api-key"
+      ],
+      "exit_code": 0,
+      "log": "frozen-msrv-byte-websocket.log",
+      "source_stage": "After the final empty-body lease correction and source freeze."
+    },
+    {
+      "name": "frozen-msrv-cli-byte",
+      "command": [
+        "cargo",
+        "+1.95.0",
+        "check",
+        "--locked",
+        "-p",
+        "apikit-cli",
+        "--all-targets",
+        "--no-default-features",
+        "--features",
+        "byte-streams"
+      ],
+      "exit_code": 0,
+      "log": "frozen-msrv-cli-byte.log",
+      "source_stage": "After the final empty-body lease correction and source freeze."
+    },
+    {
+      "name": "all-features-tests",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--workspace",
+        "--all-targets",
+        "--all-features"
+      ],
+      "exit_code": 0,
+      "log": "final-all-features-tests.log",
+      "passed": 888,
+      "failed": 0,
+      "ignored": 43,
+      "test_binaries": 117,
+      "ignored_cases": [
+        "test integrations::redis::tests::redis_service_isolation_expiry_and_disconnect_recovery ... ignored, requires explicitly provisioned isolated Redis or Valkey service",
+        "test integrations::redis::tests::redis_service_layered_cache_consistency ... ignored, requires explicitly provisioned isolated Redis or Valkey service",
+        "test integrations::redis_coordination::tests::redis_service_coordination_atomic_claim_capacity_and_expiry ... ignored, requires explicitly provisioned isolated Redis or Valkey service",
+        "test integrations::redis_coordination::tests::redis_service_idempotency_replay_uncertainty_and_tenant_isolation ... ignored, requires explicitly provisioned isolated Redis or Valkey service",
+        "test integrations::redis_coordination::tests::redis_service_rate_quota_is_shared_across_independent_handles ... ignored, requires explicitly provisioned isolated Redis or Valkey service",
+        "test integrations::sql::postgres_service_smoke ... ignored, requires explicitly provisioned isolated PostgreSQL service",
+        "test mysql_service_transaction ... ignored, requires explicitly provisioned isolated MySQL service",
+        "test postgres_service_transaction ... ignored, requires explicitly provisioned isolated PostgreSQL service",
+        "test owned_https_identity_rotation_and_revocation ... ignored, requires scripts/run-identity-rotation-tests.py --allow-write and its owned HTTPS issuer",
+        "test sustained_load_drops_every_body_and_returns_all_capacity_before_resource_stop ... ignored, owned load/cancellation soak (20 seconds by default); explicitly run by lifecycle-soak CI",
+        "test real_s3_input_failure_cancellation_and_dropped_upload_cleanup ... ignored, requires the explicitly opted-in, disposable S3 service fixture runner",
+        "test real_s3_process_death_boundary ... ignored, requires the process-death controller in run-object-storage-tests.py",
+        "test real_s3_streaming_metadata_pagination_tenant_and_presigned_download ... ignored, requires the explicitly opted-in, disposable S3 service fixture runner",
+        "test real_s3_zero_byte_put_and_download_drop_release_capacity ... ignored, requires the explicitly opted-in, disposable S3 service fixture runner",
+        "test postgres_outbox_business_and_event_share_commit_and_rollback ... ignored, requires explicitly provisioned isolated PostgreSQL service",
+        "test postgres_outbox_cancelled_operations_do_not_claim_or_stage_work ... ignored, requires explicitly provisioned isolated PostgreSQL service",
+        "test postgres_outbox_concurrent_claims_are_disjoint_and_bounded ... ignored, requires explicitly provisioned isolated PostgreSQL service",
+        "test postgres_outbox_concurrent_staging_cannot_overrun_namespace_quota ... ignored, requires explicitly provisioned isolated PostgreSQL service",
+        "test postgres_outbox_duplicate_is_immutable_and_capacity_is_transactional ... ignored, requires explicitly provisioned isolated PostgreSQL service",
+        "test postgres_outbox_existing_transaction_owner_preserves_domain_and_unknown_commit_errors ... ignored, requires explicitly provisioned isolated PostgreSQL service",
+        "test postgres_outbox_expiry_while_waiting_for_row_lock_cannot_renew_or_settle ... ignored, requires explicitly provisioned isolated PostgreSQL service",
+        "test postgres_outbox_namespace_isolation_and_payload_free_observation ... ignored, requires explicitly provisioned isolated PostgreSQL service",
+        "test postgres_outbox_quota_write_failure_rolls_back_business_and_event ... ignored, requires explicitly provisioned isolated PostgreSQL service",
+        "test postgres_outbox_restart_recovers_expired_lease_and_fences_old_owner ... ignored, requires explicitly provisioned isolated PostgreSQL service",
+        "test postgres_outbox_retention_is_explicit_bounded_and_keeps_unresolved_records ... ignored, requires explicitly provisioned isolated PostgreSQL service",
+        "test postgres_outbox_retry_delay_and_attempt_exhaustion_are_persisted ... ignored, requires explicitly provisioned isolated PostgreSQL service",
+        "test postgres_outbox_same_namespace_in_separate_schemas_has_distinct_lease_authority ... ignored, requires explicitly provisioned isolated PostgreSQL service",
+        "test postgres_outbox_unknown_requires_opt_in_and_exhaustion_preserves_ambiguity ... ignored, requires explicitly provisioned isolated PostgreSQL service",
+        "test postgres_outbox_waiting_producer_observes_commit_rollback_and_quota ... ignored, requires explicitly provisioned isolated PostgreSQL service",
+        "test process_recovery::postgres_application_death_keeps_business_and_outbox_atomic ... ignored, requires explicitly provisioned isolated PostgreSQL service",
+        "test process_recovery::postgres_worker_death_reconciles_receiver_inbox_before_fenced_settlement ... ignored, requires explicitly provisioned isolated PostgreSQL service",
+        "test process_recovery::postgres_worker_death_without_retry_preserves_unknown_and_receiver_evidence ... ignored, requires explicitly provisioned isolated PostgreSQL service",
+        "test postgres_fixture_cleanup_waits_for_commit_fence_and_preserves_foreign_marker ... ignored, requires explicitly provisioned isolated PostgreSQL service",
+        "test postgres_fixture_dropped_start_waiter_cleans_committed_setup ... ignored, requires explicitly provisioned isolated PostgreSQL service",
+        "test postgres_fixture_failed_or_cancelled_setup_keeps_cleanup_owned ... ignored, requires explicitly provisioned isolated PostgreSQL service",
+        "test postgres_fixture_isolates_identical_data_and_cleans_after_dependents ... ignored, requires explicitly provisioned isolated PostgreSQL service",
+        "test postgres_fixture_never_adopts_or_drops_existing_schema ... ignored, requires explicitly provisioned isolated PostgreSQL service",
+        "test tls_proxy_slow_sse_peer_exhausts_only_bounded_queue_and_releases_producer ... ignored, native Python/OpenSSL slow-peer acceptance; run explicitly with --ignored",
+        "test tls_proxy_slow_websocket_peer_preserves_backpressure_and_returns_capacity ... ignored, native Python/OpenSSL slow-peer acceptance; run explicitly with --ignored",
+        "test tls_proxy_ws_sse_disconnect_reclaim_capacity_and_shutdown_before_resources ... ignored, native Python/OpenSSL TLS acceptance; run explicitly with --ignored",
+        "test tls_proxy_backpressure_and_graceful_drain_keep_resource_order ... ignored, native Python/OpenSSL TLS acceptance; run explicitly with --ignored tls_proxy",
+        "test tls_proxy_loss_releases_pending_rpc_before_same_server_recovery ... ignored, native Python/OpenSSL TLS acceptance; run explicitly with --ignored tls_proxy",
+        "test tls_proxy_preserves_four_rpc_shapes_and_verified_access ... ignored, native Python/OpenSSL TLS acceptance; run explicitly with --ignored tls_proxy"
+      ]
+    },
+    {
+      "name": "frozen-rustfmt",
+      "command": [
+        "cargo",
+        "fmt",
+        "--all",
+        "--check"
+      ],
+      "exit_code": 0,
+      "log": "frozen-rustfmt.log",
+      "source_stage": "After the final empty-body lease correction and Rust source freeze."
+    },
+    {
+      "name": "frozen-all-features-clippy",
+      "command": [
+        "cargo",
+        "clippy",
+        "--locked",
+        "--workspace",
+        "--all-targets",
+        "--all-features",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit_code": 0,
+      "log": "frozen-all-features-clippy.log",
+      "source_stage": "After the final empty-body lease correction and Rust source freeze."
+    },
+    {
+      "name": "reference-build-frozen",
+      "command": [
+        "cargo",
+        "build",
+        "--locked",
+        "-p",
+        "quickstart",
+        "--features",
+        "byte-streams",
+        "--example",
+        "byte_streams",
+        "--example",
+        "byte_streams_client"
+      ],
+      "exit_code": 0,
+      "log": "reference-build-frozen.log",
+      "source_stage": "After the final empty-body lease correction and Rust source freeze."
+    }
+  ],
+  "unexecuted_local_platforms": [
+    "Windows",
+    "macOS"
+  ],
+  "scope_limits": [
+    "MSRV entries are native compile/check gates, not executed test suites.",
+    "Windows jobs are configured in CI; no Windows environment was available locally.",
+    "No external database, Redis, S3, broker or production resource was used.",
+    "Raw failed attempts are retained; local cached build times are not performance claims.",
+    "The default suite retained 1 ignored test; the all-feature suite retained 43 ignored tests for separately owned service, rotation and soak acceptance. Neither count is reported as passed."
+  ]
+}

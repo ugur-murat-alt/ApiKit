@@ -5,7 +5,7 @@
 
 use apikit::{
     axum::{
-        body::Body,
+        body::{Body, Bytes},
         http::{header, HeaderMap, HeaderName, HeaderValue, Method, Request},
     },
     core::OperationContext,
@@ -15,10 +15,14 @@ use apikit::{
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     fmt,
+    future::Future,
     io::{Read, Write},
     path::Path,
+    pin::Pin,
+    task::{Context, Poll},
+    time::Duration,
 };
 
 pub const MAX_INPUT: usize = 2 * 1024 * 1024;
@@ -28,6 +32,116 @@ const MAX_HEADER_VALUE: usize = 8 * 1024;
 const MAX_HEADER_BYTES: usize = 64 * 1024;
 const MAX_REDACTION_SECRETS: usize = 128;
 const REDACTED: &str = "[REDACTED]";
+
+/// Bounded fixture octets, emitted as native HTTP body chunks. Chunk boundaries
+/// are deliberately not application-record boundaries. Input fixture storage is
+/// bounded separately from the runtime's managed stream budgets.
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ByteBody {
+    pub chunks: Vec<Vec<u8>>,
+    #[serde(default = "known_length_default")]
+    pub known_length: bool,
+    /// Pause between chunks within the existing case deadline (milliseconds).
+    #[serde(default)]
+    pub delay_ms: u64,
+}
+
+fn known_length_default() -> bool {
+    true
+}
+
+impl fmt::Debug for ByteBody {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("ByteBody([REDACTED])")
+    }
+}
+
+impl ByteBody {
+    pub fn new(chunks: Vec<Vec<u8>>) -> Self {
+        Self {
+            chunks,
+            known_length: true,
+            delay_ms: 0,
+        }
+    }
+
+    pub fn unknown_length(mut self) -> Self {
+        self.known_length = false;
+        self
+    }
+
+    pub fn delay_ms(mut self, delay_ms: u64) -> Self {
+        self.delay_ms = delay_ms;
+        self
+    }
+
+    fn validate(&self) -> Result<usize, String> {
+        if self.chunks.len() > 256 || self.delay_ms > 60_000 {
+            return Err("byte body exceeds fixture chunk count or delay limit".into());
+        }
+        let mut total = 0usize;
+        for chunk in &self.chunks {
+            if chunk.len() > 64 * 1024 || chunk.len() > MAX_INPUT.saturating_sub(total) {
+                return Err("byte body exceeds fixture chunk or total limit".into());
+            }
+            total += chunk.len();
+        }
+        Ok(total)
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct ByteBodyMarker;
+
+struct FixtureByteBody {
+    chunks: VecDeque<Bytes>,
+    remaining: usize,
+    known_length: bool,
+    delay: Duration,
+    wait: Option<Pin<Box<tokio::time::Sleep>>>,
+    yielded: bool,
+}
+
+impl hyper::body::Body for FixtureByteBody {
+    type Data = Bytes;
+    type Error = std::convert::Infallible;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<hyper::body::Frame<Bytes>, Self::Error>>> {
+        if self.chunks.is_empty() {
+            return Poll::Ready(None);
+        }
+        if self.yielded && !self.delay.is_zero() {
+            let delay = self.delay;
+            let wait = self
+                .wait
+                .get_or_insert_with(|| Box::pin(tokio::time::sleep(delay)));
+            if wait.as_mut().poll(cx).is_pending() {
+                return Poll::Pending;
+            }
+            self.wait = None;
+        }
+        let chunk = self.chunks.pop_front().expect("nonempty fixture chunks");
+        self.remaining -= chunk.len();
+        self.yielded = true;
+        Poll::Ready(Some(Ok(hyper::body::Frame::data(chunk))))
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.chunks.is_empty()
+    }
+
+    fn size_hint(&self) -> hyper::body::SizeHint {
+        let mut hint = hyper::body::SizeHint::new();
+        if self.known_length {
+            hint.set_exact(self.remaining as u64);
+        }
+        hint
+    }
+}
 
 /// A non-sensitive literal or an explicitly named environment variable.
 /// Authorization, cookie, API-key and token headers require `Env`.
@@ -63,6 +177,8 @@ pub struct RequestSpec {
     #[serde(default)]
     pub raw_body: Option<String>,
     #[serde(default)]
+    pub byte_body: Option<ByteBody>,
+    #[serde(default)]
     pub headers: BTreeMap<String, HeaderSource>,
     #[serde(default)]
     pub bearer_env: Option<String>,
@@ -97,6 +213,7 @@ impl RequestSpec {
             path: path.into(),
             body: None,
             raw_body: None,
+            byte_body: None,
             headers: BTreeMap::new(),
             bearer_env: None,
         }
@@ -113,6 +230,11 @@ impl RequestSpec {
     /// This does not clear a JSON body or relax the runner's input limits.
     pub fn raw_body(mut self, body: impl Into<String>) -> Self {
         self.raw_body = Some(body.into());
+        self
+    }
+
+    pub fn byte_body(mut self, body: ByteBody) -> Self {
+        self.byte_body = Some(body);
         self
     }
 
@@ -223,6 +345,14 @@ impl RequestSpec {
         if self.body.is_some() && self.raw_body.is_some() {
             return Err("JSON body and raw body cannot be combined".into());
         }
+        if self.byte_body.is_some() && (self.body.is_some() || self.raw_body.is_some()) {
+            return Err("byte body cannot be combined with JSON or raw text body".into());
+        }
+        let byte_length = self
+            .byte_body
+            .as_ref()
+            .map(ByteBody::validate)
+            .transpose()?;
         let body = match (&self.body, &self.raw_body) {
             (Some(value), None) => {
                 let mut writer = LimitedBody(Vec::new());
@@ -242,6 +372,22 @@ impl RequestSpec {
             headers.insert(
                 header::CONTENT_TYPE,
                 HeaderValue::from_static("application/json"),
+            );
+        }
+        if self.byte_body.is_some() {
+            headers.insert(
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("application/octet-stream"),
+            );
+        }
+        if self
+            .byte_body
+            .as_ref()
+            .is_some_and(|bytes| bytes.known_length)
+        {
+            headers.insert(
+                header::CONTENT_LENGTH,
+                HeaderValue::from(byte_length.expect("validated byte body")),
             );
         }
         let mut seen = BTreeSet::new();
@@ -339,11 +485,31 @@ impl RequestSpec {
         if headers.len() > MAX_HEADERS {
             return Err("too many request headers".into());
         }
+        let body = if let Some(bytes) = &self.byte_body {
+            let remaining = byte_length.expect("validated byte body");
+            Body::new(FixtureByteBody {
+                chunks: bytes
+                    .chunks
+                    .iter()
+                    .map(|chunk| Bytes::copy_from_slice(chunk))
+                    .collect(),
+                remaining,
+                known_length: bytes.known_length,
+                delay: Duration::from_millis(bytes.delay_ms),
+                wait: None,
+                yielded: false,
+            })
+        } else {
+            Body::from(body)
+        };
         let mut request = Request::builder()
             .method(method)
             .uri(uri)
-            .body(Body::from(body))
+            .body(body)
             .map_err(|_| "invalid request")?;
+        if self.byte_body.is_some() {
+            request.extensions_mut().insert(ByteBodyMarker);
+        }
         *request.headers_mut() = headers;
         Ok(PreparedRequest { request, redactor })
     }

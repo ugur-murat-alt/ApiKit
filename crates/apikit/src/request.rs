@@ -111,6 +111,8 @@ pub(crate) struct RequestRuntime {
     pub metrics: Option<RequestMetricHandles>,
     pub deprecation: Option<crate::contract::DeprecationHeaders>,
     pub headers: Option<Arc<[crate::headers::HeaderValidator]>>,
+    #[cfg(feature = "byte-streams")]
+    pub bytes: Option<crate::byte_streams::ByteRouteRuntime>,
     #[cfg(feature = "grpc")]
     pub grpc: Option<crate::grpc::RpcMetadata>,
     #[cfg(any(feature = "websocket", feature = "sse"))]
@@ -295,6 +297,8 @@ async fn manage(
         }),
         finished: false,
         lease: None,
+        #[cfg(feature = "byte-streams")]
+        byte_admission: None,
         settled: Some(runtime.control.settled.clone()),
         #[cfg(feature = "grpc")]
         grpc_code: None,
@@ -411,6 +415,13 @@ async fn manage(
                         }
                     }
                 }
+                #[cfg(feature = "byte-streams")]
+                if let Some(bytes) = &runtime.bytes {
+                    lifecycle.byte_admission = match bytes.admit(&mut request) {
+                        Ok(admission) => Some(admission),
+                        Err(error) => return error.into_response(),
+                    };
+                }
                 #[cfg(feature = "schema-validation")]
                 if let Some(validation) = &runtime.schema_validation {
                     request = match Box::pin(
@@ -478,18 +489,33 @@ async fn manage(
                 let response = next.run(request).await;
                 response
                 };
-                #[cfg(feature = "grpc")]
-                let response = if runtime.grpc.is_some() {
+                #[cfg(any(feature = "grpc", feature = "byte-streams"))]
+                let credential_bound = {
+                    let mut bound = false;
+                    #[cfg(feature = "grpc")]
+                    { bound |= runtime.grpc.is_some(); }
+                    #[cfg(feature = "byte-streams")]
+                    { bound |= runtime.bytes.is_some(); }
+                    bound
+                };
+                #[cfg(any(feature = "grpc", feature = "byte-streams"))]
+                let response = if credential_bound {
                     if let Some(expiry) = principal_expiry {
                         tokio::select! {
                             biased;
-                            _ = tokio::time::sleep(expiry.duration_since(std::time::SystemTime::now()).unwrap_or_default()) => crate::grpc::status_response(tonic::Status::unauthenticated("credentials expired")),
+                            _ = tokio::time::sleep(expiry.duration_since(std::time::SystemTime::now()).unwrap_or_default()) => credential_expired_response(&runtime),
                             response = execute => response,
                         }
                     } else { execute.await }
                 } else { execute.await };
-                #[cfg(not(feature = "grpc"))]
+                #[cfg(not(any(feature = "grpc", feature = "byte-streams")))]
                 let response = execute.await;
+                #[cfg(feature = "byte-streams")]
+                let response = if let Some(bytes) = &runtime.bytes {
+                    bytes.bind_response(response, lifecycle.byte_admission.as_ref().expect("admitted byte route"))
+                } else if response.extensions().get::<crate::byte_streams::ManagedByteResponse>().is_some() {
+                    crate::byte_streams::contract_error().into_response()
+                } else { response };
                 if let Some(trace) = &trace {
                     trace.record("dispatch", "completed");
                 }
@@ -621,7 +647,8 @@ async fn manage(
         }
         // Dropping an uncommitted marker cancels any reserved transport worker.
     }
-    // Only explicitly managed byte responses opt into the credential timer.
+    // Successful declared byte-route responses retain the credential timer,
+    // including a native request Body returned by an upload-only handler.
     // Existing native gRPC and ordinary HTTP response semantics remain distinct.
     #[cfg(any(feature = "grpc", feature = "byte-streams"))]
     let body_expiry = {
@@ -632,10 +659,10 @@ async fn manage(
         }
         #[cfg(feature = "byte-streams")]
         {
-            credential_bound |= response
+            response
                 .extensions_mut()
-                .remove::<crate::byte_streams::ManagedByteResponse>()
-                .is_some();
+                .remove::<crate::byte_streams::ManagedByteResponse>();
+            credential_bound |= runtime.bytes.is_some() && status.is_success();
         }
         if credential_bound {
             principal_expiry
@@ -696,6 +723,16 @@ fn check_principal_expiry(expiry: Option<std::time::SystemTime>) -> ApiResult<()
         return Err(crate::auth::AuthorizationError::Expired.into());
     }
     Ok(())
+}
+
+#[cfg(any(feature = "grpc", feature = "byte-streams"))]
+fn credential_expired_response(runtime: &RequestRuntime) -> Response {
+    #[cfg(feature = "grpc")]
+    if runtime.grpc.is_some() {
+        return crate::grpc::status_response(tonic::Status::unauthenticated("credentials expired"));
+    }
+    let _ = runtime;
+    ApiError::from(crate::auth::AuthorizationError::Expired).into_response()
 }
 
 async fn authorize_request(
@@ -804,6 +841,8 @@ struct RequestGuard {
     metrics: Option<OperationObservation>,
     finished: bool,
     lease: Option<BudgetLease>,
+    #[cfg(feature = "byte-streams")]
+    byte_admission: Option<crate::byte_streams::ByteAdmission>,
     settled: Option<Arc<Notify>>,
     #[cfg(feature = "grpc")]
     grpc_code: Option<tonic::Code>,
@@ -819,6 +858,7 @@ impl RequestGuard {
                 "deadline_exceeded" => OperationOutcome::Deadline,
                 "rejected" => OperationOutcome::Rejected,
                 "body_error" => OperationOutcome::ServerError,
+                "credentials_expired" => OperationOutcome::ClientError,
                 _ if status.is_server_error() => OperationOutcome::ServerError,
                 _ if status.is_client_error() => OperationOutcome::ClientError,
                 _ => OperationOutcome::Success,
@@ -845,6 +885,8 @@ impl RequestGuard {
     }
 
     fn release(&mut self) {
+        #[cfg(feature = "byte-streams")]
+        drop(self.byte_admission.take());
         drop(self.lease.take());
         // Notify even after rejected partial admission: it may have released
         // the last global permit while a drain caller was already waiting.
@@ -1225,6 +1267,8 @@ mod service_tests {
             metrics: None,
             deprecation: None,
             headers: None,
+            #[cfg(feature = "byte-streams")]
+            bytes: None,
             #[cfg(feature = "grpc")]
             grpc: None,
             #[cfg(any(feature = "websocket", feature = "sse"))]

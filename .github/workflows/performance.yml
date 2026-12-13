@@ -268,7 +268,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        features: [prometheus, cache-memory, auth-jwt, http-client, schema-validation, grpc, all]
+        features: [byte-streams, "byte-streams,websocket", prometheus, cache-memory, auth-jwt, http-client, schema-validation, grpc, all]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:

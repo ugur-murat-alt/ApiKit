@@ -1,0 +1,50 @@
+   Compiling apikit-core v0.3.0 (/workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit-core)
+   Compiling apikit v0.3.0 (/workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit)
+    Finished `test` profile [unoptimized] target(s) in 56.54s
+     Running tests/byte_contract.rs (target/debug/build/apikit/686a6a8aeabca944/out/byte_contract-686a6a8aeabca944)
+
+running 3 tests
+test invalid_byte_bounds_and_ambiguous_representations_fail_during_check ... ok
+test discovery_and_openapi_export_the_same_opaque_contract ... ok
+test buffered_cache_and_idempotency_are_rejected_at_configuration_for_either_direction ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/byte_identity.rs (target/debug/build/apikit/3988dc2d48dd1651/out/byte_identity-3988dc2d48dd1651)
+
+running 5 tests
+test retained_window_denies_its_tenant_until_all_slices_drop_without_blocking_other_tenants ... ok
+test transfer_capacity_is_global_cross_route_and_issuer_qualified_per_tenant ... ok
+test native_http_rejects_missing_or_wrong_credentials_before_domain_work ... ok
+test local_buffer_wait_wakes_at_credential_expiry_without_polling_next_frame ... ok
+test credential_expiry_wakes_pending_upload_and_download_before_request_deadline ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.02s
+
+     Running tests/byte_lifecycle.rs (target/debug/build/apikit/e31ff5a53d46a99f/out/byte_lifecycle-e31ff5a53d46a99f)
+
+running 8 tests
+test upload_chunk_failure_is_terminal_and_capacity_wait_obeys_original_deadline ... ok
+test buffer_permits_survive_retained_slices_and_are_shared_across_routes ... ok
+test undeclared_or_unmanaged_byte_responses_fail_before_body_dispatch ... ok
+test known_unknown_and_head_keep_native_length_and_final_outcome ... ok
+test constructor_chunk_mismatch_is_rejected_before_polling_or_copying ... ok
+test native_request_body_keeps_bounds_and_cannot_escape_request_authority ... ok
+test deadline_cancellation_and_shutdown_drop_parked_producer_and_release_slots ... ok
+test schema_validation_preserves_streaming_and_checks_problem_envelopes ... FAILED
+
+failures:
+
+---- schema_validation_preserves_streaming_and_checks_problem_envelopes stdout ----
+
+thread 'schema_validation_preserves_streaming_and_checks_problem_envelopes' (217) panicked at crates/apikit/tests/byte_lifecycle.rs:418:49:
+called `Result::unwrap()` on an `Err` value: Error { inner: Error { inner: Error { inner: Custom { kind: TimedOut, error: "response body interrupted" } } } }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    schema_validation_preserves_streaming_and_checks_problem_envelopes
+
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.05s
+
+error: test failed, to rerun pass `-p apikit --test byte_lifecycle`

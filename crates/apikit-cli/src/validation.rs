@@ -4,6 +4,7 @@
 use apikit::axum::http::{header, HeaderMap, HeaderName, HeaderValue};
 use serde::Deserialize;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 
@@ -27,6 +28,11 @@ pub struct ResponseChecks {
     pub headers: BTreeMap<String, String>,
     pub schema: Option<Value>,
     pub max_ms: Option<u64>,
+    /// Exact opaque octets; never included in diagnostics or reports.
+    pub bytes: Option<Vec<u8>>,
+    pub byte_length: Option<u64>,
+    /// SHA-256 of the complete received body, as 64 hexadecimal digits.
+    pub sha256: Option<String>,
 }
 
 impl ResponseChecks {
@@ -60,6 +66,21 @@ impl ResponseChecks {
         self.max_ms = Some(maximum);
         self
     }
+
+    pub fn bytes(mut self, expected: Vec<u8>) -> Self {
+        self.bytes = Some(expected);
+        self
+    }
+
+    pub fn byte_length(mut self, expected: u64) -> Self {
+        self.byte_length = Some(expected);
+        self
+    }
+
+    pub fn sha256(mut self, expected: impl Into<String>) -> Self {
+        self.sha256 = Some(expected.into());
+        self
+    }
 }
 
 impl fmt::Debug for ResponseChecks {
@@ -69,6 +90,10 @@ impl fmt::Debug for ResponseChecks {
             .field("header_assertions", &self.headers.len())
             .field("schema", &self.schema.is_some())
             .field("max_ms", &self.max_ms)
+            .field(
+                "byte_assertions",
+                &(self.bytes.is_some() || self.byte_length.is_some() || self.sha256.is_some()),
+            )
             .finish()
     }
 }
@@ -81,6 +106,10 @@ pub struct PreparedChecks {
     schema: Option<jsonschema::Validator>,
     registered: BTreeMap<String, jsonschema::Validator>,
     max_ms: Option<u64>,
+    bytes: Option<Vec<u8>>,
+    byte_length: Option<u64>,
+    sha256: Option<[u8; 32]>,
+    registered_bytes: Option<apikit::ByteStreamContract>,
 }
 
 impl fmt::Debug for PreparedChecks {
@@ -96,6 +125,10 @@ impl fmt::Debug for PreparedChecks {
 }
 
 impl PreparedChecks {
+    pub(crate) fn byte_assertion_storage(&self) -> usize {
+        self.bytes.as_ref().map_or(0, Vec::len)
+    }
+
     #[cfg(feature = "grpc")]
     pub(crate) fn duration_failures(&self, duration_ms: f64) -> Vec<String> {
         if self.max_ms.is_some_and(|limit| duration_ms > limit as f64) {
@@ -112,6 +145,31 @@ impl PreparedChecks {
         if checks.json.len() + checks.headers.len() > MAX_CHECKS {
             return Err("too many response assertions".into());
         }
+        if checks
+            .bytes
+            .as_ref()
+            .is_some_and(|bytes| bytes.len() > MAX_DOCUMENT_BYTES)
+            || checks
+                .byte_length
+                .is_some_and(|length| length > MAX_DOCUMENT_BYTES as u64)
+        {
+            return Err("byte assertion exceeds CLI response limit".into());
+        }
+        let sha256 = checks
+            .sha256
+            .as_ref()
+            .map(|value| {
+                if value.len() != 64 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+                    return Err("SHA-256 assertion must be 64 hexadecimal digits".to_owned());
+                }
+                let mut bytes = [0u8; 32];
+                for (index, byte) in bytes.iter_mut().enumerate() {
+                    *byte = u8::from_str_radix(&value[index * 2..index * 2 + 2], 16)
+                        .map_err(|_| "invalid SHA-256 assertion".to_owned())?;
+                }
+                Ok(bytes)
+            })
+            .transpose()?;
         let mut json = Vec::with_capacity(checks.json.len());
         for (pointer, expected) in &checks.json {
             validate_pointer(pointer)?;
@@ -145,6 +203,10 @@ impl PreparedChecks {
             schema,
             registered: BTreeMap::new(),
             max_ms: checks.max_ms,
+            bytes: checks.bytes.clone(),
+            byte_length: checks.byte_length,
+            sha256,
+            registered_bytes: None,
         })
     }
 
@@ -156,6 +218,16 @@ impl PreparedChecks {
         expected: u16,
     ) -> Result<Self, String> {
         if let Some(endpoint) = endpoint {
+            if expected == endpoint.success && endpoint.contract.response_bytes.is_some() {
+                if checks.schema.is_some() || !checks.json.is_empty() {
+                    return Err(
+                        "opaque byte response requires byte assertions, not a JSON schema".into(),
+                    );
+                }
+                let mut prepared = Self::new(checks, None)?;
+                prepared.registered_bytes = endpoint.contract.response_bytes;
+                return Ok(prepared);
+            }
             if expected == endpoint.success
                 && endpoint
                     .contract
@@ -202,6 +274,36 @@ impl PreparedChecks {
         for (index, (name, expected)) in self.headers.iter().enumerate() {
             if !headers.get_all(name).iter().any(|value| value == expected) {
                 failures.push(format!("response header assertion {} failed", index + 1));
+            }
+        }
+        if self
+            .bytes
+            .as_ref()
+            .is_some_and(|expected| expected.as_slice() != body)
+        {
+            failures.push("response byte assertion failed".into());
+        }
+        if self
+            .byte_length
+            .is_some_and(|expected| expected != body.len() as u64)
+        {
+            failures.push("response byte length assertion failed".into());
+        }
+        if self
+            .sha256
+            .is_some_and(|expected| <[u8; 32]>::from(Sha256::digest(body)) != expected)
+        {
+            failures.push("response SHA-256 assertion failed".into());
+        }
+        if let Some(limits) = self.registered_bytes {
+            if response_media(headers).as_deref() != Some("application/octet-stream")
+                || headers.contains_key(header::CONTENT_ENCODING)
+            {
+                failures
+                    .push("response does not use the declared opaque byte representation".into());
+            }
+            if body.len() as u64 > limits.max_bytes {
+                failures.push("response exceeds the declared byte limit".into());
             }
         }
         // A fixture schema overrides the registered body schema, but keeps its
@@ -643,6 +745,7 @@ mod tests {
             headers: BTreeMap::from([("x-result".into(), "ok".into())]),
             schema: Some(json!({"type":"object", "required":["id"]})),
             max_ms: Some(10),
+            ..Default::default()
         };
         let checks = PreparedChecks::new(&checks, None).unwrap();
         let failures = checks.failures(500, 200, &json_headers(), br#"{}"#, 11.0);

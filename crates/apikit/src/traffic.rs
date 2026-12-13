@@ -483,6 +483,18 @@ impl TrafficPolicy {
 
     pub(crate) fn check(&self, endpoint: &Endpoint, resources: &[String]) -> Result<(), AppError> {
         let _ = (endpoint, resources);
+        if endpoint.contract.has_byte_streams() {
+            #[cfg(feature = "idempotency")]
+            if self.idempotency.is_some() {
+                return Err(AppError::Invalid("byte streams cannot use buffering HTTP idempotency; commit and reconcile application effects explicitly".into()));
+            }
+            #[cfg(feature = "http-cache")]
+            if self.cache.is_some() {
+                return Err(AppError::Invalid(
+                    "byte streams cannot use buffering HTTP response cache".into(),
+                ));
+            }
+        }
         #[cfg(feature = "rate-limit")]
         if let Some(rule) = &self.rate {
             rule.check(resources)?;

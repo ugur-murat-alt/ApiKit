@@ -1,0 +1,219 @@
+{
+  "schema_version": 1,
+  "source_report": "idle.json",
+  "measurement_complete": true,
+  "trials_per_variant": 3,
+  "idle_seconds_per_trial": 3,
+  "sample_seconds": 0.25,
+  "cpu_ticks_per_second": 100,
+  "source_revision": "225f1c6c70c892e710e4d3bef80ecc4bd883c720",
+  "product_source_sha256": "1f449f295c09e7910ce30b9c411e5a8474ba29bfdf782ed6a09d822cc8dcc652",
+  "build_profile": "release; debug=1; default opt-level=3; no target-cpu override; no LTO override",
+  "variants": {
+    "disabled": {
+      "features": "none",
+      "binary_sha256": "5b4c32328a366a53d7b64c1305589bd2495129834f0a8b19123ed82b96432e4a",
+      "binary_bytes": 30984472,
+      "stripped_binary_bytes": 2744112,
+      "resolved_normal_build_package_count": 82,
+      "raw_trials": {
+        "process_start_to_listen_seconds": [
+          0.004702279000412091,
+          0.017424678999304888,
+          0.005060886000137543
+        ],
+        "application_startup_seconds": [
+          0.000714861,
+          0.007635158,
+          0.001504733
+        ],
+        "startup_rss_bytes": [
+          3543040,
+          3510272,
+          3538944
+        ],
+        "idle_peak_sampled_rss_bytes": [
+          3543040,
+          3510272,
+          3547136
+        ],
+        "startup_cpu_ticks": [
+          0,
+          1,
+          0
+        ],
+        "idle_cpu_ticks": [
+          0,
+          0,
+          0
+        ],
+        "kernel_threads_peak": [
+          3,
+          3,
+          3
+        ],
+        "file_descriptors_peak": [
+          10,
+          10,
+          10
+        ]
+      },
+      "medians": {
+        "process_start_to_listen_seconds": 0.005060886000137543,
+        "application_startup_seconds": 0.001504733,
+        "startup_rss_bytes": 3538944,
+        "idle_peak_sampled_rss_bytes": 3543040,
+        "startup_cpu_ticks": 0,
+        "idle_cpu_ticks": 0,
+        "kernel_threads_peak": 3,
+        "file_descriptors_peak": 10
+      }
+    },
+    "byte-enabled-unused": {
+      "features": "byte-streams",
+      "binary_sha256": "70b6af0acf10b74a20ebb27550924a408bc7264744d6dda70f937afd6af9192d",
+      "binary_bytes": 31643392,
+      "stripped_binary_bytes": 2813696,
+      "resolved_normal_build_package_count": 82,
+      "raw_trials": {
+        "process_start_to_listen_seconds": [
+          0.004707712001618347,
+          0.006003186999805621,
+          0.008522281001205556
+        ],
+        "application_startup_seconds": [
+          0.000676742,
+          0.00084737,
+          0.001419272
+        ],
+        "startup_rss_bytes": [
+          3596288,
+          3543040,
+          3596288
+        ],
+        "idle_peak_sampled_rss_bytes": [
+          3596288,
+          3543040,
+          3596288
+        ],
+        "startup_cpu_ticks": [
+          0,
+          0,
+          0
+        ],
+        "idle_cpu_ticks": [
+          0,
+          0,
+          0
+        ],
+        "kernel_threads_peak": [
+          3,
+          3,
+          3
+        ],
+        "file_descriptors_peak": [
+          10,
+          10,
+          10
+        ]
+      },
+      "medians": {
+        "process_start_to_listen_seconds": 0.006003186999805621,
+        "application_startup_seconds": 0.00084737,
+        "startup_rss_bytes": 3596288,
+        "idle_peak_sampled_rss_bytes": 3596288,
+        "startup_cpu_ticks": 0,
+        "idle_cpu_ticks": 0,
+        "kernel_threads_peak": 3,
+        "file_descriptors_peak": 10
+      }
+    }
+  },
+  "interpretation": "Descriptive enabled-unused feature comparison only; three trials do not produce confidence intervals or establish literal zero disabled-feature runtime cost.",
+  "paired_effects": {
+    "process_start_to_listen_seconds": {
+      "paired_trials": 3,
+      "median_percent_change": 0.11553974585047921,
+      "trial_percent_changes": [
+        0.11553974585047921,
+        -65.54779000494011,
+        68.395039939132
+      ],
+      "confidence": 0.95,
+      "method": "percentile bootstrap of paired trial median percent changes",
+      "resamples": 10000,
+      "seed": 1729,
+      "ci_percent": null
+    },
+    "application_startup_seconds": {
+      "paired_trials": 3,
+      "median_percent_change": -5.679479349492567,
+      "trial_percent_changes": [
+        -5.332365312976927,
+        -88.90173589073075,
+        -5.679479349492567
+      ],
+      "confidence": 0.95,
+      "method": "percentile bootstrap of paired trial median percent changes",
+      "resamples": 10000,
+      "seed": 1729,
+      "ci_percent": null
+    },
+    "startup_rss_bytes": {
+      "paired_trials": 3,
+      "median_percent_change": 1.5028901734104094,
+      "trial_percent_changes": [
+        1.5028901734104094,
+        0.9334889148191472,
+        1.620370370370372
+      ],
+      "confidence": 0.95,
+      "method": "percentile bootstrap of paired trial median percent changes",
+      "resamples": 10000,
+      "seed": 1729,
+      "ci_percent": null
+    },
+    "idle_peak_sampled_rss_bytes": {
+      "paired_trials": 3,
+      "median_percent_change": 1.385681293302543,
+      "trial_percent_changes": [
+        1.5028901734104094,
+        0.9334889148191472,
+        1.385681293302543
+      ],
+      "confidence": 0.95,
+      "method": "percentile bootstrap of paired trial median percent changes",
+      "resamples": 10000,
+      "seed": 1729,
+      "ci_percent": null
+    },
+    "kernel_threads_peak": {
+      "paired_trials": 3,
+      "median_percent_change": 0.0,
+      "trial_percent_changes": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "confidence": 0.95,
+      "method": "percentile bootstrap of paired trial median percent changes",
+      "resamples": 10000,
+      "seed": 1729,
+      "ci_percent": null
+    },
+    "file_descriptors_peak": {
+      "paired_trials": 3,
+      "median_percent_change": 0.0,
+      "trial_percent_changes": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "confidence": 0.95,
+      "method": "percentile bootstrap of paired trial median percent changes",
+      "resamples": 10000,
+      "seed": 1729,
+      "ci_percent": null
+    }
+  }
+}

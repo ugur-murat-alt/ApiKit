@@ -5,8 +5,9 @@ use apikit::{
         body::{to_bytes, Body, Bytes},
         http::{Request, StatusCode},
     },
-    byte_streams::{ByteDownload, ByteUpload},
-    Access, Api, ApiResult, Config, Endpoint, HttpMethod, RequestLimits,
+    byte_streams::{ByteCapacityPolicy, ByteDownload, ByteUpload},
+    Access, Api, ApiResult, ByteStreamContract, Config, Contract, Endpoint, HttpMethod,
+    RequestLimits,
 };
 use futures_util::stream;
 use sha2::{Digest, Sha256};
@@ -28,35 +29,29 @@ async fn digest(mut upload: ByteUpload<8>) -> ApiResult<ByteDownload> {
 
 fn api() -> Api {
     Api::new("byte-transfer")
+        .byte_capacity(ByteCapacityPolicy::default())
         .config(Config {
             max_concurrent_requests: 1,
             ..Config::default()
         })
-        .route(
-            Endpoint::new(HttpMethod::Post, "/upload", Access::Public, 200),
-            digest,
-        )
+        .route(byte_endpoint(HttpMethod::Post, "/upload"), digest)
         .route_with_limits(
-            Endpoint::new(HttpMethod::Post, "/native-limit", Access::Public, 200),
+            byte_endpoint(HttpMethod::Post, "/native-limit"),
             RequestLimits::new().max_body_bytes(4),
             digest,
         )
+        .route(byte_endpoint(HttpMethod::Get, "/download"), || async {
+            ByteDownload::bytes(Bytes::from_static(b"\x00\xffabc"), 8)
+        })
+        .route(byte_endpoint(HttpMethod::Get, "/oversize"), || async {
+            let body = Body::from_stream(stream::iter([
+                Ok::<_, std::io::Error>(Bytes::from_static(b"abc")),
+                Ok(Bytes::from_static(b"def")),
+            ]));
+            ByteDownload::stream(body, 5, 3)
+        })
         .route(
-            Endpoint::new(HttpMethod::Get, "/download", Access::Public, 200),
-            || async { ByteDownload::bytes(Bytes::from_static(b"\x00\xffabc"), 8) },
-        )
-        .route(
-            Endpoint::new(HttpMethod::Get, "/oversize", Access::Public, 200),
-            || async {
-                let body = Body::from_stream(stream::iter([
-                    Ok::<_, std::io::Error>(Bytes::from_static(b"abc")),
-                    Ok(Bytes::from_static(b"def")),
-                ]));
-                ByteDownload::stream(body, 5, 3)
-            },
-        )
-        .route(
-            Endpoint::new(HttpMethod::Get, "/producer-error", Access::Public, 200),
+            byte_endpoint(HttpMethod::Get, "/producer-error"),
             || async {
                 let body = Body::from_stream(stream::iter([
                     Ok(Bytes::from_static(b"a")),
@@ -65,6 +60,14 @@ fn api() -> Api {
                 ByteDownload::stream(body, 8, 4)
             },
         )
+}
+
+fn byte_endpoint(method: HttpMethod, path: &str) -> Endpoint {
+    let mut contract = Contract::default().response_bytes(ByteStreamContract::new(32, 32, 64));
+    if method == HttpMethod::Post {
+        contract = contract.request_bytes(ByteStreamContract::new(8, 8, 16));
+    }
+    Endpoint::new(method, path, Access::Public, 200).contract(contract)
 }
 
 fn upload(path: &str, body: Body) -> Request<Body> {
@@ -230,6 +233,56 @@ async fn loopback_http_chunked_upload_and_binary_download() {
     assert_eq!(response_bytes(&downloaded), b"\x00\xffabc");
     shutdown.cancel();
     tokio::time::timeout(Duration::from_secs(5), serving)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+}
+
+#[tokio::test]
+async fn native_slow_writer_deadline_and_mid_upload_disconnect_recover_capacity() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let shutdown = CancellationToken::new();
+    let running = api()
+        .config(Config {
+            max_concurrent_requests: 1,
+            request_timeout: Duration::from_millis(150),
+            ..Config::default()
+        })
+        .build()
+        .await
+        .unwrap();
+    let serving = tokio::spawn(running.serve_listener_with_shutdown(listener, shutdown.clone()));
+    let partial = b"POST /upload HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Type: application/octet-stream\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nab\r\n";
+    let timed_out = exchange(address, partial).await;
+    let text = std::str::from_utf8(&timed_out).unwrap();
+    assert!(text.starts_with("HTTP/1.1 503"));
+    assert!(text.contains("request_deadline_exceeded"));
+
+    let mut disconnected = TcpStream::connect(address).await.unwrap();
+    disconnected.write_all(partial).await.unwrap();
+    // The native peer disappears before chunked EOF; the next admission must
+    // eventually recover without a successful upload acknowledgement.
+    drop(disconnected);
+    let recovered = tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            let response = exchange(
+                address,
+                b"GET /download HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+            )
+            .await;
+            if response.starts_with(b"HTTP/1.1 200") {
+                break response;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(response_bytes(&recovered), b"\x00\xffabc");
+    shutdown.cancel();
+    tokio::time::timeout(Duration::from_secs(3), serving)
         .await
         .unwrap()
         .unwrap()

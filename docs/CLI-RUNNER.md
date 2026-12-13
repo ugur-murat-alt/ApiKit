@@ -7,6 +7,12 @@ Individual PR CI and combined-branch CI are recorded separately in [VERIFICATION
 
 ## Fast endpoint feedback
 
+Managed HTTP byte fixtures and binary WebSocket exchanges reuse this runner's
+case isolation, explicit write gate, deadlines, assertions and cleanup. The
+[E2 tooling guide](E2-BYTE-TOOLING.md) describes native chunked requests,
+byte/length/SHA-256 checks, binary-message fixtures and explicit unsupported
+generated-streaming-client diagnostics.
+
 Optional gRPC exchanges reuse this runner through `RunnerServices` and typed
 `GrpcExchange` bindings. They require `--local`, `--allow-write` and an isolated
 application factory, and execute native Tonic HTTP/2 calls. The additive `grpc`

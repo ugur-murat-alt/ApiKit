@@ -1676,3 +1676,20 @@ all features 251 / 4,010,144. These fixtures do not exercise those adapters.
 Runtime values from different feature-job machines are not compared with each
 other. The actual post-optimization revision must be measured independently
 before claiming its effect.
+
+## E2 byte and live-data observations
+
+The E2 campaign adds a reproducible native Axum/APIKit byte comparator and an
+independent client at [benchmarks/E2-BYTE-PROTOCOL.md](../benchmarks/E2-BYTE-PROTOCOL.md).
+It measures known/unknown HTTP download, chunked upload and native binary WS
+throughput, first-byte/complete-message latency, P99, server-only CPU, sampled
+RSS and post-load recovery. Separate validated DHAT N/2N profiles measure
+marginal allocation count/bytes. The active workload uses one executable with
+two explicit configurations; disabled/enabled-unused byte costs are measured
+with separate feature variants through the existing idle tooling.
+
+[E2 evidence and exact source/binary identities](verification/e2/README.md)
+record the results and limitations. Shared-host loopback observations are not
+dedicated-runner PRODUCT-TARGETS acceptance. Existing Q1 primary and advanced
+thresholds, failed historical trials and Q2 reliability obligations remain
+unchanged. Byte windows are logical ownership reservations, not hard RSS caps.

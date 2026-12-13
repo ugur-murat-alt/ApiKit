@@ -23,8 +23,9 @@ and tests the new behavior and failures. Existing comparison jobs remain
 enabled against real bases. A future intentional breaking change needs a
 specific reviewed disposition and corresponding contract tests; blanket
 suppression, fabricated baselines or version bumps that hide diffs are invalid.
-This integration changes no public Rust signature or wire format and needs no
-such exception. Historical report fields keep their original meanings; new
+The initial ADR integration changed no public Rust signature or wire format.
+The E2 exception below identifies its later source-contract additions.
+Historical report fields keep their original meanings; new
 incompatible machine formats require a distinct version. Unknown persistent
 business outcomes cannot be discarded as part of an API redesign.
 
@@ -93,6 +94,66 @@ prove behavioral, macro, wire, persistence, object-policy or security
 compatibility. Do not use a fabricated baseline, an empty check, or an automatic
 version bump to bypass a failure. Explain any intentional incompatible result
 in the PR and apply the release decision above.
+
+## E2 unpublished API disposition
+
+The E2 change intentionally extends publicly constructible structs and one
+exhaustive enum to declare real byte ownership and native CLI acceptance.
+It uses the product owner's explicit authorization to redesign the current
+unpublished APIs under ADR 0035. This is a source incompatibility, not a claim
+of patch-level SemVer compatibility or permission to publish a package.
+
+The actual-base comparison uses native `cargo-semver-checks 0.52.0`, Rust
+`1.100.1`, all features and `--release-type patch` for `apikit-core`, `apikit`
+and `apikit-cli`. Against base
+`b95b3f4372f46bc644dabfaf5ce5ee7d75cf9163`, the native tool returns **100**:
+`apikit-core` passes all 235 selected checks; `apikit` fails one rule and the
+CLI fails two. Those rules report precisely these 19 public-path findings:
+
+| Public item | Added member(s) | Public-path finding count |
+|---|---|---:|
+| `apikit::Contract`, also exported through `prelude` | `request_bytes`, `response_bytes` | 4 |
+| `apikit::ConnectionContract` | `codec`, `framing`, `max_message_bytes`, `max_buffered_bytes`, `capacity` | 5 |
+| `apikit::realtime::ConnectionPolicy` | `max_buffered_bytes` | 1 |
+| `apikit_cli::RequestSpec`, also exported through `inputs` | `byte_body` | 2 |
+| `apikit_cli::ResponseChecks`, also exported through `validation` | `bytes`, `byte_length`, `sha256` | 6 |
+| `apikit_cli::RealtimeExchange` | `WebSocketBinary` variant | 1 |
+
+Construct struct values using the existing constructors or default-update
+syntax where available, or supply the new typed fields. Exhaustive exchange
+matches must handle the binary variant when both features are enabled.
+Repository-owned consumers and fixtures are updated. Byte contract tests,
+real API-key/tenant/expiry tests, CLI HTTP/WS tests and native reference-client
+acceptance verify the resulting behavior. CLI report v1 meanings and existing
+JSON WebSocket, textual SSE and native gRPC contracts remain unchanged.
+
+[`scripts/security/e2-api-disposition.json`](../scripts/security/e2-api-disposition.json)
+contains the exact lint, public path, item and member set from the real native
+run, including both exported aliases rather than deduplicating them away.
+[`check-api-disposition.py`](../scripts/security/check-api-disposition.py)
+runs the unchanged actual-base, all-feature, patch-level comparison and then
+applies that finite disposition. It keeps native status 100 and
+`native_semver_compatible: false` in the retained report. The CI job accepts
+only this explicit unpublished redesign; it never relabels native
+incompatibility as a compatible result.
+
+The wrapper verifies all three crate comparisons completed, every selected
+lint's native outcome, and the pinned tool's exact selected-rule set. Native
+0.52.0 selects 235 rules and reports 44 default-unnecessary rules for this
+patch comparison; their counts and the selected-name SHA-256 are fixed in the
+manifest. No lint is newly disabled, warned or overridden. Current and base
+Cargo manifests cannot inject `cargo-semver-checks` metadata overrides. A new
+or missing finding, changed alias, changed selected-rule set, warning, missing
+crate, malformed output, timeout or tool/build/witness error fails the gate.
+On any different actual base, this exception does not apply and native
+incompatibility fails. Synthetic failure-oriented parser tests validate these
+rejections separately from the real native execution evidence.
+
+CI retains native stdout, stderr and exit status plus the disposition,
+base/head revisions, working-tree state and evidence hashes. A future change
+to this finite manifest requires its own reviewed API decision and contract
+tests. No blanket rule suppression, fake baseline, release-type relaxation,
+automatic version bump, release, merge or license change is introduced.
 
 ## Intentional 0.3.0 native SQL dependency boundary
 

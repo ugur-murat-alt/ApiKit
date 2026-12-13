@@ -20,7 +20,8 @@ const MIN_PROBLEM_BODY_BYTES: usize = 4 * 1024;
 /// Error `application/problem+json` bodies get at least 4 KiB so a small payload
 /// ceiling can still carry a validated protocol error. Request and ordinary
 /// response limits are unchanged. Problem schemas and status checks still apply.
-/// Registered streaming/binary media are unsupported in this mode.
+/// Declared byte streams keep their byte contract and are never JSON-buffered;
+/// registered JSON/text responses and problem envelopes are still validated.
 #[derive(Clone, Copy, Debug)]
 pub struct SchemaValidation {
     max_body_bytes: usize,
@@ -87,6 +88,7 @@ impl InstalledValidation {
 pub(crate) struct PreparedValidation {
     max_body_bytes: usize,
     success: u16,
+    response_bytes: bool,
     request: Option<jsonschema::Validator>,
     request_optional: bool,
     responses: BTreeMap<u16, BTreeMap<String, jsonschema::Validator>>,
@@ -152,6 +154,7 @@ impl PreparedValidation {
         Ok(Self {
             max_body_bytes: policy.max_body_bytes,
             success: endpoint.success,
+            response_bytes: contract.response_bytes.is_some(),
             request,
             request_optional: contract.request_body_optional,
             responses,
@@ -209,6 +212,13 @@ impl PreparedValidation {
 
     pub(crate) async fn response(&self, method: &Method, response: Response) -> Response {
         let status = response.status();
+        if self.response_bytes && status.as_u16() == self.success {
+            #[cfg(feature = "byte-streams")]
+            if crate::byte_streams::valid_response(&response) {
+                return response;
+            }
+            return response_error();
+        }
         // Conditional GET/HEAD is a protocol result with no entity body.
         if status == StatusCode::NOT_MODIFIED && (method == Method::GET || method == Method::HEAD) {
             return response;

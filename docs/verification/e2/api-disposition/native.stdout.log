@@ -1,0 +1,312 @@
+
+--- failure constructible_struct_adds_field: struct exhaustively constructible through public API adds field ---
+
+Description:
+A pub struct that could be exhaustively constructed with a literal using only public API has a new pub field, breaking existing exhaustive literals.
+        ref: https://doc.rust-lang.org/reference/expressions/struct-expr.html
+       impl: https://github.com/obi1kenobi/cargo-semver-checks/tree/v0.52.0/src/lints/constructible_struct_adds_field.ron
+
+Failed in:
+  field ConnectionContract.codec in /workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit/src/app.rs:408
+	lint rule output values:
+    {
+      "field_name": "codec",
+      "path": [
+        "apikit",
+        "ConnectionContract"
+      ],
+      "span_begin_line": 408,
+      "span_end_line": 408,
+      "span_filename": "/workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit/src/app.rs",
+      "struct_name": "ConnectionContract",
+      "struct_type": "plain"
+    }
+  field ConnectionContract.framing in /workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit/src/app.rs:409
+	lint rule output values:
+    {
+      "field_name": "framing",
+      "path": [
+        "apikit",
+        "ConnectionContract"
+      ],
+      "span_begin_line": 409,
+      "span_end_line": 409,
+      "span_filename": "/workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit/src/app.rs",
+      "struct_name": "ConnectionContract",
+      "struct_type": "plain"
+    }
+  field ConnectionContract.max_message_bytes in /workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit/src/app.rs:410
+	lint rule output values:
+    {
+      "field_name": "max_message_bytes",
+      "path": [
+        "apikit",
+        "ConnectionContract"
+      ],
+      "span_begin_line": 410,
+      "span_end_line": 410,
+      "span_filename": "/workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit/src/app.rs",
+      "struct_name": "ConnectionContract",
+      "struct_type": "plain"
+    }
+  field ConnectionContract.max_buffered_bytes in /workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit/src/app.rs:411
+	lint rule output values:
+    {
+      "field_name": "max_buffered_bytes",
+      "path": [
+        "apikit",
+        "ConnectionContract"
+      ],
+      "span_begin_line": 411,
+      "span_end_line": 411,
+      "span_filename": "/workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit/src/app.rs",
+      "struct_name": "ConnectionContract",
+      "struct_type": "plain"
+    }
+  field ConnectionContract.capacity in /workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit/src/app.rs:412
+	lint rule output values:
+    {
+      "field_name": "capacity",
+      "path": [
+        "apikit",
+        "ConnectionContract"
+      ],
+      "span_begin_line": 412,
+      "span_end_line": 412,
+      "span_filename": "/workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit/src/app.rs",
+      "struct_name": "ConnectionContract",
+      "struct_type": "plain"
+    }
+  field ConnectionPolicy.max_buffered_bytes in /workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit/src/realtime/mod.rs:58
+	lint rule output values:
+    {
+      "field_name": "max_buffered_bytes",
+      "path": [
+        "apikit",
+        "realtime",
+        "ConnectionPolicy"
+      ],
+      "span_begin_line": 58,
+      "span_end_line": 58,
+      "span_filename": "/workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit/src/realtime/mod.rs",
+      "struct_name": "ConnectionPolicy",
+      "struct_type": "plain"
+    }
+  field Contract.request_bytes in /workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit/src/contract.rs:307
+	lint rule output values:
+    {
+      "field_name": "request_bytes",
+      "path": [
+        "apikit",
+        "prelude",
+        "Contract"
+      ],
+      "span_begin_line": 307,
+      "span_end_line": 307,
+      "span_filename": "/workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit/src/contract.rs",
+      "struct_name": "Contract",
+      "struct_type": "plain"
+    }
+  field Contract.response_bytes in /workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit/src/contract.rs:313
+	lint rule output values:
+    {
+      "field_name": "response_bytes",
+      "path": [
+        "apikit",
+        "prelude",
+        "Contract"
+      ],
+      "span_begin_line": 313,
+      "span_end_line": 313,
+      "span_filename": "/workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit/src/contract.rs",
+      "struct_name": "Contract",
+      "struct_type": "plain"
+    }
+  field Contract.request_bytes in /workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit/src/contract.rs:307
+	lint rule output values:
+    {
+      "field_name": "request_bytes",
+      "path": [
+        "apikit",
+        "Contract"
+      ],
+      "span_begin_line": 307,
+      "span_end_line": 307,
+      "span_filename": "/workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit/src/contract.rs",
+      "struct_name": "Contract",
+      "struct_type": "plain"
+    }
+  field Contract.response_bytes in /workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit/src/contract.rs:313
+	lint rule output values:
+    {
+      "field_name": "response_bytes",
+      "path": [
+        "apikit",
+        "Contract"
+      ],
+      "span_begin_line": 313,
+      "span_end_line": 313,
+      "span_filename": "/workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit/src/contract.rs",
+      "struct_name": "Contract",
+      "struct_type": "plain"
+    }
+
+--- failure constructible_struct_adds_field: struct exhaustively constructible through public API adds field ---
+
+Description:
+A pub struct that could be exhaustively constructed with a literal using only public API has a new pub field, breaking existing exhaustive literals.
+        ref: https://doc.rust-lang.org/reference/expressions/struct-expr.html
+       impl: https://github.com/obi1kenobi/cargo-semver-checks/tree/v0.52.0/src/lints/constructible_struct_adds_field.ron
+
+Failed in:
+  field ResponseChecks.bytes in /workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit-cli/src/validation.rs:32
+	lint rule output values:
+    {
+      "field_name": "bytes",
+      "path": [
+        "apikit_cli",
+        "validation",
+        "ResponseChecks"
+      ],
+      "span_begin_line": 32,
+      "span_end_line": 32,
+      "span_filename": "/workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit-cli/src/validation.rs",
+      "struct_name": "ResponseChecks",
+      "struct_type": "plain"
+    }
+  field ResponseChecks.byte_length in /workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit-cli/src/validation.rs:33
+	lint rule output values:
+    {
+      "field_name": "byte_length",
+      "path": [
+        "apikit_cli",
+        "validation",
+        "ResponseChecks"
+      ],
+      "span_begin_line": 33,
+      "span_end_line": 33,
+      "span_filename": "/workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit-cli/src/validation.rs",
+      "struct_name": "ResponseChecks",
+      "struct_type": "plain"
+    }
+  field ResponseChecks.sha256 in /workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit-cli/src/validation.rs:35
+	lint rule output values:
+    {
+      "field_name": "sha256",
+      "path": [
+        "apikit_cli",
+        "validation",
+        "ResponseChecks"
+      ],
+      "span_begin_line": 35,
+      "span_end_line": 35,
+      "span_filename": "/workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit-cli/src/validation.rs",
+      "struct_name": "ResponseChecks",
+      "struct_type": "plain"
+    }
+  field ResponseChecks.bytes in /workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit-cli/src/validation.rs:32
+	lint rule output values:
+    {
+      "field_name": "bytes",
+      "path": [
+        "apikit_cli",
+        "ResponseChecks"
+      ],
+      "span_begin_line": 32,
+      "span_end_line": 32,
+      "span_filename": "/workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit-cli/src/validation.rs",
+      "struct_name": "ResponseChecks",
+      "struct_type": "plain"
+    }
+  field ResponseChecks.byte_length in /workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit-cli/src/validation.rs:33
+	lint rule output values:
+    {
+      "field_name": "byte_length",
+      "path": [
+        "apikit_cli",
+        "ResponseChecks"
+      ],
+      "span_begin_line": 33,
+      "span_end_line": 33,
+      "span_filename": "/workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit-cli/src/validation.rs",
+      "struct_name": "ResponseChecks",
+      "struct_type": "plain"
+    }
+  field ResponseChecks.sha256 in /workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit-cli/src/validation.rs:35
+	lint rule output values:
+    {
+      "field_name": "sha256",
+      "path": [
+        "apikit_cli",
+        "ResponseChecks"
+      ],
+      "span_begin_line": 35,
+      "span_end_line": 35,
+      "span_filename": "/workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit-cli/src/validation.rs",
+      "struct_name": "ResponseChecks",
+      "struct_type": "plain"
+    }
+  field RequestSpec.byte_body in /workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit-cli/src/inputs.rs:180
+	lint rule output values:
+    {
+      "field_name": "byte_body",
+      "path": [
+        "apikit_cli",
+        "inputs",
+        "RequestSpec"
+      ],
+      "span_begin_line": 180,
+      "span_end_line": 180,
+      "span_filename": "/workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit-cli/src/inputs.rs",
+      "struct_name": "RequestSpec",
+      "struct_type": "plain"
+    }
+  field RequestSpec.byte_body in /workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit-cli/src/inputs.rs:180
+	lint rule output values:
+    {
+      "field_name": "byte_body",
+      "path": [
+        "apikit_cli",
+        "RequestSpec"
+      ],
+      "span_begin_line": 180,
+      "span_end_line": 180,
+      "span_filename": "/workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit-cli/src/inputs.rs",
+      "struct_name": "RequestSpec",
+      "struct_type": "plain"
+    }
+
+--- failure enum_variant_added: enum variant added on exhaustive enum ---
+
+Description:
+A publicly-visible enum without #[non_exhaustive] has a new variant.
+        ref: https://doc.rust-lang.org/cargo/reference/semver.html#enum-variant-new
+       impl: https://github.com/obi1kenobi/cargo-semver-checks/tree/v0.52.0/src/lints/enum_variant_added.ron
+
+Failed in:
+  variant RealtimeExchange:WebSocketBinary in /workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit-cli/src/exchange.rs:32
+	lint rule output values:
+    {
+      "baseline_non_exhaustive": [
+        0,
+        0
+      ],
+      "baseline_variant_kinds": [
+        "StructVariant",
+        "StructVariant"
+      ],
+      "baseline_variant_names": [
+        "WebSocket",
+        "Sse"
+      ],
+      "enum_name": "RealtimeExchange",
+      "path": [
+        "apikit_cli",
+        "RealtimeExchange"
+      ],
+      "span_begin_line": 32,
+      "span_end_line": 36,
+      "span_filename": "/workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit-cli/src/exchange.rs",
+      "variant_name": "WebSocketBinary",
+      "visibility_limit": "public"
+    }

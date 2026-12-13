@@ -15,6 +15,7 @@ path = "src/bin/apikit.rs"
 
 [features]
 default = []
+byte-streams = ["apikit/byte-streams"]
 plugins = ["apikit/plugins"]
 jobs = ["apikit/jobs"]
 outbox = ["apikit/outbox"]
@@ -31,6 +32,7 @@ apikit.workspace = true
 clap.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 tower.workspace = true
 tokio = { workspace = true, features = ["process", "io-util"] }
 tracing-subscriber.workspace = true

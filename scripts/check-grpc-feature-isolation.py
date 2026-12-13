@@ -60,6 +60,10 @@ def require_graph(
 def main():
     for package in ("apikit", "apikit-cli"):
         default = require_graph(package, "")
+        byte_streams = require_graph(package, "byte-streams", {"http-body-util"})
+        if set(byte_streams) - set(default) - {"http-body-util"}:
+            raise SystemExit(f"{package} byte-streams enables unrelated normal/build dependencies")
+        require_graph(package, "byte-streams,websocket", {"http-body-util", "tungstenite"})
         plugins = require_graph(package, "plugins", {"semver"})
         if set(plugins) - set(default) - {"semver"}:
             raise SystemExit(f"{package} plugins enables unrelated normal/build dependencies")
