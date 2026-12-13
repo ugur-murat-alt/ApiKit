@@ -59,9 +59,29 @@ license or E2 transport change is implied.
 
 ## Actual-base disposition
 
-The native pinned SemVer tool's raw result and any narrowly scoped disposition
-must identify every detected item against the actual base. Unexpected lints,
-items, tool errors and malformed/incomplete output must remain failures. The
-source/CI record must not use a fabricated baseline, blanket lint suppression,
-automatic version bump or empty check to accept this change. See
-[execution evidence](E1-IDENTITY-EXECUTION.md) for the current gate state.
+The real pinned `cargo-semver-checks 0.52.0` with Rust 1.100.1 compared all
+features of `apikit`, `apikit-cli` and `apikit-core` to actual main
+`b95b3f4372f46bc644dabfaf5ce5ee7d75cf9163`, forcing patch-level strictness.
+The 610.669-second run returned native **100**: APIKit had 233 passing and two
+failing lint checks; CLI and core each had 235 passing checks and no failure.
+Each crate also reported 44 inapplicable skips. Raw output and command receipt
+are retained under the [execution evidence](E1-IDENTITY-EXECUTION.md).
+
+The two intentional findings are `constructible_struct_adds_field` for the
+seven named `Contract` fields and `enum_variant_added` for `SecurityScheme:Cookie`.
+Both public export paths produce the same diagnostic, so each item appears
+twice. The explicit [disposition manifest](../scripts/security/e1-api-dispositions.json)
+records these exact crate, lint, item, source path, occurrence count, unchanged
+0.3.0 versions and actual base. It applies only while the package is unpublished.
+This disposition follows the existing product-owner authorization above; it
+does not describe the change as backward compatible or authorize publication.
+
+The CI wrapper still runs the original strict native comparison every time.
+Its normal compatible result remains distinct from
+`accepted_intentional_unpublished_change`; the latter retains native exit100.
+Unexpected findings, different item multiplicity or base, tool errors, truncated
+or malformed output and missing crate verdicts fail closed. Negative controls
+exercise these boundaries. There is no blanket lint suppression, changed
+baseline or version bump. A local recorded-evidence validation mode accepts only
+the SHA-pinned original log/receipt pair, reports that it did not compile the
+current head, and is forbidden in CI.

@@ -132,8 +132,20 @@ jobs:
         with:
           tool: cargo-semver-checks@0.52.0
           fallback: none
-      - name: Check library API compatibility against the actual PR base
+      - name: Verify exact public API disposition and its negative controls
+        run: python3 -B scripts/security/test-public-api.py
+      - name: Compare native library APIs against the actual PR base
         shell: bash
         run: |
           git cat-file -e "${BASE_SHA}^{commit}"
-          cargo semver-checks --baseline-rev "$BASE_SHA" --all-features --release-type patch -p apikit-core -p apikit -p apikit-cli
+          python3 -B scripts/security/check-public-api.py \
+            --baseline-rev "$BASE_SHA" \
+            --evidence-dir "target/security/public-api-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+      - name: Preserve the native verdict and explicit disposition including failures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: public-api-${{ github.sha }}
+          path: target/security/public-api-${{ github.run_id }}-${{ github.run_attempt }}/
+          if-no-files-found: error
+          retention-days: 14

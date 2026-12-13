@@ -1,0 +1,122 @@
+{
+  "schema": "apikit.public-api-disposition.v1",
+  "tool": "cargo-semver-checks 0.52.0",
+  "compiler": "1.100.1",
+  "baseline": "b95b3f4372f46bc644dabfaf5ce5ee7d75cf9163",
+  "native_incompatible_exit": 100,
+  "authority": "The existing E1 product-owner instruction and ADR 0035 authorize these exact intentional changes to unpublished 0.3.0 APIs; native patch comparison remains required.",
+  "change_record": "docs/E1-API-CHANGES.md",
+  "scope": "Seven Contract fields and SecurityScheme:Cookie; the native formatter reports each twice through existing reexports. No other crate, lint, item, source path or multiplicity is accepted.",
+  "observed_evidence": {
+    "raw_path": "examples/identity-workflow/measurements/evidence/local/e1_semver_attempt2.log",
+    "receipt_path": "examples/identity-workflow/measurements/evidence/local/e1_semver_attempt2.json",
+    "raw_sha256": "6d031c33244f722a009d4e413fa22d04fe191eb7b58eed0b93d4231774e7c687",
+    "receipt_sha256": "a3c0f6a096dbe4b13e3b89d34f30f1e94f3fd66afb0b6ebd80f1e521cd61ce2a",
+    "source_root": "/workspace/scratch/e1880d153b71/ApiKit",
+    "native_exit_code": 100
+  },
+  "crates": {
+    "apikit": {
+      "versions": {
+        "current": "0.3.0",
+        "baseline": "0.3.0"
+      },
+      "counts": {
+        "checks": 235,
+        "pass": 233,
+        "fail": 2,
+        "warn": 0,
+        "skip": 44
+      },
+      "verdict": {
+        "required_bump": "major",
+        "major": 2,
+        "minor": 0
+      },
+      "failures": {
+        "constructible_struct_adds_field": [
+          {
+            "item": "field Contract.redirect",
+            "source": "crates/apikit/src/contract.rs",
+            "occurrences": 2
+          },
+          {
+            "item": "field Contract.protocol_transition",
+            "source": "crates/apikit/src/contract.rs",
+            "occurrences": 2
+          },
+          {
+            "item": "field Contract.private_no_store",
+            "source": "crates/apikit/src/contract.rs",
+            "occurrences": 2
+          },
+          {
+            "item": "field Contract.requires_verified_principal",
+            "source": "crates/apikit/src/contract.rs",
+            "occurrences": 2
+          },
+          {
+            "item": "field Contract.requires_authenticated_context",
+            "source": "crates/apikit/src/contract.rs",
+            "occurrences": 2
+          },
+          {
+            "item": "field Contract.csrf_header",
+            "source": "crates/apikit/src/contract.rs",
+            "occurrences": 2
+          },
+          {
+            "item": "field Contract.response_headers",
+            "source": "crates/apikit/src/contract.rs",
+            "occurrences": 2
+          }
+        ],
+        "enum_variant_added": [
+          {
+            "item": "variant SecurityScheme:Cookie",
+            "source": "crates/apikit/src/contract.rs",
+            "occurrences": 2
+          }
+        ]
+      }
+    },
+    "apikit-cli": {
+      "versions": {
+        "current": "0.3.0",
+        "baseline": "0.3.0"
+      },
+      "counts": {
+        "checks": 235,
+        "pass": 235,
+        "fail": 0,
+        "warn": 0,
+        "skip": 44
+      },
+      "verdict": {
+        "required_bump": null,
+        "major": 0,
+        "minor": 0
+      },
+      "failures": {}
+    },
+    "apikit-core": {
+      "versions": {
+        "current": "0.3.0",
+        "baseline": "0.3.0"
+      },
+      "counts": {
+        "checks": 235,
+        "pass": 235,
+        "fail": 0,
+        "warn": 0,
+        "skip": 44
+      },
+      "verdict": {
+        "required_bump": null,
+        "major": 0,
+        "minor": 0
+      },
+      "failures": {}
+    }
+  }
+}
