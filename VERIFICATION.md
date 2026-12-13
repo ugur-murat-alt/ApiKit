@@ -1,5 +1,59 @@
 # APIKit verification
 
+## PR #39–#41 integration and roadmap revision — 2026-12-13
+
+Base main: `88d72022b2ab9764522ee0535f8651936162c27e`. The
+[integration record](docs/INTEGRATION-PRS-39-40-41.md) lists all three exact
+source heads and preserves their own evidence. Each source head passed five
+hosted workflows / 87 jobs (261 total); these are **independent source results**,
+not acceptance of the combined candidate. Current integration runs must be
+checked on the selected head in the integration PR's Checks and recorded PR
+description. A green earlier source or a documentation statement never replaces
+that requirement.
+
+The combined product checkpoint is
+`b35da3b540abcc5ddf4d7a32e1c35d05f515da80`, including the reviewed SDK
+finalization deadline repair. Its tree `23920ba5d76caffe772308d196eec3f6875d2af0` is byte-identical to the locally tested
+commit `8ea5b2a8d0f02bae6d960d5e647a694d74cc4acd`; connected GitHub upload changes commit metadata, not file bytes. The subsequent roadmap/policy/evidence changes
+do not modify Rust, locks, workflow definitions, feature defaults or runtime
+configuration. [ADR 0035](docs/adr/0035-product-evolution-and-data-flows.md)
+records planned capabilities and owner-authorized unpublished API evolution;
+it does not implement binary/compression/payload-encryption support.
+
+### Local combined-source checks
+
+Linux x86-64, actual Rust/Cargo **1.95.0** with explicit toolchain selection,
+three build workers, debug information and incremental compilation disabled.
+Commands, logs/hashes and limits are in the
+[local ledger](docs/verification/integration-pr-39-40-41-local.json) and
+[raw local logs](docs/verification/integration-pr-39-40-41-local-evidence.zip).
+
+| Executed check | Observed result |
+| --- | --- |
+| Core operation-completion regressions | 9 passed, 0 failed: ready/pending, cancellation, pinned future, Send/Sync and completion deadline. |
+| CLI contract unit selection | 10 passed, 0 failed, including both new real-filesystem SDK finalization/publication regressions. |
+| Locked workspace default/all-target tests | 458 passed, 0 failed, 1 explicitly ignored lifecycle soak, 99 harness results. Ignored is not passed. |
+| Workspace all-feature/all-target attempt | Compilation/linking failed with temporary-filesystem ENOSPC; no completed all-feature test run is claimed locally. The hosted matrix must establish this result. |
+| Benchmark/measurement harness integrity | 84 passed after reclaiming only this task's build output. |
+| Recovery/identity/storage/transport controller integrity | 23 passed. These controller tests are not new native-service execution. |
+| Independent-productivity controller | 25 passed. These are not completed human/agent trials. |
+| Developer source-measurement integrity | 5 passed; current SQLite and enterprise source-accounting checks also passed unchanged. |
+| Workspace formatting and whitespace | Actual Rustfmt 1.95 and `git diff --check` passed. |
+
+The failed all-feature log and four Python attempts that exited 120 while the
+temporary filesystem was full are retained. A filesystem-full log may end
+mid-diagnostic; absent output is not a successful test. All four Python suites
+were subsequently rerun with separate successful logs. Only this task's Cargo
+target was reclaimed; no repository source, user data, test assertion or gate
+was removed. Windows, native services, full feature/runtime/Clippy, security,
+SDK/protobuf and performance campaign evidence comes from the actual combined
+hosted candidate, not an inferred local pass.
+
+The source PR #39 final local raw archive remains unavailable. These new local
+logs do not recover or replace it. Public RSS, unused-feature costs, active
+allocation tradeoffs, Outbox causality, real productivity trials and R1–R8
+production/release acceptance remain open. Integration is not a package release.
+
 ## Verified performance gaps after PR #38 — ADR 0032
 
 Measured source: `302cfb063aa7a09c63cb8f5f836a00b42d31b2e4`, product digest

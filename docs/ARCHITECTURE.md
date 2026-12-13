@@ -2,6 +2,14 @@
 
 This document describes the integrated code. Verification of a particular revision is recorded in [VERIFICATION.md](../VERIFICATION.md); broader incomplete work remains in [ROADMAP.md](../ROADMAP.md).
 
+The owner-approved next direction is [ADR 0035](adr/0035-product-evolution-and-data-flows.md).
+It permits replacing inadequate unpublished APIs while retaining the existing
+resource/request/connection/task ownership guarantees. Its module/context,
+binary-stream, compression and payload-encryption concepts are planned work,
+not additional implemented layers in this architecture. In particular, managed
+WebSocket binary application messages are currently rejected; ordinary HTTP
+body frames, storage ByteStream and native gRPC are distinct existing contracts.
+
 ## Layers and public boundaries
 
 ADR 0032 keeps these owners while reducing measured cost. Immediately ready

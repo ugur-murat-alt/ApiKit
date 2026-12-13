@@ -1,5 +1,12 @@
 # Production acceptance after PR #38
 
+The current [#39–#41 integration](INTEGRATION-PRS-39-40-41.md) retains this
+matrix and its unresolved deployment evidence. [ADR 0035](adr/0035-product-evolution-and-data-flows.md)
+allows deliberate unpublished API/example redesign; it does not waive
+identity, persistence, resource or release acceptance. New byte/compression/
+payload-protection work remains planned and must extend the relevant rows when
+implemented. Candidate execution is recorded in [VERIFICATION](../VERIFICATION.md).
+
 Status: **not accepted for production or publication**. The current follow-up
 starts from `88d72022b2ab9764522ee0535f8651936162c27e`, the merged PR #38 main.
 The original PR #34/ADR 0031 evidence remains historical and is not relabelled.
@@ -143,7 +150,7 @@ pass, suppressing an advisory, or treating an ignored test as success.
 | R2 — critical | Production identity, tenant/object permissions and deployment transport are not accepted | The owned HTTPS rotation/revocation/secret and encrypted WS/SSE/gRPC fixtures add scoped evidence. Deployment-owned ingress/issuer/native-service validation, trusted proxy/origin reachability, actual object ACLs, provider interoperability and ongoing stream entitlement policy remain required. |
 | R3 — critical | External-effect and crash recovery boundaries still need operational acceptance | New application/worker process death, authoritative inbox reconciliation and durable unknown handling complement the existing database crash test. Native S3 orphan observation, exact-key cleanup and lifecycle readback are separate. Host/power loss, HA/failover, production receiver reconciliation and automatic age-based provider cleanup remain open. |
 | R4 — high | Sustained resource and overload behavior is not production-proven | The repeatable 600-second independent-process/fixed-arrival profile asserts complete responses and post-idle FD/thread reclamation; separate TLS stream tests cover drops/backpressure/stop order. Require representative independent-host/deployment-duration overload and recovery, internal driver/task accounting and the separately owned performance evidence. |
-| R5 — high | Compatibility includes more than Rust signatures/current snapshots | Retain actual-base Rust/OpenAPI/protobuf, legacy reports, generated Rust/TypeScript/native gRPC and macro/feature/platform gates. ADR 0034 changes no stored key/schema/outcome format; existing unknown records cannot be cleared or retried by a migration. Broader consumer/storage migration and publication compatibility remain required. |
+| R5 — high | Contract evolution includes more than Rust signatures/current snapshots | Retain actual-base Rust/OpenAPI/protobuf, versioned report meanings, generated Rust/TypeScript/native gRPC and macro/feature/platform checks. ADR 0035 permits reviewed unpublished API breaks with updated consumers; it does not permit undisclosed wire/storage changes or erasing unknown outcomes. Published compatibility and durable-data migrations retain their own acceptance. |
 | R6 — high | Distribution is not a verified reproducible signed release | Registry package/dependency resolution rehearsal without publishing, full licenses/notices, independently rebuilt artifacts and verified signing/provenance. Source archive reproducibility alone is insufficient. |
 | R7 — high | Release/support decisions are not authorized | Product-owner approval of package names/version/profile, migration and residual risks; verified private disclosure channel and maintenance/support responsibility. |
 | R8 — open product criteria | Remaining roadmap capabilities and numerical product targets | Preserve all explicitly listed exclusions and current missed/inconclusive/unverified measurements. A profile decision cannot silently remove work or close a phase. |

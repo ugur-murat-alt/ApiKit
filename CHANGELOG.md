@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased — PR #39–#41 integration and product direction (ADR 0035)
+
+- Integrate runtime, production-reliability and consumer-productivity work
+  while preserving their histories, failed evidence and remaining targets.
+- Fix the SDK command's finalization deadline gap: metadata writes and publish
+  use the original deadline; a late successful rename returns an explicit
+  failed-command category while retaining the complete output safely.
+- Record the owner's unpublished/pre-alpha redesign policy. Inadequate APIs
+  and examples may be replaced without compatibility shims; contract/data
+  correctness, real checks and historical measurements remain required.
+- Reorganize ROADMAP into current state, ordered work and completion evidence;
+  retain earlier checkpoint text in ROADMAP-HISTORY. Plan coherent byte/live
+  data, compression and optional payload protection on the existing owners.
+  These planned capabilities are not new implemented features in this merge.
+
 ## Unreleased — production reliability after PR #38 (ADR 0034)
 
 - Remove the CLI semantic compatibility test's filesystem/process clock race;

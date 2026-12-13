@@ -1,5 +1,22 @@
 # Feature inventory
 
+## Current integration and planned evolution
+
+[PRs #39–#41](INTEGRATION-PRS-39-40-41.md) combine the implemented changes below.
+Integration also checks the original CLI deadline during SDK manifest/spec
+finalization and publication; a late successful rename reports
+`sdk_published_after_deadline` and retains the complete output. Candidate tests
+and outstanding acceptance remain in [VERIFICATION](../VERIFICATION.md).
+
+[ADR 0035](adr/0035-product-evolution-and-data-flows.md) is the next product
+direction, not an implementation announcement. Typed module/context redesign,
+complete provider/session flows, managed WS binary and coherent HTTP byte
+contracts, compression and payload encryption remain **planned**. Current
+HTTP body/storage streams and four native gRPC forms are implemented within
+their existing limits; SSE is text and managed WS currently accepts JSON text.
+No new Cargo feature, default dependency or runtime transform is enabled by
+the roadmap change.
+
 ## Verified performance gaps after PR #38 (ADR 0032)
 
 Ready operations avoid registering unused timer/cancellation waiters; pending

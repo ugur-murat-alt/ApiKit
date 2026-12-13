@@ -8,6 +8,15 @@ APIKit HTTP motoru veya ORM değildir. Axum, Tower ve Tokio üzerinde uygulaman�
 
 ## Geliştirici ve ajan keşfi
 
+Güncel [yol haritası](ROADMAP.md), #39–#41 bütünleştirmesini ve açık performans/
+üretim kabulünü ayrı izler. Ürün sahibi kararıyla henüz kullanıcısı olmayan,
+yayımlanmamış API'ler ve örnekler gerekirse yeniden tasarlanabilir; eski API'yi
+korumak geliştirmeyi sınırlamaz. [ADR 0035](docs/adr/0035-product-evolution-and-data-flows.md)
+tam kullanıcı/ajan akışları, ham byte/canlı veri, sıkıştırma ve opsiyonel payload
+şifrelemesini mevcut sahiplik modeli üzerinden planlar. Bu yeni yetenekler
+uygulanmış değildir; mevcut WS binary mesajları reddeder, SSE metinseldir.
+Sayısal hedefler, güvenlik/veri bütünlüğü ve gerçek doğrulama gereksinimleri korunur.
+
 PR #38 sonrası tüketici sadeleştirmesi: `Endpoint::map_contract` mevcut sözleşmeyi
 metadata tekrarı olmadan genişletir; `RedisCoordinationResource::into_spec`
 tipli bağımlılığı aynı kayıtta kurar. SQL/operation hataları kontrollü HTTP
