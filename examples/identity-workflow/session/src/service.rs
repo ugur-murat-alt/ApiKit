@@ -1,11 +1,11 @@
+use crate::vault::{Purpose, Vault};
 use crate::{
     cookie_id, now, provider, session_cookie, single_header, BrowserResponse, CallbackQuery,
     CleanupCounts, Config, Error, Identity, SessionInfo, CSRF_HEADER, MIGRATION_SQL,
 };
-use fernet::Fernet;
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use http::HeaderMap;
 use identity_domain::{Preferences, Profile, User, UserPage};
-use oauth2::CsrfToken;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, PgPool, Postgres, Row, Transaction};
@@ -31,7 +31,7 @@ pub struct Services {
     store: Arc<PostgresStore>,
     client: provider::Client,
     http: provider::Http,
-    vault: Arc<Fernet>,
+    vault: Arc<Vault>,
     active_refresh: Arc<Mutex<HashSet<String>>>,
 }
 
@@ -44,8 +44,7 @@ impl fmt::Debug for Services {
 #[derive(Serialize, Deserialize)]
 struct ChallengeSecrets {
     browser_id: String,
-    nonce: String,
-    verifier: String,
+    pending: provider::PendingState,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -126,7 +125,7 @@ impl Services {
         encryption_key: String,
     ) -> Result<Self, Error> {
         let encryption_key = Zeroizing::new(encryption_key);
-        let vault = Fernet::new(&encryption_key).ok_or(Error::InvalidConfiguration)?;
+        let vault = Vault::new(&encryption_key)?;
         let store = Arc::new(Self::native_store(&pool, &config)?);
         let http = provider::Http::new(&config)?;
         let client = provider::discover(&config, client_secret, &http).await?;
@@ -239,26 +238,6 @@ impl Services {
         }
     }
 
-    fn encrypt<T: Serialize>(&self, value: &T) -> Result<String, Error> {
-        let plaintext = Zeroizing::new(serde_json::to_vec(value).map_err(|_| Error::Unavailable)?);
-        if plaintext.len() > 64 * 1024 {
-            return Err(Error::Unavailable);
-        }
-        Ok(self.vault.encrypt(&plaintext))
-    }
-
-    fn decrypt<T: for<'a> Deserialize<'a>>(&self, ciphertext: &str) -> Result<T, Error> {
-        if ciphertext.len() > 128 * 1024 {
-            return Err(Error::Unauthenticated);
-        }
-        let plaintext = Zeroizing::new(
-            self.vault
-                .decrypt(ciphertext)
-                .map_err(|_| Error::Unauthenticated)?,
-        );
-        serde_json::from_slice(&plaintext).map_err(|_| Error::Unauthenticated)
-    }
-
     fn browser_session(
         &self,
         id: Option<tower_sessions::session::Id>,
@@ -275,7 +254,7 @@ impl Services {
 
     pub async fn login(&self, _headers: &HeaderMap) -> Result<BrowserResponse, Error> {
         let current = now()?;
-        let login = self.client.login();
+        let login = self.client.login(&self.http).await?;
         let browser = self.browser_session(None, current + LOGIN_TTL)?;
         browser
             .insert("purpose", "login")
@@ -283,11 +262,13 @@ impl Services {
             .map_err(|_| Error::Unavailable)?;
         browser.save().await.map_err(|_| Error::OutcomeUnknown)?;
         let id = browser.id().ok_or(Error::Unavailable)?;
-        let secrets = self.encrypt(&ChallengeSecrets {
-            browser_id: id.to_string(),
-            nonce: login.nonce,
-            verifier: login.verifier,
-        })?;
+        let secrets = self.vault.seal(
+            Purpose::Challenge,
+            &ChallengeSecrets {
+                browser_id: id.to_string(),
+                pending: login.pending,
+            },
+        )?;
         let mut tx = self.begin().await?;
         let maximum: i64 = sqlx::query_scalar(
             "SELECT max_challenges FROM identity_admission WHERE singleton FOR UPDATE",
@@ -353,7 +334,7 @@ impl Services {
             .fetch_optional(&mut *tx).await?;
         let encrypted = encrypted.ok_or(Error::Unauthenticated)?;
         tx.commit().await.map_err(|_| Error::OutcomeUnknown)?;
-        let challenge: ChallengeSecrets = self.decrypt(&encrypted)?;
+        let challenge: ChallengeSecrets = self.vault.open(Purpose::Challenge, &encrypted)?;
         if challenge.browser_id != browser_id.to_string() || query.error.is_some() {
             return Err(Error::Unauthenticated);
         }
@@ -362,9 +343,20 @@ impl Services {
             .as_deref()
             .filter(|c| !c.is_empty() && c.len() <= 4096)
             .ok_or(Error::Unauthenticated)?;
+        let original_nonce = challenge
+            .pending
+            .nonce
+            .clone()
+            .ok_or(Error::Unauthenticated)?;
         let token = self
             .client
-            .exchange_code(&self.http, code, challenge.verifier, &challenge.nonce)
+            .exchange_code(
+                &self.http,
+                code,
+                state,
+                query.iss.as_deref(),
+                &challenge.pending,
+            )
             .await?;
         let claims = token.identity.ok_or(Error::Unauthenticated)?;
         let issuer = claims.issuer;
@@ -381,16 +373,21 @@ impl Services {
             .await
             .map_err(|_| Error::OutcomeUnknown)?;
         let authenticated_id = authenticated_browser.id().ok_or(Error::Unavailable)?;
-        let credentials = self.encrypt(&Credentials {
-            session_id: public_id.clone(),
-            issuer: issuer.clone(),
-            subject: subject.clone(),
-            generation: 0,
-            refresh_token: token.refresh_token,
-            original_nonce: challenge.nonce,
-            auth_time: claims.auth_time,
-            csrf: CsrfToken::new_random().secret().clone(),
-        })?;
+        let mut csrf = Zeroizing::new([0u8; 32]);
+        getrandom::fill(csrf.as_mut()).map_err(|_| Error::Unavailable)?;
+        let credentials = self.vault.seal(
+            Purpose::Credentials,
+            &Credentials {
+                session_id: public_id.clone(),
+                issuer: issuer.clone(),
+                subject: subject.clone(),
+                generation: 0,
+                refresh_token: token.refresh_token,
+                original_nonce,
+                auth_time: claims.auth_time,
+                csrf: URL_SAFE_NO_PAD.encode(csrf.as_ref()),
+            },
+        )?;
         let mut tx = self.begin().await?;
         let maximum: i64 = sqlx::query_scalar(
             "SELECT max_sessions FROM identity_admission WHERE singleton FOR UPDATE",
@@ -450,7 +447,9 @@ impl Services {
         if !self.usable_state(&state, attempt.as_deref()) {
             return Err(Error::Unauthenticated);
         }
-        let credentials: Credentials = self.decrypt(row.try_get("credentials")?)?;
+        let credentials: Credentials = self
+            .vault
+            .open(Purpose::Credentials, row.try_get("credentials")?)?;
         let issuer: String = row.try_get("issuer")?;
         let subject: String = row.try_get("subject")?;
         if credentials.session_id != public_id
@@ -504,7 +503,9 @@ impl Services {
             .bind(&identity.session_id).bind(&attempt).bind(current).bind(&identity.user_id).bind(&identity.tenant_id)
             .fetch_optional(&mut *tx).await?.ok_or(Error::Conflict)?;
         let generation: i64 = row.try_get("generation")?;
-        let mut credentials: Credentials = self.decrypt(row.try_get("credentials")?)?;
+        let mut credentials: Credentials = self
+            .vault
+            .open(Purpose::Credentials, row.try_get("credentials")?)?;
         tx.commit().await.map_err(|_| Error::OutcomeUnknown)?;
         let response = self
             .client
@@ -545,7 +546,7 @@ impl Services {
         }
         credentials.refresh_token = token.refresh_token;
         credentials.generation = generation;
-        let encrypted = self.encrypt(&credentials)?;
+        let encrypted = self.vault.seal(Purpose::Credentials, &credentials)?;
         let mut tx = self.begin().await?;
         self.authorize_connection(&mut tx, &identity).await?;
         let changed = sqlx::query("UPDATE identity_sessions SET credentials=$4,refresh_state='ready',refresh_started_at=NULL WHERE id=$1 AND refresh_attempt=$2 AND generation=$3 AND refresh_state='in_flight' AND revoked_at IS NULL AND expires_at>$5")

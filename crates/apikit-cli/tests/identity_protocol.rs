@@ -182,13 +182,17 @@ impl Authenticator for NeverAuthenticate {
     }
 }
 fn csrf_app() -> Api {
+    async fn invalid_credential() -> apikit::axum::http::StatusCode {
+        panic!("invalid literal credential reached handler")
+    }
+
     Api::new("csrf credential handling")
         .isolated_test_environment(true)
         .authenticator(NeverAuthenticate)
         .route(
             Endpoint::new(HttpMethod::Post, "/rotate", Access::Authenticated, 200)
                 .contract(Contract::default().csrf("x-unusual-proof")),
-            || async { panic!("invalid literal credential reached handler") },
+            invalid_credential,
         )
 }
 

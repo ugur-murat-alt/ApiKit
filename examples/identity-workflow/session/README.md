@@ -14,30 +14,44 @@ are operator input. Tokens and browser input cannot choose the application
 tenant. Existing local issuer/subject mapping and active default membership
 select that tenant.
 
-`oauth2` 5 owns OAuth request encoding, random state, PKCE and token-response
-parsing. `openid` 0.27 owns ID-token verification with `biscuit` 0.7 and `ring`:
-signature verification uses RSA PKCS#1 SHA-256 with 2048–8192-bit keys. The
-adapter pins RS256, requires a known key ID and signing-key use, rejects critical
-or external-key token headers, and uses the library's issuer, audience,
-authorized-party, expiration and nonce checks. It additionally compares the
-exact signed issuer string, checks issuance/not-before bounds and subject size,
-and checks an optional access-token hash using the library's hash decoder and
-RustCrypto SHA-256. Refresh may omit its nonce; a present nonce must match the
-original login. A refresh ID token, if present, must preserve issuer, subject
-and authentication time. Access tokens are never accepted as ID tokens.
+`huskarl` 0.11.11 owns OAuth request encoding, random state/nonce, S256 PKCE,
+serializable pending-flow state, callback completion and token-response parsing.
+Its `IdTokenValidator` owns signature, exact issuer, audience, expiration,
+not-before and nonce validation. `huskarl-crypto-native` 0.11.4 provides the
+maintained native verifier using RSA PKCS#1 SHA-256 with 2048–8192-bit public
+keys; its selected RSA dependency is 0.10.0. The adapter pins RS256, requires a
+known key ID and signing-key use, rejects critical or external-key token
+headers, and sets zero clock leeway. It additionally checks a present authorized
+party against this client, issuance/authentication-time bounds and subject size.
+An optional, already-verified access-token hash is checked with the established
+base64 decoder, RustCrypto SHA-256 and a constant-time comparison. Refresh may
+omit its nonce; a present nonce must match the original login. A refresh ID
+token, if present, must preserve issuer, subject and authentication time. Access
+tokens are never accepted as ID tokens.
 
-The originally evaluated `openidconnect` 4.1 resolves `rsa` 0.9, which conflicts
-with this repository's no-ignore supply-chain policy for
+The OpenID Foundation's public certification register lists **Huskarl 0.11.3**
+for Basic RP, Config RP, Form Post RP and FAPI RP profiles. That certification
+is version-specific: it is not a certification claim for this application or
+for every later library release. This application uses a narrower confidential
+Keycloak code-flow profile and keeps its own negative and real-provider tests.
+
+The earlier OAuth/OpenID/biscuit chain required the unmaintained `chrono`
+dependency covered by
+[RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543.html).
+`openidconnect` 4.1 also resolves the older RSA line affected by
 [RUSTSEC-2023-0071](https://rustsec.org/advisories/RUSTSEC-2023-0071.html).
-The selected dependency graph avoids that dependency rather than changing
-the advisory policy or forking cryptographic code.
+The selected graph removes those chains and the MPL-licensed Fernet dependency.
+Repository advisory policy, license policy and licenses remain unchanged.
 
 All discovery, JWKS and token requests use the adapter's single HTTP client.
-The native `openid` network helpers are not called: their read-then-check body
-limit does not meet this reference's streaming bound. Before each request the
+The library's optional HTTP, token-cache and refresh owners are not enabled.
+Before each request the
 adapter requires HTTPS, the exact configured issuer origin and no URL
 credentials or fragment. Redirect following, proxies and automatic retries are
-disabled. Connect timeout is two seconds; the request/body timeout is five
+disabled. Each code/refresh exchange also has a one-send transport budget, so a
+library-level DPoP nonce retry cannot resend a rotating credential. This profile
+uses neither DPoP nor PAR and rejects discovery that requires PAR. Connect
+timeout is two seconds; the request/body timeout is five
 seconds. Requests and streamed response bodies are limited to 64 KiB; at most
 16 provider requests are admitted concurrently. Discovery validates the exact
 issuer and S256/RS256 support before fetching its same-origin JWKS, limited to
@@ -51,9 +65,10 @@ bounded reference profile, not a claim of transparent provider-key rollover.
 
 Primary API references:
 
-- [oauth2 5](https://docs.rs/oauth2/5.0.0/oauth2/)
-- [openid 0.27 validation](https://docs.rs/openid/0.27.0/openid/validation/index.html)
-- [biscuit 0.7 JWS](https://docs.rs/biscuit/0.7.0/biscuit/jws/index.html)
+- [Huskarl 0.11.11](https://docs.rs/huskarl/0.11.11/huskarl/)
+- [Huskarl native verifier 0.11.4](https://docs.rs/huskarl-crypto-native/0.11.4/huskarl_crypto_native/)
+- [OpenID Foundation certification register](https://openid.net/certification/certified-openid-connect-implementations/)
+- [Cookie PrivateJar](https://docs.rs/cookie/0.18.4/cookie/struct.PrivateJar.html)
 - [OIDC Core token validation and refresh](https://openid.net/specs/openid-connect-core-1_0.html)
 
 ## Session authorities and transaction boundaries
@@ -66,11 +81,22 @@ different identifier and grants no authentication capability. Cookies use
 Origin and the session's random synchronizer token in `X-CSRF-Token`.
 
 An expiring, one-time database challenge binds state to the browser record.
-Nonce and PKCE verifier use the established Fernet format, as do server-side
-refresh credentials. The enclosing application obtains the Fernet key through
-its existing secret provider. There is no custom encryption format or crypto
-primitive. Challenge deletion is acknowledged before authorization-code
-exchange; callback creates a fresh browser ID after library verification.
+Huskarl's pending-flow state and server-side refresh credentials are protected
+using the established `cookie::PrivateJar` mechanism. That library owns its
+authenticated encryption, nonce generation and HKDF key expansion. Separate
+cookie names authenticate the challenge and credential purposes. These private
+values remain in PostgreSQL; they are never sent as browser cookies. The
+enclosing application obtains 32 random bytes, encoded as padded URL-safe
+base64 in the existing `session_key_base64` setting, through its existing secret
+provider. The stored value is prefixed with `cookie-private-v1:` to identify the
+persisted representation; the remaining ciphertext is the library's unchanged
+format. There is no application cryptographic primitive or encryption envelope.
+
+Unrecognized formats, old Fernet records, wrong keys and tampered records fail
+closed and require a new login. No automatic migration or fallback decoder
+deletes or changes persisted in-flight/uncertain outcomes or refresh fences.
+Challenge deletion is acknowledged before authorization-code exchange; callback
+creates a fresh browser ID after library verification.
 
 Authoritative session rows contain local ownership, expiry, revocation and
 refresh generation. Every authentication checks those rows and current

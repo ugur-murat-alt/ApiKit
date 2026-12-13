@@ -85,7 +85,7 @@ replace the placeholders before starting an application:
   "redirect_uri": "https://app.example.test/auth/callback",
   "app_origin": "https://app.example.test",
   "root_ca_pem": null,
-  "session_key_base64": "<Fernet key from a secure secret source>",
+  "session_key_base64": "<base64 session encryption key from a secure secret source>",
   "isolated": false
 }
 ```
@@ -93,7 +93,7 @@ replace the placeholders before starting an application:
 Keep the file readable only by the application operator, for example mode
 `0600`. The APIKit adapter resolves these credentials through its existing
 `SecretProvider`; the native adapter reads the same protected settings. The
-Fernet key is a URL-safe, padded base64 encoding of 32 cryptographically random
+session encryption key is a URL-safe, padded base64 encoding of 32 cryptographically random
 bytes. Keep it stable across restarts that must preserve sessions. A new key
 cannot decrypt existing challenges or credentials; this reference does not
 implement a key-rotation ring.
@@ -211,11 +211,12 @@ automatic `HEAD` and generic safe-read probes must not initiate those flows.
 
 The confidential authorization-code flow supports **S256 PKCE and RS256 ID
 tokens**. Mature libraries own wire encoding and cryptographic verification:
-`oauth2` 5, `openid` 0.27, `biscuit` 0.7 and `ring`. The adapter verifies the
+`huskarl` 0.11.11 and `huskarl-crypto-native` 0.11.4. The adapter verifies the
 configured issuer, signature and supported algorithm, audience/authorized
 party, nonce and token time bounds before accepting identity. Discovery and
 token endpoints must use the configured issuer's HTTPS origin; redirects and
-automatic retries are disabled. Streaming bodies, request size, concurrent
+automatic retries are disabled, with one real HTTP send per code/refresh
+exchange. Streaming bodies, request size, concurrent
 provider requests and elapsed time are bounded. See the
 [provider/session design](session/README.md) for the exact validation profile,
 dependency rationale and numerical limits.
@@ -225,8 +226,12 @@ format. `__Host-apikit-session` is Secure, HttpOnly, host-only, `Path=/` and
 `SameSite=Lax`. Its random opaque credential differs from the public session UUID.
 The callback replaces the pre-authentication browser ID. Challenges expire
 after five minutes and are consumed before authorization-code exchange. Nonce,
-PKCE verifier and server-side refresh credentials use the established Fernet
-format. Provider access tokens are not application authentication credentials
+PKCE pending state and server-side refresh credentials use `cookie::PrivateJar`
+authenticated encryption with separate purpose names and the versioned
+`cookie-private-v1:` storage prefix. These encrypted records stay in PostgreSQL.
+Old Fernet or unrecognized records require login again; no fallback decoder
+reuses a rotating credential or clears an uncertain outcome. Provider access
+tokens are not application authentication credentials
 and are not returned to the browser.
 
 Authentication reads current session revocation, fixed expiry and local

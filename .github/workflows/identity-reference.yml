@@ -32,7 +32,7 @@ jobs:
         run: |
           python3 -m py_compile examples/identity-workflow/scripts/*.py
           python3 -m unittest discover -s examples/identity-workflow/scripts -p 'test_*.py' -v
-          python3 examples/identity-workflow/scripts/measure_code.py --check examples/identity-workflow/measurements/source-ci-browser.json
+          python3 examples/identity-workflow/scripts/measure_code.py --check examples/identity-workflow/measurements/source-maintained-oidc.json
   compile:
     needs: source
     runs-on: ${{ matrix.os }}

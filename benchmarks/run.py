@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import concurrent.futures
 import contextlib
+from dataclasses import dataclass, field
 import hashlib
 import http.client
 import json
@@ -17,6 +18,7 @@ import re
 import random
 import selectors
 import signal
+import ssl
 import statistics
 import subprocess
 import time
@@ -29,6 +31,32 @@ MAX_BODY = 1024 * 1024
 ACTIVE_PATHS = ("/auth", "/cache", "/sql", "/schema")
 # Deliberately public, disposable loopback fixture material; never a real secret.
 FIXTURE_KEY = "benchmark-only-key-000000000000000000000000"
+
+
+@dataclass(frozen=True)
+class OwnedTlsRequest:
+    """Private request bytes for an already-owned loopback TLS fixture.
+
+    Credentials stay in worker memory, never in metadata or exception reprs.
+    The identity profile supplies this to the existing load/measurement engine;
+    the public HTTP benchmark command and its defaults remain unchanged.
+    """
+    payload: bytes = field(repr=False)
+    expected_body: bytes = field(repr=False)
+    root_ca: str
+    expected_headers: tuple = field(default=(), repr=False)
+    header_tokens: tuple = field(default=(), repr=False)
+
+    def tls_context(self):
+        context = ssl.create_default_context(cafile=self.root_ca)
+        context.set_alpn_protocols(["http/1.1"])
+        return context
+
+    def accepts(self, status, body, headers):
+        return (status == 200 and body == self.expected_body
+                and all(headers.get(name) == value for name, value in self.expected_headers)
+                and all(token in [part.strip().lower() for part in headers.get(name, b"").split(b",")]
+                        for name, token in self.header_tokens))
 
 
 def request_bytes(path, resources=0):
@@ -346,7 +374,7 @@ def capacity_parity(server):
     return {"capacity": 1, "rejected_while_occupied": True, "reusable_after_timeout": True}
 
 
-async def read_response(reader):
+async def read_response(reader, include_headers=False):
     header = await reader.readuntil(b"\r\n\r\n")
     if len(header) > 65536:
         raise ValueError("oversize response header")
@@ -376,13 +404,16 @@ async def read_response(reader):
         body = b"".join(chunks)
     else:
         raise ValueError("fixture requires explicit HTTP/1 response framing")
-    return status, body
+    return (status, body, headers) if include_headers else (status, body)
 
 
-async def async_load(port, path, resources, concurrency, seconds, control):
+async def async_load(port, path, resources, concurrency, seconds, control, owned_request=None):
     samples, failures, errors, start_lags = [], 0, [], []
-    payload, expected = request_bytes(path), expected_body(path, resources)
-    connections = await asyncio.gather(*(asyncio.wait_for(asyncio.open_connection("127.0.0.1", port), 10)
+    payload, expected = ((owned_request.payload, owned_request.expected_body) if owned_request
+                         else (request_bytes(path), expected_body(path, resources)))
+    connection_options = ({"ssl": owned_request.tls_context(), "server_hostname": "localhost",
+                           "ssl_handshake_timeout": 10} if owned_request else {})
+    connections = await asyncio.gather(*(asyncio.wait_for(asyncio.open_connection("127.0.0.1", port, **connection_options), 10)
                                          for _ in range(concurrency)))
     control.send({"kind": "ready", "clients": len(connections)})
     if not control.poll(20):
@@ -403,12 +434,16 @@ async def async_load(port, path, resources, concurrency, seconds, control):
                 began = time.perf_counter_ns()
                 writer.write(payload)
                 await writer.drain()
-                status, body = await asyncio.wait_for(read_response(reader), 10)
+                response = await asyncio.wait_for(read_response(reader, include_headers=owned_request is not None), 10)
                 elapsed = time.perf_counter_ns() - began
-                if status != 200 or body != expected:
+                status, body = response[:2]
+                accepted = (owned_request.accepts(status, body, response[2]) if owned_request
+                            else status == 200 and body == expected)
+                if not accepted:
                     failures += 1
                     if len(errors) < 5:
-                        errors.append(f"status/body mismatch: {status}")
+                        errors.append(f"status/body/header mismatch: {status}" if owned_request
+                                      else f"status/body mismatch: {status}")
                 else:
                     samples.append(elapsed)
         except Exception as error:
@@ -424,10 +459,10 @@ async def async_load(port, path, resources, concurrency, seconds, control):
             "finished_at": time.monotonic()}
 
 
-def worker_load(control, port, path, resources, concurrency, seconds):
+def worker_load(control, port, path, resources, concurrency, seconds, owned_request=None):
     cpu = time.process_time()
     try:
-        result = asyncio.run(async_load(port, path, resources, concurrency, seconds, control))
+        result = asyncio.run(async_load(port, path, resources, concurrency, seconds, control, owned_request))
         result["client_cpu_seconds"] = time.process_time() - cpu
         control.send({"kind": "result", "result": result})
     except BaseException as error:
@@ -473,7 +508,7 @@ def preserve_measurement_attempt(directory, results, usage, *, failure=None, sna
     return samples
 
 
-def measure(server, path, seconds, concurrency, workers, directory):
+def measure(server, path, seconds, concurrency, workers, directory, owned_request=None):
     usage, processes, controls, results = [], [], [], []
     before = after = memory_before = memory_after = start_at = None
     context = multiprocessing.get_context("spawn")
@@ -481,7 +516,7 @@ def measure(server, path, seconds, concurrency, workers, directory):
         for index in range(workers):
             parent, child = context.Pipe()
             process = context.Process(target=worker_load, args=(child, server.port, path, server.resources,
-                                      concurrency // workers + (index < concurrency % workers), seconds))
+                                      concurrency // workers + (index < concurrency % workers), seconds, owned_request))
             process.start()
             child.close()
             processes.append(process)
@@ -553,6 +588,8 @@ def measure(server, path, seconds, concurrency, workers, directory):
         "cpu_scope": "server process utime+stime after all connections ready through complete response/body teardown",
         "client_cpu_scope": "includes per-worker connection setup and teardown; high utilization suggests possible client limitation, not proven server saturation",
     }
+    if owned_request is not None:
+        result["latency_scope"] = "closed-loop verified TLS HTTP/1 keepalive through the owned relay; send to complete response body; status/body/header validation outside latency timer; handshake outside timed work"
     (Path(directory) / "result.json").write_text(json.dumps(result, indent=2) + "\n")
     return result
 

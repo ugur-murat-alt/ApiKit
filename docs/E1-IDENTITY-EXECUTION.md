@@ -64,6 +64,8 @@ separate command cells have separate loopback/process namespaces.
 | Protocol 2 | 4/42 cases passed; remaining run failed | The test client tried to deep-copy a lock-bearing CookieJar; changed to independent cookie-by-cookie copies. Retention setup now waits for actual periodic cleanup before testing the quota |
 | Protocol 3 | 42/44 passed: both arms passed all 21 service cases | Generated Rust SDK consumer constructed an additional unconfigured default HTTP client and panicked; neither SDK gate was accepted |
 | Protocol 4, source-identified functional build | **44/44 passed**, APIKit 22/22 and native Axum 22/22; both SDK consumers exercised ten operations on each arm | 194.378 s; cleanup passed, no remaining relay workers/sockets, no input drift. Deliberate incomplete exit 2 because a protocol client does not establish the browser lane |
+| Hosted browser candidate `15315ae` | Browser launch blocked before service tests | The downloaded Chromium shell could not start with the required sandbox. The next candidate selects the runner's packaged Chrome and retains launch diagnostics; sandbox and host policy stay enabled |
+| Hosted browser candidate `6f57c9d` | **36/44 passed** with actual Chrome 158.0.8127.88, PostgreSQL 18.7 and Keycloak 26.8.2 | The four callback-negative/replay cases failed on each arm. `page.route` did not intercept redirected request hops, leaving the negative input unchanged and replay witness absent. A login-scoped CDP request interceptor now requires both real hops; a new hosted run must verify the fix |
 
 Failure reports are preserved. The third run retained binary hashes, test-input
 hashes, original public test inputs and an empty end-of-run drift list. Its
@@ -79,6 +81,30 @@ remain distinct from the immutable fourth-run report.
 The SDK consumer now explicitly initializes every generated configuration field,
 retaining one client with local TLS trust/provider selection. The pinned generated
 SDK sources themselves are not patched.
+
+### Maintained dependency transition
+
+The first hosted dependency gate correctly rejected the `chrono` advisory in
+the initial OAuth/OpenID/biscuit graph, Fernet's license under the existing
+policy, and three duplicated workspace dependency declarations. The reference
+now uses Huskarl 0.11.11, its native verifier 0.11.4 with RSA 0.10.0, and
+Cookie 0.18.4 PrivateJar. Its explicit transport still permits only one real
+send per code/refresh exchange, including library-level retry attempts.
+The [session design](../examples/identity-workflow/session/README.md) records
+the exact claim validation, credential format and stricter zero-leeway `iat`
+behavior. Old Fernet records fail closed when consumed; there is no fallback
+decoder or deletion of retained uncertain outcomes.
+
+Real Cargo resolution, locked workspace check/build, formatting and Clippy
+with warnings denied passed. The retained workspace test log contains **11
+passing tests**: one canonical application contract, two domain tests and eight
+session tests. The initial test-only signer-helper compile error is also
+retained. Cargo-audit 0.23.0 reports no vulnerabilities or advisory warnings in
+the 412-dependency lockfile; cargo-deny 0.22.3 passes the unchanged advisory,
+license, dependency and source policy. Tool/archive hashes, the RustSec
+database revision, commands and exact source/binary hashes are in the local
+evidence directory. The earlier protocol/browser runs are historical evidence
+for the earlier graph; new real-provider/SDK/browser acceptance is required.
 
 The 21 common service cases exercise missing/invalid credentials, fixed redirect
 targets, wrong state/nonce, challenge expiry/replay, cookies, exact-Origin CSRF,
@@ -97,7 +123,7 @@ but container startup is blocked by host socket/cgroup restrictions. Chromium
 the sandbox remains enabled and no local browser success is claimed. A protocol
 client's cookie jar cannot prove browser SameSite or navigation behavior.
 
-The identity CI workflow runs the actual Chromium flow on Ubuntu with a sandbox,
+The identity CI workflow runs the actual Chromium-based Chrome flow on Ubuntu with a sandbox,
 the pinned provider, PostgreSQL and both generated-client consumers. Its local
 ephemeral certificate SPKI pin is scoped to this fixture; native HTTPS clients
 still use explicit CA/hostname verification. Linux/Windows and stable/MSRV
@@ -119,13 +145,16 @@ counts session/provider/configuration infrastructure on **both** sides. Domain
 business code, test/fixture code, generated clients and authored configuration
 are separately identified. The existing repository counter is reused. The source
 report does not assert functional or productivity acceptance. The current
-[source report](../examples/identity-workflow/measurements/source.json) counts
-2,475 APIKit versus 2,381 native infrastructure lines: **-3.95% reduction**
-(APIKit is larger). Including authored configuration gives 2,561 versus 2,468,
-or **-3.77%**. Both include the same 1,546 lines of authored shared infrastructure.
+[source report](../examples/identity-workflow/measurements/source-maintained-oidc.json) counts
+2,678 APIKit versus 2,584 native infrastructure lines: **-3.64% reduction**
+(APIKit is larger). Including authored configuration gives 2,770 versus 2,677,
+or **-3.47%**. Both include the same 1,749 lines of authored shared infrastructure.
 The applicable 20% and advanced 40% targets are **missed**. APIKit's additional
 canonical tooling capabilities explain some extra work but do not change that
 predeclared denominator or retroactively make the target inapplicable.
+The earlier 2,475/2,381 report and its browser-harness revision remain in
+`source.json` and `source-ci-browser.json`; the maintained dependency adapter
+adds real shared authored work, which is counted on both sides.
 
 The existing ADR 0033 experiment controller adds only the explicitly selected
 `identity-preferences-summary-v1` task. It freezes an accepted 14-route source
@@ -135,6 +164,11 @@ state inside each trial and retain every attempt. The platform does not expose
 an exact model version, effort or token/tool collector: these fields remain null
 with reasons in the separate observational agent lane. That lane never qualifies
 as the controlled productivity product target, regardless of successful tasks.
+The initial observational cohort freezes local commit `0809dbd3`, whose exact
+tree is public commit `a67dec8822c5781c8f0b103959c9ca0b30597946`; the original
+commit object and transfer mapping are retained. That baseline predates the
+dependency transition above, so its task times are not measurements of the
+updated dependency graph's build/runtime cost.
 
 Matched runtime and disabled/enabled-unused/active feature acceptance remain
 separate requirements. An acceptance case duration, debug-process RSS snapshot

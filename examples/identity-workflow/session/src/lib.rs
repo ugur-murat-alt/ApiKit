@@ -7,6 +7,7 @@
 mod config;
 mod provider;
 mod service;
+mod vault;
 
 pub use config::Config;
 pub use service::Services;

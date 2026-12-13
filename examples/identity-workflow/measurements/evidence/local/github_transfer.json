@@ -17,6 +17,22 @@
       "tree_sha": "e9ca2948ba78ef2eae4ef13dfe8f3b721207adde",
       "remote_parent": "a67dec8822c5781c8f0b103959c9ca0b30597946",
       "original_local_commit_object": "tree e9ca2948ba78ef2eae4ef13dfe8f3b721207adde\nparent 0809dbd3fa5282002c9d3a6785e056c91f1da1da\nauthor Codex <codex@openai.com> 1797197280 +0300\ncommitter Codex <codex@openai.com> 1797197280 +0300\n\nci(identity): retain strict API comparison with exact unpublished disposition\n"
+    },
+    {
+      "local_sha": "95364af2f3a9a44c60cadbb723d3264b10e9f428",
+      "remote_sha": "374445d557d80ba1de483cbc157869fb56e77783",
+      "tree_sha": "32125e01c5cecfe82e8b578ce88c13f959dfb13f",
+      "remote_parent": "15315ae748319f5291f8a901ecf484c149890466",
+      "original_local_commit_object": "tree 32125e01c5cecfe82e8b578ce88c13f959dfb13f\nparent 15315ae748319f5291f8a901ecf484c149890466\nauthor Codex <codex@openai.com> 1797198197 +0300\ncommitter Codex <codex@openai.com> 1797198197 +0300\n\nfix(identity): address hosted MSRV, source evidence and browser launch gates\n",
+      "workspace_alignment": "local branch ref only; identical tree and existing branch verified; worktree/index untouched"
+    },
+    {
+      "local_sha": "d48bde49a017b5e3565cd64b2f0ec261eafb1cbd",
+      "remote_sha": "6f57c9d115a8e2504f46265ffc2d0e72b5c54602",
+      "tree_sha": "332d97f52e99fb4ec9d01068542fb188f62b7873",
+      "remote_parent": "374445d557d80ba1de483cbc157869fb56e77783",
+      "original_local_commit_object": "tree 332d97f52e99fb4ec9d01068542fb188f62b7873\nparent 374445d557d80ba1de483cbc157869fb56e77783\nauthor Codex <codex@openai.com> 1797198322 +0300\ncommitter Codex <codex@openai.com> 1797198322 +0300\n\nfix(identity): retain revised harness source-accounting evidence\n",
+      "workspace_alignment": "local branch ref only; identical tree and existing branch verified; worktree/index untouched"
     }
   ],
   "workspace_alignment": {

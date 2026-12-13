@@ -159,6 +159,7 @@ class ProtocolActor:
         raise AssertionError("provider redirect bound exceeded")
 
     def replay(self):
+        assert self.callback_url and self.before_callback_cookies is not None, "callback replay witness was not captured"
         replay = ProtocolActor(self.environment)
         replay.jar = clone_cookies(self.before_callback_cookies)
         replay._rebuild()
@@ -222,38 +223,121 @@ class BrowserActor(ProtocolActor):
         return Response(result["status"], result["headers"], result["body"].encode())
 
     def login(self, user, *, wrong_nonce=False, wrong_state=False, before_callback=None):
-        provider_pattern = self.environment.provider_origin + "/**/protocol/openid-connect/auth*"
-        callback_pattern = self.environment.app_origin + "/auth/callback*"
-        def provider_route(route):
-            query = urllib.parse.parse_qs(urllib.parse.urlsplit(route.request.url).query)
-            assert query.get("code_challenge_method") == ["S256"], "browser PKCE S256 missing"
-            assert query.get("redirect_uri") == [self.environment.app_origin + "/auth/callback"]
-            url = change_query(route.request.url, "nonce", "controlled-negative-nonce") if wrong_nonce else route.request.url
-            route.continue_(url=url)
-        def callback_route(route):
-            self.callback_url = route.request.url
-            self.before_callback_cookies = self._protocol_copy().jar
-            if before_callback:
-                before_callback()
-            url = change_query(route.request.url, "state", "controlled-negative-state") if wrong_state else route.request.url
-            route.continue_(url=url)
-        self.page.route(provider_pattern, provider_route)
-        self.page.route(callback_pattern, callback_route)
+        # page.route handles only the first URL of a redirect chain:
+        # https://playwright.dev/python/docs/api/class-page#page-route
+        # CDP Fetch emits requestPaused for redirected requests too. Request
+        # stage pauses before transmission; continueRequest changes only the
+        # URL for the controlled negative input, never cookies or responses.
+        # https://github.com/ChromeDevTools/devtools-protocol/blob/master/pdl/domains/Fetch.pdl
+        provider_endpoint = self.environment.issuer + "/protocol/openid-connect/auth"
+        callback_endpoint = self.environment.app_origin + "/auth/callback"
+        self.callback_url = None
+        self.before_callback_cookies = None
+        session = self.context.new_cdp_session(self.page)
+        seen, paused = set(), set()
+        interception_error = None
+
+        def endpoint(url):
+            return urllib.parse.urlunsplit(urllib.parse.urlsplit(url)._replace(query="", fragment=""))
+
+        def intercepted(event):
+            nonlocal interception_error
+            request_id = event["requestId"]
+            paused.add(request_id)
+            try:
+                assert interception_error is None, "browser interception already failed"
+                assert "responseStatusCode" not in event and "responseErrorReason" not in event, "browser interception was not before transmission"
+                request = event["request"]
+                assert event["resourceType"] == "Document" and request["method"] == "GET", "unexpected browser login request"
+                url = request["url"]
+                target = endpoint(url)
+                assert target in (provider_endpoint, callback_endpoint), "browser login interception escaped its fixed endpoints"
+                query = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query, keep_blank_values=True)
+                parameters = {"requestId": request_id}
+                if target == provider_endpoint:
+                    assert not seen, "browser provider authorization was intercepted more than once or out of order"
+                    assert query.get("code_challenge_method") == ["S256"], "browser PKCE S256 missing"
+                    assert query.get("redirect_uri") == [callback_endpoint], "browser callback URI changed"
+                    assert all(len(query.get(name, [])) == 1 and query[name][0]
+                               for name in ("state", "nonce", "code_challenge")), "browser authorization inputs missing or ambiguous"
+                    seen.add("provider")
+                    if wrong_nonce:
+                        parameters["url"] = change_query(url, "nonce", "controlled-negative-nonce")
+                else:
+                    assert seen == {"provider"}, "browser callback was intercepted more than once or before authorization"
+                    assert all(len(query.get(name, [])) == 1 and query[name][0]
+                               for name in ("state", "code")), "browser callback inputs missing or ambiguous"
+                    self.callback_url = url
+                    self.before_callback_cookies = self._protocol_copy().jar
+                    assert any(cookie.name == "__Host-apikit-session" for cookie in self.before_callback_cookies), "browser callback cookie witness missing"
+                    seen.add("callback")
+                    if before_callback:
+                        before_callback()
+                    if wrong_state:
+                        parameters["url"] = change_query(url, "state", "controlled-negative-state")
+                session.send("Fetch.continueRequest", parameters)
+                paused.remove(request_id)
+            except BaseException as error:
+                if interception_error is None:
+                    interception_error = error
+                try:
+                    session.send("Fetch.failRequest", {"requestId": request_id, "errorReason": "Aborted"})
+                    paused.remove(request_id)
+                except Exception:
+                    # Retain this paused ID for the mandatory cleanup retry.
+                    pass
+
+        def observed(expected):
+            if interception_error is not None:
+                raise interception_error
+            assert seen == expected, "browser did not intercept the required login redirect hops"
+
         try:
+            session.on("Fetch.requestPaused", intercepted)
+            session.send("Fetch.enable", {"patterns": [
+                {"urlPattern": target + "*", "requestStage": "Request", "resourceType": "Document"}
+                for target in (provider_endpoint, callback_endpoint)
+            ]})
             self.page.goto(self.environment.app_origin + "/auth/login", wait_until="domcontentloaded")
+            observed({"provider"})
             self.page.locator("#username").fill(user["username"])
             self.page.locator("#password").fill(self.environment.passwords[user["name"]])
-            with self.page.expect_response(lambda response: response.url.startswith(
-                    self.environment.app_origin + "/auth/callback")) as pending:
+            with self.page.expect_response(lambda response: endpoint(response.url) == callback_endpoint) as pending:
                 self.page.locator("#kc-login").click()
+            observed({"provider", "callback"})
             callback = pending.value
             if callback.status == 303:
                 self.page.wait_for_url(self.environment.app_origin + "/me")
                 return self.request("GET", "/me")
             return Response(callback.status, callback.headers, callback.body())
         finally:
-            self.page.unroute(provider_pattern)
-            self.page.unroute(callback_pattern)
+            cleanup_errors = []
+            for request_id in tuple(paused):
+                try:
+                    session.send("Fetch.failRequest", {"requestId": request_id, "errorReason": "Aborted"})
+                except Exception as error:
+                    cleanup_errors.append(error)
+            if cleanup_errors:
+                # Disabling interception must not release a request whose
+                # negative-input hook failed and whose abort was not confirmed.
+                try:
+                    self.page.close()
+                except Exception as error:
+                    cleanup_errors.append(error)
+            try:
+                session.send("Fetch.disable")
+            except Exception as error:
+                cleanup_errors.append(error)
+            try:
+                session.detach()
+            except Exception as error:
+                cleanup_errors.append(error)
+            if cleanup_errors:
+                raise RuntimeError("browser login interception cleanup failed") from None
+            # Event-handler failures, including ones delivered while consuming
+            # the response, must not become successful unmodified navigation.
+            if interception_error is not None:
+                raise interception_error from None
 
     def cookies(self):
         return [dict(cookie, hostOnly=not cookie["domain"].startswith("."))
