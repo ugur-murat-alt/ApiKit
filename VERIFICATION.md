@@ -1,5 +1,80 @@
 # APIKit verification
 
+## Consumer cost and experiment integrity — ADR 0033 (2026-12-13)
+
+Baseline is `88d72022b2ab9764522ee0535f8651936162c27e`, main after PR #38.
+Branch: `feat/consumer-productivity-adr0033`. These are candidate-local Linux
+results, not inherited integration results or a completed hosted CI matrix.
+The [verification ledger](docs/verification/consumer-cost-adr0033.json) records
+the tested source hashes, exact commands, binary identities, failed attempts,
+remaining gates and the compressed raw evidence archive. Final commit identity
+belongs to the PR; source hashes bind pre-publication execution without a
+self-referential commit field.
+
+| Executed local gate | Observed result |
+|---|---|
+| Rust 1.95.0, locked workspace default/all-target tests | 444 passed, 0 failed, 1 explicitly ignored |
+| Rust 1.95.0, locked workspace all-feature/all-target tests | 824 passed, 0 failed, 30 explicitly ignored service/soak definitions |
+| New consumer composition/error regressions with no default features | 5 passed; the full all-feature run also covers SQL and Redis variants |
+| Workspace all-feature strict Clippy; separate portfolio and enterprise strict Clippy | All passed with `-D warnings` |
+| Existing paired portfolio acceptance, unchanged common evaluator | Minimal: 4 cases per consumer; SQLite: 161 per consumer, all passed with native pool cleanup |
+| Independently compiled base and candidate with real owned PostgreSQL 17.12 TLS / Redis 8.0.2 | Same 29 existing enterprise scenario groups passed on both; CLI in-process and loopback fixtures each passed 20/20 with no skips/runtime errors |
+| Native Redis coordination atomic claim/capacity/expiry test, explicitly selected from ignored tests | 1 passed; the new typed resource specification was used for both stores |
+| Base/candidate enterprise OpenAPI and full discovery output | Both byte-identical; exact hashes in the ledger |
+| Source accounting, measurement-integrity regressions, formatting and diff checks | Passed; source classifications, domain/comparator code and consumer configuration retained |
+| Frozen-task controller integrity | 25 tests passed; includes actual timeout/process/import checks, retained failure evidence, Git ancestry, coverage, unknown fingerprints and interrupted-check regressions |
+| Frozen SQLite/enterprise task evaluators, actual negative and positive controls | Unimplemented routes rejected; temporary SQLite solution passed existing 161 plus 20 new cases; temporary enterprise solution passed all 6 required groups including 10 existing domain scenarios, with owned cleanup |
+| Existing CLI feedback observations | Five attempts each for full/focused/guide discovery, check and a local case; all passed. These are command observations, not task-development trials |
+
+The [portfolio](examples/developer-productivity/measurements/consumer-cost-adr0033.json)
+and [enterprise](examples/orders-inventory/measurements/code-volume-adr0033.json)
+reports record SQLite 118/161 infrastructure lines (26.71%) and enterprise
+1,149/1,440 (20.21%). With authored configuration included, the independent
+ratios are 178/223 (20.18%) and 1,169/1,466 (20.26%). Both primary source
+arithmetic thresholds pass; both 40% advanced thresholds remain missed.
+The corresponding changes from the previous APIKit main are only 16 and 44
+removed consumer infrastructure lines, a different denominator. Neither
+source arithmetic nor bounded common acceptance establishes whole-product
+equivalence, runtime savings or improved development speed.
+
+The first candidate all-feature build ran out of shared disk and did not
+complete testing. Only this task's rebuildable artifacts were cleaned; the
+successful rerun disabled debug information and incremental compilation,
+without removing tests or assertions. A first native fixture attempt failed
+before application execution because its Redis configuration referenced an
+obsolete setup directory; fresh per-run configuration corrected it. A real
+frozen SQLite evaluator build exposed an inner-doc/import ordering error;
+the projection was fixed and a regression added. The failed build and a
+subsequent rejected stale-binary control remain failed evidence. Controller
+review also corrected Python bytecode mutation, parent Git-history discovery,
+missing failure retention, detached-child cleanup and incomplete telemetry
+accounting. Corrected attempts do not erase their earlier failures.
+The initial command/source observation is retained as
+`candidate-source-command-initial.json` inside the
+[raw evidence archive](docs/verification/consumer-cost-adr0033-local-evidence.zip);
+it preceded the final experiment-counter correction.
+The current report hashes the corrected experiment inputs. The tested Rust
+consumer/framework source and preserved measurement binaries did not change
+between these two observations.
+
+Native enterprise checks used fresh task-owned services and schemas, with
+verified PostgreSQL TLS, explicit write opt-in and confirmed cleanup. They
+reuse the original business/CLI acceptance, not a permissive replacement.
+The Docker-owned outage/recovery matrix, Valkey lane, generated SDK/contract
+toolchain, Windows, native SemVer/advisory/license checks and the remaining
+ignored service/soak tests were not executed locally for this candidate.
+Their permanent gates remain enabled. The paired baseline/current contract
+comparison supports this refactor's scope; it does not replace those gates.
+
+The [maintenance experiment protocol](examples/developer-productivity/experiments/README.md)
+has frozen SQLite/enterprise tasks, independent source/build directories,
+all-attempt recording and real-collector telemetry inputs. Evaluator
+negative/positive controls are separately labelled `harness_control` in the
+ledger. **No completed matched human/agent cohort is claimed.** Development
+time, tokens, tool-call savings, correction-cycle savings, configuration-cost
+savings and billed-cost savings remain unverified. No phase, release or
+production-readiness decision follows, and no merge is performed.
+
 ## Combined PR #35 / #36 / #37 candidate
 
 The [integration record](docs/INTEGRATION-PRS-35-36-37.md) is the current

@@ -82,6 +82,24 @@ impl ApiError {
     }
 }
 
+/// Use the same safe categories as the managed request lifecycle when an
+/// application awaits work under its installed operation context. The existing
+/// deadline and cancellation signal stay authoritative; this conversion does
+/// not retry work or imply that a cancelled mutation was rolled back.
+impl From<crate::core::OperationError> for ApiError {
+    fn from(error: crate::core::OperationError) -> Self {
+        let (code, detail) = match error {
+            crate::core::OperationError::Cancelled => {
+                ("request_cancelled", "Request was cancelled.")
+            }
+            crate::core::OperationError::Deadline => {
+                ("request_deadline_exceeded", "Request deadline exceeded.")
+            }
+        };
+        Self::new(StatusCode::SERVICE_UNAVAILABLE, code, detail)
+    }
+}
+
 impl ManagedProblem {
     fn response(&self, status: StatusCode, request_id: Option<&str>) -> Response {
         let problem = Problem {

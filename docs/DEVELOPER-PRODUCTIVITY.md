@@ -35,7 +35,68 @@ from arithmetic. General ResourceGraph behavior, streamed ownership, generated
 contracts and deployment capabilities are not duplicated by the tiny comparator.
 Do not promote common-profile acceptance into whole-product equivalence.
 
-### Recorded source results: 2026-12-12
+## Current post-PR-38 source results (ADR 0033)
+
+Baseline main is `88d72022b2ab9764522ee0535f8651936162c27e`. The new
+[portfolio report](../examples/developer-productivity/measurements/consumer-cost-adr0033.json)
+and [enterprise report](../examples/orders-inventory/measurements/code-volume-adr0033.json)
+use the existing runtime classifications and unchanged direct-Axum/domain/config
+sources. Each row remains an independent applicable profile.
+
+| Profile | Post-PR-38 APIKit lines | Current APIKit / Axum infrastructure | Reduction against Axum | Combined burden: APIKit / Axum | Combined reduction |
+|---|---:|---:|---:|---:|---:|
+| Minimal JSON | 11 | 11 / 8 | Not applicable | 71 / 70 | Not applicable |
+| SQLite CRUD | 134 | 118 / 161 | 26.71% | 178 / 223 | 20.18% |
+| Enterprise orders/inventory | 1,193 | 1,149 / 1,440 | 20.21% | 1,169 / 1,466 | 20.26% |
+
+Both applicable primary **source arithmetic** targets now pass, including the
+authored configuration. Both 40% advanced targets remain missed. Relative to
+the preceding APIKit main, the applications remove 16 and 44 infrastructure
+lines; those are different denominators from the direct-Axum target above.
+No code moved into configuration and neither comparator nor shared business
+source was edited. Framework additions and regression/experiment sources are
+reported as library and verification work, separately from consumer code.
+
+SQLite removes repeated operation-error conversion and a redundant endpoint
+body limit identical to its existing global limit. Enterprise extends the
+existing endpoint contract instead of reconstructing it, uses a coordination
+spec that binds its actual native Redis dependency, and consumes the common
+SQL error conversion while retaining native transaction setup and domain
+mapping. See [ADR 0033](adr/0033-consumer-cost-and-productivity-experiments.md)
+and [composition](COMPOSITION.md). The source percentages do not quantify
+development time, agent cost, general product equivalence or runtime cost.
+
+Candidate verification compares the existing real common-profile acceptance
+and baseline/current canonical enterprise OpenAPI and discovery. Executed and
+unexecuted checks are recorded in [VERIFICATION](../VERIFICATION.md); source
+arithmetic does not turn an unexecuted check into a pass. Historical reports
+below remain immutable and retain their original missed thresholds.
+
+## Independent human/agent maintenance-task experiments
+
+The [experiment protocol](../examples/developer-productivity/experiments/README.md)
+adds fixed SQLite and enterprise maintenance briefs, executable acceptance,
+independent workspace preparation and explicit attempt/telemetry recording.
+The tasks require implementing new behavior; invoking an already complete
+reference is not an experiment measuring implementation cost. Cold/warm cache
+state and human/agent identity are separate cohort dimensions.
+
+Use the documented controller to prepare a fresh arm, record task start and all
+work/tool/configuration events, run the required frozen acceptance checks and
+finish with a complete outcome. Preserve failed checks and corrective attempts.
+Compare multiple matched attempts with the same model/version/effort, initial
+context, tools, permissions and machine conditions. Provider-reported usage
+must cover the whole attempt; output bytes, manually guessed tokens and the
+controller's own subprocess count are not a substitute.
+
+This increment supplies **no completed matched human or agent cohort**. Task
+time, input/output/cache/reasoning tokens, billed cost, tool calls, correction
+cycles and configuration-operation savings remain unverified. The controller's
+integrity tests and dry runs validate the experiment machinery only. A successful
+acceptance command can support scoped functional evidence and a measured CLI
+invocation can support feedback latency; neither is task-to-success time.
+
+### Historical recorded source results: 2026-12-12
 
 The [portfolio measurement](../examples/developer-productivity/measurements/ergonomics-2026-12-12.json)
 records the minimal and SQLite profiles and the current enterprise source
@@ -53,9 +114,9 @@ physical counts, classifications and file hashes as well.
 Combined burden includes the declared authored configuration and manual wiring;
 shared business logic and verification source remain separately reported. The
 minimal profile keeps absolute counts and its predeclared non-applicability.
-Both applicable profiles remain below the **20% primary minimum** and **40%
-advanced goal**, including when configuration is counted. Those targets remain
-unchanged and open. The enterprise improvement from its historical 1,198-line
+At that checkpoint both applicable profiles were below the **20% primary minimum**
+and **40% advanced goal**, including when configuration is counted. The thresholds
+are unchanged. The enterprise improvement from its historical 1,198-line
 consumer to 1,193 lines does not establish whole-product equivalence; its product
 verdict remains **unverified**. The same boundary applies to the bounded SQLite
 comparison despite its successful common acceptance scenarios. No portfolio

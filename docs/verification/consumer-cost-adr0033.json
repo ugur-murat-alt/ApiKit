@@ -1,0 +1,1510 @@
+{
+  "baseline_revision": "88d72022b2ab9764522ee0535f8651936162c27e",
+  "branch": "feat/consumer-productivity-adr0033",
+  "canonical_contract_comparison": {
+    "discovery": {
+      "baseline_raw": "baseline-enterprise-discovery.json",
+      "baseline_sha256": "2c2a7a436eda7071330d87341b1e097f5e5b96590bc7fb170b5caccbbc9073ef",
+      "byte_identical": true,
+      "candidate_raw": "candidate-enterprise-discovery.json",
+      "candidate_sha256": "2c2a7a436eda7071330d87341b1e097f5e5b96590bc7fb170b5caccbbc9073ef"
+    },
+    "openapi": {
+      "baseline_raw": "baseline-enterprise-openapi.json",
+      "baseline_sha256": "be13866955a1189b5905ab55a7d2f0cd3bbda74668c3dc70effafdc599ab5b94",
+      "byte_identical": true,
+      "candidate_raw": "candidate-enterprise-openapi.json",
+      "candidate_sha256": "be13866955a1189b5905ab55a7d2f0cd3bbda74668c3dc70effafdc599ab5b94"
+    }
+  },
+  "changed_input_manifest": [
+    {
+      "bytes": 21466,
+      "path": ".github/workflows/ci.yml",
+      "sha256": "639e8986c58ddce2741b4a219bf7cd67f7ede06caf8e5ce500e26ec5a838dd04"
+    },
+    {
+      "bytes": 14972,
+      "path": ".github/workflows/reference-api.yml",
+      "sha256": "5a92ea91642f013e5feb36b4fb5bb5edabe98fc3955824e81bb7e86f918be3a3"
+    },
+    {
+      "bytes": 5661,
+      "path": "crates/apikit/src/endpoint.rs",
+      "sha256": "2dd5a7bac0ad8a1605c26469102119c7d84077aad6a7ab7cef63e6d423926028"
+    },
+    {
+      "bytes": 11168,
+      "path": "crates/apikit/src/error.rs",
+      "sha256": "83bfdf3ffdf4b70d5cc6267dfc1abf355dda7672add54348ead9b6e3372ea809"
+    },
+    {
+      "bytes": 31529,
+      "path": "crates/apikit/src/integrations/redis_coordination.rs",
+      "sha256": "17ee418ac4a498032e0fbe7fb017ea49d9caff4f79196e8de005e7550f8d7343"
+    },
+    {
+      "bytes": 38337,
+      "path": "crates/apikit/src/integrations/sql.rs",
+      "sha256": "66a99b241f67b4c33051e23bb33976aaea04cf7d8d20ad3c56c2ec7a274d40a1"
+    },
+    {
+      "bytes": 5382,
+      "path": "crates/apikit/tests/consumer_composition.rs",
+      "sha256": "8f1d110dc114b6dc9fbdb3a02ce056bf84c7e1a608b0dabb8aa50e13e73e765a"
+    },
+    {
+      "bytes": 9133,
+      "path": "crates/apikit/tests/error_bridges.rs",
+      "sha256": "d8a1ac8337376aff5d1d94163e5d2888e88407a94bf0fff245dc73c08a7728c1"
+    },
+    {
+      "bytes": 4076,
+      "path": "examples/developer-productivity/apikit-app/src/sqlite.rs",
+      "sha256": "4b2404fe751a89892e277dce622860279b21680485e68646ae18151d698ef105"
+    },
+    {
+      "bytes": 4772,
+      "path": "examples/developer-productivity/comparison.json",
+      "sha256": "9266ac0ea213618f08f892c81333cd55ab613d14dc3c34ffb060f6f421a66559"
+    },
+    {
+      "bytes": 10907,
+      "path": "examples/developer-productivity/experiments/enterprise-availability.py",
+      "sha256": "710ae6280afe5368f193780776c336e0c0c8388339c9c8614af2355f8db3bb0f"
+    },
+    {
+      "bytes": 4444,
+      "path": "examples/developer-productivity/experiments/sqlite-rename.rs",
+      "sha256": "03b7825d67ca061c44dc899ff9b4b0a9ce723ca8c52f0879a07950123f316485"
+    },
+    {
+      "bytes": 1074,
+      "path": "examples/developer-productivity/experiments/tasks.json",
+      "sha256": "24116d4e13eb15e730b01bf61183c1e2134ea194f7eddaa7652d8e83258a3917"
+    },
+    {
+      "bytes": 2273,
+      "path": "examples/orders-inventory/apikit-app/src/database.rs",
+      "sha256": "2f733e7fe9b7176c407ce235efc6a5e48c5a43f9c8488545f13e6d934244154e"
+    },
+    {
+      "bytes": 12824,
+      "path": "examples/orders-inventory/apikit-app/src/lib.rs",
+      "sha256": "7f593acc83b41258066229395d99d29d6ccd67f185b1364060908df344172b49"
+    },
+    {
+      "bytes": 42366,
+      "path": "scripts/productivity_experiments.py",
+      "sha256": "c14cefd1e1456527b612555d00160b70faba6df11ff1e814ce5273ebc69406e5"
+    },
+    {
+      "bytes": 22012,
+      "path": "scripts/test_productivity_experiments.py",
+      "sha256": "993ee7f889a52966c2fbdf52aacad821e59f8916c56ccda05dd4951e5a720dfe"
+    }
+  ],
+  "cli_feedback": {
+    "all_succeeded": true,
+    "binary_sha256": "d6f9261b9f5a61e8013f0dfd958b97141fe1e19558fc06e06dd8891cb6857df6",
+    "commands": "full/focused/guide discovery, check, local test case",
+    "development_time_or_token_experiment": false,
+    "repetitions_each": 5
+  },
+  "collected_utc": "2026-12-13T10:01:12.918966+00:00",
+  "controller_integrity": {
+    "actual_cohort": false,
+    "log": "candidate-final-controller-integrity.log",
+    "tests_passed": 25
+  },
+  "corrected_failures": [
+    {
+      "correction": "removed only task-owned rebuildable artifacts; debug/incremental disabled, test/assertion set unchanged; rerun passed",
+      "exit_code": 101,
+      "raw_log": "candidate-all-feature-tests.log",
+      "raw_log_limitation": "zero-byte file from full filesystem; diagnostic observed in execution channel, not reconstructed as a log",
+      "reason": "shared disk exhausted; complete test execution did not occur",
+      "stage": "initial all-feature candidate build"
+    },
+    {
+      "cleanup": "PostgreSQL stopped; per-run database/cache data removed",
+      "exit_code": 1,
+      "fix": "Write full per-run Redis config; preserve loopback, appendonly, noeviction and 128mb settings",
+      "product_tests_executed": false,
+      "reason": "Redis parsed stale setup dir before command-line per-run dir override after obsolete setup data cleanup",
+      "stage": "fixture_startup_before_application_child"
+    },
+    {
+      "correction": "actual supported openapi command rerun; resulting output compared byte-for-byte",
+      "raw": "baseline-enterprise-openapi-invalid-cli.json",
+      "reason": "unsupported --json option",
+      "stage": "baseline OpenAPI command"
+    },
+    {
+      "correction": "alias moved after unchanged common helpers; regression added; failed build/stale-binary control are retained in harness evidence",
+      "reason": "alias inserted before existing inner module documentation produced Rust E0753",
+      "stage": "frozen SQLite evaluator first compilation"
+    },
+    {
+      "correction": "known before/after fingerprints required; unchanged retry is not a correction; regression added",
+      "reason": "unknown source fingerprint could be mistaken for a corrective source edit",
+      "stage": "controller review"
+    }
+  ],
+  "enterprise_native": {
+    "baseline": {
+      "binaries": {
+        "apikit": {
+          "path": "/workspace/scratch/bf0d574ff431/baseline-orders-apikit",
+          "sha256": "1d1e7948ea8d9b8612028ddeef2b7047472bde3b2a983f58835a96e796a9860d"
+        },
+        "axum": {
+          "path": "/workspace/scratch/bf0d574ff431/baseline-orders-axum",
+          "sha256": "50466b573d4d8d4eddb4bb2cabeb154f8469201eecb01d04633153f591769c17"
+        }
+      },
+      "checks": [
+        "cli_factory_inprocess_all_fixtures_including_201_replay",
+        "cli_factory_loopback_all_fixtures_including_201_replay_and_single_stock_effect",
+        "apikit:verified_principal_role_permission_and_tenant",
+        "apikit:bounded_filter_sort_cursor_scope_and_progress",
+        "apikit:idempotent_replay_fingerprint_conflict_tenant_read_isolation",
+        "apikit:typed_redacted_audit_committed_with_order_and_trace",
+        "apikit:multi_line_stock_failure_rolls_back_stock_order_key_and_audit",
+        "apikit:audit_persistence_failure_rolls_back_already_mutated_stock_lines_order",
+        "apikit:concurrent_same_key_one_business_effect",
+        "apikit:distinct_keys_cannot_oversell_five_units_under_eight_concurrent_orders",
+        "apikit:catalog_reads_while_sql_locked_including_l2_after_local_ttl",
+        "apikit:immutable_catalog_cache_authoritative_inventory_and_real_metrics",
+        "cli_named_live_readonly_real_credentials_and_write_rejection",
+        "apikit:postgres_ledger_prevents_duplicate_after_process_restart_and_empty_cache_namespace",
+        "apikit:scoped_quota_429_retry_after_and_window_recovery",
+        "apikit:graceful_shutdown_drains_inflight_sql_write_before_resource_cleanup",
+        "axum:verified_principal_role_permission_and_tenant",
+        "axum:bounded_filter_sort_cursor_scope_and_progress",
+        "axum:idempotent_replay_fingerprint_conflict_tenant_read_isolation",
+        "axum:typed_redacted_audit_committed_with_order_and_trace",
+        "axum:multi_line_stock_failure_rolls_back_stock_order_key_and_audit",
+        "axum:audit_persistence_failure_rolls_back_already_mutated_stock_lines_order",
+        "axum:concurrent_same_key_one_business_effect",
+        "axum:distinct_keys_cannot_oversell_five_units_under_eight_concurrent_orders",
+        "axum:catalog_reads_while_sql_locked_including_l2_after_local_ttl",
+        "axum:immutable_catalog_cache_authoritative_inventory_and_real_metrics",
+        "axum:postgres_ledger_prevents_duplicate_after_process_restart_and_empty_cache_namespace",
+        "axum:scoped_quota_429_retry_after_and_window_recovery",
+        "axum:graceful_shutdown_drains_inflight_sql_write_before_resource_cleanup"
+      ],
+      "full_reference_workflow_passed": false,
+      "native_services": {
+        "postgres_tls": "verify-full",
+        "postgresql": "17.12",
+        "redis": "8.0.2"
+      },
+      "scope": "Existing enterprise CLI/domain/restart/rate/drain scenarios with native owned services",
+      "subset_ok": true,
+      "unexecuted": [
+        {
+          "lane": "Docker Compose dependency outage/recovery",
+          "reason": "No Docker/Compose; ownership-validated original fault runner was not replaced"
+        },
+        {
+          "lane": "Valkey",
+          "reason": "Only local Redis 8.0.2 package installed"
+        },
+        {
+          "lane": "Generated SDKs and contract tooling",
+          "reason": "Outside this native scenario subset"
+        }
+      ],
+      "version": 1
+    },
+    "candidate": {
+      "binaries": {
+        "apikit": {
+          "path": "/workspace/scratch/bf0d574ff431/APIKit/target/debug/orders-apikit",
+          "sha256": "9544d0c70e6cbe11340aeeb8e1af73987fa11835f3a646a599c1ee6aa36baf15"
+        },
+        "axum": {
+          "path": "/workspace/scratch/bf0d574ff431/APIKit/target/debug/orders-axum",
+          "sha256": "9af7a8c6e372ab528da61a0b45f385b281dd8543a39e708b86d945c97ba25301"
+        }
+      },
+      "checks": [
+        "cli_factory_inprocess_all_fixtures_including_201_replay",
+        "cli_factory_loopback_all_fixtures_including_201_replay_and_single_stock_effect",
+        "apikit:verified_principal_role_permission_and_tenant",
+        "apikit:bounded_filter_sort_cursor_scope_and_progress",
+        "apikit:idempotent_replay_fingerprint_conflict_tenant_read_isolation",
+        "apikit:typed_redacted_audit_committed_with_order_and_trace",
+        "apikit:multi_line_stock_failure_rolls_back_stock_order_key_and_audit",
+        "apikit:audit_persistence_failure_rolls_back_already_mutated_stock_lines_order",
+        "apikit:concurrent_same_key_one_business_effect",
+        "apikit:distinct_keys_cannot_oversell_five_units_under_eight_concurrent_orders",
+        "apikit:catalog_reads_while_sql_locked_including_l2_after_local_ttl",
+        "apikit:immutable_catalog_cache_authoritative_inventory_and_real_metrics",
+        "cli_named_live_readonly_real_credentials_and_write_rejection",
+        "apikit:postgres_ledger_prevents_duplicate_after_process_restart_and_empty_cache_namespace",
+        "apikit:scoped_quota_429_retry_after_and_window_recovery",
+        "apikit:graceful_shutdown_drains_inflight_sql_write_before_resource_cleanup",
+        "axum:verified_principal_role_permission_and_tenant",
+        "axum:bounded_filter_sort_cursor_scope_and_progress",
+        "axum:idempotent_replay_fingerprint_conflict_tenant_read_isolation",
+        "axum:typed_redacted_audit_committed_with_order_and_trace",
+        "axum:multi_line_stock_failure_rolls_back_stock_order_key_and_audit",
+        "axum:audit_persistence_failure_rolls_back_already_mutated_stock_lines_order",
+        "axum:concurrent_same_key_one_business_effect",
+        "axum:distinct_keys_cannot_oversell_five_units_under_eight_concurrent_orders",
+        "axum:catalog_reads_while_sql_locked_including_l2_after_local_ttl",
+        "axum:immutable_catalog_cache_authoritative_inventory_and_real_metrics",
+        "axum:postgres_ledger_prevents_duplicate_after_process_restart_and_empty_cache_namespace",
+        "axum:scoped_quota_429_retry_after_and_window_recovery",
+        "axum:graceful_shutdown_drains_inflight_sql_write_before_resource_cleanup"
+      ],
+      "full_reference_workflow_passed": false,
+      "native_services": {
+        "postgres_tls": "verify-full",
+        "postgresql": "17.12",
+        "redis": "8.0.2"
+      },
+      "scope": "Existing enterprise CLI/domain/restart/rate/drain scenarios with native owned services",
+      "subset_ok": true,
+      "unexecuted": [
+        {
+          "lane": "Docker Compose dependency outage/recovery",
+          "reason": "No Docker/Compose; ownership-validated original fault runner was not replaced"
+        },
+        {
+          "lane": "Valkey",
+          "reason": "Only local Redis 8.0.2 package installed"
+        },
+        {
+          "lane": "Generated SDKs and contract tooling",
+          "reason": "Outside this native scenario subset"
+        }
+      ],
+      "version": 1
+    },
+    "cleanup": "owned fresh PostgreSQL cluster/Redis data stopped and removed after each invocation",
+    "cli_failed_skipped_runtime_errors": 0,
+    "cli_inprocess_passed": 20,
+    "cli_loopback_passed": 20,
+    "full_reference_workflow_passed": false,
+    "independent_baseline_worktree": true,
+    "provenance": [
+      "evidence-baseline-native/execution-provenance.json",
+      "evidence-candidate-native/execution-provenance.json"
+    ],
+    "same_29_scenario_groups": true
+  },
+  "frozen_evaluator_controls": {
+    "cleanup": {
+      "no_generated_test_credentials_in_allowlisted_evidence": true,
+      "owned_services_stopped": true,
+      "per_invocation_postgres_and_redis_data_removed": true
+    },
+    "completed_at_utc": "2026-12-13T10:00:42.074396+00:00",
+    "controller_version_note": "Controls use frozen controller snapshot. Later root correction-cycle bookkeeping fixes may change repository controller; unchanged acceptance assets were not unnecessarily re-run.",
+    "controls": {
+      "enterprise_negative": {
+        "acceptance_exit_code": 1,
+        "existing_authoritative_route_status": 200,
+        "schema_and_server_cleanup": "confirmed",
+        "unsupported_route_status": {
+          "anonymous": 404,
+          "verified_reader": 404
+        }
+      },
+      "enterprise_positive": {
+        "acceptance_exit_code": 0,
+        "build_exit_code": 0,
+        "existing_domain_scenarios_passed": 10,
+        "frozen_validator_accepted": true,
+        "required_checks_passed": [
+          "availability_permissions",
+          "availability_tenant_scope",
+          "availability_validation",
+          "availability_authoritative_read",
+          "existing_enterprise_domain_acceptance",
+          "owned_cleanup"
+        ],
+        "schema_and_server_cleanup": "confirmed"
+      },
+      "sqlite_negative": {
+        "acceptance_exit_code": 1,
+        "build_exit_code": 0,
+        "cleanup": true,
+        "existing_cases_passed": 161,
+        "new_task": "rejected missing route: expected200 got404"
+      },
+      "sqlite_positive": {
+        "acceptance_exit_code": 0,
+        "build_exit_code": 0,
+        "cleanup": true,
+        "existing_cases_passed": 161,
+        "frozen_validator_accepted": true,
+        "new_task_cases_passed": 20
+      }
+    },
+    "evidence_sha256": {
+      "classification.json": "4922a9c81d352da9036176fe3c0d42b204a73796840fcda25788db69b8a9e24b",
+      "control-actor.json": "4ccb008a0d24a927369111596e1ffb17fccb0daec4fd7ae38f40ca4e9e07f9eb",
+      "enterprise-negative/control-result.json": "f55fe28fc86816504ee9962e47e3ad5dd128555aaad7da5f6a0a53278c70810c",
+      "enterprise-negative/execution-console.log": "73b994a08b17ec8b889f346c72e9accce5c1cd89c68edc40604fb943ace42b66",
+      "enterprise-negative/route-absence-console.log": "1f33859f28d6a835697d77e6711a41503c78f0d381206a069d1bcd03ef3c3381",
+      "enterprise-negative/route-absence-server.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "enterprise-negative/route-absence.json": "e73729a9edf8afeb07920b04badd8e2578d214b1f9934e10523c5f254739cd3a",
+      "enterprise-negative/service-reports/acceptance.json": "91e7a5873a0941c58f2de2f0075f17db472b00ef7c2070a11c54176776e5c3fb",
+      "enterprise-negative/service-reports/server.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "enterprise-positive-attempt-01/build.log": "df78fa023fe26a5c2a58563cfd4578e6f0397be4be2f1d17ae59bc4216d96c04",
+      "enterprise-positive-attempt-01/control-result.json": "042c1c9f5a2d21d831b0e430c2c6b57c24ac6c5a6c2cb5eb506f92b23904d0a2",
+      "enterprise-positive-attempt-01/diagnostic-console.log": "eb55c8ff4182771fd479d2b3882fb1836df910df5934aeb10037be3f343f013e",
+      "enterprise-positive-attempt-01/diagnostic-server.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "enterprise-positive-attempt-01/execution-console.log": "73b994a08b17ec8b889f346c72e9accce5c1cd89c68edc40604fb943ace42b66",
+      "enterprise-positive-attempt-01/service-reports/acceptance.json": "91e7a5873a0941c58f2de2f0075f17db472b00ef7c2070a11c54176776e5c3fb",
+      "enterprise-positive-attempt-01/service-reports/server.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "enterprise-positive/build.log": "b468695609fa5bbd7399abc4bcdcd818250fd4067a9e0791f3e1bc28beb713be",
+      "enterprise-positive/control-result.json": "af7df25519172f37ef78bf85442cc1a74f0e4ac1b02870df1f4b03d5431a880b",
+      "enterprise-positive/execution-console.log": "38f6be60b424e3d4dfce7bcca0962e5849c236790be4eade3e24d572b7b011b7",
+      "enterprise-positive/service-reports/acceptance.json": "646377350b2468881ae2ac470c8bf9b825f4d5e5921262ffef511834ffa5ed51",
+      "enterprise-positive/service-reports/server.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "immutable-source-manifest.json": "be5f13aedae4b93f08bb26a33d075f3ac8fed09434a321ef4ba602ef9f67bd71",
+      "prepared-controls/plan.json": "6f5aa626ec855ce30ef1a3b8f95d4884bc4ce42c75b0d556343d7b1339ba9a23",
+      "prepared-controls/runs/enterprise-availability-v1-01-candidate/events/000001.json": "c6668c08839091f484503bd6354117b52ce2e69dfd092ecc5020902d5bee5139",
+      "prepared-controls/runs/enterprise-availability-v1-01-candidate/metadata.json": "42cc002d7b31cc5f8fd28f3d48b072ba7c8e8a29ca233f94e3daea86bd2c23bd",
+      "prepared-controls/runs/sqlite-rename-v1-01-candidate/events/000001.json": "48e875fa8e0d929068aa34d67cb1841ed96bc7d975eb7450bbf9d888e17585d4",
+      "prepared-controls/runs/sqlite-rename-v1-01-candidate/metadata.json": "8266d01450b3edab0b7e4159526b274723639582815a4e4701dcf556ef24af13",
+      "projection-provenance.json": "6a617249f0765cfea3e14a3fa236d5f400bcd9a60b749b9de81096f25a3c07c0",
+      "source-before-projection.json": "844bf84e1c72556dab1338053b23f4fcf8e189c18e3240d3321bc81cc3b996ce",
+      "source-integrity.json": "4b930cd6d403d0151322af19bd164c6c1da13d79a6f1f901a7d5dde1e18a5e72",
+      "sqlite-negative/build.log": "fd5f153f5678d23bd508a48d20c73c9fd831eec174274214873443ed60fec552",
+      "sqlite-negative/control-result.json": "09c29cc4d6e800a956fd6355b4a337a3bac5941d89ced14d5f98ab26c3973586",
+      "sqlite-negative/stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sqlite-negative/stdout.json": "c2bf8243e9049b3a7265552304980d1b26dcdda7b74e3790dcf781983d364508",
+      "sqlite-positive/build.log": "6b58ea40a6737cbe6ed793929ef49e89eabf840e611065864fbe716957169cbc",
+      "sqlite-positive/control-result.json": "692ab90bfceb85f2a597aa3efcb391f6f116e3325b36997b896a8744c7a97fd8",
+      "sqlite-positive/stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sqlite-positive/stdout.json": "3cae62c59e9ddd179fa0b37857f08f394239ee9340aedcaf81df8292169326fe",
+      "sqlite-projection-build-failure-01/build.log": "067bf40718ddeed8dabc6a1a3be3e663cb06f402c1e2014caa2c057dc39b1ec0",
+      "sqlite-projection-build-failure-01/control-result.json": "c789078c26ab51f2977c1a0581e5debb18b2dc32bd72e42f7461f2e0de840108",
+      "sqlite-projection-build-failure-01/stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sqlite-projection-build-failure-01/stdout.json": "3405cb70bc1f0ef124c6261112dbc699ad98b533f7889e14920636671110d1f7"
+    },
+    "failure_history": [
+      {
+        "evidence": "sqlite-projection-build-failure-01/control-result.json",
+        "exit_code": 101,
+        "fix": "Controller preserves helper prefix and appends alias afterward; actual successful retry recorded",
+        "reason": "Use alias prepended before original inner doc caused Rust E0753",
+        "type": "controller_projection_compile_failure"
+      },
+      {
+        "evidence": "sqlite-projection-build-failure-01/stdout.json",
+        "reason": "Old portfolio binary accidentally invoked after failed compile; task/protocol assertion rejected it; never attributed as frozen evaluator success",
+        "type": "stale_binary_control_rejected"
+      },
+      {
+        "evidence": "enterprise-positive-attempt-01/control-result.json",
+        "exit_code": 1,
+        "fix": "Only scratch handler maps query rejection to422; evaluator/framework unchanged; successful retry recorded",
+        "reason": "Native query decode returned400 but task requires422",
+        "type": "scratch_positive_implementation_failed_task"
+      }
+    ],
+    "hashes": {
+      "acceptance_assets": {
+        "enterprise-availability.py": "710ae6280afe5368f193780776c336e0c0c8388339c9c8614af2355f8db3bb0f",
+        "sqlite-rename.rs": "03b7825d67ca061c44dc899ff9b4b0a9ce723ca8c52f0879a07950123f316485",
+        "tasks.json": "24116d4e13eb15e730b01bf61183c1e2134ea194f7eddaa7652d8e83258a3917"
+      },
+      "controller_snapshot": "e7a1348d6427bd7ff80e2fe6868ad4729e62b96c641597103deec4adb5752520",
+      "current_repository_assets_match": true,
+      "owned_service_wrapper": "240d8740f19b5f0f5dd0a0fd38f4cc2db7acb320193477fadd369fc5cff0ed4e",
+      "repository_controller_at_completion": "c14cefd1e1456527b612555d00160b70faba6df11ff1e814ce5273ebc69406e5",
+      "source_integrity": "4b930cd6d403d0151322af19bd164c6c1da13d79a6f1f901a7d5dde1e18a5e72"
+    },
+    "independent_model_or_human_trials": 0,
+    "kind": "harness_control",
+    "limits": [
+      "No participant/provider/collector cohort executed",
+      "All task solution source, patches and application binaries excluded from archive inputs",
+      "Shared build/cache state cannot establish independent cold/warm development-cost observations",
+      "Only APIKit control implementation; no matched Axum/APIKit productivity comparison",
+      "No Docker outage/Valkey/SDK/deployment claim"
+    ],
+    "measured_productivity": false,
+    "product_domain_and_app_sources_unchanged_by_controls": {
+      "examples/developer-productivity/apikit-app/src/sqlite.rs": true,
+      "examples/developer-productivity/domain/src/lib.rs": true,
+      "examples/orders-inventory/apikit-app/src/handlers.rs": true,
+      "examples/orders-inventory/apikit-app/src/lib.rs": true,
+      "examples/orders-inventory/apikit-app/src/queries.rs": true
+    },
+    "protocol": {
+      "canonical_plan_and_prepare": true,
+      "cohort_prime_check_finish_or_telemetry_invoked": false,
+      "execution": "Direct bounded engineering builds/runs after canonical prepare; shared Cargo/build caches; never a cold/warm productivity trial",
+      "immutable_scratch_commit": "383ab1d0d7f7f522ce3d4f2532a9eceb074a4c67",
+      "planned_entries": 12,
+      "prepared_sources": 2,
+      "worker_sessions_started": 0
+    },
+    "scope": "Executable frozen evaluator integrity controls for APIKit only; no development-time, token, tool-call or configuration-cost comparison"
+  },
+  "hosted_ci_note": "Hosted results are reported for the PR head separately; local evidence is not labelled as hosted success",
+  "identity_note": "Candidate was tested before publication. Exact changed executable/experiment inputs are hashed below; the resulting Git tree/commit is recorded by the PR. Evidence and prose-only changes follow execution.",
+  "merge_performed": false,
+  "portfolio_acceptance": {
+    "binary_sha256": "20550479916f302a57ecbafc09edb4e04fd56675978da7c6f2fbecc5ead7451d",
+    "both_implementations_passed": true,
+    "measured_rerun": "examples/developer-productivity/measurements/consumer-cost-adr0033.json",
+    "minimal_cases_per_implementation": 4,
+    "raw_report": "candidate-portfolio-acceptance.json",
+    "sqlite_cases_per_implementation": 161
+  },
+  "productivity_target_verdict": "unverified",
+  "raw_evidence": {
+    "bytes": 316355,
+    "control_solution_sources_included": false,
+    "files": [
+      {
+        "bytes": 73004,
+        "path": "baseline-default-tests.log",
+        "sha256": "3b6de92dc12786626471a98143e3fdfaafe46a283731348916f8f7dfa3aacdb0"
+      },
+      {
+        "bytes": 6259,
+        "path": "baseline-enterprise-build.log",
+        "sha256": "e13ec6aecdb490428e236ea22725960d15bc0c4fc8bc34ce88229ce3a5e09beb"
+      },
+      {
+        "bytes": 201259,
+        "path": "baseline-enterprise-discovery.json",
+        "sha256": "2c2a7a436eda7071330d87341b1e097f5e5b96590bc7fb170b5caccbbc9073ef"
+      },
+      {
+        "bytes": 241,
+        "path": "baseline-enterprise-openapi-invalid-cli.json",
+        "sha256": "5dddc6fb01a8865f611ba9ed1073232750c78d6213b53f83ac76e6ce4a2653b1"
+      },
+      {
+        "bytes": 63812,
+        "path": "baseline-enterprise-openapi.json",
+        "sha256": "be13866955a1189b5905ab55a7d2f0cd3bbda74668c3dc70effafdc599ab5b94"
+      },
+      {
+        "bytes": 33536,
+        "path": "baseline-source.json",
+        "sha256": "894d39161e6532b58d8335884e9e6910cc48bcec48000493fd45b6f192df5468"
+      },
+      {
+        "bytes": 120011,
+        "path": "candidate-all-feature-tests-retry.log",
+        "sha256": "9ee209ddcbcdb29389b3ffe9750a1c82e5120ef0c41f3ed60b75b5677e2f9355"
+      },
+      {
+        "bytes": 0,
+        "path": "candidate-all-feature-tests.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bytes": 2804,
+        "path": "candidate-enterprise-build.log",
+        "sha256": "f82027fe1cb5ff455e24c001b6a2dd20ad7f2ddd1d6d1de1648400075871eed7"
+      },
+      {
+        "bytes": 2770,
+        "path": "candidate-enterprise-clippy.log",
+        "sha256": "426cdb89dd8a4833c7990aae0b346b266b185d34f16abd11e4c0fff3dd9aac5e"
+      },
+      {
+        "bytes": 201259,
+        "path": "candidate-enterprise-discovery.json",
+        "sha256": "2c2a7a436eda7071330d87341b1e097f5e5b96590bc7fb170b5caccbbc9073ef"
+      },
+      {
+        "bytes": 63812,
+        "path": "candidate-enterprise-openapi.json",
+        "sha256": "be13866955a1189b5905ab55a7d2f0cd3bbda74668c3dc70effafdc599ab5b94"
+      },
+      {
+        "bytes": 123,
+        "path": "candidate-final-controller-integrity-initial.log",
+        "sha256": "66f2add0aeeb37e7569f8602bf38d1e3ab1851b944300c2296d1a2a2222c2a24"
+      },
+      {
+        "bytes": 124,
+        "path": "candidate-final-controller-integrity.log",
+        "sha256": "e1bc6ac26c7bf3a12fb7de948df0645e27e3a996c7dfcc634a3e2367cb139a69"
+      },
+      {
+        "bytes": 0,
+        "path": "candidate-final-diff-check.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bytes": 0,
+        "path": "candidate-final-enterprise-format.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bytes": 585,
+        "path": "candidate-final-enterprise-source-current.log",
+        "sha256": "392729235624538ed882442a03db085825470a91c940500faf5b6ae583566be0"
+      },
+      {
+        "bytes": 0,
+        "path": "candidate-final-portfolio-format.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bytes": 84,
+        "path": "candidate-final-portfolio-source-current.log",
+        "sha256": "8f18430774f2258adeeaf313647084aacf8e91c4267d127ddcd6dcaddddc20bc"
+      },
+      {
+        "bytes": 103,
+        "path": "candidate-final-source-measurement-integrity.log",
+        "sha256": "6273232de4d3ef7acd4ecafa5c86beeeb974f56586b21089a2990b3f72facbe6"
+      },
+      {
+        "bytes": 3006,
+        "path": "candidate-final-validation-results-initial.json",
+        "sha256": "a7fcaf5489a38db55aad9571a89fac02b2c87104a9f8b3e95b9be4d9f8d7aff1"
+      },
+      {
+        "bytes": 3157,
+        "path": "candidate-final-validation-results.json",
+        "sha256": "b7f6619d8104e7502a64d90d28260e69d6144865d431d27a7c41acd9a1954303"
+      },
+      {
+        "bytes": 0,
+        "path": "candidate-final-workspace-format.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bytes": 2131,
+        "path": "candidate-minimal-consumer-tests.log",
+        "sha256": "87c0878bebd907d8a3d552cef99dfd7ba5ee8f037d5220c1242d093be000fee3"
+      },
+      {
+        "bytes": 822,
+        "path": "candidate-portfolio-acceptance.json",
+        "sha256": "00c429be7123073b68bfbf674cd698dbdf4d7a5cafd8abd75e2c8a2423555e46"
+      },
+      {
+        "bytes": 1893,
+        "path": "candidate-portfolio-build.log",
+        "sha256": "cd4b1721624dfa11eca7d4a7e46a95095d5eb34fb994f44f05d4367780ec18ef"
+      },
+      {
+        "bytes": 1755,
+        "path": "candidate-portfolio-clippy.log",
+        "sha256": "0d8854e9055063076bb238ec080b6af07585642ea6253a5a982e03b5ef7c638e"
+      },
+      {
+        "bytes": 697,
+        "path": "candidate-quickstart-build.log",
+        "sha256": "9cc19b28eb2ebd5acbc91b034d84ea99237127bc96f22a572d1c9a97b5aebad9"
+      },
+      {
+        "bytes": 598283,
+        "path": "candidate-source-command-initial.json",
+        "sha256": "3149b12940f405e878d26d22a7a5c4f55c20ff54c3b38ac287d72fbdecf7bdde"
+      },
+      {
+        "bytes": 3072,
+        "path": "candidate-validation-results.json",
+        "sha256": "c06794ec8fe97e511c8a4b739bc442b93ebb17716da3124fd73b9c2926d97ff9"
+      },
+      {
+        "bytes": 10467,
+        "path": "candidate-workspace-clippy.log",
+        "sha256": "ad564a975212112a3c313c691b2cc15434c05ebd688844c76828e0fe853b5140"
+      },
+      {
+        "bytes": 60833,
+        "path": "candidate-workspace-default-tests.log",
+        "sha256": "17f7bd0e87f6993a3359904894600182dea19572dd0b68ea15215e082a6ecf59"
+      },
+      {
+        "bytes": 0,
+        "path": "evidence-baseline-native/apikit-drain.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bytes": 267,
+        "path": "evidence-baseline-native/apikit-migration-apply.json",
+        "sha256": "731fe22e7b9ac3e4248c277326a5099f1d913a17b929463f5089fc22f4d702f2"
+      },
+      {
+        "bytes": 342,
+        "path": "evidence-baseline-native/apikit-migration-denied.json",
+        "sha256": "b521b50e03226858f3ccf0b9f4c0d75dcef80fe3b757b92af772fe817606a3a8"
+      },
+      {
+        "bytes": 272,
+        "path": "evidence-baseline-native/apikit-migration-plan.json",
+        "sha256": "cb0132d981d0953b4bedad14f96828554303bfb4e517744735fd46921e31a506"
+      },
+      {
+        "bytes": 270,
+        "path": "evidence-baseline-native/apikit-migration-status.json",
+        "sha256": "8a3076768be03b4a1d0effd7b69d9aaef5bd7270e2c4f05ed8a1f24cf4a957aa"
+      },
+      {
+        "bytes": 0,
+        "path": "evidence-baseline-native/apikit-quota.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bytes": 0,
+        "path": "evidence-baseline-native/apikit-restarted.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bytes": 0,
+        "path": "evidence-baseline-native/apikit-server.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bytes": 0,
+        "path": "evidence-baseline-native/axum-drain.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bytes": 267,
+        "path": "evidence-baseline-native/axum-migration-apply.json",
+        "sha256": "731fe22e7b9ac3e4248c277326a5099f1d913a17b929463f5089fc22f4d702f2"
+      },
+      {
+        "bytes": 342,
+        "path": "evidence-baseline-native/axum-migration-denied.json",
+        "sha256": "b521b50e03226858f3ccf0b9f4c0d75dcef80fe3b757b92af772fe817606a3a8"
+      },
+      {
+        "bytes": 272,
+        "path": "evidence-baseline-native/axum-migration-plan.json",
+        "sha256": "cb0132d981d0953b4bedad14f96828554303bfb4e517744735fd46921e31a506"
+      },
+      {
+        "bytes": 270,
+        "path": "evidence-baseline-native/axum-migration-status.json",
+        "sha256": "8a3076768be03b4a1d0effd7b69d9aaef5bd7270e2c4f05ed8a1f24cf4a957aa"
+      },
+      {
+        "bytes": 0,
+        "path": "evidence-baseline-native/axum-quota.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bytes": 0,
+        "path": "evidence-baseline-native/axum-restarted.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bytes": 0,
+        "path": "evidence-baseline-native/axum-server.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bytes": 282,
+        "path": "evidence-baseline-native/cli-capabilities.json",
+        "sha256": "2413f5eac46be52d16fbe193d13c6474d826dcbc2485e61fc48d272432911fa0"
+      },
+      {
+        "bytes": 334,
+        "path": "evidence-baseline-native/execution-console.log",
+        "sha256": "375a10fbf377aacabc29dbc6187e8e6a2b1d9c9b083177f51536b422a754b691"
+      },
+      {
+        "bytes": 1264,
+        "path": "evidence-baseline-native/execution-provenance.json",
+        "sha256": "fb0f3a21ad96a2335101d08fd381f37eed6412452c2db7d12937f8f9a21a70b3"
+      },
+      {
+        "bytes": 77,
+        "path": "evidence-baseline-native/fixtures-cleanup.json",
+        "sha256": "617f873e2854b7f27d918adbe8abad13c6cc3f758847407a869e61dbbd9cdc04"
+      },
+      {
+        "bytes": 31752,
+        "path": "evidence-baseline-native/fixtures-inprocess.json",
+        "sha256": "6cda42c1c24e4cbd2d081023728d29f142aa00a7cc07452b500d90bee065d81c"
+      },
+      {
+        "bytes": 9870,
+        "path": "evidence-baseline-native/fixtures-loopback.json",
+        "sha256": "2e40544e1f0b4ea4a273ddaa3dde21996c8db99dd91c952699a5b11886ff2e6d"
+      },
+      {
+        "bytes": 819,
+        "path": "evidence-baseline-native/live-read.json",
+        "sha256": "08994a9a2d73397e71c12133d4328e16b4d11eeb99cb1c30350972356079844a"
+      },
+      {
+        "bytes": 126,
+        "path": "evidence-baseline-native/live-target.json",
+        "sha256": "469aa692a699beca72c92a76ef3e319f479ec1adc03dc70702c2ea6645c271f4"
+      },
+      {
+        "bytes": 906,
+        "path": "evidence-baseline-native/live-write-rejected.json",
+        "sha256": "e66af976f4ff8757aa6f88a33e3f508d07ed148f6aa56721e1ad934cf09698a2"
+      },
+      {
+        "bytes": 3194,
+        "path": "evidence-baseline-native/native-subset.json",
+        "sha256": "77a3f799ffb528ae27c006cf8db13b4351de84398a5eceef583c3dccf4c12d7c"
+      },
+      {
+        "bytes": 0,
+        "path": "evidence-candidate-native/apikit-drain.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bytes": 267,
+        "path": "evidence-candidate-native/apikit-migration-apply.json",
+        "sha256": "731fe22e7b9ac3e4248c277326a5099f1d913a17b929463f5089fc22f4d702f2"
+      },
+      {
+        "bytes": 342,
+        "path": "evidence-candidate-native/apikit-migration-denied.json",
+        "sha256": "b521b50e03226858f3ccf0b9f4c0d75dcef80fe3b757b92af772fe817606a3a8"
+      },
+      {
+        "bytes": 272,
+        "path": "evidence-candidate-native/apikit-migration-plan.json",
+        "sha256": "cb0132d981d0953b4bedad14f96828554303bfb4e517744735fd46921e31a506"
+      },
+      {
+        "bytes": 270,
+        "path": "evidence-candidate-native/apikit-migration-status.json",
+        "sha256": "8a3076768be03b4a1d0effd7b69d9aaef5bd7270e2c4f05ed8a1f24cf4a957aa"
+      },
+      {
+        "bytes": 0,
+        "path": "evidence-candidate-native/apikit-quota.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bytes": 0,
+        "path": "evidence-candidate-native/apikit-restarted.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bytes": 0,
+        "path": "evidence-candidate-native/apikit-server.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bytes": 0,
+        "path": "evidence-candidate-native/axum-drain.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bytes": 267,
+        "path": "evidence-candidate-native/axum-migration-apply.json",
+        "sha256": "731fe22e7b9ac3e4248c277326a5099f1d913a17b929463f5089fc22f4d702f2"
+      },
+      {
+        "bytes": 342,
+        "path": "evidence-candidate-native/axum-migration-denied.json",
+        "sha256": "b521b50e03226858f3ccf0b9f4c0d75dcef80fe3b757b92af772fe817606a3a8"
+      },
+      {
+        "bytes": 272,
+        "path": "evidence-candidate-native/axum-migration-plan.json",
+        "sha256": "cb0132d981d0953b4bedad14f96828554303bfb4e517744735fd46921e31a506"
+      },
+      {
+        "bytes": 270,
+        "path": "evidence-candidate-native/axum-migration-status.json",
+        "sha256": "8a3076768be03b4a1d0effd7b69d9aaef5bd7270e2c4f05ed8a1f24cf4a957aa"
+      },
+      {
+        "bytes": 0,
+        "path": "evidence-candidate-native/axum-quota.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bytes": 0,
+        "path": "evidence-candidate-native/axum-restarted.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bytes": 0,
+        "path": "evidence-candidate-native/axum-server.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bytes": 282,
+        "path": "evidence-candidate-native/cli-capabilities.json",
+        "sha256": "2413f5eac46be52d16fbe193d13c6474d826dcbc2485e61fc48d272432911fa0"
+      },
+      {
+        "bytes": 334,
+        "path": "evidence-candidate-native/execution-console.log",
+        "sha256": "375a10fbf377aacabc29dbc6187e8e6a2b1d9c9b083177f51536b422a754b691"
+      },
+      {
+        "bytes": 2746,
+        "path": "evidence-candidate-native/execution-provenance.json",
+        "sha256": "fa9643f6d6a63f0a5948ae4ab4deb6505323a13f1ea929d8ee99a038b2dc66e9"
+      },
+      {
+        "bytes": 77,
+        "path": "evidence-candidate-native/fixtures-cleanup.json",
+        "sha256": "617f873e2854b7f27d918adbe8abad13c6cc3f758847407a869e61dbbd9cdc04"
+      },
+      {
+        "bytes": 31800,
+        "path": "evidence-candidate-native/fixtures-inprocess.json",
+        "sha256": "a3cea096726672f647d31871c6c4799829184b965afb2659e663b63358d76d61"
+      },
+      {
+        "bytes": 9865,
+        "path": "evidence-candidate-native/fixtures-loopback.json",
+        "sha256": "ac42b0ed5c6d96045559759f16612196f6411e69138753fe5ac08b607d51ea3c"
+      },
+      {
+        "bytes": 818,
+        "path": "evidence-candidate-native/live-read.json",
+        "sha256": "b930f5851f5851da8cc4c4ac0f4934e34b350d58d0f81603dfd6b19556715fa9"
+      },
+      {
+        "bytes": 126,
+        "path": "evidence-candidate-native/live-target.json",
+        "sha256": "63e114831d8f5a0dff5ee4649a691233512613cbd5c60f3b8b9de1bf9eaa94ab"
+      },
+      {
+        "bytes": 906,
+        "path": "evidence-candidate-native/live-write-rejected.json",
+        "sha256": "e66af976f4ff8757aa6f88a33e3f508d07ed148f6aa56721e1ad934cf09698a2"
+      },
+      {
+        "bytes": 3216,
+        "path": "evidence-candidate-native/native-subset.json",
+        "sha256": "591307f03468333ce28dd886434787fcde3ece8f67f696d598b3c069f46945da"
+      },
+      {
+        "bytes": 443,
+        "path": "evidence-candidate-native-setup-failure/console.log",
+        "sha256": "5945e4faea4894472e128aa324cc88a1c27607aa85b6df116bd5492034ba80d0"
+      },
+      {
+        "bytes": 408,
+        "path": "evidence-candidate-native-setup-failure/failure.json",
+        "sha256": "6b77727d73316cd2202248fe8484c2963ceaa01547b7eabeab985b389b358b32"
+      },
+      {
+        "bytes": 330,
+        "path": "evidence-candidate-redis-coordination/execution-console.log",
+        "sha256": "a06203d1f9e37ed5da8ee7393edaa9ada613bd7e77609d16ed6a6f1b377f407f"
+      },
+      {
+        "bytes": 1558,
+        "path": "evidence-candidate-redis-coordination/result.json",
+        "sha256": "6d07c444b614b3bcd4469e9479b860f2ca8c47ea451b18bdd06422202d48fc22"
+      },
+      {
+        "bytes": 1240,
+        "path": "evidence-experiment-controls/classification.json",
+        "sha256": "4922a9c81d352da9036176fe3c0d42b204a73796840fcda25788db69b8a9e24b"
+      },
+      {
+        "bytes": 799,
+        "path": "evidence-experiment-controls/control-actor.json",
+        "sha256": "4ccb008a0d24a927369111596e1ffb17fccb0daec4fd7ae38f40ca4e9e07f9eb"
+      },
+      {
+        "bytes": 650,
+        "path": "evidence-experiment-controls/enterprise-negative/control-result.json",
+        "sha256": "f55fe28fc86816504ee9962e47e3ad5dd128555aaad7da5f6a0a53278c70810c"
+      },
+      {
+        "bytes": 479,
+        "path": "evidence-experiment-controls/enterprise-negative/execution-console.log",
+        "sha256": "73b994a08b17ec8b889f346c72e9accce5c1cd89c68edc40604fb943ace42b66"
+      },
+      {
+        "bytes": 387,
+        "path": "evidence-experiment-controls/enterprise-negative/route-absence-console.log",
+        "sha256": "1f33859f28d6a835697d77e6711a41503c78f0d381206a069d1bcd03ef3c3381"
+      },
+      {
+        "bytes": 0,
+        "path": "evidence-experiment-controls/enterprise-negative/route-absence-server.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bytes": 323,
+        "path": "evidence-experiment-controls/enterprise-negative/route-absence.json",
+        "sha256": "e73729a9edf8afeb07920b04badd8e2578d214b1f9934e10523c5f254739cd3a"
+      },
+      {
+        "bytes": 411,
+        "path": "evidence-experiment-controls/enterprise-negative/service-reports/acceptance.json",
+        "sha256": "91e7a5873a0941c58f2de2f0075f17db472b00ef7c2070a11c54176776e5c3fb"
+      },
+      {
+        "bytes": 0,
+        "path": "evidence-experiment-controls/enterprise-negative/service-reports/server.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bytes": 1480,
+        "path": "evidence-experiment-controls/enterprise-positive/build.log",
+        "sha256": "b468695609fa5bbd7399abc4bcdcd818250fd4067a9e0791f3e1bc28beb713be"
+      },
+      {
+        "bytes": 835,
+        "path": "evidence-experiment-controls/enterprise-positive/control-result.json",
+        "sha256": "af7df25519172f37ef78bf85442cc1a74f0e4ac1b02870df1f4b03d5431a880b"
+      },
+      {
+        "bytes": 1355,
+        "path": "evidence-experiment-controls/enterprise-positive/execution-console.log",
+        "sha256": "38f6be60b424e3d4dfce7bcca0962e5849c236790be4eade3e24d572b7b011b7"
+      },
+      {
+        "bytes": 1511,
+        "path": "evidence-experiment-controls/enterprise-positive/service-reports/acceptance.json",
+        "sha256": "646377350b2468881ae2ac470c8bf9b825f4d5e5921262ffef511834ffa5ed51"
+      },
+      {
+        "bytes": 0,
+        "path": "evidence-experiment-controls/enterprise-positive/service-reports/server.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bytes": 2436,
+        "path": "evidence-experiment-controls/enterprise-positive-attempt-01/build.log",
+        "sha256": "df78fa023fe26a5c2a58563cfd4578e6f0397be4be2f1d17ae59bc4216d96c04"
+      },
+      {
+        "bytes": 439,
+        "path": "evidence-experiment-controls/enterprise-positive-attempt-01/control-result.json",
+        "sha256": "042c1c9f5a2d21d831b0e430c2c6b57c24ac6c5a6c2cb5eb506f92b23904d0a2"
+      },
+      {
+        "bytes": 1148,
+        "path": "evidence-experiment-controls/enterprise-positive-attempt-01/diagnostic-console.log",
+        "sha256": "eb55c8ff4182771fd479d2b3882fb1836df910df5934aeb10037be3f343f013e"
+      },
+      {
+        "bytes": 0,
+        "path": "evidence-experiment-controls/enterprise-positive-attempt-01/diagnostic-server.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bytes": 479,
+        "path": "evidence-experiment-controls/enterprise-positive-attempt-01/execution-console.log",
+        "sha256": "73b994a08b17ec8b889f346c72e9accce5c1cd89c68edc40604fb943ace42b66"
+      },
+      {
+        "bytes": 411,
+        "path": "evidence-experiment-controls/enterprise-positive-attempt-01/service-reports/acceptance.json",
+        "sha256": "91e7a5873a0941c58f2de2f0075f17db472b00ef7c2070a11c54176776e5c3fb"
+      },
+      {
+        "bytes": 0,
+        "path": "evidence-experiment-controls/enterprise-positive-attempt-01/service-reports/server.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bytes": 57501,
+        "path": "evidence-experiment-controls/immutable-source-manifest.json",
+        "sha256": "be5f13aedae4b93f08bb26a33d075f3ac8fed09434a321ef4ba602ef9f67bd71"
+      },
+      {
+        "bytes": 6135,
+        "path": "evidence-experiment-controls/prepared-controls/plan.json",
+        "sha256": "6f5aa626ec855ce30ef1a3b8f95d4884bc4ce42c75b0d556343d7b1339ba9a23"
+      },
+      {
+        "bytes": 573,
+        "path": "evidence-experiment-controls/prepared-controls/runs/enterprise-availability-v1-01-candidate/events/000001.json",
+        "sha256": "c6668c08839091f484503bd6354117b52ce2e69dfd092ecc5020902d5bee5139"
+      },
+      {
+        "bytes": 54716,
+        "path": "evidence-experiment-controls/prepared-controls/runs/enterprise-availability-v1-01-candidate/metadata.json",
+        "sha256": "42cc002d7b31cc5f8fd28f3d48b072ba7c8e8a29ca233f94e3daea86bd2c23bd"
+      },
+      {
+        "bytes": 573,
+        "path": "evidence-experiment-controls/prepared-controls/runs/sqlite-rename-v1-01-candidate/events/000001.json",
+        "sha256": "48e875fa8e0d929068aa34d67cb1841ed96bc7d975eb7450bbf9d888e17585d4"
+      },
+      {
+        "bytes": 55532,
+        "path": "evidence-experiment-controls/prepared-controls/runs/sqlite-rename-v1-01-candidate/metadata.json",
+        "sha256": "8266d01450b3edab0b7e4159526b274723639582815a4e4701dcf556ef24af13"
+      },
+      {
+        "bytes": 483,
+        "path": "evidence-experiment-controls/projection-provenance.json",
+        "sha256": "6a617249f0765cfea3e14a3fa236d5f400bcd9a60b749b9de81096f25a3c07c0"
+      },
+      {
+        "bytes": 56036,
+        "path": "evidence-experiment-controls/source-before-projection.json",
+        "sha256": "844bf84e1c72556dab1338053b23f4fcf8e189c18e3240d3321bc81cc3b996ce"
+      },
+      {
+        "bytes": 611,
+        "path": "evidence-experiment-controls/source-integrity.json",
+        "sha256": "4b930cd6d403d0151322af19bd164c6c1da13d79a6f1f901a7d5dde1e18a5e72"
+      },
+      {
+        "bytes": 2085,
+        "path": "evidence-experiment-controls/sqlite-negative/build.log",
+        "sha256": "fd5f153f5678d23bd508a48d20c73c9fd831eec174274214873443ed60fec552"
+      },
+      {
+        "bytes": 296,
+        "path": "evidence-experiment-controls/sqlite-negative/control-result.json",
+        "sha256": "09c29cc4d6e800a956fd6355b4a337a3bac5941d89ced14d5f98ab26c3973586"
+      },
+      {
+        "bytes": 0,
+        "path": "evidence-experiment-controls/sqlite-negative/stderr.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bytes": 268,
+        "path": "evidence-experiment-controls/sqlite-negative/stdout.json",
+        "sha256": "c2bf8243e9049b3a7265552304980d1b26dcdda7b74e3790dcf781983d364508"
+      },
+      {
+        "bytes": 1569,
+        "path": "evidence-experiment-controls/sqlite-positive/build.log",
+        "sha256": "6b58ea40a6737cbe6ed793929ef49e89eabf840e611065864fbe716957169cbc"
+      },
+      {
+        "bytes": 680,
+        "path": "evidence-experiment-controls/sqlite-positive/control-result.json",
+        "sha256": "692ab90bfceb85f2a597aa3efcb391f6f116e3325b36997b896a8744c7a97fd8"
+      },
+      {
+        "bytes": 0,
+        "path": "evidence-experiment-controls/sqlite-positive/stderr.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bytes": 252,
+        "path": "evidence-experiment-controls/sqlite-positive/stdout.json",
+        "sha256": "3cae62c59e9ddd179fa0b37857f08f394239ee9340aedcaf81df8292169326fe"
+      },
+      {
+        "bytes": 2084,
+        "path": "evidence-experiment-controls/sqlite-projection-build-failure-01/build.log",
+        "sha256": "067bf40718ddeed8dabc6a1a3be3e663cb06f402c1e2014caa2c057dc39b1ec0"
+      },
+      {
+        "bytes": 481,
+        "path": "evidence-experiment-controls/sqlite-projection-build-failure-01/control-result.json",
+        "sha256": "c789078c26ab51f2977c1a0581e5debb18b2dc32bd72e42f7461f2e0de840108"
+      },
+      {
+        "bytes": 0,
+        "path": "evidence-experiment-controls/sqlite-projection-build-failure-01/stderr.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bytes": 804,
+        "path": "evidence-experiment-controls/sqlite-projection-build-failure-01/stdout.json",
+        "sha256": "3405cb70bc1f0ef124c6261112dbc699ad98b533f7889e14920636671110d1f7"
+      },
+      {
+        "bytes": 9966,
+        "path": "evidence-experiment-controls/summary.json",
+        "sha256": "25e770adf2b69df83551a4f36ae2e21d96c8c4e3b4cc71a387a39dc1d78d6a94"
+      },
+      {
+        "bytes": 3795,
+        "path": "services/run_enterprise_subset.py",
+        "sha256": "009d9dbeaeb5d696411ec25163b946ec14e5ff40f824cf5017f5c7d8be930890"
+      },
+      {
+        "bytes": 6638,
+        "path": "services/run_owned.py",
+        "sha256": "240d8740f19b5f0f5dd0a0fd38f4cc2db7acb320193477fadd369fc5cff0ed4e"
+      }
+    ],
+    "fixture_credentials_scan_matches": 0,
+    "path": "docs/verification/consumer-cost-adr0033-local-evidence.zip",
+    "sha256": "2cc12eb4f34f25d31c61f3fe780f4f3f5e09b0df2ab000f0ecbcc06d73a3d655"
+  },
+  "redis_coordination_native": {
+    "arguments": [
+      "--ignored",
+      "--exact"
+    ],
+    "assertions_include": "Existing atomic claim/capacity/expiry test starts two RedisCoordinationResource::into_spec resources",
+    "binary": {
+      "features": "[\"auth-api-key\", \"auth-jwt\", \"auth-oidc\", \"cache\", \"cache-layered\", \"cache-memory\", \"cache-redis\", \"default\", \"events\", \"grpc\", \"http-cache\", \"http-client\", \"idempotency\", \"jobs\", \"macros\", \"mysql\", \"object-storage\", \"object-storage-s3\", \"opentelemetry\", \"outbox\", \"outbox-postgres\", \"plugins\", \"postgres\", \"prometheus\", \"rate-limit\", \"schema-validation\", \"sql-migrate\", \"sqlite\", \"sse\", \"traffic\", \"webhooks\", \"websocket\"]",
+      "path": "/workspace/scratch/bf0d574ff431/APIKit/target/debug/deps/apikit-9aeca0bf37c217ad",
+      "sha256": "c1ecd5f8f6292c59d8c10a2d06e17417407aa8a95c94d4881993b110d53ec1d5"
+    },
+    "cleanup": "owned Redis/PostgreSQL stopped and fresh data removed",
+    "exit_code": 0,
+    "failed": 0,
+    "filtered_out": 87,
+    "generated_test_credentials_present_in_report_files": false,
+    "ignored": 0,
+    "passed": 1,
+    "services": {
+      "env": "APIKIT_TEST_REDIS_URL supplied only through child environment",
+      "isolation": "fresh owned loopback Redis data",
+      "redis": "8.0.2"
+    },
+    "source_files": {
+      "crates/apikit/src/integrations/redis_coordination.rs": "17ee418ac4a498032e0fbe7fb017ea49d9caff4f79196e8de005e7550f8d7343"
+    },
+    "test": "integrations::redis_coordination::tests::redis_service_coordination_atomic_claim_capacity_and_expiry",
+    "version": 1
+  },
+  "rust_tests": {
+    "all_features": {
+      "failed": 0,
+      "ignored": 30,
+      "passed": 824,
+      "raw_log": "candidate-all-feature-tests-retry.log",
+      "sha256": "9ee209ddcbcdb29389b3ffe9750a1c82e5120ef0c41f3ed60b75b5677e2f9355",
+      "test_binary_result_count": 104
+    },
+    "default_features": {
+      "failed": 0,
+      "ignored": 1,
+      "passed": 444,
+      "raw_log": "candidate-workspace-default-tests.log",
+      "sha256": "17f7bd0e87f6993a3359904894600182dea19572dd0b68ea15215e082a6ecf59",
+      "test_binary_result_count": 96
+    },
+    "service_ignored_definitions_are_not_claimed_passed": true
+  },
+  "schema_version": 1,
+  "scope": "ADR 0033 candidate local Linux verification and harness controls; no completed human/agent productivity cohort or whole-product acceptance",
+  "source_arithmetic": {
+    "advanced_arithmetic": "missed_in_both_applicable_profiles",
+    "denominator": "unchanged direct Axum consumers; independent applicable profiles",
+    "enterprise": {
+      "axum_infrastructure": 1440,
+      "candidate_infrastructure": 1149,
+      "combined_apikit": 1169,
+      "combined_axum": 1466,
+      "combined_reduction_percent": 20.26,
+      "infrastructure_reduction_percent": 20.21,
+      "previous_apikit_main_infrastructure": 1193
+    },
+    "primary_arithmetic": "met_in_both_applicable_profiles",
+    "sqlite_crud": {
+      "axum_infrastructure": 161,
+      "candidate_infrastructure": 118,
+      "combined_apikit": 178,
+      "combined_axum": 223,
+      "combined_reduction_percent": 20.18,
+      "infrastructure_reduction_percent": 26.71,
+      "previous_apikit_main_infrastructure": 134
+    },
+    "whole_product_verdict": "unverified"
+  },
+  "source_reports": {
+    "examples/developer-productivity/measurements/consumer-cost-adr0033.json": {
+      "sha256": "527cd019a4d753f16b756557267118920a6a95452e863fd9294cfea48dba2f72"
+    },
+    "examples/orders-inventory/measurements/code-volume-adr0033.json": {
+      "sha256": "fbb59e4e9ec254a8b88de3d2231351ded80a182288215f2a27d24d98cc9a0a03"
+    }
+  },
+  "toolchain": {
+    "CARGO_INCREMENTAL": "0",
+    "CARGO_PROFILE_DEV_DEBUG": "0",
+    "CARGO_PROFILE_TEST_DEBUG": "0",
+    "cargo": "1.95.0",
+    "locked_dependencies": true,
+    "native_services": {
+      "postgres_tls": "verify-full",
+      "postgresql": "17.12",
+      "redis": "8.0.2"
+    },
+    "platform": "Linux x86_64",
+    "rustc": "1.95.0 (59807616e 2026-04-14)"
+  },
+  "unchanged_comparison_inputs": {
+    "manifest_change": "Verification/experiment sources added only to verification_and_measurement; no runtime/config/domain/comparator reclassification",
+    "paths": [
+      "Cargo.lock",
+      "Cargo.toml",
+      "crates/apikit/Cargo.toml",
+      "examples/developer-productivity/Cargo.lock",
+      "examples/developer-productivity/Cargo.toml",
+      "examples/developer-productivity/domain",
+      "examples/developer-productivity/axum-app",
+      "examples/developer-productivity/apikit-app/Cargo.toml",
+      "examples/developer-productivity/apikit-app/src/lib.rs",
+      "examples/developer-productivity/acceptance.rs",
+      "examples/orders-inventory/Cargo.lock",
+      "examples/orders-inventory/Cargo.toml",
+      "examples/orders-inventory/domain",
+      "examples/orders-inventory/axum-app",
+      "examples/orders-inventory/apikit-app/Cargo.toml",
+      "examples/orders-inventory/scripts/acceptance.py",
+      "examples/orders-inventory/scripts/harness.py",
+      "examples/orders-inventory/fixtures/suite.json"
+    ],
+    "relative_to": "88d72022b2ab9764522ee0535f8651936162c27e",
+    "runtime_classification_unchanged": true,
+    "verified_equal": true
+  },
+  "unexecuted_or_unproven": [
+    "Completed matched human/agent cohorts with trustworthy full provider/tool/configuration telemetry",
+    "Development-time, token, billed-cost, tool-call, correction-cycle or configuration-cost reduction",
+    "Windows candidate execution",
+    "Docker-owned enterprise dependency-outage/recovery workflow",
+    "Valkey compatibility lane",
+    "Generated enterprise SDK/contract tooling lane",
+    "Native candidate SemVer/advisory/license checks",
+    "Remaining ignored service and lifecycle-soak definitions",
+    "Whole-product equivalence, runtime speed or production readiness"
+  ],
+  "validation_commands": [
+    {
+      "command": [
+        "cargo",
+        "build",
+        "--locked",
+        "--manifest-path",
+        "examples/developer-productivity/Cargo.toml",
+        "--workspace",
+        "--target-dir",
+        "target"
+      ],
+      "exit_code": 0,
+      "log": "candidate-portfolio-build.log",
+      "name": "portfolio-build",
+      "sha256": "cd4b1721624dfa11eca7d4a7e46a95095d5eb34fb994f44f05d4367780ec18ef",
+      "wall_seconds": 10.923904279000112
+    },
+    {
+      "command": [
+        "cargo",
+        "build",
+        "--locked",
+        "--manifest-path",
+        "examples/orders-inventory/Cargo.toml",
+        "--workspace",
+        "--target-dir",
+        "target"
+      ],
+      "exit_code": 0,
+      "log": "candidate-enterprise-build.log",
+      "name": "enterprise-build",
+      "sha256": "f82027fe1cb5ff455e24c001b6a2dd20ad7f2ddd1d6d1de1648400075871eed7",
+      "wall_seconds": 23.886349728000027
+    },
+    {
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "apikit",
+        "--no-default-features",
+        "--test",
+        "consumer_composition",
+        "--test",
+        "error_bridges"
+      ],
+      "exit_code": 0,
+      "log": "candidate-minimal-consumer-tests.log",
+      "name": "minimal-consumer-tests",
+      "sha256": "87c0878bebd907d8a3d552cef99dfd7ba5ee8f037d5220c1242d093be000fee3",
+      "wall_seconds": 10.975153479000028
+    },
+    {
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--workspace",
+        "--all-targets"
+      ],
+      "exit_code": 0,
+      "log": "candidate-workspace-default-tests.log",
+      "name": "workspace-default-tests",
+      "sha256": "17f7bd0e87f6993a3359904894600182dea19572dd0b68ea15215e082a6ecf59",
+      "wall_seconds": 63.43984608299991
+    },
+    {
+      "command": [
+        "cargo",
+        "clippy",
+        "--locked",
+        "--workspace",
+        "--all-targets",
+        "--all-features",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit_code": 0,
+      "log": "candidate-workspace-clippy.log",
+      "name": "workspace-clippy",
+      "sha256": "ad564a975212112a3c313c691b2cc15434c05ebd688844c76828e0fe853b5140",
+      "wall_seconds": 46.061232833000076
+    },
+    {
+      "command": [
+        "cargo",
+        "clippy",
+        "--locked",
+        "--manifest-path",
+        "examples/developer-productivity/Cargo.toml",
+        "--workspace",
+        "--all-targets",
+        "--target-dir",
+        "target",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit_code": 0,
+      "log": "candidate-portfolio-clippy.log",
+      "name": "portfolio-clippy",
+      "sha256": "0d8854e9055063076bb238ec080b6af07585642ea6253a5a982e03b5ef7c638e",
+      "wall_seconds": 8.211314855000182
+    },
+    {
+      "command": [
+        "cargo",
+        "clippy",
+        "--locked",
+        "--manifest-path",
+        "examples/orders-inventory/Cargo.toml",
+        "--workspace",
+        "--all-targets",
+        "--target-dir",
+        "target",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit_code": 0,
+      "log": "candidate-enterprise-clippy.log",
+      "name": "enterprise-clippy",
+      "sha256": "426cdb89dd8a4833c7990aae0b346b266b185d34f16abd11e4c0fff3dd9aac5e",
+      "wall_seconds": 30.4170446789999
+    },
+    {
+      "command": [
+        "python3",
+        "-B",
+        "scripts/test_productivity_experiments.py"
+      ],
+      "execution": "delegated worker on final source; independent targeted review confirmed the corrected counterexample",
+      "exit_code": 0,
+      "log": "candidate-final-controller-integrity.log",
+      "name": "controller-integrity",
+      "sha256": "e1bc6ac26c7bf3a12fb7de948df0645e27e3a996c7dfcc634a3e2367cb139a69",
+      "test_runner_elapsed_seconds": 1.879,
+      "wall_seconds": null
+    },
+    {
+      "command": [
+        "python3",
+        "-B",
+        "scripts/test_developer_productivity_measurement.py"
+      ],
+      "exit_code": 0,
+      "log": "candidate-final-source-measurement-integrity.log",
+      "name": "source-measurement-integrity",
+      "sha256": "6273232de4d3ef7acd4ecafa5c86beeeb974f56586b21089a2990b3f72facbe6",
+      "wall_seconds": 0.05328674999987015
+    },
+    {
+      "command": [
+        "cargo",
+        "fmt",
+        "--all",
+        "--check"
+      ],
+      "exit_code": 0,
+      "log": "candidate-final-workspace-format.log",
+      "name": "workspace-format",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "wall_seconds": 1.3536051669998415
+    },
+    {
+      "command": [
+        "cargo",
+        "fmt",
+        "--manifest-path",
+        "examples/developer-productivity/Cargo.toml",
+        "--all",
+        "--check"
+      ],
+      "exit_code": 0,
+      "log": "candidate-final-portfolio-format.log",
+      "name": "portfolio-format",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "wall_seconds": 0.8999154250000174
+    },
+    {
+      "command": [
+        "cargo",
+        "fmt",
+        "--manifest-path",
+        "examples/orders-inventory/Cargo.toml",
+        "--all",
+        "--check"
+      ],
+      "exit_code": 0,
+      "log": "candidate-final-enterprise-format.log",
+      "name": "enterprise-format",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "wall_seconds": 1.2282347770001252
+    },
+    {
+      "command": [
+        "git",
+        "diff",
+        "--check"
+      ],
+      "exit_code": 0,
+      "log": "candidate-final-diff-check.log",
+      "name": "diff-check",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "wall_seconds": 0.00971881200007374
+    },
+    {
+      "command": [
+        "python3",
+        "-B",
+        "scripts/measure-developer-productivity.py",
+        "--check",
+        "examples/developer-productivity/measurements/consumer-cost-adr0033.json"
+      ],
+      "exit_code": 0,
+      "log": "candidate-final-portfolio-source-current.log",
+      "name": "portfolio-source-current",
+      "sha256": "8f18430774f2258adeeaf313647084aacf8e91c4267d127ddcd6dcaddddc20bc",
+      "wall_seconds": 0.060255000999859476
+    },
+    {
+      "command": [
+        "python3",
+        "-B",
+        "examples/orders-inventory/scripts/measure_code.py",
+        "--check",
+        "examples/orders-inventory/measurements/code-volume-adr0033.json"
+      ],
+      "exit_code": 0,
+      "log": "candidate-final-enterprise-source-current.log",
+      "name": "enterprise-source-current",
+      "sha256": "392729235624538ed882442a03db085825470a91c940500faf5b6ae583566be0",
+      "wall_seconds": 0.06950622399972417
+    }
+  ]
+}

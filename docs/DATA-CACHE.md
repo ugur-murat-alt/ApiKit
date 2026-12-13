@@ -63,6 +63,75 @@ body contents; applications explicitly map their safe public error categories.
 Both helper families share one implementation, original budget and observation
 owner. Callback SQL and domain-error mapping remain application code.
 
+### HTTP error bridges after PR #38 (ADR 0033)
+
+The additive error bridges build on main
+`88d72022b2ab9764522ee0535f8651936162c27e`. With any existing SQL driver
+feature, `ApiError::from(SqlError)` supplies safe infrastructure categories.
+`TransactionError<E>::into_api_error(map_domain)` applies the application's
+domain mapping only to `Body(E)`; the native typed transaction helper produces
+that variant only after confirmed rollback. Infrastructure failures take
+precedence as before. No bound on the domain error's formatting or cloning is
+introduced. The existing enums, transaction functions and manual matches remain.
+
+| SQL category | HTTP status / code | Required interpretation |
+|---|---|---|
+| `Driver` | `503 dependency_unavailable` | A required dependency failed; no driver text is included. |
+| `Budget(Deadline)` or `Budget(Cancelled)` | `504 database_deadline` | The existing public database-budget category covers both; the native enum retains their distinction for custom handling. |
+| `CommitOutcomeUnknown` or `RollbackUnconfirmed` | `503 transaction_outcome_unknown` | Inspect authoritative state; do not repeat a mutation with a new key. |
+| `MigrationUnconfirmed` | `503 migration_outcome_unknown` | With `sql-migrate` and a SQL driver, inspect the native migration ledger; this conversion does not apply or retry a migration. |
+
+For example, this function uses the `sqlite` feature and native SQLx. Its table
+must already exist through the application's explicit schema/migration policy:
+
+```rust
+use apikit::{ApiError, ApiResult};
+use apikit::integrations::{
+    sql::{sqlx, transaction_sqlite_typed, SqlError},
+    OperationBudget,
+};
+
+async fn insert_entry(
+    pool: &sqlx::SqlitePool,
+    budget: &OperationBudget,
+    id: i64,
+) -> ApiResult<()> {
+    transaction_sqlite_typed(pool, budget, move |connection| {
+        Box::pin(async move {
+            if id <= 0 {
+                return Err(ApiError::invalid("Entry ID must be positive."));
+            }
+            sqlx::query("INSERT INTO entries (id) VALUES (?)")
+                .bind(id)
+                .execute(connection)
+                .await
+                .map_err(|_| ApiError::from(SqlError::Driver))?;
+            Ok(())
+        })
+    })
+    .await
+    .map_err(|error| error.into_api_error(|domain| domain))
+}
+```
+
+Applications with an independent domain error use their own mapping in the
+last closure. An uncertain rollback or commit never reaches that closure, even
+when the callback has an application error. Transaction begin/body/completion,
+server-side limits, tenant predicates, observation and native connection access
+are unchanged. Timeout/cancellation does not establish that a side effect was
+rolled back; no retry is implicit.
+
+Without any optional feature, `core::OperationError` also converts to `ApiError`:
+`Cancelled` becomes `503 request_cancelled`, and `Deadline` becomes
+`503 request_deadline_exceeded`. These are the existing managed HTTP lifecycle
+categories. `operation.run(native_or_domain_future).await?` reuses the installed
+context; any inner domain/driver `Result` still needs its explicit mapping.
+The SQLite productivity consumer adopts these categories instead of its local
+`operation_unavailable` mapping and retains the global request/body limits.
+This is a change to that consumer's local mapping, not a rewrite of existing
+framework endpoints or native gRPC/job/event errors. See
+[ADR 0033](adr/0033-consumer-cost-and-productivity-experiments.md) for scope and evidence limits.
+
 ### Provider references and native options
 
 `Postgres::from_secret(reference, provider, budget)` and

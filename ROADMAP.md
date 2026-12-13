@@ -2,6 +2,28 @@
 
 **Current product targets:** [PRODUCT-TARGETS.md](docs/PRODUCT-TARGETS.md) defines the minimum 20% recurring consumer-infrastructure reduction for applicable comparable workloads, productivity and performance target levels, comparison lanes and evidence requirements. It supersedes the old 80% hypothesis for future assessment; historical records and CI gates remain intact. APIKit's own source size is not a reduction target.
 
+## Consumer cost after PR #38 (ADR 0033)
+
+[ADR 0033](docs/adr/0033-consumer-cost-and-productivity-experiments.md) removes
+repeated operation/SQL error bridges, preserves an endpoint's existing contract
+while extending it and binds Redis coordination dependencies through the native
+resource adapter. SQLite and enterprise consumers retain business logic, native
+access, security policy and resource/transaction ownership. Configuration and
+the direct-Axum comparators are unchanged.
+
+Current source arithmetic is 118/161 infrastructure lines for SQLite (26.71%)
+and 1,149/1,440 for enterprise (20.21%). Configuration-inclusive reductions are
+20.18% and 20.26%. Both applicable 20% arithmetic targets are met; both 40%
+advanced targets remain missed. The historical misses below retain their own
+checkpoint. [Current evidence](docs/DEVELOPER-PRODUCTIVITY.md) keeps common-profile
+acceptance, whole-product equivalence and developer/agent productivity separate.
+
+Independent maintenance-task briefs, frozen acceptance and an experiment
+controller now support matched human/agent trials. Actual task time, provider
+tokens, tool calls, correction cycles and manual configuration operations still
+require completed independent cohorts; no unmeasured savings is asserted.
+The complete module roadmap and all phase/quality gates remain open as before.
+
 ## Integration of PRs #35, #36 and #37
 
 The [combined candidate](docs/INTEGRATION-PRS-35-36-37.md) composes ADRs
@@ -32,7 +54,7 @@ costs remain unmeasured; the 20% minimum, advanced targets and all phase/quality
 gates are unchanged. Exact candidate validation belongs in
 [VERIFICATION](VERIFICATION.md).
 
-The current applicable infrastructure counts are 134/161 lines for SQLite
+At the ADR 0030 checkpoint, applicable infrastructure counts were 134/161 lines for SQLite
 (16.77%) and 1,193/1,440 for enterprise (17.15%). Both remain below the unchanged
 20% minimum; authored configuration, capability differences and unmeasured
 development/token/tool costs remain visible in the measurement report.

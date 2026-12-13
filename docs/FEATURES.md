@@ -1,5 +1,25 @@
 # Feature inventory
 
+## Consumer cost and independent task experiments (ADR 0033)
+
+`Endpoint::map_contract` extends the existing canonical contract without
+repeating operation/response metadata. `RedisCoordinationResource::into_spec`
+records the adapter's actual Redis dependency with native handle typing and
+retains explicit noeviction acknowledgement. `OperationError` and `SqlError`
+gain safe HTTP conversions; `TransactionError::into_api_error` retains explicit
+domain mapping and conservative unknown-outcome precedence. Original manual
+APIs, feature gates, native handles and lifecycle owners remain available.
+
+The SQLite and enterprise references consume these APIs, with unchanged domain,
+comparator and configuration inputs. Both meet the independent 20% source
+arithmetic target, including authored configuration; this is not measured
+human/agent task productivity or whole-product equivalence. Versioned independent
+maintenance tasks, frozen executable acceptance and a stdlib experiment recorder
+support reproducible trials with missing telemetry kept unknown.
+[Decision](adr/0033-consumer-cost-and-productivity-experiments.md),
+[usage](COMPOSITION.md), [source results and limits](DEVELOPER-PRODUCTIVITY.md),
+[experiment protocol](../examples/developer-productivity/experiments/README.md).
+
 ## Combined PR #35 / #36 / #37 integration
 
 The ergonomic typed APIs, shared immutable runtime state and production

@@ -186,3 +186,87 @@ domain SQL and authorization remain explicit. Current implementation status is
 in [FEATURES](FEATURES.md), residual findings in [REFERENCE-API](REFERENCE-API.md),
 and actual checks in [VERIFICATION](../VERIFICATION.md). These APIs do not by
 themselves establish source-reduction, latency or production acceptance targets.
+
+## Post-PR-38 consumer composition (ADR 0033)
+
+The following additive APIs build on main
+`88d72022b2ab9764522ee0535f8651936162c27e` after PR #38. They extend the
+earlier ADR 0020/0030 APIs; historical measurements and their acceptance
+boundaries are unchanged. See [ADR 0033](adr/0033-consumer-cost-and-productivity-experiments.md).
+
+### Extend an existing endpoint contract
+
+`Endpoint::map_contract` passes the existing `Contract` to a build-time
+`FnOnce` and stores its returned value. Extending that value keeps the operation,
+response, version, path parameters and problem declarations already supplied by
+an application helper. It avoids reconstructing the entire contract just to add
+one query or body schema. This API is available without optional features:
+
+```rust
+use apikit::Endpoint;
+use serde_json::json;
+
+fn with_page_query(endpoint: Endpoint) -> Endpoint {
+    endpoint.map_contract(|contract| {
+        contract.query(json!({
+            "type": "object",
+            "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 50}}
+        }))
+    })
+}
+```
+
+The handler still implements and validates the declared query behavior. Access,
+route policies and request-header registrations are separate and unchanged.
+The returned contract goes through the same registration validation. The closure
+can deliberately replace metadata, so extend the supplied value when preservation
+is intended. `Endpoint::contract` remains available for explicit replacement.
+With `macros` enabled, `request_schema::<T>()` and `response_schema::<T>()` can
+supply generated schemas instead of a manually authored JSON schema.
+
+### Bind Redis coordination to its native dependency
+
+With both `cache-redis` and `traffic`, the resource can produce its ordinary
+typed spec from the Redis name it already holds:
+
+```rust
+use apikit::core::{ResourceKey, ResourceSpec};
+use apikit::integrations::{
+    coordination::CoordinationConfig,
+    redis::RedisCache,
+    redis_coordination::{RedisCoordinationResource, RedisCoordinationStore},
+};
+
+const REDIS: ResourceKey<RedisCache> = ResourceKey::new("redis");
+const QUOTA: ResourceKey<RedisCoordinationStore> = ResourceKey::new("quota");
+
+fn quota_resource() -> ResourceSpec {
+    RedisCoordinationResource::new(REDIS.name(), "service-quota", CoordinationConfig::default())
+        .acknowledge_noeviction()
+        .into_spec(&QUOTA)
+}
+```
+
+Register the native Redis resource separately, then register this spec through
+`Api::resource` or the existing plugin registrar. `into_spec` adds the matching
+`RedisCache` dependency type as well as its name; missing or wrong-type
+dependencies fail the existing graph preflight. Further resource deadlines,
+recovery and dependency customization remain on `ResourceSpec`. Construction
+does not resolve credentials or open sockets. The explicit noeviction
+acknowledgement still requires the application's reviewed deployment settings;
+`into_spec` does not supply that acknowledgement or configure Redis.
+
+### Reuse safe operation and transaction error categories
+
+`core::OperationError` converts into `ApiError` using the existing managed
+request categories. A handler can await its installed `OperationContext` with
+`.await?`; no renewed deadline, task owner or retry is added. SQL helpers expose
+`SqlError` conversion and `TransactionError<E>::into_api_error(map_domain)`.
+The latter invokes the application mapping only for `Body(E)` and keeps SQL
+infrastructure and uncertain transaction outcomes separate. Domain decisions,
+native SQL and custom error policies remain available. See the exact categories
+and feature requirements in [DATA-CACHE](DATA-CACHE.md#http-error-bridges-after-pr-38-adr-0033).
+
+These changes remove repeated consumer declarations and mappings. They do not
+establish development-time, token, tool-call or runtime savings by themselves;
+the [productivity evidence](DEVELOPER-PRODUCTIVITY.md) reports those separately.

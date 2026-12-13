@@ -23,8 +23,6 @@ pub async fn build() -> Result<RunningApi, AppError> {
             })
         })
     });
-    let policy =
-        RoutePolicy::new().limits(RequestLimits::new().max_body_bytes(limits::REQUEST_BYTES));
     let api = Api::new("sqlite-productivity")
         .config(Config {
             request_timeout: Duration::from_millis(limits::TIMEOUT_MS),
@@ -32,7 +30,7 @@ pub async fn build() -> Result<RunningApi, AppError> {
             max_body_bytes: limits::REQUEST_BYTES,
         })
         .resource_key(&DATABASE, database);
-    apikit::routes_with_policy!(api, &policy, create, read, list, update, delete)
+    apikit::routes!(api, create, read, list, update, delete)
         .build()
         .await
 }
@@ -51,14 +49,6 @@ fn failure(error: Failure) -> ApiError {
     )
 }
 
-fn operation_error(_: apikit::core::OperationError) -> ApiError {
-    ApiError::new(
-        StatusCode::SERVICE_UNAVAILABLE,
-        "operation_unavailable",
-        "Operation could not complete.",
-    )
-}
-
 #[endpoint(method = POST, path = "/v1/items", access = public, status = 201,
     operation_id = "createItem", summary = "Create a fixture item")]
 async fn create(
@@ -67,10 +57,7 @@ async fn create(
     Json(input): Json<Input>,
 ) -> ApiResult<(StatusCode, Json<Item>)> {
     let pool = state.require(&DATABASE)?;
-    let result = operation
-        .run(domain::create(&pool, input))
-        .await
-        .map_err(operation_error)?;
+    let result = operation.run(domain::create(&pool, input)).await?;
     Ok((StatusCode::CREATED, Json(result.map_err(failure)?)))
 }
 
@@ -84,8 +71,7 @@ async fn read(
     let pool = state.require(&DATABASE)?;
     operation
         .run(domain::read(&pool, id))
-        .await
-        .map_err(operation_error)?
+        .await?
         .map(Json)
         .map_err(failure)
 }
@@ -100,8 +86,7 @@ async fn list(
     let pool = state.require(&DATABASE)?;
     operation
         .run(domain::list(&pool, page))
-        .await
-        .map_err(operation_error)?
+        .await?
         .map(Json)
         .map_err(failure)
 }
@@ -117,8 +102,7 @@ async fn update(
     let pool = state.require(&DATABASE)?;
     operation
         .run(domain::update(&pool, id, input))
-        .await
-        .map_err(operation_error)?
+        .await?
         .map(Json)
         .map_err(failure)
 }
@@ -133,8 +117,7 @@ async fn delete(
     let pool = state.require(&DATABASE)?;
     operation
         .run(domain::delete(&pool, id))
-        .await
-        .map_err(operation_error)?
+        .await?
         .map_err(failure)?;
     Ok(StatusCode::NO_CONTENT)
 }

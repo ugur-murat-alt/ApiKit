@@ -114,3 +114,19 @@ correction cycles, manual configuration operations and billed cost require
 independent matched tasks with full telemetry. They remain **unmeasured** in
 this portfolio. Serialized discovery bytes are not token counts; short commands
 are not measured tool-call savings; acceptance duration is not development time.
+
+## Post-PR-38 follow-up and task experiments
+
+The current consumer uses the existing operation-error HTTP bridge and the same
+global request limits without repeating an identical endpoint body cap.
+Domain SQL, validation, cleanup and the direct-Axum comparator are unchanged.
+The new [source report](measurements/consumer-cost-adr0033.json) retains the
+original classification and reports authored configuration alongside runtime
+source. Previous measurement files are historical and are not overwritten.
+
+The [independent experiment protocol](experiments/README.md) supplies new SQLite
+and enterprise maintenance tasks, frozen acceptance and the recorder used for
+actual human/agent trials. The command observations above remain separate.
+Controller integrity tests are not development trials, and this increment does
+not invent unavailable model usage or task savings. Decisions and compatibility
+boundaries are recorded in [ADR 0033](../../docs/adr/0033-consumer-cost-and-productivity-experiments.md).

@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased — consumer cost and independent experiments (ADR 0033)
+
+- Add `Endpoint::map_contract`, preserving canonical operation/response metadata
+  while applying explicit request/query customization through the same validator.
+- Add `RedisCoordinationResource::into_spec` with the existing native typed
+  dependency; retain explicit deployment acknowledgement and normal graph ownership.
+- Add controlled HTTP conversions for operation/SQL failures and
+  `TransactionError::into_api_error` with application-owned domain mapping.
+  Unknown commit/rollback/migration outcomes remain explicit; no automatic retry.
+- Adopt the APIs in SQLite and enterprise references without changing shared
+  business code, direct-Axum baselines or authored configuration. The SQLite
+  example uses existing request cancellation/deadline codes instead of its local
+  `operation_unavailable` code; enterprise failure contracts are preserved.
+- Add independent maintenance-task experiment infrastructure, retaining failed
+  attempts, missing telemetry and separate source/command/task evidence.
+  Historical reports and all product thresholds remain unchanged.
+
 ## Unreleased — production acceptance preparation (ADR 0031)
 
 - Preserve uncertain small-upload outcomes: after dispatch, an invalid adapter
