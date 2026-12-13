@@ -49,6 +49,12 @@ Canonical redirect/cookie/CSRF contracts, typed verified request context and
 resource-backed authenticator binding remove concrete consumer duplication.
 The [execution ledger](docs/E1-IDENTITY-EXECUTION.md) separates real protocol
 acceptance from browser/SDK, source cost, task experiments and runtime gates.
+The maintained candidate passed 44/44 real sandboxed-browser/service/SDK cases.
+All six independent observational maintenance sessions were accepted, but their
+paired median time reduction was -27.79% and required provider telemetry was
+unavailable. The matched release `/me` measurement completed twelve trials with
+57,038 successful requests and zero failures; RSS overhead was 71.16%, above
+the 20% primary limit. The source comparison remains 2,678/2,584 (-3.64%).
 E1 remains open until all applicable gates pass; implemented source and passing
 functional cases alone do not establish the 20% source or productivity target.
 

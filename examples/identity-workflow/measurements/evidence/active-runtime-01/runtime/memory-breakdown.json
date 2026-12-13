@@ -1,0 +1,621 @@
+{
+  "schema_version": 1,
+  "kind": "existing-smaps-snapshot-classification",
+  "source_report_sha256": "58aebbc9cdad071e6b5afb401e91801b9aa72a38fb8351202edfcbfb8c4c5fef",
+  "classification_source_sha256": "915f61a9f4c19688bd351de636215d13c6fed50c67ecb17db07312e56fbd5a85",
+  "new_profiler_or_load": false,
+  "source": "The unchanged memory_before/memory_after smaps summaries retained by the completed runtime measurement.",
+  "definitions": {
+    "file_executable": "Mappings with a filesystem path and executable permission; includes executable mappings of shared libraries, not only the application binary.",
+    "file_other": "Other mappings with a filesystem path. File-associated mappings can contain private anonymous/COW pages.",
+    "allocator_heap": "Mappings explicitly named [heap]; not a full accounting of Rust allocations or all allocator arenas.",
+    "anonymous": "Unnamed or [anon...] mappings, including allocator arenas and unnamed thread stacks.",
+    "named_stack": "Explicit [stack...] mappings.",
+    "other_special": "Remaining kernel/special mapping classes.",
+    "kernel_anonymous_bytes": "Sum of the kernel Anonymous fields across all classes; overlaps the mapping-class table and must not be added to it."
+  },
+  "aggregate_method": "Arithmetic means over the same six paired snapshots make class deltas additive. These are boundary snapshots, not the sampled-peak metric or a new performance estimate.",
+  "peak_rss_metric_from_original_report": {
+    "arm_median_bytes": {
+      "axum": 11329536.0,
+      "apikit": 19349504.0
+    },
+    "difference_of_arm_medians_bytes": 8019968.0,
+    "paired_effect": {
+      "paired_trials": 6,
+      "median_percent_change": 71.1556477279135,
+      "trial_percent_changes": [
+        71.5884476534296,
+        71.7595944967415,
+        70.7228478023974,
+        69.9747383616023,
+        73.52185089974293,
+        69.22250089573629
+      ],
+      "confidence": 0.95,
+      "method": "percentile bootstrap of paired trial median percent changes",
+      "resamples": 10000,
+      "seed": 1729,
+      "ci_percent": [
+        69.5986196286693,
+        72.64072269824221
+      ]
+    }
+  },
+  "summary": {
+    "memory_before": {
+      "classes": {
+        "allocator_heap": {
+          "axum_mean_bytes": 278528,
+          "apikit_mean_bytes": 2625536,
+          "paired_delta_mean_bytes": 2347008
+        },
+        "anonymous": {
+          "axum_mean_bytes": 1084757.3333333333,
+          "apikit_mean_bytes": 1434965.3333333333,
+          "paired_delta_mean_bytes": 350208
+        },
+        "file_executable": {
+          "axum_mean_bytes": 7581696,
+          "apikit_mean_bytes": 11409408,
+          "paired_delta_mean_bytes": 3827712
+        },
+        "file_other": {
+          "axum_mean_bytes": 2151082.6666666665,
+          "apikit_mean_bytes": 3633152,
+          "paired_delta_mean_bytes": 1482069.3333333333
+        },
+        "named_stack": {
+          "axum_mean_bytes": 163840,
+          "apikit_mean_bytes": 152917.33333333334,
+          "paired_delta_mean_bytes": -10922.666666666666
+        },
+        "other_special": {
+          "axum_mean_bytes": 8192,
+          "apikit_mean_bytes": 8192,
+          "paired_delta_mean_bytes": 0
+        }
+      },
+      "total_paired_delta_mean_bytes": 7996074.666666667,
+      "kernel_anonymous_mean_bytes": {
+        "axum": 1862997.3333333333,
+        "apikit": 5003946.666666667
+      },
+      "anonymous_in_file_mappings_mean_bytes": {
+        "axum": 335872,
+        "apikit": 790528
+      }
+    },
+    "memory_after": {
+      "classes": {
+        "allocator_heap": {
+          "axum_mean_bytes": 278528,
+          "apikit_mean_bytes": 2625536,
+          "paired_delta_mean_bytes": 2347008
+        },
+        "anonymous": {
+          "axum_mean_bytes": 1128448,
+          "apikit_mean_bytes": 1516885.3333333333,
+          "paired_delta_mean_bytes": 388437.3333333333
+        },
+        "file_executable": {
+          "axum_mean_bytes": 7581696,
+          "apikit_mean_bytes": 11409408,
+          "paired_delta_mean_bytes": 3827712
+        },
+        "file_other": {
+          "axum_mean_bytes": 2151082.6666666665,
+          "apikit_mean_bytes": 3634517.3333333335,
+          "paired_delta_mean_bytes": 1483434.6666666667
+        },
+        "named_stack": {
+          "axum_mean_bytes": 163840,
+          "apikit_mean_bytes": 152917.33333333334,
+          "paired_delta_mean_bytes": -10922.666666666666
+        },
+        "other_special": {
+          "axum_mean_bytes": 8192,
+          "apikit_mean_bytes": 8192,
+          "paired_delta_mean_bytes": 0
+        }
+      },
+      "total_paired_delta_mean_bytes": 8035669.333333333,
+      "kernel_anonymous_mean_bytes": {
+        "axum": 1906688,
+        "apikit": 5085866.666666667
+      },
+      "anonymous_in_file_mappings_mean_bytes": {
+        "axum": 335872,
+        "apikit": 790528
+      }
+    }
+  },
+  "observations": [
+    {
+      "phase": "memory_before",
+      "trial": 0,
+      "class_rss_bytes": {
+        "axum": {
+          "allocator_heap": 274432,
+          "anonymous": 1085440,
+          "file_executable": 7593984,
+          "file_other": 2174976,
+          "named_stack": 163840,
+          "other_special": 8192
+        },
+        "apikit": {
+          "allocator_heap": 2625536,
+          "anonymous": 1421312,
+          "file_executable": 11444224,
+          "file_other": 3670016,
+          "named_stack": 155648,
+          "other_special": 8192
+        }
+      },
+      "paired_class_rss_delta_bytes": {
+        "allocator_heap": 2351104,
+        "anonymous": 335872,
+        "file_executable": 3850240,
+        "file_other": 1495040,
+        "named_stack": -8192,
+        "other_special": 0
+      },
+      "paired_total_rss_delta_bytes": 8024064,
+      "kernel_anonymous_bytes": {
+        "axum": 1859584,
+        "apikit": 4993024
+      },
+      "anonymous_in_file_mappings_bytes": {
+        "axum": 335872,
+        "apikit": 790528
+      },
+      "reconciled": true
+    },
+    {
+      "phase": "memory_before",
+      "trial": 1,
+      "class_rss_bytes": {
+        "axum": {
+          "allocator_heap": 278528,
+          "anonymous": 1060864,
+          "file_executable": 7577600,
+          "file_other": 2174976,
+          "named_stack": 163840,
+          "other_special": 8192
+        },
+        "apikit": {
+          "allocator_heap": 2625536,
+          "anonymous": 1421312,
+          "file_executable": 11444224,
+          "file_other": 3670016,
+          "named_stack": 151552,
+          "other_special": 8192
+        }
+      },
+      "paired_class_rss_delta_bytes": {
+        "allocator_heap": 2347008,
+        "anonymous": 360448,
+        "file_executable": 3866624,
+        "file_other": 1495040,
+        "named_stack": -12288,
+        "other_special": 0
+      },
+      "paired_total_rss_delta_bytes": 8056832,
+      "kernel_anonymous_bytes": {
+        "axum": 1839104,
+        "apikit": 4988928
+      },
+      "anonymous_in_file_mappings_bytes": {
+        "axum": 335872,
+        "apikit": 790528
+      },
+      "reconciled": true
+    },
+    {
+      "phase": "memory_before",
+      "trial": 2,
+      "class_rss_bytes": {
+        "axum": {
+          "allocator_heap": 278528,
+          "anonymous": 1093632,
+          "file_executable": 7536640,
+          "file_other": 2162688,
+          "named_stack": 159744,
+          "other_special": 8192
+        },
+        "apikit": {
+          "allocator_heap": 2625536,
+          "anonymous": 1425408,
+          "file_executable": 11382784,
+          "file_other": 3600384,
+          "named_stack": 151552,
+          "other_special": 8192
+        }
+      },
+      "paired_class_rss_delta_bytes": {
+        "allocator_heap": 2347008,
+        "anonymous": 331776,
+        "file_executable": 3846144,
+        "file_other": 1437696,
+        "named_stack": -8192,
+        "other_special": 0
+      },
+      "paired_total_rss_delta_bytes": 7954432,
+      "kernel_anonymous_bytes": {
+        "axum": 1867776,
+        "apikit": 4993024
+      },
+      "anonymous_in_file_mappings_bytes": {
+        "axum": 335872,
+        "apikit": 790528
+      },
+      "reconciled": true
+    },
+    {
+      "phase": "memory_before",
+      "trial": 3,
+      "class_rss_bytes": {
+        "axum": {
+          "allocator_heap": 282624,
+          "anonymous": 1089536,
+          "file_executable": 7593984,
+          "file_other": 2174976,
+          "named_stack": 163840,
+          "other_special": 8192
+        },
+        "apikit": {
+          "allocator_heap": 2625536,
+          "anonymous": 1482752,
+          "file_executable": 11395072,
+          "file_other": 3555328,
+          "named_stack": 151552,
+          "other_special": 8192
+        }
+      },
+      "paired_class_rss_delta_bytes": {
+        "allocator_heap": 2342912,
+        "anonymous": 393216,
+        "file_executable": 3801088,
+        "file_other": 1380352,
+        "named_stack": -12288,
+        "other_special": 0
+      },
+      "paired_total_rss_delta_bytes": 7905280,
+      "kernel_anonymous_bytes": {
+        "axum": 1871872,
+        "apikit": 5050368
+      },
+      "anonymous_in_file_mappings_bytes": {
+        "axum": 335872,
+        "apikit": 790528
+      },
+      "reconciled": true
+    },
+    {
+      "phase": "memory_before",
+      "trial": 4,
+      "class_rss_bytes": {
+        "axum": {
+          "allocator_heap": 278528,
+          "anonymous": 1085440,
+          "file_executable": 7593984,
+          "file_other": 1978368,
+          "named_stack": 167936,
+          "other_special": 8192
+        },
+        "apikit": {
+          "allocator_heap": 2625536,
+          "anonymous": 1413120,
+          "file_executable": 11395072,
+          "file_other": 3686400,
+          "named_stack": 151552,
+          "other_special": 8192
+        }
+      },
+      "paired_class_rss_delta_bytes": {
+        "allocator_heap": 2347008,
+        "anonymous": 327680,
+        "file_executable": 3801088,
+        "file_other": 1708032,
+        "named_stack": -16384,
+        "other_special": 0
+      },
+      "paired_total_rss_delta_bytes": 8167424,
+      "kernel_anonymous_bytes": {
+        "axum": 1867776,
+        "apikit": 4980736
+      },
+      "anonymous_in_file_mappings_bytes": {
+        "axum": 335872,
+        "apikit": 790528
+      },
+      "reconciled": true
+    },
+    {
+      "phase": "memory_before",
+      "trial": 5,
+      "class_rss_bytes": {
+        "axum": {
+          "allocator_heap": 278528,
+          "anonymous": 1093632,
+          "file_executable": 7593984,
+          "file_other": 2240512,
+          "named_stack": 163840,
+          "other_special": 8192
+        },
+        "apikit": {
+          "allocator_heap": 2625536,
+          "anonymous": 1445888,
+          "file_executable": 11395072,
+          "file_other": 3616768,
+          "named_stack": 155648,
+          "other_special": 8192
+        }
+      },
+      "paired_class_rss_delta_bytes": {
+        "allocator_heap": 2347008,
+        "anonymous": 352256,
+        "file_executable": 3801088,
+        "file_other": 1376256,
+        "named_stack": -8192,
+        "other_special": 0
+      },
+      "paired_total_rss_delta_bytes": 7868416,
+      "kernel_anonymous_bytes": {
+        "axum": 1871872,
+        "apikit": 5017600
+      },
+      "anonymous_in_file_mappings_bytes": {
+        "axum": 335872,
+        "apikit": 790528
+      },
+      "reconciled": true
+    },
+    {
+      "phase": "memory_after",
+      "trial": 0,
+      "class_rss_bytes": {
+        "axum": {
+          "allocator_heap": 274432,
+          "anonymous": 1130496,
+          "file_executable": 7593984,
+          "file_other": 2174976,
+          "named_stack": 163840,
+          "other_special": 8192
+        },
+        "apikit": {
+          "allocator_heap": 2625536,
+          "anonymous": 1560576,
+          "file_executable": 11444224,
+          "file_other": 3674112,
+          "named_stack": 155648,
+          "other_special": 8192
+        }
+      },
+      "paired_class_rss_delta_bytes": {
+        "allocator_heap": 2351104,
+        "anonymous": 430080,
+        "file_executable": 3850240,
+        "file_other": 1499136,
+        "named_stack": -8192,
+        "other_special": 0
+      },
+      "paired_total_rss_delta_bytes": 8122368,
+      "kernel_anonymous_bytes": {
+        "axum": 1904640,
+        "apikit": 5132288
+      },
+      "anonymous_in_file_mappings_bytes": {
+        "axum": 335872,
+        "apikit": 790528
+      },
+      "reconciled": true
+    },
+    {
+      "phase": "memory_after",
+      "trial": 1,
+      "class_rss_bytes": {
+        "axum": {
+          "allocator_heap": 278528,
+          "anonymous": 1110016,
+          "file_executable": 7577600,
+          "file_other": 2174976,
+          "named_stack": 163840,
+          "other_special": 8192
+        },
+        "apikit": {
+          "allocator_heap": 2625536,
+          "anonymous": 1531904,
+          "file_executable": 11444224,
+          "file_other": 3670016,
+          "named_stack": 151552,
+          "other_special": 8192
+        }
+      },
+      "paired_class_rss_delta_bytes": {
+        "allocator_heap": 2347008,
+        "anonymous": 421888,
+        "file_executable": 3866624,
+        "file_other": 1495040,
+        "named_stack": -12288,
+        "other_special": 0
+      },
+      "paired_total_rss_delta_bytes": 8118272,
+      "kernel_anonymous_bytes": {
+        "axum": 1888256,
+        "apikit": 5099520
+      },
+      "anonymous_in_file_mappings_bytes": {
+        "axum": 335872,
+        "apikit": 790528
+      },
+      "reconciled": true
+    },
+    {
+      "phase": "memory_after",
+      "trial": 2,
+      "class_rss_bytes": {
+        "axum": {
+          "allocator_heap": 278528,
+          "anonymous": 1130496,
+          "file_executable": 7536640,
+          "file_other": 2162688,
+          "named_stack": 159744,
+          "other_special": 8192
+        },
+        "apikit": {
+          "allocator_heap": 2625536,
+          "anonymous": 1482752,
+          "file_executable": 11382784,
+          "file_other": 3600384,
+          "named_stack": 151552,
+          "other_special": 8192
+        }
+      },
+      "paired_class_rss_delta_bytes": {
+        "allocator_heap": 2347008,
+        "anonymous": 352256,
+        "file_executable": 3846144,
+        "file_other": 1437696,
+        "named_stack": -8192,
+        "other_special": 0
+      },
+      "paired_total_rss_delta_bytes": 7974912,
+      "kernel_anonymous_bytes": {
+        "axum": 1904640,
+        "apikit": 5050368
+      },
+      "anonymous_in_file_mappings_bytes": {
+        "axum": 335872,
+        "apikit": 790528
+      },
+      "reconciled": true
+    },
+    {
+      "phase": "memory_after",
+      "trial": 3,
+      "class_rss_bytes": {
+        "axum": {
+          "allocator_heap": 282624,
+          "anonymous": 1126400,
+          "file_executable": 7593984,
+          "file_other": 2174976,
+          "named_stack": 163840,
+          "other_special": 8192
+        },
+        "apikit": {
+          "allocator_heap": 2625536,
+          "anonymous": 1556480,
+          "file_executable": 11395072,
+          "file_other": 3555328,
+          "named_stack": 151552,
+          "other_special": 8192
+        }
+      },
+      "paired_class_rss_delta_bytes": {
+        "allocator_heap": 2342912,
+        "anonymous": 430080,
+        "file_executable": 3801088,
+        "file_other": 1380352,
+        "named_stack": -12288,
+        "other_special": 0
+      },
+      "paired_total_rss_delta_bytes": 7942144,
+      "kernel_anonymous_bytes": {
+        "axum": 1908736,
+        "apikit": 5124096
+      },
+      "anonymous_in_file_mappings_bytes": {
+        "axum": 335872,
+        "apikit": 790528
+      },
+      "reconciled": true
+    },
+    {
+      "phase": "memory_after",
+      "trial": 4,
+      "class_rss_bytes": {
+        "axum": {
+          "allocator_heap": 278528,
+          "anonymous": 1126400,
+          "file_executable": 7593984,
+          "file_other": 1978368,
+          "named_stack": 167936,
+          "other_special": 8192
+        },
+        "apikit": {
+          "allocator_heap": 2625536,
+          "anonymous": 1458176,
+          "file_executable": 11395072,
+          "file_other": 3686400,
+          "named_stack": 151552,
+          "other_special": 8192
+        }
+      },
+      "paired_class_rss_delta_bytes": {
+        "allocator_heap": 2347008,
+        "anonymous": 331776,
+        "file_executable": 3801088,
+        "file_other": 1708032,
+        "named_stack": -16384,
+        "other_special": 0
+      },
+      "paired_total_rss_delta_bytes": 8171520,
+      "kernel_anonymous_bytes": {
+        "axum": 1908736,
+        "apikit": 5025792
+      },
+      "anonymous_in_file_mappings_bytes": {
+        "axum": 335872,
+        "apikit": 790528
+      },
+      "reconciled": true
+    },
+    {
+      "phase": "memory_after",
+      "trial": 5,
+      "class_rss_bytes": {
+        "axum": {
+          "allocator_heap": 278528,
+          "anonymous": 1146880,
+          "file_executable": 7593984,
+          "file_other": 2240512,
+          "named_stack": 163840,
+          "other_special": 8192
+        },
+        "apikit": {
+          "allocator_heap": 2625536,
+          "anonymous": 1511424,
+          "file_executable": 11395072,
+          "file_other": 3620864,
+          "named_stack": 155648,
+          "other_special": 8192
+        }
+      },
+      "paired_class_rss_delta_bytes": {
+        "allocator_heap": 2347008,
+        "anonymous": 364544,
+        "file_executable": 3801088,
+        "file_other": 1380352,
+        "named_stack": -8192,
+        "other_special": 0
+      },
+      "paired_total_rss_delta_bytes": 7884800,
+      "kernel_anonymous_bytes": {
+        "axum": 1925120,
+        "apikit": 5083136
+      },
+      "anonymous_in_file_mappings_bytes": {
+        "axum": 335872,
+        "apikit": 790528
+      },
+      "reconciled": true
+    }
+  ],
+  "limitations": [
+    "This classifies observed mappings; it does not identify a Rust object, framework subsystem, allocation count or causal mechanism.",
+    "File-associated RSS includes anonymous/COW pages, separately reported by the kernel counters.",
+    "The before/after snapshots were captured outside timed work and need not equal the peak sampled RSS.",
+    "Class arithmetic means and the original paired-median peak effect use different summaries and must not be conflated."
+  ]
+}

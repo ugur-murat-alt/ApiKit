@@ -1,0 +1,149 @@
+{
+  "schema_version": 1,
+  "status": "passed",
+  "failure": null,
+  "successful_response_samples": 1398,
+  "recorded_response_failures": 0,
+  "worker_results": [
+    {
+      "failures": 0,
+      "errors": [],
+      "clients": 2,
+      "max_start_lag_seconds": 0.001246963998710271,
+      "finished_at": 16176.896928925,
+      "client_cpu_seconds": 0.17201714299999998,
+      "successful_response_samples": 703
+    },
+    {
+      "failures": 0,
+      "errors": [],
+      "clients": 2,
+      "max_start_lag_seconds": 0.0014971039981901413,
+      "finished_at": 16176.895506683,
+      "client_cpu_seconds": 0.17730046499999996,
+      "successful_response_samples": 695
+    }
+  ],
+  "process_snapshots": {
+    "before": {
+      "cpu_seconds": 0.05,
+      "rss_bytes": 18591744,
+      "lifetime_peak_rss_bytes": 18591744
+    },
+    "after": {
+      "cpu_seconds": 1.09,
+      "rss_bytes": 19243008,
+      "lifetime_peak_rss_bytes": 19243008
+    },
+    "memory_before": {
+      "classes_bytes": {
+        "file_other": {
+          "Anonymous": 790528,
+          "Pss": 3304448,
+          "Rss": 3616768,
+          "Private_Dirty": 790528,
+          "Private_Clean": 2490368
+        },
+        "file_executable": {
+          "Anonymous": 0,
+          "Pss": 10750976,
+          "Rss": 11395072,
+          "Private_Dirty": 0,
+          "Private_Clean": 10678272
+        },
+        "allocator_heap": {
+          "Anonymous": 2625536,
+          "Pss": 2625536,
+          "Rss": 2625536,
+          "Private_Dirty": 2625536,
+          "Private_Clean": 0
+        },
+        "anonymous": {
+          "Anonymous": 790528,
+          "Pss": 790528,
+          "Rss": 790528,
+          "Private_Dirty": 790528,
+          "Private_Clean": 0
+        },
+        "other_special": {
+          "Anonymous": 0,
+          "Pss": 0,
+          "Rss": 8192,
+          "Private_Dirty": 0,
+          "Private_Clean": 0
+        },
+        "named_stack": {
+          "Anonymous": 155648,
+          "Pss": 155648,
+          "Rss": 155648,
+          "Private_Dirty": 155648,
+          "Private_Clean": 0
+        }
+      },
+      "totals_bytes": {
+        "Anonymous": 4362240,
+        "Pss": 17627136,
+        "Rss": 18591744,
+        "Private_Dirty": 4362240,
+        "Private_Clean": 13168640
+      },
+      "scope": "mapping RSS/PSS snapshot outside timed work; anonymous includes allocator arenas and unnamed thread stacks; not per-Rust-object attribution"
+    },
+    "memory_after": {
+      "classes_bytes": {
+        "file_other": {
+          "Anonymous": 790528,
+          "Pss": 3304448,
+          "Rss": 3616768,
+          "Private_Dirty": 790528,
+          "Private_Clean": 2490368
+        },
+        "file_executable": {
+          "Anonymous": 0,
+          "Pss": 10747904,
+          "Rss": 11395072,
+          "Private_Dirty": 0,
+          "Private_Clean": 10678272
+        },
+        "allocator_heap": {
+          "Anonymous": 2625536,
+          "Pss": 2625536,
+          "Rss": 2625536,
+          "Private_Dirty": 2625536,
+          "Private_Clean": 0
+        },
+        "anonymous": {
+          "Anonymous": 1441792,
+          "Pss": 1441792,
+          "Rss": 1441792,
+          "Private_Dirty": 1441792,
+          "Private_Clean": 0
+        },
+        "other_special": {
+          "Anonymous": 0,
+          "Pss": 0,
+          "Rss": 8192,
+          "Private_Dirty": 0,
+          "Private_Clean": 0
+        },
+        "named_stack": {
+          "Anonymous": 155648,
+          "Pss": 155648,
+          "Rss": 155648,
+          "Private_Dirty": 155648,
+          "Private_Clean": 0
+        }
+      },
+      "totals_bytes": {
+        "Anonymous": 5013504,
+        "Pss": 18275328,
+        "Rss": 19243008,
+        "Private_Dirty": 5013504,
+        "Private_Clean": 13168640
+      },
+      "scope": "mapping RSS/PSS snapshot outside timed work; anonymous includes allocator arenas and unnamed thread stacks; not per-Rust-object attribution"
+    },
+    "start_at": 16175.893737501001
+  },
+  "scope": "Partial successful samples remain raw observations; a failed attempt is not performance acceptance and is never replaced automatically."
+}

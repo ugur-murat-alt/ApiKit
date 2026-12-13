@@ -69,6 +69,24 @@ separate command cells have separate loopback/process namespaces.
 | Hosted browser candidate `6f57c9d` | **36/44 passed** with actual Chrome 158.0.8127.88, PostgreSQL 18.7 and Keycloak 26.8.2 | The four callback-negative/replay cases failed on each arm. `page.route` did not intercept redirected request hops, leaving the negative input unchanged and replay witness absent. A login-scoped CDP request interceptor now requires both real hops; a new hosted run must verify the fix |
 | Hosted browser candidate `9de8f73` | SDK preparation stopped at the strict canonical snapshot check; browser cases did not run | Removing the old dependency graph removed a transitive `serde_json/preserve_order` feature. The callback parameter array changed order without changing any parameter contract. The producer now explicitly sorts query-property parameters, preserving URI path order and schema-array order; regression tests run with and without the map feature |
 
+The maintained graph subsequently passed the real hosted browser gate on
+`cc6f7e686b942433a16b107690a99e020052b9e3`: **44/44 cases**, APIKit 22/22 and
+native Axum 22/22, in **130.980 s**. Actual sandboxed Chrome 158.0.8127.88,
+PostgreSQL 18.7 and Keycloak 26.8.2 ran both generated SDK consumers and all
+callback-negative/replay cases. Cleanup passed with zero remaining relay
+workers/sockets and no test-input drift. The
+[complete downloaded artifact and provenance](../examples/identity-workflow/measurements/evidence/ci-browser-cc6f/)
+retain the original report, eleven public input snapshots, strict contract check
+and SDK generation manifests. GitHub tested synthetic PR checkout
+`3a1fbdb5935c825a805a111a25aacebbcd6dd114`; its complete Git tree was verified
+identical to the branch tree `444afa37e08df077128d138f8aec92b5696c20f9`.
+The artifact ZIP SHA-256 is
+`416797f7c9db11773b00e33198bf65480934f8f7dd5439d7d7f22b694d176a1c`.
+The generated OpenAPI matches the committed canonical snapshot byte for byte.
+The report asserts both browser startup and the complete browser identity
+workflow. Its `full_e1_acceptance` remains false because the separate numeric
+and productivity requirements below are not satisfied.
+
 Failure reports are preserved. The third run retained binary hashes, test-input
 hashes, original public test inputs and an empty end-of-run drift list. Its
 observed `/proc` CPU/RSS/startup data is not a matched runtime benchmark.
@@ -132,7 +150,13 @@ the pinned provider, PostgreSQL and both generated-client consumers. Its local
 ephemeral certificate SPKI pin is scoped to this fixture; native HTTPS clients
 still use explicit CA/hostname verification. Linux/Windows and stable/MSRV
 compile, test and clippy jobs cover both references. Exact remote candidate
-results must be recorded before declaring those gates passed.
+results must be recorded before declaring those gates passed. All four identity
+compile/test/clippy combinations and the real browser/SDK job passed on
+`cc6f7e6`; that identity workflow still failed its separate facade artifact
+upload. The failed upload log and exact failing step remain in
+[the retained CI attempt](../examples/identity-workflow/measurements/evidence/local/ci-facade-cc6f-attempt5.json).
+Later candidates need their own complete workflow results; this record does not
+transfer a previous head's green status.
 
 Rust and TypeScript clients are generated from the registry with unmodified
 OpenAPI Generator 7.20.0 output. Explicit 4XX/5XX error fallbacks on redirect
@@ -160,6 +184,17 @@ The earlier 2,475/2,381 report and its browser-harness revision remain in
 `source.json` and `source-ci-browser.json`; the maintained dependency adapter
 adds real shared authored work, which is counted on both sides.
 
+The current breakdown is 1,749 shared lines plus 929 APIKit-specific versus
+835 native-specific lines. With the native reference unchanged, the primary
+target would require at least **611 actual APIKit-side lines** to disappear,
+leaving at most 318 APIKit-specific lines. This is not a license to exclude the
+provider/session adapter or move handwritten work into configuration. A static
+follow-up review identified narrower serving-activation, typed route-contract
+composition and context-authenticator adapter repetitions. They are remaining
+design opportunities, not implemented APIs or measured reductions, and their
+removal cannot be assumed to close this gap. Durable refresh ownership, claim
+verification and bounded I/O remain required behavior on both sides.
+
 The existing ADR 0033 experiment controller adds only the explicitly selected
 `identity-preferences-summary-v1` task. It freezes an accepted 14-route source
 baseline, public fixture artifacts and one consumer per clean run. The summary
@@ -184,15 +219,84 @@ Tokens, tool/configuration counts, total correction work and cost remain null;
 the complete required-check ledgers, source patches and raw output envelopes are
 retained. No human trial or current-dependency build-cost result is inferred.
 
-Matched runtime and disabled/enabled-unused/active feature acceptance remain
-separate requirements. An acceptance case duration, debug-process RSS snapshot
-or shared-host build time is not substituted for those measurements.
+### Active release runtime
+
+The existing benchmark owners now run the complete reference's authenticated
+`GET /me` with a real provider-created opaque session, PostgreSQL and HTTPS.
+[Runtime attempt 01](../examples/identity-workflow/measurements/evidence/active-runtime-01/)
+retains the release build, all twelve trial results, all 24 warmup/timed raw
+latency and process sample sets, source/binary hashes and cleanup evidence.
+The locked release build completed in **638.020 s** with Rust/Cargo 1.100.1,
+optimization level 3, debug level 1, 16 codegen units and no LTO/incremental
+compilation. It is one shared-workspace build, not a controlled per-arm build
+time comparison. The release binary's strict offline contract check also passed.
+
+Six paired trials use fresh application processes and schemas, one-second
+warmups, three measured seconds, four connections, two load workers and two
+Tokio workers per application. All **12/12 trials passed** with **57,038 timed
+successful responses and zero failures**. Every application shut down with
+exit 0 without forced termination; provider/database and relay cleanup passed.
+The measured input hashes were unchanged from build through final inspection.
+The build records `85ed690`; subsequent `cc6f7e6` changed only workflow/evidence
+outside the explicitly hashed product and measurement inputs.
+
+| Metric | Median paired effect | 95% paired bootstrap interval | Primary limit | Observation |
+| --- | ---: | ---: | ---: | --- |
+| Throughput loss | 9.81% | 0.09% to 15.21% | <=10% | Inconclusive |
+| P50 latency increase | 6.54% | 0.19% to 12.00% | <=10% | Inconclusive |
+| P99 latency increase | 14.14% | -7.12% to 55.40% | <=15% | Inconclusive |
+| CPU per successful request increase | 11.69% | 8.12% to 15.63% | <=15% | Inconclusive |
+| Sampled peak RSS increase | **71.16%** | **69.60% to 72.64%** | **<=20%** | **Missed** |
+| Allocation count per successful request | null | Unmeasured | <=15% | Unverified |
+
+The median sampled peaks are **18.45 MiB for APIKit** and **10.80 MiB for Axum**,
+an approximately 7.65 MiB difference. Percentages use the existing paired-trial
+estimator, not the ratio of these arm medians. The same six boundary `smaps`
+snapshots separate the mean post-load RSS difference into about **3.65 MiB of
+executable file mappings**, **1.41 MiB of other file mappings**, **2.24 MiB of
+explicit `[heap]` mappings**, **0.37 MiB of other anonymous mappings**, and a
+small negative named-stack difference. These additive boundary means are not
+the sampled peaks. File mappings include shared libraries and private/COW
+pages; `[heap]` is not a complete allocator accounting. No new profiler run or
+unproven causal attribution is implied by this classification.
+
+This is a shared-host, closed-loop, short-duration application-process sample.
+Latency includes the owned TLS relay and real database work, while measured
+CPU/RSS cover only the application PID. Provider login, migrations and setup
+are outside the timed path, and shared provider/database/OS caches are warm.
+The wide intervals cannot establish the remaining primary performance limits.
+Browser, all-endpoint runtime, independent-host load, allocations and per-arm
+cold build cost are separate measurements. The original diagnostic report's
+`private_fixture_retained: true` is preserved; a subsequent hash-bound cleanup
+receipt records removal of its credentials and private service state.
+
+### Disabled and enabled-unused facade scope
+
+The [existing feature controls](../benchmarks/IDENTITY.md#facade-feature-isolation)
+compare this candidate's minimal facade with E1's selected optional facade
+features. The positive compiler control covers enumerated `cfg`-disabled
+modules; idle/startup and ordinary `/json` trials observe the selected unused
+features. They do not cover the example-owned Huskarl/PrivateJar/session stack
+in an unused mode, or isolate E1 changes in unconditional framework code.
+Both candidate variants include those unconditional changes. The active
+identity measurement above remains separate from this narrower feature lane.
+
+On `cc6f7e6` all four execution steps completed, but the upload path error means
+the raw feature bundle was not available. Its textual job summary is retained
+only as a failed attempt. The correction resolves existing sibling paths before
+all other job steps; the 28 artifact patterns, failure handling, measurement
+commands, thresholds and output scope are unchanged. A completed job and its
+matching artifact are required to establish the corrected candidate's result.
 
 ## Remaining limitations
 
-- E1 remains open until the source target, qualified task/productivity evidence,
-  matched runtime, real browser/SDK and exact compiler/platform gates have their
-  required results. Passing functional cases does not silently close them.
+- E1 remains open: the applicable source target is missed, the observational
+  task cohort shows no speed improvement and cannot qualify with unavailable
+  model/token/tool telemetry, and measured active RSS misses its primary limit.
+  CPU/throughput/latency intervals are inconclusive; allocations and whole-stack
+  disabled/enabled-unused costs remain unverified. The real browser/SDK pass
+  does not silently close these distinct requirements. The final candidate also
+  needs its own complete CI and artifact result.
 - The selected reference's provider signing keys are a validated startup
   snapshot; a new key ID requires controlled resource/application restart. This
   profile does not claim transparent JWKS rotation or multiple issuers.

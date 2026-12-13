@@ -1,0 +1,130 @@
+{
+  "successes": 1583,
+  "failures": 0,
+  "elapsed_seconds": 1.0024611190001451,
+  "success_requests_per_second": 1579.1136134824706,
+  "p50_ms": 2.247785,
+  "p95_ms": 4.169956,
+  "p99_ms": 5.904888,
+  "server_cpu_seconds": 1.14,
+  "server_cpu_percent_one_core": 113.72012124889552,
+  "server_cpu_us_per_request": 720.1516108654454,
+  "rss_start_bytes": 18673664,
+  "rss_end_bytes": 19275776,
+  "rss_peak_sampled_bytes": 19275776,
+  "process_lifetime_peak_rss_bytes": 19275776,
+  "memory_before": {
+    "classes_bytes": {
+      "file_other": {
+        "Anonymous": 790528,
+        "Pss": 3369984,
+        "Rss": 3682304,
+        "Private_Dirty": 790528,
+        "Private_Clean": 2555904
+      },
+      "file_executable": {
+        "Anonymous": 0,
+        "Pss": 10750976,
+        "Rss": 11395072,
+        "Private_Dirty": 0,
+        "Private_Clean": 10678272
+      },
+      "allocator_heap": {
+        "Anonymous": 2625536,
+        "Pss": 2625536,
+        "Rss": 2625536,
+        "Private_Dirty": 2625536,
+        "Private_Clean": 0
+      },
+      "anonymous": {
+        "Anonymous": 798720,
+        "Pss": 798720,
+        "Rss": 798720,
+        "Private_Dirty": 798720,
+        "Private_Clean": 0
+      },
+      "other_special": {
+        "Anonymous": 0,
+        "Pss": 0,
+        "Rss": 8192,
+        "Private_Dirty": 0,
+        "Private_Clean": 0
+      },
+      "named_stack": {
+        "Anonymous": 151552,
+        "Pss": 151552,
+        "Rss": 151552,
+        "Private_Dirty": 151552,
+        "Private_Clean": 0
+      }
+    },
+    "totals_bytes": {
+      "Anonymous": 4366336,
+      "Pss": 17696768,
+      "Rss": 18661376,
+      "Private_Dirty": 4366336,
+      "Private_Clean": 13234176
+    },
+    "scope": "mapping RSS/PSS snapshot outside timed work; anonymous includes allocator arenas and unnamed thread stacks; not per-Rust-object attribution"
+  },
+  "memory_after": {
+    "classes_bytes": {
+      "file_other": {
+        "Anonymous": 790528,
+        "Pss": 3372032,
+        "Rss": 3686400,
+        "Private_Dirty": 790528,
+        "Private_Clean": 2555904
+      },
+      "file_executable": {
+        "Anonymous": 0,
+        "Pss": 10747904,
+        "Rss": 11395072,
+        "Private_Dirty": 0,
+        "Private_Clean": 10678272
+      },
+      "allocator_heap": {
+        "Anonymous": 2625536,
+        "Pss": 2625536,
+        "Rss": 2625536,
+        "Private_Dirty": 2625536,
+        "Private_Clean": 0
+      },
+      "anonymous": {
+        "Anonymous": 1409024,
+        "Pss": 1409024,
+        "Rss": 1409024,
+        "Private_Dirty": 1409024,
+        "Private_Clean": 0
+      },
+      "other_special": {
+        "Anonymous": 0,
+        "Pss": 0,
+        "Rss": 8192,
+        "Private_Dirty": 0,
+        "Private_Clean": 0
+      },
+      "named_stack": {
+        "Anonymous": 151552,
+        "Pss": 151552,
+        "Rss": 151552,
+        "Private_Dirty": 151552,
+        "Private_Clean": 0
+      }
+    },
+    "totals_bytes": {
+      "Anonymous": 4976640,
+      "Pss": 18306048,
+      "Rss": 19275776,
+      "Private_Dirty": 4976640,
+      "Private_Clean": 13234176
+    },
+    "scope": "mapping RSS/PSS snapshot outside timed work; anonymous includes allocator arenas and unnamed thread stacks; not per-Rust-object attribution"
+  },
+  "client_cpu_seconds": 0.337056475,
+  "client_cpu_percent_allocated_workers": 16.81144877400234,
+  "max_client_start_lag_seconds": 0.0013274309985717991,
+  "latency_scope": "closed-loop verified TLS HTTP/1 keepalive through the owned relay; send to complete response body; status/body/header validation outside latency timer; handshake outside timed work",
+  "cpu_scope": "server process utime+stime after all connections ready through complete response/body teardown",
+  "client_cpu_scope": "includes per-worker connection setup and teardown; high utilization suggests possible client limitation, not proven server saturation"
+}

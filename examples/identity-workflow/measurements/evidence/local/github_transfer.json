@@ -49,6 +49,14 @@
       "remote_parent": "9de8f7367df0e301e052a9a714b4a68085702dee",
       "original_local_commit_object": "tree 5b84d4dc1758d81258233f1fbc2c0971aa2c0a61\nparent 9de8f7367df0e301e052a9a714b4a68085702dee\nauthor Codex <codex@openai.com> 1797200999 +0300\ncommitter Codex <codex@openai.com> 1797200999 +0300\n\nfix(identity): stabilize canonical export and retain measured acceptance\n",
       "workspace_alignment": "local branch ref only; identical tree and existing branch verified; worktree/index untouched"
+    },
+    {
+      "local_sha": "6f523b53a201fcb14dc0268fc3cc08851078fe57",
+      "remote_sha": "cc6f7e686b942433a16b107690a99e020052b9e3",
+      "tree_sha": "444afa37e08df077128d138f8aec92b5696c20f9",
+      "remote_parent": "85ed6909705422286b8a18424e2763ec79aa316f",
+      "original_local_commit_object": "tree 444afa37e08df077128d138f8aec92b5696c20f9\nparent 85ed6909705422286b8a18424e2763ec79aa316f\nauthor Codex <codex@openai.com> 1797201356 +0300\ncommitter Codex <codex@openai.com> 1797201356 +0300\n\nfix(ci): use supported context for isolated E1 feature evidence\n",
+      "workspace_alignment": "local branch ref only; identical tree and existing branch verified; worktree/index untouched"
     }
   ],
   "workspace_alignment": {

@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "kind": "completed-owned-private-fixture-cleanup",
+  "started_at_utc": "2026-12-13T22:52:15.837488+00:00",
+  "private_path": "<removed-disposable-private-fixture>",
+  "scope": "Only the completed private fixture whose three executable hashes match this runtime report. Its credentials and service data are removed; retained public evidence and shared tools are unchanged.",
+  "original_report_sha256": "58aebbc9cdad071e6b5afb401e91801b9aa72a38fb8351202edfcbfb8c4c5fef",
+  "supervisor_cleanup_status": "passed",
+  "private_binary_hashes_verified": {
+    "apikit": "6b312be93ad3e6b5b695cf5da7aa0da735f886337302f93cc627abb43ba98c01",
+    "axum": "aac724c00df422325d3ed4266956b32b6ba9651b2139d56c5093e6d4a43a7964",
+    "fixture": "16ad651f4d43be48975c6fb132e330453b6f1c88c9859c66cec2415b8e40a2dd"
+  },
+  "files": 2104,
+  "apparent_bytes": 725619944,
+  "available_bytes_before": 1947521024,
+  "removed": true,
+  "available_bytes_after": 2674610176,
+  "finished_at_utc": "2026-12-13T22:52:15.935166+00:00"
+}
