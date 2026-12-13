@@ -1,0 +1,393 @@
+{
+  "report_version": 1,
+  "status": "passed_local_producer_validation",
+  "base_head": "9de8f7367df0e301e052a9a714b4a68085702dee",
+  "captured_at_utc": "2026-12-13T22:28:58.183298+00:00",
+  "scope": "Deterministic OpenAPI query parameter order across serde_json map feature graphs; URI capture order and schema arrays preserved.",
+  "root_cause": "Query schema property map iteration was converted directly into parameter array order; removed biscuit had transitively enabled serde_json/preserve_order. Explicit key ordering removes that incidental graph dependency.",
+  "toolchain": {
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)"
+  },
+  "build_environment": {
+    "CARGO_TARGET_DIR": "/workspace/scratch/e1880d153b71/target-identity",
+    "CARGO_BUILD_JOBS": "2",
+    "CARGO_PROFILE_DEV_DEBUG": "0",
+    "CARGO_INCREMENTAL": "0"
+  },
+  "source_sha256": {
+    "crates/apikit/src/contract.rs": "8d0bf7d9845eb9b30e2c58d20553393fab6752c2f8ba2b51b7c5a0a5f27d905d",
+    "crates/apikit/tests/contract_references.rs": "c85818e900b1459e6d856bcd9bedd57b2ae2abea3f1286744d26f4fd8e25173a",
+    ".github/workflows/ci.yml": "856b7b21ba5e8da6d57d04680fb5a2a7db05d31b862b8a64f99a45376398a81b",
+    ".github/workflows/identity-reference.yml": "a53e203c7d40e2145c57a64cea6d73537b078eafd86a1ba5ccd2ce4cf22c4b59",
+    "examples/identity-workflow/contracts/identity.openapi.json": "fe854fd9cc7f827daca79c75b218e13ba45a819d52afc265ae7347d43883cb15"
+  },
+  "binary": {
+    "path": "/workspace/scratch/e1880d153b71/target-identity/debug/identity-apikit",
+    "sha256": "5c67eb4fc16f724e9e5e0eafbf28d4e8aa9de2f360a57b7919b9a7e77455bc03",
+    "bytes": 68103400
+  },
+  "builds_and_gates": [
+    {
+      "name": "clippy-final",
+      "argv": [
+        "cargo",
+        "clippy",
+        "--locked",
+        "-p",
+        "apikit",
+        "--no-default-features",
+        "--features",
+        "serde_json/preserve_order",
+        "--test",
+        "contract_references",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "started_at_utc": "2026-12-13T22:25:55.610784+00:00",
+      "finished_at_utc": "2026-12-13T22:25:58.065545+00:00",
+      "exit_code": 0,
+      "log": "/workspace/scratch/e1880d153b71/analysis/identity-snapshot-9de8/clippy-final.log"
+    },
+    {
+      "name": "default-test-final",
+      "argv": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "apikit",
+        "--no-default-features",
+        "--test",
+        "contract_references"
+      ],
+      "started_at_utc": "2026-12-13T22:25:58.066207+00:00",
+      "finished_at_utc": "2026-12-13T22:26:01.854540+00:00",
+      "exit_code": 0,
+      "log": "/workspace/scratch/e1880d153b71/analysis/identity-snapshot-9de8/default-test-final.log"
+    },
+    {
+      "name": "preserve-order-test-final",
+      "argv": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "apikit",
+        "--no-default-features",
+        "--features",
+        "serde_json/preserve_order",
+        "--test",
+        "contract_references"
+      ],
+      "started_at_utc": "2026-12-13T22:26:01.854944+00:00",
+      "finished_at_utc": "2026-12-13T22:26:05.676862+00:00",
+      "exit_code": 0,
+      "log": "/workspace/scratch/e1880d153b71/analysis/identity-snapshot-9de8/preserve-order-test-final.log"
+    },
+    {
+      "name": "identity-build-final",
+      "argv": [
+        "cargo",
+        "build",
+        "--locked",
+        "--manifest-path",
+        "examples/identity-workflow/Cargo.toml",
+        "-p",
+        "identity-apikit",
+        "--bin",
+        "identity-apikit"
+      ],
+      "started_at_utc": "2026-12-13T22:26:05.677583+00:00",
+      "finished_at_utc": "2026-12-13T22:26:24.172126+00:00",
+      "exit_code": 0,
+      "log": "/workspace/scratch/e1880d153b71/analysis/identity-snapshot-9de8/identity-build-final.log"
+    }
+  ],
+  "test_counts": {
+    "default-test-final": {
+      "passed": 9,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered_out": 0
+    },
+    "preserve-order-test-final": {
+      "passed": 9,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered_out": 0
+    }
+  },
+  "initial_clippy_failure": {
+    "exit_code": 101,
+    "log": "/workspace/scratch/e1880d153b71/analysis/identity-snapshot-9de8/clippy.log",
+    "sha256": "8cdce43bb160862dd96b3aef1aca45139481cd0fa9da67043e6978ecf6ff0800",
+    "lint": "clippy::unnecessary_sort_by",
+    "resolution": "Use sort_unstable_by_key; no lint allowance; final Clippy with -D warnings exited zero."
+  },
+  "incorrect_formatter_invocation": {
+    "record": "/workspace/scratch/e1880d153b71/analysis/identity-snapshot-9de8/final-fmt-check.json",
+    "sha256": "4eb867bb59ce82a644b804c45e4971f78b98ecaa2965205b8d7d4fb7c3d4271e",
+    "exit_code": 1,
+    "reason": "The report assembly command selected edition 2024 incorrectly. Workspace Cargo.toml selects edition 2021. Check mode did not mutate source; correct edition check exited zero."
+  },
+  "final_commands": [
+    {
+      "name": "final-producer-export1",
+      "argv": [
+        "/workspace/scratch/e1880d153b71/target-identity/debug/identity-apikit",
+        "contract",
+        "snapshot",
+        "--output",
+        "/workspace/scratch/e1880d153b71/analysis/identity-snapshot-9de8/final-produced-1.json",
+        "--json"
+      ],
+      "started_at_utc": "2026-12-13T22:28:30.128985+00:00",
+      "finished_at_utc": "2026-12-13T22:28:30.245441+00:00",
+      "exit_code": 0,
+      "stdout": {
+        "bytes": 315082,
+        "command": "contract.snapshot",
+        "exit_code": 0,
+        "mode": "write",
+        "ok": true,
+        "report_version": 1
+      },
+      "stderr": ""
+    },
+    {
+      "name": "final-producer-export2",
+      "argv": [
+        "/workspace/scratch/e1880d153b71/target-identity/debug/identity-apikit",
+        "contract",
+        "snapshot",
+        "--output",
+        "/workspace/scratch/e1880d153b71/analysis/identity-snapshot-9de8/final-produced-2.json",
+        "--json"
+      ],
+      "started_at_utc": "2026-12-13T22:28:30.245928+00:00",
+      "finished_at_utc": "2026-12-13T22:28:30.305838+00:00",
+      "exit_code": 0,
+      "stdout": {
+        "bytes": 315082,
+        "command": "contract.snapshot",
+        "exit_code": 0,
+        "mode": "write",
+        "ok": true,
+        "report_version": 1
+      },
+      "stderr": ""
+    },
+    {
+      "name": "final-snapshot-write",
+      "argv": [
+        "/workspace/scratch/e1880d153b71/target-identity/debug/identity-apikit",
+        "contract",
+        "snapshot",
+        "--output",
+        "/workspace/scratch/e1880d153b71/ApiKit/examples/identity-workflow/contracts/identity.openapi.json",
+        "--json"
+      ],
+      "started_at_utc": "2026-12-13T22:28:30.340156+00:00",
+      "finished_at_utc": "2026-12-13T22:28:30.463617+00:00",
+      "exit_code": 0,
+      "stdout": {
+        "bytes": 315082,
+        "command": "contract.snapshot",
+        "exit_code": 0,
+        "mode": "write",
+        "ok": true,
+        "report_version": 1
+      },
+      "stderr": ""
+    },
+    {
+      "name": "final-snapshot-check",
+      "argv": [
+        "/workspace/scratch/e1880d153b71/target-identity/debug/identity-apikit",
+        "contract",
+        "snapshot",
+        "--output",
+        "/workspace/scratch/e1880d153b71/ApiKit/examples/identity-workflow/contracts/identity.openapi.json",
+        "--check",
+        "--json"
+      ],
+      "started_at_utc": "2026-12-13T22:28:30.464398+00:00",
+      "finished_at_utc": "2026-12-13T22:28:30.586264+00:00",
+      "exit_code": 0,
+      "stdout": {
+        "bytes": 315082,
+        "command": "contract.snapshot",
+        "exit_code": 0,
+        "mode": "check",
+        "ok": true,
+        "report_version": 1,
+        "unchanged": true
+      },
+      "stderr": ""
+    },
+    {
+      "name": "final-original-still-rejected",
+      "argv": [
+        "/workspace/scratch/e1880d153b71/target-identity/debug/identity-apikit",
+        "contract",
+        "snapshot",
+        "--output",
+        "/workspace/scratch/e1880d153b71/analysis/identity-snapshot-9de8/committed-original.json",
+        "--check",
+        "--json"
+      ],
+      "started_at_utc": "2026-12-13T22:28:30.587048+00:00",
+      "finished_at_utc": "2026-12-13T22:28:30.694905+00:00",
+      "exit_code": 1,
+      "stdout": {
+        "bytes": 315082,
+        "command": "contract.snapshot",
+        "exit_code": 1,
+        "mode": "check",
+        "ok": false,
+        "report_version": 1,
+        "unchanged": false
+      },
+      "stderr": ""
+    },
+    {
+      "name": "final-diff-check",
+      "argv": [
+        "git",
+        "diff",
+        "--check",
+        "--",
+        "crates/apikit/src/contract.rs",
+        "crates/apikit/tests/contract_references.rs",
+        ".github/workflows/ci.yml",
+        ".github/workflows/identity-reference.yml",
+        "examples/identity-workflow/contracts/identity.openapi.json"
+      ],
+      "started_at_utc": "2026-12-13T22:28:30.695708+00:00",
+      "finished_at_utc": "2026-12-13T22:28:30.711761+00:00",
+      "exit_code": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "name": "final-fmt-check-project-edition",
+      "argv": [
+        "rustfmt",
+        "--edition",
+        "2021",
+        "--check",
+        "crates/apikit/src/contract.rs",
+        "crates/apikit/tests/contract_references.rs"
+      ],
+      "started_at_utc": "2026-12-13T22:28:57.606488+00:00",
+      "finished_at_utc": "2026-12-13T22:28:57.811668+00:00",
+      "exit_code": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "name": "final-base-head",
+      "argv": [
+        "git",
+        "rev-parse",
+        "HEAD"
+      ],
+      "started_at_utc": "2026-12-13T22:28:57.812082+00:00",
+      "finished_at_utc": "2026-12-13T22:28:57.819469+00:00",
+      "exit_code": 0,
+      "stdout": "9de8f7367df0e301e052a9a714b4a68085702dee\n",
+      "stderr": ""
+    },
+    {
+      "name": "final-rustc-version",
+      "argv": [
+        "rustc",
+        "--version"
+      ],
+      "started_at_utc": "2026-12-13T22:28:57.819915+00:00",
+      "finished_at_utc": "2026-12-13T22:28:57.925745+00:00",
+      "exit_code": 0,
+      "stdout": "rustc 1.100.1 (20ddd0171 2026-11-25)\n",
+      "stderr": ""
+    },
+    {
+      "name": "final-cargo-version",
+      "argv": [
+        "cargo",
+        "--version"
+      ],
+      "started_at_utc": "2026-12-13T22:28:57.927176+00:00",
+      "finished_at_utc": "2026-12-13T22:28:57.974757+00:00",
+      "exit_code": 0,
+      "stdout": "cargo 1.100.1 (3acc79c0c 2026-11-05)\n",
+      "stderr": ""
+    },
+    {
+      "name": "final-cache-disk-usage",
+      "argv": [
+        "du",
+        "-sk",
+        "/workspace/scratch/e1880d153b71/target-identity"
+      ],
+      "started_at_utc": "2026-12-13T22:28:57.975126+00:00",
+      "finished_at_utc": "2026-12-13T22:28:58.181681+00:00",
+      "exit_code": 0,
+      "stdout": "1541628\t/workspace/scratch/e1880d153b71/target-identity\n",
+      "stderr": ""
+    }
+  ],
+  "snapshot": {
+    "bytes": 315082,
+    "original_sha256": "45cd188ffb3ad35c21975a1bcc838b67c176cb28807dab57342b361cf579d526",
+    "final_sha256": "fe854fd9cc7f827daca79c75b218e13ba45a819d52afc265ae7347d43883cb15",
+    "original_callback_parameter_order": [
+      "code",
+      "state",
+      "error",
+      "iss",
+      "session_state",
+      "error_description"
+    ],
+    "final_callback_parameter_order": [
+      "code",
+      "error",
+      "error_description",
+      "iss",
+      "session_state",
+      "state"
+    ],
+    "repeated_final_exports_identical": true,
+    "matching_reviewed_pre_fix_feature_graph_output": true,
+    "entire_document_equal_after_normalizing_only_callback_parameter_order": true,
+    "check_did_not_modify_files": true,
+    "negative_original_check_exit": 1,
+    "positive_final_check_exit": 0
+  },
+  "preserved_evidence": {
+    "report.json": "92f9be8bfe49ec60a96c0b45b0999efdb1713f31b873e3485d79a9cb955dd116",
+    "byte-diff.patch": "b8e5325356886775c7543d2ae308d04cbb7947231086cca3bbaea52041d5f7cb",
+    "committed-original.json": "45cd188ffb3ad35c21975a1bcc838b67c176cb28807dab57342b361cf579d526",
+    "producer-validation.json": "aa1bcfaab9de865c727ea08e3135b616151fa5b841c313b9df861e857cc716f9",
+    "build-validation.json": "07c87b74d8824fd5b6e4b1ea51059d9ec0fbd52d1464edb5770de0554e4e66d7",
+    "final-build-validation.json": "65e85ff92828ac2f969528f2b91842bb8724f87150ce2f0b8043a2f2f0483535",
+    "json-features-default.txt": "a17ead2e00c0bf2e95a3b6211ea8d446c894e460a11ca8c4fd00194564800eeb",
+    "json-features-preserve-order.txt": "cd0d15a21870b4db709c6bc1356d693a537a4cf4f5af995c923b8ef9caf6c352",
+    "check-original-pipeline.json": "be03616e136d4cd0185b05ba0f7dea229c7d4b2a9bbee3dc7e3dde337a9cd682",
+    "check-generated-pipeline.json": "8f981b0e7d74bf994727ae9c37549190937f0cfc1838f526cb18f367f3353a7c"
+  },
+  "cache": {
+    "path": "/workspace/scratch/e1880d153b71/target-identity",
+    "allocated_kib": 1541628,
+    "workspace_free_bytes": 1696067584
+  },
+  "limitations": [
+    "No new remote CI result is claimed by this report.",
+    "SDK generation and browser/runtime acceptance were not rerun in this focused producer task.",
+    "The negative control returns nonzero deliberately; snapshot comparison gate remains strict."
+  ],
+  "manifests_or_lockfiles_changed_by_task": false
+}

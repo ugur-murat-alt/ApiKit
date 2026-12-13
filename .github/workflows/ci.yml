@@ -107,6 +107,8 @@ jobs:
           components: clippy
       # Preserve PR #2's independent router/policy gates after combining CI.
       - run: cargo test --locked -p apikit --all-targets
+      - name: Verify parameter ordering with insertion-preserving JSON objects
+        run: cargo test --locked -p apikit --no-default-features --features serde_json/preserve_order --test contract_references parameter_order_ignores_schema_property_order_without_reordering_schema_arrays
       - name: Verify static plugins without unrelated feature unification
         run: cargo test --locked -p apikit --no-default-features --features plugins --test plugins
       - run: cargo test --locked -p apikit --all-targets --all-features

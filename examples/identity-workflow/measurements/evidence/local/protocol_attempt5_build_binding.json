@@ -1,0 +1,51 @@
+{
+  "schema": "e1-acceptance-build-binding-v1",
+  "gate_report_sha256": "50cf751c8c0355826f24e9bef05e0437e42f11999b6eec05890869afa62201bb",
+  "checkout_head_at_launch": "6f57c9d115a8e2504f46265ffc2d0e72b5c54602",
+  "gate_checkout_head": "6f57c9d115a8e2504f46265ffc2d0e72b5c54602",
+  "source_sha256_before": {
+    "examples/identity-workflow/Cargo.toml": "2081ce49bfb5c0e5cfb4b4caa602bf9cc9fd58158fbb6e098dc44160de73c4e2",
+    "examples/identity-workflow/Cargo.lock": "69f4bad2dd5337aba89dfe7d859768698d61890dcb5036226886719bc25b0316",
+    "examples/identity-workflow/apikit-app/Cargo.toml": "678a417574c59b3e13727eda597bb796561c2ea53fa9f235580bd060cabba6b9",
+    "examples/identity-workflow/axum-app/Cargo.toml": "b2951784a731cc36e89211945f536210d982c9e83a02b63fcba0a39b3cfcf6dd",
+    "examples/identity-workflow/session/Cargo.toml": "1988037536dc13c1bb0b9de253967e1e5dbad051995d893a6654692ef8387fa3",
+    "examples/identity-workflow/session/README.md": "cdceda7c93d8137c91988596849718be7672723f8d0c86332e5f15eae45ce4e6",
+    "examples/identity-workflow/session/src/lib.rs": "d5e9026548a2c9199731ae7b95a898b3e557a13fcb119e228fe16a23000920d1",
+    "examples/identity-workflow/session/src/provider.rs": "727e5ce515ffafb2fa5d6c4e5f47e3ea76d21a5d8446ecb41a178d25b6f80917",
+    "examples/identity-workflow/session/src/service.rs": "67d01ab852556c8fd0cdcc944e148f07494e62b00e977756bf8c0cb264d5d158",
+    "examples/identity-workflow/session/src/vault.rs": "81f90b5ec9e6574553d46b4bcb4eed5bcdcfd09133041ad5dfce055f0bb36aa0"
+  },
+  "binary_sha256": {
+    "identity-apikit": "fc90882d31e77cd4e793a0879d3b4c848240869caef62c1915546404f2f2b955",
+    "identity-axum": "9100bb6ae513d42a7cea8d49280fa999dd890d3b6c87c99614d8c4aa57bdd4e0",
+    "identity-fixture": "ddd2a55987a9c6ee847ba31405a2efb4db539a6cf9353b7a6faabf28d46d70c2"
+  },
+  "sdk_sha256": {
+    "rust": "6c4f9b16e668e7123301e977d6a3c4e23e7adb67761aa65d79c710e60b9e61f5",
+    "typescript_entrypoint": "bdcb4a3052955f2adbc58d139a63f771d1392ab07d3ef13fafc5290c36e8f37d"
+  },
+  "scope": "Observed frozen source and binaries before protocol attempt5; source hashes, not moving documentation commits, identify the built application.",
+  "source_sha256_after": {
+    "examples/identity-workflow/Cargo.toml": "2081ce49bfb5c0e5cfb4b4caa602bf9cc9fd58158fbb6e098dc44160de73c4e2",
+    "examples/identity-workflow/Cargo.lock": "69f4bad2dd5337aba89dfe7d859768698d61890dcb5036226886719bc25b0316",
+    "examples/identity-workflow/apikit-app/Cargo.toml": "678a417574c59b3e13727eda597bb796561c2ea53fa9f235580bd060cabba6b9",
+    "examples/identity-workflow/axum-app/Cargo.toml": "b2951784a731cc36e89211945f536210d982c9e83a02b63fcba0a39b3cfcf6dd",
+    "examples/identity-workflow/session/Cargo.toml": "1988037536dc13c1bb0b9de253967e1e5dbad051995d893a6654692ef8387fa3",
+    "examples/identity-workflow/session/README.md": "cdceda7c93d8137c91988596849718be7672723f8d0c86332e5f15eae45ce4e6",
+    "examples/identity-workflow/session/src/lib.rs": "d5e9026548a2c9199731ae7b95a898b3e557a13fcb119e228fe16a23000920d1",
+    "examples/identity-workflow/session/src/provider.rs": "727e5ce515ffafb2fa5d6c4e5f47e3ea76d21a5d8446ecb41a178d25b6f80917",
+    "examples/identity-workflow/session/src/service.rs": "67d01ab852556c8fd0cdcc944e148f07494e62b00e977756bf8c0cb264d5d158",
+    "examples/identity-workflow/session/src/vault.rs": "81f90b5ec9e6574553d46b4bcb4eed5bcdcfd09133041ad5dfce055f0bb36aa0"
+  },
+  "source_files_changed_during_run": [],
+  "runtime_binaries_match_gate": true,
+  "protocol_report_sha256": "daebf675e99c163b59ce5f9b14a99b86ee247128252e90f63aa7017daa5832fb",
+  "test_inputs_changed_during_run": [],
+  "checkout_head_after": "9de8f7367df0e301e052a9a714b4a68085702dee",
+  "checkout_tree_after": "2b7d56067a0739b7ebeb46ba5cf4aa5cc1fde769",
+  "_redaction": {
+    "source_report_sha256": "6372d501a54555aac99aba541be0790bdd45b3d8dedda699e7d939a3943a9bd0",
+    "removed_or_normalized": [],
+    "source_and_artifact_observations_changed": false
+  }
+}

@@ -1,0 +1,95 @@
+{
+  "binary_sha256": "57bc29e9de4a24139a4a7519d67e3181dfa6399e09e038e8211cd159bb7045da",
+  "browser_verified": false,
+  "checks": [
+    {
+      "name": "existing_identity_authentication",
+      "observation": {
+        "elapsed_ms": 47.619,
+        "id": "existing_identity_authentication",
+        "status": "passed"
+      },
+      "passed": true
+    },
+    {
+      "name": "existing_identity_csrf",
+      "observation": {
+        "elapsed_ms": 2114.397,
+        "id": "existing_identity_csrf",
+        "status": "passed"
+      },
+      "passed": true
+    },
+    {
+      "name": "existing_identity_tenant_scope",
+      "observation": {
+        "elapsed_ms": 831.278,
+        "id": "existing_identity_tenant_scope",
+        "status": "passed"
+      },
+      "passed": true
+    },
+    {
+      "name": "summary_authenticated_contract",
+      "observation": {
+        "elapsed_ms": 238.455,
+        "id": "summary_authenticated_contract",
+        "status": "passed"
+      },
+      "passed": true
+    },
+    {
+      "name": "summary_user_tenant_isolation",
+      "observation": {
+        "elapsed_ms": 892.254,
+        "id": "summary_user_tenant_isolation",
+        "status": "passed"
+      },
+      "passed": true
+    },
+    {
+      "name": "summary_persistence_restart",
+      "observation": {
+        "elapsed_ms": 722.163,
+        "id": "summary_persistence_restart",
+        "status": "passed"
+      },
+      "passed": true
+    },
+    {
+      "name": "summary_revoked_access",
+      "observation": {
+        "elapsed_ms": 975.023,
+        "id": "summary_revoked_access",
+        "status": "passed"
+      },
+      "passed": true
+    },
+    {
+      "name": "summary_read_only",
+      "observation": {
+        "elapsed_ms": 642.959,
+        "id": "summary_read_only",
+        "status": "passed"
+      },
+      "passed": true
+    },
+    {
+      "name": "owned_cleanup",
+      "passed": true
+    }
+  ],
+  "cleanup": "confirmed",
+  "client_mode": "real_https_protocol",
+  "full_e1_acceptance": false,
+  "passed": true,
+  "postgres_version": "17.12 (Debian 17.12-0+deb13u1)",
+  "protocol_version": 1,
+  "provider": {
+    "archive_sha256": "dd124787283918bc597628887168333465ee2a811a389e0003569e52be7e487f",
+    "container_verified": false,
+    "distribution": "native",
+    "version": "26.8.2"
+  },
+  "task": "identity-preferences-summary-v1"
+}

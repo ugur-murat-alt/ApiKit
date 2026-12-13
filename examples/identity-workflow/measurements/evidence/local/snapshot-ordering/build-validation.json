@@ -1,0 +1,56 @@
+[
+  {
+    "name": "default-test",
+    "argv": [
+      "cargo",
+      "test",
+      "--locked",
+      "-p",
+      "apikit",
+      "--no-default-features",
+      "--test",
+      "contract_references"
+    ],
+    "started_at_utc": "2026-12-13T22:19:55.727822+00:00",
+    "finished_at_utc": "2026-12-13T22:20:40.897681+00:00",
+    "exit_code": 0,
+    "log": "/workspace/scratch/e1880d153b71/analysis/identity-snapshot-9de8/default-test.log"
+  },
+  {
+    "name": "preserve-order-test",
+    "argv": [
+      "cargo",
+      "test",
+      "--locked",
+      "-p",
+      "apikit",
+      "--no-default-features",
+      "--features",
+      "serde_json/preserve_order",
+      "--test",
+      "contract_references"
+    ],
+    "started_at_utc": "2026-12-13T22:20:40.902616+00:00",
+    "finished_at_utc": "2026-12-13T22:20:52.860267+00:00",
+    "exit_code": 0,
+    "log": "/workspace/scratch/e1880d153b71/analysis/identity-snapshot-9de8/preserve-order-test.log"
+  },
+  {
+    "name": "identity-build",
+    "argv": [
+      "cargo",
+      "build",
+      "--locked",
+      "--manifest-path",
+      "examples/identity-workflow/Cargo.toml",
+      "-p",
+      "identity-apikit",
+      "--bin",
+      "identity-apikit"
+    ],
+    "started_at_utc": "2026-12-13T22:20:52.862001+00:00",
+    "finished_at_utc": "2026-12-13T22:23:39.550566+00:00",
+    "exit_code": 0,
+    "log": "/workspace/scratch/e1880d153b71/analysis/identity-snapshot-9de8/identity-build.log"
+  }
+]

@@ -1331,6 +1331,8 @@ impl Api {
             }
             let path_parameters = contract.resolved_path_parameters(&endpoint.path)?;
             let mut params = Vec::new();
+            // Path schema properties resolve into a BTreeMap. Emit captures in
+            // URI order, independently of the input schema object's ordering.
             for (i, name) in captures(&endpoint.path).enumerate() {
                 let schema = match path_parameters.get(name) {
                     Some(schema) => embedded(
@@ -1354,6 +1356,10 @@ impl Api {
                 )?;
                 let required = query.get("required").and_then(Value::as_array);
                 if let Some(properties) = query.get("properties").and_then(Value::as_object) {
+                    // serde_json/preserve_order can be enabled transitively.
+                    // Object insertion order must not change a parameter array.
+                    let mut properties: Vec<_> = properties.iter().collect();
+                    properties.sort_unstable_by_key(|(name, _)| *name);
                     for (key, schema) in properties {
                         let mandatory = required.is_some_and(|items| {
                             items.iter().any(|v| v.as_str() == Some(key.as_str()))

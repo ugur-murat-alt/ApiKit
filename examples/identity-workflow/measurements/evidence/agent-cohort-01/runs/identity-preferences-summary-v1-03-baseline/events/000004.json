@@ -1,0 +1,233 @@
+{
+  "clock": {
+    "boot": "aa5e85fd-da3c-4d23-8ebb-1c430f3fb88f",
+    "host": "e6cf1f701a52",
+    "monotonic_ns": 14101785580296,
+    "wall_time_ns": 1797199966982618999
+  },
+  "data": {
+    "changed_during_check": false,
+    "completed": {
+      "boot": "aa5e85fd-da3c-4d23-8ebb-1c430f3fb88f",
+      "host": "e6cf1f701a52",
+      "monotonic_ns": 14101784515852,
+      "wall_time_ns": 1797199966981554181
+    },
+    "configuration_correction": false,
+    "controller_failure": null,
+    "correction_cycle": false,
+    "passed": true,
+    "processes": [
+      {
+        "command": [
+          "cargo",
+          "build",
+          "--locked",
+          "--manifest-path",
+          "examples/identity-workflow/Cargo.toml",
+          "-p",
+          "identity-axum",
+          "--bin",
+          "identity-axum"
+        ],
+        "completed": {
+          "boot": "aa5e85fd-da3c-4d23-8ebb-1c430f3fb88f",
+          "host": "e6cf1f701a52",
+          "monotonic_ns": 14049452461620,
+          "wall_time_ns": 1797199914649500115
+        },
+        "descendant_cleanup": {
+          "forced": 0,
+          "observed": 491,
+          "still_running": 0
+        },
+        "elapsed_ms": 136212.003894,
+        "failure": null,
+        "label": "000003-build",
+        "outputs": {
+          "stderr": {
+            "bytes": 15592,
+            "observed_bytes": 15592,
+            "sha256": "a1f7111d1fc8f0f5d131125b11e2d61a395e58f396e3c52640bcb676baaaefeb",
+            "truncated": false
+          },
+          "stdout": {
+            "bytes": 0,
+            "observed_bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "truncated": false
+          }
+        },
+        "passed": true,
+        "returncode": 0,
+        "started": {
+          "boot": "aa5e85fd-da3c-4d23-8ebb-1c430f3fb88f",
+          "host": "e6cf1f701a52",
+          "monotonic_ns": 13913240457726,
+          "wall_time_ns": 1797199778437496142
+        }
+      },
+      {
+        "command": [
+          "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+          "-B",
+          "/workspace/scratch/e1880d153b71/analysis/e1-cohort/runs/identity-preferences-summary-v1-03-baseline/evaluator/identity-preferences-summary.py",
+          "--workspace",
+          "/workspace/scratch/e1880d153b71/analysis/e1-cohort/runs/identity-preferences-summary-v1-03-baseline/source/examples/identity-workflow",
+          "--kind",
+          "axum",
+          "--binary",
+          "/workspace/scratch/e1880d153b71/analysis/e1-cohort/runs/identity-preferences-summary-v1-03-baseline/cache/target/debug/identity-axum",
+          "--reports",
+          "/workspace/scratch/e1880d153b71/analysis/e1-cohort/runs/identity-preferences-summary-v1-03-baseline/attempts/000003-service-reports",
+          "--allow-write",
+          "--fixture-manifest",
+          "/workspace/scratch/e1880d153b71/analysis/e1-cohort/runs/identity-preferences-summary-v1-03-baseline/evaluator/identity-fixtures.json"
+        ],
+        "completed": {
+          "boot": "aa5e85fd-da3c-4d23-8ebb-1c430f3fb88f",
+          "host": "e6cf1f701a52",
+          "monotonic_ns": 14101239528111,
+          "wall_time_ns": 1797199966436566560
+        },
+        "descendant_cleanup": {
+          "forced": 0,
+          "observed": 62,
+          "still_running": 0
+        },
+        "elapsed_ms": 51783.418916,
+        "failure": null,
+        "label": "000003-acceptance",
+        "outputs": {
+          "stderr": {
+            "bytes": 593,
+            "observed_bytes": 593,
+            "sha256": "4d751948e6fe1c1ce61e6c7aa9893e83f96f7bef7b26cb15562f3913bf0247bd",
+            "truncated": false
+          },
+          "stdout": {
+            "bytes": 1787,
+            "observed_bytes": 1787,
+            "sha256": "31f41437085046606d8e2ca38ec6ca4ba8e0c63cd59f26ed6293d35d850bb38e",
+            "truncated": false
+          }
+        },
+        "passed": true,
+        "returncode": 0,
+        "started": {
+          "boot": "aa5e85fd-da3c-4d23-8ebb-1c430f3fb88f",
+          "host": "e6cf1f701a52",
+          "monotonic_ns": 14049456109195,
+          "wall_time_ns": 1797199914653148046
+        }
+      }
+    ],
+    "report": {
+      "binary_sha256": "05b6e143e22e3482164da77e8435fe97c52529863aefe400dd7b003eb1d98bc3",
+      "browser_verified": false,
+      "checks": [
+        {
+          "name": "existing_identity_authentication",
+          "observation": {
+            "elapsed_ms": 30.159,
+            "id": "existing_identity_authentication",
+            "status": "passed"
+          },
+          "passed": true
+        },
+        {
+          "name": "existing_identity_csrf",
+          "observation": {
+            "elapsed_ms": 1476.739,
+            "id": "existing_identity_csrf",
+            "status": "passed"
+          },
+          "passed": true
+        },
+        {
+          "name": "existing_identity_tenant_scope",
+          "observation": {
+            "elapsed_ms": 749.745,
+            "id": "existing_identity_tenant_scope",
+            "status": "passed"
+          },
+          "passed": true
+        },
+        {
+          "name": "summary_authenticated_contract",
+          "observation": {
+            "elapsed_ms": 214.736,
+            "id": "summary_authenticated_contract",
+            "status": "passed"
+          },
+          "passed": true
+        },
+        {
+          "name": "summary_user_tenant_isolation",
+          "observation": {
+            "elapsed_ms": 648.8,
+            "id": "summary_user_tenant_isolation",
+            "status": "passed"
+          },
+          "passed": true
+        },
+        {
+          "name": "summary_persistence_restart",
+          "observation": {
+            "elapsed_ms": 467.557,
+            "id": "summary_persistence_restart",
+            "status": "passed"
+          },
+          "passed": true
+        },
+        {
+          "name": "summary_revoked_access",
+          "observation": {
+            "elapsed_ms": 759.005,
+            "id": "summary_revoked_access",
+            "status": "passed"
+          },
+          "passed": true
+        },
+        {
+          "name": "summary_read_only",
+          "observation": {
+            "elapsed_ms": 547.514,
+            "id": "summary_read_only",
+            "status": "passed"
+          },
+          "passed": true
+        },
+        {
+          "name": "owned_cleanup",
+          "passed": true
+        }
+      ],
+      "cleanup": "confirmed",
+      "client_mode": "real_https_protocol",
+      "full_e1_acceptance": false,
+      "passed": true,
+      "postgres_version": "17.12 (Debian 17.12-0+deb13u1)",
+      "protocol_version": 1,
+      "provider": {
+        "archive_sha256": "dd124787283918bc597628887168333465ee2a811a389e0003569e52be7e487f",
+        "container_verified": false,
+        "distribution": "native",
+        "version": "26.8.2"
+      },
+      "task": "identity-preferences-summary-v1"
+    },
+    "source_sha256": "eb61fbd95f995e495fcf260946652ef68d1eda5e17479d97817a8b632b7bf130",
+    "started": {
+      "boot": "aa5e85fd-da3c-4d23-8ebb-1c430f3fb88f",
+      "host": "e6cf1f701a52",
+      "monotonic_ns": 13912419238374,
+      "wall_time_ns": 1797199777616277210
+    },
+    "within_task_budget": true
+  },
+  "kind": "required_check",
+  "previous": "6b9a82e1eec96448e13ea1a279eb5685ec0733ad37b7ea48656bfe0b7770fa7c",
+  "sequence": 4,
+  "sha256": "509784a6dff1d6e05d067d609cc5cfa5269ea71a2889df795f04cf968663b206"
+}

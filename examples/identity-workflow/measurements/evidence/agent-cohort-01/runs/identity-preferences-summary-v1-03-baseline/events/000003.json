@@ -1,0 +1,13 @@
+{
+  "clock": {
+    "boot": "aa5e85fd-da3c-4d23-8ebb-1c430f3fb88f",
+    "host": "e6cf1f701a52",
+    "monotonic_ns": 13912419422929,
+    "wall_time_ns": 1797199777616461888
+  },
+  "data": {},
+  "kind": "check_started",
+  "previous": "72acbb17956504d5f12689fa91cfd053e84d21b83718b86393278f0186a52c70",
+  "sequence": 3,
+  "sha256": "6b9a82e1eec96448e13ea1a279eb5685ec0733ad37b7ea48656bfe0b7770fa7c"
+}

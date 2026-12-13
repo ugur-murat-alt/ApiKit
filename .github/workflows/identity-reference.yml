@@ -60,6 +60,85 @@ jobs:
         run: |
           cargo test --locked --manifest-path examples/identity-workflow/Cargo.toml --workspace --all-targets
           cargo clippy --locked --manifest-path examples/identity-workflow/Cargo.toml --workspace --all-targets -- -D warnings
+  facade-features:
+    needs: source
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_TARGET_DIR: ${{ runner.temp }}/e1-facade-feature-cache
+      E1_FACADE_EVIDENCE: ${{ runner.temp }}/e1-facade-feature-evidence
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+        with:
+          toolchain: '1.95.0'
+      - name: Verify cfg-disabled facade modules with a positive compiler control
+        run: |
+          python3 benchmarks/check_disabled_modules.py \
+            --source "$GITHUB_WORKSPACE" \
+            --out "$E1_FACADE_EVIDENCE/disabled" \
+            --build-timeout 1200
+      - name: Build the unused facade feature subset selected by E1
+        run: |
+          python3 benchmarks/build.py \
+            --workspace "$GITHUB_WORKSPACE/benchmarks" \
+            --features macros,schema-validation,postgres,outbox-postgres,events,jobs \
+            --out "$E1_FACADE_EVIDENCE/enabled-unused"
+      - name: Observe six paired startup and idle trials without active adapters
+        run: |
+          python3 benchmarks/profile_feature_idle.py \
+            --variant "minimal=$E1_FACADE_EVIDENCE/disabled/before/server" \
+            --variant "e1-features-unused=$E1_FACADE_EVIDENCE/enabled-unused/server" \
+            --out "$E1_FACADE_EVIDENCE/idle" \
+            --trials 6 --idle-seconds 3 --sample-seconds 0.25
+      - name: Observe six paired ordinary HTTP trials with unused E1 features
+        run: |
+          python3 benchmarks/run.py compare \
+            --variant "minimal=$E1_FACADE_EVIDENCE/disabled/before/server" \
+            --variant "e1-features-unused=$E1_FACADE_EVIDENCE/enabled-unused/server" \
+            --out "$E1_FACADE_EVIDENCE/unused-http" \
+            --trials 6 --seconds 3 --warmup 1 \
+            --concurrency 4 --client-workers 2 --quick
+      - name: Preserve facade observations and failures without source or executable trees
+        if: ${{ always() }}
+        timeout-minutes: 5
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: identity-facade-features-${{ github.sha }}
+          path: |
+            ${{ env.E1_FACADE_EVIDENCE }}/disabled/disabled-modules.json
+            ${{ env.E1_FACADE_EVIDENCE }}/disabled/*.log
+            ${{ env.E1_FACADE_EVIDENCE }}/disabled/before/build.json
+            ${{ env.E1_FACADE_EVIDENCE }}/disabled/before/build.log
+            ${{ env.E1_FACADE_EVIDENCE }}/disabled/before/failure.json
+            ${{ env.E1_FACADE_EVIDENCE }}/disabled/before/cargo-artifacts.jsonl
+            ${{ env.E1_FACADE_EVIDENCE }}/disabled/before/dependencies.txt
+            ${{ env.E1_FACADE_EVIDENCE }}/disabled/before/features.txt
+            ${{ env.E1_FACADE_EVIDENCE }}/disabled/disabled-poisoned/build.json
+            ${{ env.E1_FACADE_EVIDENCE }}/disabled/disabled-poisoned/build.log
+            ${{ env.E1_FACADE_EVIDENCE }}/disabled/disabled-poisoned/failure.json
+            ${{ env.E1_FACADE_EVIDENCE }}/disabled/disabled-poisoned/cargo-artifacts.jsonl
+            ${{ env.E1_FACADE_EVIDENCE }}/disabled/disabled-poisoned/dependencies.txt
+            ${{ env.E1_FACADE_EVIDENCE }}/disabled/disabled-poisoned/features.txt
+            ${{ env.E1_FACADE_EVIDENCE }}/enabled-unused/build.json
+            ${{ env.E1_FACADE_EVIDENCE }}/enabled-unused/build.log
+            ${{ env.E1_FACADE_EVIDENCE }}/enabled-unused/failure.json
+            ${{ env.E1_FACADE_EVIDENCE }}/enabled-unused/cargo-artifacts.jsonl
+            ${{ env.E1_FACADE_EVIDENCE }}/enabled-unused/dependencies.txt
+            ${{ env.E1_FACADE_EVIDENCE }}/enabled-unused/features.txt
+            ${{ env.E1_FACADE_EVIDENCE }}/idle/idle.json*
+            ${{ env.E1_FACADE_EVIDENCE }}/idle/variants/*/build.json
+            ${{ env.E1_FACADE_EVIDENCE }}/idle/trial-*/server.stderr
+            ${{ env.E1_FACADE_EVIDENCE }}/unused-http/**/*.json
+            ${{ env.E1_FACADE_EVIDENCE }}/unused-http/**/*.json.tmp
+            ${{ env.E1_FACADE_EVIDENCE }}/unused-http/**/*.json.gz
+            ${{ env.E1_FACADE_EVIDENCE }}/unused-http/**/*.md
+            ${{ env.E1_FACADE_EVIDENCE }}/unused-http/**/server.stderr
+          if-no-files-found: error
+          retention-days: 14
   browser-services:
     needs: source
     runs-on: ubuntu-latest
@@ -107,10 +186,11 @@ jobs:
         env:
           APIKIT_GENERATOR_JAR: ${{ runner.temp }}/openapi-generator-cli-7.20.0.jar
         run: |
+          set -o pipefail
           curl --fail --location --retry 2 --max-time 180 --output "$APIKIT_GENERATOR_JAR" https://repo.maven.apache.org/maven2/org/openapitools/openapi-generator-cli/7.20.0/openapi-generator-cli-7.20.0.jar
           printf '%s  %s\n' '871e0155287a87b579ff31096b2d45b1f95a115edfe631411ec6cff4848d0f03' "$APIKIT_GENERATOR_JAR" | sha256sum --check
           mkdir -p target/identity-reference/sdk target/identity-evidence
-          target/identity/debug/identity-apikit contract snapshot --output examples/identity-workflow/contracts/identity.openapi.json --check --json
+          target/identity/debug/identity-apikit contract snapshot --output examples/identity-workflow/contracts/identity.openapi.json --check --json | tee target/identity-evidence/contract-snapshot-check.json
           target/identity/debug/identity-apikit contract sdk --language rust --output target/identity-reference/sdk/rust --tool scripts/contract-tools/openapi-generator-cli --json
           target/identity/debug/identity-apikit contract sdk --language typescript --output target/identity-reference/sdk/typescript --tool scripts/contract-tools/openapi-generator-cli --json
           cargo build --locked --manifest-path examples/identity-workflow/sdk/rust/Cargo.toml

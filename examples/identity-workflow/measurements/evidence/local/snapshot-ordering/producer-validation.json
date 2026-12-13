@@ -1,0 +1,121 @@
+{
+  "binary": "/workspace/scratch/e1880d153b71/target-identity/debug/identity-apikit",
+  "binary_sha256": "81d9364b3bcc057c09c11bfa86381e8aca9a99d36c3ecc4cd47684bb92a0665e",
+  "runs": [
+    {
+      "name": "new-producer-export1",
+      "argv": [
+        "/workspace/scratch/e1880d153b71/target-identity/debug/identity-apikit",
+        "contract",
+        "snapshot",
+        "--output",
+        "/workspace/scratch/e1880d153b71/analysis/identity-snapshot-9de8/new-produced-1.json",
+        "--json"
+      ],
+      "exit_code": 0,
+      "stdout_json": {
+        "bytes": 315082,
+        "command": "contract.snapshot",
+        "exit_code": 0,
+        "mode": "write",
+        "ok": true,
+        "report_version": 1
+      },
+      "stderr": ""
+    },
+    {
+      "name": "new-producer-export2",
+      "argv": [
+        "/workspace/scratch/e1880d153b71/target-identity/debug/identity-apikit",
+        "contract",
+        "snapshot",
+        "--output",
+        "/workspace/scratch/e1880d153b71/analysis/identity-snapshot-9de8/new-produced-2.json",
+        "--json"
+      ],
+      "exit_code": 0,
+      "stdout_json": {
+        "bytes": 315082,
+        "command": "contract.snapshot",
+        "exit_code": 0,
+        "mode": "write",
+        "ok": true,
+        "report_version": 1
+      },
+      "stderr": ""
+    },
+    {
+      "name": "snapshot-write",
+      "argv": [
+        "/workspace/scratch/e1880d153b71/target-identity/debug/identity-apikit",
+        "contract",
+        "snapshot",
+        "--output",
+        "/workspace/scratch/e1880d153b71/ApiKit/examples/identity-workflow/contracts/identity.openapi.json",
+        "--json"
+      ],
+      "exit_code": 0,
+      "stdout_json": {
+        "bytes": 315082,
+        "command": "contract.snapshot",
+        "exit_code": 0,
+        "mode": "write",
+        "ok": true,
+        "report_version": 1
+      },
+      "stderr": ""
+    },
+    {
+      "name": "snapshot-check",
+      "argv": [
+        "/workspace/scratch/e1880d153b71/target-identity/debug/identity-apikit",
+        "contract",
+        "snapshot",
+        "--output",
+        "/workspace/scratch/e1880d153b71/ApiKit/examples/identity-workflow/contracts/identity.openapi.json",
+        "--check",
+        "--json"
+      ],
+      "exit_code": 0,
+      "stdout_json": {
+        "bytes": 315082,
+        "command": "contract.snapshot",
+        "exit_code": 0,
+        "mode": "check",
+        "ok": true,
+        "report_version": 1,
+        "unchanged": true
+      },
+      "stderr": ""
+    },
+    {
+      "name": "original-still-rejected",
+      "argv": [
+        "/workspace/scratch/e1880d153b71/target-identity/debug/identity-apikit",
+        "contract",
+        "snapshot",
+        "--output",
+        "/workspace/scratch/e1880d153b71/analysis/identity-snapshot-9de8/committed-original.json",
+        "--check",
+        "--json"
+      ],
+      "exit_code": 1,
+      "stdout_json": {
+        "bytes": 315082,
+        "command": "contract.snapshot",
+        "exit_code": 1,
+        "mode": "check",
+        "ok": false,
+        "report_version": 1,
+        "unchanged": false
+      },
+      "stderr": ""
+    }
+  ],
+  "repeated_productions_identical": true,
+  "snapshot_bytes": 315082,
+  "original_snapshot_sha256": "45cd188ffb3ad35c21975a1bcc838b67c176cb28807dab57342b361cf579d526",
+  "snapshot_sha256": "fe854fd9cc7f827daca79c75b218e13ba45a819d52afc265ae7347d43883cb15",
+  "all_content_equal_after_only_callback_parameter_order_normalization": true,
+  "check_did_not_modify_snapshot": true
+}

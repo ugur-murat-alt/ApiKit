@@ -64,8 +64,10 @@ separate command cells have separate loopback/process namespaces.
 | Protocol 2 | 4/42 cases passed; remaining run failed | The test client tried to deep-copy a lock-bearing CookieJar; changed to independent cookie-by-cookie copies. Retention setup now waits for actual periodic cleanup before testing the quota |
 | Protocol 3 | 42/44 passed: both arms passed all 21 service cases | Generated Rust SDK consumer constructed an additional unconfigured default HTTP client and panicked; neither SDK gate was accepted |
 | Protocol 4, source-identified functional build | **44/44 passed**, APIKit 22/22 and native Axum 22/22; both SDK consumers exercised ten operations on each arm | 194.378 s; cleanup passed, no remaining relay workers/sockets, no input drift. Deliberate incomplete exit 2 because a protocol client does not establish the browser lane |
+| Protocol 5, maintained OIDC/PrivateJar graph | **44/44 passed**, APIKit 22/22 and native Axum 22/22, including both generated SDK consumers | 170.211 s; source and binary hashes match the new build gate, cleanup passed with zero remaining relay workers/sockets and no input drift. Protocol-only exit 2 remains deliberate |
 | Hosted browser candidate `15315ae` | Browser launch blocked before service tests | The downloaded Chromium shell could not start with the required sandbox. The next candidate selects the runner's packaged Chrome and retains launch diagnostics; sandbox and host policy stay enabled |
 | Hosted browser candidate `6f57c9d` | **36/44 passed** with actual Chrome 158.0.8127.88, PostgreSQL 18.7 and Keycloak 26.8.2 | The four callback-negative/replay cases failed on each arm. `page.route` did not intercept redirected request hops, leaving the negative input unchanged and replay witness absent. A login-scoped CDP request interceptor now requires both real hops; a new hosted run must verify the fix |
+| Hosted browser candidate `9de8f73` | SDK preparation stopped at the strict canonical snapshot check; browser cases did not run | Removing the old dependency graph removed a transitive `serde_json/preserve_order` feature. The callback parameter array changed order without changing any parameter contract. The producer now explicitly sorts query-property parameters, preserving URI path order and schema-array order; regression tests run with and without the map feature |
 
 Failure reports are preserved. The third run retained binary hashes, test-input
 hashes, original public test inputs and an empty end-of-run drift list. Its
@@ -104,7 +106,9 @@ the 412-dependency lockfile; cargo-deny 0.22.3 passes the unchanged advisory,
 license, dependency and source policy. Tool/archive hashes, the RustSec
 database revision, commands and exact source/binary hashes are in the local
 evidence directory. The earlier protocol/browser runs are historical evidence
-for the earlier graph; new real-provider/SDK/browser acceptance is required.
+for the earlier graph. Protocol attempt 5 independently passes all 44 real
+provider and SDK cases on the maintained graph; its build binding and eleven
+test-input snapshots are retained. Browser acceptance remains a separate gate.
 
 The 21 common service cases exercise missing/invalid credentials, fixed redirect
 targets, wrong state/nonce, challenge expiry/replay, cookies, exact-Origin CSRF,
@@ -169,6 +173,16 @@ tree is public commit `a67dec8822c5781c8f0b103959c9ca0b30597946`; the original
 commit object and transfer mapping are retained. That baseline predates the
 dependency transition above, so its task times are not measurements of the
 updated dependency graph's build/runtime cost.
+
+[Observational cohort 01](../examples/identity-workflow/measurements/evidence/agent-cohort-01/README.md)
+is complete: all six fresh sessions passed the frozen nine-check maintenance
+task. Native Axum's median task-to-acceptance time is **269.611 s**, versus
+**330.252 s** for APIKit; the median paired reduction is **-27.79%**. One APIKit
+trial has a retained failed first required check and a passing second check.
+This small cohort shows no time improvement and remains explicitly nonqualifying.
+Tokens, tool/configuration counts, total correction work and cost remain null;
+the complete required-check ledgers, source patches and raw output envelopes are
+retained. No human trial or current-dependency build-cost result is inferred.
 
 Matched runtime and disabled/enabled-unused/active feature acceptance remain
 separate requirements. An acceptance case duration, debug-process RSS snapshot

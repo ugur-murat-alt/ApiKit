@@ -1,0 +1,347 @@
+{
+  "accepted_attempts": 6,
+  "actor_unavailable_reasons": {
+    "collector": "No provider token/cost or agent-tool event collector is exposed to this coordinator.",
+    "effort": "No verified per-run inference-effort setting is exposed to this coordinator.",
+    "model_version": "The platform exposes a model-family label, not an exact immutable backend revision."
+  },
+  "all_accepted": true,
+  "comparison_lane": "direct_axum_consumer",
+  "complete": true,
+  "condition": "cold",
+  "evidence_kind": "observational_agent",
+  "evidence_qualification": "observational_nonqualifying",
+  "plan_sha256": "3f95966f61c07d5475f708e98f8a8cfe9d075eb48cca2bca650bc2441719e6b9",
+  "planned_attempts": 6,
+  "productivity_target_verdict": "unverified",
+  "profiles": {
+    "identity-preferences-summary-v1": {
+      "arms": {
+        "baseline": {
+          "accepted": 3,
+          "attempts": 3,
+          "metrics": {
+            "configuration_operations": {
+              "complete_successful_trials": 0,
+              "median": null,
+              "planned_trials": 3,
+              "successful_values": []
+            },
+            "correction_cycles": {
+              "complete_successful_trials": 0,
+              "median": null,
+              "planned_trials": 3,
+              "successful_values": []
+            },
+            "task_to_acceptance_seconds": {
+              "complete_successful_trials": 3,
+              "median": 269.611359431,
+              "planned_trials": 3,
+              "successful_values": [
+                279.900934004,
+                269.611359431,
+                258.425034911
+              ]
+            },
+            "tool_calls": {
+              "complete_successful_trials": 0,
+              "median": null,
+              "planned_trials": 3,
+              "successful_values": []
+            },
+            "total_tokens": {
+              "complete_successful_trials": 0,
+              "median": null,
+              "planned_trials": 3,
+              "successful_values": []
+            }
+          }
+        },
+        "candidate": {
+          "accepted": 3,
+          "attempts": 3,
+          "metrics": {
+            "configuration_operations": {
+              "complete_successful_trials": 0,
+              "median": null,
+              "planned_trials": 3,
+              "successful_values": []
+            },
+            "correction_cycles": {
+              "complete_successful_trials": 0,
+              "median": null,
+              "planned_trials": 3,
+              "successful_values": []
+            },
+            "task_to_acceptance_seconds": {
+              "complete_successful_trials": 3,
+              "median": 330.251561574,
+              "planned_trials": 3,
+              "successful_values": [
+                324.280985905,
+                394.427252291,
+                330.251561574
+              ]
+            },
+            "tool_calls": {
+              "complete_successful_trials": 0,
+              "median": null,
+              "planned_trials": 3,
+              "successful_values": []
+            },
+            "total_tokens": {
+              "complete_successful_trials": 0,
+              "median": null,
+              "planned_trials": 3,
+              "successful_values": []
+            }
+          }
+        }
+      },
+      "paired_descriptive": {
+        "configuration_operations": {
+          "median_reduction_percent": null,
+          "paired_reduction_percent": [],
+          "reason": "descriptive observations only; independent statistical and comparability review required",
+          "target_verdict": "unverified"
+        },
+        "correction_cycles": {
+          "median_reduction_percent": null,
+          "paired_reduction_percent": [],
+          "reason": "descriptive observations only; independent statistical and comparability review required",
+          "target_verdict": "unverified"
+        },
+        "task_to_acceptance_seconds": {
+          "median_reduction_percent": -27.793950647133162,
+          "paired_reduction_percent": [
+            -15.855628370416863,
+            -46.29474556391731,
+            -27.793950647133162
+          ],
+          "reason": "descriptive observations only; independent statistical and comparability review required",
+          "target_verdict": "unverified"
+        },
+        "tool_calls": {
+          "median_reduction_percent": null,
+          "paired_reduction_percent": [],
+          "reason": "descriptive observations only; independent statistical and comparability review required",
+          "target_verdict": "unverified"
+        },
+        "total_tokens": {
+          "median_reduction_percent": null,
+          "paired_reduction_percent": [],
+          "reason": "descriptive observations only; independent statistical and comparability review required",
+          "target_verdict": "unverified"
+        }
+      }
+    }
+  },
+  "protocol_version": 1,
+  "qualifying_productivity_evidence": false,
+  "results": [
+    {
+      "accepted": true,
+      "arm": "baseline",
+      "check_attempts": 1,
+      "evidence_kind": "observational_agent",
+      "failed_checks": 0,
+      "failed_tool_calls": 0,
+      "id": "identity-preferences-summary-v1-01-baseline",
+      "implementation": "axum",
+      "interrupted_checks": 0,
+      "ledger_head_sha256": "6e32e15288ef67cb5d7228f59dc78d7d3a9a194611629653fd6afba274a520a0",
+      "metrics": {
+        "attempt_elapsed_seconds": 338.62617229,
+        "billed_cost_usd": null,
+        "cache_read_tokens": null,
+        "cache_write_tokens": null,
+        "configuration_operations": null,
+        "correction_cycles": null,
+        "input_tokens": null,
+        "machine_wait_seconds": null,
+        "observed_required_check_wait_seconds": 219.869603436,
+        "observed_required_correction_cycles": 0,
+        "output_tokens": null,
+        "reasoning_tokens": null,
+        "task_to_acceptance_seconds": 279.900934004,
+        "tool_calls": null,
+        "total_tokens": null
+      },
+      "outcome": "accepted",
+      "revision": "0809dbd3fa5282002c9d3a6785e056c91f1da1da",
+      "task": "identity-preferences-summary-v1",
+      "telemetry_basis": "external collector reports and coordinator clock; completeness is attested, not independently authenticated",
+      "trial": 1
+    },
+    {
+      "accepted": true,
+      "arm": "candidate",
+      "check_attempts": 1,
+      "evidence_kind": "observational_agent",
+      "failed_checks": 0,
+      "failed_tool_calls": 0,
+      "id": "identity-preferences-summary-v1-01-candidate",
+      "implementation": "apikit",
+      "interrupted_checks": 0,
+      "ledger_head_sha256": "23c1fa41024b01bb0c0d1f89d7125fbb0cb127a47034b8c9084377edf9450859",
+      "metrics": {
+        "attempt_elapsed_seconds": 472.064861754,
+        "billed_cost_usd": null,
+        "cache_read_tokens": null,
+        "cache_write_tokens": null,
+        "configuration_operations": null,
+        "correction_cycles": null,
+        "input_tokens": null,
+        "machine_wait_seconds": null,
+        "observed_required_check_wait_seconds": 240.783897517,
+        "observed_required_correction_cycles": 0,
+        "output_tokens": null,
+        "reasoning_tokens": null,
+        "task_to_acceptance_seconds": 324.280985905,
+        "tool_calls": null,
+        "total_tokens": null
+      },
+      "outcome": "accepted",
+      "revision": "0809dbd3fa5282002c9d3a6785e056c91f1da1da",
+      "task": "identity-preferences-summary-v1",
+      "telemetry_basis": "external collector reports and coordinator clock; completeness is attested, not independently authenticated",
+      "trial": 1
+    },
+    {
+      "accepted": true,
+      "arm": "candidate",
+      "check_attempts": 2,
+      "evidence_kind": "observational_agent",
+      "failed_checks": 1,
+      "failed_tool_calls": 0,
+      "id": "identity-preferences-summary-v1-02-candidate",
+      "implementation": "apikit",
+      "interrupted_checks": 0,
+      "ledger_head_sha256": "881b35bda6de7e7f7aa4d3bc782792578ed5e4e1d5990a0b5e59eb482b7e4ba7",
+      "metrics": {
+        "attempt_elapsed_seconds": 431.946756745,
+        "billed_cost_usd": null,
+        "cache_read_tokens": null,
+        "cache_write_tokens": null,
+        "configuration_operations": null,
+        "correction_cycles": null,
+        "input_tokens": null,
+        "machine_wait_seconds": null,
+        "observed_required_check_wait_seconds": 301.31718054199996,
+        "observed_required_correction_cycles": 1,
+        "output_tokens": null,
+        "reasoning_tokens": null,
+        "task_to_acceptance_seconds": 394.427252291,
+        "tool_calls": null,
+        "total_tokens": null
+      },
+      "outcome": "accepted",
+      "revision": "0809dbd3fa5282002c9d3a6785e056c91f1da1da",
+      "task": "identity-preferences-summary-v1",
+      "telemetry_basis": "external collector reports and coordinator clock; completeness is attested, not independently authenticated",
+      "trial": 2
+    },
+    {
+      "accepted": true,
+      "arm": "baseline",
+      "check_attempts": 1,
+      "evidence_kind": "observational_agent",
+      "failed_checks": 0,
+      "failed_tool_calls": 0,
+      "id": "identity-preferences-summary-v1-02-baseline",
+      "implementation": "axum",
+      "interrupted_checks": 0,
+      "ledger_head_sha256": "031c5076fbbbc1938ba570a02903954c06051c099807c0adaa2de68f0e6c80ae",
+      "metrics": {
+        "attempt_elapsed_seconds": 295.865727703,
+        "billed_cost_usd": null,
+        "cache_read_tokens": null,
+        "cache_write_tokens": null,
+        "configuration_operations": null,
+        "correction_cycles": null,
+        "input_tokens": null,
+        "machine_wait_seconds": null,
+        "observed_required_check_wait_seconds": 204.551199735,
+        "observed_required_correction_cycles": 0,
+        "output_tokens": null,
+        "reasoning_tokens": null,
+        "task_to_acceptance_seconds": 269.611359431,
+        "tool_calls": null,
+        "total_tokens": null
+      },
+      "outcome": "accepted",
+      "revision": "0809dbd3fa5282002c9d3a6785e056c91f1da1da",
+      "task": "identity-preferences-summary-v1",
+      "telemetry_basis": "external collector reports and coordinator clock; completeness is attested, not independently authenticated",
+      "trial": 2
+    },
+    {
+      "accepted": true,
+      "arm": "baseline",
+      "check_attempts": 1,
+      "evidence_kind": "observational_agent",
+      "failed_checks": 0,
+      "failed_tool_calls": 0,
+      "id": "identity-preferences-summary-v1-03-baseline",
+      "implementation": "axum",
+      "interrupted_checks": 0,
+      "ledger_head_sha256": "22f8f9fe50f141cdf8448361637bfd91cf27cd9d1f0c191800ac2ba9a9092910",
+      "metrics": {
+        "attempt_elapsed_seconds": 281.230224198,
+        "billed_cost_usd": null,
+        "cache_read_tokens": null,
+        "cache_write_tokens": null,
+        "configuration_operations": null,
+        "correction_cycles": null,
+        "input_tokens": null,
+        "machine_wait_seconds": null,
+        "observed_required_check_wait_seconds": 189.365277478,
+        "observed_required_correction_cycles": 0,
+        "output_tokens": null,
+        "reasoning_tokens": null,
+        "task_to_acceptance_seconds": 258.425034911,
+        "tool_calls": null,
+        "total_tokens": null
+      },
+      "outcome": "accepted",
+      "revision": "0809dbd3fa5282002c9d3a6785e056c91f1da1da",
+      "task": "identity-preferences-summary-v1",
+      "telemetry_basis": "external collector reports and coordinator clock; completeness is attested, not independently authenticated",
+      "trial": 3
+    },
+    {
+      "accepted": true,
+      "arm": "candidate",
+      "check_attempts": 1,
+      "evidence_kind": "observational_agent",
+      "failed_checks": 0,
+      "failed_tool_calls": 0,
+      "id": "identity-preferences-summary-v1-03-candidate",
+      "implementation": "apikit",
+      "interrupted_checks": 0,
+      "ledger_head_sha256": "90ac4563e85a2c9a0c2e354389b5f053cd1c8be9e7ea5c84faadeda9b40ed9a7",
+      "metrics": {
+        "attempt_elapsed_seconds": 371.579333134,
+        "billed_cost_usd": null,
+        "cache_read_tokens": null,
+        "cache_write_tokens": null,
+        "configuration_operations": null,
+        "correction_cycles": null,
+        "input_tokens": null,
+        "machine_wait_seconds": null,
+        "observed_required_check_wait_seconds": 239.729756748,
+        "observed_required_correction_cycles": 0,
+        "output_tokens": null,
+        "reasoning_tokens": null,
+        "task_to_acceptance_seconds": 330.251561574,
+        "tool_calls": null,
+        "total_tokens": null
+      },
+      "outcome": "accepted",
+      "revision": "0809dbd3fa5282002c9d3a6785e056c91f1da1da",
+      "task": "identity-preferences-summary-v1",
+      "telemetry_basis": "external collector reports and coordinator clock; completeness is attested, not independently authenticated",
+      "trial": 3
+    }
+  ]
+}

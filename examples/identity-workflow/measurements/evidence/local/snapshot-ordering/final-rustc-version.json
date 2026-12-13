@@ -1,0 +1,12 @@
+{
+  "name": "final-rustc-version",
+  "argv": [
+    "rustc",
+    "--version"
+  ],
+  "started_at_utc": "2026-12-13T22:28:57.819915+00:00",
+  "finished_at_utc": "2026-12-13T22:28:57.925745+00:00",
+  "exit_code": 0,
+  "stdout": "rustc 1.100.1 (20ddd0171 2026-11-25)\n",
+  "stderr": ""
+}

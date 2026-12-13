@@ -1,0 +1,7 @@
+{
+  "encoding": "utf-8",
+  "original_name": "default-test-final.log",
+  "raw_bytes": 1218,
+  "raw_sha256": "09667ede486fee29e70a271415e53389d2caa335e6a37565fc42ab9dbeb21777",
+  "content": "   Compiling apikit v0.3.0 (/workspace/scratch/e1880d153b71/ApiKit/crates/apikit)\n    Finished `test` profile [unoptimized] target(s) in 3.72s\n     Running tests/contract_references.rs (/workspace/scratch/e1880d153b71/target-identity/debug/build/apikit/572288d455132cc6/out/contract_references-572288d455132cc6)\n\nrunning 9 tests\ntest inline_schemas_without_references_keep_their_model_titles_and_integer_bounds ... ok\ntest escaped_definition_names_and_identical_titles_cannot_conflate_distinct_schemas ... ok\ntest optional_referenced_query_scalars_and_enums_export_as_bounded_wire_values ... ok\ntest export_hoists_refs_and_preserves_siblings_annotations_and_registry_roots ... ok\ntest query_export_does_not_erase_conflicting_constraints_or_expand_recursive_objects ... ok\ntest recursive_root_and_definition_descendants_become_direct_resolvable_components ... ok\ntest path_and_query_parameters_do_not_reference_nested_schema_locations ... ok\ntest component_keys_and_existing_operations_are_stable_when_other_routes_are_added ... ok\ntest parameter_order_ignores_schema_property_order_without_reordering_schema_arrays ... ok\n\ntest result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n"
+}

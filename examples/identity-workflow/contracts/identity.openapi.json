@@ -76,10 +76,10 @@
           },
           {
             "in": "query",
-            "name": "state",
+            "name": "error",
             "required": false,
             "schema": {
-              "maxLength": 256,
+              "maxLength": 128,
               "type": [
                 "string",
                 "null"
@@ -88,10 +88,10 @@
           },
           {
             "in": "query",
-            "name": "error",
+            "name": "error_description",
             "required": false,
             "schema": {
-              "maxLength": 128,
+              "maxLength": 1024,
               "type": [
                 "string",
                 "null"
@@ -124,10 +124,10 @@
           },
           {
             "in": "query",
-            "name": "error_description",
+            "name": "state",
             "required": false,
             "schema": {
-              "maxLength": 1024,
+              "maxLength": 256,
               "type": [
                 "string",
                 "null"

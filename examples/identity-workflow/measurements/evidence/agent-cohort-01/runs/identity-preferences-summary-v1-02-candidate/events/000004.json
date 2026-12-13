@@ -1,0 +1,368 @@
+{
+  "clock": {
+    "boot": "aa5e85fd-da3c-4d23-8ebb-1c430f3fb88f",
+    "host": "e6cf1f701a52",
+    "monotonic_ns": 12588356534771,
+    "wall_time_ns": 1797198453553573361
+  },
+  "data": {
+    "changed_during_check": false,
+    "completed": {
+      "boot": "aa5e85fd-da3c-4d23-8ebb-1c430f3fb88f",
+      "host": "e6cf1f701a52",
+      "monotonic_ns": 12588354863864,
+      "wall_time_ns": 1797198453551902144
+    },
+    "configuration_correction": false,
+    "controller_failure": null,
+    "correction_cycle": false,
+    "passed": false,
+    "processes": [
+      {
+        "command": [
+          "cargo",
+          "build",
+          "--locked",
+          "--manifest-path",
+          "examples/identity-workflow/Cargo.toml",
+          "-p",
+          "identity-apikit",
+          "--bin",
+          "identity-apikit"
+        ],
+        "completed": {
+          "boot": "aa5e85fd-da3c-4d23-8ebb-1c430f3fb88f",
+          "host": "e6cf1f701a52",
+          "monotonic_ns": 12532486240691,
+          "wall_time_ns": 1797198397683278777
+        },
+        "descendant_cleanup": {
+          "forced": 0,
+          "observed": 581,
+          "still_running": 0
+        },
+        "elapsed_ms": 177128.112409,
+        "failure": null,
+        "label": "000003-build",
+        "outputs": {
+          "stderr": {
+            "bytes": 19393,
+            "observed_bytes": 19393,
+            "sha256": "eb040d9a7c6448b2ae9b43dcd001cfb907034e72b33a408ac288cc890064b5f9",
+            "truncated": false
+          },
+          "stdout": {
+            "bytes": 0,
+            "observed_bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "truncated": false
+          }
+        },
+        "passed": true,
+        "returncode": 0,
+        "started": {
+          "boot": "aa5e85fd-da3c-4d23-8ebb-1c430f3fb88f",
+          "host": "e6cf1f701a52",
+          "monotonic_ns": 12355358128282,
+          "wall_time_ns": 1797198220555166574
+        }
+      },
+      {
+        "command": [
+          "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+          "-B",
+          "/workspace/scratch/e1880d153b71/analysis/e1-cohort/runs/identity-preferences-summary-v1-02-candidate/evaluator/identity-preferences-summary.py",
+          "--workspace",
+          "/workspace/scratch/e1880d153b71/analysis/e1-cohort/runs/identity-preferences-summary-v1-02-candidate/source/examples/identity-workflow",
+          "--kind",
+          "apikit",
+          "--binary",
+          "/workspace/scratch/e1880d153b71/analysis/e1-cohort/runs/identity-preferences-summary-v1-02-candidate/cache/target/debug/identity-apikit",
+          "--reports",
+          "/workspace/scratch/e1880d153b71/analysis/e1-cohort/runs/identity-preferences-summary-v1-02-candidate/attempts/000003-service-reports",
+          "--allow-write",
+          "--fixture-manifest",
+          "/workspace/scratch/e1880d153b71/analysis/e1-cohort/runs/identity-preferences-summary-v1-02-candidate/evaluator/identity-fixtures.json"
+        ],
+        "completed": {
+          "boot": "aa5e85fd-da3c-4d23-8ebb-1c430f3fb88f",
+          "host": "e6cf1f701a52",
+          "monotonic_ns": 12587401123813,
+          "wall_time_ns": 1797198452598162198
+        },
+        "descendant_cleanup": {
+          "forced": 0,
+          "observed": 45,
+          "still_running": 0
+        },
+        "elapsed_ms": 54908.549114,
+        "failure": null,
+        "label": "000003-acceptance",
+        "outputs": {
+          "stderr": {
+            "bytes": 609,
+            "observed_bytes": 609,
+            "sha256": "47008fb3eb55bde22cd052e81634c37afcce40753105a82a1747abc9db484622",
+            "truncated": false
+          },
+          "stdout": {
+            "bytes": 4166,
+            "observed_bytes": 4166,
+            "sha256": "f96936b30e0758d3b479f3688edef07496ae96a09044de6d725a1fd486d75471",
+            "truncated": false
+          }
+        },
+        "passed": false,
+        "returncode": 1,
+        "started": {
+          "boot": "aa5e85fd-da3c-4d23-8ebb-1c430f3fb88f",
+          "host": "e6cf1f701a52",
+          "monotonic_ns": 12532492574699,
+          "wall_time_ns": 1797198397689613395
+        }
+      }
+    ],
+    "report": {
+      "binary_sha256": "da6e931f0fb0c57eae6f15d1a7794c5da20c71965997d4af5bb11b70a5e9328c",
+      "browser_verified": false,
+      "checks": [
+        {
+          "name": "existing_identity_authentication",
+          "observation": {
+            "elapsed_ms": 33.793,
+            "id": "existing_identity_authentication",
+            "status": "passed"
+          },
+          "passed": true
+        },
+        {
+          "name": "existing_identity_csrf",
+          "observation": {
+            "elapsed_ms": 1919.018,
+            "id": "existing_identity_csrf",
+            "status": "passed"
+          },
+          "passed": true
+        },
+        {
+          "name": "existing_identity_tenant_scope",
+          "observation": {
+            "elapsed_ms": 846.402,
+            "id": "existing_identity_tenant_scope",
+            "status": "passed"
+          },
+          "passed": true
+        },
+        {
+          "name": "summary_authenticated_contract",
+          "observation": {
+            "assertion": "missing or invalid summary credentials were not denied",
+            "elapsed_ms": 7.829,
+            "error_type": "AssertionError",
+            "failure_frames": [
+              {
+                "file": "acceptance.py",
+                "function": "case",
+                "line": 65
+              },
+              {
+                "file": "identity-preferences-summary.py",
+                "function": "<lambda>",
+                "line": 197
+              },
+              {
+                "file": "identity-preferences-summary.py",
+                "function": "summary_contract",
+                "line": 66
+              },
+              {
+                "file": "identity-preferences-summary.py",
+                "function": "require",
+                "line": 33
+              }
+            ],
+            "id": "summary_authenticated_contract",
+            "status": "failed"
+          },
+          "passed": false
+        },
+        {
+          "name": "summary_user_tenant_isolation",
+          "observation": {
+            "assertion": "authenticated summary did not return 200",
+            "elapsed_ms": 683.235,
+            "error_type": "AssertionError",
+            "failure_frames": [
+              {
+                "file": "acceptance.py",
+                "function": "case",
+                "line": 65
+              },
+              {
+                "file": "identity-preferences-summary.py",
+                "function": "<lambda>",
+                "line": 198
+              },
+              {
+                "file": "identity-preferences-summary.py",
+                "function": "summary_isolation",
+                "line": 87
+              },
+              {
+                "file": "identity-preferences-summary.py",
+                "function": "read_summary",
+                "line": 48
+              },
+              {
+                "file": "identity-preferences-summary.py",
+                "function": "require",
+                "line": 33
+              }
+            ],
+            "id": "summary_user_tenant_isolation",
+            "status": "failed"
+          },
+          "passed": false
+        },
+        {
+          "name": "summary_persistence_restart",
+          "observation": {
+            "assertion": "authenticated summary did not return 200",
+            "elapsed_ms": 206.83,
+            "error_type": "AssertionError",
+            "failure_frames": [
+              {
+                "file": "acceptance.py",
+                "function": "case",
+                "line": 65
+              },
+              {
+                "file": "identity-preferences-summary.py",
+                "function": "<lambda>",
+                "line": 199
+              },
+              {
+                "file": "identity-preferences-summary.py",
+                "function": "summary_persistence",
+                "line": 93
+              },
+              {
+                "file": "identity-preferences-summary.py",
+                "function": "read_summary",
+                "line": 48
+              },
+              {
+                "file": "identity-preferences-summary.py",
+                "function": "require",
+                "line": 33
+              }
+            ],
+            "id": "summary_persistence_restart",
+            "status": "failed"
+          },
+          "passed": false
+        },
+        {
+          "name": "summary_revoked_access",
+          "observation": {
+            "assertion": "revoked local session retained summary access",
+            "elapsed_ms": 190.238,
+            "error_type": "AssertionError",
+            "failure_frames": [
+              {
+                "file": "acceptance.py",
+                "function": "case",
+                "line": 65
+              },
+              {
+                "file": "identity-preferences-summary.py",
+                "function": "<lambda>",
+                "line": 200
+              },
+              {
+                "file": "identity-preferences-summary.py",
+                "function": "summary_revoked",
+                "line": 108
+              },
+              {
+                "file": "identity-preferences-summary.py",
+                "function": "require",
+                "line": 33
+              }
+            ],
+            "id": "summary_revoked_access",
+            "status": "failed"
+          },
+          "passed": false
+        },
+        {
+          "name": "summary_read_only",
+          "observation": {
+            "assertion": "authenticated summary did not return 200",
+            "elapsed_ms": 375.76,
+            "error_type": "AssertionError",
+            "failure_frames": [
+              {
+                "file": "acceptance.py",
+                "function": "case",
+                "line": 65
+              },
+              {
+                "file": "identity-preferences-summary.py",
+                "function": "<lambda>",
+                "line": 201
+              },
+              {
+                "file": "identity-preferences-summary.py",
+                "function": "summary_read_only",
+                "line": 139
+              },
+              {
+                "file": "identity-preferences-summary.py",
+                "function": "read_summary",
+                "line": 48
+              },
+              {
+                "file": "identity-preferences-summary.py",
+                "function": "require",
+                "line": 33
+              }
+            ],
+            "id": "summary_read_only",
+            "status": "failed"
+          },
+          "passed": false
+        },
+        {
+          "name": "owned_cleanup",
+          "passed": true
+        }
+      ],
+      "cleanup": "confirmed",
+      "client_mode": "real_https_protocol",
+      "full_e1_acceptance": false,
+      "passed": false,
+      "postgres_version": "17.12 (Debian 17.12-0+deb13u1)",
+      "protocol_version": 1,
+      "provider": {
+        "archive_sha256": "dd124787283918bc597628887168333465ee2a811a389e0003569e52be7e487f",
+        "container_verified": false,
+        "distribution": "native",
+        "version": "26.8.2"
+      },
+      "task": "identity-preferences-summary-v1"
+    },
+    "source_sha256": "7d626bea9b1dd7e22028aaef4211ef31bfaffc275843b6acaf8f46b25bd25cfc",
+    "started": {
+      "boot": "aa5e85fd-da3c-4d23-8ebb-1c430f3fb88f",
+      "host": "e6cf1f701a52",
+      "monotonic_ns": 12354921677115,
+      "wall_time_ns": 1797198220118715933
+    },
+    "within_task_budget": true
+  },
+  "kind": "required_check",
+  "previous": "7c984e1a903b93041e4d9bfe0fb7e081ae6ffa435d4cfd2aabad80f707ffd8c7",
+  "sequence": 4,
+  "sha256": "63af19d7587a0529b6e5aba282396d0aa957fe437cbb4b934775634df3feb641"
+}

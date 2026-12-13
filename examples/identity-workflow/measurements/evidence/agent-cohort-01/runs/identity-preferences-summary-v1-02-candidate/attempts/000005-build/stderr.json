@@ -1,0 +1,7 @@
+{
+  "encoding": "utf-8",
+  "original_relative_path": "runs/identity-preferences-summary-v1-02-candidate/attempts/000005-build/stderr",
+  "raw_sha256": "7a18adf5d8eab8cb80b716eb091c1c1ed300045a47395742cbfaff6df4545094",
+  "raw_bytes": 245,
+  "content": "   Compiling identity-apikit v0.1.0 (/workspace/scratch/e1880d153b71/analysis/e1-cohort/runs/identity-preferences-summary-v1-02-candidate/source/examples/identity-workflow/apikit-app)\n    Finished `dev` profile [unoptimized] target(s) in 10.27s\n"
+}

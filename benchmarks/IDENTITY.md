@@ -109,8 +109,46 @@ costs, disabled-feature isolation or allocation measurements. Its
 acceptance and productivity evidence separately. A generic API-key benchmark or
 an unrelated disabled-module sentinel is not substituted for those E1 results.
 
-The optional feature-residency and disabled-module tools remain separate:
-`profile_feature_idle.py` and `check_disabled_modules.py` retain their original
-contracts. The APIKit feature subset used by this example alone does not cover
-its example-owned OIDC, Fernet and session dependencies; such a subset must not
-be called full E1 enabled-unused isolation.
+## Facade feature isolation
+
+The `facade-features` job in `.github/workflows/identity-reference.yml` depends
+on the source checks and uses the existing measurement tools on Ubuntu, with
+two Cargo build jobs and a 45-minute job limit. It runs these distinct controls:
+
+1. `check_disabled_modules.py` builds an isolated source copy before and after
+   adding compile-error sentinels to the enumerated positive-feature-gated
+   facade modules. Both no-feature executables must have identical bytes; an
+   all-feature positive control must reach every sentinel. The source checkout
+   remains unchanged. This proves exclusion of the listed module files from
+   that executable, not exclusion of every conditional item in shared modules.
+2. `build.py` builds the same candidate's facade with
+   `macros,schema-validation,postgres,outbox-postgres,events,jobs`, the feature
+   subset selected by the identity example. Its transitive selection includes
+   `outbox` and `sql-migrate`. The source, compiler, dependency and feature
+   evidence and executable hashes remain attached to the build reports.
+3. `profile_feature_idle.py` compares the first control's unmodified minimal
+   executable with that enabled-unused build in six paired three-second idle
+   trials, sampling every 250 ms. It observes startup, process CPU ticks, RSS,
+   kernel threads and descriptors without registered resources or active
+   adapters; it does not count Tokio tasks or prove literal zero CPU work.
+4. `run.py compare --quick` compares the same two builds in six paired
+   three-second ordinary `/json` trials, with one-second warmups, four
+   connections and two client workers. This observes the request-path effect
+   of unused facade features; it does not activate the identity application.
+
+The job retains bounded reports, compiler/server logs, dependency/feature trees,
+raw latency/process samples and binary hashes, including failed observations.
+It does not upload Cargo caches, the isolated source copy or executable files.
+Execution, provenance, response and shutdown failures remain failures. Existing
+measurement contracts and performance thresholds are unchanged; a completed
+hosted-runner observation is not a new timing threshold or a full E1 pass.
+
+This facade subset does not include the example-owned Huskarl OIDC, cookie
+`PrivateJar` encryption or tower-sessions services in `identity-session`. The
+example does not select APIKit's `auth-oidc` feature. Nor do these controls
+isolate E1's changes in unconditional framework code, such as request/policy
+handling, the canonical contract or core resource composition: both candidate
+variants include those changes. A matched earlier-revision comparison is a
+separate measurement. The real active identity profile above and the full
+functional/browser acceptance retain their separate scope; this job must not
+be called full E1 enabled-unused or disabled-runtime isolation.
