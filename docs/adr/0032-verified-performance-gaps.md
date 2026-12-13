@@ -47,6 +47,14 @@ budget. A ready result is checked again before delivery. A pending future is
 the same pinned instance used in the existing biased cancellation/deadline
 select; there is no second operation, token, task or renewed deadline.
 
+The temporary first-poll result is scoped before the pending select. Keeping
+`Poll<T>` alive across that later await would impose an unintended `T: Send`
+requirement on the returned future. Consumer compile checks and permanent
+regressions compare the old and new public future traits, including a Send
+future that creates a non-Send result only when it completes. No new output
+bound is permitted. The intermediate incompatible checkpoint and its successful
+but incomplete CI coverage remain visible in the verification record.
+
 The first-poll path does not grant a new cooperative budget. Exhausted-budget
 tests require the operation to yield before polling user work. Tests also cover
 cancellation during ready work, expiration at completion, cancellation after a

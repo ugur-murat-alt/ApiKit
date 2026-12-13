@@ -6,7 +6,7 @@ This is the bounded follow-up to merged PR #38,
 `88d72022b2ab9764522ee0535f8651936162c27e`, under
 [ADR 0032](../../adr/0032-verified-performance-gaps.md).
 The product-source SHA-256 frozen for measurement is
-`ce5961cc14bf1f8dfbf22cdeb15a5d732376ccaed3d2a26cf2aa4d2c84bae4f8`.
+`9e13a90855cc4f40a7fa53f2f89e9cbc31b977ae6b54ec91a7f759fde709a4c8`.
 The final report must match these actual source bytes; later documentation
 commits do not retroactively become the revision used for earlier measurements.
 
@@ -38,12 +38,16 @@ these are diagnostics, not a repeated RSS or CPU target verdict.
 
 ## Functional verification checkpoint
 
-The frozen production implementation passes 448 default workspace test
-executions, with one explicitly ignored long lifecycle test still requiring its
-separate run. Focused installed Jobs/Events/plugin suites pass 25 tests. Real
-PostgreSQL producer/rollback/lock-wait regressions pass in the separate native
-lane. All-feature, strict lint, platform and final-head hosted results remain
-separate verification obligations at this checkpoint.
+The preceding `3fb2a45` checkpoint passed all five hosted workflows, including
+823 Linux and 818 Windows all-feature test executions, with 32 ignored fixtures
+covered by explicit native lanes. A subsequent actual-consumer check nevertheless
+found an output-dependent `Send`/`Sync` regression in `OperationContext::run`.
+The failed consumer build and the green-but-incomplete checkpoint are retained.
+The frozen candidate ends the first `Poll<T>` lifetime before the slow-path await;
+actual baseline/fixed consumer checks and a permanent regression test pass.
+Its 147 core tests, all-target/all-feature core Clippy and workspace formatting
+pass. Final-head platform, full workspace and performance gates are separate
+obligations and are not inferred from the superseded checkpoint.
 
 ENOSPC builds, a SIGKILL compiler attempt, initial failed test attempts and the
 cancelled premature outbox candidate build are retained. They do not count as

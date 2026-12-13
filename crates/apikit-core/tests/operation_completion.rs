@@ -21,6 +21,27 @@ impl Drop for DropCount {
     }
 }
 
+#[test]
+fn operation_output_does_not_constrain_send_or_sync_of_its_future() {
+    fn assert_send(_: impl Send) {}
+    fn assert_sync(_: impl Sync) {}
+
+    let context = OperationContext::new(
+        Instant::now() + Duration::from_secs(30),
+        CancellationToken::new(),
+    );
+    assert_send(context.run(async { std::rc::Rc::new(()) }));
+    assert_sync(context.run(async { Cell::new(()) }));
+    assert_send(context.run(async {
+        tokio::task::yield_now().await;
+        std::rc::Rc::new(())
+    }));
+    assert_sync(context.run(async {
+        tokio::task::yield_now().await;
+        Cell::new(())
+    }));
+}
+
 #[tokio::test]
 async fn invalid_budget_never_polls_even_an_immediately_ready_operation() {
     for cancelled in [false, true] {

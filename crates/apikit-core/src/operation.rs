@@ -73,18 +73,22 @@ impl OperationContext {
         // result. Keep the future pinned if it needs to wait: neither this
         // probe nor the slow path restarts the operation or renews its deadline.
         let mut future = pin!(future);
-        let first = poll_fn(|cx| {
-            self.check()?;
-            // Respect the native select! cooperative boundary. Restore its
-            // temporary charge before polling the operation, so this check
-            // cannot reset any budget consumed by the operation itself.
-            drop(std::task::ready!(tokio::task::coop::poll_proceed(cx)));
-            Poll::Ready(Ok(future.as_mut().poll(cx)))
-        })
-        .await?;
-        if let Poll::Ready(result) = first {
-            self.check()?;
-            return Ok(result);
+        {
+            // Do not retain Poll<T> across the slow-path await: the output need
+            // not be Send or Sync for the operation future to be Send or Sync.
+            let first = poll_fn(|cx| {
+                self.check()?;
+                // Respect the native select! cooperative boundary. Restore its
+                // temporary charge before polling the operation, so this check
+                // cannot reset any budget consumed by the operation itself.
+                drop(std::task::ready!(tokio::task::coop::poll_proceed(cx)));
+                Poll::Ready(Ok(future.as_mut().poll(cx)))
+            })
+            .await?;
+            if let Poll::Ready(result) = first {
+                self.check()?;
+                return Ok(result);
+            }
         }
         // A first poll may itself cancel the operation or consume its budget.
         self.check()?;
