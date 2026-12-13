@@ -76,6 +76,23 @@ injected: expiry before/during metadata writes with cleanup, and normal/late
 rename with complete output preservation. Existing native deadline tests remain.
 [Contract tooling](CONTRACT-TOOLING.md) documents operator-visible behavior.
 
+### Combined soak workload correction
+
+The first combined head `19fe3c13089b4a6ac42c213dfc8e2a84f45dfd03` exposed a
+test-load conflict: the maximum-speed loop consumed its 100,000-request worker
+cap before the mandatory 20 seconds (observed failure after 13.40 seconds).
+The requested duration was correctly rejected as incomplete. The following
+wire soak did not run and its absent artifact was not counted as evidence.
+
+Pace four-path bursts from the beginning at one-millisecond intervals, with
+delayed missed ticks and deadline checks. This retains all 16 workers, the
+original finite work/time bounds, failure paths, early-cap rejection and
+ownership/reclamation assertions. It does not raise the cap, idle after
+exhaustion, remove assertions or change a throughput acceptance threshold.
+The [correction ledger](verification/integration-pr-39-40-41-soak-correction.json)
+retains the failed run and focused correction evidence. The production
+implementation and hosted gates are unchanged by this test-schedule repair.
+
 ## Product direction and unchanged acceptance gaps
 
 [ADR 0035](adr/0035-product-evolution-and-data-flows.md) records the owner's

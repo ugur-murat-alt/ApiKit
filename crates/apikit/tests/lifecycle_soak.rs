@@ -1,4 +1,4 @@
-//! Bounded sustained ownership regression, executed explicitly by lifecycle-soak CI.
+//! Bounded paced ownership regression, executed explicitly by lifecycle-soak CI.
 //! This is not a production-duration soak or a process-memory limit assertion.
 use apikit::{
     axum::{
@@ -27,6 +27,8 @@ const WORKERS: usize = 16;
 const DEFAULT_SECONDS: u64 = 20;
 const MAX_SECONDS: u64 = 3600;
 const MAX_ITERATIONS_PER_WORKER: usize = 100_000;
+const REQUESTS_PER_TICK: usize = 4;
+const TICK_INTERVAL: Duration = Duration::from_millis(1);
 
 fn duration() -> Duration {
     let seconds = match std::env::var("APIKIT_LIFECYCLE_SOAK_SECONDS") {
@@ -41,6 +43,59 @@ fn duration() -> Duration {
         "APIKIT_LIFECYCLE_SOAK_SECONDS must be between 20 and 3600"
     );
     Duration::from_secs(seconds)
+}
+
+fn work_cap(duration: Duration) -> usize {
+    MAX_ITERATIONS_PER_WORKER * duration.as_secs().div_ceil(DEFAULT_SECONDS) as usize
+}
+
+struct SoakPacer {
+    ticks: tokio::time::Interval,
+    deadline: tokio::time::Instant,
+}
+
+impl SoakPacer {
+    fn new(started: tokio::time::Instant, duration: Duration) -> Self {
+        let mut ticks = tokio::time::interval_at(started, TICK_INTERVAL);
+        // A delayed worker must not accumulate an unbounded backlog to replay.
+        // Tokio delays significantly late ticks; small timer jitter can still
+        // produce a short catch-up burst and is not throughput acceptance.
+        ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        Self {
+            ticks,
+            deadline: started + duration,
+        }
+    }
+
+    async fn admit(&mut self, completed: usize) -> bool {
+        if tokio::time::Instant::now() >= self.deadline {
+            return false;
+        }
+        if completed.is_multiple_of(REQUESTS_PER_TICK) {
+            tokio::select! {
+                biased;
+                _ = tokio::time::sleep_until(self.deadline) => return false,
+                _ = self.ticks.tick() => {}
+            }
+        }
+        // A tick can become ready when the worker resumes at or after expiry.
+        tokio::time::Instant::now() < self.deadline
+    }
+}
+
+fn require_complete_cap(
+    worker: usize,
+    completed: usize,
+    max_iterations: usize,
+    observed: tokio::time::Instant,
+    deadline: tokio::time::Instant,
+) {
+    if completed == max_iterations {
+        assert!(
+            observed >= deadline,
+            "owned soak worker {worker} exhausted its {max_iterations}-request cap before the requested duration; soak acceptance is incomplete"
+        );
+    }
 }
 
 #[derive(Default)]
@@ -114,11 +169,13 @@ fn request(path: &str) -> Request<Body> {
 #[ignore = "owned load/cancellation soak (20 seconds by default); explicitly run by lifecycle-soak CI"]
 async fn sustained_load_drops_every_body_and_returns_all_capacity_before_resource_stop() {
     let duration = duration();
-    // Keep both bounds finite, scaling the existing work cap with an explicitly
-    // requested longer run. Exhausting a work cap before the requested deadline
-    // is incomplete acceptance, not a successful shortened soak.
-    let max_iterations =
-        MAX_ITERATIONS_PER_WORKER * duration.as_secs().div_ceil(DEFAULT_SECONDS) as usize;
+    // The fixed cadence spreads work across the requested duration instead of
+    // making a faster implementation exhaust a finite safety cap early. Four
+    // requests per millisecond target 80,000 per worker in the default 20s,
+    // below the unchanged 100,000 cap. Slow workers do not need to catch up;
+    // this is an ownership soak, not a throughput requirement. Exhausting the
+    // cap early still fails; finishing the work and then idling cannot pass.
+    let max_iterations = work_cap(duration);
     let counters = Arc::new(Counters::default());
     let metrics = Metrics::new(16).unwrap();
     let running = Api::new("owned-soak")
@@ -162,8 +219,9 @@ async fn sustained_load_drops_every_body_and_returns_all_capacity_before_resourc
         let router = router.clone();
         workers.spawn(async move {
             let mut completed = 0usize;
+            let mut pacer = SoakPacer::new(started, duration);
             for iteration in 0..max_iterations {
-                if tokio::time::Instant::now() >= deadline {
+                if !pacer.admit(completed).await {
                     break;
                 }
                 let action = (iteration + worker) % 4;
@@ -194,12 +252,13 @@ async fn sustained_load_drops_every_body_and_returns_all_capacity_before_resourc
                     );
                 }
                 completed += 1;
-                if completed == max_iterations {
-                    assert!(
-                        tokio::time::Instant::now() >= deadline,
-                        "owned soak worker {worker} exhausted its {max_iterations}-request cap before the requested duration; soak acceptance is incomplete"
-                    );
-                }
+                require_complete_cap(
+                    worker,
+                    completed,
+                    max_iterations,
+                    tokio::time::Instant::now(),
+                    deadline,
+                );
                 tokio::task::yield_now().await;
             }
             completed
@@ -216,13 +275,19 @@ async fn sustained_load_drops_every_body_and_returns_all_capacity_before_resourc
     })
     .await
     .expect("load workers must finish within their fixed deadline");
+    assert!(
+        started.elapsed() >= duration,
+        "paced work must cover the entire requested duration"
+    );
     eprintln!(
-        "owned lifecycle soak: requested_seconds={}, elapsed_seconds={:.3}, completed_requests={}, workers={}, work_cap_per_worker={}",
+        "owned lifecycle soak: requested_seconds={}, elapsed_seconds={:.3}, completed_requests={}, workers={}, work_cap_per_worker={}, requests_per_tick={}, tick_milliseconds={}",
         duration.as_secs(),
         started.elapsed().as_secs_f64(),
         completed,
         WORKERS,
         max_iterations,
+        REQUESTS_PER_TICK,
+        TICK_INTERVAL.as_millis(),
     );
     assert_eq!(counters.active.load(Ordering::SeqCst), 0);
     assert_eq!(
@@ -263,4 +328,92 @@ async fn sustained_load_drops_every_body_and_returns_all_capacity_before_resourc
         1,
         "no fixture resource handle survives cleanup"
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn pacing_spreads_ready_work_through_the_full_duration_without_exhausting_cap() {
+    let started = tokio::time::Instant::now();
+    let duration = Duration::from_secs(DEFAULT_SECONDS);
+    let deadline = started + duration;
+    let cap = work_cap(duration);
+    let mut pacer = SoakPacer::new(started, duration);
+    let mut completed = 0;
+    let mut last_admitted = started;
+    while pacer.admit(completed).await {
+        last_admitted = tokio::time::Instant::now();
+        completed += 1;
+        require_complete_cap(0, completed, cap, last_admitted, deadline);
+    }
+    assert!(started.elapsed() >= duration);
+    assert!((4..cap).contains(&completed));
+    assert!(
+        last_admitted >= deadline - TICK_INTERVAL * 2,
+        "ready work must continue near the end, not exhaust its cap and idle"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn pacing_delays_after_a_stall_instead_of_replaying_missed_ticks() {
+    let started = tokio::time::Instant::now();
+    let mut pacer = SoakPacer::new(started, Duration::from_secs(DEFAULT_SECONDS));
+    for completed in 0..REQUESTS_PER_TICK {
+        assert!(pacer.admit(completed).await);
+    }
+    // Exceed Tokio's documented five-millisecond missed-tick tolerance.
+    tokio::time::advance(Duration::from_millis(100)).await;
+    for completed in REQUESTS_PER_TICK..2 * REQUESTS_PER_TICK {
+        assert!(pacer.admit(completed).await);
+    }
+    let next_batch = pacer.admit(2 * REQUESTS_PER_TICK);
+    tokio::pin!(next_batch);
+    assert!(futures_util::poll!(&mut next_batch).is_pending());
+    tokio::time::advance(TICK_INTERVAL).await;
+    assert!(next_batch.await);
+}
+
+#[tokio::test(start_paused = true)]
+async fn pacing_never_admits_at_expiry_even_when_a_tick_is_ready() {
+    let started = tokio::time::Instant::now();
+    let mut pacer = SoakPacer::new(started, TICK_INTERVAL);
+    for completed in 0..REQUESTS_PER_TICK {
+        assert!(pacer.admit(completed).await);
+    }
+    // The next tick and duration expire together. Expiry must win the wait.
+    assert!(!pacer.admit(REQUESTS_PER_TICK).await);
+    assert!(started.elapsed() >= TICK_INTERVAL);
+    assert!(!pacer.admit(REQUESTS_PER_TICK + 1).await);
+}
+
+#[test]
+fn exhausting_work_cap_early_remains_failed_acceptance() {
+    let now = tokio::time::Instant::now();
+    let deadline = now + Duration::from_secs(DEFAULT_SECONDS);
+    assert!(std::panic::catch_unwind(|| {
+        require_complete_cap(
+            2,
+            MAX_ITERATIONS_PER_WORKER,
+            MAX_ITERATIONS_PER_WORKER,
+            now,
+            deadline,
+        );
+    })
+    .is_err());
+    require_complete_cap(
+        2,
+        MAX_ITERATIONS_PER_WORKER,
+        MAX_ITERATIONS_PER_WORKER,
+        deadline,
+        deadline,
+    );
+}
+
+#[test]
+fn pacing_profile_fits_the_unchanged_cap_for_all_supported_durations() {
+    for seconds in DEFAULT_SECONDS..=MAX_SECONDS {
+        let duration = Duration::from_secs(seconds);
+        let ticks_with_initial_burst = duration.as_millis() / TICK_INTERVAL.as_millis() + 1;
+        assert!(
+            ticks_with_initial_burst * (REQUESTS_PER_TICK as u128) < work_cap(duration) as u128
+        );
+    }
 }

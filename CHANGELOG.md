@@ -7,6 +7,9 @@
 - Fix the SDK command's finalization deadline gap: metadata writes and publish
   use the original deadline; a late successful rename returns an explicit
   failed-command category while retaining the complete output safely.
+- Pace the bounded ownership soak from its start so a fast request path cannot
+  exhaust the existing work cap before the required duration. Preserve the
+  early-exhaustion failure, all cleanup assertions and the first failed CI run.
 - Record the owner's unpublished/pre-alpha redesign policy. Inadequate APIs
   and examples may be replaced without compatibility shims; contract/data
   correctness, real checks and historical measurements remain required.

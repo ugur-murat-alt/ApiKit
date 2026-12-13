@@ -14,9 +14,11 @@ that requirement.
 The combined product checkpoint is
 `b35da3b540abcc5ddf4d7a32e1c35d05f515da80`, including the reviewed SDK
 finalization deadline repair. Its tree `23920ba5d76caffe772308d196eec3f6875d2af0` is byte-identical to the locally tested
-commit `8ea5b2a8d0f02bae6d960d5e647a694d74cc4acd`; connected GitHub upload changes commit metadata, not file bytes. The subsequent roadmap/policy/evidence changes
-do not modify Rust, locks, workflow definitions, feature defaults or runtime
-configuration. [ADR 0035](docs/adr/0035-product-evolution-and-data-flows.md)
+commit `8ea5b2a8d0f02bae6d960d5e647a694d74cc4acd`; connected GitHub upload changes commit metadata, not file bytes. The roadmap/policy/evidence candidate
+`19fe3c13089b4a6ac42c213dfc8e2a84f45dfd03` retained that product implementation.
+The subsequent lifecycle-soak correction below changes the test load schedule,
+not production runtime code, locks, workflow gates or feature defaults.
+[ADR 0035](docs/adr/0035-product-evolution-and-data-flows.md)
 records planned capabilities and owner-authorized unpublished API evolution;
 it does not implement binary/compression/payload-encryption support.
 
@@ -53,6 +55,37 @@ The source PR #39 final local raw archive remains unavailable. These new local
 logs do not recover or replace it. Public RSS, unused-feature costs, active
 allocation tradeoffs, Outbox causality, real productivity trials and R1–R8
 production/release acceptance remain open. Integration is not a package release.
+
+### First combined hosted failure and soak correction
+
+Candidate `19fe3c13089b4a6ac42c213dfc8e2a84f45dfd03` failed the owned lifecycle
+fixture in [Rust CI run 49119925346](https://github.com/ugur-murat-alt/ApiKit/actions/runs/49119925346/job/151098772150).
+Worker 2 consumed its 100,000-request cap before the requested 20 seconds;
+the fixture failed after 13.40 seconds. The subsequent 600-second wire soak
+was skipped, and its missing report made artifact upload fail too. Neither
+stage is a pass. This demonstrates a conflict between an unpaced maximum-speed
+loop, finite work cap and required duration; it is not evidence of a body leak.
+
+The correction schedules four-request bursts at a one-millisecond cadence
+from the start, covering all four paths in each burst. Missed ticks delay
+rather than create an unbounded catch-up burst. The original 16 workers,
+20–3,600-second duration range, scaled 100,000-request cap, early-cap failure,
+deadline, capacity/cancellation/drop/metric/shutdown assertions remain. The
+fixture continues work throughout its duration; exhausting the cap early does
+not turn into an idle wait or success. This is ownership endurance evidence,
+not a throughput or capacity benchmark. Workflow gates are unchanged.
+
+Actual Linux/Rust 1.95.0 correction checks passed: five deterministic pacing/
+counter tests and, separately, the real 16-worker fixture for **20.000 seconds,
+732,726 completed requests**, with all ownership/reclamation assertions intact.
+Rustfmt and whitespace checks passed. The test file blob is
+`54d74a6bf60d700c4bcda8bcb62abb602d2ec4c0`; local test commit
+`bb0aed1c2b53c2796ed3bf5eee5e10b4d888fd0f` is based on the failed candidate.
+Commands and captured failure/correction logs are in the
+[soak correction ledger](docs/verification/integration-pr-39-40-41-soak-correction.json)
+and [archive](docs/verification/integration-pr-39-40-41-soak-correction.zip).
+Only final-head hosted checks recorded on the integration PR establish the
+combined result; the failed first candidate is retained.
 
 ## Verified performance gaps after PR #38 — ADR 0032
 

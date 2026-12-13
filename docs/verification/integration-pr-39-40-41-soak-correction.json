@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-13",
+  "repository": "ugur-murat-alt/ApiKit",
+  "failed_candidate": "19fe3c13089b4a6ac42c213dfc8e2a84f45dfd03",
+  "failed_merge_checkout": "4ad4cb0f02dc482bd69a49145b1de63b91b83afa",
+  "failed_run": 49119925346,
+  "failed_job": 151098772150,
+  "failed_job_url": "https://github.com/ugur-murat-alt/ApiKit/actions/runs/49119925346/job/151098772150",
+  "failure": {
+    "status": "failed",
+    "observed_elapsed_seconds": 13.4,
+    "required_seconds": 20,
+    "worker": 2,
+    "work_cap_per_worker": 100000,
+    "reason": "unpaced worker exhausted finite cap before required duration",
+    "subsequent_wire_soak": "skipped",
+    "subsequent_wire_artifact_upload": "failed because prerequisite produced no report"
+  },
+  "correction": {
+    "tested_local_commit": "bb0aed1c2b53c2796ed3bf5eee5e10b4d888fd0f",
+    "source": "crates/apikit/tests/lifecycle_soak.rs",
+    "source_git_blob": "54d74a6bf60d700c4bcda8bcb62abb602d2ec4c0",
+    "changed_scope": "test fixture schedule and focused regressions only",
+    "workers": 16,
+    "requests_per_tick": 4,
+    "tick_milliseconds": 1,
+    "missed_tick_behavior": "Delay",
+    "work_cap_per_worker": 100000,
+    "duration_min_seconds": 20,
+    "duration_max_seconds": 3600,
+    "original_assertions_retained": true,
+    "no_production_runtime_or_workflow_change": true
+  },
+  "local_environment": {
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "rust": "1.95.0",
+    "cwd": "/workspace/scratch/895be98bb011/apikit-review42-soak",
+    "env": {
+      "PATH_prefix": "/tmp/apikit-cargo/bin",
+      "CARGO_HOME": "/tmp/apikit-cargo",
+      "RUSTUP_HOME": "/tmp/apikit-rustup",
+      "RUSTUP_TOOLCHAIN": "1.95.0",
+      "CARGO_TARGET_DIR": "/tmp/apikit-soak-target",
+      "CARGO_BUILD_JOBS": "2",
+      "CARGO_PROFILE_DEV_DEBUG": "0",
+      "CARGO_PROFILE_TEST_DEBUG": "0",
+      "CARGO_INCREMENTAL": "0"
+    },
+    "duration_environment_override": null
+  },
+  "checks": [
+    {
+      "command": "cargo test --locked -p apikit --test lifecycle_soak -- --nocapture",
+      "exit": 0,
+      "passed": 5,
+      "failed": 0,
+      "ignored": 1,
+      "log": "apikit-soak-unit.log",
+      "note": "caught early-cap panic is an intentional negative control, not a failing test"
+    },
+    {
+      "command": "cargo test --locked -p apikit --test lifecycle_soak -- --ignored --nocapture",
+      "exit": 0,
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0,
+      "filtered": 5,
+      "log": "apikit-soak-live.log",
+      "requested_seconds": 20,
+      "observed_elapsed_seconds": 20.0,
+      "completed_requests": 732726,
+      "workers": 16
+    },
+    {
+      "command": "rustfmt --edition 2021 --check crates/apikit/tests/lifecycle_soak.rs",
+      "toolchain": "1.95.0",
+      "exit": 0
+    },
+    {
+      "command": "git diff --check",
+      "exit": 0
+    }
+  ],
+  "logs": [
+    {
+      "path": "hosted-soak-19fe3c1-failure.log",
+      "bytes": 44869,
+      "sha256": "ba5aa935ad77a748dbda3739897a620c304f31374c9b16f4f6961828a7dd8807"
+    },
+    {
+      "path": "apikit-soak-unit.log",
+      "bytes": 4384,
+      "sha256": "5464b5367fd516ddb6ce464cc398654cf91f0e2bdf2895ae6df57169114332a8"
+    },
+    {
+      "path": "apikit-soak-live.log",
+      "bytes": 546,
+      "sha256": "b14bca944ac60c46e9c022b4538ea5796f0e91b970d2cdf2c9512e6edfecf51e"
+    }
+  ],
+  "archive": {
+    "path": "integration-pr-39-40-41-soak-correction.zip",
+    "bytes": 13196,
+    "sha256": "d6a4a8c7d1dc75353fff9935930b5e49ecc282251e7781fc672ca3fcd898c737"
+  },
+  "limits": [
+    "Counter tests use paused time; the separate 20-second fixture uses real time and the real router.",
+    "This is bounded ownership endurance, not throughput, production capacity or a 600-second wire-soak result.",
+    "Final combined-head hosted CI is required and recorded on PR #42; earlier runs are not substituted.",
+    "No numeric product threshold, workflow gate, assertion, dependency or feature default was relaxed."
+  ]
+}
