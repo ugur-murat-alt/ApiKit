@@ -17,6 +17,14 @@ their existing limits; SSE is text and managed WS currently accepts JSON text.
 No new Cargo feature, default dependency or runtime transform is enabled by
 the roadmap change.
 
+## E2 HTTP byte candidate (unverified)
+
+The optional `byte-streams` feature adds candidate opaque HTTP upload/download
+helpers under existing request ownership. See [the E2 increment](E2-BYTE-STREAMS.md)
+for explicit limits, EOF/expiry behavior, test sources and outstanding gates.
+WS binary, discovery/CLI/SDK contracts, and matched cost evidence remain open.
+This is not an implementation acceptance announcement.
+
 ## Verified performance gaps after PR #38 (ADR 0032)
 
 Ready operations avoid registering unused timer/cancellation waiters; pending

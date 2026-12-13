@@ -160,6 +160,10 @@ All cleanup guarantees require a live Tokio runtime and cooperative async code. 
 
 ## Request path
 
+The [E2 HTTP byte candidate](E2-BYTE-STREAMS.md) uses the installed request
+operation and the existing response owner; it adds no stream scheduler.
+Its byte limits are logical payload limits, not process-memory guarantees.
+
 The same request coordinator owns admission, authorization, deadline/cancellation and response completion for each Axum method handler and the routing fallbacks. The selected policy/runtime is bound to the method router at construction; `MatchedPath` is used only for sanitized tracing. Axum remains responsible for path/method matching, HEAD, nesting and protocol routing behavior; APIKit does not implement a second router or resolve security policy from URL text. Built-in health routes and unmatched-path/method fallbacks use the application budget; only a matched endpoint adds its profile/endpoint budgets and access checks.
 
 ADR 0017 shares that private immutable runtime through `Arc<RequestRuntime>` so

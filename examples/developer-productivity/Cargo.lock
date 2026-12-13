@@ -18,6 +18,7 @@ dependencies = [
  "axum",
  "base64",
  "http-body",
+ "http-body-util",
  "httpdate",
  "libsqlite3-sys",
  "pin-project-lite",

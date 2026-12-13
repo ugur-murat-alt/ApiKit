@@ -5,6 +5,8 @@ extern crate self as apikit;
 
 mod app;
 pub mod auth;
+#[cfg(feature = "byte-streams")]
+pub mod byte_streams;
 mod composition;
 pub mod configuration;
 mod contract;

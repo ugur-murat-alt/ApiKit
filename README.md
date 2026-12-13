@@ -14,7 +14,9 @@ yayımlanmamış API'ler ve örnekler gerekirse yeniden tasarlanabilir; eski API
 korumak geliştirmeyi sınırlamaz. [ADR 0035](docs/adr/0035-product-evolution-and-data-flows.md)
 tam kullanıcı/ajan akışları, ham byte/canlı veri, sıkıştırma ve opsiyonel payload
 şifrelemesini mevcut sahiplik modeli üzerinden planlar. Bu yeni yetenekler
-uygulanmış değildir; mevcut WS binary mesajları reddeder, SSE metinseldir.
+tamamlanmış değildir; mevcut WS binary mesajları reddeder, SSE metinseldir.
+Opsiyonel `byte-streams` HTTP adayının kapsamı ve doğrulanmamış testleri
+[E2 kaydında](docs/E2-BYTE-STREAMS.md) açıkça ayrılmıştır.
 Sayısal hedefler, güvenlik/veri bütünlüğü ve gerçek doğrulama gereksinimleri korunur.
 
 PR #38 sonrası tüketici sadeleştirmesi: `Endpoint::map_contract` mevcut sözleşmeyi

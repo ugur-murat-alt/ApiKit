@@ -621,6 +621,28 @@ async fn manage(
         }
         // Dropping an uncommitted marker cancels any reserved transport worker.
     }
+    // Only explicitly managed byte responses opt into the credential timer.
+    // Existing native gRPC and ordinary HTTP response semantics remain distinct.
+    #[cfg(any(feature = "grpc", feature = "byte-streams"))]
+    let body_expiry = {
+        let mut credential_bound = false;
+        #[cfg(feature = "grpc")]
+        {
+            credential_bound |= runtime.grpc.is_some();
+        }
+        #[cfg(feature = "byte-streams")]
+        {
+            credential_bound |= response
+                .extensions_mut()
+                .remove::<crate::byte_streams::ManagedByteResponse>()
+                .is_some();
+        }
+        if credential_bound {
+            principal_expiry
+        } else {
+            None
+        }
+    };
     // An already failed dispatch must still deliver its bounded problem body.
     // HEAD and known-empty responses have no application body lifetime to own.
     Ok(if outcome != "completed" {
@@ -643,24 +665,21 @@ async fn manage(
                 done: false,
                 finish_on_drop: is_head,
                 protocol: {
-                    #[cfg(feature = "grpc")]
+                    #[cfg(any(feature = "grpc", feature = "byte-streams"))]
                     {
                         BodyProtocol {
+                            #[cfg(feature = "grpc")]
                             grpc: runtime.grpc.is_some(),
-                            credential_expiry: if runtime.grpc.is_some() {
-                                principal_expiry.map(|expiry| {
-                                    Box::pin(tokio::time::sleep(
-                                        expiry
-                                            .duration_since(std::time::SystemTime::now())
-                                            .unwrap_or_default(),
-                                    ))
-                                })
-                            } else {
-                                None
-                            },
+                            credential_expiry: body_expiry.map(|expiry| {
+                                Box::pin(tokio::time::sleep(
+                                    expiry
+                                        .duration_since(std::time::SystemTime::now())
+                                        .unwrap_or_default(),
+                                ))
+                            }),
                         }
                     }
-                    #[cfg(not(feature = "grpc"))]
+                    #[cfg(not(any(feature = "grpc", feature = "byte-streams")))]
                     {
                         BodyProtocol
                     }
@@ -932,14 +951,15 @@ impl RequestControl {
     }
 }
 
-#[cfg(feature = "grpc")]
+#[cfg(any(feature = "grpc", feature = "byte-streams"))]
 struct BodyProtocol {
+    #[cfg(feature = "grpc")]
     grpc: bool,
     credential_expiry: Option<Pin<Box<tokio::time::Sleep>>>,
 }
 
-// No protocol field storage or work in a binary without the optional feature.
-#[cfg(not(feature = "grpc"))]
+// No protocol field storage or work without either optional feature.
+#[cfg(not(any(feature = "grpc", feature = "byte-streams")))]
 struct BodyProtocol;
 
 pin_project! {
@@ -980,7 +1000,7 @@ impl ManagedBody {
         register: bool,
     ) -> Option<(&'static str, std::io::ErrorKind)> {
         let mut this = self.project();
-        #[cfg(feature = "grpc")]
+        #[cfg(any(feature = "grpc", feature = "byte-streams"))]
         if let Some(expiry) = this.protocol.credential_expiry.as_mut() {
             if expiry.as_mut().poll(cx).is_ready() {
                 return Some(("credentials_expired", std::io::ErrorKind::PermissionDenied));
