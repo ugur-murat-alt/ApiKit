@@ -202,6 +202,7 @@ def main():
                     report["phase"] = "offline_canonical_contracts"
                     report["canonical_cli"] = offline_contracts(environment, args.apikit_bin)
                 if args.client == "browser":
+                    report["phase"] = "browser_preflight"
                     try:
                         from playwright.sync_api import sync_playwright
                     except ImportError as error:
@@ -221,9 +222,20 @@ def main():
                         assert page.text_content("#state") == "passed"
                         page.close()
                     except Exception as error:
+                        # This probe precedes provider/database setup and all
+                        # credentials. Preserve bounded launcher diagnostics so
+                        # a missing sandbox is distinguishable from a missing
+                        # executable; never print later authenticated traffic.
+                        report["browser_preflight_failure"] = {
+                            "type": type(error).__name__,
+                            "detail": str(error)[-4096:],
+                            "sandbox_required": True,
+                        }
                         raise Blocked("real Chromium execution unavailable") from error
                     report["browser_verified"] = True
                     report["browser_version"] = browser.version
+                    if args.chromium_executable:
+                        report["browser_executable_sha256"] = binary_sha256(args.chromium_executable)
                 report["phase"] = "postgres"
                 environment.setup_postgres()
                 report["phase"] = "keycloak"

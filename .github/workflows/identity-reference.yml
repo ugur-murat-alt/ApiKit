@@ -93,7 +93,11 @@ jobs:
           sudo apt-get install --yes postgresql openssl
           python3 -m venv "$RUNNER_TEMP/e1-tools"
           "$RUNNER_TEMP/e1-tools/bin/pip" install playwright==1.62.0
-          "$RUNNER_TEMP/e1-tools/bin/python" -m playwright install --with-deps chromium
+          # The runner's packaged Chrome has Ubuntu's supported AppArmor
+          # profile. Keep Chromium sandboxing on; do not relax host policy for
+          # a downloaded headless-shell executable in a user cache directory.
+          test -x /opt/google/chrome/chrome
+          /opt/google/chrome/chrome --version
           pg_config --bindir > "$RUNNER_TEMP/e1-postgres-bin"
       - name: Download and verify the pinned real Keycloak distribution
         run: |
@@ -116,6 +120,7 @@ jobs:
         run: |
           "$RUNNER_TEMP/e1-tools/bin/python" examples/identity-workflow/scripts/run_acceptance.py \
             --allow-write --client browser \
+            --chromium-executable /opt/google/chrome/chrome \
             --apikit-bin target/identity/debug/identity-apikit \
             --axum-bin target/identity/debug/identity-axum \
             --fixture-bin target/identity/debug/identity-fixture \

@@ -46,7 +46,7 @@ jobs:
         run: |
           python3 scripts/test_developer_productivity_measurement.py
           python3 scripts/test_productivity_experiments.py
-          python3 scripts/measure-developer-productivity.py --check examples/developer-productivity/measurements/consumer-cost-e1-context.json
+          python3 scripts/measure-developer-productivity.py --check examples/developer-productivity/measurements/consumer-cost-e1-controller.json
           cargo fmt --manifest-path examples/developer-productivity/Cargo.toml --all --check
           cargo update --manifest-path examples/developer-productivity/Cargo.toml --workspace --locked
       # A correction artifact never turns a failed gate green. Downstream jobs

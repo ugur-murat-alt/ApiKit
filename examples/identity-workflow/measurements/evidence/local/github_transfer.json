@@ -1,0 +1,29 @@
+{
+  "transport": "Connected GitHub Git Data; normal fast-forward with expected SHA and force=false",
+  "native_git_push": "unavailable: no local write credentials",
+  "previous_remote_head": "c947fa4094b58e4ee1238bb7c8a4d44fad4207ce",
+  "branch": "feat/e1-identity-workflow",
+  "commits": [
+    {
+      "local_sha": "0809dbd3fa5282002c9d3a6785e056c91f1da1da",
+      "remote_sha": "a67dec8822c5781c8f0b103959c9ca0b30597946",
+      "tree_sha": "e19dc7476abb5412adcbf3405d17baa064d13793",
+      "remote_parent": "c947fa4094b58e4ee1238bb7c8a4d44fad4207ce",
+      "original_local_commit_object": "tree e19dc7476abb5412adcbf3405d17baa064d13793\nparent c947fa4094b58e4ee1238bb7c8a4d44fad4207ce\nauthor Codex <codex@openai.com> 1797196847 +0300\ncommitter Codex <codex@openai.com> 1797196847 +0300\n\nfeat(identity): implement matched Keycloak session workflow and acceptance\n"
+    },
+    {
+      "local_sha": "139ae02cf4e130211bdce3631bf10cc6a678cdfe",
+      "remote_sha": "15315ae748319f5291f8a901ecf484c149890466",
+      "tree_sha": "e9ca2948ba78ef2eae4ef13dfe8f3b721207adde",
+      "remote_parent": "a67dec8822c5781c8f0b103959c9ca0b30597946",
+      "original_local_commit_object": "tree e9ca2948ba78ef2eae4ef13dfe8f3b721207adde\nparent 0809dbd3fa5282002c9d3a6785e056c91f1da1da\nauthor Codex <codex@openai.com> 1797197280 +0300\ncommitter Codex <codex@openai.com> 1797197280 +0300\n\nci(identity): retain strict API comparison with exact unpublished disposition\n"
+    }
+  ],
+  "workspace_alignment": {
+    "operation": "local reset --keep after byte-identical tree check",
+    "tracked_diff_preserved": true,
+    "untracked_files_preserved": true,
+    "remote_history_rewritten": false,
+    "source_baseline_reproducible_from_original_commit_object_and_shared_tree": true
+  }
+}

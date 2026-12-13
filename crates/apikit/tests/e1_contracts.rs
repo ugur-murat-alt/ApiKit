@@ -408,6 +408,10 @@ async fn csrf_uses_only_the_combined_hook_and_denied_responses_are_not_stored() 
 
 #[tokio::test]
 async fn authentication_precedes_csrf_but_adapters_cannot_skip_the_declared_shape() {
+    async fn denied_request() -> StatusCode {
+        panic!("denied request reached handler")
+    }
+
     let running = Api::new("authentication before csrf")
         .authenticator(FixtureVerifier {
             omit_csrf_check: true,
@@ -418,7 +422,7 @@ async fn authentication_precedes_csrf_but_adapters_cannot_skip_the_declared_shap
                 HttpMethod::Post,
                 Contract::default().csrf(CSRF).private_no_store(),
             ),
-            || async { panic!("denied request reached handler") },
+            denied_request,
         )
         .build()
         .await
@@ -756,6 +760,14 @@ async fn sealed_context_avoids_second_authentication_and_keeps_managed_deadline(
 
 #[tokio::test]
 async fn missing_wrong_or_public_authenticated_context_fails_safely() {
+    async fn missing_context(_: AuthenticatedContext<String>) -> StatusCode {
+        panic!("missing or wrong type reached handler")
+    }
+
+    async fn public_context(_: AuthenticatedContext<String>) -> StatusCode {
+        panic!("public route fabricated trusted context")
+    }
+
     for payload in [false, true] {
         let running = Api::new("wrong context type")
             .authenticator(ContextVerifier {
@@ -767,9 +779,7 @@ async fn missing_wrong_or_public_authenticated_context_fails_safely() {
                     HttpMethod::Get,
                     Contract::default().requires_authenticated_context(),
                 ),
-                |_: AuthenticatedContext<String>| async {
-                    panic!("missing or wrong type reached handler")
-                },
+                missing_context,
             )
             .build()
             .await
@@ -791,9 +801,7 @@ async fn missing_wrong_or_public_authenticated_context_fails_safely() {
     let running = Api::new("raw public context")
         .route(
             Endpoint::new(HttpMethod::Get, "/", Access::Public, 200),
-            |_: AuthenticatedContext<String>| async {
-                panic!("public route fabricated trusted context")
-            },
+            public_context,
         )
         .build()
         .await
