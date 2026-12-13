@@ -1,5 +1,9 @@
 use crate::trace_context::TraceContext;
-use std::future::Future;
+use std::{
+    future::{poll_fn, Future},
+    pin::pin,
+    task::Poll,
+};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
@@ -63,12 +67,32 @@ impl OperationContext {
     }
 
     pub async fn run<T>(&self, future: impl Future<Output = T>) -> Result<T, OperationError> {
+        // Local providers and already-ready operations need no timer or
+        // cancellation waiter. Poll once under the same budget, then perform
+        // the ordinary completion check before exposing even an immediate
+        // result. Keep the future pinned if it needs to wait: neither this
+        // probe nor the slow path restarts the operation or renews its deadline.
+        let mut future = pin!(future);
+        let first = poll_fn(|cx| {
+            self.check()?;
+            // Respect the native select! cooperative boundary. Restore its
+            // temporary charge before polling the operation, so this check
+            // cannot reset any budget consumed by the operation itself.
+            drop(std::task::ready!(tokio::task::coop::poll_proceed(cx)));
+            Poll::Ready(Ok(future.as_mut().poll(cx)))
+        })
+        .await?;
+        if let Poll::Ready(result) = first {
+            self.check()?;
+            return Ok(result);
+        }
+        // A first poll may itself cancel the operation or consume its budget.
         self.check()?;
         tokio::select! {
             biased;
             _ = self.cancellation.cancelled() => Err(OperationError::Cancelled),
             _ = tokio::time::sleep_until(self.deadline) => Err(OperationError::Deadline),
-            result = future => {
+            result = future.as_mut() => {
                 self.check()?;
                 Ok(result)
             }

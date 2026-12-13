@@ -2,6 +2,17 @@
 
 **Current product targets:** [PRODUCT-TARGETS.md](docs/PRODUCT-TARGETS.md) defines the minimum 20% recurring consumer-infrastructure reduction for applicable comparable workloads, productivity and performance target levels, comparison lanes and evidence requirements. It supersedes the old 80% hypothesis for future assessment; historical records and CI gates remain intact. APIKit's own source size is not a reduction target.
 
+## Verified performance gaps after PR #38
+
+[ADR 0032](docs/adr/0032-verified-performance-gaps.md) addresses measured
+request bookkeeping, inactive optional state, linked worker code and outbox
+producer round trips. The [evidence record](docs/performance/verified-gaps-pr38/README.md)
+and [scoped target inventory](docs/verification/verified-gaps-pr38-targets.json)
+retain direct-Axum, prior-main, disabled, enabled-unused and active comparisons.
+The 20% RSS and 15% CPU primary limits and all advanced targets remain unchanged.
+Implementation, local numerical acceptance and production acceptance are
+separate; this increment closes no roadmap phase.
+
 ## Integration of PRs #35, #36 and #37
 
 The [combined candidate](docs/INTEGRATION-PRS-35-36-37.md) composes ADRs

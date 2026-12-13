@@ -4,6 +4,17 @@ This document describes the integrated code. Verification of a particular revisi
 
 ## Layers and public boundaries
 
+ADR 0032 keeps these owners while reducing measured cost. Immediately ready
+operations complete before waiters are registered; pending operations keep the
+same pinned future and absolute budget. Optional request-state boxes exist only
+on selected branches. Explicit health/jobs/events setters retain typed worker
+entry points, so unused startup branches need not link their worker machinery.
+Shutdown and Drop use one cleanup-worker type, still independent of a dropped
+waiter. PostgreSQL outbox insert/quota work shares one statement after the
+existing namespace lock and fresh duplicate lookup. See
+[the decision](adr/0032-verified-performance-gaps.md) for tradeoffs and preserved
+security, ownership and uncertain-outcome semantics.
+
 ADR 0026 adds optional transactional outbox contracts and a native PostgreSQL
 adapter over the existing SQLx pool. Business SQL and typed event staging share
 the existing transaction owner; namespace quotas, leases, scope-bound fencing,

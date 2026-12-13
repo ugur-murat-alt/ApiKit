@@ -1,5 +1,16 @@
 # Performance baseline and measurement contract
 
+## Verified gaps after PR #38 — ADR 0032
+
+[ADR 0032](adr/0032-verified-performance-gaps.md) targets the measured public
+RSS, authentication CPU, unused-feature state and PostgreSQL producer costs.
+The [candidate evidence](performance/verified-gaps-pr38/README.md) separates
+direct-Axum overhead from prior-main change, repeated allocation, disabled
+controls and native outbox phases. Its [scoped target inventory](verification/verified-gaps-pr38-targets.json)
+is additive to the unchanged historical combined inventory. A smaller future,
+linked binary or instruction count does not itself close a CPU/RSS target.
+Primary and advanced limits, failed attempts and uncertain results are retained.
+
 ## Combined PR #35 / #36 / #37 evidence
 
 The [combined-candidate measurement record](performance/integration-pr-35-36-37/README.md)

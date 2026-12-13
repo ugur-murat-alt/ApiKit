@@ -1,5 +1,21 @@
 # Feature inventory
 
+## Verified performance gaps after PR #38 (ADR 0032)
+
+Ready operations avoid registering unused timer/cancellation waiters; pending
+work keeps its original pinned future, deadline and cancellation. Public
+requests no longer carry the largest inactive auth/traffic/schema future state.
+Health, job and event workers install their private entry point only through
+the existing explicit builders. Fallback and cleanup code share concrete types
+without changing their policies or owners. PostgreSQL new-event insert and
+quota accounting share one statement inside the existing business transaction;
+namespace serialization and the post-lock duplicate snapshot remain separate.
+
+No public feature or dependency is added. [ADR 0032](adr/0032-verified-performance-gaps.md),
+[performance evidence](performance/verified-gaps-pr38/README.md) and the
+[target inventory](verification/verified-gaps-pr38-targets.json) distinguish
+verified behavior from numerical targets that remain open.
+
 ## Combined PR #35 / #36 / #37 integration
 
 The ergonomic typed APIs, shared immutable runtime state and production

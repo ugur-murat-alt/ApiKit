@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "target_set_version": "product-targets-2026-12-11-v1",
+  "target_evaluation_schema_version": 1,
+  "assessment_scope": "Additive performance-gap follow-up; the full106-objective integration inventory remains a historical snapshot, not reclassified as candidate acceptance.",
+  "baseline_full_inventory": {
+    "path": "docs/verification/integration-pr-35-36-37-targets.json",
+    "sha256": "e483f06a6308c42f2c93d3193ce3cf1ab3f2b9f4ca25d38738689b46fdfabddb",
+    "objective_count": 106
+  },
+  "candidate": {
+    "baseline_revision": "88d72022b2ab9764522ee0535f8651936162c27e",
+    "product_source_sha256": "26c40f0ffeb02268fc51df5432a091fd9a8faa2e300729b5b52046e79385e7c1"
+  },
+  "numeric_thresholds_unchanged": true,
+  "status": "unverified",
+  "whole_product_acceptance": "unverified",
+  "production_acceptance": "unverified",
+  "release_authorized": false,
+  "objectives": [
+    {
+      "id": "runtime.throughput",
+      "objective": "Successful complete-response throughput loss",
+      "status": "unverified",
+      "scope": "ADR0032 frozen candidate; complete paired collection pending at draft checkpoint",
+      "previous_assessment": {
+        "source": "docs/verification/integration-pr-35-36-37-targets.json",
+        "status": "inconclusive"
+      },
+      "reason": "Implementation and exploratory single-process profiles do not establish numerical acceptance."
+    },
+    {
+      "id": "runtime.p50",
+      "objective": "P50 complete-response latency increase",
+      "status": "unverified",
+      "scope": "ADR0032 frozen candidate; complete paired collection pending at draft checkpoint",
+      "previous_assessment": {
+        "source": "docs/verification/integration-pr-35-36-37-targets.json",
+        "status": "inconclusive"
+      },
+      "reason": "Implementation and exploratory single-process profiles do not establish numerical acceptance."
+    },
+    {
+      "id": "runtime.p99",
+      "objective": "P99 complete-response latency increase",
+      "status": "unverified",
+      "scope": "ADR0032 frozen candidate; complete paired collection pending at draft checkpoint",
+      "previous_assessment": {
+        "source": "docs/verification/integration-pr-35-36-37-targets.json",
+        "status": "inconclusive"
+      },
+      "reason": "Implementation and exploratory single-process profiles do not establish numerical acceptance."
+    },
+    {
+      "id": "runtime.server_cpu",
+      "objective": "Server CPU per successful completed request increase",
+      "status": "unverified",
+      "scope": "ADR0032 frozen candidate; complete paired collection pending at draft checkpoint",
+      "previous_assessment": {
+        "source": "docs/verification/integration-pr-35-36-37-targets.json",
+        "status": "missed"
+      },
+      "reason": "Implementation and exploratory single-process profiles do not establish numerical acceptance."
+    },
+    {
+      "id": "runtime.peak_rss",
+      "objective": "Sampled peak server RSS increase",
+      "status": "unverified",
+      "scope": "ADR0032 frozen candidate; complete paired collection pending at draft checkpoint",
+      "previous_assessment": {
+        "source": "docs/verification/integration-pr-35-36-37-targets.json",
+        "status": "missed"
+      },
+      "reason": "Implementation and exploratory single-process profiles do not establish numerical acceptance."
+    },
+    {
+      "id": "runtime.allocation_count",
+      "objective": "Allocations per successful completed request increase",
+      "status": "unverified",
+      "scope": "ADR0032 frozen candidate; complete paired collection pending at draft checkpoint",
+      "previous_assessment": {
+        "source": "docs/verification/integration-pr-35-36-37-targets.json",
+        "status": "unverified"
+      },
+      "reason": "Implementation and exploratory single-process profiles do not establish numerical acceptance."
+    },
+    {
+      "id": "runtime.disabled_work",
+      "objective": "No measurable additional runtime work from disabled optional modules",
+      "status": "unverified",
+      "scope": "ADR0032 frozen candidate; complete paired collection pending at draft checkpoint",
+      "previous_assessment": {
+        "source": "docs/verification/integration-pr-35-36-37-targets.json",
+        "status": "unverified"
+      },
+      "reason": "Implementation and exploratory single-process profiles do not establish numerical acceptance."
+    }
+  ],
+  "measurement_record": "docs/performance/verified-gaps-pr38/README.md",
+  "known_blockers": [
+    "Definitive paired timing/allocation/disabled controls pending at this draft checkpoint.",
+    "Public RSS primary limit remains open; exploratory reduction is not acceptance.",
+    "Shared-host tests do not establish production performance or capacity."
+  ]
+}

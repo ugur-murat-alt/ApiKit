@@ -272,6 +272,149 @@ async fn postgres_outbox_duplicate_is_immutable_and_capacity_is_transactional() 
 
 #[tokio::test]
 #[ignore = "requires explicitly provisioned isolated PostgreSQL service"]
+async fn postgres_outbox_waiting_producer_observes_commit_rollback_and_quota() {
+    for (commit_first, duplicate, expected) in [
+        (true, true, Ok(StageReceipt::AlreadyStaged)),
+        (false, true, Ok(StageReceipt::Staged)),
+        (true, false, Err(OutboxError::Capacity)),
+    ] {
+        let fixture = Fixture::new(1).await;
+        let value = record(1, retry(3));
+        let mut first = fixture.pool.begin().await.unwrap();
+        let first_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *first)
+            .await
+            .unwrap();
+        assert_eq!(
+            fixture
+                .store
+                .stage(&mut first, &context(), &value)
+                .await
+                .unwrap(),
+            StageReceipt::Staged
+        );
+
+        let mut second = fixture.pool.begin().await.unwrap();
+        let second_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *second)
+            .await
+            .unwrap();
+        let second_value = if duplicate {
+            value.clone()
+        } else {
+            record(2, retry(3))
+        };
+        let second_store = fixture.reopen();
+        let waiter = tokio::spawn(async move {
+            let result = second_store
+                .stage(&mut second, &context(), &second_value)
+                .await;
+            if result.is_ok() {
+                second.commit().await.unwrap();
+            } else {
+                second.rollback().await.unwrap();
+            }
+            result
+        });
+        // Observe the actual database lock wait before resolving the first
+        // transaction; a sleep alone would not exercise post-wait visibility.
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let blocked: bool =
+                    sqlx::query_scalar("SELECT $2 = ANY(pg_catalog.pg_blocking_pids($1))")
+                        .bind(second_pid)
+                        .bind(first_pid)
+                        .fetch_one(fixture.pool.as_ref())
+                        .await
+                        .unwrap();
+                if blocked {
+                    break;
+                }
+                assert!(
+                    !waiter.is_finished(),
+                    "staging must wait for the namespace lock"
+                );
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("second producer must reach the owned namespace lock");
+        if commit_first {
+            first.commit().await.unwrap();
+        } else {
+            first.rollback().await.unwrap();
+        }
+        assert_eq!(waiter.await.unwrap(), expected);
+        let counts: (i64, i64) = sqlx::query_as(
+            "SELECT retained_records, (SELECT count(*) FROM apikit_outbox_records_v1 WHERE namespace=$1) FROM apikit_outbox_namespaces_v1 WHERE namespace=$1",
+        )
+        .bind(&fixture.namespace)
+        .fetch_one(fixture.pool.as_ref())
+        .await
+        .unwrap();
+        assert_eq!(counts, (1, 1));
+        assert!(fixture
+            .store
+            .get(&context(), value.key())
+            .await
+            .unwrap()
+            .is_some());
+        fixture.close().await;
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires explicitly provisioned isolated PostgreSQL service"]
+async fn postgres_outbox_quota_write_failure_rolls_back_business_and_event() {
+    let fixture = Fixture::new(1).await;
+    // Fail the quota half of the combined write in this owned schema only.
+    sqlx::raw_sql(
+        "CREATE FUNCTION reject_outbox_quota() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'owned quota failure'; END $$;
+         CREATE TRIGGER reject_outbox_quota BEFORE UPDATE OF retained_records ON apikit_outbox_namespaces_v1 FOR EACH ROW EXECUTE FUNCTION reject_outbox_quota()",
+    )
+    .execute(fixture.pool.as_ref())
+    .await
+    .unwrap();
+    let value = record(1, retry(3));
+    let mut transaction = fixture.pool.begin().await.unwrap();
+    sqlx::query("INSERT INTO business_rows VALUES (1)")
+        .execute(&mut *transaction)
+        .await
+        .unwrap();
+    assert_eq!(
+        fixture
+            .store
+            .stage(&mut transaction, &context(), &value)
+            .await,
+        Err(OutboxError::Storage)
+    );
+    transaction.rollback().await.unwrap();
+    let counts: (i64, i64, i64) = sqlx::query_as(
+        "SELECT retained_records, (SELECT count(*) FROM apikit_outbox_records_v1 WHERE namespace=$1), (SELECT count(*) FROM business_rows) FROM apikit_outbox_namespaces_v1 WHERE namespace=$1",
+    )
+    .bind(&fixture.namespace)
+    .fetch_one(fixture.pool.as_ref())
+    .await
+    .unwrap();
+    assert_eq!(counts, (0, 0, 0));
+    sqlx::query("DROP TRIGGER reject_outbox_quota ON apikit_outbox_namespaces_v1")
+        .execute(fixture.pool.as_ref())
+        .await
+        .unwrap();
+    fixture.insert(&value).await;
+    let counts: (i64, i64) = sqlx::query_as(
+        "SELECT retained_records, (SELECT count(*) FROM apikit_outbox_records_v1 WHERE namespace=$1) FROM apikit_outbox_namespaces_v1 WHERE namespace=$1",
+    )
+    .bind(&fixture.namespace)
+    .fetch_one(fixture.pool.as_ref())
+    .await
+    .unwrap();
+    assert_eq!(counts, (1, 1));
+    fixture.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires explicitly provisioned isolated PostgreSQL service"]
 async fn postgres_outbox_concurrent_claims_are_disjoint_and_bounded() {
     let fixture = Fixture::new(8).await;
     for index in 0..4 {

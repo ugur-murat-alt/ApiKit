@@ -115,6 +115,14 @@ unchanged; local executed results are distinct from hosted CI or release approva
 
 ## 2. Runtime performance and resource efficiency
 
+The post-PR-38 [ADR 0032 evidence](performance/verified-gaps-pr38/README.md)
+and [scoped inventory](verification/verified-gaps-pr38-targets.json) assess
+confirmed gaps against the same target identifiers and numeric limits below.
+Repeated allocations, excluded-module controls and startup/idle observations
+have their own scope; an all-feature unused executable is not disabled-module
+evidence. The preceding combined report remains historical and is not relabelled
+as a result of this candidate.
+
 Compare APIKit with an application using Axum/Tokio and the necessary mature
 dependencies directly, under matched **observable behavior and safety
 guarantees** for the workload. A separate comparison against the preceding

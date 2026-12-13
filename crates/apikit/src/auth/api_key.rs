@@ -14,7 +14,7 @@ use crate::{
 use async_trait::async_trait;
 use axum::http::{HeaderMap, HeaderName};
 use sha2::{Digest, Sha256};
-use std::{fmt, sync::Arc, time::SystemTime};
+use std::{fmt, sync::Arc};
 use subtle::ConstantTimeEq;
 
 const MAX_CREDENTIALS: usize = 64;
@@ -168,9 +168,9 @@ impl Authenticator for ApiKeyAuthenticator {
         }
         let principal =
             &self.credentials[matched.ok_or(AuthenticationError::InvalidCredentials)?].principal;
-        if !principal.is_current_at(SystemTime::now()) {
-            return Err(AuthenticationError::InvalidCredentials);
-        }
+        principal
+            .check_validity()
+            .map_err(|_| AuthenticationError::InvalidCredentials)?;
         Ok(principal.clone())
     }
 }

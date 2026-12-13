@@ -1,5 +1,15 @@
 # APIKit verification
 
+## Verified performance gaps after PR #38 — ADR 0032
+
+The [candidate record](docs/performance/verified-gaps-pr38/README.md) binds
+execution to merged PR #38 and the measured product-source digest. It retains
+local correctness, numerical results and failed attempts separately from
+current-head hosted/platform checks. [The scoped target inventory](docs/verification/verified-gaps-pr38-targets.json)
+does not overwrite the historical 106-objective integration snapshot below.
+No numerical target, production gate or release is accepted from an exploratory
+profile or a successful functional test alone.
+
 ## Combined PR #35 / #36 / #37 candidate
 
 The [integration record](docs/INTEGRATION-PRS-35-36-37.md) is the current

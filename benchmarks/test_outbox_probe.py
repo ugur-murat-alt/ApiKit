@@ -82,6 +82,42 @@ class OutboxProbeTests(unittest.TestCase):
             self.assertTrue((directory / "stdout.json").exists())
             self.assertTrue((directory / "stderr.log").exists())
 
+    def test_phase_effects_normalize_completed_work_and_keep_separate_pairs(self):
+        reference = [{"trial": trial, "completed_operations": 2,
+                      "ns_per_completed_operation": 1000,
+                      "measured_phase_wall_ns": dict.fromkeys(probe.PHASES, 100)}
+                     for trial in range(6)]
+        candidate = [{"trial": trial, "completed_operations": 4,
+                      "ns_per_completed_operation": 900,
+                      "measured_phase_wall_ns": dict.fromkeys(probe.PHASES, 160)}
+                     for trial in reversed(range(6))]
+        candidate[0]["measured_phase_wall_ns"]["settlement"] = 320
+        result = probe.paired_phase_effects(reference, candidate)
+        self.assertEqual(set(result), set(probe.PHASES))
+        for phase in probe.PHASES:
+            effect = result[phase]["effect"]
+            self.assertEqual(result[phase]["status"], "measured")
+            self.assertEqual(effect["paired_trials"], 6)
+            self.assertAlmostEqual(effect["median_percent_change"], -20)
+            if phase == "settlement":
+                self.assertAlmostEqual(effect["trial_percent_changes"][-1], 60)
+            else:
+                for bound in effect["ci_percent"]:
+                    self.assertAlmostEqual(bound, -20)
+
+    def test_zero_phase_remains_unknown_and_incomplete_pairs_are_rejected(self):
+        reference = [{"trial": trial, "completed_operations": 2,
+                      "ns_per_completed_operation": 1000,
+                      "measured_phase_wall_ns": dict.fromkeys(probe.PHASES, 100)}
+                     for trial in range(6)]
+        candidate = copy.deepcopy(reference)
+        candidate[0]["measured_phase_wall_ns"][probe.PHASES[0]] = 0
+        result = probe.paired_phase_effects(reference, candidate)
+        self.assertEqual(result[probe.PHASES[0]]["status"], "unresolved_zero_duration")
+        self.assertIsNone(result[probe.PHASES[0]]["effect"])
+        with self.assertRaises(ValueError):
+            probe.paired_phase_effects(reference, candidate[:-1])
+
 
 if __name__ == "__main__":
     unittest.main()
