@@ -382,7 +382,7 @@ Python assertions enabled (`-O`, `-OO` and `PYTHONOPTIMIZE` are rejected). Nativ
 Windows fixture execution is not claimed; the library's Windows gates remain
 separate.
 
-The fixture runs the 13 outbox service cases, five SQL-fixture cases and existing
+The fixture runs the 16 outbox service cases, five SQL-fixture cases and existing
 CLI verification. During the recovery case it immediately stops its own
 PostgreSQL process and restarts the same data directory with `fsync`,
 `synchronous_commit` and `full_page_writes` enabled. The test checks changed
@@ -391,6 +391,17 @@ settlement rejection. Tests run serially around this interruption. Missing or
 skipped required tests, a missing restart handshake, schema residue or failed
 cleanup produce a nonzero exit. `report.json` and retained logs distinguish
 test results, process restart and cleanup; previous output is never overwritten.
+
+Three additional required cases exercise application/worker process death.
+The real APIKit router runs a POST inside a child process that is killed before
+or after native commit; a separate connection reconciles business and outbox
+rows together. Another supervised worker is killed after the receiver commits
+its durable inbox and business effect but before acknowledgement. An
+independently restarted worker verifies the same delivery identity and payload,
+one committed effect, advanced fencing and rejected stale settlement. With
+unknown retry disabled, the row remains unknown across restart. The receiver
+fixture shares the owned PostgreSQL database; it does not certify an external
+receiver, network response delivery or exactly-once delivery.
 
 The parent owns bounded process stop/start and final cleanup, including failed
 test runs. Timeout/interruption cleanup signals each command's owned process

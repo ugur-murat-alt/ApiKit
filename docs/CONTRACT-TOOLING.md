@@ -91,10 +91,15 @@ Missing tools cannot become success. Tool stderr is bounded and not echoed into
 machine output; tool errors use stable codes. Successful oasdiff reports retain
 structured findings for inspection.
 
-Documents are capped at 8 MiB and each captured child stream at 1 MiB. Version
-probing and tool work share one absolute deadline (default 60 seconds for diff,
+Documents are capped at 8 MiB and each captured child stream at 1 MiB. Document
+preparation, durable temporary-file writes, version probing and tool work share
+one absolute deadline (default 60 seconds for diff,
 120 seconds for generation; `--timeout-ms` accepts 1..=600000). No shell command
-string is built. Child stdin is closed; timeout/error triggers termination and
+string is built. An already expired budget is rejected before resolving or
+starting another child, including after file preparation or the version probe.
+Successful collected output must also be observed within that same deadline;
+Tokio's ready-first timeout polling cannot turn a late result into success.
+Child stdin is closed; timeout/error triggers termination and
 bounded reaping, and future cancellation uses Tokio's kill-on-drop. Arbitrary
 descendant cleanup is not promised: choose direct binaries or process-replacing
 wrappers. External generators are trusted developer tools; generated output size
@@ -107,7 +112,12 @@ and filesystem effects of a deliberately substituted executable are not sandboxe
 1. Export the real quickstart registry and compare the committed snapshot.
 2. Obtain the base branch's snapshot; for first adoption only, build and export
    the actual base application. Compare base to candidate with pinned oasdiff.
-3. Run real-tool unchanged/additive/removed-route gate cases.
+3. Run real-tool unchanged/additive/removed-route gate cases, plus native process
+   fixtures requiring the exact empty-findings, native-tool-failure,
+   malformed-report and wrong-version errors. These use the existing command
+   budget; the synchronous classification tests do not race filesystem/process
+   scheduling against an unrelated one-second test deadline. Separate native
+   child tests retain the short deadline and output-limit assertions (ADR 0034).
 4. Generate both clients directly from the candidate registry.
 5. Compile both SDKs and typed client acceptance tests.
 6. Start an owned, disposable quickstart on loopback, then exercise GET/list,

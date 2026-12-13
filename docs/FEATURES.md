@@ -1,5 +1,23 @@
 # Feature inventory
 
+## Production reliability after PR #38 (ADR 0034)
+
+The CLI's private semantic classifiers retain report-v1/error behavior without
+making their unit tests depend on filesystem/process timing. An expired command
+budget now prevents another child from starting or late collected output from
+being accepted; the existing deadline/output limits and actual native
+compatibility gate remain enforced. Native WebSocket write timeouts retain
+their terminal `Backpressure` reason through escaped connection contexts.
+
+New owned HTTPS rotation/revocation, actual application/outbox-worker process
+death and durable receiver reconciliation, native S3 orphan-state, encrypted
+WS/SSE/gRPC and independent-process network-soak acceptance reuse the existing
+public extension points and runtime owners. They add no runtime integration,
+default feature, dependency, storage format or automatic cleanup/retry behavior.
+[ADR 0034](adr/0034-production-acceptance-recovery.md) records exact boundaries;
+the [production matrix](PRODUCTION-READINESS.md) and [verification ledger](../VERIFICATION.md)
+keep fixture evidence, deployment acceptance and release authority separate.
+
 ## Combined PR #35 / #36 / #37 integration
 
 The ergonomic typed APIs, shared immutable runtime state and production

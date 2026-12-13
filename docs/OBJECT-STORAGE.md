@@ -187,6 +187,16 @@ for crash/response-loss recovery. APIKit neither scans arbitrary buckets nor
 deletes unrelated multipart uploads. A local successful abort cannot prove
 that a concurrent remote completion never committed.
 
+The owned process-death acceptance independently observes an incomplete upload
+after killing its client, then opens a new APIKit journal. An empty journal's
+successful `cleanup_pending` does not remove or disprove that remote orphan.
+The fixture aborts only the independently verified exact object key and checks
+that a separate committed object's bytes survive. Its lifecycle import/export
+requires only the intended enabled multipart-abort rule and rejects additional
+expiration/transition rules. Rule readback, explicit native abort and actual
+age-triggered provider cleanup are distinct results; the last still requires
+provider/operator evidence over the configured lifecycle interval.
+
 `OutcomeUnknown` distinguishes a mutation whose result cannot be established
 after dispatch. Timeout/cancellation is not rollback; inspect the authoritative
 object/version and application state before deciding whether to retry. The
@@ -303,6 +313,11 @@ and requires explicit write opt-in:
 ```sh
 python3 scripts/run-object-storage-tests.py --allow-write --service garage
 ```
+
+Use `--output <new-or-empty-directory>` to retain reports and raw failure
+logs. The runner rejects missing/skipped required native tests, leftover
+objects/uploads and unsuccessful graceful service shutdown. Forced cleanup
+cannot turn a failed graceful exit into passing acceptance.
 
 `--service minio` retains the alternative native fixture. Every downloaded
 binary is checked against a repository-pinned SHA-256. For Garage 2.6.0 the

@@ -2,6 +2,26 @@
 
 **Current product targets:** [PRODUCT-TARGETS.md](docs/PRODUCT-TARGETS.md) defines the minimum 20% recurring consumer-infrastructure reduction for applicable comparable workloads, productivity and performance target levels, comparison lanes and evidence requirements. It supersedes the old 80% hypothesis for future assessment; historical records and CI gates remain intact. APIKit's own source size is not a reduction target.
 
+## Production acceptance after PR #38 (ADR 0034)
+
+The [current acceptance matrix](docs/PRODUCTION-READINESS.md) and
+[ADR 0034](docs/adr/0034-production-acceptance-recovery.md) extend existing
+capabilities with real HTTPS issuer/JWKS/secret and entitlement changes,
+application/outbox-worker process death with authoritative inbox reconciliation,
+native orphan multipart observation, encrypted WS/SSE/gRPC failure paths and a
+repeatable independent-process fixed-arrival soak with post-load accounting.
+The CLI compatibility classifier no longer depends on a one-second filesystem/
+process race; actual child deadlines and native compatibility checks remain.
+Expired tool output is rejected at completion, and native WebSocket write
+backpressure keeps its terminal reason through connection cleanup.
+
+Executed local results, failed attempts and selected-candidate CI remain
+separate in [VERIFICATION](VERIFICATION.md). Deployment identity/ingress/IAM,
+open-stream revocation, host/power-loss/HA acceptance, automatic provider
+lifecycle execution, production-duration independent-host soak and release
+decisions remain open. Persisted formats, public APIs, feature defaults, quality
+gates and numerical product targets are unchanged. No P0–P3 phase is closed.
+
 ## Integration of PRs #35, #36 and #37
 
 The [combined candidate](docs/INTEGRATION-PRS-35-36-37.md) composes ADRs
