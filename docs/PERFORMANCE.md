@@ -1,5 +1,12 @@
 # Performance baseline and measurement contract
 
+## Q1 after PR #42 — focused partial candidate
+
+The [Q1 candidate record](performance/q1-after-42/README.md) identifies an
+existing no-op schema-future allocation path and the focused source change.
+No new runtime campaign, numerical pass, or missing historical raw archive
+recovery is established. Keep all original evidence and acceptance gates.
+
 ## Verified gaps after PR #38 — ADR 0032
 
 [ADR 0032](adr/0032-verified-performance-gaps.md) records the measured-source
