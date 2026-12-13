@@ -2676,3 +2676,7 @@ and writes use the connected GitHub API. No fmt/check/test/clippy, service,
 MSRV, platform, contract/SDK, runtime or independent task cohort success is
 claimed here. The prior verification history is unchanged. Full E1
 acceptance remains open; see docs/E1-IDENTITY-ACCEPTANCE.md.
+
+### E1 context source accounting (partial, not E1 acceptance)
+
+The unchanged enterprise comparator has 1440 infrastructure lines; the APIKit application has 1120 (previously 1149), following the shared extractor change. The new source-only snapshots `code-volume-e1-context.json` and `consumer-cost-e1-context.json` retain the original classification. The changed file's SHA-256 and counts were recomputed against the exact source at `749478810ceeb53da807c7b614db50d153643bdc`; unchanged inventory entries are inherited, and CI must independently reproduce the full snapshots. Historical ADR 0033 reports are unchanged. The active source-integrity checks reference the new snapshots without changing thresholds or test conditions. These numbers are not a matched identity-workflow measurement; no Rust, provider, performance or independent agent execution was performed here.
