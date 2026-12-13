@@ -6,7 +6,7 @@ This is the bounded follow-up to merged PR #38,
 `88d72022b2ab9764522ee0535f8651936162c27e`, under
 [ADR 0032](../../adr/0032-verified-performance-gaps.md).
 The product-source SHA-256 frozen for measurement is
-`26c40f0ffeb02268fc51df5432a091fd9a8faa2e300729b5b52046e79385e7c1`.
+`ce5961cc14bf1f8dfbf22cdeb15a5d732376ccaed3d2a26cf2aa4d2c84bae4f8`.
 The final report must match these actual source bytes; later documentation
 commits do not retroactively become the revision used for earlier measurements.
 

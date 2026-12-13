@@ -416,14 +416,17 @@ struct InstalledHealthPolling {
 }
 
 #[cfg(feature = "jobs")]
+type StartJobs = fn(
+    crate::jobs::Jobs,
+    &AppTasks,
+    Arc<Registry>,
+    Option<&Metrics>,
+) -> Result<crate::jobs::JobsHandle, crate::jobs::JobError>;
+
+#[cfg(feature = "jobs")]
 struct InstalledJobs {
     definitions: crate::jobs::Jobs,
-    start: fn(
-        crate::jobs::Jobs,
-        &AppTasks,
-        Arc<Registry>,
-        Option<&Metrics>,
-    ) -> Result<crate::jobs::JobsHandle, crate::jobs::JobError>,
+    start: StartJobs,
 }
 
 #[cfg(feature = "events")]

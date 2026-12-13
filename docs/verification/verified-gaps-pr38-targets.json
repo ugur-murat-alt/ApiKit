@@ -10,7 +10,7 @@
   },
   "candidate": {
     "baseline_revision": "88d72022b2ab9764522ee0535f8651936162c27e",
-    "product_source_sha256": "26c40f0ffeb02268fc51df5432a091fd9a8faa2e300729b5b52046e79385e7c1"
+    "product_source_sha256": "ce5961cc14bf1f8dfbf22cdeb15a5d732376ccaed3d2a26cf2aa4d2c84bae4f8"
   },
   "numeric_thresholds_unchanged": true,
   "status": "unverified",
