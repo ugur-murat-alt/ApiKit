@@ -66,8 +66,8 @@ jobs:
     timeout-minutes: 45
     env:
       CARGO_BUILD_JOBS: '2'
-      CARGO_TARGET_DIR: ${{ runner.temp }}/e1-facade-feature-cache
-      E1_FACADE_EVIDENCE: ${{ runner.temp }}/e1-facade-feature-evidence
+      CARGO_TARGET_DIR: ${{ github.workspace }}/../e1-facade-feature-cache
+      E1_FACADE_EVIDENCE: ${{ github.workspace }}/../e1-facade-feature-evidence
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
