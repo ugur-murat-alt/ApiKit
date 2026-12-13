@@ -1,9 +1,208 @@
 # APIKit verification
 
+## Verified performance gaps after PR #38 — ADR 0032
+
+Measured source: `302cfb063aa7a09c63cb8f5f836a00b42d31b2e4`, product digest
+`9e13a90855cc4f40a7fa53f2f89e9cbc31b977ae6b54ec91a7f759fde709a4c8`.
+The [record](docs/performance/verified-gaps-pr38/README.md) and
+[inventory](docs/verification/verified-gaps-pr38-targets.json) retain all scoped
+passes, misses and uncertainty; the historical 106-objective inventory below is
+not overwritten.
+
+All five workflows for that measured source succeeded. Hosted Linux executed
+449 default/824 all-feature tests and Windows 444/819, with zero failures.
+The visible 1/32 ignored defaults/all-feature tests were covered separately by
+32 distinct Linux native-service/soak definitions; this is not native Windows
+service coverage. MSRV 1.95, SemVer, supply-chain, strict Clippy, CLI and contract
+checks have separate actual runs. [Hosted recovery](docs/performance/verified-gaps-pr38/hosted-recovery.json)
+records run links and the source distinction. Later documentation commits
+must report their own CI state rather than inherit these run identities.
+
+Local final-source checks included 147 core tests, strict core all-feature
+Clippy/formatting, real old/fixed consumer future-trait checks, 15 native Outbox
+tests and 72 measurement-harness integrity cases. Final ordinary local collection
+had 277 observations with zero response failures; DHAT 348 processes, idle 32,
+disabled 30 sentinel diagnostics, RSS diagnostic 36 and Outbox 192 completed.
+This does not claim a final local broad workspace run that was not performed.
+
+The prior 3fb checkpoint's output-dependent Send/Sync regression, ENOSPC and
+SIGKILL attempts, failed native run/unchanged retry, unchanged-file default-only
+Clippy failure, superseded diagnostics and uncertain numerical results remain
+in the [failure/delivery catalog](docs/performance/verified-gaps-pr38/evidence-recovery.json).
+The execution environment disconnected during final evidence packaging. These
+are explicitly reconstructed observed summaries; original final raw reports,
+complete archives and the originally prepared 21-file docs update were not
+confirmed delivered. No full raw replay or new validation of inaccessible
+files is claimed, and no phase, production gate or release is accepted.
+
+## Production reliability after PR #38 — ADR 0034 (2026-12-13)
+
+Baseline is merged PR #38 main, `88d72022b2ab9764522ee0535f8651936162c27e`.
+The implementation/CI checkpoint is
+`74970d8eec3fe02a9753e0cd492a1ca8cd0e369b`, tree
+`2c0aa90adc615f3cf482cbd5199dac8a08c6e90a`, on
+`fix/production-acceptance-r1-r8`. The connected repository tree was compared
+with the exact local index before advancing the branch. Subsequent acceptance
+documentation does not change that implementation. The
+[candidate ledger](docs/verification/production-2026-12-13.json) retains exact
+commands, source/binary/log hashes, failed attempts and narrower checkpoints.
+Hosted CI must separately verify the final PR head; the local results below
+are not a Windows, MSRV, complete service matrix or production acceptance.
+
+The environment was Linux x86-64, Rust/Cargo **1.100.1**, Python **3.12.16**,
+Python TLS OpenSSL **3.5.9** and certificate-tool OpenSSL **3.5.10**, with owned
+PostgreSQL **16.4** and Garage **2.6.0** fixtures.
+Dependencies remained locked. Builds initially used four workers and later
+two, with dev/test debug information disabled; incremental compilation was
+disabled after shared-host disk exhaustion. Only this task's disposable build
+outputs were reclaimed, including already completed test executables; the
+cleanup manifest retains their hashes. No test assertion, feature or quality
+gate was removed to fit the host.
+
+### Executed local gates
+
+| Gate | Observed result and scope |
+| --- | --- |
+| `cargo test --locked --workspace --all-targets --all-features` | **818 passed, 0 failed, 41 ignored**, across 104 harnesses. Ignores require their explicit native/lifecycle runners and are not successful executions. |
+| `cargo test --locked --workspace --all-targets` | **441 passed, 0 failed, 1 ignored**, across 96 harnesses. The existing lifecycle soak is explicitly executed in its dedicated CI lane. |
+| Strict all-feature workspace Clippy | **PASS**, `--all-targets -- -D warnings`. No lint exemption added. |
+| Default workspace/all-target check; facade no-default-features check | Both **PASS** on Rust 1.100.1. Actual MSRV and Windows verification remain separate hosted gates. |
+| CLI contract classification/deadline selection | **11/11 PASS**, including existing real-child deadline/output-cap checks. Expired-before-spawn and late-ready-output regressions were each executed red before their guard, then green. |
+| Real pinned oasdiff **1.42.0** | Current export/drift and actual-base comparison passed. **3 real compatibility cases + 4 exact CLI failure cases** passed using the rebuilt final CLI binary. Failure shims prove actual argument/file inspection before emitting their outcome. |
+| Real pinned Buf **1.76.0** | Native descriptor export/drift, exact-base FILE comparison, bidirectional source/generated checks and **6 positive/negative fixtures PASS**. The descriptor matches the committed base; documentation was still dirty, so the report honestly retains `candidate_source_state: working-tree`. |
+| Owned HTTPS identity/secret acceptance | **28/28 checks**, comprising 25 required Rust observations and 3 fixture checks. Actual verified HTTPS discovery/JWKS A → A+B → B, entitlement revocation/restoration, tenant denial, secret rotation, provider failure/recovery and native CA/hostname/expiry negatives. Existing OIDC **14/14** and API-key **5/5** regressions also passed. |
+| Owned PostgreSQL recovery | **16/16 outbox + 5/5 SQL fixture cases**, plus existing outbox CLI acceptance. Database immediate stop/restart and four killed application/worker boundary executions retain authoritative business/outbox/inbox state. Zero fixture schemas remain; cluster and temporary data are removed. |
+| Native S3/Garage | **3/3 native tests + 8/8 file API cases**. Killed uploader exit **-9**; incomplete uploads **1 after death → 1 after reopening an empty local journal → 0 after exact-key native abort**. Committed sentinel bytes preserved; lifecycle rule read back; graceful service exit **0**; zero object/upload residue. |
+| Final native TLS relay transport tests | WS/SSE **3/3** and generated gRPC **3/3 PASS**, zero ignored in these executions. The final SSE event assertion handles bounded HTTP chunk fragmentation. Three new deterministic WS timeout/cancellation tests are included in the broad suite; surrounding realtime unit selection passed **9/9**. |
+| Independent-process network soak | **600.007 s**, fixed **10 arrivals/s**, in-flight bound **16**; **6,000/6,000 full valid responses**, zero failed/late/capacity-rejected arrivals. Post-idle **10.008 s**: application FD **10 → 10**, threads **10 → 10**; re-admission and graceful cleanup pass. **48/48 fixture checks**. |
+| Source and acceptance integrity | Format/diff/locked resolution pass; **23** fixture-controller and **10** source-candidate integrity tests pass; **23** optional dependency graphs and existing developer-measurement integrity/current accounting pass. Dependency exception-policy consistency passes; this is not a native advisory/license audit. |
+
+### Counterexamples and evidence limits
+
+The original one-second CLI semantic test passed locally before the fix; its
+historical hosted delay is not claimed to have been reproduced or attributed
+to a measured filesystem operation. Its unmeasured I/O/process timing
+dependency and broad exit-3 assertion were removed. Production deadlines,
+durable writes, output bounds and real-tool checks remain. A separate native
+WS slow-reader test exposed a real disagreement between the recorded
+`Backpressure` outcome and the escaped context's `Cancelled` reason. That
+same assertion passes after storing the existing terminal reason; explicit
+cancel and tighter connection expiry retain their categories. The repair does
+not claim to change every ready-first completion boundary in realtime I/O.
+
+Two S3 controller regressions first failed: a valid multipart rule could hide
+an additional committed-object expiration rule, and a nonzero graceful service
+exit could be reported as successful cleanup. Both are now rejected. Earlier
+native lifecycle canonicalization and exact-key mc invocation errors, a
+malformed initial protobuf revision, an initial negative-test data typo, an
+incorrect historical policy-script path and disk-full build attempts remain
+failed/blocked evidence. Successful retries have separate logs and do not
+erase those attempts.
+
+The soak executable was built before the WS-only runtime repair and serves no
+WS route; its hash and that narrower source checkpoint are explicit. Final CI
+runs the same 600-second profile against its selected head. Generator, TLS
+proxy and sampler share one process on the application's host; measured CPU
+and RSS are descriptive, not independent-host capacity, hard memory bounds,
+allocator improvement or performance-target acceptance. Application CPU was
+8.8 seconds and generator/proxy/sampler CPU 30.37 seconds in this run.
+
+The HTTPS fixture uses an application-supplied private-CA document source;
+production issuers, default public-DNS interoperability, open-stream revocation
+and automatic existing-pool credential replacement remain unverified. The
+process-death POST runs through the real router inside the killed process,
+and the receiver inbox/effect transaction shares the owned PostgreSQL server.
+This does not establish network response delivery, an external receiver,
+host/power loss or HA/failover. S3 automatic age-based lifecycle execution
+remains **unverified** despite rule readback and native explicit cleanup.
+TLS stream clients reach an explicit verified loopback bridge; native client
+TLS/mTLS settings and actual deployment ingress remain separate.
+
+No public API shape, default feature, dependency, lockfile, persisted format,
+package version or license changes. [ADR 0034](docs/adr/0034-production-acceptance-recovery.md),
+the migration notes and [R1–R8 matrix](docs/PRODUCTION-READINESS.md) keep all
+remaining acceptance conditions visible. No P0–P3 parent, production
+deployment or release is accepted; merge and publication are not performed.
+
+## Consumer cost and experiment integrity — ADR 0033 (2026-12-13)
+
+Baseline is `88d72022b2ab9764522ee0535f8651936162c27e`, main after PR #38.
+Branch: `feat/consumer-productivity-adr0033`. These are candidate-local Linux
+results, not inherited integration results or a completed hosted CI matrix.
+The [verification ledger](docs/verification/consumer-cost-adr0033.json) records
+the tested source hashes, exact commands, binary identities, failed attempts,
+remaining gates and the compressed raw evidence archive. Final commit identity
+belongs to the PR; source hashes bind pre-publication execution without a
+self-referential commit field.
+
+| Executed local gate | Observed result |
+|---|---|
+| Rust 1.95.0, locked workspace default/all-target tests | 444 passed, 0 failed, 1 explicitly ignored |
+| Rust 1.95.0, locked workspace all-feature/all-target tests | 824 passed, 0 failed, 30 explicitly ignored service/soak definitions |
+| New consumer composition/error regressions with no default features | 5 passed; the full all-feature run also covers SQL and Redis variants |
+| Workspace all-feature strict Clippy; separate portfolio and enterprise strict Clippy | All passed with `-D warnings` |
+| Existing paired portfolio acceptance, unchanged common evaluator | Minimal: 4 cases per consumer; SQLite: 161 per consumer, all passed with native pool cleanup |
+| Independently compiled base and candidate with real owned PostgreSQL 17.12 TLS / Redis 8.0.2 | Same 29 existing enterprise scenario groups passed on both; CLI in-process and loopback fixtures each passed 20/20 with no skips/runtime errors |
+| Native Redis coordination atomic claim/capacity/expiry test, explicitly selected from ignored tests | 1 passed; the new typed resource specification was used for both stores |
+| Base/candidate enterprise OpenAPI and full discovery output | Both byte-identical; exact hashes in the ledger |
+| Source accounting, measurement-integrity regressions, formatting and diff checks | Passed; source classifications, domain/comparator code and consumer configuration retained |
+| Frozen-task controller integrity | 25 tests passed; includes actual timeout/process/import checks, retained failure evidence, Git ancestry, coverage, unknown fingerprints and interrupted-check regressions |
+| Frozen SQLite/enterprise task evaluators, actual negative and positive controls | Unimplemented routes rejected; temporary SQLite solution passed existing 161 plus 20 new cases; temporary enterprise solution passed all 6 required groups including 10 existing domain scenarios, with owned cleanup |
+| Existing CLI feedback observations | Five attempts each for full/focused/guide discovery, check and a local case; all passed. These are command observations, not task-development trials |
+
+The [portfolio](examples/developer-productivity/measurements/consumer-cost-adr0033.json)
+and [enterprise](examples/orders-inventory/measurements/code-volume-adr0033.json)
+reports record SQLite 118/161 infrastructure lines (26.71%) and enterprise
+1,149/1,440 (20.21%). With authored configuration included, the independent
+ratios are 178/223 (20.18%) and 1,169/1,466 (20.26%). Both primary source
+arithmetic thresholds pass; both 40% advanced thresholds remain missed.
+The corresponding changes from the previous APIKit main are only 16 and 44
+removed consumer infrastructure lines, a different denominator. Neither
+source arithmetic nor bounded common acceptance establishes whole-product
+equivalence, runtime savings or improved development speed.
+
+The first candidate all-feature build ran out of shared disk and did not
+complete testing. Only this task's rebuildable artifacts were cleaned; the
+successful rerun disabled debug information and incremental compilation,
+without removing tests or assertions. A first native fixture attempt failed
+before application execution because its Redis configuration referenced an
+obsolete setup directory; fresh per-run configuration corrected it. A real
+frozen SQLite evaluator build exposed an inner-doc/import ordering error;
+the projection was fixed and a regression added. The failed build and a
+subsequent rejected stale-binary control remain failed evidence. Controller
+review also corrected Python bytecode mutation, parent Git-history discovery,
+missing failure retention, detached-child cleanup and incomplete telemetry
+accounting. Corrected attempts do not erase their earlier failures.
+The initial command/source observation is retained as
+`candidate-source-command-initial.json` inside the
+[raw evidence archive](docs/verification/consumer-cost-adr0033-local-evidence.zip);
+it preceded the final experiment-counter correction.
+The current report hashes the corrected experiment inputs. The tested Rust
+consumer/framework source and preserved measurement binaries did not change
+between these two observations.
+
+Native enterprise checks used fresh task-owned services and schemas, with
+verified PostgreSQL TLS, explicit write opt-in and confirmed cleanup. They
+reuse the original business/CLI acceptance, not a permissive replacement.
+The Docker-owned outage/recovery matrix, Valkey lane, generated SDK/contract
+toolchain, Windows, native SemVer/advisory/license checks and the remaining
+ignored service/soak tests were not executed locally for this candidate.
+Their permanent gates remain enabled. The paired baseline/current contract
+comparison supports this refactor's scope; it does not replace those gates.
+
+The [maintenance experiment protocol](examples/developer-productivity/experiments/README.md)
+has frozen SQLite/enterprise tasks, independent source/build directories,
+all-attempt recording and real-collector telemetry inputs. Evaluator
+negative/positive controls are separately labelled `harness_control` in the
+ledger. **No completed matched human/agent cohort is claimed.** Development
+time, tokens, tool-call savings, correction-cycle savings, configuration-cost
+savings and billed-cost savings remain unverified. No phase, release or
+production-readiness decision follows, and no merge is performed.
+
 ## Combined PR #35 / #36 / #37 candidate
 
-The [integration record](docs/INTEGRATION-PRS-35-36-37.md) is the current
-candidate assessment on main `ee4dee40d00299459775b8f365f397d57842059f`.
+The [integration record](docs/INTEGRATION-PRS-35-36-37.md) preserves the earlier
+candidate assessment based on main `ee4dee40d00299459775b8f365f397d57842059f`.
 All three source heads remain in its ancestry. The [local gate ledger](docs/verification/integration-pr-35-36-37.json)
 retains exact commands, outcomes and log hashes, including corrected failures;
 the [target inventory](docs/verification/integration-pr-35-36-37-targets.json)

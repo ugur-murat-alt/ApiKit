@@ -156,28 +156,22 @@ pub fn application(settings: Settings) -> Api {
                 .expect("static cache configuration"),
         )
         .resource(
-            QUOTA
-                .spec(
-                    RedisCoordinationResource::new(
-                        REDIS.name(),
-                        format!("{namespace}-quota"),
-                        coordination.clone(),
-                    )
-                    .acknowledge_noeviction(),
-                )
-                .depends_on_key(&REDIS),
+            RedisCoordinationResource::new(
+                REDIS.name(),
+                format!("{namespace}-quota"),
+                coordination.clone(),
+            )
+            .acknowledge_noeviction()
+            .into_spec(&QUOTA),
         )
         .resource(
-            IDEMPOTENCY
-                .spec(
-                    RedisCoordinationResource::new(
-                        REDIS.name(),
-                        format!("{namespace}-orders"),
-                        coordination,
-                    )
-                    .acknowledge_noeviction(),
-                )
-                .depends_on_key(&REDIS),
+            RedisCoordinationResource::new(
+                REDIS.name(),
+                format!("{namespace}-orders"),
+                coordination,
+            )
+            .acknowledge_noeviction()
+            .into_spec(&IDEMPOTENCY),
         )
         .resource(application_resource)
         .traffic(
@@ -213,13 +207,9 @@ pub fn application(settings: Settings) -> Api {
                 "listProducts",
                 "List current stock, filtered and stably sorted by price and ID",
             )
-            .contract(
-                contract::<CursorPage<Product>>(
-                    "listProducts",
-                    "List current stock, filtered and stably sorted by price and ID",
-                )
-                .query(apikit::request_schema::<queries::ProductQuery>()),
-            ),
+            .map_contract(|contract| {
+                contract.query(apikit::request_schema::<queries::ProductQuery>())
+            }),
             &product_reads,
             handlers::products,
         )
@@ -253,13 +243,9 @@ pub fn application(settings: Settings) -> Api {
                 "createOrder",
                 "Create an order; a single Idempotency-Key header is required",
             )
-            .contract(
-                contract::<Order>(
-                    "createOrder",
-                    "Create an order; a single Idempotency-Key header is required",
-                )
-                .request_json(apikit::request_schema::<CreateOrder>()),
-            ),
+            .map_contract(|contract| {
+                contract.request_json(apikit::request_schema::<CreateOrder>())
+            }),
             authentication::policy("orders:create", false),
             TrafficPolicy::new().idempotency(IdempotencyRule::new(
                 idempotency,
@@ -283,13 +269,9 @@ pub fn application(settings: Settings) -> Api {
                 "listOrders",
                 "List tenant orders in stable ID order",
             )
-            .contract(
-                contract::<CursorPage<Order>>(
-                    "listOrders",
-                    "List tenant orders in stable ID order",
-                )
-                .query(apikit::request_schema::<queries::PageParams>()),
-            ),
+            .map_contract(|contract| {
+                contract.query(apikit::request_schema::<queries::PageParams>())
+            }),
             &order_reads,
             handlers::orders,
         )
@@ -312,14 +294,9 @@ pub fn application(settings: Settings) -> Api {
                 "adjustInventory",
                 "Adjust stock and persist its audit record in one transaction",
             )
-            .contract(
-                contract::<Product>(
-                    "adjustInventory",
-                    "Adjust stock and persist its audit record in one transaction",
-                )
-                .path_parameter("id", apikit::request_schema::<String>())
-                .request_json(apikit::request_schema::<AdjustStock>()),
-            ),
+            .map_contract(|contract| {
+                contract.request_json(apikit::request_schema::<AdjustStock>())
+            }),
             authentication::policy("inventory:write", true),
             handlers::adjust_stock,
         )
@@ -331,13 +308,9 @@ pub fn application(settings: Settings) -> Api {
                 "listAudit",
                 "Read the tenant's committed, redacted audit records",
             )
-            .contract(
-                contract::<CursorPage<AuditEntry>>(
-                    "listAudit",
-                    "Read the tenant's committed, redacted audit records",
-                )
-                .query(apikit::request_schema::<queries::PageParams>()),
-            ),
+            .map_contract(|contract| {
+                contract.query(apikit::request_schema::<queries::PageParams>())
+            }),
             authentication::policy("audit:read", true),
             handlers::audit_log,
         );

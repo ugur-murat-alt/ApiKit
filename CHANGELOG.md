@@ -1,5 +1,46 @@
 # Changelog
 
+## Unreleased — production reliability after PR #38 (ADR 0034)
+
+- Remove the CLI semantic compatibility test's filesystem/process clock race;
+  require exact failure reasons in deterministic classifier and real CLI tests.
+  Expired absolute budgets now fail before attempting to start another tool
+  and before accepting collected output observed after the deadline.
+  Existing production deadlines, fsync, output caps and report-v1 fields remain.
+- Preserve native WebSocket write timeout as `Backpressure` in escaped
+  connection contexts instead of losing that reason to `Cancelled`; tighter
+  connection expiry and explicit cancellation retain their own categories.
+- Add owned real-HTTPS JWKS/key retirement, entitlement revocation, secret
+  rotation and provider failure/recovery acceptance with native TLS negatives.
+- Extend PostgreSQL acceptance to killed application/outbox worker processes,
+  durable inbox/business-effect reconciliation, unknown outcomes and fencing.
+- Observe orphan multipart uploads after native S3 client process death;
+  distinguish local journal cleanup, exact-key provider abort and configured
+  lifecycle rules while protecting committed objects. Automatic age-based
+  provider execution remains a separate acceptance condition.
+- Add encrypted WS/SSE/generated-gRPC disconnect/backpressure/shutdown tests
+  and a repeatable 600-second independent-process fixed-arrival network soak
+  with full-body validation and post-idle native resource accounting.
+- Update ADR 0034 and the R1–R8 matrix without declaring a phase, production
+  deployment or release accepted. No publication or new platform is introduced.
+
+## Unreleased — consumer cost and independent experiments (ADR 0033)
+
+- Add `Endpoint::map_contract`, preserving canonical operation/response metadata
+  while applying explicit request/query customization through the same validator.
+- Add `RedisCoordinationResource::into_spec` with the existing native typed
+  dependency; retain explicit deployment acknowledgement and normal graph ownership.
+- Add controlled HTTP conversions for operation/SQL failures and
+  `TransactionError::into_api_error` with application-owned domain mapping.
+  Unknown commit/rollback/migration outcomes remain explicit; no automatic retry.
+- Adopt the APIs in SQLite and enterprise references without changing shared
+  business code, direct-Axum baselines or authored configuration. The SQLite
+  example uses existing request cancellation/deadline codes instead of its local
+  `operation_unavailable` code; enterprise failure contracts are preserved.
+- Add independent maintenance-task experiment infrastructure, retaining failed
+  attempts, missing telemetry and separate source/command/task evidence.
+  Historical reports and all product thresholds remain unchanged.
+
 ## Unreleased — production acceptance preparation (ADR 0031)
 
 - Preserve uncertain small-upload outcomes: after dispatch, an invalid adapter

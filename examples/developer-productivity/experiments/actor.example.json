@@ -1,0 +1,14 @@
+{
+  "kind": "agent",
+  "model": null,
+  "model_version": null,
+  "effort": null,
+  "collector": null,
+  "environment": null,
+  "hardware": null,
+  "permissions": null,
+  "tool_budget": null,
+  "documentation_policy": null,
+  "initial_context_sha256": null,
+  "task_timeout_seconds": 7200
+}

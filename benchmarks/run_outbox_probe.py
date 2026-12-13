@@ -110,6 +110,31 @@ def validate_result(payload, operations, warmup, ticks_per_second, server_settin
             "operation": observed.get("operation"), "timed_loop_scope": payload.get("timed_loop_scope")}
 
 
+def paired_phase_effects(reference, candidate):
+    """Attribute client wall time; phase observations are not server CPU samples."""
+    # Validate pair identity even if a phase's timer resolution yields zero.
+    paired_effect(reference, candidate, "ns_per_completed_operation")
+    result = {}
+    for phase in PHASES:
+        observations = []
+        for rows in (reference, candidate):
+            group = []
+            for row in rows:
+                count = row["completed_operations"]
+                elapsed = row["measured_phase_wall_ns"][phase]
+                if not integer(count, 1) or not integer(elapsed):
+                    raise ValueError("phase effects require valid completed counts and durations")
+                group.append({"trial": row["trial"], "ns_per_completed_operation": elapsed / count})
+            observations.append(group)
+        if any(row["ns_per_completed_operation"] == 0 for group in observations for row in group):
+            result[phase] = {"status": "unresolved_zero_duration", "effect": None,
+                             "reason": "zero measured phase duration does not establish zero work"}
+        else:
+            result[phase] = {"status": "measured",
+                             "effect": paired_effect(*observations, "ns_per_completed_operation")}
+    return result
+
+
 def namespaces(connection):
     with connection.cursor() as cursor:
         cursor.execute("SELECT nspname FROM pg_catalog.pg_namespace ORDER BY nspname")
@@ -367,6 +392,8 @@ def main():
             report["comparisons"] = [{"reference": report["variants"][0]["label"],
                 "candidate": report["variants"][1]["label"],
                 "wall_ns_per_completed_operation": paired_effect(before, after, "ns_per_completed_operation"),
+                "phase_wall_ns_per_completed_operation": paired_phase_effects(before, after),
+                "phase_scope": "client wall time including SQL execution, round trips and assertions; not CPU attribution or causal proof",
                 "cpu_percentage_effect": None,
                 "cpu_reason": "Coarse probe-only CPU ticks; PostgreSQL CPU is excluded and zero ticks are unresolved.",
                 "direct_axum_target_acceptance": "not_applicable", "production_acceptance": "unverified"}]

@@ -111,13 +111,17 @@ impl PostgresOutbox {
             }
             if quota.try_get::<i64, _>("retained_records").map_err(|_| OutboxError::Invalid)? >= i64::from(self.capacity) { return Err(OutboxError::Capacity); }
             let body = std::str::from_utf8(record.event().as_bytes()).map_err(|_| OutboxError::Invalid)?;
-            sqlx::query("INSERT INTO apikit_outbox_records_v1(namespace,destination,event_id,format_version,envelope,max_attempts,retry_delay_ms,retry_unknown,scope_id,state,next_attempt_ms,created_at_ms,updated_at_ms) VALUES ($1,$2,$3,1,$4,$5,$6,$7,$8,'pending',(extract(epoch from clock_timestamp())*1000)::bigint,(extract(epoch from clock_timestamp())*1000)::bigint,(extract(epoch from clock_timestamp())*1000)::bigint)")
+            // The namespace lock and duplicate read stay in separate statements:
+            // after a lock wait, READ COMMITTED must see the previous producer's
+            // commit before deciding AlreadyStaged/Conflict/Capacity. Only the
+            // new row and its quota increment share a statement, saving one
+            // round trip without changing the caller's transaction owner.
+            let inserted = sqlx::query("WITH inserted AS (INSERT INTO apikit_outbox_records_v1(namespace,destination,event_id,format_version,envelope,max_attempts,retry_delay_ms,retry_unknown,scope_id,state,next_attempt_ms,created_at_ms,updated_at_ms) VALUES ($1,$2,$3,1,$4,$5,$6,$7,$8,'pending',(extract(epoch from clock_timestamp())*1000)::bigint,(extract(epoch from clock_timestamp())*1000)::bigint,(extract(epoch from clock_timestamp())*1000)::bigint) RETURNING namespace) UPDATE apikit_outbox_namespaces_v1 n SET retained_records=n.retained_records+1 FROM inserted i WHERE n.namespace=i.namespace")
                 .bind(&self.namespace).bind(record.key().destination()).bind(record.key().event_id()).bind(body)
                 .bind(i64::from(record.retry().max_attempts())).bind(duration_ms(record.retry().delay())?).bind(record.retry().retry_unknown())
                 .bind(quota.try_get::<String, _>("scope_id").map_err(|_| OutboxError::Invalid)?)
-                .execute(&mut *connection).await.map_err(|_| OutboxError::Storage)?;
-            sqlx::query("UPDATE apikit_outbox_namespaces_v1 SET retained_records=retained_records+1 WHERE namespace=$1")
-                .bind(&self.namespace).execute(connection).await.map_err(|_| OutboxError::Storage)?;
+                .execute(connection).await.map_err(|_| OutboxError::Storage)?;
+            if inserted.rows_affected() != 1 { return Err(OutboxError::Invalid); }
             Ok(StageReceipt::Staged)
         }).await?
     }

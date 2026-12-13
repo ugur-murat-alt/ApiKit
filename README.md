@@ -8,6 +8,16 @@ APIKit HTTP motoru veya ORM değildir. Axum, Tower ve Tokio üzerinde uygulaman�
 
 ## Geliştirici ve ajan keşfi
 
+PR #38 sonrası tüketici sadeleştirmesi: `Endpoint::map_contract` mevcut sözleşmeyi
+metadata tekrarı olmadan genişletir; `RedisCoordinationResource::into_spec`
+tipli bağımlılığı aynı kayıtta kurar. SQL/operation hataları kontrollü HTTP
+kategorilerine dönüştürülür; domain eşlemesi ve belirsiz transaction sonucu
+korunur. SQLite/enterprise kaynak oranları ve yapılandırma dahil hesaplar
+[güncel ölçümlerde](docs/DEVELOPER-PRODUCTIVITY.md), bağımsız insan/ajan
+bakım görevlerinin protokolü [deney kılavuzunda](examples/developer-productivity/experiments/README.md)
+yer alır. Süre/token tasarrufu ölçülmeden başarılı ilan edilmez.
+[ADR 0033](docs/adr/0033-consumer-cost-and-productivity-experiments.md).
+
 Güncel ergonomi akışı: `discover --section endpoints,policies,tests --json`,
 tam uygulama doğrulamasını koruyarak yalnız gereken bağlamı döndürür;
 `--section guides` modüle ait public kılavuzu ve feature seçeneklerini gösterir.

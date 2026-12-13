@@ -113,7 +113,30 @@ configuration operations require the matched evidence above and remain
 unverified when absent. Existing target identifiers and historical reports are
 unchanged; local executed results are distinct from hosted CI or release approval.
 
+### ADR 0033 consumer-cost follow-up
+
+The post-PR-38 increment retains these same applicable profiles, direct-Axum
+comparators, runtime classifications and thresholds. New source reports assess
+the updated consumers independently and retain configuration-inclusive burden;
+old misses are not overwritten. The separate
+[maintenance-task experiments](../examples/developer-productivity/experiments/README.md)
+predeclare new SQLite and enterprise changes, executable acceptance and clean
+independent arms. They support the human/agent accounting above but do not
+substitute controller tests or reference execution for task trials. Unknown
+provider usage stays unknown, and incomplete acceptance cannot count as task
+success. [ADR 0033](adr/0033-consumer-cost-and-productivity-experiments.md)
+records the API decisions and evidence limits. Target-set identifiers and
+primary/advanced numerical requirements are unchanged.
+
 ## 2. Runtime performance and resource efficiency
+
+The post-PR-38 [ADR 0032 evidence](performance/verified-gaps-pr38/README.md)
+and [scoped inventory](verification/verified-gaps-pr38-targets.json) assess
+confirmed gaps against the same target identifiers and numeric limits below.
+Repeated allocations, excluded-module controls and startup/idle observations
+have their own scope; an all-feature unused executable is not disabled-module
+evidence. The preceding combined report remains historical and is not relabelled
+as a result of this candidate.
 
 Compare APIKit with an application using Axum/Tokio and the necessary mature
 dependencies directly, under matched **observable behavior and safety

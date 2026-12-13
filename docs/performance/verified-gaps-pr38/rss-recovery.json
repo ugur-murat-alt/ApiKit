@@ -1,0 +1,175 @@
+{
+  "schema_version": 1,
+  "baseline_revision": "88d72022b2ab9764522ee0535f8651936162c27e",
+  "measured_revision": "302cfb063aa7a09c63cb8f5f836a00b42d31b2e4",
+  "product_source_sha256": "9e13a90855cc4f40a7fa53f2f89e9cbc31b977ae6b54ec91a7f759fde709a4c8",
+  "baseline_product_source_sha256": "70e8913f868b17aaa5942aaa2cc96d45be47f335412d18e318cd57cf7dc48982",
+  "evidence_availability": {
+    "record_kind": "reconstructed_observed_summary",
+    "reconstructed_on": "2026-12-13",
+    "basis": "Results and hashes observed before the execution environment disconnected; this record is not the original full report or raw trials.",
+    "original_raw_access": "unavailable_after_executor_disconnect",
+    "original_raw_publication": "incomplete",
+    "trial_arrays_reconstructed": false,
+    "statistics_recomputed": false,
+    "claim_limit": "Observed numerical verdicts are preserved. Independent replay of final local raw measurements remains blocked until original artifacts are recovered or a separately identified repetition is performed. No failed or inconclusive result is reclassified."
+  },
+  "original_report": {
+    "path": "evidence/rss-file-diagnostic-summary.json",
+    "bytes": 176481,
+    "sha256": "9c11e7bb28ef1a182d9bd2fda0778110bf5ba6744f57b6cdf090ade6926b5758",
+    "currently_retrievable": false
+  },
+  "method": {
+    "processes": 36,
+    "validated_responses": 36000,
+    "trials": 6,
+    "scenarios": [
+      "json",
+      "resources32"
+    ],
+    "variants": [
+      "direct_axum",
+      "previous_apikit",
+      "candidate"
+    ],
+    "responses_per_process": 1000,
+    "connections": "one keepalive connection; close before final smaps",
+    "warmup": 0,
+    "smaps_snapshots_per_process": 1,
+    "normal_exit_zero": 36,
+    "failures": 0,
+    "retries": 0,
+    "acceptance": false
+  },
+  "candidate_vs_direct_axum": {
+    "json": {
+      "total": {
+        "median_kib": 966,
+        "observed_range_kib": [
+          892,
+          992
+        ],
+        "interval_kind": "descriptive_min_max_not_confidence_interval"
+      },
+      "main_elf": {
+        "median_kib": 920,
+        "observed_range_kib": [
+          844,
+          952
+        ],
+        "interval_kind": "descriptive_min_max_not_confidence_interval"
+      },
+      "main_elf_executable_subset": {
+        "median_kib": 804,
+        "observed_range_kib": [
+          804,
+          808
+        ],
+        "interval_kind": "descriptive_min_max_not_confidence_interval"
+      },
+      "libc_median_kib": 4,
+      "heap_median_kib": 8,
+      "anonymous_median_kib": 8,
+      "stack_median_kib": 28
+    },
+    "resources32": {
+      "total": {
+        "median_kib": 988,
+        "observed_range_kib": [
+          848,
+          1056
+        ],
+        "interval_kind": "descriptive_min_max_not_confidence_interval"
+      },
+      "main_elf": {
+        "median_kib": 890,
+        "observed_range_kib": [
+          744,
+          960
+        ],
+        "interval_kind": "descriptive_min_max_not_confidence_interval"
+      },
+      "main_elf_executable_subset": {
+        "median_kib": 804,
+        "observed_range_kib": [
+          804,
+          804
+        ],
+        "interval_kind": "descriptive_min_max_not_confidence_interval"
+      },
+      "libc_median_kib": 4,
+      "heap_median_kib": 24,
+      "anonymous_median_kib": 44,
+      "stack_median_kib": 24
+    }
+  },
+  "candidate_vs_previous_apikit": {
+    "json": {
+      "total": {
+        "median_kib": -82,
+        "observed_range_kib": [
+          -116,
+          -20
+        ],
+        "interval_kind": "descriptive_min_max_not_confidence_interval"
+      },
+      "main_elf": {
+        "median_kib": -44,
+        "observed_range_kib": [
+          -72,
+          24
+        ],
+        "interval_kind": "descriptive_min_max_not_confidence_interval"
+      },
+      "main_elf_executable_subset": {
+        "median_kib": -54,
+        "observed_range_kib": [
+          -68,
+          -4
+        ],
+        "interval_kind": "descriptive_min_max_not_confidence_interval"
+      },
+      "heap_median_kib": 0,
+      "anonymous_median_kib": -36,
+      "stack_median_kib": -6
+    },
+    "resources32": {
+      "total": {
+        "median_kib": -80,
+        "observed_range_kib": [
+          -156,
+          -60
+        ],
+        "interval_kind": "descriptive_min_max_not_confidence_interval"
+      },
+      "main_elf": {
+        "median_kib": -50,
+        "observed_range_kib": [
+          -124,
+          -32
+        ],
+        "interval_kind": "descriptive_min_max_not_confidence_interval"
+      },
+      "main_elf_executable_subset": {
+        "median_kib": -60,
+        "observed_range_kib": [
+          -68,
+          -48
+        ],
+        "interval_kind": "descriptive_min_max_not_confidence_interval"
+      },
+      "heap_median_kib": 0,
+      "anonymous_median_kib": -24,
+      "stack_median_kib": -8
+    }
+  },
+  "interpretation": [
+    "The main executable file mappings account for most of the observed residual public RSS gap in this diagnostic.",
+    "Executable pages are a subset of main ELF pages and must not be added to them.",
+    "These are after-load snapshots, not ordinary runtime sampled peak RSS and not acceptance confidence intervals.",
+    "All executables were on the same /tmp filesystem; Private_Dirty is not evidence of Rust heap or copy-on-write allocation. Main executable mappings reported Anonymous=0 in all 36 processes.",
+    "Kernel-named stack regions only; anonymous mappings are not assigned to named Rust objects.",
+    "No diagnostic snapshot is subtracted from ordinary RSS percentages to manufacture a pass."
+  ]
+}

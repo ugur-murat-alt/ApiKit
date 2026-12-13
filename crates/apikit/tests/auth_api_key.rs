@@ -236,6 +236,35 @@ impl SecretProvider for PendingProvider {
     }
 }
 
+struct CancellingProvider(CancellationToken);
+
+#[async_trait]
+impl SecretProvider for CancellingProvider {
+    async fn resolve(&self, _: &SecretRef) -> Result<SecretValue, SecretError> {
+        self.0.cancel();
+        SecretValue::new(OLD_KEY.to_owned())
+    }
+}
+
+#[tokio::test]
+async fn ready_provider_result_cannot_authenticate_after_cancellation() {
+    let cancellation = CancellationToken::new();
+    let verifier = ApiKeyAuthenticator::new(
+        "x-api-key",
+        Arc::new(CancellingProvider(cancellation.clone())),
+        vec![record("test:SERVICE", principal(None))],
+    )
+    .unwrap();
+    let context = OperationContext::new(
+        tokio::time::Instant::now() + Duration::from_secs(5),
+        cancellation,
+    );
+    assert!(matches!(
+        verifier.authenticate(&headers(OLD_KEY), &context).await,
+        Err(AuthenticationError::Operation(OperationError::Cancelled))
+    ));
+}
+
 #[tokio::test(start_paused = true)]
 async fn provider_uses_original_deadline_and_cancellation() {
     let verifier = ApiKeyAuthenticator::new(

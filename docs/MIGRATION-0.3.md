@@ -50,6 +50,36 @@ remediation. Initial 0.2 candidate successes do not verify the 0.3 graph.
 [VERIFICATION](../VERIFICATION.md) and PR #17 record actual candidate results.
 The product owner still decides whether and when to merge or publish.
 
+## Production reliability follow-up after PR #38
+
+ADR 0034 changes no public Rust shape, dependency/default feature, persisted
+outbox schema, cache/idempotency key bytes or CLI report-v1 field. No data
+migration, unknown-outcome deletion or automatic retry is introduced. Existing
+pending/unknown business evidence must remain available to authoritative
+application reconciliation across restart.
+
+An already expired CLI contract-tool budget now returns
+`tool_deadline_exceeded` before attempting to resolve/start an executable;
+previously a missing executable could instead produce `tool_not_available`.
+Both retain runtime exit 3. File preparation and version/tool work still share
+one absolute deadline, with unchanged timeout values and durable writes.
+Collected output first observed after that deadline is also rejected, even
+when Tokio's ready-first polling returns the child result before its timer.
+Consumers should interpret the exact reason as the failed boundary and never
+treat a timeout as evidence that an external effect was rolled back.
+
+After native WebSocket write backpressure, an escaped `ConnectionContext`
+now retains `Backpressure` instead of returning `Cancelled`. The same existing
+enum variants, wire close behavior and timeout limits apply. A tighter
+connection lifetime still reports `Expired`; explicit cancellation remains
+`Cancelled`. Consumers classifying terminal reasons should retain this
+distinction when recording outcomes or deciding whether to reconnect.
+
+The new HTTPS, process-death, multipart and transport/soak fixtures accept only
+owned disposable state. Their passing evidence does not rotate existing pool
+credentials, reauthorize open streams or replace provider lifecycle/operator
+procedures. See [production acceptance](PRODUCTION-READINESS.md).
+
 ## Production acceptance preparation after PR #34
 
 Source preparation adds no runtime dependency, Cargo version/feature change,

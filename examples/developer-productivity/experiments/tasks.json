@@ -1,0 +1,26 @@
+{
+  "protocol_version": 1,
+  "scope": "Matched maintenance tasks; separate from source-count arithmetic and verification-command duration",
+  "minimum_trials_per_task": 3,
+  "tasks": {
+    "sqlite-rename-v1": {
+      "profile": "sqlite_crud",
+      "workspace": "examples/developer-productivity",
+      "brief": "sqlite-rename.md",
+      "acceptance": "sqlite-rename.rs",
+      "solution_marker": "/rename",
+      "required_checks": ["existing_sqlite_acceptance", "conditional_rename_acceptance"],
+      "required_case_counts": [161, 20],
+      "timeout_seconds": 1200
+    },
+    "enterprise-availability-v1": {
+      "profile": "enterprise",
+      "workspace": "examples/orders-inventory",
+      "brief": "enterprise-availability.md",
+      "acceptance": "enterprise-availability.py",
+      "solution_marker": "/availability",
+      "required_checks": ["availability_permissions", "availability_tenant_scope", "availability_validation", "availability_authoritative_read", "existing_enterprise_domain_acceptance", "owned_cleanup"],
+      "timeout_seconds": 1200
+    }
+  }
+}

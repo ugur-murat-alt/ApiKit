@@ -104,6 +104,17 @@ impl Endpoint {
         self.contract = contract;
         self
     }
+    /// Transform the existing contract without repeating its operation,
+    /// response, version or error declarations. The same registration-time
+    /// validation applies to the returned contract; access and policy are
+    /// unchanged. `contract` remains available for deliberate replacement.
+    pub fn map_contract(
+        mut self,
+        configure: impl FnOnce(crate::Contract) -> crate::Contract,
+    ) -> Self {
+        self.contract = configure(self.contract);
+        self
+    }
     pub fn policy(mut self, name: impl Into<String>) -> Self {
         self.policy = Some(name.into());
         self

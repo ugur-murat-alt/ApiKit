@@ -1,0 +1,213 @@
+{
+  "schema_version": 1,
+  "baseline_revision": "88d72022b2ab9764522ee0535f8651936162c27e",
+  "measured_revision": "302cfb063aa7a09c63cb8f5f836a00b42d31b2e4",
+  "product_source_sha256": "9e13a90855cc4f40a7fa53f2f89e9cbc31b977ae6b54ec91a7f759fde709a4c8",
+  "baseline_product_source_sha256": "70e8913f868b17aaa5942aaa2cc96d45be47f335412d18e318cd57cf7dc48982",
+  "record_kind": "delivery_and_failure_recovery_catalog",
+  "date": "2026-12-13",
+  "publication_status": "incomplete_final_local_raw_evidence_unavailable",
+  "reason": "Execution environment disconnected while final raw-evidence packaging was running. Subsequent process-access and host-upload attempts failed with exec-server HTTP 502. No complete archive manifest or final upload receipt was observed.",
+  "remote_accessible": {
+    "implementation_commit": "https://github.com/ugur-murat-alt/ApiKit/commit/302cfb063aa7a09c63cb8f5f836a00b42d31b2e4",
+    "pull_request": "https://github.com/ugur-murat-alt/ApiKit/pull/39",
+    "draft": true,
+    "merged": false,
+    "documentation": "These explicitly reconstructed summaries and the scoped target inventory.",
+    "hosted_checks": "See hosted-recovery.json; fresh remote checks of the actual measured source are separate from local raw evidence."
+  },
+  "not_claimed": [
+    "No assertion that the disconnected workspace was destroyed; its current contents cannot be read.",
+    "No assertion that the final packaging session completed.",
+    "No assertion that final raw archives or the original prepared 21-file documentation update were uploaded.",
+    "No byte-for-byte recovery of original report JSON or trial arrays.",
+    "No new trial execution, statistic recomputation or raw source/provenance revalidation after disconnect."
+  ],
+  "previously_observed_original_artifacts": [
+    {
+      "path": "evidence/final-local-http-summary.json",
+      "sha256": "defa86bb402c762055c0dad8a9b17c385620f1847b7d5d671d56976c7db668aa",
+      "identity_observed_before_disconnect": true,
+      "currently_accessible": false,
+      "raw_delivery_verified": false
+    },
+    {
+      "path": "evidence/final-allocation-feature-summary.json",
+      "bytes": 135046,
+      "sha256": "50d44aeb80601b48e0bb925658f35e2af4f901a07762f17ecdb4bbada19468cd",
+      "identity_observed_before_disconnect": true,
+      "currently_accessible": false,
+      "raw_delivery_verified": false
+    },
+    {
+      "path": "evidence/final-allocation-stack-attribution.json",
+      "bytes": 58117,
+      "sha256": "f87ff512d55aaca3bf7484d67c110495e0266ce65ab1dc5636adb6ae0ea1f2ec",
+      "identity_observed_before_disconnect": true,
+      "currently_accessible": false,
+      "raw_delivery_verified": false
+    },
+    {
+      "path": "evidence/final-allocation-stack-attribution.md",
+      "sha256": "fb5600d32bc560518d886a2f0fc5488bd283351379a6392e1c1c623bba13d77f",
+      "identity_observed_before_disconnect": true,
+      "currently_accessible": false,
+      "raw_delivery_verified": false
+    },
+    {
+      "path": "evidence/allocations-final-v2/public/allocations.json",
+      "sha256": "3c0051d33ef8b116034424cf2aa44817573919bc62847c6e6d44eb8e4ff053fe",
+      "identity_observed_before_disconnect": true,
+      "currently_accessible": false,
+      "raw_delivery_verified": false
+    },
+    {
+      "path": "evidence/allocations-final-v2/active/allocations.json",
+      "sha256": "e65cd85d96ddfb6f906b18ebced1138f936a5d933dc7ed94606f2e291fdccf3b",
+      "identity_observed_before_disconnect": true,
+      "currently_accessible": false,
+      "raw_delivery_verified": false
+    },
+    {
+      "path": "evidence/allocations-final-v2/all-unused/allocations.json",
+      "sha256": "ea9d8457b8beff1fef2e8459bafb604061aed4da73ac4b5e271e1a345b544223",
+      "identity_observed_before_disconnect": true,
+      "currently_accessible": false,
+      "raw_delivery_verified": false
+    },
+    {
+      "path": "evidence/idle-final-v2/idle.json",
+      "sha256": "fa9b293dd8b422aaf0ae87ffc33a59428fa568f7fba362e3a9eb65c858924182",
+      "identity_observed_before_disconnect": true,
+      "currently_accessible": false,
+      "raw_delivery_verified": false
+    },
+    {
+      "path": "evidence/disabled-final-v2/disabled-modules.json",
+      "bytes": 47902,
+      "identity_observed_before_disconnect": true,
+      "currently_accessible": false,
+      "raw_delivery_verified": false
+    },
+    {
+      "path": "evidence/rss-file-diagnostic-summary.json",
+      "bytes": 176481,
+      "sha256": "9c11e7bb28ef1a182d9bd2fda0778110bf5ba6744f57b6cdf090ade6926b5758",
+      "identity_observed_before_disconnect": true,
+      "currently_accessible": false,
+      "raw_delivery_verified": false
+    },
+    {
+      "path": "evidence/dormant-linkage-runtime-ce/linkage-runtime.json",
+      "bytes": 822697,
+      "sha256": "64b86b464cdb255159436fdb6b8a663b21bba6ca35797562c081a0f4c68e9240",
+      "scope": "Superseded ce diagnostic, never final acceptance",
+      "identity_observed_before_disconnect": true,
+      "currently_accessible": false,
+      "raw_delivery_verified": false
+    },
+    {
+      "path": "evidence/outbox-gap-all-campaigns.json",
+      "bytes": 129717,
+      "identity_observed_before_disconnect": true,
+      "currently_accessible": false,
+      "raw_delivery_verified": false,
+      "sha256": "23038b7ae7386ffd07ad020c8ccb0cf6a4c5825ddad4d913e26b892b4990b967"
+    },
+    {
+      "path": "evidence/checks/hosted-ci/final302cf/hosted-runtime-compact.json",
+      "bytes": 94402,
+      "identity_observed_before_disconnect": true,
+      "currently_accessible": false,
+      "raw_delivery_verified": false
+    },
+    {
+      "path": "evidence/checks/hosted-ci/final302cf/hosted-enabled-unused-compact.json",
+      "bytes": 39851,
+      "identity_observed_before_disconnect": true,
+      "currently_accessible": false,
+      "raw_delivery_verified": false
+    },
+    {
+      "path": "docs/verification/verified-gaps-pr38-targets.json",
+      "bytes": 288850,
+      "sha256": "fc1848f0d000697c6457dec7e2466535a4b2abe0ed7e002f829f746cab082eec",
+      "scope": "Original final local inventory, not the reconstructed inventory committed after the outage.",
+      "identity_observed_before_disconnect": true,
+      "currently_accessible": false,
+      "raw_delivery_verified": false
+    }
+  ],
+  "last_successful_local_validation": {
+    "original_inventory": "90 ordinary metric references, nine repeated allocation results, ten byte/revision scenarios, 230 source files; original historical106 inventory unchanged.",
+    "allocation": "138 JSON pointers, 109 stack hashes; all source/binary/marginal checks complete; 51 caller-prefix attribution samples and 60 per-trial algebra checks.",
+    "documents": "21-file update parsed, relative links checked, no completion placeholders, git diff --check passed. None of these checks were rerun on the inaccessible original files."
+  },
+  "archiving_before_disconnect": {
+    "verified_saved_exploratory_archive": {
+      "filename": "APIKit_PR39_Exploratory_Binaries.tar.gz",
+      "bytes": 170294548,
+      "sha256": "8f0e2ca6e8f9a74ab29c2c8f2c2f2fe3677a42c1ea5c93bf0982b5db86063333",
+      "scope": "Exploratory binary retention only, not final acceptance raw data.",
+      "upload_receipt_observed": true
+    },
+    "rejected_ce_http_archive": {
+      "filename": "apikit-ce-http-checkpoint-binaries.tar.gz",
+      "bytes": 99326197,
+      "scope": "Three superseded ce HTTP executables; original copies removed only after byte verification.",
+      "upload_receipt_observed": false
+    },
+    "duplicate_input_cleanup": {
+      "removed_duplicate_bytes": 876208592,
+      "canonical_executables_retained": 8,
+      "receipt": "evidence/http-runtime/input-duplicate-cleanup.json"
+    },
+    "outbox_archives": "Four short-lane retained-probes-and-postgres.tar.gz archives, four long-lane archives, native retry/final checkpoint archives and rejected-ce probe archive were byte-verified and retained locally; the final combined-delivery status is unverified.",
+    "hosted_zip_extraction": "Hosted artifact ZIPs were removed only after CRC/member SHA checks. Raw latency gzip, stderr and failed CLI records were retained; executable-only omissions were enumerated.",
+    "final_packaging": "Started package_evidence.py with 384 MiB uncompressed input chunks per archive, per-member hash readback and manifest creation. Completion and output availability are unknown; no archive is listed as delivered without a receipt."
+  },
+  "failed_and_uncertain_results": [
+    {
+      "kind": "compatibility",
+      "source": "3fb2a45e09a5a4e600f2e6992eb1d951c092ac79",
+      "outcome": "Five green workflows did not catch unintended output-dependent Send/Sync constraints. Actual-consumer failure rejected this checkpoint; fixed source302 and permanent tests passed.",
+      "retention": "Commit remains remotely accessible; failed local logs currently unavailable."
+    },
+    {
+      "kind": "build",
+      "outcome": "ENOSPC, SIGKILL compiler attempt and cancelled premature Outbox build retained as unsuccessful; no stale binary accepted."
+    },
+    {
+      "kind": "native_outbox",
+      "outcome": "Initial ENOSPC-related failure followed by unchanged-source15/15 retry; final-source15/15 also passed. First failure is not removed."
+    },
+    {
+      "kind": "lint",
+      "outcome": "Local default-only Clippy failure in unchanged plugins.rs retained; distinct final all-feature and hosted successful checks do not erase it."
+    },
+    {
+      "kind": "summary_generator",
+      "outcome": "First174714-byte allocation-summary size-guard failure and v1 generator retained; v2 omitted duplicated frame previews only, not trial metrics or verdicts."
+    },
+    {
+      "kind": "measurement",
+      "outcome": "Five local public RSS misses; local SQL CPU/throughput/P50/P99 and resources32P99 uncertainty; active allocation regressions; unchanged startup certainty; nonzero Outbox A/A drift all retained in recovery summaries."
+    },
+    {
+      "kind": "superseded_measurements",
+      "outcome": "ce/3fb diagnostics and binaries are not final302 acceptance."
+    },
+    {
+      "kind": "numerical_artifact",
+      "outcome": "Plaintext allocated-byte CI endpoints reversed by about3.6e-15 floating epsilon in original report; original values retained, count acceptance unaffected. Exact endpoints are not reconstructed."
+    },
+    {
+      "kind": "delivery",
+      "outcome": "Final raw pack/upload and original final docs unconfirmed due executor disconnect; rescue upload returned HTTP502."
+    }
+  ],
+  "recovery_requirement": "On access restoration, inspect any existing packaging receipt first; verify every delivered member against its exact size/SHA, preserve all failed and inconclusive attempts, and publish originals as an explicitly separate evidence completion. If a new campaign is required, identify it as new; never pass it off as the original campaign.",
+  "release_authorized": false,
+  "whole_product_acceptance": "unverified",
+  "production_acceptance": "unverified"
+}

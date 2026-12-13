@@ -407,13 +407,45 @@ pub struct ConnectionContract {
     pub outgoing_type: &'static str,
 }
 
+// Install the worker entry point only when the application selects polling.
+// Merely building an API must not retain the optional supervision/recovery
+// worker and its task state machines in the linked request-server binary.
+struct InstalledHealthPolling {
+    policy: HealthPollingPolicy,
+    start: fn(&AppTasks, apikit_core::HealthView, HealthPollingPolicy) -> Result<(), AppError>,
+}
+
+#[cfg(feature = "jobs")]
+type StartJobs = fn(
+    crate::jobs::Jobs,
+    &AppTasks,
+    Arc<Registry>,
+    Option<&Metrics>,
+) -> Result<crate::jobs::JobsHandle, crate::jobs::JobError>;
+
+#[cfg(feature = "jobs")]
+struct InstalledJobs {
+    definitions: crate::jobs::Jobs,
+    start: StartJobs,
+}
+
+#[cfg(feature = "events")]
+struct InstalledEvents {
+    bus: crate::events::LocalEventBus,
+    start: fn(
+        &crate::events::LocalEventBus,
+        &AppTasks,
+        Arc<Registry>,
+    ) -> Result<(), crate::events::EventError>,
+}
+
 pub struct Api {
     name: String,
     version: String,
     path_versioning: bool,
     config: Config,
     lifecycle: LifecycleConfig,
-    health_polling: Option<HealthPollingPolicy>,
+    health_polling: Option<InstalledHealthPolling>,
     graph: ResourceGraph,
     routes: Vec<Registered>,
     header_registration_error: Option<&'static str>,
@@ -428,9 +460,9 @@ pub struct Api {
     #[cfg(feature = "plugins")]
     plugin_error: Option<crate::plugins::PluginError>,
     #[cfg(feature = "jobs")]
-    jobs: Option<crate::jobs::Jobs>,
+    jobs: Option<InstalledJobs>,
     #[cfg(feature = "events")]
-    events: Option<crate::events::LocalEventBus>,
+    events: Option<InstalledEvents>,
     #[cfg(feature = "outbox")]
     outbox: Option<crate::outbox::Outbox>,
     #[cfg(feature = "webhooks")]
@@ -489,14 +521,20 @@ impl Api {
     }
     /// Start one bounded health worker in the application TaskSupervisor.
     pub fn health_polling(mut self, policy: HealthPollingPolicy) -> Self {
-        self.health_polling = Some(policy);
+        self.health_polling = Some(InstalledHealthPolling {
+            policy,
+            start: AppTasks::supervise,
+        });
         self
     }
     /// Install a bounded bus. Consumers start only during build and run in the
     /// existing application TaskSupervisor, before resource shutdown.
     #[cfg(feature = "events")]
     pub fn events(mut self, bus: crate::events::LocalEventBus) -> Self {
-        self.events = Some(bus);
+        self.events = Some(InstalledEvents {
+            bus,
+            start: crate::events::LocalEventBus::start,
+        });
         self
     }
 
@@ -652,7 +690,10 @@ impl Api {
     /// workers; work is submitted explicitly through the running queue.
     #[cfg(feature = "jobs")]
     pub fn jobs(mut self, jobs: crate::jobs::Jobs) -> Self {
-        self.jobs = Some(jobs);
+        self.jobs = Some(InstalledJobs {
+            definitions: jobs,
+            start: crate::jobs::Jobs::start,
+        });
         self
     }
 
@@ -661,7 +702,7 @@ impl Api {
     pub fn job_contracts(&self) -> Vec<crate::jobs::JobContract> {
         self.jobs
             .as_ref()
-            .map(|jobs| jobs.contracts())
+            .map(|jobs| jobs.definitions.contracts())
             .unwrap_or_default()
     }
     /// Install explicit traffic policies. No resource is started here.
@@ -1452,10 +1493,7 @@ impl Api {
             })
             .collect::<Vec<_>>();
         #[cfg(feature = "events")]
-        let events = self
-            .events
-            .as_ref()
-            .map(crate::events::LocalEventBus::inventory);
+        let events = self.events.as_ref().map(|events| events.bus.inventory());
         #[cfg(not(feature = "events"))]
         let events: Option<serde_json::Value> = None;
         #[cfg(feature = "outbox")]
@@ -1547,12 +1585,14 @@ impl Api {
         self.lifecycle.check()?;
         #[cfg(feature = "jobs")]
         if let Some(jobs) = &self.jobs {
-            jobs.validate()
+            jobs.definitions
+                .validate()
                 .map_err(|error| AppError::Invalid(format!("jobs: {error}")))?;
         }
         #[cfg(feature = "events")]
         if let Some(events) = &self.events {
             events
+                .bus
                 .check()
                 .map_err(|_| AppError::Invalid("invalid event bus configuration".into()))?;
         }
@@ -1580,14 +1620,14 @@ impl Api {
         let job_workers = self
             .jobs
             .as_ref()
-            .map_or(0, crate::jobs::Jobs::worker_count);
+            .map_or(0, |jobs| jobs.definitions.worker_count());
         #[cfg(not(feature = "jobs"))]
         let job_workers = 0usize;
         #[cfg(feature = "events")]
         let event_workers = self
             .events
             .as_ref()
-            .map_or(0, crate::events::LocalEventBus::worker_count);
+            .map_or(0, |events| events.bus.worker_count());
         #[cfg(not(feature = "events"))]
         let event_workers = 0usize;
         #[cfg(feature = "outbox")]
@@ -1631,6 +1671,7 @@ impl Api {
         }
         if let Some(policy) = &self.health_polling {
             policy
+                .policy
                 .validate()
                 .map_err(|error| AppError::Invalid(format!("health polling: {error}")))?;
         }
@@ -2086,7 +2127,8 @@ impl Api {
             .map_err(|error| AppError::Invalid(format!("application tasks: {error}")))?;
         #[cfg(feature = "jobs")]
         if let Some(jobs) = &self.jobs {
-            jobs.validate_metrics(self.metrics.as_ref())
+            jobs.definitions
+                .validate_metrics(self.metrics.as_ref())
                 .map_err(|error| AppError::Invalid(format!("jobs: {error}")))?;
         }
         let resources = OwnedResources::new(
@@ -2099,7 +2141,8 @@ impl Api {
         let mut resources = resources;
         #[cfg(feature = "jobs")]
         if let Some(jobs) = self.jobs {
-            match jobs.start(
+            match (jobs.start)(
+                jobs.definitions,
                 &tasks,
                 Arc::new(resources.get().registry()),
                 self.metrics.as_ref(),
@@ -2118,8 +2161,7 @@ impl Api {
         let resources = {
             let mut resources = resources;
             if let Some(events) = self.events {
-                if events
-                    .start(&tasks, Arc::new(resources.get().registry()))
+                if (events.start)(&events.bus, &tasks, Arc::new(resources.get().registry()))
                     .is_err()
                 {
                     return Err(build_failure(
@@ -2131,7 +2173,7 @@ impl Api {
                 // Take ownership only after successful binding. A clone of a
                 // bus owned by another application must never let a failed
                 // second build close that application's consumers.
-                resources.events = Some(events);
+                resources.events = Some(events.bus);
             }
             resources
         };
@@ -2153,7 +2195,8 @@ impl Api {
             resources
         };
         if let Some(policy) = self.health_polling {
-            if let Err(error) = tasks.supervise(resources.get().health_view(), policy) {
+            if let Err(error) = (policy.start)(&tasks, resources.get().health_view(), policy.policy)
+            {
                 return Err(build_failure(resources, error).await);
             }
         }
@@ -2255,13 +2298,13 @@ impl Api {
                     response
                 }
             }), ready_runtime))
-            .fallback(not_found.layer(ServiceBuilder::new()
+            .fallback(error_fallback(not_found).layer(ServiceBuilder::new()
                 .layer(request::RequestLayer::new(not_found_runtime))
                 .layer(RequestBodyLimitLayer::new(self.config.max_body_bytes))
                 .layer(DefaultBodyLimit::max(self.config.max_body_bytes))))
             // Set after every method has been registered/merged. Axum retains
             // native Allow and HEAD semantics outside our managed fallback.
-            .method_not_allowed_fallback(method_not_allowed.layer(ServiceBuilder::new()
+            .method_not_allowed_fallback(error_fallback(method_not_allowed).layer(ServiceBuilder::new()
                 .layer(request::RequestLayer::new(method_runtime))
                 .layer(RequestBodyLimitLayer::new(self.config.max_body_bytes))
                 .layer(DefaultBodyLimit::max(self.config.max_body_bytes))));
@@ -2350,11 +2393,17 @@ fn managed_route(
     )
 }
 
-async fn not_found() -> ApiError {
+// Both fallbacks have the same concrete handler type, so the complete managed
+// request coordinator and native body-limit layers are instantiated once.
+fn error_fallback(error: fn() -> ApiError) -> impl Handler<((),), AppState> {
+    move || async move { error() }
+}
+
+fn not_found() -> ApiError {
     ApiError::new(StatusCode::NOT_FOUND, "not_found", "No matching route.")
 }
 
-async fn method_not_allowed() -> ApiError {
+fn method_not_allowed() -> ApiError {
     ApiError::new(
         StatusCode::METHOD_NOT_ALLOWED,
         "method_not_allowed",
@@ -2434,23 +2483,48 @@ impl OwnedResources {
         let events = self.events.take();
         let (sender, receiver) = tokio::sync::oneshot::channel();
         // The coordinator retains task/resource cleanup even if its waiter drops.
-        drop(self.runtime.spawn(async move {
-            let result = cleanup_owned(
-                resources,
-                tasks,
-                control,
-                lifecycle,
-                #[cfg(feature = "events")]
-                events,
-            )
-            .await;
-            if let Err(result) = sender.send(result) {
-                log_cleanup(&result);
-            }
-        }));
+        drop(self.runtime.spawn(cleanup_worker(
+            resources,
+            tasks,
+            control,
+            lifecycle,
+            #[cfg(feature = "events")]
+            events,
+            Some(sender),
+        )));
         receiver
             .await
             .map_err(|_| std::io::Error::other("resource cleanup coordinator unavailable"))?
+    }
+}
+
+// Awaited shutdown and Drop retain exactly the same cleanup owner and future
+// type. Only the optional result recipient differs; a dropped waiter still
+// leaves the coordinator running and logs any failure.
+async fn cleanup_worker(
+    resources: RunningResources,
+    tasks: AppTasks,
+    control: RequestControl,
+    lifecycle: LifecycleConfig,
+    #[cfg(feature = "events")] events: Option<crate::events::LocalEventBus>,
+    sender: Option<tokio::sync::oneshot::Sender<Result<Vec<StopFailure>, AppError>>>,
+) {
+    let result = cleanup_owned(
+        resources,
+        tasks,
+        control,
+        lifecycle,
+        #[cfg(feature = "events")]
+        events,
+    )
+    .await;
+    match sender {
+        Some(sender) => {
+            if let Err(result) = sender.send(result) {
+                log_cleanup(&result);
+            }
+        }
+        None => log_cleanup(&result),
     }
 }
 
@@ -2534,18 +2608,15 @@ impl Drop for OwnedResources {
             let lifecycle = self.lifecycle.clone();
             #[cfg(feature = "events")]
             let events = self.events.take();
-            drop(self.runtime.spawn(async move {
-                let result = cleanup_owned(
-                    resources,
-                    tasks,
-                    control,
-                    lifecycle,
-                    #[cfg(feature = "events")]
-                    events,
-                )
-                .await;
-                log_cleanup(&result);
-            }));
+            drop(self.runtime.spawn(cleanup_worker(
+                resources,
+                tasks,
+                control,
+                lifecycle,
+                #[cfg(feature = "events")]
+                events,
+                None,
+            )));
         }
     }
 }

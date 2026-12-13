@@ -1,0 +1,2385 @@
+{
+  "schema_version": 1,
+  "recorded_utc": "2026-12-13T10:00:06.014776+00:00",
+  "baseline": "88d72022b2ab9764522ee0535f8651936162c27e",
+  "implementation_revision": "74970d8eec3fe02a9753e0cd492a1ca8cd0e369b",
+  "implementation_tree": "2c0aa90adc615f3cf482cbd5199dac8a08c6e90a",
+  "branch": "fix/production-acceptance-r1-r8",
+  "source_identity": "Implementation and CI committed separately; connected GitHub tree equals the tested local staged tree. Acceptance documentation follows without changing implementation. Earlier fixture binary checkpoints remain explicitly scoped.",
+  "production_accepted": false,
+  "publication_authorized": false,
+  "phase_criteria_closed": [],
+  "environment": {
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "machine": "x86_64",
+    "rustc": "1.100.1 (20ddd0171 2026-11-25)",
+    "cargo": "1.100.1 (3acc79c0c 2026-11-05)",
+    "python": "3.12.16",
+    "python_tls": "OpenSSL 3.5.9 29 Sep 2026",
+    "openssl_cli": "OpenSSL 3.5.10 1 Dec 2026",
+    "postgres": "16.4",
+    "garage": "2.6.0",
+    "oasdiff": "1.42.0",
+    "buf": "1.76.0",
+    "final_build_environment": {
+      "CARGO_BUILD_JOBS": 2,
+      "CARGO_PROFILE_DEV_DEBUG": 0,
+      "CARGO_PROFILE_TEST_DEBUG": 0,
+      "CARGO_INCREMENTAL": 0
+    },
+    "initial_build_environment": "Earlier commands used four build workers and incremental output; both were reduced after shared-disk exhaustion. Required assertions and features unchanged.",
+    "evidence_root": "/workspace/scratch/44e176577b4b/evidence"
+  },
+  "runtime_repairs": [
+    {
+      "path": "crates/apikit-cli/src/contracts.rs",
+      "before": "Expired budget attempted native spawn; ready-first timeout polling could accept collected output observed after the absolute deadline. Semantic unit test coupled meaning to fsync/process scheduling and one assertion accepted any exit 3.",
+      "after": "Same absolute budget checked before spawn and at completed-output boundary; private production classifiers tested deterministically, native tool/error/deadline/output gates retained.",
+      "counterexamples": [
+        "cli/expired-before-fix.log",
+        "cli/ready-output-before-fix.log"
+      ],
+      "final_test": "cli/contracts-completion-guard.log",
+      "passed": 11
+    },
+    {
+      "path": "crates/apikit/src/realtime/websocket.rs",
+      "before": "A real TLS slow-peer native write timeout recorded Backpressure but escaped context returned Cancelled after cleanup.",
+      "after": "Store existing Backpressure/Expired cause through first-terminal-wins context.fail; explicit cancellation, close codes, budgets and ownership unchanged.",
+      "counterexamples": [
+        "transport/ws-slow-first.log"
+      ],
+      "final_tests": [
+        "final-gates/facade-tls.log",
+        "transport/native-wire-unit-final.log"
+      ],
+      "scope_limit": "Does not change every ready-first send-timeout completion boundary in realtime I/O."
+    }
+  ],
+  "local_gates": {
+    "all_features": {
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--workspace",
+        "--all-targets",
+        "--all-features"
+      ],
+      "exit_code": 0,
+      "passed": 818,
+      "failed": 0,
+      "ignored": 41,
+      "harnesses": 104,
+      "log": "workspace-all-features-retry.log",
+      "ignored_is_success": false
+    },
+    "final_gates": [
+      {
+        "name": "facade-tls",
+        "command": [
+          "cargo",
+          "test",
+          "--locked",
+          "-p",
+          "apikit",
+          "--all-features",
+          "--test",
+          "transport_tls",
+          "--",
+          "--ignored",
+          "--nocapture"
+        ],
+        "started_utc": "2026-12-13T09:50:36.035813+00:00",
+        "elapsed_seconds": 4.803,
+        "exit_code": 0,
+        "log": "facade-tls.log"
+      },
+      {
+        "name": "grpc-tls",
+        "command": [
+          "cargo",
+          "test",
+          "--locked",
+          "-p",
+          "quickstart",
+          "--features",
+          "grpc",
+          "--test",
+          "grpc",
+          "tls_proxy",
+          "--",
+          "--ignored",
+          "--nocapture"
+        ],
+        "started_utc": "2026-12-13T09:50:40.839151+00:00",
+        "elapsed_seconds": 18.252,
+        "exit_code": 0,
+        "log": "grpc-tls.log"
+      },
+      {
+        "name": "clippy",
+        "command": [
+          "cargo",
+          "clippy",
+          "--locked",
+          "--workspace",
+          "--all-targets",
+          "--all-features",
+          "--",
+          "-D",
+          "warnings"
+        ],
+        "started_utc": "2026-12-13T09:50:59.091340+00:00",
+        "elapsed_seconds": 43.244,
+        "exit_code": 0,
+        "log": "clippy.log"
+      },
+      {
+        "name": "minimal",
+        "command": [
+          "cargo",
+          "check",
+          "--locked",
+          "-p",
+          "apikit",
+          "--no-default-features"
+        ],
+        "started_utc": "2026-12-13T09:51:42.335547+00:00",
+        "elapsed_seconds": 13.135,
+        "exit_code": 0,
+        "log": "minimal.log"
+      },
+      {
+        "name": "default",
+        "command": [
+          "cargo",
+          "check",
+          "--locked",
+          "--workspace",
+          "--all-targets"
+        ],
+        "started_utc": "2026-12-13T09:51:55.471328+00:00",
+        "elapsed_seconds": 18.221,
+        "exit_code": 0,
+        "log": "default.log"
+      },
+      {
+        "name": "contract-binaries",
+        "command": [
+          "cargo",
+          "build",
+          "--locked",
+          "-p",
+          "quickstart",
+          "--all-features",
+          "--bin",
+          "quickstart",
+          "--example",
+          "grpc"
+        ],
+        "started_utc": "2026-12-13T09:52:13.692944+00:00",
+        "elapsed_seconds": 13.55,
+        "exit_code": 0,
+        "log": "contract-binaries.log"
+      }
+    ],
+    "source_gates": [
+      {
+        "name": "format",
+        "command": [
+          "cargo",
+          "fmt",
+          "--all",
+          "--check"
+        ],
+        "started_utc": "2026-12-13T09:49:36.508138+00:00",
+        "elapsed_seconds": 0.919,
+        "exit_code": 0,
+        "log": "format.log"
+      },
+      {
+        "name": "diff",
+        "command": [
+          "git",
+          "diff",
+          "--check"
+        ],
+        "started_utc": "2026-12-13T09:49:37.427299+00:00",
+        "elapsed_seconds": 0.008,
+        "exit_code": 0,
+        "log": "diff.log"
+      },
+      {
+        "name": "locks",
+        "command": [
+          "cargo",
+          "update",
+          "--workspace",
+          "--locked"
+        ],
+        "started_utc": "2026-12-13T09:49:37.435915+00:00",
+        "elapsed_seconds": 0.573,
+        "exit_code": 0,
+        "log": "locks.log"
+      },
+      {
+        "name": "source-integrity",
+        "command": [
+          "python3",
+          "-m",
+          "unittest",
+          "discover",
+          "-s",
+          "scripts/release",
+          "-p",
+          "test_*.py",
+          "-v"
+        ],
+        "started_utc": "2026-12-13T09:49:38.009134+00:00",
+        "elapsed_seconds": 0.518,
+        "exit_code": 0,
+        "log": "source-integrity.log"
+      },
+      {
+        "name": "fixture-controls",
+        "command": [
+          "python3",
+          "-m",
+          "unittest",
+          "discover",
+          "-s",
+          "scripts/tests",
+          "-p",
+          "test_*.py",
+          "-v"
+        ],
+        "started_utc": "2026-12-13T09:49:38.527733+00:00",
+        "elapsed_seconds": 3.983,
+        "exit_code": 0,
+        "log": "fixture-controls.log"
+      },
+      {
+        "name": "feature-isolation",
+        "command": [
+          "python3",
+          "scripts/check-grpc-feature-isolation.py"
+        ],
+        "started_utc": "2026-12-13T09:49:42.511547+00:00",
+        "elapsed_seconds": 2.721,
+        "exit_code": 0,
+        "log": "feature-isolation.log"
+      },
+      {
+        "name": "measurement-integrity",
+        "command": [
+          "python3",
+          "scripts/test_developer_productivity_measurement.py"
+        ],
+        "started_utc": "2026-12-13T09:49:45.233118+00:00",
+        "elapsed_seconds": 0.064,
+        "exit_code": 0,
+        "log": "measurement-integrity.log"
+      },
+      {
+        "name": "measurement-current",
+        "command": [
+          "python3",
+          "scripts/measure-developer-productivity.py",
+          "--check",
+          "examples/developer-productivity/measurements/integration-pr-35-36-37.json"
+        ],
+        "started_utc": "2026-12-13T09:49:45.297605+00:00",
+        "elapsed_seconds": 0.114,
+        "exit_code": 0,
+        "log": "measurement-current.log"
+      },
+      {
+        "name": "security-policy",
+        "command": [
+          "python3",
+          "security/check-policy.py"
+        ],
+        "started_utc": "2026-12-13T09:49:45.412203+00:00",
+        "elapsed_seconds": 0.016,
+        "exit_code": 2,
+        "log": "security-policy.log"
+      }
+    ],
+    "corrected_policy_script_command": {
+      "command": [
+        "python3",
+        "scripts/security/check-policy.py"
+      ],
+      "exit_code": 0,
+      "started_utc": "2026-12-13T09:50:55.751431+00:00",
+      "elapsed_seconds": 0.033,
+      "log": "security-policy-corrected.log",
+      "initial_attempt": "security-policy.log used a nonexistent historical path; not a passing check"
+    },
+    "native_contracts": {
+      "base": "88d72022b2ab9764522ee0535f8651936162c27e",
+      "revision": "74970d8eec3fe02a9753e0cd492a1ca8cd0e369b",
+      "gates": [
+        {
+          "name": "openapi-export",
+          "command": [
+            "/workspace/scratch/44e176577b4b/target/debug/quickstart",
+            "contract",
+            "snapshot",
+            "--output",
+            "/workspace/scratch/44e176577b4b/evidence/final-contracts/current.openapi.json",
+            "--json"
+          ],
+          "started_utc": "2026-12-13T09:53:04.831665+00:00",
+          "elapsed_seconds": 0.032,
+          "exit_code": 0,
+          "log": "openapi-export.log"
+        },
+        {
+          "name": "openapi-drift",
+          "command": [
+            "/workspace/scratch/44e176577b4b/target/debug/quickstart",
+            "contract",
+            "snapshot",
+            "--output",
+            "contracts/quickstart.openapi.json",
+            "--check",
+            "--json"
+          ],
+          "started_utc": "2026-12-13T09:53:05.186551+00:00",
+          "elapsed_seconds": 0.016,
+          "exit_code": 0,
+          "log": "openapi-drift.log"
+        },
+        {
+          "name": "openapi-actual-base",
+          "command": [
+            "/workspace/scratch/44e176577b4b/target/debug/quickstart",
+            "contract",
+            "breaking",
+            "--baseline",
+            "/workspace/scratch/44e176577b4b/evidence/final-contracts/base.openapi.json",
+            "--json"
+          ],
+          "started_utc": "2026-12-13T09:53:05.381360+00:00",
+          "elapsed_seconds": 0.114,
+          "exit_code": 0,
+          "log": "openapi-actual-base.log"
+        },
+        {
+          "name": "openapi-native-cases",
+          "command": [
+            "python3",
+            "scripts/contract-tools/check-gate.py",
+            "--binary",
+            "/workspace/scratch/44e176577b4b/target/debug/quickstart",
+            "--snapshot",
+            "/workspace/scratch/44e176577b4b/evidence/final-contracts/current.openapi.json"
+          ],
+          "started_utc": "2026-12-13T09:53:05.675765+00:00",
+          "elapsed_seconds": 0.319,
+          "exit_code": 0,
+          "log": "openapi-native-cases.log"
+        },
+        {
+          "name": "protobuf-export",
+          "command": [
+            "/workspace/scratch/44e176577b4b/target/debug/examples/grpc",
+            "contract",
+            "protobuf",
+            "--out",
+            "/workspace/scratch/44e176577b4b/evidence/final-contracts/current.protobuf.binpb",
+            "--json"
+          ],
+          "started_utc": "2026-12-13T09:53:06.171671+00:00",
+          "elapsed_seconds": 0.016,
+          "exit_code": 0,
+          "log": "protobuf-export.log"
+        },
+        {
+          "name": "protobuf-drift",
+          "command": [
+            "/workspace/scratch/44e176577b4b/target/debug/examples/grpc",
+            "contract",
+            "protobuf",
+            "--out",
+            "contracts/quickstart.protobuf.binpb",
+            "--check",
+            "--json"
+          ],
+          "started_utc": "2026-12-13T09:53:06.363682+00:00",
+          "elapsed_seconds": 0.008,
+          "exit_code": 0,
+          "log": "protobuf-drift.log"
+        },
+        {
+          "name": "protobuf-actual-base",
+          "command": [
+            "python3",
+            "scripts/contract-tools/check-protobuf.py",
+            "--buf",
+            "/workspace/scratch/44e176577b4b/tooling/contract-tools/buf",
+            "--current",
+            "/workspace/scratch/44e176577b4b/evidence/final-contracts/current.protobuf.binpb",
+            "--baseline",
+            "/workspace/scratch/44e176577b4b/evidence/final-contracts/base.protobuf.binpb",
+            "--current-source",
+            "examples/quickstart/proto",
+            "--baseline-kind",
+            "committed-descriptor",
+            "--revision",
+            "74970d8eec3fe02a9753e0cd492a1ca8cd0e369b",
+            "--base-revision",
+            "88d72022b2ab9764522ee0535f8651936162c27e",
+            "--output",
+            "/workspace/scratch/44e176577b4b/evidence/final-contracts/protobuf-compatibility.json"
+          ],
+          "started_utc": "2026-12-13T09:53:06.723259+00:00",
+          "elapsed_seconds": 0.719,
+          "exit_code": 0,
+          "log": "protobuf-actual-base.log"
+        }
+      ],
+      "binary_sha256": {
+        "quickstart": "774c230db1c1e9108eb5a7c28c454509c4cf37b132b6c36a6d917fecece05d02",
+        "grpc": "fabf1d7b98dd5ec146cce46b380de954771e371361817740a7c4d0a8324cad94",
+        "buf": "a5207dc47826c273d84ce310b803e802c44d5de7d00e999ab3f240905696a0b8"
+      }
+    },
+    "native_protobuf": {
+      "base_revision": "88d72022b2ab9764522ee0535f8651936162c27e",
+      "baseline": {
+        "bytes": 1887,
+        "files": [
+          "pricing.proto"
+        ],
+        "sha256": "edfd523653e9956b1ffe8f998c70e7bc18fc6e7a576bcc766af8133751280f31"
+      },
+      "baseline_kind": "committed-descriptor",
+      "candidate_source_state": "working-tree",
+      "comparison": {
+        "compatible": true,
+        "exit_code": 0,
+        "findings": []
+      },
+      "current": {
+        "bytes": 1887,
+        "files": [
+          "pricing.proto"
+        ],
+        "sha256": "edfd523653e9956b1ffe8f998c70e7bc18fc6e7a576bcc766af8133751280f31"
+      },
+      "fixtures": [
+        {
+          "compatible": true,
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "expected_rule": null,
+          "findings": [],
+          "name": "unchanged",
+          "passed": true
+        },
+        {
+          "compatible": true,
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "expected_rule": null,
+          "findings": [],
+          "name": "additive_field",
+          "passed": true
+        },
+        {
+          "compatible": false,
+          "exit_code": 100,
+          "expected_exit_code": 100,
+          "expected_rule": "FIELD_NO_DELETE",
+          "findings": [
+            {
+              "end_column": 40,
+              "end_line": 5,
+              "message": "Previously present field \"1\" with name \"value\" on message \"ReadReply\" was deleted.",
+              "path": "probe.proto",
+              "start_column": 1,
+              "start_line": 5,
+              "type": "FIELD_NO_DELETE"
+            }
+          ],
+          "name": "renumbered_field",
+          "passed": true
+        },
+        {
+          "compatible": false,
+          "exit_code": 100,
+          "expected_exit_code": 100,
+          "expected_rule": "RPC_SAME_SERVER_STREAMING",
+          "findings": [
+            {
+              "end_column": 66,
+              "end_line": 3,
+              "message": "RPC \"Read\" on service \"Probe\" changed from server unary to server streaming.",
+              "path": "probe.proto",
+              "start_column": 17,
+              "start_line": 3,
+              "type": "RPC_SAME_SERVER_STREAMING"
+            }
+          ],
+          "name": "changed_rpc_stream",
+          "passed": true
+        },
+        {
+          "name": "empty_descriptor_rejected",
+          "passed": true
+        },
+        {
+          "name": "malformed_descriptor_rejected",
+          "passed": true
+        }
+      ],
+      "revision": "74970d8eec3fe02a9753e0cd492a1ca8cd0e369b",
+      "rules": [
+        "FILE"
+      ],
+      "schema_version": 1,
+      "source_equivalence": {
+        "generated_against_source": {
+          "compatible": true,
+          "exit_code": 0,
+          "findings": []
+        },
+        "source": {
+          "bytes": 1887,
+          "files": [
+            "pricing.proto"
+          ],
+          "sha256": "494e3af9cf4a08976e7b6154e6883e0094216d5bae3e8eaee67e64f9cd4ad01d"
+        },
+        "source_against_generated": {
+          "compatible": true,
+          "exit_code": 0,
+          "findings": []
+        }
+      },
+      "status": "passed",
+      "tool": {
+        "name": "buf",
+        "sha256": "a5207dc47826c273d84ce310b803e802c44d5de7d00e999ab3f240905696a0b8",
+        "version": "1.76.0"
+      }
+    },
+    "default_features": {
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--workspace",
+        "--all-targets"
+      ],
+      "revision": "74970d8eec3fe02a9753e0cd492a1ca8cd0e369b",
+      "started_utc": "2026-12-13T09:57:42.047639+00:00",
+      "free_before": 2678116352,
+      "status": "passed",
+      "ok": true,
+      "exit_code": 0,
+      "elapsed_seconds": 59.265,
+      "finished_utc": "2026-12-13T09:58:41.312895+00:00",
+      "free_after": 1643089920,
+      "passed": 441,
+      "failed": 0,
+      "ignored": 1,
+      "harness_results": 96,
+      "disk_full_observed": false,
+      "log_sha256": "77dccb4b67635e508f1ae344fdd2c761fea4e5dc4e48a96296d0c6d73261005e"
+    }
+  },
+  "identity_https": {
+    "report": "identity/https-acceptance-attempt-1.json",
+    "report_version": 1,
+    "suite": "owned_https_identity_rotation",
+    "status": "passed",
+    "checks": [
+      {
+        "name": "verified_ca_hostname_document",
+        "status": "passed"
+      },
+      {
+        "name": "untrusted_ca_rejected",
+        "status": "passed"
+      },
+      {
+        "name": "hostname_mismatch_rejected",
+        "status": "passed"
+      },
+      {
+        "name": "expired_certificate_rejected",
+        "status": "passed"
+      },
+      {
+        "name": "default_private_egress_still_rejected",
+        "status": "passed"
+      },
+      {
+        "name": "initial_signed_identity_over_https",
+        "status": "passed"
+      },
+      {
+        "name": "new_signing_key_accepted",
+        "status": "passed"
+      },
+      {
+        "name": "overlap_old_key_still_valid",
+        "status": "passed"
+      },
+      {
+        "name": "retired_signing_key_rejected_after_ttl",
+        "status": "passed"
+      },
+      {
+        "name": "replacement_key_survives_old_key_retirement",
+        "status": "passed"
+      },
+      {
+        "name": "current_entitlement_revocation_denies_same_token",
+        "status": "passed"
+      },
+      {
+        "name": "entitlement_restore_without_rebuild",
+        "status": "passed"
+      },
+      {
+        "name": "signed_other_tenant_denied",
+        "status": "passed"
+      },
+      {
+        "name": "entitlement_outage_fails_closed",
+        "status": "passed"
+      },
+      {
+        "name": "expired_snapshot_issuer_outage_denies",
+        "status": "passed"
+      },
+      {
+        "name": "outage_cooldown_never_falls_back_to_stale_keys",
+        "status": "passed"
+      },
+      {
+        "name": "issuer_recovery_without_rebuild",
+        "status": "passed"
+      },
+      {
+        "name": "denied_requests_never_reach_handler",
+        "status": "passed"
+      },
+      {
+        "name": "issuer_application_graceful_shutdown",
+        "status": "passed"
+      },
+      {
+        "name": "initial_secret_resolved_over_https",
+        "status": "passed"
+      },
+      {
+        "name": "old_secret_denied_on_next_request",
+        "status": "passed"
+      },
+      {
+        "name": "new_secret_accepted_without_rebuild",
+        "status": "passed"
+      },
+      {
+        "name": "secret_provider_outage_fails_closed",
+        "status": "passed"
+      },
+      {
+        "name": "secret_provider_recovery_without_rebuild",
+        "status": "passed"
+      },
+      {
+        "name": "secret_application_graceful_shutdown",
+        "status": "passed"
+      },
+      {
+        "name": "no_incoming_credentials_forwarded",
+        "status": "passed"
+      },
+      {
+        "name": "issuer_workers_joined",
+        "status": "passed"
+      },
+      {
+        "name": "temporary_keys_and_state_removed",
+        "status": "passed"
+      }
+    ],
+    "limitations": [
+      "Owned protocol issuer/provider fixture, not deployment or commercial-provider interoperability.",
+      "Explicit application private-CA OidcDocumentSource; default public-egress policy remains unchanged.",
+      "Online revocation is the application's Authorizer hook on each new request; existing streams are not reauthorized.",
+      "Secret resolution rotation does not establish automatic rotation of existing SQL/Redis pools."
+    ],
+    "python": "3.12.16",
+    "openssl": "OpenSSL 3.5.9 29 Sep 2026",
+    "binary_sha256": "b79c57ab4849fea4b313ce41c83ff913b4c1df7772ac276cd6d0dc12fa45bf95",
+    "https_requests": {
+      "/.well-known/openid-configuration": 6,
+      "/keys": 4,
+      "/entitlements": 8,
+      "/secret": 5
+    },
+    "elapsed_seconds": 5.495,
+    "existing_auth_oidc_passed": 14,
+    "existing_auth_api_key_passed": 5
+  },
+  "durable_recovery": {
+    "postgres_report": "recovery/postgres-03-reviewed/report.json",
+    "postgres": {
+      "ok": true,
+      "started_utc": "2026-12-13T09:40:58.581745+00:00",
+      "checks": [
+        {
+          "command": [
+            "/workspace/scratch/44e176577b4b/tooling/cargo-home/bin/cargo",
+            "test",
+            "--locked",
+            "-p",
+            "apikit",
+            "--all-features",
+            "--test",
+            "outbox_postgres",
+            "--test",
+            "sql_fixtures",
+            "--no-run",
+            "--message-format=json"
+          ],
+          "log": "build-tests.log",
+          "exit_code": 0,
+          "elapsed_seconds": 7.22
+        },
+        {
+          "command": [
+            "/workspace/scratch/44e176577b4b/tooling/cargo-home/bin/cargo",
+            "build",
+            "--locked",
+            "-p",
+            "quickstart",
+            "--all-features",
+            "--example",
+            "transactional_outbox",
+            "--message-format=json"
+          ],
+          "log": "build-example.log",
+          "exit_code": 0,
+          "elapsed_seconds": 33.156
+        },
+        {
+          "command": [
+            "/workspace/scratch/44e176577b4b/tooling/native/postgres/bin/pg_ctl",
+            "--version"
+          ],
+          "log": "postgres-version.log",
+          "exit_code": 0,
+          "elapsed_seconds": 0.005
+        },
+        {
+          "command": [
+            "/workspace/scratch/44e176577b4b/tooling/native/postgres/bin/initdb",
+            "-D",
+            "/tmp/apikit-pg-recovery-l5pjqp25/data",
+            "-U",
+            "apikit_fixture",
+            "--auth-host=scram-sha-256",
+            "--auth-local=trust",
+            "--pwfile=/tmp/apikit-pg-recovery-l5pjqp25/password",
+            "--locale=C",
+            "--encoding=UTF8"
+          ],
+          "log": "initdb.log",
+          "exit_code": 0,
+          "elapsed_seconds": 0.317
+        },
+        {
+          "command": [
+            "/workspace/scratch/44e176577b4b/tooling/native/postgres/bin/pg_ctl",
+            "-D",
+            "/tmp/apikit-pg-recovery-l5pjqp25/data",
+            "-l",
+            "/tmp/apikit-pg-recovery-l5pjqp25/postgres.log",
+            "-w",
+            "-t",
+            "20",
+            "start"
+          ],
+          "log": "start.log",
+          "exit_code": 0,
+          "elapsed_seconds": 0.114
+        },
+        {
+          "command": [
+            "/workspace/scratch/44e176577b4b/tooling/native/postgres/bin/psql",
+            "-X",
+            "-A",
+            "-t",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-h",
+            "127.0.0.1",
+            "-p",
+            "59197",
+            "-U",
+            "apikit_fixture",
+            "-d",
+            "postgres",
+            "-c",
+            "SELECT current_setting('fsync'), current_setting('synchronous_commit'), current_setting('full_page_writes'), pg_postmaster_start_time()"
+          ],
+          "log": "observation-01.log",
+          "exit_code": 0,
+          "elapsed_seconds": 0.016
+        },
+        {
+          "command": [
+            "/workspace/scratch/44e176577b4b/target/debug/build/apikit/4e5f74a53ff2ae45/out/outbox_postgres-4e5f74a53ff2ae45",
+            "--ignored",
+            "--test-threads=1",
+            "--nocapture"
+          ],
+          "log": "outbox.log",
+          "exit_code": 0,
+          "elapsed_seconds": 12.771
+        },
+        {
+          "command": [
+            "/workspace/scratch/44e176577b4b/tooling/native/postgres/bin/pg_ctl",
+            "-D",
+            "/tmp/apikit-pg-recovery-l5pjqp25/data",
+            "-m",
+            "immediate",
+            "-w",
+            "-t",
+            "10",
+            "stop"
+          ],
+          "log": "immediate-stop.log",
+          "exit_code": 0,
+          "elapsed_seconds": 0.114
+        },
+        {
+          "command": [
+            "/workspace/scratch/44e176577b4b/tooling/native/postgres/bin/pg_ctl",
+            "-D",
+            "/tmp/apikit-pg-recovery-l5pjqp25/data",
+            "-l",
+            "/tmp/apikit-pg-recovery-l5pjqp25/postgres.log",
+            "-w",
+            "-t",
+            "20",
+            "start"
+          ],
+          "log": "restart.log",
+          "exit_code": 0,
+          "elapsed_seconds": 0.115
+        },
+        {
+          "command": [
+            "/workspace/scratch/44e176577b4b/tooling/native/postgres/bin/psql",
+            "-X",
+            "-A",
+            "-t",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-h",
+            "127.0.0.1",
+            "-p",
+            "59197",
+            "-U",
+            "apikit_fixture",
+            "-d",
+            "postgres",
+            "-c",
+            "SELECT current_setting('fsync'), current_setting('synchronous_commit'), current_setting('full_page_writes'), pg_postmaster_start_time()"
+          ],
+          "log": "observation-02.log",
+          "exit_code": 0,
+          "elapsed_seconds": 0.016
+        },
+        {
+          "command": [
+            "/workspace/scratch/44e176577b4b/target/debug/build/apikit/f801a65c2d6250e1/out/sql_fixtures-f801a65c2d6250e1",
+            "--ignored",
+            "--test-threads=1"
+          ],
+          "log": "sql-fixtures.log",
+          "exit_code": 0,
+          "elapsed_seconds": 2.74
+        },
+        {
+          "command": [
+            "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+            "-E",
+            "/workspace/scratch/44e176577b4b/apikit/scripts/verify-outbox.py",
+            "--binary",
+            "/workspace/scratch/44e176577b4b/target/debug/examples/transactional_outbox"
+          ],
+          "log": "outbox-cli.log",
+          "exit_code": 0,
+          "elapsed_seconds": 0.519
+        },
+        {
+          "command": [
+            "/workspace/scratch/44e176577b4b/tooling/native/postgres/bin/psql",
+            "-X",
+            "-A",
+            "-t",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-h",
+            "127.0.0.1",
+            "-p",
+            "59197",
+            "-U",
+            "apikit_fixture",
+            "-d",
+            "postgres",
+            "-c",
+            "SELECT COUNT(*) FROM pg_namespace WHERE nspname NOT IN ('pg_catalog', 'information_schema', 'public') AND nspname NOT LIKE 'pg_toast%' AND nspname NOT LIKE 'pg_temp%'"
+          ],
+          "log": "observation-03.log",
+          "exit_code": 0,
+          "elapsed_seconds": 0.032
+        },
+        {
+          "command": [
+            "/workspace/scratch/44e176577b4b/tooling/native/postgres/bin/pg_ctl",
+            "-D",
+            "/tmp/apikit-pg-recovery-l5pjqp25/data",
+            "-m",
+            "fast",
+            "-w",
+            "-t",
+            "10",
+            "stop"
+          ],
+          "log": "final-stop.log",
+          "exit_code": 0,
+          "elapsed_seconds": 0.126
+        }
+      ],
+      "process_restart_verified": true,
+      "cluster_stopped": true,
+      "temporary_data_removed": true,
+      "postgres_version": "pg_ctl (PostgreSQL) 16.4",
+      "durability_before": "on|on|on|2026-12-13 12:41:39.297586+03",
+      "postmaster_pid_before": 272,
+      "test_observed_server_start_before": "2026-12-13 09:41:39.297586+00",
+      "postmaster_pid_after": 330,
+      "durability_after": "on|on|on|2026-12-13 12:41:42.12965+03",
+      "outbox_tests_passed": 16,
+      "application_worker_death_cases": [
+        "process_recovery::postgres_application_death_keeps_business_and_outbox_atomic",
+        "process_recovery::postgres_worker_death_reconciles_receiver_inbox_before_fenced_settlement",
+        "process_recovery::postgres_worker_death_without_retry_preserves_unknown_and_receiver_evidence"
+      ],
+      "receiver_reconciliation": "native_transactional_inbox; same_database; not_external_receiver_or_ha",
+      "sql_fixture_tests_passed": 5,
+      "remaining_fixture_schemas": 0,
+      "error": null,
+      "finished_utc": "2026-12-13T09:41:55.633065+00:00",
+      "elapsed_seconds": 57.051
+    },
+    "s3_report": "recovery/s3-06-reviewed/report.json",
+    "s3": {
+      "ok": true,
+      "suite": "full",
+      "service": "garage",
+      "all_features": true,
+      "service_tests_passed": 3,
+      "process_death": {
+        "child_exit_code": -9,
+        "orphan_after_death": 1,
+        "orphan_after_local_cleanup": 1,
+        "orphan_after_native_abort": 0,
+        "committed_object_preserved": true,
+        "lifecycle_rule_roundtrip": true,
+        "automatic_age_based_lifecycle_execution": "unverified",
+        "cleanup_mode": "native_explicit_abort_of_owned_key"
+      },
+      "incomplete_uploads": 0,
+      "objects_after_cleanup": 0,
+      "service_stopped": true,
+      "service_exit_code": 0,
+      "temporary_data_removed": true
+    },
+    "file_api_cases": {
+      "passed": 8,
+      "failed": 0,
+      "skipped": 0,
+      "log": "s3-06-reviewed-command.log"
+    },
+    "controls": {
+      "postgres": {
+        "passed": 5,
+        "log": "runner-controls-02.log"
+      },
+      "s3": {
+        "passed": 6,
+        "log": "s3-review-negative-after-fix.log"
+      }
+    },
+    "review_counterexamples": {
+      "before": "s3-review-negative-before-fix.log",
+      "failures": [
+        "extra expiration rule hidden by a valid abort rule",
+        "nonzero graceful service exit counted as successful cleanup"
+      ]
+    },
+    "limits": [
+      "POST uses actual APIKit router within the killed child; no network client receipt claim",
+      "native receiver inbox and business effect share PostgreSQL transaction; same database, not an external receiver",
+      "application/worker and PostgreSQL process death tested; host/power loss, HA/failover and production deployment remain unverified",
+      "native lifecycle configuration roundtrip verified; automatic age-based expiry unverified",
+      "native exact-key operator abort and committed object preservation verified; no APIKit durable cleanup journal added",
+      "native S3 fixture uses owned HTTP loopback; no production TLS/IAM/provider interoperability claim"
+    ]
+  },
+  "transport": {
+    "baseline": "88d72022b2ab9764522ee0535f8651936162c27e",
+    "scope": "owned loopback Linux transport and finite REST soak; not deployment acceptance",
+    "source_sha256": {
+      "crates/apikit/src/realtime/websocket.rs": "e087aad934a541807d64e4b330f3e29575efc4b0857f0f472a5a24d90a781fb5",
+      "crates/apikit/tests/transport_tls.rs": "18abbe626c8831b96868135e53a348c5c5a4b29e2e2e575252b06099e96b8e9d",
+      "crates/apikit/tests/support/tls_proxy.rs": "80a88230486961bb7d893369d40c6d64bfdd6258f6462f7e2dc78f138e969d1e",
+      "examples/quickstart/tests/grpc.rs": "2cfe701755ac6961ad71ec239a46bee7c4b0a8f16fb7a48e3d02a9fd381b0efd",
+      "scripts/run-transport-tests.py": "ca42821dcefb03699ca8ed3a9c11f29f0b769753e48d8c84d976ad33839f3a7a",
+      "scripts/transport_tls_fixture.py": "6538e57453e2feafbfcbab1bb2fbaadbb8bf92437e22399606e2f50501800b95",
+      "scripts/tests/test_transport_acceptance.py": "3c1db9f69ceb3a1bd8b1384626a48ec89791c3b73480f3d15bb41cf092f76a1c"
+    },
+    "executed": {
+      "realtime_unit_unique_tests": 9,
+      "new_native_io_unit_tests_included": 3,
+      "facade_tls_tests": 3,
+      "generated_grpc_tls_tests": 3,
+      "scheduler_integrity_controls": 6
+    },
+    "retained_failures": [
+      {
+        "log": "grpc-build.log",
+        "kind": "disk_full",
+        "exit_code": 101
+      },
+      {
+        "log": "facade-ws-slow-build.log",
+        "kind": "disk_full",
+        "exit_code": 101
+      },
+      {
+        "log": "ws-slow-first.log",
+        "kind": "verified typed native IO timeout cause was lost",
+        "exit_code": 101
+      }
+    ],
+    "soak": {
+      "status": "passed",
+      "report": "soak-600-first.json",
+      "profile": {
+        "seconds": 600,
+        "rate": 10,
+        "max_inflight": 16,
+        "idle_seconds": 10
+      },
+      "binary_source_scope": "public REST fixture binary built before WS-only timeout repair; no WS route in this application",
+      "checks": 48,
+      "elapsed_seconds": 600.007,
+      "completed_valid_full_bodies": 6000,
+      "failed": 0,
+      "late_arrivals": 0,
+      "capacity_rejected_arrivals": 0,
+      "binary_sha256": "a7f486c258fd181eb02e3388fa3cf1a8bc6ea7d906211f55a0b60305ed922bbe",
+      "harness_sha256": "ca42821dcefb03699ca8ed3a9c11f29f0b769753e48d8c84d976ad33839f3a7a",
+      "baseline": {
+        "rss_bytes": 24854528,
+        "threads": 10,
+        "file_descriptors": 10,
+        "cpu_seconds": 0.03
+      },
+      "idle_final": {
+        "rss_bytes": 4046848,
+        "threads": 10,
+        "file_descriptors": 10,
+        "cpu_seconds": 8.83
+      },
+      "idle_seconds": 10.008,
+      "readmission": "passed"
+    },
+    "limits": [
+      "Python/OpenSSL verifies the real encrypted hop through a private plaintext loopback bridge; native client TLS/mTLS configuration unverified",
+      "Same host separate process generator; generator CPU includes proxy and sampler",
+      "Native queue/FD/thread reclamation differs from a hard process-RSS bound",
+      "No production deployment, publication, host/power-loss proof or performance-target acceptance"
+    ],
+    "final_test_only_followup": "Final SSE chunk-assembly source compiled and explicitly executed: final-gates/facade-tls.log, 3 passed/0 failed/0 ignored. Final generated gRPC TLS run: final-gates/grpc-tls.log, 3 passed/0 failed/0 ignored.",
+    "evidence_sha256": {
+      "facade-tls-with-wire-fix.log": "59ffa02e2919203b9033abb6394de42c95044e3ccdaacf82e5f43955c3321963",
+      "facade-ws-slow-build-retry.log": "afb69dfba902b8d71067acd565a4ab16babc888870b65eb0b27d3fdbdcfc8312",
+      "grpc-tls-first.log": "e1cdb4aad04a72a344cf2f9cee850d4f641cd5f9db9be36bc7c531aa2a3b1d1c",
+      "scheduler-controls.log": "1eddac0a5b50fe3fa1e9efd29db55e249831b09120680d1ebaf7b6ed459162e6",
+      "scheduler-controls-final.log": "70d714912188e19217fe5278ce80387d86582ee71998cad8e0c789e2366e319b",
+      "realtime-unit-surrounding.log": "7c789029d824f9aeb6237c1d950fd9519e3b92855b2e6b9093a47416ecff518f",
+      "facade-tls-final.log": "efac2ac71ea99668451798ef5282cafa9670d66242845dab839646d6bf91f4ff",
+      "soak-600-first.json": "0fe00c13f75053c5d7fc9aab339bf06fc684d2bbb1ce6948573ed266da6c48bc",
+      "grpc-build.log": "98d6a35b783d37fcd56d115abcf9ef07cb168265baa56ac4fba62cc64cc53cca",
+      "grpc-build-retry.log": "0e8421e77f1e703818ff914749d65b2c7710e1b79574562602ddf3ae31990607",
+      "facade-ws-slow-build.log": "64a43a16e1d029d65824b44a4a05119dab539bab77382539c7749d8ca6bbf7d7",
+      "soak-600-first.log": "0fe00c13f75053c5d7fc9aab339bf06fc684d2bbb1ce6948573ed266da6c48bc",
+      "ws-slow-first.log": "13a804101a77d5dc6d6d05e01cbb85089288e79201394d917afa1d0c0588379f",
+      "relay-smoke.log": "f6431af7a7bd907724a24284e29d62886a99d36036323015bc2ecf90be9dbea6",
+      "facade-wire-timeout-fix-build.log": "82f59884336ec396bab71041a30c067bed737e83595bf585abd5c601edbbcef1",
+      "facade-build.log": "efb2ad5cf696b963ee7c3e02558d1f55787d552493a20dd69cb93f6a4fd116c9",
+      "scheduler-controls-deterministic.log": "6bfef907933108146c4e9270ab4c8a3bfbef1c4aff28094192e965d1ff918920",
+      "native-wire-final-build.log": "f527ddae6ee50b7f2599bd2b0f5e3d7266d644ab390804a09088031a55589e7f",
+      "native-wire-unit-final.log": "6ad9f11c9565f186ded2a287017194f731193578eb6c228a756578f13a32545f",
+      "facade-build-final.log": "4322756d836359165c46bfe75ba246aa41ac0ca2b689d00fe1a2690c8f5b864a",
+      "facade-tls-first.log": "3ed24be44153f682dde5f73aae866ee6f707ee8d1c6987638b5386d8cfca4f61"
+    },
+    "realtime_completion_limit": "Terminal cause retention only; not an audit of every ready-first send-timeout completion boundary."
+  },
+  "independent_rest_soak": {
+    "report_version": 1,
+    "suite": "owned_tls_proxy_recovery",
+    "status": "passed",
+    "checks": [
+      {
+        "name": "backend_start",
+        "status": "passed"
+      },
+      {
+        "name": "verified_ca_hostname_payload",
+        "status": "passed"
+      },
+      {
+        "name": "untrusted_ca_rejected",
+        "status": "passed"
+      },
+      {
+        "name": "hostname_mismatch_rejected",
+        "status": "passed"
+      },
+      {
+        "name": "expired_certificate_rejected",
+        "status": "passed"
+      },
+      {
+        "name": "complete_tls_request_1",
+        "status": "passed"
+      },
+      {
+        "name": "complete_tls_request_2",
+        "status": "passed"
+      },
+      {
+        "name": "complete_tls_request_3",
+        "status": "passed"
+      },
+      {
+        "name": "complete_tls_request_4",
+        "status": "passed"
+      },
+      {
+        "name": "complete_tls_request_5",
+        "status": "passed"
+      },
+      {
+        "name": "complete_tls_request_6",
+        "status": "passed"
+      },
+      {
+        "name": "complete_tls_request_7",
+        "status": "passed"
+      },
+      {
+        "name": "complete_tls_request_8",
+        "status": "passed"
+      },
+      {
+        "name": "complete_tls_request_9",
+        "status": "passed"
+      },
+      {
+        "name": "complete_tls_request_10",
+        "status": "passed"
+      },
+      {
+        "name": "complete_tls_request_11",
+        "status": "passed"
+      },
+      {
+        "name": "complete_tls_request_12",
+        "status": "passed"
+      },
+      {
+        "name": "complete_tls_request_13",
+        "status": "passed"
+      },
+      {
+        "name": "complete_tls_request_14",
+        "status": "passed"
+      },
+      {
+        "name": "complete_tls_request_15",
+        "status": "passed"
+      },
+      {
+        "name": "complete_tls_request_16",
+        "status": "passed"
+      },
+      {
+        "name": "complete_tls_request_17",
+        "status": "passed"
+      },
+      {
+        "name": "complete_tls_request_18",
+        "status": "passed"
+      },
+      {
+        "name": "complete_tls_request_19",
+        "status": "passed"
+      },
+      {
+        "name": "complete_tls_request_20",
+        "status": "passed"
+      },
+      {
+        "name": "complete_tls_request_21",
+        "status": "passed"
+      },
+      {
+        "name": "complete_tls_request_22",
+        "status": "passed"
+      },
+      {
+        "name": "complete_tls_request_23",
+        "status": "passed"
+      },
+      {
+        "name": "complete_tls_request_24",
+        "status": "passed"
+      },
+      {
+        "name": "complete_tls_request_25",
+        "status": "passed"
+      },
+      {
+        "name": "complete_tls_request_26",
+        "status": "passed"
+      },
+      {
+        "name": "complete_tls_request_27",
+        "status": "passed"
+      },
+      {
+        "name": "complete_tls_request_28",
+        "status": "passed"
+      },
+      {
+        "name": "complete_tls_request_29",
+        "status": "passed"
+      },
+      {
+        "name": "complete_tls_request_30",
+        "status": "passed"
+      },
+      {
+        "name": "complete_tls_request_31",
+        "status": "passed"
+      },
+      {
+        "name": "complete_tls_request_32",
+        "status": "passed"
+      },
+      {
+        "name": "independent_open_loop_soak_and_idle_reclamation",
+        "status": "passed"
+      },
+      {
+        "name": "backend_graceful_stop",
+        "status": "passed"
+      },
+      {
+        "name": "backend_outage_reported",
+        "status": "passed"
+      },
+      {
+        "name": "backend_same_address_restart",
+        "status": "passed"
+      },
+      {
+        "name": "recovered_payload",
+        "status": "passed"
+      },
+      {
+        "name": "proxy_stop",
+        "status": "passed"
+      },
+      {
+        "name": "proxy_outage_reported",
+        "status": "passed"
+      },
+      {
+        "name": "proxy_same_address_restart",
+        "status": "passed"
+      },
+      {
+        "name": "proxy_recovered_payload",
+        "status": "passed"
+      },
+      {
+        "name": "backend_final_graceful_stop",
+        "status": "passed"
+      },
+      {
+        "name": "all_owned_workers_joined",
+        "status": "passed"
+      }
+    ],
+    "limitations": [
+      "Disposable native Python/OpenSSL TLS terminator and client, not APIKit outbound TLS.",
+      "HTTP/1.1 quickstart only; production ingress, HTTP/2, mTLS, WS/SSE, gRPC and OIDC remain unverified.",
+      "The default bounded repetition is not a long soak; optional open-loop evidence has its own declared profile and limitations.",
+      "Quickstart is volatile; restart verifies reachability/ownership, not durable business recovery."
+    ],
+    "python": "3.12.16",
+    "openssl": "OpenSSL 3.5.9 29 Sep 2026",
+    "harness_sha256": "ca42821dcefb03699ca8ed3a9c11f29f0b769753e48d8c84d976ad33839f3a7a",
+    "binary_sha256": "a7f486c258fd181eb02e3388fa3cf1a8bc6ea7d906211f55a0b60305ed922bbe",
+    "independent_soak": {
+      "profile": "owned-loopback-tls-rest-open-loop-v1",
+      "application_pid": 11,
+      "generator_pid": 6,
+      "baseline_after_warmup": {
+        "rss_bytes": 24854528,
+        "threads": 10,
+        "file_descriptors": 10,
+        "cpu_seconds": 0.03
+      },
+      "load": {
+        "requested_seconds": 600,
+        "elapsed_seconds": 600.007,
+        "rate_per_second": 10,
+        "max_inflight": 16,
+        "expected_arrivals": 6000,
+        "completed_valid_full_bodies": 6000,
+        "failed": 0,
+        "capacity_rejected_arrivals": 0,
+        "late_arrivals": 0,
+        "maximum_scheduler_lag_seconds": 0.07844931199997518,
+        "generator_and_proxy_cpu_seconds": 30.370629017,
+        "server_samples": {
+          "retained_raw_report": "transport/soak-600-first.json",
+          "raw_sha256": "0fe00c13f75053c5d7fc9aab339bf06fc684d2bbb1ce6948573ed266da6c48bc",
+          "count": 568,
+          "first": {
+            "elapsed_seconds": 0.002,
+            "rss_bytes": 24854528,
+            "threads": 10,
+            "file_descriptors": 10,
+            "cpu_seconds": 0.03
+          },
+          "last": {
+            "elapsed_seconds": 599.6,
+            "rss_bytes": 10907648,
+            "threads": 10,
+            "file_descriptors": 10,
+            "cpu_seconds": 8.83
+          }
+        }
+      },
+      "idle_requested_seconds": 10,
+      "limitations": [
+        "Separate process on the same shared host, not an independent load host or production ingress.",
+        "Generator CPU includes the Python TLS proxy, scheduler, workers and resource sampler in that process.",
+        "One finite public REST workload; transport fault/stream cases are separate acceptance tests.",
+        "RSS is observed, not an allocator-release assertion, hard limit or comparative performance verdict.",
+        "FD/thread reclamation and final graceful process exit do not expose internal driver or task gauges."
+      ],
+      "idle_elapsed_seconds": 10.008,
+      "idle_samples": [
+        {
+          "elapsed_seconds": 0.0,
+          "rss_bytes": 10870784,
+          "threads": 10,
+          "file_descriptors": 10,
+          "cpu_seconds": 8.83
+        },
+        {
+          "elapsed_seconds": 1.0,
+          "rss_bytes": 10870784,
+          "threads": 10,
+          "file_descriptors": 10,
+          "cpu_seconds": 8.83
+        },
+        {
+          "elapsed_seconds": 2.001,
+          "rss_bytes": 10870784,
+          "threads": 10,
+          "file_descriptors": 10,
+          "cpu_seconds": 8.83
+        },
+        {
+          "elapsed_seconds": 3.004,
+          "rss_bytes": 10866688,
+          "threads": 10,
+          "file_descriptors": 10,
+          "cpu_seconds": 8.83
+        },
+        {
+          "elapsed_seconds": 4.005,
+          "rss_bytes": 10866688,
+          "threads": 10,
+          "file_descriptors": 10,
+          "cpu_seconds": 8.83
+        },
+        {
+          "elapsed_seconds": 5.005,
+          "rss_bytes": 10866688,
+          "threads": 10,
+          "file_descriptors": 10,
+          "cpu_seconds": 8.83
+        },
+        {
+          "elapsed_seconds": 6.006,
+          "rss_bytes": 10866688,
+          "threads": 10,
+          "file_descriptors": 10,
+          "cpu_seconds": 8.83
+        },
+        {
+          "elapsed_seconds": 7.012,
+          "rss_bytes": 10866688,
+          "threads": 10,
+          "file_descriptors": 10,
+          "cpu_seconds": 8.83
+        },
+        {
+          "elapsed_seconds": 8.016,
+          "rss_bytes": 10866688,
+          "threads": 10,
+          "file_descriptors": 10,
+          "cpu_seconds": 8.83
+        },
+        {
+          "elapsed_seconds": 9.016,
+          "rss_bytes": 4046848,
+          "threads": 10,
+          "file_descriptors": 10,
+          "cpu_seconds": 8.83
+        }
+      ],
+      "idle_final": {
+        "rss_bytes": 4046848,
+        "threads": 10,
+        "file_descriptors": 10,
+        "cpu_seconds": 8.83
+      },
+      "idle_rss_delta_bytes": -20807680,
+      "server_cpu_seconds": 8.8,
+      "post_idle_readmission": "passed",
+      "status": "passed"
+    },
+    "elapsed_seconds": 611.063
+  },
+  "retained_failures": [
+    {
+      "log": "cli/baseline-compatibility.log",
+      "classification": "baseline passed; historical hosted timing failure not locally reproduced"
+    },
+    {
+      "log": "workspace-all-features.log",
+      "classification": "blocked: disk full while linking; complete later run has separate retry log"
+    },
+    {
+      "log": "cli/quickstart-build.stderr.log",
+      "classification": "blocked: disk full; successful later binary build retained"
+    },
+    {
+      "log": "identity/clippy.log",
+      "classification": "blocked: disk full; final workspace strict Clippy passed"
+    },
+    {
+      "log": "identity/attempts.md",
+      "classification": "initial negative test data accidentally retained the unchanged complete inventory; corrected duplicate input passed without weakening validator"
+    },
+    {
+      "log": "cli/protobuf-gate.log",
+      "classification": "rejected malformed initial revision ending +working-tree; corrected actual full Git SHA passes with separate final report"
+    },
+    {
+      "log": "source-gates/security-policy.log",
+      "classification": "invocation error: historical path absent; corrected scripts/security/check-policy.py passes separately"
+    },
+    {
+      "scope": "recovery",
+      "attempt": "postgres-build.log",
+      "kind": "environment_disk_full",
+      "resolved": "postgres-build-02.log"
+    },
+    {
+      "scope": "recovery",
+      "attempt": "s3-01/report.json",
+      "kind": "native empty lifecycle filter canonicalization",
+      "resolved": "s3-03/report.json"
+    },
+    {
+      "scope": "recovery",
+      "attempt": "s3-02/report.json",
+      "kind": "mc incomplete abort invocation",
+      "resolved": "s3-03/report.json"
+    },
+    {
+      "scope": "recovery",
+      "attempt": "s3-05-reviewed/report.json",
+      "kind": "environment_disk_full_before_service",
+      "resolved": "s3-06-reviewed/report.json"
+    },
+    {
+      "scope": "recovery",
+      "attempt": "postgres-02-reviewed-command.log",
+      "kind": "environment_disk_full_before_service",
+      "resolved": "postgres-03-reviewed/report.json"
+    },
+    {
+      "scope": "transport",
+      "log": "grpc-build.log",
+      "kind": "disk_full",
+      "exit_code": 101
+    },
+    {
+      "scope": "transport",
+      "log": "facade-ws-slow-build.log",
+      "kind": "disk_full",
+      "exit_code": 101
+    },
+    {
+      "scope": "transport",
+      "log": "ws-slow-first.log",
+      "kind": "verified typed native IO timeout cause was lost",
+      "exit_code": 101
+    }
+  ],
+  "acceptance_status": {
+    "R1": "open: final-head hosted Windows/platform/feature/MSRV/security/generated-consumer and complete native-service gates required; local Rust1.100.1 checks are scoped",
+    "R2": "open: deployment issuer/ingress/proxy/IAM/object permissions, default public-DNS source, native client TLS/mTLS, online stream entitlement and existing pool credential replacement",
+    "R3": "open: production receiver reconciliation, host/power loss, HA/failover, retention and automatic age-based S3 lifecycle execution",
+    "R4": "open: representative independent-host deployment-duration soak, driver/task and allocator accounting, dedicated numerical performance acceptance",
+    "R5": "open: final-head actual-base SemVer/generated clients/platform/storage migration acceptance beyond the passed native OpenAPI/protobuf slice",
+    "R6": "open: registry package rehearsal, distribution artifacts, independent rebuilds and signing/provenance",
+    "R7": "open: release/support/owner approvals; this request authorizes a branch/PR only",
+    "R8": "open: unchanged roadmap exclusions and numerical product targets"
+  },
+  "hosted_ci": {
+    "status": "unverified_at_documentation_checkpoint",
+    "requirement": "Inspect all final-head workflow results on the PR; do not substitute historical PR38, ignored tests, missing, cancelled or older-head runs."
+  },
+  "unchanged_contracts": [
+    "public Rust signatures",
+    "default features",
+    "dependency and lockfile graph",
+    "persisted outbox schema and unknown outcome meaning",
+    "cache/idempotency keys",
+    "CLI report v1 layout",
+    "package version and publish=false",
+    "license and security exceptions"
+  ],
+  "source_sha256": {
+    ".github/workflows/ci.yml": "9ac178a397e548f0fcc0a9b3ebc90c4503b6543e2bd13d29e5a1ba67bfbb13d4",
+    "Cargo.lock": "954f8f66924939f7cf41c138edc5e8c63d0c36cea98da9e239a06eadfdd1b919",
+    "Cargo.toml": "a7ea9e996eea3ea993a45249bae78780a56cf069b817f53712848cde0a3baeeb",
+    "benchmarks/Cargo.lock": "3ae579cc982b762e838ddab43b7c604771a704f52187d551688731d09140cb52",
+    "crates/apikit-cli/Cargo.toml": "80ac0d14abf19d15c2d97f91fa93390ab628f975df3177957bdb4fb21c6416a9",
+    "crates/apikit-cli/src/contracts.rs": "f7cfad47ac6b282064149ccd0aaf8ce110eb1f735a038239aec19d79b85b15e8",
+    "crates/apikit/Cargo.toml": "84340de67add2b6ee727652ba6c7caa2c4abee626f17c1c25bb42ba6fa37aa89",
+    "crates/apikit/src/realtime/websocket.rs": "e087aad934a541807d64e4b330f3e29575efc4b0857f0f472a5a24d90a781fb5",
+    "crates/apikit/tests/identity_rotation_https.rs": "504aeb857d41688bf9e8d33dab7e3279f5a21c74667aa7e1e876e4084d9604ea",
+    "crates/apikit/tests/object_storage_s3.rs": "6bf615eceb66f2f90b217af3b63c557552779ded41f18d68bb94db74a7cf1953",
+    "crates/apikit/tests/outbox_postgres.rs": "f2356ae5c3548102b02b003b395f2a5d98a9a85af8ae898aeb9d7d40cf8bc540",
+    "crates/apikit/tests/support/outbox_process_recovery.rs": "0b8e1fde17cad6e75d9fd94d982c0970c3e37247dd1e1234b7c859eb9b3197c4",
+    "crates/apikit/tests/support/tls_proxy.rs": "80a88230486961bb7d893369d40c6d64bfdd6258f6462f7e2dc78f138e969d1e",
+    "crates/apikit/tests/transport_tls.rs": "18abbe626c8831b96868135e53a348c5c5a4b29e2e2e575252b06099e96b8e9d",
+    "examples/developer-productivity/Cargo.lock": "430a101f67e8057b71942e1daa1493b1640830bbf3151e48890b76cc9ef85963",
+    "examples/orders-inventory/Cargo.lock": "19848daa91a818089faf75ce1760606742e548386d2a9659a0d60318357ba21a",
+    "examples/orders-inventory/sdk/rust/Cargo.lock": "7c6a3bc49a03e0ba8871fdb6dd032cdbc95c51483b809926267ff11c42c3b17e",
+    "examples/quickstart/Cargo.toml": "b33658a2b74d108d8cf57c220d118d38565184808b2dfb9bdc16510b47d26cbc",
+    "examples/quickstart/tests/grpc.rs": "2cfe701755ac6961ad71ec239a46bee7c4b0a8f16fb7a48e3d02a9fd381b0efd",
+    "scripts/contract-tools/check-gate.py": "5f03e1cbd4e3eac6b839dd1bfe890ecb4af8a7e7f2a2362f697ec818ec005719",
+    "scripts/run-identity-rotation-tests.py": "8b293bd034fe20cf533b47291d2906e5f05fb834f9905435ce92b6b5c4a8cd5e",
+    "scripts/run-object-storage-tests.py": "e0c1df7b2ac681eee0eaa51e783def8e563ebf49445e710ece645034e4380b86",
+    "scripts/run-postgres-recovery-tests.py": "b0fc394c40573d434c0578b1f258861b908b2a9a4b5c73ed202ae501eff698fe",
+    "scripts/run-transport-tests.py": "ca42821dcefb03699ca8ed3a9c11f29f0b769753e48d8c84d976ad33839f3a7a",
+    "scripts/tests/test_identity_rotation.py": "a20e7cab2debe4dd6ad5c92940f7569ae6a75c30c97f719b0d881085876005ae",
+    "scripts/tests/test_object_storage_recovery.py": "26357a80443db9d0f65ea7cb9d9f7deb58ef8072f976a522b98a443ed9d7009b",
+    "scripts/tests/test_postgres_recovery.py": "ef00048790526978721c1f3b6695030ab7811dfa7681eb93383c1a7d60defe3a",
+    "scripts/tests/test_transport_acceptance.py": "3c1db9f69ceb3a1bd8b1384626a48ec89791c3b73480f3d15bb41cf092f76a1c",
+    "scripts/transport_tls_fixture.py": "6538e57453e2feafbfcbab1bb2fbaadbb8bf92437e22399606e2f50501800b95",
+    "tests/sdk/rust/Cargo.lock": "2ac7e83754f0b713b8718fa73c0b1e0f8f3722976df54a711bf53422f1c31b7b"
+  },
+  "raw_evidence_manifest": {
+    "cli/actual-base.log": {
+      "sha256": "11054f0edf6c17b9c9dd92c36bff87d09c5b9ea17c08587d7a0ce4675308a0c4",
+      "bytes": 164
+    },
+    "cli/base.openapi.json": {
+      "sha256": "99b2c6c71cc93b8d72895e4ed9ab104eabf76073304647badcf9081fc052d558",
+      "bytes": 17906
+    },
+    "cli/baseline-compatibility.log": {
+      "sha256": "260c689ff1a062f873b3c6dfa573aaccbe208b9d7dfc889f0e93d5546e27304c",
+      "bytes": 17429
+    },
+    "cli/contracts-after-fix.log": {
+      "sha256": "c3e1212dfd64146a2e79f5717f119cf68216d065f86b7ec1a8ae253d4f6ed80a",
+      "bytes": 1458
+    },
+    "cli/contracts-completion-guard.log": {
+      "sha256": "2b77c0d4aa7180fcae6a4bf2c9eaf77d077159ebae01828cc0d52c9419f04f09",
+      "bytes": 1495
+    },
+    "cli/current.openapi.json": {
+      "sha256": "99b2c6c71cc93b8d72895e4ed9ab104eabf76073304647badcf9081fc052d558",
+      "bytes": 17906
+    },
+    "cli/drift.log": {
+      "sha256": "eb481e1b914f9910a7fddfac52bc33ca25e504bfa120980295af9a94c2661355",
+      "bytes": 121
+    },
+    "cli/expired-before-fix.log": {
+      "sha256": "a685b2aadf675ab6e3ef6bac639c66a1e87339528ab40728888be66bea26f619",
+      "bytes": 914
+    },
+    "cli/export.log": {
+      "sha256": "592791bbf5fad1498284d4833840350d33b67c37081ccd6a98cf364d79739fa4",
+      "bytes": 104
+    },
+    "cli/grpc-build.stderr.log": {
+      "sha256": "ab5e6f02d6bd25ae1919fa50aa635261ef3bc25c1192814b11756ade09861110",
+      "bytes": 207
+    },
+    "cli/native-contract-gates.json": {
+      "sha256": "f1d67ed8a3b3d9192c40c6f0de77641f60438a287815dd1017ceb972ecccec8e",
+      "bytes": 1561
+    },
+    "cli/native-gate.log": {
+      "sha256": "8eaf3e5018ca991bc2c86bf0c86149639ee90bd9a17454b698fab4f3b7e537ff",
+      "bytes": 78
+    },
+    "cli/native-protobuf-gates.json": {
+      "sha256": "865a27cde375dcd81da3730c4049b375b5dcaa456eddbc3c175ff9fb65be7bcb",
+      "bytes": 1604
+    },
+    "cli/protobuf-compatibility.json": {
+      "sha256": "2f0fc7660bc0a952d74b94d41456bfd9183df07fe513d46a450c504460830526",
+      "bytes": 462
+    },
+    "cli/protobuf-drift.log": {
+      "sha256": "a1af75fc3cc4d656eb5d0350b7a3d390b9a692c55dea518088f49bd1e381acef",
+      "bytes": 200
+    },
+    "cli/protobuf-export.log": {
+      "sha256": "76705432c14e30c68f7361586bf9266691ed1356e3a7bd665efdfc194fb6a95c",
+      "bytes": 183
+    },
+    "cli/protobuf-gate.log": {
+      "sha256": "9b3aab98fb04877789ab4260320b10604d16816479d3333ac35d77e8866f423f",
+      "bytes": 420
+    },
+    "cli/quickstart-build-retry.stderr.log": {
+      "sha256": "dc00c403ddebcb652d720553842e298c0b485dd26cd8c729e9d4833c923f6eb1",
+      "bytes": 603
+    },
+    "cli/quickstart-build.stderr.log": {
+      "sha256": "398e29a560dc59f6c72f3d58fbdc2136a1e9cf52046b101f5d80dde11e4e596e",
+      "bytes": 10038
+    },
+    "cli/ready-output-before-fix.log": {
+      "sha256": "935745031d684f2039af71b9639f9e96e4d47a0937c3ee619cb1063a98859f0d",
+      "bytes": 1223
+    },
+    "completed-harness-artifact-cleanup.json": {
+      "sha256": "1dffd702e3b16f88d3ca838ce14749f4ac101a0c1348c89bd2e26d6e410665f6",
+      "bytes": 5964
+    },
+    "final-contracts/base.openapi.json": {
+      "sha256": "99b2c6c71cc93b8d72895e4ed9ab104eabf76073304647badcf9081fc052d558",
+      "bytes": 17906
+    },
+    "final-contracts/current.openapi.json": {
+      "sha256": "99b2c6c71cc93b8d72895e4ed9ab104eabf76073304647badcf9081fc052d558",
+      "bytes": 17906
+    },
+    "final-contracts/openapi-actual-base.log": {
+      "sha256": "11054f0edf6c17b9c9dd92c36bff87d09c5b9ea17c08587d7a0ce4675308a0c4",
+      "bytes": 164
+    },
+    "final-contracts/openapi-drift.log": {
+      "sha256": "eb481e1b914f9910a7fddfac52bc33ca25e504bfa120980295af9a94c2661355",
+      "bytes": 121
+    },
+    "final-contracts/openapi-export.log": {
+      "sha256": "592791bbf5fad1498284d4833840350d33b67c37081ccd6a98cf364d79739fa4",
+      "bytes": 104
+    },
+    "final-contracts/openapi-native-cases.log": {
+      "sha256": "8eaf3e5018ca991bc2c86bf0c86149639ee90bd9a17454b698fab4f3b7e537ff",
+      "bytes": 78
+    },
+    "final-contracts/protobuf-actual-base.log": {
+      "sha256": "a366172dabf64342a42027417ded6e706bd3f440da3e9758de105ed86307edb1",
+      "bytes": 2241
+    },
+    "final-contracts/protobuf-compatibility.json": {
+      "sha256": "7d479c83315ae22f8de9485645f36b97a0653db3b5c97829205c77a6663fb55c",
+      "bytes": 2917
+    },
+    "final-contracts/protobuf-drift.log": {
+      "sha256": "a1af75fc3cc4d656eb5d0350b7a3d390b9a692c55dea518088f49bd1e381acef",
+      "bytes": 200
+    },
+    "final-contracts/protobuf-export.log": {
+      "sha256": "76705432c14e30c68f7361586bf9266691ed1356e3a7bd665efdfc194fb6a95c",
+      "bytes": 183
+    },
+    "final-contracts/report.json": {
+      "sha256": "9ed744745464ccf499cf6dc8ba5b02f659a3d9ddfab965627ada96030eb9cbe6",
+      "bytes": 4116
+    },
+    "final-gates/clippy.log": {
+      "sha256": "a8b9c07fcd6a3125115e9c96f51695b57ab35ca5af5355307442a153efecd8e2",
+      "bytes": 3086
+    },
+    "final-gates/contract-binaries.log": {
+      "sha256": "ff1b06a55b5b30ed235068ccba9c26b7259c63d92cfdfc31dc0df733dcaa4749",
+      "bytes": 325
+    },
+    "final-gates/default.log": {
+      "sha256": "60408cf6874f8b98269f75c83f57a23fa4e15a064538f3c1f68e463606436e56",
+      "bytes": 1658
+    },
+    "final-gates/facade-tls.log": {
+      "sha256": "da89bc3318e014c9386a8ab3432a6dc837bdc05e5fa64dd5eec99047cf406f0b",
+      "bytes": 1671
+    },
+    "final-gates/grpc-tls.log": {
+      "sha256": "b9ff87051b6e4f20d1364a08b6da200d321ee14c7017c4a31098ca9b8a4df64d",
+      "bytes": 2670
+    },
+    "final-gates/minimal.log": {
+      "sha256": "79b8dc6b087f3f59acfdebef0262178a2cec5e121e1887a68747ad3887447499",
+      "bytes": 1250
+    },
+    "final-gates/report.json": {
+      "sha256": "50cd1d77d02dc05e317cff4a1354ed57c3d75770aba492bf942ef93589904e69",
+      "bytes": 2077
+    },
+    "fixture-controls-final.log": {
+      "sha256": "283e699e90302df5ea207caf8a65885b48138bd143b70162350763604d8d709f",
+      "bytes": 3754
+    },
+    "identity/attempts.md": {
+      "sha256": "375d3239c9500278e87e54b55005ac88162e8c551e3c1e7e51b58d653ed7bdfb",
+      "bytes": 1986
+    },
+    "identity/auth_api_key.log": {
+      "sha256": "d2c4b6ebd2673eb1d6349f6fe5f6267f3c9f246ac9bad9fba1a3c6d4c4872cff",
+      "bytes": 505
+    },
+    "identity/auth_oidc.log": {
+      "sha256": "81f655c44f3249b6eec6a108d96957ef6d737a712d29725e9a572db327c01405",
+      "bytes": 1113
+    },
+    "identity/binaries.json": {
+      "sha256": "4f958adc595e1c6562fefdb75d601d5038c275ff398e56f3cb8dbcc7b74ba66d",
+      "bytes": 409
+    },
+    "identity/build.stderr.log": {
+      "sha256": "44e74877372b4d981c31f46a07d115e8ea27c0602f0e6bab1953b35fc0f7efdf",
+      "bytes": 8012
+    },
+    "identity/clippy.log": {
+      "sha256": "aa4791e0fe7a60221606a6cb6ff6fa28db916e21f8653386cffc07befbce2f90",
+      "bytes": 235
+    },
+    "identity/controls-corrected.log": {
+      "sha256": "299f1ee724be966435cc74e36f8b6a8a6aa55dc2bd6465573fa8e7992ce87b8e",
+      "bytes": 1012
+    },
+    "identity/https-acceptance-attempt-1.json": {
+      "sha256": "988498819ea5604c435a0b7b64463e9ee1ecdcaf002d4313f6be273afb0968cb",
+      "bytes": 3373
+    },
+    "identity/https-acceptance-attempt-1.test.log": {
+      "sha256": "37262fcd518c87521056e084b81c4147f937abee6bf03fb1f9034e0f9f835efe",
+      "bytes": 169
+    },
+    "recovery/build-postgres-01.log": {
+      "sha256": "4a6cccc431486ba556b0c4038fecb49b7e7c62b7e0800c8f2eebd06b6230f51d",
+      "bytes": 355092
+    },
+    "recovery/clippy-01.log": {
+      "sha256": "53f34389754b209bdd84b111b33cd68fa74732c194c7b50f3c256cc4244cea59",
+      "bytes": 9270
+    },
+    "recovery/postgres-01/build-example.log": {
+      "sha256": "d852825ac4c92a23afe0919e7b942f5d3bfff6be501e6533fac9da00a133eb54",
+      "bytes": 363090
+    },
+    "recovery/postgres-01/build-tests.log": {
+      "sha256": "538ff21a075b7e66d25e7b6db2f72ba2db375ab8099f4a4663492923fc660b92",
+      "bytes": 356275
+    },
+    "recovery/postgres-01/final-stop.log": {
+      "sha256": "ca19178a35ab4153b75b494963b66ce8243e1b94c173107c87b44d09db23652d",
+      "bytes": 56
+    },
+    "recovery/postgres-01/immediate-stop.log": {
+      "sha256": "ca19178a35ab4153b75b494963b66ce8243e1b94c173107c87b44d09db23652d",
+      "bytes": 56
+    },
+    "recovery/postgres-01/initdb.log": {
+      "sha256": "accf68eb19d2d2d87f2993b88fae1a37205ba5c9a9c5549c6a67e2d13d531b0b",
+      "bytes": 893
+    },
+    "recovery/postgres-01/observation-01.log": {
+      "sha256": "4e4dec86fa951e2442a7595be4ff1379cfc1fda36908543b32b9d75d7fc495f0",
+      "bytes": 38
+    },
+    "recovery/postgres-01/observation-02.log": {
+      "sha256": "592802af5472f8f5aea814915d1ae8948464bb6490c5054b0d452a333ca69cdd",
+      "bytes": 39
+    },
+    "recovery/postgres-01/observation-03.log": {
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "bytes": 2
+    },
+    "recovery/postgres-01/outbox-cli.log": {
+      "sha256": "650e134b5cc49f92823b886abd79b4b7810773b11d789f9560fc768d5fd592dd",
+      "bytes": 131
+    },
+    "recovery/postgres-01/outbox.log": {
+      "sha256": "357a36202df26a31b2fd05b47f4821d881b799408f5007a4463a8a352f5c0d64",
+      "bytes": 1542
+    },
+    "recovery/postgres-01/postgres-version.log": {
+      "sha256": "49d17db0185cc5b58dc2160735d01a398c856f7d2daf00e536726cb38600a47e",
+      "bytes": 25
+    },
+    "recovery/postgres-01/postgres.log": {
+      "sha256": "a28eb44edd164e5810a931e8560a3082cbf47dee4d3b1211b3b94c54c71ea8f7",
+      "bytes": 3452
+    },
+    "recovery/postgres-01/report.json": {
+      "sha256": "94afe006edc313d450d2f92c4192e7d9c5ddb39bdcf929cc4abffd59089d55b7",
+      "bytes": 6956
+    },
+    "recovery/postgres-01/restart.log": {
+      "sha256": "66afd0411ccc09366e99fdd99b85f21899c8d2d064f5835126859618802153ad",
+      "bytes": 52
+    },
+    "recovery/postgres-01/sql-fixtures.log": {
+      "sha256": "8640f3a3576dac7d67b302c163b9c2dc2e7d0e8a75a8d04d3336e298083fb320",
+      "bytes": 498
+    },
+    "recovery/postgres-01/start.log": {
+      "sha256": "66afd0411ccc09366e99fdd99b85f21899c8d2d064f5835126859618802153ad",
+      "bytes": 52
+    },
+    "recovery/postgres-01-command.log": {
+      "sha256": "94afe006edc313d450d2f92c4192e7d9c5ddb39bdcf929cc4abffd59089d55b7",
+      "bytes": 6956
+    },
+    "recovery/postgres-02-reviewed/build-tests.log": {
+      "sha256": "a8af444528554063a7300fa7c21b79f3f3dcb7c367f3efc842c8bfb00457cd97",
+      "bytes": 12288
+    },
+    "recovery/postgres-02-reviewed/report.json": {
+      "sha256": "312e0a336f2518ada4d5c0ac5a270825778c5bb330fecdafeba451d476a97966",
+      "bytes": 878
+    },
+    "recovery/postgres-02-reviewed-command.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "recovery/postgres-03-reviewed/build-example.log": {
+      "sha256": "ae190bb38319607cda449483d7be8ce575998ac7bb9270809dade03dd54c1e82",
+      "bytes": 363402
+    },
+    "recovery/postgres-03-reviewed/build-tests.log": {
+      "sha256": "fa7659336e8f3e39f54702bb6e577f3c378eea5e452fb9d48046d710319e465b",
+      "bytes": 356274
+    },
+    "recovery/postgres-03-reviewed/final-stop.log": {
+      "sha256": "ca19178a35ab4153b75b494963b66ce8243e1b94c173107c87b44d09db23652d",
+      "bytes": 56
+    },
+    "recovery/postgres-03-reviewed/immediate-stop.log": {
+      "sha256": "ca19178a35ab4153b75b494963b66ce8243e1b94c173107c87b44d09db23652d",
+      "bytes": 56
+    },
+    "recovery/postgres-03-reviewed/initdb.log": {
+      "sha256": "9de850e96aabb15129b4b9a6f3d467f9af1f2a89734d0c7fcfaf13036933c3be",
+      "bytes": 893
+    },
+    "recovery/postgres-03-reviewed/observation-01.log": {
+      "sha256": "6c4db908c97f70e6b799e7a8fbbc41da846d2588ff2ab04e059a616004d85877",
+      "bytes": 39
+    },
+    "recovery/postgres-03-reviewed/observation-02.log": {
+      "sha256": "3f23154f23aad27d7347fc42f7e8ae13a0862062a43feb7a5249b5ce24d82442",
+      "bytes": 38
+    },
+    "recovery/postgres-03-reviewed/observation-03.log": {
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "bytes": 2
+    },
+    "recovery/postgres-03-reviewed/outbox-cli.log": {
+      "sha256": "650e134b5cc49f92823b886abd79b4b7810773b11d789f9560fc768d5fd592dd",
+      "bytes": 131
+    },
+    "recovery/postgres-03-reviewed/outbox.log": {
+      "sha256": "458b5a3335a47ba206163c420a0b531702c4539d28c916c4f6f21ac101d43162",
+      "bytes": 1542
+    },
+    "recovery/postgres-03-reviewed/postgres-version.log": {
+      "sha256": "49d17db0185cc5b58dc2160735d01a398c856f7d2daf00e536726cb38600a47e",
+      "bytes": 25
+    },
+    "recovery/postgres-03-reviewed/postgres.log": {
+      "sha256": "831573a4d14c9513d796bcdfdb33b802f4276f5f7e16b5bc3813425927935218",
+      "bytes": 3553
+    },
+    "recovery/postgres-03-reviewed/report.json": {
+      "sha256": "25af84d431d2e96552a4d3a7057fc56cb3f6cbd7d600947f8476cecd4fbeb881",
+      "bytes": 6952
+    },
+    "recovery/postgres-03-reviewed/restart.log": {
+      "sha256": "66afd0411ccc09366e99fdd99b85f21899c8d2d064f5835126859618802153ad",
+      "bytes": 52
+    },
+    "recovery/postgres-03-reviewed/sql-fixtures.log": {
+      "sha256": "06a18f2f4e37e57bd376b4eef96d7d97338b4444fbc5a6d9bf4dec5052e7f498",
+      "bytes": 498
+    },
+    "recovery/postgres-03-reviewed/start.log": {
+      "sha256": "66afd0411ccc09366e99fdd99b85f21899c8d2d064f5835126859618802153ad",
+      "bytes": 52
+    },
+    "recovery/postgres-03-reviewed-command.log": {
+      "sha256": "25af84d431d2e96552a4d3a7057fc56cb3f6cbd7d600947f8476cecd4fbeb881",
+      "bytes": 6952
+    },
+    "recovery/postgres-build-02.log": {
+      "sha256": "6bd31cab36f97366a8b550c4b7119dd7fa5180d757b73ff2521f88db29836937",
+      "bytes": 118300
+    },
+    "recovery/postgres-build.log": {
+      "sha256": "ce96e55684bd0c0066cb52ad916c7c1afc777f332017cbc6172ccc3398d276ad",
+      "bytes": 733184
+    },
+    "recovery/postgres-configure.log": {
+      "sha256": "d0e3c0db10dd2083dd5af06f877c88bdb2db9de8ec93e83aaa3a1a6031139329",
+      "bytes": 14734
+    },
+    "recovery/postgres-install.log": {
+      "sha256": "408a57f817d434bf1a3fb8805bd6e083344ede9bcf216ef08cf5d6a1a513659b",
+      "bytes": 130016
+    },
+    "recovery/runner-controls-01.log": {
+      "sha256": "f2a426c8340194116013b9b9cd877743496541046ab23787f0b8f5fd5548e33b",
+      "bytes": 103
+    },
+    "recovery/runner-controls-02.log": {
+      "sha256": "dcde05884bc28fd3c88c974f078edc736eab5b20a70518a830418370ccdd1d69",
+      "bytes": 103
+    },
+    "recovery/s3-01/build-service-tests.log": {
+      "sha256": "343901cf60771ae72aa57c8208b93b37d443493d27a783f9b2fde7ab58bfbd0e",
+      "bytes": 355045
+    },
+    "recovery/s3-01/lifecycle-export.json": {
+      "sha256": "c0c4dc591d79a711dd43a2e0cb12fa9113fd9ed86544c357e7262bbe85ddd1d8",
+      "bytes": 127
+    },
+    "recovery/s3-01/lifecycle-import.log": {
+      "sha256": "44032851610da766c1cf36d6eb16758091b81fc3ee89266e465398fa00581d90",
+      "bytes": 96
+    },
+    "recovery/s3-01/report.json": {
+      "sha256": "4202b49f3902ff6c1eb5abd6f250de2b52f571185702679374733d29575235cf",
+      "bytes": 242
+    },
+    "recovery/s3-01/server.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "recovery/s3-01/service-tests.log": {
+      "sha256": "4de808e5d20220223cae352a7cecd05e3c01a786125e892cba8c284ef4b9842e",
+      "bytes": 336
+    },
+    "recovery/s3-01-command.log": {
+      "sha256": "8da6690c9bbcb3300ea3a915764f5310272235b5d8da6bf82996e46dc65ca1d9",
+      "bytes": 719
+    },
+    "recovery/s3-02/build-service-tests.log": {
+      "sha256": "9c3ff629d9f1c8bd524333f2df3281c075d51be441786f4baf8f9e3f3bcf5fd4",
+      "bytes": 355017
+    },
+    "recovery/s3-02/lifecycle-export.json": {
+      "sha256": "c0c4dc591d79a711dd43a2e0cb12fa9113fd9ed86544c357e7262bbe85ddd1d8",
+      "bytes": 127
+    },
+    "recovery/s3-02/lifecycle-import.log": {
+      "sha256": "73c16104f3eb3e8d81005662fc3c0fefc0edc647ee0eb7454de4fecca73a6834",
+      "bytes": 96
+    },
+    "recovery/s3-02/process-death-reopen.log": {
+      "sha256": "dc1cc50c7ef0dfb3295cdf0c4d92261d72d6125bb37cc394de10eaba787e3b33",
+      "bytes": 155
+    },
+    "recovery/s3-02/process-death-upload.log": {
+      "sha256": "e256165d9288d7b2dec1b8eb75100b6abda6ad73e30bcc9548b62b25313414ad",
+      "bytes": 56
+    },
+    "recovery/s3-02/report.json": {
+      "sha256": "b44aa79f8a31d6057866c30827670618bd46dc23573326e45394fad4945f4f72",
+      "bytes": 496
+    },
+    "recovery/s3-02/server.log": {
+      "sha256": "d57e39130acab0a51e27aab3cef05ecab862afbff0e6da065d2b34fdcdc4e94e",
+      "bytes": 59
+    },
+    "recovery/s3-02/service-tests.log": {
+      "sha256": "d1176f78fa491c487e88ae9ec61ecdb18e7becd7982a0dcd56c0359dd0a15046",
+      "bytes": 336
+    },
+    "recovery/s3-02-command.log": {
+      "sha256": "27ab19f84669014828462870b3c29d66742a57332abed4aa08f65393fdbbac09",
+      "bytes": 1307
+    },
+    "recovery/s3-03/build-service-tests.log": {
+      "sha256": "a7adf8cecef410b91640fb69d26b5f9b2403aef77471d9352daaa4a27b1871e1",
+      "bytes": 355017
+    },
+    "recovery/s3-03/lifecycle-export.json": {
+      "sha256": "c0c4dc591d79a711dd43a2e0cb12fa9113fd9ed86544c357e7262bbe85ddd1d8",
+      "bytes": 127
+    },
+    "recovery/s3-03/lifecycle-import.log": {
+      "sha256": "628ba76bc5e152bb2c9cd1a38fa10963f46ea4421944abc917dc42ced16e887c",
+      "bytes": 96
+    },
+    "recovery/s3-03/process-death-cleanup.log": {
+      "sha256": "c3fa113a8db2966d4f77c5255237e5a53d6a51c6dcb1edb23b60c3a30db494ad",
+      "bytes": 155
+    },
+    "recovery/s3-03/process-death-reopen.log": {
+      "sha256": "2b76327ddf8aa8cd2219cbb2b68130f134e5ef093dae7e7c8bf5acd866362729",
+      "bytes": 155
+    },
+    "recovery/s3-03/process-death-upload.log": {
+      "sha256": "e256165d9288d7b2dec1b8eb75100b6abda6ad73e30bcc9548b62b25313414ad",
+      "bytes": 56
+    },
+    "recovery/s3-03/report.json": {
+      "sha256": "802f0493a7e070116308bc8bb831374699b9124d85c7327ae05cc0b4254a5935",
+      "bytes": 584
+    },
+    "recovery/s3-03/server.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "recovery/s3-03/service-tests.log": {
+      "sha256": "6ca5655bd667e6e148bd8086b417512e8782fec657e617a10168b8bf6e71f5ba",
+      "bytes": 336
+    },
+    "recovery/s3-03-command.log": {
+      "sha256": "dbcea1dd9af3ab010293ad6b2e66bcf797b010b474498d3b77bdd4cd942b67e8",
+      "bytes": 584
+    },
+    "recovery/s3-04-full/build-service-tests.log": {
+      "sha256": "b07fe988a96ad6dea69a511d9705dbcceccf8d7ce1afccdafd42aa685abcf40e",
+      "bytes": 354962
+    },
+    "recovery/s3-04-full/lifecycle-export.json": {
+      "sha256": "c0c4dc591d79a711dd43a2e0cb12fa9113fd9ed86544c357e7262bbe85ddd1d8",
+      "bytes": 127
+    },
+    "recovery/s3-04-full/lifecycle-import.log": {
+      "sha256": "c38e624765af96ab88917e01d53ae6267b4b395fa6391da3831a27fc0f08e05a",
+      "bytes": 96
+    },
+    "recovery/s3-04-full/process-death-cleanup.log": {
+      "sha256": "c3fa113a8db2966d4f77c5255237e5a53d6a51c6dcb1edb23b60c3a30db494ad",
+      "bytes": 155
+    },
+    "recovery/s3-04-full/process-death-reopen.log": {
+      "sha256": "2b76327ddf8aa8cd2219cbb2b68130f134e5ef093dae7e7c8bf5acd866362729",
+      "bytes": 155
+    },
+    "recovery/s3-04-full/process-death-upload.log": {
+      "sha256": "e256165d9288d7b2dec1b8eb75100b6abda6ad73e30bcc9548b62b25313414ad",
+      "bytes": 56
+    },
+    "recovery/s3-04-full/report.json": {
+      "sha256": "219254bc59282bffdcb8ca32c2580d26ecd2020cad47288bdbf8df3c2807f202",
+      "bytes": 581
+    },
+    "recovery/s3-04-full/server.log": {
+      "sha256": "1048b035251fe1c8820abbca56638f5afb6fb3db8d5eaa312dfc8ed3398990b9",
+      "bytes": 59
+    },
+    "recovery/s3-04-full/service-tests.log": {
+      "sha256": "3c1f51171d116786f5129234242a4e213fa87383061a63634f73863fd382a58e",
+      "bytes": 336
+    },
+    "recovery/s3-04-full-command.log": {
+      "sha256": "f1bb52f1c6cb99d1070b93ae7b0ae63a78ff0409a9b6bd1aea4c41736c7a9bef",
+      "bytes": 5534
+    },
+    "recovery/s3-05-reviewed/build-service-tests.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "recovery/s3-05-reviewed/report.json": {
+      "sha256": "ced11364ac0709d0b94a0d7b3d69e7007fefd4b98f54cab72d5bd1ae462005c6",
+      "bytes": 84
+    },
+    "recovery/s3-05-reviewed-command.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "recovery/s3-06-reviewed/build-service-tests.log": {
+      "sha256": "e9533f6654041d38bf9b0f40434628b6d7543ade1732583a480783022b63d0bf",
+      "bytes": 355203
+    },
+    "recovery/s3-06-reviewed/lifecycle-export.json": {
+      "sha256": "c0c4dc591d79a711dd43a2e0cb12fa9113fd9ed86544c357e7262bbe85ddd1d8",
+      "bytes": 127
+    },
+    "recovery/s3-06-reviewed/lifecycle-import.log": {
+      "sha256": "82921dbe5feff980bd18ca31d50503efb3f9f0fca882c7e6e959d04fda8b30ab",
+      "bytes": 96
+    },
+    "recovery/s3-06-reviewed/process-death-cleanup.log": {
+      "sha256": "a1417d1cf74f6dad2390f1b2d2c7a0c4ef842f50ee30021bca336e17c420c693",
+      "bytes": 155
+    },
+    "recovery/s3-06-reviewed/process-death-reopen.log": {
+      "sha256": "5ee5a47f6eb7638e006f31da1b923b2b98205007e97e032f1309219ea61a0091",
+      "bytes": 155
+    },
+    "recovery/s3-06-reviewed/process-death-upload.log": {
+      "sha256": "e256165d9288d7b2dec1b8eb75100b6abda6ad73e30bcc9548b62b25313414ad",
+      "bytes": 56
+    },
+    "recovery/s3-06-reviewed/report.json": {
+      "sha256": "0c8034fd6aa85a2b6338d95b5edeab449bf7cfb44d30139dd4e7cbd2d887891d",
+      "bytes": 607
+    },
+    "recovery/s3-06-reviewed/server.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "recovery/s3-06-reviewed/service-tests.log": {
+      "sha256": "1acfe06fd33b4a36e832c580376652105f84676bc8afeebb6ffd4024f3264097",
+      "bytes": 336
+    },
+    "recovery/s3-06-reviewed-command.log": {
+      "sha256": "a54646c378d33da87d3f3b30457a17c3250b1e314e5186baedfa1f97534d5da1",
+      "bytes": 5585
+    },
+    "recovery/s3-review-negative-after-fix.log": {
+      "sha256": "9f777affc33e9681c346feb6de02f57930efba65112a064ee943a7a23a439ff3",
+      "bytes": 104
+    },
+    "recovery/s3-review-negative-before-fix.log": {
+      "sha256": "fd90d61e045484618b4d7dd4e021935f63506a12dcb4c9931a5afcb8414556e4",
+      "bytes": 1383
+    },
+    "recovery/s3-runner-controls-01.log": {
+      "sha256": "4bce93569201e80a514db2ca2f7c64fdf697e60c081ee4fcbe124d5cf1915c3f",
+      "bytes": 102
+    },
+    "recovery/s3-runner-controls-02.log": {
+      "sha256": "b4db7a2a2d0516d29f97c5b036c071b155d6418daea318e47ed72f35d8280141",
+      "bytes": 102
+    },
+    "recovery/s3-runner-controls-03.log": {
+      "sha256": "f0bd16adbbc60822039445e22d84a7e19658d301fab4740750471b2a2b212ded",
+      "bytes": 103
+    },
+    "recovery/s3-runner-controls-04.log": {
+      "sha256": "5f3952ba5744170a2afa2178018f7bf8846e1e42f348934cf7cc807194be070a",
+      "bytes": 103
+    },
+    "recovery/summary.json": {
+      "sha256": "d08248213c0f8454c73f66d8916b46705e7ca2a0c133a5fcf85166cd4f03288f",
+      "bytes": 11257
+    },
+    "source-gates/diff.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "source-gates/feature-isolation.log": {
+      "sha256": "adcecb05831b96c66aa90b8ad97a3ca8681ef4076aa81b8d3182747d82fb5bb1",
+      "bytes": 1876
+    },
+    "source-gates/fixture-controls.log": {
+      "sha256": "fd1abc296483eee02e3ce087adc66215a40f64b4cff36b46f85bd005b3336906",
+      "bytes": 3754
+    },
+    "source-gates/format.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "source-gates/locks.log": {
+      "sha256": "1e0550f2cbab8e7d42a46093b7c6670c8df0781a7978edfc7288058a8f9032cd",
+      "bytes": 125
+    },
+    "source-gates/measurement-current.log": {
+      "sha256": "8f18430774f2258adeeaf313647084aacf8e91c4267d127ddcd6dcaddddc20bc",
+      "bytes": 84
+    },
+    "source-gates/measurement-integrity.log": {
+      "sha256": "6273232de4d3ef7acd4ecafa5c86beeeb974f56586b21089a2990b3f72facbe6",
+      "bytes": 103
+    },
+    "source-gates/report.json": {
+      "sha256": "582215cbd4f5c4bff4e3f22f9d9dc518782ec28495496e5fdb51e7ee49e86a56",
+      "bytes": 2604
+    },
+    "source-gates/security-policy-corrected.json": {
+      "sha256": "afbd3645f95f89986d52c9b124f711b4921afc348a6824098e9843abdceaf550",
+      "bytes": 318
+    },
+    "source-gates/security-policy-corrected.log": {
+      "sha256": "65c6fe5ab42fd034740e2d517fa031bcf3ce1719d5c946588212e075ab1e6ea6",
+      "bytes": 58
+    },
+    "source-gates/security-policy.log": {
+      "sha256": "65afab28c528d268ce555007bf134c31649820fd2e2330e260d4779ab4450653",
+      "bytes": 128
+    },
+    "source-gates/source-integrity.log": {
+      "sha256": "c7107a68a71e714c889e2376bbab8988c3cf66d7645a8d56021682e33eb19809",
+      "bytes": 1573
+    },
+    "toolchain-install.log": {
+      "sha256": "d739b2b930663253639b665239f3db80bbc3d30003d17f77827f78e72831cf0d",
+      "bytes": 1960
+    },
+    "transport/facade-build-final.log": {
+      "sha256": "4322756d836359165c46bfe75ba246aa41ac0ca2b689d00fe1a2690c8f5b864a",
+      "bytes": 346
+    },
+    "transport/facade-build.log": {
+      "sha256": "efb2ad5cf696b963ee7c3e02558d1f55787d552493a20dd69cb93f6a4fd116c9",
+      "bytes": 346
+    },
+    "transport/facade-tls-final.log": {
+      "sha256": "efac2ac71ea99668451798ef5282cafa9670d66242845dab839646d6bf91f4ff",
+      "bytes": 930
+    },
+    "transport/facade-tls-first.log": {
+      "sha256": "3ed24be44153f682dde5f73aae866ee6f707ee8d1c6987638b5386d8cfca4f61",
+      "bytes": 930
+    },
+    "transport/facade-tls-with-wire-fix.log": {
+      "sha256": "59ffa02e2919203b9033abb6394de42c95044e3ccdaacf82e5f43955c3321963",
+      "bytes": 1380
+    },
+    "transport/facade-wire-timeout-fix-build.log": {
+      "sha256": "82f59884336ec396bab71041a30c067bed737e83595bf585abd5c601edbbcef1",
+      "bytes": 502
+    },
+    "transport/facade-ws-slow-build-retry.log": {
+      "sha256": "afb69dfba902b8d71067acd565a4ab16babc888870b65eb0b27d3fdbdcfc8312",
+      "bytes": 480
+    },
+    "transport/facade-ws-slow-build.log": {
+      "sha256": "64a43a16e1d029d65824b44a4a05119dab539bab77382539c7749d8ca6bbf7d7",
+      "bytes": 4096
+    },
+    "transport/grpc-build-retry.log": {
+      "sha256": "0e8421e77f1e703818ff914749d65b2c7710e1b79574562602ddf3ae31990607",
+      "bytes": 342
+    },
+    "transport/grpc-build.log": {
+      "sha256": "98d6a35b783d37fcd56d115abcf9ef07cb168265baa56ac4fba62cc64cc53cca",
+      "bytes": 4158
+    },
+    "transport/grpc-tls-first.log": {
+      "sha256": "e1cdb4aad04a72a344cf2f9cee850d4f641cd5f9db9be36bc7c531aa2a3b1d1c",
+      "bytes": 1442
+    },
+    "transport/native-wire-final-build.log": {
+      "sha256": "f527ddae6ee50b7f2599bd2b0f5e3d7266d644ab390804a09088031a55589e7f",
+      "bytes": 431
+    },
+    "transport/native-wire-unit-final.log": {
+      "sha256": "6ad9f11c9565f186ded2a287017194f731193578eb6c228a756578f13a32545f",
+      "bytes": 415
+    },
+    "transport/realtime-unit-surrounding.log": {
+      "sha256": "7c789029d824f9aeb6237c1d950fd9519e3b92855b2e6b9093a47416ecff518f",
+      "bytes": 909
+    },
+    "transport/relay-smoke.log": {
+      "sha256": "f6431af7a7bd907724a24284e29d62886a99d36036323015bc2ecf90be9dbea6",
+      "bytes": 359
+    },
+    "transport/scheduler-controls-deterministic.log": {
+      "sha256": "6bfef907933108146c4e9270ab4c8a3bfbef1c4aff28094192e965d1ff918920",
+      "bytes": 912
+    },
+    "transport/scheduler-controls-final.log": {
+      "sha256": "70d714912188e19217fe5278ce80387d86582ee71998cad8e0c789e2366e319b",
+      "bytes": 912
+    },
+    "transport/scheduler-controls.log": {
+      "sha256": "1eddac0a5b50fe3fa1e9efd29db55e249831b09120680d1ebaf7b6ed459162e6",
+      "bytes": 912
+    },
+    "transport/soak-600-first.json": {
+      "sha256": "0fe00c13f75053c5d7fc9aab339bf06fc684d2bbb1ce6948573ed266da6c48bc",
+      "bytes": 109685
+    },
+    "transport/soak-600-first.log": {
+      "sha256": "0fe00c13f75053c5d7fc9aab339bf06fc684d2bbb1ce6948573ed266da6c48bc",
+      "bytes": 109685
+    },
+    "transport/summary.json": {
+      "sha256": "e719155aa7592059d75026c0576ceca8b7b3abdf4cc12b0f44568b66c16fd71a",
+      "bytes": 5283
+    },
+    "transport/ws-slow-first.log": {
+      "sha256": "13a804101a77d5dc6d6d05e01cbb85089288e79201394d917afa1d0c0588379f",
+      "bytes": 1092
+    },
+    "workspace-all-features-retry.log": {
+      "sha256": "9f0b5cae68969dfcd5d0dc15ae5c421024bf886e4a78100751710dea08b9a4e6",
+      "bytes": 112409
+    },
+    "workspace-all-features.log": {
+      "sha256": "1a1dee7bc19b39320099d384e50654f002b78304e48020c75591668d40204d04",
+      "bytes": 81920
+    },
+    "default-tests-final.log": {
+      "sha256": "77dccb4b67635e508f1ae344fdd2c761fea4e5dc4e48a96296d0c6d73261005e",
+      "bytes": 64572
+    },
+    "default-tests-final.json": {
+      "sha256": "016854417c94af60fcbec629c15ccb2a4f2a20ec7353daa9a5cced3c5469d6f2",
+      "bytes": 596
+    },
+    "completed-harness-artifact-cleanup-default-gate.json": {
+      "sha256": "6d5581b972104d312ba4665b8fc57e776ae565fbf59f6703ee51eee563d9e49c",
+      "bytes": 33271
+    }
+  }
+}

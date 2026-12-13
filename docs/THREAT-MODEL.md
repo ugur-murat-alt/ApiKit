@@ -33,6 +33,27 @@ No third-party endpoint or production credentials are probed.
 
 ## Assets, actors and trust assumptions
 
+### Post-PR-38 consumer composition (ADR 0033)
+
+The additive endpoint contract transform uses the same canonical validator;
+protected access, version/path validation and authorization remain mandatory.
+The coordination resource spec binds the native Redis handle type before I/O
+and retains explicit noeviction acknowledgement. It neither resolves credentials
+nor changes namespace persistence or reconciliation policy.
+
+HTTP error conversion accepts categorical operation/SQL errors only; arbitrary
+driver strings and domain payloads are not copied into a response. Domain
+mapping is caller-owned and only confirmed rollback releases a transaction body
+error. Unknown commit, rollback and migration outcomes remain distinct from
+ordinary business rejection and never trigger an automatic retry. Native gRPC,
+job, event and storage error contracts remain separate.
+
+Independent productivity-task workspaces and telemetry logs are trusted local
+experiment inputs, not a sandbox for hostile participants or provider-signed
+attestations. Frozen acceptance hashes, input provenance and failed/incomplete
+outcomes support reproducibility; missing telemetry remains unknown. See
+[ADR 0033](adr/0033-consumer-cost-and-productivity-experiments.md).
+
 Assets are protected application data and effects; verified identity/tenant
 membership; provider credentials; cache/replay representations and uncertain
 idempotency evidence; finite request/resource capacity; release integrity and

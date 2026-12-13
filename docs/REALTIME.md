@@ -106,6 +106,13 @@ queue. Producers reserve a slot before bounded JSON serialization. Native WS
 frame, message and write buffers are bounded too. Full queues do not silently
 drop output; slow consumers encounter an explicit bounded error/closure.
 
+Queue and native WebSocket write timeouts retain `Backpressure` in escaped
+connection contexts after worker cleanup. A tighter absolute connection
+deadline instead retains `Expired`; explicit cancellation remains `Cancelled`.
+The reason is not replaced just because cleanup also cancels the context.
+ADR 0034 verifies this with a real slow reader over a native TLS proxy hop,
+plus deterministic timeout/cancellation regressions.
+
 SSE heartbeat comments do not renew application idle. SSE has no client pong
 channel. Global LifecycleConfig connection/task capacity remains applicable;
 a route policy does not bypass a full application supervisor.

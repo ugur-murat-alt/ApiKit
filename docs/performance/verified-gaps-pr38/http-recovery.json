@@ -1,0 +1,624 @@
+{
+  "schema_version": 1,
+  "baseline_revision": "88d72022b2ab9764522ee0535f8651936162c27e",
+  "measured_revision": "302cfb063aa7a09c63cb8f5f836a00b42d31b2e4",
+  "product_source_sha256": "9e13a90855cc4f40a7fa53f2f89e9cbc31b977ae6b54ec91a7f759fde709a4c8",
+  "baseline_product_source_sha256": "70e8913f868b17aaa5942aaa2cc96d45be47f335412d18e318cd57cf7dc48982",
+  "evidence_availability": {
+    "record_kind": "reconstructed_observed_summary",
+    "reconstructed_on": "2026-12-13",
+    "basis": "Results and hashes observed before the execution environment disconnected; this record is not the original full report or raw trials.",
+    "original_raw_access": "unavailable_after_executor_disconnect",
+    "original_raw_publication": "incomplete",
+    "trial_arrays_reconstructed": false,
+    "statistics_recomputed": false,
+    "claim_limit": "Observed numerical verdicts are preserved. Independent replay of final local raw measurements remains blocked until original artifacts are recovered or a separately identified repetition is performed. No failed or inconclusive result is reclassified."
+  },
+  "original_report": {
+    "path": "evidence/final-local-http-summary.json",
+    "sha256": "defa86bb402c762055c0dad8a9b17c385620f1847b7d5d671d56976c7db668aa",
+    "identity_observed_before_disconnect": true,
+    "currently_retrievable": false
+  },
+  "method": {
+    "ordinary_release": true,
+    "local_observations": 277,
+    "response_failures": 0,
+    "public_observations": 135,
+    "active_observations": 108,
+    "enabled_unused_observations": 16,
+    "previous_all_features_observations": 18,
+    "public_active_trials_per_scenario": 9,
+    "enabled_unused_paired_trials": 8,
+    "previous_all_features_paired_trials": 9,
+    "measurement_seconds": 5,
+    "warmup_seconds": 2,
+    "clients": 16,
+    "load_workers": 2,
+    "comparators": "Equivalent direct Axum, actual previous APIKit and candidate are separate lanes; hosted and local are separate environments.",
+    "cpu_scope": "Server CPU per successful complete response; profiler/instrumented CPU excluded.",
+    "provenance": "Eight executables were validated and staged on the same /tmp filesystem. Original binary copies were removed only after equality verification; canonical staged copies retained before the disconnect."
+  },
+  "public": [
+    {
+      "scenario": "plaintext",
+      "candidate_vs_direct_axum": {
+        "cpu_per_completed_request": {
+          "percent": 0.1416,
+          "ci95_percent": [
+            -17.7309,
+            9.7918
+          ],
+          "precision": "rounded_to_4_decimals"
+        },
+        "peak_rss": {
+          "percent": 33.9005,
+          "ci95_percent": [
+            28.7166,
+            35.8189
+          ],
+          "precision": "rounded_to_4_decimals"
+        },
+        "primary_cpu": "met",
+        "primary_rss": "missed"
+      },
+      "candidate_vs_previous_apikit": {
+        "cpu_per_completed_request": {
+          "percent": -17.0574,
+          "ci95_percent": [
+            -29.3479,
+            -12.25
+          ],
+          "precision": "rounded_to_4_decimals"
+        },
+        "peak_rss": {
+          "percent": -2.0952,
+          "ci95_percent": [
+            -3.7736,
+            -0.5831
+          ],
+          "precision": "rounded_to_4_decimals"
+        }
+      }
+    },
+    {
+      "scenario": "json",
+      "candidate_vs_direct_axum": {
+        "cpu_per_completed_request": {
+          "percent": -8.4812,
+          "ci95_percent": [
+            -16.2853,
+            2.9104
+          ],
+          "precision": "rounded_to_4_decimals"
+        },
+        "peak_rss": {
+          "percent": 33.724,
+          "ci95_percent": [
+            27.3526,
+            35.1317
+          ],
+          "precision": "rounded_to_4_decimals"
+        },
+        "primary_cpu": "met",
+        "primary_rss": "missed"
+      },
+      "candidate_vs_previous_apikit": {
+        "cpu_per_completed_request": {
+          "percent": -20.1712,
+          "ci95_percent": [
+            -28.4581,
+            -8.1947
+          ],
+          "precision": "rounded_to_4_decimals"
+        },
+        "peak_rss": {
+          "percent": -2.0154,
+          "ci95_percent": [
+            -2.569,
+            -0.9542
+          ],
+          "precision": "rounded_to_4_decimals"
+        }
+      }
+    },
+    {
+      "scenario": "echo",
+      "candidate_vs_direct_axum": {
+        "cpu_per_completed_request": {
+          "percent": -3.1009,
+          "ci95_percent": [
+            -5.0294,
+            1.1534
+          ],
+          "precision": "rounded_to_4_decimals"
+        },
+        "peak_rss": {
+          "percent": 33.1194,
+          "ci95_percent": [
+            30.2296,
+            38.4921
+          ],
+          "precision": "rounded_to_4_decimals"
+        },
+        "primary_cpu": "met",
+        "primary_rss": "missed"
+      },
+      "candidate_vs_previous_apikit": {
+        "cpu_per_completed_request": {
+          "percent": -9.7882,
+          "ci95_percent": [
+            -15.6705,
+            -3.3616
+          ],
+          "precision": "rounded_to_4_decimals"
+        },
+        "peak_rss": {
+          "percent": -1.8744,
+          "ci95_percent": [
+            -3.7418,
+            -1.0567
+          ],
+          "precision": "rounded_to_4_decimals"
+        }
+      }
+    },
+    {
+      "scenario": "resources0",
+      "candidate_vs_direct_axum": {
+        "cpu_per_completed_request": {
+          "percent": -1.3531,
+          "ci95_percent": [
+            -7.1046,
+            6.3742
+          ],
+          "precision": "rounded_to_4_decimals"
+        },
+        "peak_rss": {
+          "percent": 31.6056,
+          "ci95_percent": [
+            31.4249,
+            34.7884
+          ],
+          "precision": "rounded_to_4_decimals"
+        },
+        "primary_cpu": "met",
+        "primary_rss": "missed"
+      },
+      "candidate_vs_previous_apikit": {
+        "cpu_per_completed_request": {
+          "percent": -16.0372,
+          "ci95_percent": [
+            -19.2395,
+            -6.9615
+          ],
+          "precision": "rounded_to_4_decimals"
+        },
+        "peak_rss": {
+          "percent": -2.2031,
+          "ci95_percent": [
+            -3.1429,
+            -0.7692
+          ],
+          "precision": "rounded_to_4_decimals"
+        }
+      }
+    },
+    {
+      "scenario": "resources32",
+      "candidate_vs_direct_axum": {
+        "cpu_per_completed_request": {
+          "percent": 2.484,
+          "ci95_percent": [
+            -0.5857,
+            11.7626
+          ],
+          "precision": "rounded_to_4_decimals"
+        },
+        "peak_rss": {
+          "percent": 35.9313,
+          "ci95_percent": [
+            32.868,
+            38.1078
+          ],
+          "precision": "rounded_to_4_decimals"
+        },
+        "primary_cpu": "met",
+        "primary_rss": "missed"
+      },
+      "candidate_vs_previous_apikit": {
+        "cpu_per_completed_request": {
+          "percent": -10.7969,
+          "ci95_percent": [
+            -15.543,
+            -7.7774
+          ],
+          "precision": "rounded_to_4_decimals"
+        },
+        "peak_rss": {
+          "percent": -0.8491,
+          "ci95_percent": [
+            -2.1515,
+            0.1903
+          ],
+          "precision": "rounded_to_4_decimals"
+        }
+      }
+    }
+  ],
+  "active": [
+    {
+      "scenario": "auth",
+      "candidate_vs_direct_axum": {
+        "cpu_per_completed_request": {
+          "percent": -0.76,
+          "ci95_percent": [
+            -8.68,
+            7.1
+          ],
+          "precision": "rounded_to_2_decimals"
+        },
+        "peak_rss": {
+          "percent": 12.68,
+          "ci95_percent": [
+            10.61,
+            13.83
+          ],
+          "precision": "rounded_to_2_decimals"
+        },
+        "primary_cpu": "met",
+        "primary_rss": "met"
+      },
+      "candidate_vs_previous_apikit": {
+        "cpu_per_completed_request": {
+          "percent": -24.14,
+          "ci95_percent": [
+            -29.46,
+            -18.76
+          ],
+          "precision": "rounded_to_2_decimals"
+        },
+        "peak_rss": {
+          "percent": 0.37,
+          "ci95_percent": [
+            -1.18,
+            0.56
+          ],
+          "precision": "rounded_to_2_decimals"
+        }
+      }
+    },
+    {
+      "scenario": "cache",
+      "candidate_vs_direct_axum": {
+        "cpu_per_completed_request": {
+          "percent": -5.03,
+          "ci95_percent": [
+            -10,
+            -0.24
+          ],
+          "precision": "rounded_to_2_decimals"
+        },
+        "peak_rss": {
+          "percent": 10.18,
+          "ci95_percent": [
+            8.94,
+            12.65
+          ],
+          "precision": "rounded_to_2_decimals"
+        },
+        "primary_cpu": "met",
+        "primary_rss": "met"
+      },
+      "candidate_vs_previous_apikit": {
+        "cpu_per_completed_request": {
+          "percent": -22.3,
+          "ci95_percent": [
+            -25.83,
+            -10.48
+          ],
+          "precision": "rounded_to_2_decimals"
+        },
+        "peak_rss": {
+          "percent": -1.35,
+          "ci95_percent": [
+            -2.04,
+            1.26
+          ],
+          "precision": "rounded_to_2_decimals"
+        }
+      }
+    },
+    {
+      "scenario": "sql",
+      "candidate_vs_direct_axum": {
+        "cpu_per_completed_request": {
+          "percent": 5.906778640415555,
+          "ci95_percent": [
+            -17.278076531472763,
+            15.06646123925477
+          ],
+          "precision": "as_last_observed"
+        },
+        "peak_rss": {
+          "percent": 11.27,
+          "ci95_percent": [
+            10.14,
+            12.1
+          ],
+          "precision": "rounded_to_2_decimals"
+        },
+        "primary_cpu": "inconclusive",
+        "primary_rss": "met"
+      },
+      "candidate_vs_previous_apikit": {
+        "cpu_per_completed_request": {
+          "percent": -10.82,
+          "ci95_percent": [
+            -29.79,
+            -0.63
+          ],
+          "precision": "rounded_to_2_decimals"
+        },
+        "peak_rss": {
+          "percent": -0.48,
+          "ci95_percent": [
+            -1.57,
+            0.03
+          ],
+          "precision": "rounded_to_2_decimals"
+        }
+      }
+    },
+    {
+      "scenario": "schema",
+      "candidate_vs_direct_axum": {
+        "cpu_per_completed_request": {
+          "percent": -9.69,
+          "ci95_percent": [
+            -12.73,
+            -1.65
+          ],
+          "precision": "rounded_to_2_decimals"
+        },
+        "peak_rss": {
+          "percent": 11.53,
+          "ci95_percent": [
+            10.22,
+            12.14
+          ],
+          "precision": "rounded_to_2_decimals"
+        },
+        "primary_cpu": "met",
+        "primary_rss": "met"
+      },
+      "candidate_vs_previous_apikit": {
+        "cpu_per_completed_request": {
+          "percent": -8.71,
+          "ci95_percent": [
+            -12.87,
+            -2.91
+          ],
+          "precision": "rounded_to_2_decimals"
+        },
+        "peak_rss": {
+          "percent": -1.32,
+          "ci95_percent": [
+            -1.92,
+            -0.2
+          ],
+          "precision": "rounded_to_2_decimals"
+        }
+      }
+    }
+  ],
+  "primary_metric_counts": {
+    "throughput": {
+      "met": 8,
+      "inconclusive": 1
+    },
+    "p50": {
+      "met": 8,
+      "inconclusive": 1
+    },
+    "p99": {
+      "met": 7,
+      "inconclusive": 2
+    },
+    "server_cpu": {
+      "met": 8,
+      "inconclusive": 1
+    },
+    "peak_rss": {
+      "met": 4,
+      "missed": 5
+    }
+  },
+  "retained_uncertainty": [
+    "SQL CPU/request 95% upper endpoint is 15.06646123925477%, above the 15% primary limit. Do not round it into a pass.",
+    "SQL throughput/P50/P99 remain inconclusive.",
+    "resources32 P99 primary interval [-7.2886,17.1120]% crosses 15%.",
+    "All advanced portfolio verdicts remain inconclusive except RSS missed; scenario-level outcomes are not replaced by a portfolio average."
+  ],
+  "json_rss_median_bytes": {
+    "direct_axum": 3170304,
+    "previous_apikit": 4296704,
+    "candidate": 4214784
+  },
+  "enabled_unused_candidate_all_vs_candidate_default": {
+    "trials": 8,
+    "cpu_per_request": {
+      "percent": 3.7950061,
+      "ci95_percent": [
+        -0.9503535,
+        14.2351094
+      ],
+      "precision": "rounded_to_7_decimals"
+    },
+    "peak_rss": {
+      "percent": 93.6834082,
+      "ci95_percent": [
+        84.5136922,
+        97.2386588
+      ],
+      "precision": "rounded_to_7_decimals"
+    },
+    "listen_time": {
+      "percent": 5.2698,
+      "ci95_percent": [
+        -29.4097,
+        13.6075
+      ],
+      "precision": "rounded_to_4_decimals"
+    },
+    "app_init_time": {
+      "percent": -19.5653,
+      "ci95_percent": [
+        -55.3768,
+        63.1305
+      ],
+      "precision": "rounded_to_4_decimals"
+    },
+    "startup_rss": {
+      "percent": 92.9009,
+      "ci95_percent": [
+        87.6631,
+        95.3405
+      ],
+      "precision": "rounded_to_4_decimals"
+    },
+    "peak_rss_median_bytes": {
+      "default": 4255744,
+      "all": 8200192
+    },
+    "post_load_smaps_median_delta_bytes": {
+      "total": 4009984,
+      "file_executable": 2441216,
+      "file_other": 1404928,
+      "heap": 34816,
+      "anonymous": 6144,
+      "stack": 20480
+    },
+    "notes": [
+      "Medians of components need not sum to median total.",
+      "file_executable aggregates all executable mappings, not only the main ELF.",
+      "No statistically established startup improvement."
+    ]
+  },
+  "candidate_all_vs_previous_all": {
+    "trials": 9,
+    "cpu_per_request": {
+      "percent": -37.8557644,
+      "ci95_percent": [
+        -38.6967932,
+        -25.5273324
+      ],
+      "precision": "rounded_to_7_decimals"
+    },
+    "peak_rss": {
+      "percent": -6.3679245,
+      "ci95_percent": [
+        -7.3170732,
+        -2.8827977
+      ],
+      "precision": "rounded_to_7_decimals"
+    },
+    "throughput": {
+      "percent": 20.3103,
+      "ci95_percent": [
+        11.0991,
+        27.1221
+      ],
+      "precision": "rounded_to_4_decimals"
+    },
+    "p50": {
+      "percent": -19.2426,
+      "ci95_percent": [
+        -24.9129,
+        -7.4482
+      ],
+      "precision": "rounded_to_4_decimals"
+    },
+    "p99": {
+      "percent": -16.4146,
+      "ci95_percent": [
+        -20.7262,
+        -13.5707
+      ],
+      "precision": "rounded_to_4_decimals"
+    },
+    "listen_time": {
+      "percent": 10.1825,
+      "ci95_percent": [
+        -21.324,
+        192.2864
+      ],
+      "precision": "rounded_to_4_decimals"
+    },
+    "app_init_time": {
+      "percent": -27.5812,
+      "ci95_percent": [
+        -46.2141,
+        256.1554
+      ],
+      "precision": "rounded_to_4_decimals"
+    },
+    "startup_rss": {
+      "percent": -1.3707,
+      "ci95_percent": [
+        -4.38,
+        0.6361
+      ],
+      "precision": "rounded_to_4_decimals"
+    },
+    "post_load_smaps_median_delta_bytes": {
+      "total": -495616,
+      "anonymous": -319488,
+      "file_executable": -131072,
+      "heap": 20480,
+      "stack": -49152
+    }
+  },
+  "binary_sizes_bytes": [
+    {
+      "fixture": "default",
+      "previous": {
+        "unstripped": 30967200,
+        "stripped": 2817776
+      },
+      "candidate": {
+        "unstripped": 30907928,
+        "stripped": 2738120
+      },
+      "packages": 82
+    },
+    {
+      "fixture": "active",
+      "previous": {
+        "unstripped": 122936616,
+        "stripped": 13387160
+      },
+      "candidate": {
+        "unstripped": 122903680,
+        "stripped": 13322264
+      },
+      "packages": 189
+    },
+    {
+      "fixture": "all",
+      "previous": {
+        "unstripped": 222070248,
+        "stripped": 16398616
+      },
+      "candidate": {
+        "unstripped": 222551040,
+        "stripped": 16268056
+      },
+      "packages": 321
+    }
+  ],
+  "binary_notes": [
+    "All-feature unstripped binary increased in size and is retained as an adverse result.",
+    "Package counts unchanged. No cold compilation improvement established."
+  ]
+}

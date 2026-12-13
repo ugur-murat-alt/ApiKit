@@ -22,6 +22,86 @@ use tokio::{sync::oneshot, time::Instant};
 const MIB: usize = 1024 * 1024;
 const CHUNK: usize = 32 * 1024;
 
+/// The native fixture controller invokes these stages explicitly and requires
+/// SIGKILL at the upload boundary. Running only this test is never a passing
+/// crash-cleanup acceptance: the controller independently inspects S3 state.
+#[tokio::test]
+#[ignore = "requires the process-death controller in run-object-storage-tests.py"]
+async fn real_s3_process_death_boundary() {
+    let directory = std::path::PathBuf::from(
+        std::env::var_os("APIKIT_S3_DEATH_CONTROL")
+            .expect("the parent-owned S3 process-death controller is required"),
+    );
+    assert!(directory.is_absolute() && directory.is_dir());
+    assert!(directory
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .starts_with("death-control-"));
+    let mode = std::env::var("APIKIT_S3_DEATH_STAGE").unwrap();
+    assert!(matches!(mode.as_str(), "upload" | "reopen" | "cleanup"));
+    let mut limits = policy();
+    if mode == "upload" {
+        std::fs::write(directory.join("namespace"), &limits.namespace).unwrap();
+    } else {
+        limits.namespace = std::fs::read_to_string(directory.join("namespace")).unwrap();
+        assert!(limits.namespace.starts_with("fixture-") && limits.namespace.len() == 40);
+    }
+    let (running, storage) = fixture(limits).await;
+    let owner = principal("tenant-a");
+    if mode == "upload" {
+        storage
+            .upload(
+                &owner,
+                "committed.bin",
+                options(CHUNK),
+                body(CHUNK),
+                &context(),
+            )
+            .await
+            .unwrap();
+        let partial = Box::pin(body(10 * MIB + CHUNK).chain(stream::once(async move {
+            // Bytes have passed through the native multipart writer. The parent
+            // additionally waits for native mc to observe exactly one upload.
+            std::fs::write(directory.join("ready.tmp"), std::process::id().to_string()).unwrap();
+            std::fs::rename(directory.join("ready.tmp"), directory.join("ready")).unwrap();
+            pending::<Result<Bytes, StorageError>>().await
+        })));
+        let result = storage
+            .upload(
+                &owner,
+                "abandoned.bin",
+                options(11 * MIB),
+                partial,
+                &context(),
+            )
+            .await;
+        panic!("the controller must kill the process before upload completion: {result:?}");
+    }
+    // A newly constructed journal cannot find the old process's provider ID.
+    assert_eq!(storage.snapshot().pending_multipart_uploads, 0);
+    assert_eq!(storage.cleanup_pending(&context()).await.unwrap(), 0);
+    let mut saved = storage
+        .download(&owner, "committed.bin", &context())
+        .await
+        .unwrap();
+    let mut length = 0;
+    while let Some(chunk) = saved.body.next().await {
+        let chunk = chunk.unwrap();
+        assert!(chunk.iter().all(|byte| *byte == b's'));
+        length += chunk.len();
+    }
+    drop(saved);
+    assert_eq!(length, CHUNK);
+    if mode == "cleanup" {
+        storage
+            .delete(&owner, "committed.bin", &context())
+            .await
+            .unwrap();
+    }
+    assert!(running.shutdown().await.is_empty());
+}
+
 fn context() -> OperationContext {
     OperationContext::new(
         Instant::now() + Duration::from_secs(20),

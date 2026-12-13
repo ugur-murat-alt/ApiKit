@@ -452,8 +452,30 @@ def stop_workers(processes):
         process.close()
 
 
+def preserve_measurement_attempt(directory, results, usage, *, failure=None, snapshots=None):
+    """Retain unsuccessful observations too; none are accepted response metrics."""
+    import gzip
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    samples = [sample for result in results for sample in result["samples_ns"]]
+    with gzip.open(directory / "latencies-ns.json.gz", "wt") as output:
+        json.dump(samples, output)
+    (directory / "process-samples.json").write_text(json.dumps(usage))
+    workers = [{**{key: value for key, value in result.items() if key != "samples_ns"},
+                "successful_response_samples": len(result["samples_ns"])} for result in results]
+    (directory / "attempt.json").write_text(json.dumps({
+        "schema_version": 1, "status": "failed" if failure else "passed", "failure": failure,
+        "successful_response_samples": len(samples),
+        "recorded_response_failures": sum(result["failures"] for result in results),
+        "worker_results": workers, "process_snapshots": snapshots or {},
+        "scope": "Partial successful samples remain raw observations; a failed attempt is not performance acceptance and is never replaced automatically.",
+    }, indent=2, allow_nan=False) + "\n")
+    return samples
+
+
 def measure(server, path, seconds, concurrency, workers, directory):
     usage, processes, controls, results = [], [], [], []
+    before = after = memory_before = memory_after = start_at = None
     context = multiprocessing.get_context("spawn")
     try:
         for index in range(workers):
@@ -494,6 +516,12 @@ def measure(server, path, seconds, concurrency, workers, directory):
                 pending.remove(control)
         after = process_usage(server.process.pid)
         memory_after = process_memory(server.process.pid)
+    except BaseException as error:
+        preserve_measurement_attempt(directory, results, usage,
+            failure=f"{type(error).__name__}: {error}",
+            snapshots={"before": before, "after": after, "memory_before": memory_before,
+                       "memory_after": memory_after, "start_at": start_at})
+        raise
     finally:
         stop_workers(processes)
         for control in controls:
@@ -502,13 +530,12 @@ def measure(server, path, seconds, concurrency, workers, directory):
     failures = sum(result["failures"] for result in results)
     elapsed = max(result["finished_at"] for result in results) - start_at
     cpu = after["cpu_seconds"] - before["cpu_seconds"]
-    if not samples or failures:
-        raise RuntimeError(f"load run invalid: {len(samples)} successes, {failures} failures: {[r['errors'] for r in results]}")
-    Path(directory).mkdir(parents=True, exist_ok=True)
-    import gzip
-    with gzip.open(Path(directory) / "latencies-ns.json.gz", "wt") as output:
-        json.dump(samples, output)
-    (Path(directory) / "process-samples.json").write_text(json.dumps(usage))
+    failure = f"load run invalid: {len(samples)} successes, {failures} failures: {[r['errors'] for r in results]}" if not samples or failures else None
+    preserve_measurement_attempt(directory, results, usage, failure=failure,
+        snapshots={"before": before, "after": after, "memory_before": memory_before,
+                   "memory_after": memory_after, "start_at": start_at})
+    if failure:
+        raise RuntimeError(failure)
     result = {
         "successes": len(samples), "failures": failures, "elapsed_seconds": elapsed,
         "success_requests_per_second": len(samples) / elapsed,
@@ -650,46 +677,79 @@ def comparison_effects(report):
     return result
 
 
+def comparison_checkpoint(report, out):
+    temporary = out / "report.json.tmp"
+    temporary.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
+    temporary.replace(out / "report.json")
+
+
+@contextlib.contextmanager
+def comparison_attempt(report, out, **identity):
+    attempt = {**identity, "status": "running"}
+    report["attempts"].append(attempt)
+    comparison_checkpoint(report, out)
+    try:
+        yield
+    except BaseException as error:
+        attempt.update(status="failed", failure=f"{type(error).__name__}: {error}")
+        report["measurement_complete"] = False
+        raise
+    else:
+        attempt["status"] = "passed"
+    finally:
+        comparison_checkpoint(report, out)
+
+
 def comparison(args):
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     report = environment()
     report["settings"] = {"trials": args.trials, "seconds": args.seconds, "warmup_seconds": args.warmup, "concurrency": args.concurrency, "client_workers": args.client_workers,
                           "active_adapters": args.active, "ordering": "rotate variants/scenarios; reverse each complete rotation block"}
-    report["runs"], report["parity"] = [], []
+    report["runs"], report["parity"], report["attempts"] = [], [], []
     specs = variants(args.variant)
     report["variant_provenance"] = variant_provenance(specs)
     report["measurement_complete"] = False
-    for name, binary in specs:
-        with Server(binary, out / f"capacity-parity-{name}", capacity=1, metrics=name.endswith("metrics"), active=args.active) as server:
-            report["parity"].append({"variant": name, "capacity_probe": capacity_parity(server)})
-    scenarios = [("/plaintext", 0), ("/json", 0), ("/echo", 0), ("/resources", 0), ("/resources", 32)] if not args.quick else [("/json", 0)]
-    if args.active:
-        scenarios = [(path, 0) for path in ACTIVE_PATHS] if not args.quick else [("/schema", 0)]
-    for trial in range(args.trials):
-        order = balanced_order(specs, trial)
-        for path, resource_count in balanced_order(scenarios, trial):
-            for name, binary in order:
-                directory = out / f"trial-{trial}-{path[1:]}-r{resource_count}-{name}"
-                with Server(binary, directory, resources=resource_count, metrics=name.endswith("metrics"), active=args.active) as server:
-                    if trial == 0:
-                        checks = parity(server.port, resource_count)
-                        report["parity"].append({"variant": name, "resources": resource_count, "checks": checks})
-                        if args.active:
-                            report["parity"].append({"variant": name, "active_checks": active_parity(server.port)})
-                    measure(server, path, args.warmup, args.concurrency, args.client_workers, directory / "warmup")
-                    row = measure(server, path, args.seconds, args.concurrency, args.client_workers, directory / "measurement")
-                    row.update(variant=name, trial=trial, path=path, resources=resource_count,
-                               process_start_to_listen_seconds=server.startup_seconds,
-                               application_startup_seconds=server.application_startup_seconds,
-                               startup_rss_bytes=server.startup_usage["rss_bytes"],
-                               startup_lifetime_peak_rss_bytes=server.startup_usage["lifetime_peak_rss_bytes"],
-                               startup_memory=server.startup_memory,
-                               variant_order=[entry[0] for entry in order])
-                    report["runs"].append(row)
-                (out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
-    report["measurement_complete"] = True
-    summarize(report, out)
+    comparison_checkpoint(report, out)
+    try:
+        for name, binary in specs:
+            with comparison_attempt(report, out, kind="capacity_parity", variant=name):
+                with Server(binary, out / f"capacity-parity-{name}", capacity=1, metrics=name.endswith("metrics"), active=args.active) as server:
+                    report["parity"].append({"variant": name, "capacity_probe": capacity_parity(server)})
+        scenarios = [("/plaintext", 0), ("/json", 0), ("/echo", 0), ("/resources", 0), ("/resources", 32)] if not args.quick else [("/json", 0)]
+        if args.active:
+            scenarios = [(path, 0) for path in ACTIVE_PATHS] if not args.quick else [("/schema", 0)]
+        for trial in range(args.trials):
+            order = balanced_order(specs, trial)
+            for path, resource_count in balanced_order(scenarios, trial):
+                for name, binary in order:
+                    directory = out / f"trial-{trial}-{path[1:]}-r{resource_count}-{name}"
+                    with comparison_attempt(report, out, kind="ordinary_http", trial=trial, variant=name,
+                                            path=path, resources=resource_count, directory=directory.name):
+                        with Server(binary, directory, resources=resource_count, metrics=name.endswith("metrics"), active=args.active) as server:
+                            if trial == 0:
+                                checks = parity(server.port, resource_count)
+                                report["parity"].append({"variant": name, "resources": resource_count, "checks": checks})
+                                if args.active:
+                                    report["parity"].append({"variant": name, "active_checks": active_parity(server.port)})
+                            measure(server, path, args.warmup, args.concurrency, args.client_workers, directory / "warmup")
+                            row = measure(server, path, args.seconds, args.concurrency, args.client_workers, directory / "measurement")
+                            row.update(variant=name, trial=trial, path=path, resources=resource_count,
+                                       process_start_to_listen_seconds=server.startup_seconds,
+                                       application_startup_seconds=server.application_startup_seconds,
+                                       startup_rss_bytes=server.startup_usage["rss_bytes"],
+                                       startup_lifetime_peak_rss_bytes=server.startup_usage["lifetime_peak_rss_bytes"],
+                                       startup_memory=server.startup_memory,
+                                       variant_order=[entry[0] for entry in order])
+                        # A failed owned-server shutdown cannot enter the valid run list.
+                        report["runs"].append(row)
+        report["measurement_complete"] = True
+        summarize(report, out)
+    except BaseException as error:
+        report["measurement_complete"] = False
+        report["failure"] = f"{type(error).__name__}: {error}"
+        comparison_checkpoint(report, out)
+        raise
 
 
 def summarize(report, out):
@@ -753,7 +813,7 @@ def profile_scenarios(args, instructions=False):
 
 def instrument_requests(server, path, count):
     connection = http.client.HTTPConnection("127.0.0.1", server.port, timeout=30)
-    method = "POST" if path == "/schema" else "GET"
+    method = "POST" if path in ("/echo", "/schema") else "GET"
     headers = {"Content-Type": "application/json"} if method == "POST" else {}
     if path == "/auth":
         headers["x-api-key"] = FIXTURE_KEY

@@ -300,10 +300,17 @@ impl PrincipalContext {
     }
 
     pub fn check_validity(&self) -> Result<(), IdentityError> {
-        if self.is_current_at(SystemTime::now()) {
-            Ok(())
-        } else {
+        // Non-expiring server-assigned credentials have no clock-dependent
+        // condition. Expiring credentials still use a fresh clock reading at
+        // every check, including equality with the expiration instant.
+        if self
+            .inner
+            .expires_at
+            .is_some_and(|expiration| SystemTime::now() >= expiration)
+        {
             Err(IdentityError::Expired)
+        } else {
+            Ok(())
         }
     }
 }

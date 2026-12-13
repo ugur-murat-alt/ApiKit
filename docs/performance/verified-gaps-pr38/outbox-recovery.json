@@ -1,0 +1,447 @@
+{
+  "schema_version": 1,
+  "record_kind": "reconstructed_summary_from_last_observed_results",
+  "reconstructed_on": "2026-12-13",
+  "publication_status": "incomplete_raw_evidence_unavailable",
+  "warning": "This is a new reconstruction from previously observed results and retained conversation records after the execution workspace went offline. It is not the original 129717-byte combined summary, not a byte-exact recovery, and supplies no recovered raw measurements or PostgreSQL archives. No new measurement, test, hash verification or archive verification was executed during recovery.",
+  "source_identity": {
+    "measured_product_revision": "302cfb063aa7a09c63cb8f5f836a00b42d31b2e4",
+    "measured_product_git_tree": "328571dc8e2e9f3e9e8a6c97cac58f1794ec53f9",
+    "measured_product_source_sha256": "9e13a90855cc4f40a7fa53f2f89e9cbc31b977ae6b54ec91a7f759fde709a4c8",
+    "previous_main_revision": "88d72022b2ab9764522ee0535f8651936162c27e",
+    "previous_main_product_source_sha256": "70e8913f868b17aaa5942aaa2cc96d45be47f335412d18e318cd57cf7dc48982",
+    "historical_revision": "ee4dee40d00299459775b8f365f397d57842059f",
+    "historical_product_source_sha256": "bd6ec8b38e7d7c07269362a5806a0542bbfd9d2164f4c66d6050f7f9aecc2315",
+    "cte_only_product_source_sha256": "2b6575cc34b29c2978729b350c1b0507f805ba6abc93248f033e81d181c2da43",
+    "final_probe_sha256_previously_observed": "2762b6405b5563d720fac78e3ded85e7e5c6f90f31bbf7a9134b88f825b4c647",
+    "identities_reverified_during_recovery": false
+  },
+  "original_summary_reference": {
+    "previous_local_path": "evidence/outbox-gap-all-campaigns.json",
+    "previously_observed_bytes": 129717,
+    "previously_reported_sha256": "23038b7ae7386ffd07ad020c8ccb0cf6a4c5825ddad4d913e26b892b4990b967",
+    "availability": "local workspace offline; original bytes not retrieved by this recovery",
+    "digest_scope": "historical reference to the original file, not the digest of this reconstruction"
+  },
+  "interpretation": {
+    "historical_cause": "unresolved",
+    "definitive_total_regression_closure": "unresolved",
+    "aa_presented_first": true,
+    "material_control_limitation": "The 1000-operation identical-binary A/A total interval excludes zero. Its producer and claim intervals also exclude zero. The full candidate's negative total interval cannot establish definitive causal closure.",
+    "aa_subtracted_from_other_lanes": false,
+    "short_and_long_campaigns_pooled": false,
+    "direct_axum_target_applied": false,
+    "primary_or_advanced_targets_changed": false,
+    "precision_note": "Total-effect rows are transcribed to six decimal places from previously observed reports; phase rows retain the three-decimal precision of the last observed findings table. Original raw trial arrays and unrounded machine values are not reconstructed."
+  },
+  "method_last_observed": {
+    "metric": "probe client wall time per completed operation",
+    "effect": "median of paired-trial percentage changes; negative means lower wall time",
+    "confidence": 0.95,
+    "interval_method": "paired-trial percentile bootstrap",
+    "resamples": 10000,
+    "seed": 1729,
+    "pairs_per_lane_per_campaign": 12,
+    "ordering": "balanced reference/candidate order",
+    "lane_order": [
+      "aa",
+      "historical",
+      "cte",
+      "candidate"
+    ],
+    "warmup_operations_per_process": 10,
+    "processes_per_lane_per_campaign": 24,
+    "fresh_owned_postgres_cluster_per_lane": true,
+    "postgres_version": "17.12",
+    "postgres_data_filesystem": "workspace ext4 on /dev/vdb; not tmpfs",
+    "durability": {
+      "fsync": true,
+      "synchronous_commit": true,
+      "full_page_writes": true
+    },
+    "owned_loopback_only": true,
+    "connection_limit": 4,
+    "batch_size": 1,
+    "retained_record_capacity": 10000,
+    "work_bound_seconds": 120,
+    "process_bound_seconds": 150,
+    "same_probe_and_compiler_configuration_across_lanes": true,
+    "rust": "1.100.1",
+    "release_profile": {
+      "opt_level": 3,
+      "debug": 1,
+      "lto_override": false,
+      "target_cpu_override": false
+    },
+    "phase_scope": "Client wall durations include SQL, round trips and assertions; they are not PostgreSQL CPU attribution.",
+    "cpu_scope": "Only the probe process; PostgreSQL server excluded. Coarse positive CPU ticks are not a CPU percentage result."
+  },
+  "campaigns": [
+    {
+      "name": "short",
+      "operations_per_process": 100,
+      "measured_processes": 96,
+      "measured_operations": 9600,
+      "warmup_operations": 960,
+      "all_four_lanes_completed": true,
+      "failed_measurement_processes": 0,
+      "previous_local_root": "evidence/outbox-gap",
+      "total_wall_effects": [
+        {
+          "lane": "aa",
+          "reference": "main-a",
+          "candidate": "main-b",
+          "median_percent_change": 4.771754,
+          "ci_95_percent": [
+            -8.263429,
+            18.470877
+          ]
+        },
+        {
+          "lane": "historical",
+          "reference": "historical-ee4dee40",
+          "candidate": "main-88d7202",
+          "median_percent_change": 1.711044,
+          "ci_95_percent": [
+            -15.935302,
+            8.243739
+          ]
+        },
+        {
+          "lane": "cte",
+          "reference": "main-88d7202",
+          "candidate": "main-plus-cte-only",
+          "median_percent_change": 0.392824,
+          "ci_95_percent": [
+            -9.050574,
+            27.057671
+          ]
+        },
+        {
+          "lane": "candidate",
+          "reference": "main-88d7202",
+          "candidate": "final-302cfb",
+          "median_percent_change": -2.430745,
+          "ci_95_percent": [
+            -20.544371,
+            5.509027
+          ]
+        }
+      ]
+    },
+    {
+      "name": "long",
+      "operations_per_process": 1000,
+      "measured_processes": 96,
+      "measured_operations": 96000,
+      "warmup_operations": 960,
+      "all_four_lanes_completed": true,
+      "failed_measurement_processes": 0,
+      "previous_local_root": "evidence/outbox-gap-long-1000",
+      "authorization_reason": "One whole fixed campaign followed the short A/A control's inadequate resolution. All four lanes were repeated at the larger operation count; no further campaign was selected based on favorable results.",
+      "total_wall_effects": [
+        {
+          "lane": "aa",
+          "reference": "main-a",
+          "candidate": "main-b",
+          "median_percent_change": 2.45769,
+          "ci_95_percent": [
+            0.097697,
+            6.873526
+          ]
+        },
+        {
+          "lane": "historical",
+          "reference": "historical-ee4dee40",
+          "candidate": "main-88d7202",
+          "median_percent_change": 1.750425,
+          "ci_95_percent": [
+            -3.857257,
+            7.394204
+          ]
+        },
+        {
+          "lane": "cte",
+          "reference": "main-88d7202",
+          "candidate": "main-plus-cte-only",
+          "median_percent_change": -0.969065,
+          "ci_95_percent": [
+            -3.728119,
+            1.355307
+          ]
+        },
+        {
+          "lane": "candidate",
+          "reference": "main-88d7202",
+          "candidate": "final-302cfb",
+          "median_percent_change": -1.979826,
+          "ci_95_percent": [
+            -4.982902,
+            -1.028454
+          ]
+        }
+      ]
+    }
+  ],
+  "long_campaign_phase_effects": [
+    {
+      "phase": "producer_transaction_and_envelope",
+      "aa": {
+        "median_percent_change": 3.94,
+        "ci_95_percent": [
+          0.521,
+          6.298
+        ]
+      },
+      "historical": {
+        "median_percent_change": 2.097,
+        "ci_95_percent": [
+          -5.979,
+          7.156
+        ]
+      },
+      "cte_only": {
+        "median_percent_change": -5.025,
+        "ci_95_percent": [
+          -7.371,
+          -2.534
+        ]
+      },
+      "candidate": {
+        "median_percent_change": -5.617,
+        "ci_95_percent": [
+          -9.444,
+          -3.173
+        ]
+      }
+    },
+    {
+      "phase": "claim_and_envelope_assertion",
+      "aa": {
+        "median_percent_change": 3.008,
+        "ci_95_percent": [
+          0.077,
+          6.032
+        ]
+      },
+      "historical": {
+        "median_percent_change": -0.032,
+        "ci_95_percent": [
+          -2.418,
+          6
+        ]
+      },
+      "cte_only": {
+        "median_percent_change": 1.564,
+        "ci_95_percent": [
+          -2.089,
+          4.546
+        ]
+      },
+      "candidate": {
+        "median_percent_change": -0.955,
+        "ci_95_percent": [
+          -3.743,
+          2.298
+        ]
+      }
+    },
+    {
+      "phase": "local_receiver_receipt_transaction",
+      "aa": {
+        "median_percent_change": 3.732,
+        "ci_95_percent": [
+          -0.013,
+          6.712
+        ]
+      },
+      "historical": {
+        "median_percent_change": 4.749,
+        "ci_95_percent": [
+          -2.955,
+          12.474
+        ]
+      },
+      "cte_only": {
+        "median_percent_change": 1.532,
+        "ci_95_percent": [
+          -5.365,
+          6.227
+        ]
+      },
+      "candidate": {
+        "median_percent_change": -2.7,
+        "ci_95_percent": [
+          -5.857,
+          -0.274
+        ]
+      }
+    },
+    {
+      "phase": "settlement",
+      "aa": {
+        "median_percent_change": 2.897,
+        "ci_95_percent": [
+          -0.473,
+          8.21
+        ]
+      },
+      "historical": {
+        "median_percent_change": 1.494,
+        "ci_95_percent": [
+          -4.296,
+          6.751
+        ]
+      },
+      "cte_only": {
+        "median_percent_change": 0.37,
+        "ci_95_percent": [
+          -4.383,
+          2.562
+        ]
+      },
+      "candidate": {
+        "median_percent_change": -0.504,
+        "ci_95_percent": [
+          -5.488,
+          -0.036
+        ]
+      }
+    },
+    {
+      "phase": "status_readback_and_assertions",
+      "aa": {
+        "median_percent_change": 3.169,
+        "ci_95_percent": [
+          -1.2,
+          9.785
+        ]
+      },
+      "historical": {
+        "median_percent_change": -3.416,
+        "ci_95_percent": [
+          -7.12,
+          10.174
+        ]
+      },
+      "cte_only": {
+        "median_percent_change": 1.015,
+        "ci_95_percent": [
+          -4.867,
+          8.284
+        ]
+      },
+      "candidate": {
+        "median_percent_change": -6.451,
+        "ci_95_percent": [
+          -8.465,
+          2.096
+        ]
+      }
+    }
+  ],
+  "completion_last_observed": {
+    "processes": 192,
+    "measured_operations": 105600,
+    "warmup_operations": 1920,
+    "successful_campaign_lanes": 8,
+    "every_probe_verified_committed_business_receipt_outbox_fencing_settlement_and_readback": true,
+    "owned_schema_cleanup_independently_verified": true,
+    "all_eight_owned_clusters_normal_sigint_shutdown": true,
+    "all_eight_owned_postgres_exit_codes": 0,
+    "observations_or_outliers_discarded": false
+  },
+  "historical_observation": {
+    "median_percent_change": 6.191464,
+    "ci_95_percent": [
+      0.921535,
+      13.74229
+    ],
+    "original_pairs": 6,
+    "postgres_version": "16.4",
+    "environment": "different historical host",
+    "original_repository_record": "docs/performance/integration-pr-35-36-37/measurements.json",
+    "source_comparison_last_observed": "Relevant Outbox, SQL integration and OperationContext sources were unchanged between historical revisions; the unchanged direct SQL receiver phase also slowed.",
+    "causal_limit": "Fresh same-host PostgreSQL 17.12 comparisons do not retroactively identify the old PostgreSQL 16.4 host's specific cause. Absolute times across those hosts are not combined."
+  },
+  "change": {
+    "mechanism": "Combine the new-record insert and quota increment in one data-modifying CTE, saving one client/server SQL round trip.",
+    "preserved": "Namespace FOR UPDATE lock and subsequent separate duplicate query preserve the fresh READ COMMITTED statement snapshot after a lock wait. INSERT RETURNING namespace communicates the key to the quota update; exactly one affected quota row is required. Business/event/quota writes remain in the caller's transaction.",
+    "guarantees_not_relaxed": [
+      "deduplication",
+      "capacity",
+      "transaction ownership",
+      "lease/fencing",
+      "absolute deadline",
+      "cancellation",
+      "uncertain commit behavior",
+      "durability"
+    ],
+    "scope_limit": "The full candidate includes OperationContext changes; its total effect cannot be assigned solely to the CTE.",
+    "phase_observation": "The long CTE-only producer interval is below zero, consistent with the removed round trip, but CTE-only total wall time remains unresolved and the A/A limitation remains material."
+  },
+  "native_validation_last_observed": {
+    "final": {
+      "revision": "302cfb063aa7a09c63cb8f5f836a00b42d31b2e4",
+      "postgres_version": "17.12",
+      "passed": 15,
+      "failed": 0,
+      "ignored": 0,
+      "previous_local_report": "evidence/checks/outbox-native-final-scope/report.json",
+      "previous_local_log": "evidence/checks/outbox-native-final-scope/tests.log",
+      "source_identity_before_after_equal": true,
+      "normal_shutdown": true,
+      "owned_schema_cleanup_verified": true
+    },
+    "command": "cargo test --locked -p apikit --features outbox-postgres,webhooks,jobs --test outbox_postgres -- --ignored --test-threads=2",
+    "counterexamples": [
+      "Real lock waiters observe predecessor commit, rollback, duplicate-at-capacity and capacity for a different record.",
+      "A quota-update failure trigger rolls business data, event and quota back together; removing the trigger permits a clean successful retry."
+    ],
+    "earlier_attempts": [
+      {
+        "previous_local_root": "evidence/checks/outbox-native",
+        "passed": 14,
+        "failed": 1,
+        "cause": "ENOSPC during CREATE TABLE fixture setup in the existing retry-delay test. Both newly added transactional tests passed.",
+        "retention_last_observed": "Failure logs and failed data directory retained; not deleted or rewritten to hide failure."
+      },
+      {
+        "previous_local_root": "evidence/checks/outbox-native-retry",
+        "passed": 15,
+        "failed": 0,
+        "change_to_assertions_or_limits": false,
+        "retention_last_observed": "Successful unchanged retry kept separately; normally stopped data byte-verified in retained-checkpoint.tar.gz before reclaiming only archived uncompressed data."
+      }
+    ],
+    "not_executed_again_during_recovery": true
+  },
+  "failure_retention_last_observed": [
+    "Historical probe build ENOSPC failure retained, with commands/build-historical-failure-supplement.json.",
+    "Premature candidate build canceled at root's source-freeze request retained; not measured.",
+    "Superseded ce/3fb candidate checkpoint retained separately and not used in the final Outbox campaigns.",
+    "Both completed short and long campaigns retained in full, including inconclusive rows and nonzero A/A control."
+  ],
+  "storage_last_observed": {
+    "byte_verification_and_archival": "Every file byte from normally stopped lane PostgreSQL data and retained probe copies was verified inside its archive before deleting only those archived uncompressed copies. Failed/unclean/live data were not reclaimed by that operation.",
+    "short_archive_original_pattern": "evidence/outbox-gap/pairs/{historical,cte,candidate,aa}/retained-probes-and-postgres.tar.gz",
+    "short_archive_relocation": "Original paths preserved as symlinks to /tmp/apikit-outbox-short-archives/{lane}.tar.gz after destination hash verification; this moved stopped compressed archives only, never live PostgreSQL data.",
+    "short_relocation_manifest": "evidence/outbox-gap/short-archive-storage-relocation.json",
+    "long_archive_pattern": "evidence/outbox-gap-long-1000/pairs/{historical,cte,candidate,aa}/retained-probes-and-postgres.tar.gz",
+    "native_checkpoint_archives": [
+      "evidence/checks/outbox-native-retry/retained-checkpoint.tar.gz",
+      "evidence/checks/outbox-native-final-scope/retained-checkpoint.tar.gz"
+    ],
+    "superseded_probe_archive": "evidence/outbox-gap/builds/candidate-final/retained-checkpoint.tar.gz",
+    "current_availability": "The execution workspace is offline. These original files and archives are not accessible or reverified by this reconstruction; the two recovery documents do not constitute complete raw publication."
+  },
+  "recovery_actions": {
+    "new_tests": 0,
+    "new_measurements": 0,
+    "local_exec_retries": 0,
+    "local_hash_or_archive_checks": 0,
+    "new_product_changes": 0,
+    "raw_trials_fabricated": false,
+    "scope": "Two new recovery documents only; parent controls any eventual commit/ref/PR publication."
+  }
+}
