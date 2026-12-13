@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "description": "Unchanged selected historical raw files; originals are also retained in the baseline checkpoint. No historical measurement replaced.",
+  "files": [
+    {
+      "path": "recovered-historical-outbox/report.json",
+      "bytes": 101564,
+      "sha256": "396ce052ac3eb43d21d0983130483b900d25b131bb7c3e3d342f75333c897edf"
+    },
+    {
+      "path": "recovered-historical-outbox/trial-0/base/stdout.json",
+      "bytes": 3054,
+      "sha256": "b9f6b4a7d054a26261a78d928d013d5425df671625c49feb2aac92d8443f81d7"
+    },
+    {
+      "path": "recovered-historical-outbox/trial-0/head/stdout.json",
+      "bytes": 3055,
+      "sha256": "a2b04da3fd955f8b113af2ec34c756c08dba7b4b7596c9887eaa84fc1638e7c6"
+    },
+    {
+      "path": "recovered-historical-outbox/trial-1/base/stdout.json",
+      "bytes": 3055,
+      "sha256": "d4f7cc659dd0bb751377b9a70fc53503015e92b1765a0c07dbcbae52a27dce26"
+    },
+    {
+      "path": "recovered-historical-outbox/trial-1/head/stdout.json",
+      "bytes": 3054,
+      "sha256": "2c20ea63f9b55675d7306bb4dc2e9eb0aac891386b7da182adf533f292219f75"
+    },
+    {
+      "path": "recovered-historical-outbox/trial-2/base/stdout.json",
+      "bytes": 3054,
+      "sha256": "3f1a118b460506475bfc88e6685135cb8f452f135f2974bad7f94dd36d5d3e1c"
+    },
+    {
+      "path": "recovered-historical-outbox/trial-2/head/stdout.json",
+      "bytes": 3056,
+      "sha256": "c179a2d5fba78706f146f6e52ccc465175709fa2777b3461404235ac48b20277"
+    },
+    {
+      "path": "recovered-historical-outbox/trial-3/base/stdout.json",
+      "bytes": 3054,
+      "sha256": "fac28af0f122f00e3743fcc93388af754ca25e9bd1c29c3265db49edfbe2d332"
+    },
+    {
+      "path": "recovered-historical-outbox/trial-3/head/stdout.json",
+      "bytes": 3054,
+      "sha256": "b94d268d3e04496f5da360ba4bff9a3dd9d17c75a497681f3f4d9f7816f3b461"
+    },
+    {
+      "path": "recovered-historical-outbox/trial-4/base/stdout.json",
+      "bytes": 3054,
+      "sha256": "d2ba5c1f3148e897c6f90eb5604dd556a7419dff1d86d23452659eb036a21f76"
+    },
+    {
+      "path": "recovered-historical-outbox/trial-4/head/stdout.json",
+      "bytes": 3055,
+      "sha256": "e852b4e38ab3bf34f073656aebe523772c0ba0e0810ee0d69d2b033b84610953"
+    },
+    {
+      "path": "recovered-historical-outbox/trial-5/base/stdout.json",
+      "bytes": 3054,
+      "sha256": "c5b1d06b29c657c4a67dd31ff59f14464d4c9730591aec514893eaa13f601ada"
+    },
+    {
+      "path": "recovered-historical-outbox/trial-5/head/stdout.json",
+      "bytes": 3055,
+      "sha256": "df8e73d8a97cf8c0ae6be4bef138d653f8250ee35a266593f3707be62a864727"
+    }
+  ]
+}

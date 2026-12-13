@@ -1,0 +1,353 @@
+{
+  "schema_version": 1,
+  "raw_report": "http-unused-json/report.json",
+  "raw_report_sha256": "96a86bbf5445b90effa32846836d849b702fbf1721c1b6f42f4a78626b83e951",
+  "raw_report_modified": false,
+  "scope": "Explicit explanatory annotation, not a rewrite or reevaluation of retained raw evidence. Numeric effects, thresholds and original target verdicts remain unchanged. Mixed revision/feature rows do not isolate a source or feature cause.",
+  "transport_receipt": "preflight/product-transport-receipt.json",
+  "transport_equivalence": "df6272d8c067d55b8f639041c73cde991a88ea95 and prepared 146186ca6e966cd128ba6336d9953bfbb4c9356c share tree 4c7b003654a0c8dc6d8116c6aee3edd3e14d2316 and the same product file inventory.",
+  "comparisons": [
+    {
+      "reference": "entry-default",
+      "candidate": "final-default",
+      "original_json_pointer": "/product_targets/comparisons/0/lane",
+      "original_lane": "apikit_revision_regression",
+      "source_verified_scope": "apikit_revision_regression",
+      "source_hash_and_per_file_inventory_equal": false,
+      "feature_selection_equal": true,
+      "reference_revision": "db05b74706f50e475b1c6de1755d905ca6cc5da3",
+      "candidate_revision": "df6272d8c067d55b8f639041c73cde991a88ea95",
+      "reference_product_source_sha256": "6fdb46b3c4231c70298cdff97b205dc7454fac0a8e59136b5befd779c2c2f822",
+      "candidate_product_source_sha256": "15d2081c08f00bb9d82c77e5403a5e9a1b9913a1e2a0390296bf5b2c954be545",
+      "metric_verdicts_unchanged": [
+        {
+          "metric": "throughput_loss_percent",
+          "applicable": false,
+          "primary": "not_applicable",
+          "advanced": "not_applicable"
+        },
+        {
+          "metric": "p50_increase_percent",
+          "applicable": false,
+          "primary": "not_applicable",
+          "advanced": "not_applicable"
+        },
+        {
+          "metric": "p99_increase_percent",
+          "applicable": false,
+          "primary": "not_applicable",
+          "advanced": "not_applicable"
+        },
+        {
+          "metric": "cpu_per_request_increase_percent",
+          "applicable": false,
+          "primary": "not_applicable",
+          "advanced": "not_applicable"
+        },
+        {
+          "metric": "peak_rss_increase_percent",
+          "applicable": false,
+          "primary": "not_applicable",
+          "advanced": "not_applicable"
+        },
+        {
+          "metric": "allocation_count_per_request_increase_percent",
+          "applicable": false,
+          "primary": "not_applicable",
+          "advanced": "not_applicable"
+        },
+        {
+          "metric": "disabled_optional_runtime_work",
+          "applicable": false,
+          "primary": "not_applicable",
+          "advanced": "not_applicable"
+        }
+      ]
+    },
+    {
+      "reference": "entry-default",
+      "candidate": "entry-all",
+      "original_json_pointer": "/product_targets/comparisons/1/lane",
+      "original_lane": "enabled_unused_features",
+      "source_verified_scope": "enabled_unused_features",
+      "source_hash_and_per_file_inventory_equal": true,
+      "feature_selection_equal": false,
+      "reference_revision": "db05b74706f50e475b1c6de1755d905ca6cc5da3",
+      "candidate_revision": "db05b74706f50e475b1c6de1755d905ca6cc5da3",
+      "reference_product_source_sha256": "6fdb46b3c4231c70298cdff97b205dc7454fac0a8e59136b5befd779c2c2f822",
+      "candidate_product_source_sha256": "6fdb46b3c4231c70298cdff97b205dc7454fac0a8e59136b5befd779c2c2f822",
+      "metric_verdicts_unchanged": [
+        {
+          "metric": "throughput_loss_percent",
+          "applicable": false,
+          "primary": "not_applicable",
+          "advanced": "not_applicable"
+        },
+        {
+          "metric": "p50_increase_percent",
+          "applicable": false,
+          "primary": "not_applicable",
+          "advanced": "not_applicable"
+        },
+        {
+          "metric": "p99_increase_percent",
+          "applicable": false,
+          "primary": "not_applicable",
+          "advanced": "not_applicable"
+        },
+        {
+          "metric": "cpu_per_request_increase_percent",
+          "applicable": false,
+          "primary": "not_applicable",
+          "advanced": "not_applicable"
+        },
+        {
+          "metric": "peak_rss_increase_percent",
+          "applicable": false,
+          "primary": "not_applicable",
+          "advanced": "not_applicable"
+        },
+        {
+          "metric": "allocation_count_per_request_increase_percent",
+          "applicable": false,
+          "primary": "not_applicable",
+          "advanced": "not_applicable"
+        },
+        {
+          "metric": "disabled_optional_runtime_work",
+          "applicable": false,
+          "primary": "not_applicable",
+          "advanced": "not_applicable"
+        }
+      ]
+    },
+    {
+      "reference": "final-default",
+      "candidate": "entry-all",
+      "original_json_pointer": "/product_targets/comparisons/2/lane",
+      "original_lane": "apikit_revision_regression",
+      "source_verified_scope": "mixed_revision_and_feature_comparison",
+      "source_hash_and_per_file_inventory_equal": false,
+      "feature_selection_equal": false,
+      "reference_revision": "df6272d8c067d55b8f639041c73cde991a88ea95",
+      "candidate_revision": "db05b74706f50e475b1c6de1755d905ca6cc5da3",
+      "reference_product_source_sha256": "15d2081c08f00bb9d82c77e5403a5e9a1b9913a1e2a0390296bf5b2c954be545",
+      "candidate_product_source_sha256": "6fdb46b3c4231c70298cdff97b205dc7454fac0a8e59136b5befd779c2c2f822",
+      "metric_verdicts_unchanged": [
+        {
+          "metric": "throughput_loss_percent",
+          "applicable": false,
+          "primary": "not_applicable",
+          "advanced": "not_applicable"
+        },
+        {
+          "metric": "p50_increase_percent",
+          "applicable": false,
+          "primary": "not_applicable",
+          "advanced": "not_applicable"
+        },
+        {
+          "metric": "p99_increase_percent",
+          "applicable": false,
+          "primary": "not_applicable",
+          "advanced": "not_applicable"
+        },
+        {
+          "metric": "cpu_per_request_increase_percent",
+          "applicable": false,
+          "primary": "not_applicable",
+          "advanced": "not_applicable"
+        },
+        {
+          "metric": "peak_rss_increase_percent",
+          "applicable": false,
+          "primary": "not_applicable",
+          "advanced": "not_applicable"
+        },
+        {
+          "metric": "allocation_count_per_request_increase_percent",
+          "applicable": false,
+          "primary": "not_applicable",
+          "advanced": "not_applicable"
+        },
+        {
+          "metric": "disabled_optional_runtime_work",
+          "applicable": false,
+          "primary": "not_applicable",
+          "advanced": "not_applicable"
+        }
+      ]
+    },
+    {
+      "reference": "entry-default",
+      "candidate": "final-all",
+      "original_json_pointer": "/product_targets/comparisons/3/lane",
+      "original_lane": "apikit_revision_regression",
+      "source_verified_scope": "mixed_revision_and_feature_comparison",
+      "source_hash_and_per_file_inventory_equal": false,
+      "feature_selection_equal": false,
+      "reference_revision": "db05b74706f50e475b1c6de1755d905ca6cc5da3",
+      "candidate_revision": "146186ca6e966cd128ba6336d9953bfbb4c9356c",
+      "reference_product_source_sha256": "6fdb46b3c4231c70298cdff97b205dc7454fac0a8e59136b5befd779c2c2f822",
+      "candidate_product_source_sha256": "15d2081c08f00bb9d82c77e5403a5e9a1b9913a1e2a0390296bf5b2c954be545",
+      "metric_verdicts_unchanged": [
+        {
+          "metric": "throughput_loss_percent",
+          "applicable": false,
+          "primary": "not_applicable",
+          "advanced": "not_applicable"
+        },
+        {
+          "metric": "p50_increase_percent",
+          "applicable": false,
+          "primary": "not_applicable",
+          "advanced": "not_applicable"
+        },
+        {
+          "metric": "p99_increase_percent",
+          "applicable": false,
+          "primary": "not_applicable",
+          "advanced": "not_applicable"
+        },
+        {
+          "metric": "cpu_per_request_increase_percent",
+          "applicable": false,
+          "primary": "not_applicable",
+          "advanced": "not_applicable"
+        },
+        {
+          "metric": "peak_rss_increase_percent",
+          "applicable": false,
+          "primary": "not_applicable",
+          "advanced": "not_applicable"
+        },
+        {
+          "metric": "allocation_count_per_request_increase_percent",
+          "applicable": false,
+          "primary": "not_applicable",
+          "advanced": "not_applicable"
+        },
+        {
+          "metric": "disabled_optional_runtime_work",
+          "applicable": false,
+          "primary": "not_applicable",
+          "advanced": "not_applicable"
+        }
+      ]
+    },
+    {
+      "reference": "final-default",
+      "candidate": "final-all",
+      "original_json_pointer": "/product_targets/comparisons/4/lane",
+      "original_lane": "apikit_revision_regression",
+      "source_verified_scope": "enabled_unused_features",
+      "source_hash_and_per_file_inventory_equal": true,
+      "feature_selection_equal": false,
+      "reference_revision": "df6272d8c067d55b8f639041c73cde991a88ea95",
+      "candidate_revision": "146186ca6e966cd128ba6336d9953bfbb4c9356c",
+      "reference_product_source_sha256": "15d2081c08f00bb9d82c77e5403a5e9a1b9913a1e2a0390296bf5b2c954be545",
+      "candidate_product_source_sha256": "15d2081c08f00bb9d82c77e5403a5e9a1b9913a1e2a0390296bf5b2c954be545",
+      "metric_verdicts_unchanged": [
+        {
+          "metric": "throughput_loss_percent",
+          "applicable": false,
+          "primary": "not_applicable",
+          "advanced": "not_applicable"
+        },
+        {
+          "metric": "p50_increase_percent",
+          "applicable": false,
+          "primary": "not_applicable",
+          "advanced": "not_applicable"
+        },
+        {
+          "metric": "p99_increase_percent",
+          "applicable": false,
+          "primary": "not_applicable",
+          "advanced": "not_applicable"
+        },
+        {
+          "metric": "cpu_per_request_increase_percent",
+          "applicable": false,
+          "primary": "not_applicable",
+          "advanced": "not_applicable"
+        },
+        {
+          "metric": "peak_rss_increase_percent",
+          "applicable": false,
+          "primary": "not_applicable",
+          "advanced": "not_applicable"
+        },
+        {
+          "metric": "allocation_count_per_request_increase_percent",
+          "applicable": false,
+          "primary": "not_applicable",
+          "advanced": "not_applicable"
+        },
+        {
+          "metric": "disabled_optional_runtime_work",
+          "applicable": false,
+          "primary": "not_applicable",
+          "advanced": "not_applicable"
+        }
+      ]
+    },
+    {
+      "reference": "entry-all",
+      "candidate": "final-all",
+      "original_json_pointer": "/product_targets/comparisons/5/lane",
+      "original_lane": "apikit_revision_regression",
+      "source_verified_scope": "apikit_revision_regression",
+      "source_hash_and_per_file_inventory_equal": false,
+      "feature_selection_equal": true,
+      "reference_revision": "db05b74706f50e475b1c6de1755d905ca6cc5da3",
+      "candidate_revision": "146186ca6e966cd128ba6336d9953bfbb4c9356c",
+      "reference_product_source_sha256": "6fdb46b3c4231c70298cdff97b205dc7454fac0a8e59136b5befd779c2c2f822",
+      "candidate_product_source_sha256": "15d2081c08f00bb9d82c77e5403a5e9a1b9913a1e2a0390296bf5b2c954be545",
+      "metric_verdicts_unchanged": [
+        {
+          "metric": "throughput_loss_percent",
+          "applicable": false,
+          "primary": "not_applicable",
+          "advanced": "not_applicable"
+        },
+        {
+          "metric": "p50_increase_percent",
+          "applicable": false,
+          "primary": "not_applicable",
+          "advanced": "not_applicable"
+        },
+        {
+          "metric": "p99_increase_percent",
+          "applicable": false,
+          "primary": "not_applicable",
+          "advanced": "not_applicable"
+        },
+        {
+          "metric": "cpu_per_request_increase_percent",
+          "applicable": false,
+          "primary": "not_applicable",
+          "advanced": "not_applicable"
+        },
+        {
+          "metric": "peak_rss_increase_percent",
+          "applicable": false,
+          "primary": "not_applicable",
+          "advanced": "not_applicable"
+        },
+        {
+          "metric": "allocation_count_per_request_increase_percent",
+          "applicable": false,
+          "primary": "not_applicable",
+          "advanced": "not_applicable"
+        },
+        {
+          "metric": "disabled_optional_runtime_work",
+          "applicable": false,
+          "primary": "not_applicable",
+          "advanced": "not_applicable"
+        }
+      ]
+    }
+  ]
+}

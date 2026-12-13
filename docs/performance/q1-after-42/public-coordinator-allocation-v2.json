@@ -1,0 +1,116 @@
+{
+  "schema_version": 1,
+  "raw_report": "allocations-public/allocations.json",
+  "raw_report_sha256": "db179ac8b0d90d3a9e1769b831adbad592660ba629935c65d3f4b72f3f71dd57",
+  "scope": "Repeated default-feature public JSON marginal request-coordinator allocation. This is a requested allocation block, not a native RSS component. No optimization of this remaining block is claimed.",
+  "rows": [
+    {
+      "variant": "base",
+      "trial": 0,
+      "path": "/json",
+      "source_pointer": "/runs/4/marginal_stacks/1",
+      "allocations_per_request": 1.0,
+      "bytes_per_request": 4328.0,
+      "stack_sha256": "c480a445f6fe231ddbaa1816323a35757b919bfd8f38fb0f6f980d7ebc55c6d6"
+    },
+    {
+      "variant": "head",
+      "trial": 0,
+      "path": "/json",
+      "source_pointer": "/runs/5/marginal_stacks/1",
+      "allocations_per_request": 1.0,
+      "bytes_per_request": 4328.0,
+      "stack_sha256": "c480a445f6fe231ddbaa1816323a35757b919bfd8f38fb0f6f980d7ebc55c6d6"
+    },
+    {
+      "variant": "base",
+      "trial": 1,
+      "path": "/json",
+      "source_pointer": "/runs/15/marginal_stacks/1",
+      "allocations_per_request": 1.0,
+      "bytes_per_request": 4328.0,
+      "stack_sha256": "c480a445f6fe231ddbaa1816323a35757b919bfd8f38fb0f6f980d7ebc55c6d6"
+    },
+    {
+      "variant": "head",
+      "trial": 1,
+      "path": "/json",
+      "source_pointer": "/runs/16/marginal_stacks/1",
+      "allocations_per_request": 1.0,
+      "bytes_per_request": 4328.0,
+      "stack_sha256": "c480a445f6fe231ddbaa1816323a35757b919bfd8f38fb0f6f980d7ebc55c6d6"
+    },
+    {
+      "variant": "head",
+      "trial": 2,
+      "path": "/json",
+      "source_pointer": "/runs/42/marginal_stacks/1",
+      "allocations_per_request": 1.0,
+      "bytes_per_request": 4328.0,
+      "stack_sha256": "c480a445f6fe231ddbaa1816323a35757b919bfd8f38fb0f6f980d7ebc55c6d6"
+    },
+    {
+      "variant": "base",
+      "trial": 2,
+      "path": "/json",
+      "source_pointer": "/runs/44/marginal_stacks/1",
+      "allocations_per_request": 1.0,
+      "bytes_per_request": 4328.0,
+      "stack_sha256": "c480a445f6fe231ddbaa1816323a35757b919bfd8f38fb0f6f980d7ebc55c6d6"
+    },
+    {
+      "variant": "head",
+      "trial": 3,
+      "path": "/json",
+      "source_pointer": "/runs/54/marginal_stacks/1",
+      "allocations_per_request": 1.0,
+      "bytes_per_request": 4328.0,
+      "stack_sha256": "c480a445f6fe231ddbaa1816323a35757b919bfd8f38fb0f6f980d7ebc55c6d6"
+    },
+    {
+      "variant": "base",
+      "trial": 3,
+      "path": "/json",
+      "source_pointer": "/runs/55/marginal_stacks/1",
+      "allocations_per_request": 1.0,
+      "bytes_per_request": 4328.0,
+      "stack_sha256": "c480a445f6fe231ddbaa1816323a35757b919bfd8f38fb0f6f980d7ebc55c6d6"
+    },
+    {
+      "variant": "base",
+      "trial": 4,
+      "path": "/json",
+      "source_pointer": "/runs/66/marginal_stacks/1",
+      "allocations_per_request": 1.0,
+      "bytes_per_request": 4328.0,
+      "stack_sha256": "c480a445f6fe231ddbaa1816323a35757b919bfd8f38fb0f6f980d7ebc55c6d6"
+    },
+    {
+      "variant": "head",
+      "trial": 4,
+      "path": "/json",
+      "source_pointer": "/runs/68/marginal_stacks/1",
+      "allocations_per_request": 1.0,
+      "bytes_per_request": 4328.0,
+      "stack_sha256": "c480a445f6fe231ddbaa1816323a35757b919bfd8f38fb0f6f980d7ebc55c6d6"
+    },
+    {
+      "variant": "head",
+      "trial": 5,
+      "path": "/json",
+      "source_pointer": "/runs/85/marginal_stacks/1",
+      "allocations_per_request": 1.0,
+      "bytes_per_request": 4328.0,
+      "stack_sha256": "c480a445f6fe231ddbaa1816323a35757b919bfd8f38fb0f6f980d7ebc55c6d6"
+    },
+    {
+      "variant": "base",
+      "trial": 5,
+      "path": "/json",
+      "source_pointer": "/runs/86/marginal_stacks/1",
+      "allocations_per_request": 1.0,
+      "bytes_per_request": 4328.0,
+      "stack_sha256": "c480a445f6fe231ddbaa1816323a35757b919bfd8f38fb0f6f980d7ebc55c6d6"
+    }
+  ]
+}

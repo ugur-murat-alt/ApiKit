@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "audit_scope": "historical Archive verification, not a new measurement campaign",
+  "archive": "APIKit_Runtime_Cost_Raw_Evidence_2026-12-12.zip",
+  "archive_bytes": 245812296,
+  "archive_sha256": "90f25a3264ef2601819682e62e6f44dba27ddcb47382afa40972b12b84944b76",
+  "manifest_path": "/workspace/scratch/a20add72f04a/ApiKit/docs/performance/runtime-cost-2026-12-12/raw-evidence-manifest.json",
+  "manifest_sha256": "0fb8781c147c5b3072f544173b40aea75e4559dfb0856b9b603b1137999c2b4d",
+  "verified_manifest_members": 2620,
+  "total_zip_members": 2622,
+  "mismatches": [],
+  "outbox_comparisons": [
+    {
+      "reference": "base",
+      "candidate": "head",
+      "wall_ns_per_completed_operation": {
+        "paired_trials": 6,
+        "median_percent_change": 7.593878645631579,
+        "trial_percent_changes": [
+          11.17659707919183,
+          4.01116021207133,
+          28.67951981457526,
+          -17.919148619629645,
+          -3.030911131711689,
+          22.866035034886423
+        ],
+        "confidence": 0.95,
+        "method": "percentile bootstrap of paired trial median percent changes",
+        "resamples": 10000,
+        "seed": 1729,
+        "ci_percent": [
+          -10.475029875670668,
+          25.77277742473084
+        ]
+      },
+      "cpu_percentage_effect": null,
+      "cpu_reason": "Coarse probe-only CPU ticks; PostgreSQL CPU is excluded and zero ticks are unresolved.",
+      "direct_axum_target_acceptance": "not_applicable",
+      "production_acceptance": "unverified"
+    }
+  ],
+  "notes": [
+    "This is the older PR37 campaign, not missing final PR39 raw evidence.",
+    "No historical artifact was modified; no runtime experiment was executed."
+  ]
+}

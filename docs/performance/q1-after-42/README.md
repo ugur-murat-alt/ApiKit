@@ -1,4 +1,18 @@
-# Q1 after PR #42 — focused candidate and evidence boundary
+# Q1 after PR #42 — measured candidate and retained evidence
+
+## Current v2 record
+
+The [independent v2 campaign](results-v2.md) records actual local Rust,
+PostgreSQL and profiler execution, a fixed native/main/entry/final comparison,
+source and binary identities, repeated 95% intervals and full evidence delivery.
+The measured product is `df6272d8c067d55b8f639041c73cde991a88ea95`.
+Its 87 CI jobs pass; numerical acceptance is separate and **Q1 remains open**.
+Read the v2 record for current results and limitations. The text below is the
+unchanged historical v1 candidate/formatter record; its statements about no
+available toolchain or no executed trials describe that earlier session only.
+The v1 campaign reservation is not relabelled as executed v2 evidence.
+
+## Historical v1 candidate and evidence boundary
 
 Date: 2026-12-13. Status: **partial source candidate; numerical acceptance open**.
 The actual starting main and merge base are
