@@ -2663,3 +2663,16 @@ Initial source gate [run 48424943221](https://github.com/ugur-murat-alt/ApiKit/a
 ## Endpoint macro branch verification
 
 Source changes target integrated main `f2a9be87e19bfea76768e1636e1e5b45ac4b858b`. No local Cargo build/check/test/clippy was run for this slice. Rust/Cargo/rustfmt are unavailable in the authoring environment. Initial [CI run 48425079258](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48425079258) failed the lock and formatting gates; downstream tests were skipped. The correction artifact SHA-256 `de7dddfd15d5a9b867618651b97259c478d68bb4ce232774e3c0912ba2503812` matched GitHub's reported digest. Cargo-generated lockfile and all eight formatted files were committed with exact artifact Git blob SHA matches. No source gate was weakened. Follow-up [48425584013](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48425584013) verified the corrected `50a3f72` source and passed all eight jobs. A combined revision still requires independent execution.
+
+## E1 draft context increment (base b95b3f4372f46bc644dabfaf5ce5ee7d75cf9163)
+
+Candidate source adds managed request-context extraction, macro recognition
+and the enterprise reference adoption. Added/extended real API-key adapter
+regressions check the original operation deadline and trace, missing/invalid
+credentials, public-route fail-closed behavior, and macro/builder parity.
+They are not executed evidence. The current work environment lacks Cargo,
+Rust, container services and direct GitHub clone DNS access. Repository reads
+and writes use the connected GitHub API. No fmt/check/test/clippy, service,
+MSRV, platform, contract/SDK, runtime or independent task cohort success is
+claimed here. The prior verification history is unchanged. Full E1
+acceptance remains open; see docs/E1-IDENTITY-ACCEPTANCE.md.

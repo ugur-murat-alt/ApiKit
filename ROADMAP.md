@@ -39,6 +39,15 @@ These results retain the source/cohort limits in their original records. They
 are not fresh measurements of a later merged head. P0–P3 parent gates remain
 open; the full phase criteria below are retained.
 
+## E1 draft status
+
+The [frozen E1 acceptance contract](docs/E1-IDENTITY-ACCEPTANCE.md) defines the
+14 provider-backed operations and matched native/agent experiment scope.
+A first candidate removes repeated HTTP handler context extraction in the
+existing enterprise consumer; E1 is still open. In particular, managed
+redirect success, cookie security contracts, real provider/session behavior,
+native parity and independent task evidence are not yet implemented/accepted.
+
 ## Next work and dependencies
 
 Each row is a usable, verified increment, not a promise that helper syntax or a

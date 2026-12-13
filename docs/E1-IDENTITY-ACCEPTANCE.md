@@ -120,3 +120,23 @@ is accepted by this document. The first bounded source change may consolidate
 the already duplicated managed request-extension extraction in the enterprise
 consumer; this is not an E1 provider/session implementation. Keep the product
 roadmap open and record execution blockers and exact evidence on the draft.
+
+## First implementation increment and discovered blockers
+
+The current branch adds a shared managed `AuthenticatedRequest` extractor
+and adopts it in eight existing enterprise handlers; the macro recognizes
+the same type without inferring access. Existing principal, operation,
+trace, explicit policy and domain lookups remain unchanged. The real
+API-key adapter regression tests are source only until executed; they are
+not a substitute for the required OIDC flow.
+
+Inspection of the base identifies two additional public-contract gaps:
+`Api::check` validates 2xx success (apart from existing realtime transport
+success), and endpoint macros also reject non-2xx success. A real 302/303
+login/callback needs a deliberately supported redirect response contract,
+not a fabricated 200. `SecurityScheme` currently supports Bearer and
+ApiKeyHeader only; a real cookie profile needs an explicit cookie scheme
+and compatible CLI/OpenAPI/SDK/CSRF acceptance. Neither gap is closed by
+this increment. Do not weaken generic live-test safety to permit the login
+exchange. The identity profile, native comparator, deployment and trial
+gates remain open.

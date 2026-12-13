@@ -366,3 +366,15 @@ watch cycles. Existing PostgreSQL, Contract/SDK, Orders reference and Performanc
 workflows exercise the respective code paths. Exact candidate results belong
 in [VERIFICATION](../VERIFICATION.md), not inferred from source/test presence.
 ADR [0021](adr/0021-developer-agent-discovery.md) records these boundaries.
+
+## E1 managed handler context
+
+For protected handlers that need all three managed extensions, use
+`request: AuthenticatedRequest` instead of defining a local extractor.
+Read `request.principal`, `request.operation` and `request.trace`; keep
+the existing explicit route access and policy, and load/authorize domain
+objects explicitly. The same extractor works with `Api::route` and
+`#[endpoint]`; it does not infer authorization or renew the budget.
+The enterprise consumer adopts it for eight existing protected handlers.
+For login/session work consult the [open E1 acceptance contract](E1-IDENTITY-ACCEPTANCE.md);
+do not mistake the context helper for a session verifier.

@@ -397,6 +397,9 @@ fn expand_endpoint(options: Options, func: ItemFn) -> syn::Result<Tokens> {
             Some("State" | "Extension") => {
                 one_arg(ty)?;
             }
+            // Managed context contains no wire input or inferred authority.
+            // Explicit route access still goes through the canonical validator.
+            Some("AuthenticatedRequest") if type_args(ty).is_empty() => {}
             Some("RequestHeader" | "OptionalRequestHeader") => {
                 headers.push((
                     one_arg(ty)?,

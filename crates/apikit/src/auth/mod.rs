@@ -9,11 +9,12 @@ pub use apikit_core::identity::*;
 use apikit_core::{OperationContext, OperationError};
 use async_trait::async_trait;
 use axum::{
-    http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode},
+    extract::FromRequestParts,
+    http::{header, request::Parts, HeaderMap, HeaderName, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
 };
 
-use crate::{ApiError, AppError, SecurityScheme};
+use crate::{ApiError, AppError, SecurityScheme, TraceContext};
 
 #[cfg(feature = "auth-api-key")]
 pub mod api_key;
@@ -21,6 +22,44 @@ pub mod api_key;
 pub mod jwt;
 #[cfg(feature = "auth-oidc")]
 pub mod oidc;
+
+/// Managed protected-handler inputs from the current HTTP dispatch.
+///
+/// This is only an extractor for extensions already installed by APIKit.
+/// It does not authenticate credentials, load a session, query a resource,
+/// infer permissions, or create a new deadline or cancellation token. The
+/// route must explicitly require a verified principal. Missing extensions
+/// indicate a handler/route configuration error and fail closed with the
+/// existing safe internal error. Native individual extensions remain available.
+pub struct AuthenticatedRequest {
+    pub principal: PrincipalContext,
+    pub operation: OperationContext,
+    pub trace: TraceContext,
+}
+
+impl<S: Send + Sync> FromRequestParts<S> for AuthenticatedRequest {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
+        Ok(Self {
+            principal: parts
+                .extensions
+                .get::<PrincipalContext>()
+                .cloned()
+                .ok_or_else(ApiError::internal)?,
+            operation: parts
+                .extensions
+                .get::<OperationContext>()
+                .cloned()
+                .ok_or_else(ApiError::internal)?,
+            trace: parts
+                .extensions
+                .get::<TraceContext>()
+                .cloned()
+                .ok_or_else(ApiError::internal)?,
+        })
+    }
+}
 
 /// Recheck the installed verified principal before deferred access or response
 /// reuse. Public and legacy paths have no principal to refresh or synthesize.

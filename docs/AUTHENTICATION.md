@@ -169,3 +169,16 @@ CORS is disabled by default. Explicit HTTPS origins and explicit loopback HTTP o
 Core tests cover identity bounds, expiry, default denial, issuer separation and tenant/owner/resource rules. Facade tests cover real request lifecycle, legacy compatibility, invalid/ambiguous credentials, injected-context removal, 401/403, OpenAPI agreement, API-key provider rotation/deadline/failure and CORS. JWT/OIDC cases sign local disposable fixtures and inject document sources; they never target external systems. CI runs default and all-feature Linux/Windows jobs plus independent `auth-api-key`, `auth-jwt`, `auth-oidc` and macro/all-auth combinations. Existing service tests and feature gates remain.
 
 Production issuer/TLS/proxy integration, revocation/entitlement freshness, security/dependency audits, stress/soak, sessions/PKCE/opaque tokens and supported workspace MSRV remain open. See [ADR 0011](adr/0011-authentication-authorization.md), [ROADMAP](../ROADMAP.md) and [verification evidence](../VERIFICATION.md).
+
+## Managed HTTP handler context (E1 first increment)
+
+Use `AuthenticatedRequest` (also in `apikit::prelude`) when a protected
+handler needs the installed principal, operation budget and trace together.
+The extractor reads the three existing extensions; it never verifies a
+credential, queries a database, creates a budget or checks object ownership.
+Missing extensions fail with the existing safe internal error. Use the
+individual native extensions if only one input is needed. Declare access
+and tenant/permission policy explicitly in the builder or endpoint macro;
+authoritative domain/resource authorization is still the handler's duty.
+This does not implement provider login, cookies, refresh or revocation.
+See the [E1 contract](E1-IDENTITY-ACCEPTANCE.md).

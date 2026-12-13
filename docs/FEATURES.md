@@ -51,6 +51,16 @@ default feature, dependency, storage format or automatic cleanup/retry behavior.
 the [production matrix](PRODUCTION-READINESS.md) and [verification ledger](../VERIFICATION.md)
 keep fixture evidence, deployment acceptance and release authority separate.
 
+## E1 first consumer ergonomics increment
+
+The source adds `AuthenticatedRequest`, a required request-parts extractor
+for the already installed verified principal, operation context and trace.
+Explicit builder and endpoint-macro registration share that extractor;
+no credential verification, session lookup or permission inference is added.
+The enterprise example removes its local duplicate. Execution/acceptance
+remains open in the [E1 contract](E1-IDENTITY-ACCEPTANCE.md); full provider
+flows, sessions and measured productivity remain planned.
+
 ## Consumer cost and independent task experiments (ADR 0033)
 
 `Endpoint::map_contract` extends the existing canonical contract without
