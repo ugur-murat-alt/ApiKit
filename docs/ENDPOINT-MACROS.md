@@ -29,6 +29,34 @@ Enable the optional facade feature: apikit = { path = "...", features = ["macros
 
 The macro produces a same-named registration module with metadata() and register(Api). The handler remains a normal async function; its registration uses the canonical Api::route. Builder and macro routes can coexist. Use the existing runtime/CLI to build, serve and test.
 
+## Reusing one explicit route policy
+
+With ADR 0030, every generated module also exposes
+`register_with_policy(Api, &RoutePolicy)`. For several typed endpoints:
+
+```rust
+let policy = RoutePolicy::new()
+    .limits(RequestLimits::new().concurrency(8).max_body_bytes(16 * 1024));
+let api = routes_with_policy!(Api::new("Items"), &policy, create, read);
+// For one endpoint: create::register_with_policy(api, &policy)
+```
+
+This calls the existing `Api::route_with_policy` and retains the macro-generated
+request-header registrations, operation IDs, schemas and explicit access. Both
+expressions are evaluated once. Empty or repeated endpoint lists are rejected
+by the macro; ordinary route collisions and invalid policy combinations fail
+the canonical `Api::check`. A protected endpoint still requires a verifier;
+public access cannot be combined with a protected authorization policy. The
+macro never widens an application's limits or infers permissions from a name.
+
+This shares policy declarations, not a new capacity pool. Use a named existing
+`PolicyProfile` when several endpoints must share admission capacity. Old
+`routes!`, generated `register`, custom extractors through the manual builder
+and renamed facade dependencies retain their supported behavior. Runtime and
+renamed-dependency regressions cover the new path.
+
+## Supported signatures and contracts
+
 - Required literals: method (GET/POST/PUT/PATCH/DELETE), managed path, access, 2xx status, nonempty operation_id and summary. Optional policy, smoke (Smoke expression), version (positive major integer), deprecated and errors(4xx/5xx...). `version = 2` requires a leading `/v2` path segment and emits the same typed version declaration used by `Api::path_versioning()`. Access is public, authenticated, or permission plus permission = "name". Protected macro routes must explicitly document security = bearer or api_key = "X-Api-Key"; still configure a real Authorizer. Public routes must not declare credentials.
 - Recognized arguments: `State<T>`, `Extension<T>`, `Option<Extension<T>>`, `HeaderMap`, `Method`, `Uri`, `Json<T>`/`ValidatedJson<T>` and `Option<Json<T>>` (unique and last, not GET), `Path<T>`/`ValidatedPath<T>` and `Query<T>`/`ValidatedQuery<T>`. Custom extractors and aliases still use the manual builder. HTTP request parts do not silently create header requirements.
 - Path models accept a scalar or transparent scalar newtype for one capture, a tuple matching capture order, or a named object whose Serde property names exactly match the route captures. Object properties must be supported scalar schemas; enum/local definition references are preserved. Mismatched names and unsupported compound leaves fail `Api::check()` before resource I/O. Query contracts document named properties; nested/custom query encodings remain app-owned.

@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import time
 import tomllib
-from product_targets import FIXTURE_CONTRACT
+from product_targets import BUILD_ENVIRONMENT_KEYS, FIXTURE_CONTRACT
 try:
     import resource
 except ImportError:
@@ -38,6 +38,53 @@ def harness_digest(workspace, package):
     return digest.hexdigest()
 
 
+def product_provenance(workspace):
+    """Bind an uncommitted candidate to actual product bytes, not just HEAD."""
+    root = workspace.parent
+    paths = subprocess.check_output(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--",
+         "Cargo.toml", "Cargo.lock", "crates"], cwd=root).decode().split("\0")
+    files = {}
+    digest = hashlib.sha256()
+    for name in sorted(set(filter(None, paths))):
+        path = root / name
+        if not path.is_file():
+            continue
+        data = path.read_bytes()
+        files[name] = hashlib.sha256(data).hexdigest()
+        digest.update(name.encode() + b"\0" + data + b"\0")
+    status = capture(["git", "status", "--porcelain", "--untracked-files=all", "--",
+                      "Cargo.toml", "Cargo.lock", "crates"], cwd=root)
+    return {"product_source_sha256": digest.hexdigest(), "product_source_files": files,
+            "product_worktree_dirty": bool(status),
+            "source_identity": "working tree with per-file hashes" if status else "clean product paths at revision"}
+
+
+def build_inputs(workspace, package):
+    """Snapshot the sources and explicit overrides before invoking Cargo."""
+    return {
+        **product_provenance(workspace),
+        "harness_sha256": harness_digest(workspace, package),
+        "common_source_sha256": hashlib.sha256((workspace / "common.rs").read_bytes()).hexdigest(),
+        "fixture_manifest_sha256": hashlib.sha256((workspace / package / "Cargo.toml").read_bytes()).hexdigest(),
+        "workspace_manifest_sha256": hashlib.sha256((workspace / "Cargo.toml").read_bytes()).hexdigest(),
+        "lock_sha256": hashlib.sha256((workspace / "Cargo.lock").read_bytes()).hexdigest(),
+        "build_environment": {key: os.environ.get(key) for key in BUILD_ENVIRONMENT_KEYS},
+    }
+
+
+def require_fresh_output(out):
+    """Keep completed and partial build evidence; controller.log is external."""
+    generated = ("server", "server.stripped", "build.json", "build.log", "Cargo.lock",
+                 "dependencies.txt", "features.txt", "cargo-timing.html")
+    if out.exists():
+        existing = sorted(path.name for path in out.iterdir()
+                          if any(path.name == name or path.name.startswith(name + ".") for name in generated))
+        if existing:
+            raise FileExistsError("output contains generated build artifacts; use a fresh directory; preserved: "
+                                  + ", ".join(existing))
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--workspace", type=Path, required=True)
@@ -46,17 +93,24 @@ def main():
     parser.add_argument("--features", default="")
     args = parser.parse_args()
     workspace, out = args.workspace.resolve(), args.out.resolve()
+    require_fresh_output(out)
     validate_forwarded_features(workspace)
     out.mkdir(parents=True, exist_ok=True)
     package = "apikit-bench-raw" if args.raw else "apikit-bench-managed"
     feature_args = ["--all-features"] if args.features == "all" else (["--features", args.features] if args.features else [])
     common = ["--locked", "--manifest-path", str(workspace / "Cargo.toml"), "-p", package, "--no-default-features"] + feature_args
-    command = ["cargo", "build", "--release", "--timings"] + common
+    command = ["cargo", "build", "--release", "--timings", "--bin", package] + common
+    fixture = "raw" if args.raw else "apikit"
+    inputs = build_inputs(workspace, fixture)
     child_before = resource.getrusage(resource.RUSAGE_CHILDREN) if resource else None
     started = time.monotonic()
-    with (out / "build.log").open("w") as log:
+    # Claim the build output exclusively, including against another invocation
+    # that passed the initial guard at the same time. Failed logs stay visible.
+    with (out / "build.log").open("x") as log:
         subprocess.run(command, check=True, stdout=log, stderr=subprocess.STDOUT)
     duration = time.monotonic() - started
+    if build_inputs(workspace, fixture) != inputs:
+        raise RuntimeError("build inputs changed during build; binary provenance is invalid")
     child_after = resource.getrusage(resource.RUSAGE_CHILDREN) if resource else None
     target = Path(os.environ.get("CARGO_TARGET_DIR", workspace / "target"))
     timing = target / "cargo-timings" / "cargo-timing.html"
@@ -76,13 +130,11 @@ def main():
     metadata = {
         "schema_version": 2, "package": package, "features": args.features or "none",
         "revision": capture(["git", "rev-parse", "HEAD"], cwd=workspace),
-        "harness_sha256": harness_digest(workspace, "raw" if args.raw else "apikit"),
+        **inputs,
         "measurement_contract": FIXTURE_CONTRACT,
-        "common_source_sha256": hashlib.sha256((workspace / "common.rs").read_bytes()).hexdigest(),
-        "fixture_manifest_sha256": hashlib.sha256((workspace / ("raw" if args.raw else "apikit") / "Cargo.toml").read_bytes()).hexdigest(),
-        "lock_sha256": hashlib.sha256((workspace / "Cargo.lock").read_bytes()).hexdigest(),
         "rustc": capture(["rustc", "-Vv"]), "cargo": capture(["cargo", "-V"]),
         "profile": "release; debug=1; default opt-level=3; no target-cpu override; no LTO override",
+        "build_environment_scope": "recorded explicit compiler/profile overrides; absent variables use Cargo configuration and manifest defaults",
         "build_seconds": duration,
         "build_cache_caveat": "observed cached build duration, not a controlled cold-build comparison",
         "build_child_user_cpu_seconds": child_after.ru_utime - child_before.ru_utime if child_after else None,

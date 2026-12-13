@@ -10,9 +10,10 @@ fn application() -> Api {
 }
 
 fn fixtures() -> TestSuite {
-    let mut hello = TestFixture::new("hello.read", RequestSpec::new("GET", "/v1/hello"), 200);
-    hello.checks.json.insert("/message".into(), serde_json::json!("Hello from APIKit"));
-    TestSuite::new().case(hello)
+    TestSuite::new().case(
+        TestFixture::new("hello.read", RequestSpec::new("GET", "/v1/hello"), 200)
+            .assert_json("/message", serde_json::json!("Hello from APIKit")),
+    )
 }
 
 #[tokio::main]

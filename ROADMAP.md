@@ -2,6 +2,75 @@
 
 **Current product targets:** [PRODUCT-TARGETS.md](docs/PRODUCT-TARGETS.md) defines the minimum 20% recurring consumer-infrastructure reduction for applicable comparable workloads, productivity and performance target levels, comparison lanes and evidence requirements. It supersedes the old 80% hypothesis for future assessment; historical records and CI gates remain intact. APIKit's own source size is not a reduction target.
 
+## Integration of PRs #35, #36 and #37
+
+The [combined candidate](docs/INTEGRATION-PRS-35-36-37.md) composes ADRs
+0029–0031 on the current main while preserving their histories and measurement
+artifacts. New regressions cover typed-policy routes with shared state/principal
+and request/task ownership, plus multipart tail cancellation and shutdown cleanup.
+Fresh source/performance reports assess this candidate; the production matrix and
+[complete target inventory](docs/verification/integration-pr-35-36-37-targets.json)
+retain missed, inconclusive and unverified outcomes. The source-reduction counts
+remain below the primary and advanced thresholds. No roadmap phase is closed and
+no new large module is introduced by integration.
+
+## Developer and coding-agent ergonomics after PR #34
+
+[ADR 0030](docs/adr/0030-developer-agent-ergonomics.md) extends shared typed
+registration, advanced native-resource composition and fixture builders without
+changing their existing owners or low-level access. Focused discovery validates
+the full application before selecting output and exposes public-document pointers
+for all current modules. The minimal/SQL/enterprise templates emit project-local
+agent instructions and use the current public contracts.
+
+[The module audit](docs/ERGONOMICS-AUDIT.md) records implemented improvements and
+remaining explicit responsibilities. [Developer measurements](docs/DEVELOPER-PRODUCTIVITY.md)
+add minimal and SQLite reference profiles alongside the existing enterprise
+reference. Each profile declares applicable scope, code/configuration accounting,
+behavioral differences and actual execution separately. Unmeasured human/agent
+costs remain unmeasured; the 20% minimum, advanced targets and all phase/quality
+gates are unchanged. Exact candidate validation belongs in
+[VERIFICATION](VERIFICATION.md).
+
+The current applicable infrastructure counts are 134/161 lines for SQLite
+(16.77%) and 1,193/1,440 for enterprise (17.15%). Both remain below the unchanged
+20% minimum; authored configuration, capability differences and unmeasured
+development/token/tool costs remain visible in the measurement report.
+
+## Production acceptance after PR #34 (ADR 0031)
+
+[The P0–P3 acceptance matrix](docs/PRODUCTION-READINESS.md) assesses every open
+phase criterion, its executable evidence and remaining release condition.
+Candidate verification, deployment acceptance and product-owner publication
+approval remain separate. No phase or parent criterion is closed by this work.
+
+The bounded increment adds native peer-disconnect and service-restart
+regressions, owned TLS-proxy acceptance, uncertain storage/outbox settlement
+tests, actual-base protobuf compatibility and unpublished source-candidate
+preparation. A test-proven small-PUT receipt fix preserves unknown outcomes
+after a possible remote commit. Actual results and unexecuted gates remain in
+[VERIFICATION](VERIFICATION.md). Production identity/IAM, native HA/failover,
+orphan multipart lifecycle, long deployment soak, full platform compatibility,
+signed/registry packaging and owner decisions stay open. Performance and
+developer-productivity workstreams retain their existing targets.
+[ADR 0031](docs/adr/0031-production-readiness.md).
+
+## Runtime cost follow-up after PR #34
+
+[ADR 0029](docs/adr/0029-runtime-cost-followup.md) reduces concrete request
+composition, immutable-state cloning, trace/key formatting and multipart-buffer
+costs while retaining the existing owners and access checks. The
+[measurement record](docs/performance/runtime-cost-2026-12-12/README.md) separates
+direct-Axum overhead, previous-APIKit regression, compiled-but-unused features
+and active module operations. Native PostgreSQL and HTTP/2 probes add bounded
+operation evidence; they do not establish full service or production acceptance.
+
+Primary and advanced thresholds, phase gates and the complete module roadmap
+remain unchanged. Allocation/instruction samples, short shared-host timings,
+cached builds and missing service/platform checks keep their explicit limits.
+[Verification](VERIFICATION.md) records current local execution separately from
+remote CI and earlier PR results. No phase is closed by this increment.
+
 ## Integration of PRs #31, #32 and #33
 
 ADRs 0026–0028 compose through the [typed plugin registrar](docs/PLUGINS.md).

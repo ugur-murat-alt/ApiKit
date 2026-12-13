@@ -49,7 +49,7 @@ jobs:
         run: |
           mkdir -p target/security
           status=0
-          for manifest in Cargo.toml examples/orders-inventory/Cargo.toml; do
+          for manifest in Cargo.toml examples/orders-inventory/Cargo.toml examples/developer-productivity/Cargo.toml; do
             report="${manifest//\//-}"
             cargo deny --manifest-path "$manifest" --config deny.toml --locked --all-features check advisories licenses bans sources 2>&1 | tee "target/security/deny-${report}.log" || status=1
           done
@@ -60,7 +60,7 @@ jobs:
         run: |
           mkdir -p target/security
           status=0
-          for manifest in Cargo.toml examples/orders-inventory/Cargo.toml; do
+          for manifest in Cargo.toml examples/orders-inventory/Cargo.toml examples/developer-productivity/Cargo.toml; do
             report="${manifest//\//-}"
             cargo metadata --manifest-path "$manifest" --locked --format-version 1 --all-features > "target/security/dependencies-${report}.json" || status=1
             cargo deny --manifest-path "$manifest" --config deny.toml --locked --all-features list --format json --layout crate > "target/security/licenses-${report}.json" || status=1
@@ -106,6 +106,8 @@ jobs:
         run: cargo check --locked --manifest-path examples/orders-inventory/Cargo.toml --workspace --all-targets --all-features --target-dir target
       - name: Verify the benchmark workspace on the declared MSRV
         run: cargo check --locked --manifest-path benchmarks/Cargo.toml --workspace --all-targets --all-features --target-dir target
+      - name: Verify the developer reference portfolio on the declared MSRV
+        run: cargo check --locked --manifest-path examples/developer-productivity/Cargo.toml --workspace --all-targets --all-features --target-dir target
   public-api:
     if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest

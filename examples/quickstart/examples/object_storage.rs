@@ -2,9 +2,8 @@
 //! See docs/OBJECT-STORAGE.md. Factory construction performs no remote I/O.
 use apikit::{
     auth::{
-        api_key::{ApiKeyAuthenticator, ApiKeyCredential},
-        AuthenticationMethod, AuthorizationPolicy, IssuerId, Permission, PrincipalContext,
-        PrincipalId, SubjectId, TenantId,
+        api_key::ApiKeyCredential, AuthenticationMethod, AuthorizationPolicy, IssuerId, Permission,
+        PrincipalContext, PrincipalId, SubjectId, TenantId,
     },
     axum::{
         body::Body,
@@ -13,16 +12,17 @@ use apikit::{
         response::{IntoResponse, Response},
         Extension, Json,
     },
-    core::{metrics::OperationKind, ResourceKey},
+    core::ResourceKey,
     metrics::Metrics,
     object_storage::{
-        s3::{S3Config, S3Credentials, S3Resource},
+        s3::{S3Config, S3Credentials},
         ByteStream, Bytes, ObjectStorage, PresignMethod, PresignOptions, StorageError,
         StoragePolicy, UploadOptions,
     },
     secrets::{EnvironmentSecretProvider, SecretRef},
     Access, Api, ApiError, ApiResult, AppState, Config, Contract, Endpoint, HeaderSpec,
-    HeaderValueError, HttpMethod, RequestCancellation, RequestContext, RequestHeader, RoutePolicy,
+    HeaderValueError, HttpMethod, Infrastructure, RequestCancellation, RequestContext,
+    RequestHeader, RoutePolicy,
 };
 use apikit_cli::{FixtureStep, HeaderSource, RequestSpec, TestFixture, TestSuite};
 use futures_util::{stream, StreamExt};
@@ -157,11 +157,10 @@ fn factory(settings: &Settings) -> Api {
         ..StoragePolicy::default()
     };
     let metrics = Metrics::new(64).expect("finite metric catalog");
-    let storage = S3Resource::new(config, credentials, provider.clone(), policy).with_metrics(
-        metrics
-            .operation(OperationKind::Outbound, "object-storage")
-            .expect("static metric registration"),
-    );
+    let infrastructure = Infrastructure::new(provider).with_metrics(metrics);
+    let storage = infrastructure
+        .s3(&FILES, config, credentials, policy)
+        .expect("static metric registration");
     let principal = PrincipalContext::from_verified(
         PrincipalId::new(
             IssuerId::new("file-example-keys").expect("static issuer"),
@@ -181,25 +180,25 @@ fn factory(settings: &Settings) -> Api {
         None,
     )
     .expect("static verified credential assignment");
-    let authenticator = ApiKeyAuthenticator::new(
-        "x-api-key",
-        provider,
-        vec![ApiKeyCredential::new(
-            SecretRef::parse("env:APIKIT_OBJECT_KEY").expect("static secret reference"),
-            principal,
-        )],
-    )
-    .expect("static verifier configuration");
+    let authenticator = infrastructure
+        .api_keys(
+            "x-api-key",
+            vec![ApiKeyCredential::new(
+                SecretRef::parse("env:APIKIT_OBJECT_KEY").expect("static secret reference"),
+                principal,
+            )],
+        )
+        .expect("static verifier configuration");
     let protected =
         RoutePolicy::new().authorization(AuthorizationPolicy::authenticated().require_tenant());
-    Api::new("Tenant file management")
+    infrastructure
+        .api("Tenant file management")
         .config(Config {
             request_timeout: Duration::from_secs(60),
             max_concurrent_requests: 16,
             max_body_bytes: MAX_FILE_BYTES as usize,
         })
-        .resource_key(&FILES, storage)
-        .metrics(metrics)
+        .resource(storage)
         .authenticator(authenticator)
         .isolated_test_environment(settings.isolated)
         .route_with_policy(
@@ -294,9 +293,7 @@ async fn upload(
     RequestHeader(size): RequestHeader<ObjectSize>,
     request: Request,
 ) -> ApiResult<Response> {
-    let storage = FILES
-        .require(state.resources())
-        .map_err(|_| ApiError::internal())?;
+    let storage = state.require(&FILES)?;
     let content_type = request
         .headers()
         .get(header::CONTENT_TYPE)
@@ -330,9 +327,7 @@ async fn download(
     Extension(context): Extension<RequestContext>,
     Extension(cancellation): Extension<RequestCancellation>,
 ) -> ApiResult<Response> {
-    let storage = FILES
-        .require(state.resources())
-        .map_err(|_| ApiError::internal())?;
+    let storage = state.require(&FILES)?;
     let download = storage
         .download(&principal, &name, &context.operation_context(&cancellation))
         .await?;
@@ -360,9 +355,7 @@ async fn metadata(
     Extension(context): Extension<RequestContext>,
     Extension(cancellation): Extension<RequestCancellation>,
 ) -> ApiResult<Response> {
-    let storage = FILES
-        .require(state.resources())
-        .map_err(|_| ApiError::internal())?;
+    let storage = state.require(&FILES)?;
     Ok(private_json(
         storage
             .metadata(&principal, &name, &context.operation_context(&cancellation))
@@ -377,9 +370,7 @@ async fn delete(
     Extension(context): Extension<RequestContext>,
     Extension(cancellation): Extension<RequestCancellation>,
 ) -> ApiResult<StatusCode> {
-    let storage = FILES
-        .require(state.resources())
-        .map_err(|_| ApiError::internal())?;
+    let storage = state.require(&FILES)?;
     storage
         .delete(&principal, &name, &context.operation_context(&cancellation))
         .await?;
@@ -392,9 +383,7 @@ async fn list(
     Extension(context): Extension<RequestContext>,
     Extension(cancellation): Extension<RequestCancellation>,
 ) -> ApiResult<Response> {
-    let storage = FILES
-        .require(state.resources())
-        .map_err(|_| ApiError::internal())?;
+    let storage = state.require(&FILES)?;
     let page = storage
         .list(
             &principal,
@@ -435,9 +424,7 @@ async fn download_url(
     Extension(context): Extension<RequestContext>,
     Extension(cancellation): Extension<RequestCancellation>,
 ) -> ApiResult<Response> {
-    let storage = FILES
-        .require(state.resources())
-        .map_err(|_| ApiError::internal())?;
+    let storage = state.require(&FILES)?;
     signed_response(
         storage
             .presign(

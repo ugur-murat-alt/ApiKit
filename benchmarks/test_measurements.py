@@ -1,18 +1,142 @@
 """Measurement math/parser regressions; no external server or Cargo invocation."""
 import asyncio
 import json
+import os
 from pathlib import Path
 import tempfile
 import time
 import multiprocessing
+import subprocess
 from types import SimpleNamespace
 import unittest
+from unittest import mock
 import run
 import prepare_baseline
 import build
 
 
 class MeasurementTests(unittest.TestCase):
+    def test_build_rejects_existing_artifacts_without_changing_metadata_or_calling_cargo(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            output = root / "output"
+            output.mkdir()
+            controller = output / "controller.log"
+            controller.write_bytes(b"orchestrator remains the owner\n")
+            build.require_fresh_output(output)
+            metadata = output / "build.json"
+            original = b'{"package":"previous-HTTP-fixture","binary_sha256":"retained"}\n'
+            metadata.write_bytes(original)
+            partial = output / "build.json.tmp"
+            partial.write_bytes(b"partial evidence must remain visible")
+            arguments = ["build.py", "--workspace", str(root / "missing-workspace"), "--out", str(output)]
+            with mock.patch("sys.argv", arguments), mock.patch.object(build.subprocess, "run") as cargo, \
+                    mock.patch.object(build, "validate_forwarded_features") as validate, \
+                    mock.patch.object(build, "build_inputs") as inputs:
+                with self.assertRaisesRegex(FileExistsError, "generated build artifacts"):
+                    build.main()
+                cargo.assert_not_called()
+                validate.assert_not_called()
+                inputs.assert_not_called()
+            self.assertEqual(metadata.read_bytes(), original)
+            self.assertEqual(partial.read_bytes(), b"partial evidence must remain visible")
+            self.assertEqual(controller.read_bytes(), b"orchestrator remains the owner\n")
+            self.assertEqual({path.name for path in output.iterdir()}, {"build.json", "build.json.tmp", "controller.log"})
+
+    def test_build_rejects_product_harness_lock_manifest_and_environment_drift(self):
+        # A successful compiler return is insufficient if any recorded input
+        # changed while it ran. No compiler or benchmark server is required.
+        paths = ("crates/apikit/src/lib.rs", "benchmarks/common.rs",
+                 "benchmarks/apikit/src/main.rs", "benchmarks/apikit/Cargo.toml",
+                 "benchmarks/Cargo.toml", "benchmarks/Cargo.lock", "environment")
+        for changed in paths:
+            with self.subTest(changed=changed), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                workspace = root / "benchmarks"
+                files = {
+                    "Cargo.toml": "[workspace]\nmembers = []\n",
+                    "Cargo.lock": "version = 4\n",
+                    "crates/apikit/Cargo.toml": "[features]\ndefault = []\n",
+                    "crates/apikit/src/lib.rs": "pub fn original() {}\n",
+                    "benchmarks/Cargo.toml": '[workspace]\nmembers = ["apikit"]\n',
+                    "benchmarks/Cargo.lock": "version = 4\n",
+                    "benchmarks/common.rs": "// common fixture\n",
+                    "benchmarks/apikit/Cargo.toml": "[features]\ndefault = []\n",
+                    "benchmarks/apikit/src/main.rs": "fn main() {}\n",
+                }
+                for name, content in files.items():
+                    path = root / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(content)
+                subprocess.run(["git", "init", "-q", str(root)], check=True)
+                subprocess.run(["git", "add", "."], cwd=root, check=True)
+                native_run = subprocess.run
+
+                def simulated_compile(command, *args, **kwargs):
+                    if command[:2] == ["cargo", "build"]:
+                        if changed == "environment":
+                            os.environ["RUSTFLAGS"] = "-C opt-level=1"
+                        else:
+                            path = root / changed
+                            path.write_bytes(path.read_bytes() + b"\n")
+                        return subprocess.CompletedProcess(command, 0)
+                    return native_run(command, *args, **kwargs)
+
+                output = root / "output"
+                arguments = ["build.py", "--workspace", str(workspace), "--out", str(output)]
+                with mock.patch("sys.argv", arguments), mock.patch.dict(os.environ, {"RUSTFLAGS": ""}), \
+                        mock.patch.object(build.subprocess, "run", side_effect=simulated_compile):
+                    with self.assertRaisesRegex(RuntimeError, "build inputs changed"):
+                        build.main()
+                self.assertFalse((output / "build.json").exists())
+
+    def test_product_provenance_covers_modified_and_untracked_source_bytes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            workspace = root / "benchmarks"
+            workspace.mkdir()
+            source = root / "crates/probe/src/lib.rs"
+            source.parent.mkdir(parents=True)
+            source.write_text("pub fn original() {}")
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            subprocess.run(["git", "add", "crates"], cwd=root, check=True)
+            before = build.product_provenance(workspace)
+            source.write_text("pub fn candidate() {}")
+            changed = build.product_provenance(workspace)
+            self.assertNotEqual(before["product_source_sha256"], changed["product_source_sha256"])
+            self.assertTrue(changed["product_worktree_dirty"])
+            added = source.with_name("added.rs")
+            added.write_text("pub fn new_code() {}")
+            extra = build.product_provenance(workspace)
+            self.assertIn("crates/probe/src/added.rs", extra["product_source_files"])
+            self.assertNotEqual(changed["product_source_sha256"], extra["product_source_sha256"])
+            (root / "README.md").write_text("later report, not product code")
+            self.assertEqual(extra, build.product_provenance(workspace))
+
+    def test_memory_mapping_classes_preserve_byte_totals(self):
+        maps = """1000-2000 r-xp 00000000 00:00 1 /owned/server
+Rss: 12 kB
+Pss: 8 kB
+2000-3000 rw-p 00000000 00:00 0 [heap]
+Rss: 20 kB
+Anonymous: 20 kB
+3000-4000 rw-p 00000000 00:00 0
+Rss: 4 kB
+4000-5000 rw-p 00000000 00:00 0 [stack]
+Rss: 8 kB
+"""
+        result = run.memory_map_summary(maps)
+        self.assertEqual(result["totals_bytes"]["Rss"], 44 * 1024)
+        self.assertEqual(result["classes_bytes"]["allocator_heap"]["Anonymous"], 20 * 1024)
+        self.assertEqual(result["classes_bytes"]["file_executable"]["Pss"], 8 * 1024)
+        self.assertEqual(result["classes_bytes"]["anonymous"]["Rss"], 4 * 1024)
+        self.assertEqual(result["classes_bytes"]["named_stack"]["Rss"], 8 * 1024)
+
+    def test_instrumented_profile_cannot_cross_fixture_scope(self):
+        self.assertEqual(run.profile_scenarios(SimpleNamespace(active=True, profile_path="/auth")), [("/auth", 0)])
+        with self.assertRaises(ValueError):
+            run.profile_scenarios(SimpleNamespace(active=False, profile_path="/auth"))
+
     def test_rotation_balances_every_variant_position(self):
         for values in (("raw", "base", "head"), ("default", "optional")):
             orders = [run.balanced_order(values, trial) for trial in range(2 * len(values))]

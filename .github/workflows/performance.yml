@@ -30,6 +30,8 @@ jobs:
           components: rustfmt
       - name: Validate measurement parser/math
         run: python3 -m unittest discover -s benchmarks -p 'test_*.py'
+      - name: Verify CLI benchmark process observation
+        run: python3 -m unittest discover -s crates/apikit-cli/tests -p 'test_bench_process_observation.py' -v
       - name: Verify benchmark lockfile
         id: lock
         run: cargo update --workspace --manifest-path benchmarks/Cargo.toml --locked

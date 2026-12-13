@@ -1,5 +1,63 @@
 # Changelog
 
+## Unreleased — production acceptance preparation (ADR 0031)
+
+- Preserve uncertain small-upload outcomes: after dispatch, an invalid adapter
+  receipt now maps to the existing `StorageError::OutcomeUnknown` instead of
+  `StorageError::Integrity`. HTTP remains 502 with code
+  `storage_outcome_unknown` instead of `storage_failed`; reconcile the object
+  before any application retry. This matches multipart finalization behavior.
+- Add real peer-disconnect/partial-body/service-restart regressions, an owned
+  verified-TLS proxy fixture and configurable bounded lifecycle soak. Keep
+  request/task/connection cleanup and backpressure assertions explicit.
+- Add an opt-in native PostgreSQL immediate-stop/restart fixture with retained
+  business/outbox state and fencing checks. Isolate expiry test variants from
+  SQLx's asynchronous rollback on drop, and regress fixture process-group
+  cleanup, failed graceful stop and optimized-Python handling.
+- Add local, non-publishing source candidate preparation from a clean exact Git
+  commit, with normalized archive metadata, executable modes, per-file SHA-256
+  inventory and artifact checksums. Ignore local ignored files, reject dirty or
+  incomplete source trees, and preserve `publish = false`.
+- Record reproducibility and source-integrity regressions in the existing
+  source-check job; no registry access, tag, release or deployment automation is
+  enabled. Source archives do not establish Cargo-package, binary, signature,
+  platform or production acceptance.
+- Add native Buf protobuf compatibility to the existing contract job: verify the
+  pinned tool checksum, compare generated descriptors against the actual Git
+  base, check registry/source scope in both directions, and exercise successful
+  additions plus rejected field-number/RPC-streaming changes. Preserve separate
+  generated-client, runtime policy and transport acceptance.
+
+## Unreleased — integrated capabilities present at PR #34
+
+This inventory records already integrated source capabilities, not a new
+release or production acceptance. Exact execution evidence remains in
+[VERIFICATION](VERIFICATION.md).
+
+- **Typed composition and discovery (ADRs 0020/0021):** shared infrastructure
+  builder and typed resource keys, provider-backed adapters, typed transaction
+  and cache-loader errors, prepared audit records, machine-readable inventories,
+  actionable check/doctor diagnostics, typed request headers, owned PostgreSQL
+  fixtures and discovery-driven examples.
+- **gRPC (ADR 0023):** optional native Tonic/Prost unary and all streaming forms,
+  shared principal/tenant policy, bounded deadlines/messages/concurrency, owned
+  shutdown, descriptor export and generated-client fixtures.
+- **Jobs, events and webhooks (ADRs 0024/0025):** bounded supervised in-memory
+  scheduling and local event delivery, explicit retry and deduplication, native
+  Standard Webhooks verification/signing, managed HTTP and isolated CLI tests.
+  These local queues and deduplication records do not survive process restart.
+- **Transactional outbox (ADR 0026):** same-transaction PostgreSQL persistence,
+  bounded dispatch, lease/fencing, durable delivery/retry/unknown states and
+  recovery. At-least-once delivery is conditional; duplicates remain possible.
+- **Object storage (ADR 0027):** optional OpenDAL S3 adapter, tenant-scoped
+  exact-length streaming, finite transfer/buffer budgets, multipart ownership
+  and cleanup, GET presigning and disposable-service tests. PUT presigning
+  remains unsupported; crash leftovers require provider lifecycle cleanup.
+- **Static plugins and integration (ADR 0028, PR #34):** typed manifests,
+  dependency/feature compatibility and registration of existing resources,
+  policies, transports, outbox and storage. One Resource Lifecycle and
+  TaskSupervisor retain ownership; there is no dynamic loader or plugin sandbox.
+
 ## Unreleased — optional realtime (ADR 0022)
 
 - Add independent `websocket`/`sse` features, typed JSON connection API and existing verified principal/tenant policy integration.

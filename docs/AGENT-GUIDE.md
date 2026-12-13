@@ -6,6 +6,80 @@ infrastructure; domain rules and business verification belong to the application
 This guide describes implemented commands in the unpublished 0.3 line. Wider
 roadmap targets remain open.
 
+## Start with the context needed for this task
+
+On an already built application, request the relevant inventory sections:
+
+```sh
+target/debug/quickstart discover --section endpoints,policies,tests --json
+target/debug/quickstart discover --section resources,features --json
+target/debug/quickstart discover --section guides --json
+target/debug/quickstart check --json
+target/debug/quickstart test --case products.missing --json
+```
+
+`--section` accepts comma-separated values and can be repeated. Omit it for the
+complete compatible inventory. Selected JSON includes `selection`, with
+`complete_inventory: false`; omission of a field is not evidence that a feature
+is absent. The entire application and fixture suite are still validated before
+projection. Selecting `schemas` includes its exact `openapi` document, so schema
+pointers and references keep their original meaning. No section starts resources
+or resolves credentials. This reduces returned context, not validation coverage.
+
+Use `guides` for the public-document path and related facade/CLI feature names.
+These are capability references, not enabled defaults: choose only the needed
+features and inspect their actual compiled/registered state. Read the indicated
+guide and the application's own route/resource code; a whole-framework scan is
+not a prerequisite. Add a fixture with a domain assertion, run `check`, then the
+selected case and any affected contract/negative cases. A 200 response alone
+does not prove the domain behavior. The [module audit](ERGONOMICS-AUDIT.md)
+records the remaining explicit responsibilities across all current modules.
+
+Generated minimal, SQL and enterprise projects include a local `AGENTS.md`
+with this workflow, their own build commands and profile-specific boundaries.
+`new` still selects exactly one explicit profile; optional jobs, transports,
+outbox, storage and plugins are not activated by choosing an unrelated profile.
+
+## Reuse typed registration and fixtures
+
+Typed endpoint macros can now keep their inferred contracts and headers while
+sharing the existing policy:
+
+```rust
+let policy = RoutePolicy::new().limits(RequestLimits::new().concurrency(8));
+let api = routes_with_policy!(Api::new("Catalog"), &policy, list, get);
+```
+
+Each endpoint still declares its own access and named profile. The same
+authorization, restrictive-limit and header validation runs; `routes!`,
+`endpoint_module::register(api)` and the manual builder remain available.
+See [typed endpoints](ENDPOINT-MACROS.md) and [composition](COMPOSITION.md).
+
+The existing fixture structs also support fluent construction without mutable
+maps or intermediate fixture variables:
+
+```rust
+use apikit_cli::{RequestSpec, TestFixture, TestSuite};
+use serde_json::json;
+
+let suite = TestSuite::new().case(
+    TestFixture::new("products.missing", RequestSpec::new("GET", "/v1/products/0"), 404)
+        .assert_json("/status", json!(404))
+        .depends_on("src/products.rs"),
+);
+```
+
+`RequestSpec::json_body`, `raw_body`, `header` and `bearer_env` describe inputs;
+`ResponseChecks` provides `json`, `header`, `schema` and `max_ms` assertions.
+`TestFixture::setup`/`teardown` accept ordinary `FixtureStep` values and keep the
+same bounded phase owner. Methods do not resolve secrets or attest isolation.
+Conflicting JSON/raw bodies, literal sensitive headers and invalid assertions
+are still rejected. `.checks(...)` replaces checks; `.assert_json(...)` and
+`.assert_header(...)` add to them. Repeating an exact map key replaces its value,
+as with the original public maps. Dependency hints do not by themselves declare
+a complete change map. Write cases still require disposable resources and
+`--allow-write`; skipped/failed cases and cleanup failures remain non-green.
+
 For a reusable downstream integration, enable `plugins` and follow the
 [static plugin guide](PLUGINS.md). Implement `Plugin`, declare compatibility
 and capabilities, register dependencies first and contribute through typed
@@ -68,6 +142,7 @@ The app factory must itself remain free of I/O, as for all existing static comma
 | `schemas`, `openapi` | Schemas with JSON Pointers into this exact OpenAPI document, including header/query/body/response definitions and components |
 | `tests` | The existing runner's full fixture/smoke inventory, expected statuses, disabled cases, dependencies, setup/teardown counts, write requirement and isolation mode |
 | `cli` | Embedded commands from the actual Clap parser, CLI driver features and report version |
+| `guides` | Public-document paths and related facade/CLI feature names for currently implemented capabilities; not activation or health evidence |
 
 Runtime credentials, header values, fixture bodies, concrete request identifiers,
 query values and assertion payloads are excluded. Schemas are declared public

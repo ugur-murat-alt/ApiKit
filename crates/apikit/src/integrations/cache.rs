@@ -112,12 +112,23 @@ impl ScopedKey {
 
     fn encode(scope: &str, parts: &[&str]) -> Result<Self, CacheError> {
         use std::fmt::Write;
-        let mut result = format!("apikit:v1:{scope}:");
+        // Validate all components before allocating. The existing wire format
+        // counts UTF-8 bytes and remains stable for persisted external keys.
+        let mut capacity = "apikit:v1:".len() + scope.len() + 1;
         for part in parts {
             if part.is_empty() || part.len() > 256 || part.chars().any(char::is_control) {
                 return Err(CacheError::InvalidKey);
             }
-            write!(&mut result, "{}:{}", part.len(), part).map_err(|_| CacheError::InvalidKey)?;
+            let digits = part.len().ilog10() as usize + 1;
+            capacity += part.len() + 1 + digits;
+        }
+        let mut result = String::with_capacity(capacity);
+        result.push_str("apikit:v1:");
+        result.push_str(scope);
+        result.push(':');
+        for part in parts {
+            write!(&mut result, "{}:", part.len()).expect("writing into a String cannot fail");
+            result.push_str(part);
         }
         Ok(Self(result))
     }
@@ -434,6 +445,48 @@ mod tests {
             ScopedKey::tenant("a:b", "c", "x").unwrap()
                 != ScopedKey::tenant("a", "b:c", "x").unwrap()
         );
+    }
+
+    #[test]
+    fn scoped_key_wire_format_and_byte_limits_remain_compatible() {
+        assert_eq!(
+            ScopedKey::public("caf\u{e9}", "a:b").unwrap().as_str(),
+            "apikit:v1:public:5:caf\u{e9}3:a:b"
+        );
+        assert_eq!(
+            ScopedKey::tenant("a:b", "c", "x").unwrap().as_str(),
+            "apikit:v1:tenant:3:a:b1:c1:x"
+        );
+        assert_eq!(
+            ScopedKey::principal("orders", "a", "u1", "7")
+                .unwrap()
+                .as_str(),
+            "apikit:v1:principal:6:orders1:a2:u11:7"
+        );
+        for valid in ["a".repeat(256), "\u{e9}".repeat(128)] {
+            assert!(ScopedKey::public("orders", &valid).is_ok());
+            assert!(ScopedKey::tenant("orders", &valid, "7").is_ok());
+            assert!(ScopedKey::principal("orders", "a", &valid, "7").is_ok());
+        }
+        for invalid in [
+            String::new(),
+            "a".repeat(257),
+            "\u{e9}".repeat(129),
+            "a\u{85}".into(),
+        ] {
+            assert!(matches!(
+                ScopedKey::public("orders", &invalid),
+                Err(CacheError::InvalidKey)
+            ));
+            assert!(matches!(
+                ScopedKey::tenant("orders", &invalid, "7"),
+                Err(CacheError::InvalidKey)
+            ));
+            assert!(matches!(
+                ScopedKey::principal("orders", "a", &invalid, "7"),
+                Err(CacheError::InvalidKey)
+            ));
+        }
     }
 
     struct DropOrderStore {

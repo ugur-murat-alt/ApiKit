@@ -52,6 +52,76 @@ fn request(path: &str) -> Request<Body> {
 }
 
 #[tokio::test]
+async fn typed_state_lookup_keeps_native_handle_and_redacts_absent_or_wrong_types() {
+    use apikit::core::{Registry, Resource, ResourceError};
+    use serde_json::Value;
+    const NUMBER: ResourceKey<u64> = ResourceKey::new("internal-resource-name");
+    const WRONG: ResourceKey<String> = ResourceKey::new("internal-resource-name");
+    const ABSENT: ResourceKey<u64> = ResourceKey::new("missing-internal-name");
+    struct Number;
+    #[async_trait]
+    impl Resource for Number {
+        type Handle = u64;
+        async fn start(&self, _: &Registry) -> Result<u64, ResourceError> {
+            Ok(7)
+        }
+        async fn stop(&self, _: Arc<u64>) -> Result<(), ResourceError> {
+            Ok(())
+        }
+    }
+    let running = Api::new("state lookup")
+        .resource_key(&NUMBER, Number)
+        .route(
+            endpoint("/present"),
+            |State(state): State<AppState>| async move {
+                let handle = state.require(&NUMBER)?;
+                assert!(Arc::ptr_eq(
+                    &handle,
+                    &NUMBER.require(state.resources()).unwrap()
+                ));
+                Ok::<_, ApiError>(apikit::axum::Json(*handle))
+            },
+        )
+        .route(
+            endpoint("/absent"),
+            |State(state): State<AppState>| async move {
+                state
+                    .require(&ABSENT)
+                    .map(|handle| apikit::axum::Json(*handle))
+            },
+        )
+        .route(
+            endpoint("/wrong"),
+            |State(state): State<AppState>| async move {
+                state
+                    .require(&WRONG)
+                    .map(|handle| apikit::axum::Json(handle.as_ref().clone()))
+            },
+        )
+        .build()
+        .await
+        .unwrap();
+    for (path, expected) in [
+        ("/present", StatusCode::OK),
+        ("/absent", StatusCode::INTERNAL_SERVER_ERROR),
+        ("/wrong", StatusCode::INTERNAL_SERVER_ERROR),
+    ] {
+        let response = running.router().oneshot(request(path)).await.unwrap();
+        assert_eq!(response.status(), expected);
+        let body = to_bytes(response.into_body(), 4096).await.unwrap();
+        let value: Value = serde_json::from_slice(&body).unwrap();
+        if expected == StatusCode::OK {
+            assert_eq!(value, 7);
+        } else {
+            assert_eq!(value["code"], "internal_error");
+            assert!(!String::from_utf8_lossy(&body).contains("internal-name"));
+            assert!(!String::from_utf8_lossy(&body).contains("internal-resource-name"));
+        }
+    }
+    running.shutdown().await.unwrap();
+}
+
+#[tokio::test]
 async fn minimal_composition_is_offline_without_optional_services_or_observation() {
     let provider = Arc::new(Provider::default());
     let erased: Arc<dyn SecretProvider> = provider.clone();

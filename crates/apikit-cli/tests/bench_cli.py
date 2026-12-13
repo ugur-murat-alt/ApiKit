@@ -6,15 +6,44 @@ import subprocess
 import time
 
 
+def _parent_pid(record):
+    # comm can contain spaces, parentheses and non-UTF-8 bytes. The numeric
+    # fields begin after its final closing parenthesis, not at a fixed token.
+    opening = record.find(b" (")
+    closing = record.rfind(b")")
+    fields = record[closing + 1:].split()
+    if (opening < 1 or not record[:opening].isdigit() or closing <= opening + 1
+            or len(fields) < 2 or len(fields[0]) != 1 or not fields[1].isdigit()):
+        raise ValueError("malformed proc stat parent field")
+    return int(fields[1])
+
+
 def descendants(pid):
+    """Observe a PPid snapshot in this proc namespace, including worker children."""
+    proc = Path("/proc")
     try:
-        children = Path(f"/proc/{pid}/task/{pid}/children").read_text().split()
-    except FileNotFoundError:
-        return set()
-    result = set()
-    for child in children:
-        result.add(int(child))
-        result.update(descendants(int(child)))
+        _parent_pid((proc / "self" / "stat").read_bytes())
+        entries = list(proc.iterdir())
+    except (OSError, ValueError) as error:
+        raise RuntimeError("bench process observation requires readable proc stat") from error
+    children = {}
+    for entry in entries:
+        if not entry.name.isdecimal():
+            continue
+        try:
+            parent = _parent_pid((entry / "stat").read_bytes())
+        except (FileNotFoundError, ProcessLookupError):
+            # The process can exit between directory enumeration and stat read.
+            continue
+        except (OSError, ValueError) as error:
+            raise RuntimeError(f"cannot read process parent: {entry / 'stat'}") from error
+        children.setdefault(parent, set()).add(int(entry.name))
+    result, pending = set(), [pid]
+    while pending:
+        for child in children.get(pending.pop(), ()):
+            if child != pid and child not in result:
+                result.add(child)
+                pending.append(child)
     return result
 
 

@@ -1,0 +1,90 @@
+{
+  "scope_version": 1,
+  "target_set": "product-targets-2026-12-11-v1",
+  "declared_before_first_measurement": true,
+  "baseline_revision": "ee4dee40d00299459775b8f365f397d57842059f",
+  "purpose": "Measure authored consumer burden for two bounded reference profiles, separately from the existing enterprise reference and from agent productivity.",
+  "profiles": {
+    "minimal": {
+      "applicable": false,
+      "applicability_reason": "One public, service-free JSON endpoint has little repeated infrastructure. Report absolute counts; the 20% target is not applicable.",
+      "common_acceptance": [
+        "GET /v1/status returns JSON {status: ready}",
+        "HEAD /v1/status has status 200 and no body",
+        "Repeated fresh application instances succeed and shut down"
+      ],
+      "apikit_infrastructure": [
+        "apikit-app/src/minimal.rs"
+      ],
+      "axum_infrastructure": [
+        "axum-app/src/minimal.rs"
+      ],
+      "apikit_configuration": [
+        "apikit-app/Cargo.toml",
+        "apikit-app/src/lib.rs"
+      ],
+      "axum_configuration": [
+        "axum-app/Cargo.toml",
+        "axum-app/src/lib.rs"
+      ],
+      "shared_infrastructure": []
+    },
+    "sqlite_crud": {
+      "applicable": true,
+      "applicability_reason": "Native SQL resource setup, five JSON routes, bounded requests and database operations, safe errors and cleanup are repeated application infrastructure.",
+      "common_acceptance": [
+        "Fresh single-connection in-memory SQLite per fixture with an explicit fixture schema",
+        "Create, read, update, delete, bounded keyset list",
+        "Parameterized shared SQL and identical shared business validation",
+        "Malformed and over-limit inputs rejected without backend error details",
+        "Request body cap 1024 bytes, global fail-fast concurrency 2 and request deadline 250 ms",
+        "No automatic retry of mutations; timeout never implies rollback",
+        "Owned cleanup closes the native pool and retains no persistent database",
+        "Full response is consumed before the fixture is considered accepted"
+      ],
+      "apikit_infrastructure": [
+        "apikit-app/src/sqlite.rs"
+      ],
+      "axum_infrastructure": [
+        "axum-app/src/sqlite.rs"
+      ],
+      "apikit_configuration": [
+        "apikit-app/Cargo.toml",
+        "apikit-app/src/lib.rs"
+      ],
+      "axum_configuration": [
+        "axum-app/Cargo.toml",
+        "axum-app/src/lib.rs"
+      ],
+      "shared_infrastructure": [
+        "domain/src/limits.rs"
+      ]
+    }
+  },
+  "shared_business": [
+    "domain/src/lib.rs"
+  ],
+  "shared_configuration": [
+    "Cargo.toml",
+    "domain/Cargo.toml"
+  ],
+  "verification_and_measurement": [
+    "acceptance.rs",
+    "../../scripts/measure-developer-productivity.py",
+    "../../scripts/test_developer_productivity_measurement.py"
+  ],
+  "classification": "Each profile includes its full consumer implementation and package wiring. Shared domain/configuration and test/measurement sources are reported separately. Package wiring is counted for each profile without pretending the features are independent binaries.",
+  "non_equivalent_capabilities": [
+    "APIKit additionally provides registry-generated OpenAPI, static discovery metadata, general ResourceGraph lifecycle and controlled error correlation. The direct Axum fixture does not reproduce those mechanisms.",
+    "The SQL reference is deliberately an in-process, public, disposable test API. It has no listener, authentication, tenant isolation, deployment, cache, durable delivery or operator migration interface. Those are not inferred from this profile.",
+    "The Axum fixture buffers its bounded JSON responses before releasing admission; APIKit also supports general streamed response ownership, which this profile does not compare.",
+    "Only listed common acceptance scenarios are compared. This does not establish general cancellation, overload, transport or lifecycle equivalence."
+  ],
+  "exclusions": [
+    "Framework and dependency implementation source",
+    "Unmodified generated output and lockfiles",
+    "Runtime performance or production readiness conclusions",
+    "Unmatched development-time, agent-token, tool-call, correction-cycle and configuration-operation savings"
+  ],
+  "product_acceptance": "unverified until executable parity succeeds; no whole-product parity claim even after scoped parity"
+}

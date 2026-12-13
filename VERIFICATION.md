@@ -1,5 +1,324 @@
 # APIKit verification
 
+## Combined PR #35 / #36 / #37 candidate
+
+The [integration record](docs/INTEGRATION-PRS-35-36-37.md) is the current
+candidate assessment on main `ee4dee40d00299459775b8f365f397d57842059f`.
+All three source heads remain in its ancestry. The [local gate ledger](docs/verification/integration-pr-35-36-37.json)
+retains exact commands, outcomes and log hashes, including corrected failures;
+the [target inventory](docs/verification/integration-pr-35-36-37-targets.json)
+classifies every PRODUCT-TARGETS objective. [New runtime evidence](docs/performance/integration-pr-35-36-37/README.md)
+measures the combined source separately from the historical increments below.
+
+Final local Linux broad tests passed with 813 all-feature and 439 default
+test executions. All 30 distinct ignored test definitions ran explicitly in
+native service or lifecycle-soak lanes. The 51 isolated facade configurations
+and three CLI migration configurations required 84 successful commands.
+Actual MSRV, native SemVer, audit/license, generated-project and contract checks
+have their own records. These results do not substitute for current-head hosted
+CI, Windows, the Docker-owned enterprise outage matrix or deployment acceptance.
+No phase, package publication or 1.0 decision follows from this integration.
+
+## Developer and coding-agent ergonomics — ADR 0030 (2026-12-12)
+
+Base main is merged PR #34, `ee4dee40d00299459775b8f365f397d57842059f`.
+Candidate branch: `feat/developer-agent-ergonomics-20261212`. The following
+evidence is local Linux x86-64 evidence for this increment; older sections
+and earlier PR checks are not substituted for candidate checks.
+
+Actual Rust 1.95.0 was used for the workspace test/check lane, focused public
+API regressions, generated applications, enterprise/minimal compilation and
+the paired reference acceptance binary. Actual Rust 1.100.1 was used for
+strict workspace Clippy, the final CLI test/build lane and native
+cargo-semver-checks 0.52.0. Builds used
+locked dependencies, two or four jobs, disabled incremental/debug information
+and, for later builds, stripped debug artifacts to fit the shared host. Test
+assertions, features and quality gates were not disabled to reduce disk use.
+
+| Executed local gate | Observed result |
+|---|---|
+| Rust 1.95.0 `cargo check --locked --workspace --all-targets --all-features` | PASS |
+| Rust 1.95.0 initial `cargo test --locked --workspace --all-targets --all-features --no-fail-fast` | 798 passed, 0 failed, 30 explicitly ignored service/soak tests; this broad run preceded the final macro-hygiene and static fixture-check corrections |
+| Final public API regression selection: `macro_policy`, `advanced_composition`, `infrastructure_composition`, all facade features | 14 passed, including caller-name hygiene, single evaluation, policy/header/tenant behavior and typed dependencies |
+| Final renamed-facade macro routing regression | 1 passed |
+| Minimal facade, `--no-default-features --test infrastructure_composition` | 4 passed |
+| Rust 1.95.0 enterprise workspace, all targets/features; minimal facade check | PASS; enterprise retains the same two existing traffic `CacheBackend` dead-code warnings recorded by PR #34 |
+| Final stable `cargo clippy --locked --workspace --all-targets --all-features -- -D warnings` | PASS |
+| Final stable `cargo test --locked -p apikit-cli --all-features --all-targets` | 177 passed, 0 failed/ignored; includes malformed assertion rejection by full/focused discovery, check and runner before any resource startup |
+| Final default `apikit`/`quickstart` binary build and `scripts/verify-discovery.py` | PASS; full/focused inventories, guide/feature paths, complete schema roots, check and discovered test execution |
+| `python3 scripts/check-grpc-feature-isolation.py` | All optional dependency-graph checks passed |
+| Generated-project acceptance, `crates/apikit-cli/tests/ci_workflows.py` | Minimal, SQL and enterprise compiled; 1/2/4 registered local cases passed respectively; generated routes, contract snapshots, owned development/watch and guarded migration flows passed |
+| Native SemVer against exact base, all features, patch policy: `apikit`, `apikit-cli`, `apikit-core` | All three passed; each reported 235 passed applicable checks and 44 skipped inapplicable checks, with no required SemVer update |
+| Separate paired-reference workspace, Rust 1.95.0 build and strict all-target Clippy | PASS |
+| Final root/reference formatting, `git diff --check`, and locked workspace resolution for the root/paired portfolio | PASS; both lock resolutions changed zero packages |
+| Python measurement-integrity regressions | 5 passed; malformed/partial reports, missing declared inputs and rounded threshold false positives are rejected |
+| `python3 security/check-policy.py` | PASS for policy consistency; this is not a native advisory/license audit |
+
+The generated-project attempt initially failed because the watch regression
+used a stale literal source anchor after templates switched to fluent fixtures.
+Its correction locates the unique fixture function and retains real narrowing,
+unchanged-save, failure-retention, deleted-source and shared-source fallback
+assertions. The complete generated-project script then passed. This failure
+is not counted as a successful run. Review also found a macro variable capture
+case and a discrepancy between discovery and `check` for malformed main fixture
+assertions. Both received regressions; no negative case or quality gate was
+removed. Discovery and `check` now share the same offline assertion validator;
+the runner still prepares and reuses its selected endpoint-bound checks.
+The CLI SemVer check was repeated after that final private implementation
+correction and again passed all 235 applicable checks. The other two public
+surfaces were unchanged after their passing SemVer runs.
+
+The current [source and command report](examples/developer-productivity/measurements/ergonomics-2026-12-12.json)
+retains individual attempts, full command reports, exit status, binary hashes
+and source hashes. The paired reference uses a fresh private SQLite database
+and an explicit write opt-in; it starts no remote service. Its identical
+acceptance checks passed for both implementations: 4 minimal and 161 SQLite
+checks per implementation. These are bounded common-profile checks, not a
+whole-product equivalence or runtime performance result. The first command
+observation is retained separately as
+[initial evidence](examples/developer-productivity/measurements/ergonomics-2026-12-12-initial.json);
+it predates the final static fixture assertion correction and does not verify
+that correction. The initial CLI binary used Rust 1.95.0; the final CLI binary
+uses Rust 1.100.1. The unchanged paired acceptance binary uses Rust 1.95.0.
+These records are not a before/after command-speed comparison. See
+[DEVELOPER-PRODUCTIVITY](docs/DEVELOPER-PRODUCTIVITY.md) for
+source counts, current timing scope and the explicit missing productivity data.
+
+Both applicable source comparisons still fall below the unchanged 20% minimum
+and 40% advanced target: SQLite infrastructure is 134/161 lines (16.77%);
+enterprise is 1,193/1,440 (17.15%). Authored configuration remains separately
+counted. The earlier 1,198/1,440 enterprise report is unchanged. No human/agent
+development-time, token, tool-call, correction-cycle or billed-cost saving is
+claimed. Root dependency locks and default features are unchanged; every
+registry package/version in the new reference lockfile is already in the root
+lockfile.
+
+Windows, real PostgreSQL/Redis/MySQL/S3 service execution for this candidate,
+the ignored soak cases, complete enterprise runtime/SDK acceptance, native
+cargo-audit/cargo-deny and matched runtime/productivity trials remain
+**unverified**. Client construction and dependency graph checks do not prove
+backend behavior. No runtime speed, production-readiness or release claim is
+made. The draft publication uses `[skip ci]` to conserve the owner's CI budget;
+permanent audit, test, compatibility and platform gates remain enabled. Hosted
+checks are not presented as passing, and no merge is requested or performed.
+
+## Production acceptance preparation — ADR 0031 (2026-12-12)
+
+Baseline: merged PR #34 main
+`ee4dee40d00299459775b8f365f397d57842059f`. Branch:
+`hardening/production-readiness-20261212`. These are local Linux results for
+the candidate working tree, **not** inherited PR #34 results or a successful
+remote candidate matrix. [The evidence ledger](docs/verification/production-2026-12-12.json)
+binds the tested changes and unchanged lockfiles to SHA-256, records tool
+versions, commands/results and retained raw-log hashes. The final PR records
+its commit and the clean-commit source archive/protobuf checks. No P0–P3 parent
+criterion or release exit gate is closed; see
+[PRODUCTION-READINESS](docs/PRODUCTION-READINESS.md) and
+[ADR 0031](docs/adr/0031-production-readiness.md).
+
+Environment: Linux x86_64/glibc 2.41; Rust/Cargo **1.95.0** for workspace tests,
+default/minimal checks and generated Rust SDK; **1.100.1** for formatting,
+strict Clippy and cargo-semver-checks 0.52.0. Cargo commands use `--locked`
+where supported, 3–4 build workers, disabled dev/test debug information and
+incremental compilation. Python 3.12.16, Python SSL OpenSSL 3.5.9,
+PostgreSQL 16.4 and Garage 2.6.0 own disposable loopback resources. No
+production endpoint or package registry is mutated.
+
+### Executed local gates
+
+| Command / gate | Observed result and scope |
+| --- | --- |
+| `cargo test --locked --workspace --all-targets --all-features` | **790 passed, 0 failed, 30 ignored**, across 97 test harnesses, including zero-test targets. Includes existing tenant/auth/authorization, report compatibility, macro UI, native codegen and composition regressions. |
+| `cargo check --locked --workspace --all-targets`; `cargo check --locked -p apikit --no-default-features` | Both passed on Rust 1.95.0. The full all-feature test above also compiled all workspace targets on that compiler. This does not cover the separate reference/benchmark MSRV jobs. |
+| `cargo fmt --all --check`; `cargo clippy --locked --workspace --all-targets --all-features -- -D warnings` | Both passed on Rust 1.100.1; no lint exemption added. |
+| `python3 scripts/check-grpc-feature-isolation.py` | All **23** resolved dependency graphs passed. This is not execution of the full independent feature-test matrix. |
+| Focused storage unit suite with `--features object-storage,outbox`; outbox runtime suite with `--features outbox` | **18/18** storage and **13/13** outbox runtime tests passed. These overlap the whole-workspace run and are not additional unique tests. |
+| `cargo test --locked -p apikit --all-features --test application_lifecycle --test outbound_http` | **9 + 13** passed, including actual peer disconnect, truncated response, outage/restart and permit/resource cleanup. |
+| `APIKIT_LIFECYCLE_SOAK_SECONDS=120 cargo test --locked -p apikit --test lifecycle_soak -- --ignored --nocapture` | **1/1** passed; requested 120 s, actual **120.004 s**, **1,417,072** request/error/cancellation cycles, 16 workers, cap 600,000 iterations/worker. Tracked work/capacity returned and resource stop occurred once. In-process ownership evidence, not RSS, real network load or production-duration acceptance. |
+| `python3 scripts/run-transport-tests.py --binary target/debug/quickstart --output <report>` | **47/47** owned HTTP/1 TLS/proxy checks passed, including 32 complete JSON exchanges, invalid certificate/hostname refusal, backend/proxy outage/restart and cleanup. Missing prerequisites and optimized Python return blocked/nonzero. This exercises Python/OpenSSL ingress around the real app, not APIKit outbound trust stores or deployment TLS. |
+| `python3 scripts/run-postgres-recovery-tests.py --allow-write --pg-bin <native-bin> --output <new-report-dir>` | **13/13 outbox + 5/5 SQL fixture tests**, existing outbox CLI acceptance and cleanup passed. PostgreSQL was stopped with `-m immediate` and restarted; native start time/PID changed, committed business/event data survived, the new fence increased and stale settlement failed. All three durability settings were on; **0 fixture schemas**, cluster stopped and data removed. Final helper run: 17.321 s including warm builds/setup. |
+| `python3 scripts/run-object-storage-tests.py --allow-write --tools-dir <pinned-tools>` | Final full run: **3/3 native S3 tests + 8/8 file API cases** passed, with **0 incomplete multipart uploads and 0 remaining objects** after cleanup. Garage stopped. Does not certify another provider, IAM/TLS or crash-time bucket lifecycle. |
+| Existing `verify-discovery.py`, `verify-jobs.py`, real CLI examples | Discovery/jobs scripts passed; gRPC **8/8**, realtime **5/5**, events **3/3** cases passed with zero skips/runtime errors. Actual signed webhook delivery passed. |
+| Existing actual-base OpenAPI and SDK tooling | oasdiff **1.42.0** found no incompatible delta; unchanged/additive/breaking controls passed. Generated Rust and TypeScript clients compiled and passed GET/list/create/read-back/404/409/422 against the **same owned API** via `verify-clients.py --allow-write`. OpenAPI and consumer locks remained unchanged. |
+| `scripts/contract-tools/check-protobuf.py` with native Buf **1.76.0** | Actual generated descriptor versus exact-base proto-built descriptor passed; source/registry equivalence passed in both directions; **six** native positive/negative controls passed, with exit 100 plus the expected rule required for incompatible changes. Detached baseline checkout produced the same descriptor bytes as the initially tested baseline. |
+| `scripts/security/check-policy.py`; cargo-audit **0.23.0** on every committed lock | Policy passed; all **five** lockfiles passed with **0 advisories and 0 audit warnings**, fresh RustSec database `9af89d8dc6de67777f9d58b78106c8add835ea2b` (1,641 advisories, last update 2026-12-11). No ignore added. |
+| cargo-deny **0.22.3**, all features, workspace and orders reference | Advisories/licenses/bans/sources passed for both manifests. Existing duplicate-version warnings remain (24 workspace, 13 reference), plus one unused exact tiny-keccak license exception warning in the reference graph. The owner's existing tiny-keccak 2.0.2 CC0 permission is unchanged; distribution notices remain required. |
+| cargo-semver-checks **0.52.0**, `--baseline-rev ee4dee40d00299459775b8f365f397d57842059f --all-features --release-type patch` | Each of **apikit, apikit-cli, apikit-core** completed: **235 checks passed, 44 tool checks skipped**, no SemVer update required. CLI/core completed in separate retries after the disk failure recorded below. No version bump, ignore or gate relaxation. |
+| `python3 -m unittest discover -s scripts/release -p 'test_*.py' -v` | **10/10** source integrity/determinism/refusal controls passed. Python/zlib 3.12.16/1.3.2 and Git 2.56.1; actual clean-commit archive digests belong to the final PR. No Cargo registry package or binary/signature claim. |
+| `python3 scripts/tests/test_postgres_recovery.py` | **4/4** passed: TERM-ignoring grandchild removal after leader exit, failed graceful stop retained after force cleanup, test-cleanup exception still tears down DB/preserves original exit, and optimized-Python refusal/child assertions. No database is started by these controls. |
+
+The **30 ignored Rust tests are not counted as passing** by the broad run.
+Separate opt-in runs above executed **22 of those 30**: 13 outbox, five SQL
+fixture, three S3 and one soak test. The remaining **eight** were not run in
+this session: five Redis/Valkey service tests, the separate PostgreSQL smoke
+and transaction tests, and the MySQL transaction test. The eight file API
+cases and Python/CLI controls are separate from that Rust ignored-test count.
+
+The local generated-client lane used OpenAPI Generator 7.20.0, Java
+21.0.13.1, Node 24.24.0 and TypeScript 5.9.3. CI's Java 17/Node 22 combination
+remains unverified for this candidate. The generator JAR was checked against
+the official Maven SHA-1 and its exact SHA-256 is now pinned in the workflow;
+that repository content pin is not an upstream signature claim. Buf and
+oasdiff native assets were checked against their official release digests.
+
+### Failures retained and resolved
+
+- **Runtime defect:** before the small-PUT receipt fix, the storage suite had
+  **17 passed / 1 failed**: the committed-object fake returned invalid metadata,
+  but the result was `Integrity` rather than `OutcomeUnknown`. The same
+  regression passed after using the existing post-dispatch mutation mapping;
+  the final suite passed all 18. No new write retry or success accounting.
+- **Real PostgreSQL test race:** the first native outbox suite had **12 passed /
+  1 failed** when the expiry test immediately reused a row after transaction
+  drop. SQLx queues rollback asynchronously, so `SKIP LOCKED` could correctly
+  return no row. Independent variants now use separate fixtures; lease expiry,
+  row-lock wait and stale-fence assertions remain. The final 13-test suite,
+  real process restart and all cleanup passed. An intermediate Rust borrow
+  scope compile error was corrected before the final workspace run.
+- **Fixture setup failures:** initial PostgreSQL Unix-socket creation was denied
+  by the environment, so the owned cluster explicitly uses numeric loopback
+  TCP. Initial expired-certificate generation was rejected by native OpenSSL;
+  the fixture now uses explicit past dates with `openssl ca`. These failed
+  attempts are not successful transport/database checks.
+- **Storage/compatibility environment failures:** the first full S3 attempt
+  passed native tests but its API example build ran out of disk; no successful
+  full cleanup was asserted for that attempt. The initial SemVer run completed
+  apikit, then CLI baseline/core builds failed with `No space left on device`.
+  Only this task's completed reproducible build caches were removed. The full
+  S3 run and separate CLI/core SemVer retries then passed with unchanged gates.
+
+### Explicitly unverified / release-blocking
+
+Candidate remote CI is intentionally budget-skipped; Linux default/stable
+independent feature tests, Windows, separate benchmark/reference MSRV/runtime
+acceptance and CI's pinned Java/Node combination remain required. The passing
+local all-feature/MSRV lane cannot silently replace them. Existing CI jobs and
+quality thresholds are retained; fast source/process controls, the Linux TLS
+fixture and native Buf steps reuse existing jobs. No recurring load job or
+new matrix is added.
+
+Real production ingress/proxy/TLS/mTLS/HTTP2, issuer/JWKS/secret rotation,
+permissions/IAM, application/outbox-worker process death, HA/failover/host or
+power loss, native provider orphan cleanup and representative long-duration
+load with process resource accounting remain open. PostgreSQL process-crash
+recovery and Garage fixture cleanup above do not prove those wider claims.
+
+Native Cargo package/dependency-resolution rehearsal, independently reproducible
+distribution artifacts, notices, signing/provenance, package/version/support
+decisions and explicit owner approval remain open. All 14 tracked Cargo
+packages keep `publish = false`; package versions, dependency/consumer locks,
+MSRV and product licenses are unchanged. No tag, release, publication,
+deployment or merge is authorized by these results.
+
+## Runtime cost follow-up after PR #34 (ADR 0029)
+
+Baseline: `ee4dee40d00299459775b8f365f397d57842059f`; branch:
+`perf/runtime-cost-20261212`. This increment reconstructs interrupted,
+unpublished work from the available repository. Previous-session success
+claims are not reused as candidate evidence. Actual product bytes, command
+logs, binary identities and measurements are retained in the
+[measurement record](docs/performance/runtime-cost-2026-12-12/README.md).
+
+Local execution uses Linux x86_64 and Rust/Cargo 1.100.1. The MSRV commands
+separately select **Rust 1.95.0**, overriding the repository's `stable` file.
+All Cargo verification/build commands use locked dependencies. Product package
+versions, licenses, root lockfile and feature defaults are unchanged; the
+benchmark manifest adds one direct edge to the already locked `futures-util`.
+
+| Executed local check | Observed result and scope |
+|---|---|
+| Default workspace tests, all targets | 423 passed, 0 failed, 1 ignored lifecycle soak |
+| All-feature workspace tests, all targets | 788 passed, 0 failed, 30 explicitly ignored service/soak cases |
+| Final trace-encoding regression suite | 7 passed after the iterator-only strict-Clippy correction; overlaps the broad suite |
+| Explicit ignored lifecycle soak | 1 passed in 20.01 seconds; completed/dropped bodies returned capacity before resource stop; not a long-duration RSS acceptance test |
+| Workspace all-target/all-feature strict Clippy | Passed with warnings denied |
+| Benchmark workspace all-target/all-feature strict Clippy | Passed after replacing the probe's large const byte array with a static array |
+| Benchmark Python integrity/controller tests | 58 passed; includes provenance drift, malformed/partial measurements, process cleanup, and output-collision rejection |
+| Feature/dependency isolation | All 23 graph checks passed |
+| Native CLI `check`, `discover`, `doctor`, and local `test --all --allow-write` | All completed successfully on the owned quickstart; static doctor is not evidence of external service health |
+| Rust 1.95 minimal facade | Passed |
+| Rust 1.95 all workspace targets/features | Passed |
+| Rust 1.95 orders/inventory and benchmark workspaces, all targets/features | Both passed; the reference graph retains two existing dead-code warnings in the traffic cache adapter |
+| Native cargo-semver-checks 0.52.0, actual base revision, all features, assumed patch | `apikit`, `apikit-cli`, and `apikit-core` each reported 235 passing checks and 44 skipped checks; no version update required; no gate exception or version change |
+| Dependency-exception policy consistency | Passed; no new exception added |
+| Final workspace and benchmark formatting; whitespace review | Both cargo fmt checks and git diff --check passed |
+
+The broad Rust test runs preceded the equivalent fixed-array iterator change
+required by Rust 1.100 Clippy. The focused seven-test trace run, strict Clippy,
+final MSRV checks and actual-base SemVer cover the resulting source. The new
+standalone probes also have their own final builds, functional outcome checks
+and recorded source/binary identities. Counts above describe separate lanes
+and must not be added as unique tests.
+
+The initial native PostgreSQL outbox smoke executed real business/outbox commit,
+durable receiver receipt and fenced delivered-state readback: four rows of each
+kind including warmup, zero nonterminal/failed rows, schema absence independently
+confirmed, and normal PostgreSQL exit 0. `fsync`, `synchronous_commit` and
+`full_page_writes` were on. Subsequent paired operation results and cleanup
+checks belong to the measurement record. This smoke does not replace the full
+PostgreSQL fault/restart/concurrency suite or production durability acceptance.
+
+The final normal measurements completed **234 HTTP/configuration observations**
+with **56,015,107 successful measured responses and zero failed measured
+responses**, plus **192 module/gRPC invocations** and **12 real PostgreSQL
+outbox invocations**. The outbox lane validated 1,200 measured and 120 warmup
+operations, independent schema cleanup after each invocation and normal final
+server exit 0. All eight storage DHAT processes completed their full operation
+and cleanup checks. These counts describe bounded measurements, not production
+or target acceptance. Final product-source hashes match the measured bytes.
+
+### Failed attempts and evidence integrity
+
+Initial strict Clippy findings were corrected in the trace hex iterator and
+the benchmark-only constant array; their original failure logs remain visible.
+The first native PostgreSQL setup attempts encountered this executor's Unix
+socket/background-session boundaries. The owned single-controller TCP fixture
+resolved them. A controller address-format check was corrected to normalize
+PostgreSQL's `inet` host text; the failed setup and successful cleanup were kept.
+
+Pre-measurement artifact review found an identical baseline executable under
+the candidate gRPC metadata. DWARF compilation-unit paths confirmed the wrong
+source origin. Those artifacts were excluded. The probe builder now isolates
+both final and intermediate directories by repository and probe kind, validates
+exact Cargo artifact identity/profile, and checks the copied executable hash.
+Independent DWARF review passed for all four corrected probe binaries and for
+the six original public/active/module artifacts inspected. No timing win is
+derived from the invalid copies. This is an observed artifact-reuse failure,
+not an asserted diagnosis of a specific upstream Cargo defect.
+
+The initial orchestration also reused one directory name for an unused HTTP
+fixture and an active gRPC probe, overwriting its metadata. The unchanged HTTP
+fixture was rebuilt into a distinct directory and its binary hash matched the
+original saved server. Builders now reject existing generated outputs. Original
+records are retained as superseded evidence. A separate reconciliation proves
+that the only post-build change in the HTTP harness digest was an auxiliary
+probe declaration that the explicit HTTP binary does not compile; actual HTTP
+main/common/product bytes stayed unchanged. Metadata hashes are not silently
+rewritten to hide that distinction.
+
+The first optional-feature invocation specified nine variants and was rejected
+by the existing eight-variant limit before any server or timing observation.
+The failure was retained. Before collecting this lane, it was split into four
+separate three-variant groups, each with the same six paired trials and a
+minimal reference. Each group completes two full order rotations; no bound was
+relaxed and no timing result was discarded or rerun to obtain a better score.
+
+### Open checks and acceptance boundaries
+
+Current-candidate Windows execution, native cargo-audit/cargo-deny, generated
+Rust/TypeScript SDK end-to-end acceptance, full reference deployment and the
+remaining real Redis/MySQL/S3/PostgreSQL failure scenarios were not executed
+in this follow-up. Existing locks, prior CI and successful Linux tests do not
+replace them. The ignored-case counts remain visible even when a narrower
+owned probe exercises one of those modules.
+
+No remote workflow pass, production readiness, whole-product performance or
+developer/agent productivity acceptance is claimed. Existing CI gates and
+PRODUCT-TARGETS thresholds remain unchanged. This budget-conscious delivery
+does not dispatch or retry remote workflows and does not merge or publish a
+package. Matched timings, allocation/instruction instrumentation, optional
+features and active module probes retain their distinct comparison scopes.
+
 ## Integrated ADRs 0026–0028 (2026-12-12)
 
 The integration joins main `e07133b`, #31 `84b8867`, #32 `8f31d5e` and

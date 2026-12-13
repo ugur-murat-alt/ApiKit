@@ -22,6 +22,10 @@ struct Fake {
     download_overflow: AtomicBool,
     foreign_listing: AtomicBool,
     cancelled_put: AtomicBool,
+    invalid_put_receipt: AtomicBool,
+    lost_completion: AtomicBool,
+    abort_block: AtomicBool,
+    abort_started: Notify,
 }
 
 #[async_trait]
@@ -36,6 +40,12 @@ impl ObjectStorageAdapter for Fake {
         lock(&self.objects).insert(key.into(), (body, options.content_type.clone()));
         if self.cancelled_put.load(Ordering::Relaxed) {
             return Err(StorageError::Unavailable);
+        }
+        if self.invalid_put_receipt.load(Ordering::Relaxed) {
+            return Ok(PutReceipt {
+                etag: Some("invalid\nreceipt".into()),
+                ..PutReceipt::default()
+            });
         }
         Ok(PutReceipt::default())
     }
@@ -143,10 +153,18 @@ impl ObjectStorageAdapter for Fake {
             .flat_map(|bytes| bytes.iter().copied())
             .collect::<Vec<_>>();
         lock(&self.objects).insert(key.into(), (Bytes::from(bytes), None));
+        if self.lost_completion.load(Ordering::Relaxed) {
+            // The remote commit happened, but the response did not arrive.
+            return Err(StorageError::Unavailable);
+        }
         Ok(PutReceipt::default())
     }
     async fn abort_multipart(&self, key: &str, _: &str) -> Result<(), StorageError> {
         self.aborts.fetch_add(1, Ordering::Relaxed);
+        if self.abort_block.load(Ordering::Relaxed) {
+            self.abort_started.notify_one();
+            std::future::pending::<()>().await;
+        }
         if self.fail_abort.load(Ordering::Relaxed) {
             return Err(StorageError::Unavailable);
         }
@@ -443,6 +461,141 @@ async fn multipart_assembles_only_fixed_sized_parts_and_releases_journal() {
 }
 
 #[tokio::test]
+async fn final_multipart_buffer_preserves_partial_chunks_and_checks_eof() {
+    for tail in [0, 17] {
+        let policy = StoragePolicy::default();
+        let size = 2 * policy.part_size + tail;
+        let (storage, fake) = fixture(policy.clone());
+        // This size crosses part boundaries within an input chunk. Completion
+        // must still consume EOF after the declared byte count has arrived.
+        let input = stream::unfold(size, |remaining| async move {
+            if remaining == 0 {
+                None
+            } else {
+                let count = remaining.min(192 * 1024);
+                Some((Ok(Bytes::from(vec![7; count])), remaining - count))
+            }
+        });
+        storage
+            .upload(
+                &user("a"),
+                "boundary",
+                options(size as u64),
+                Box::pin(input.chain(stream::iter([Ok(Bytes::new())]))),
+                &context(),
+            )
+            .await
+            .unwrap();
+        let expected = if tail == 0 {
+            vec![policy.part_size, policy.part_size]
+        } else {
+            vec![policy.part_size, policy.part_size, tail]
+        };
+        assert_eq!(*lock(&fake.part_sizes), expected);
+        {
+            let objects = lock(&fake.objects);
+            let stored = &objects.values().next().unwrap().0;
+            assert_eq!(stored.len(), size);
+            assert!(stored.iter().all(|byte| *byte == 7));
+        }
+        assert_eq!(storage.snapshot().pending_multipart_uploads, 0);
+        assert_eq!(storage.snapshot().reserved_buffer_bytes, 0);
+
+        let (storage, fake) = fixture(policy);
+        let extra = body(size).chain(stream::iter([Ok(Bytes::from_static(&[9]))]));
+        assert_eq!(
+            storage
+                .upload(
+                    &user("a"),
+                    "too-long",
+                    options(size as u64),
+                    Box::pin(extra),
+                    &context(),
+                )
+                .await
+                .unwrap_err(),
+            StorageError::LengthMismatch
+        );
+        assert_eq!(fake.aborts.load(Ordering::Relaxed), 1);
+        assert!(lock(&fake.objects).is_empty());
+        assert!(lock(&fake.uploads).is_empty());
+        assert_eq!(storage.snapshot().pending_multipart_uploads, 0);
+        assert_eq!(storage.snapshot().reserved_buffer_bytes, 0);
+        assert_eq!(storage.snapshot().uploaded_bytes, 0);
+    }
+}
+
+#[tokio::test]
+async fn dropped_tail_after_full_part_keeps_cleanup_credit_until_shutdown() {
+    let policy = StoragePolicy::default();
+    let part_size = policy.part_size;
+    let size = part_size + 17;
+    let (storage, fake) = fixture(policy);
+    // The tail is supplied only after the complete first part was accepted
+    // and the smaller replacement buffer was created. Block its native write
+    // to exercise cancellation after the optimization, not at the first part.
+    let tail = stream::once({
+        let fake = fake.clone();
+        async move {
+            fake.part_block.store(true, Ordering::Relaxed);
+            Ok(Bytes::from(vec![7; 17]))
+        }
+    });
+    let input = Box::pin(body(part_size).chain(tail));
+    let principal = user("a");
+    let ctx = context();
+    let mut upload = Box::pin(storage.upload(
+        &principal,
+        "abandoned-tail",
+        options(size as u64),
+        input,
+        &ctx,
+    ));
+    tokio::select! {
+        biased;
+        result = &mut upload => panic!("unexpected completion: {result:?}"),
+        _ = fake.part_started.notified() => {},
+    }
+    assert_eq!(*lock(&fake.part_sizes), [part_size, 17]);
+    assert_eq!(fake.calls.load(Ordering::Relaxed), 3);
+    {
+        let uploads = lock(&fake.uploads);
+        assert_eq!(uploads.len(), 1);
+        let accepted_parts = uploads.values().next().unwrap();
+        assert_eq!(accepted_parts.len(), 1);
+        assert_eq!(accepted_parts[0].len(), part_size);
+        assert!(accepted_parts[0].iter().all(|byte| *byte == 7));
+    }
+    let active = storage.snapshot();
+    assert_eq!(active.active_operations, 1);
+    assert_eq!(active.pending_multipart_uploads, 1);
+    assert!(active.reserved_buffer_bytes >= 2 * part_size);
+
+    drop(upload);
+    let abandoned = storage.snapshot();
+    assert_eq!(abandoned.active_operations, 0);
+    assert_eq!(abandoned.pending_multipart_uploads, 1);
+    assert_eq!(
+        abandoned.reserved_buffer_bytes,
+        active.reserved_buffer_bytes
+    );
+    assert_eq!(abandoned.uploaded_bytes, 0);
+    assert_eq!(fake.aborts.load(Ordering::Relaxed), 0);
+    assert!(lock(&fake.objects).is_empty());
+
+    storage.shutdown(&context()).await.unwrap();
+    assert_eq!(fake.aborts.load(Ordering::Relaxed), 1);
+    assert_eq!(fake.calls.load(Ordering::Relaxed), 3);
+    assert!(lock(&fake.uploads).is_empty());
+    assert!(lock(&fake.objects).is_empty());
+    let stopped = storage.snapshot();
+    assert_eq!(stopped.active_operations, 0);
+    assert_eq!(stopped.pending_multipart_uploads, 0);
+    assert_eq!(stopped.reserved_buffer_bytes, 0);
+    assert_eq!(stopped.uploaded_bytes, 0);
+}
+
+#[tokio::test]
 async fn initiation_cancellation_retains_id_before_postcheck_and_aborts() {
     let (storage, fake) = fixture(StoragePolicy::default());
     let cancellation = CancellationToken::new();
@@ -579,6 +732,119 @@ async fn failed_cleanup_keeps_evidence_and_bounds_future_multipart_admission() {
     fake.fail_abort.store(false, Ordering::Relaxed);
     assert_eq!(storage.cleanup_pending(&context()).await.unwrap(), 1);
     assert_eq!(storage.snapshot().pending_multipart_uploads, 0);
+}
+
+#[tokio::test]
+async fn dropped_cleanup_retains_writer_and_memory_for_a_later_owner() {
+    let (storage, fake) = fixture(StoragePolicy::default());
+    fake.part_block.store(true, Ordering::Relaxed);
+    let principal = user("a");
+    let ctx = context();
+    let size = 5 * MIB + 1;
+    let mut upload = Box::pin(storage.upload(
+        &principal,
+        "abandoned",
+        options(size as u64),
+        body(size),
+        &ctx,
+    ));
+    tokio::select! {
+        biased;
+        result = &mut upload => panic!("unexpected completion: {result:?}"),
+        _ = fake.part_started.notified() => {},
+    }
+    drop(upload);
+    let retained = storage.snapshot().reserved_buffer_bytes;
+    assert!(retained >= 10 * MIB);
+
+    fake.abort_block.store(true, Ordering::Relaxed);
+    let cleanup_context = context();
+    let mut cleanup = Box::pin(storage.cleanup_pending(&cleanup_context));
+    tokio::select! {
+        biased;
+        result = &mut cleanup => panic!("unexpected cleanup: {result:?}"),
+        _ = fake.abort_started.notified() => {},
+    }
+    // Another owner must not concurrently abort the same native writer.
+    assert_eq!(storage.cleanup_pending(&context()).await.unwrap(), 0);
+    assert_eq!(fake.aborts.load(Ordering::Relaxed), 1);
+    drop(cleanup);
+    assert_eq!(storage.snapshot().active_operations, 0);
+    assert_eq!(storage.snapshot().pending_multipart_uploads, 1);
+    assert_eq!(storage.snapshot().reserved_buffer_bytes, retained);
+
+    fake.abort_block.store(false, Ordering::Relaxed);
+    assert_eq!(storage.cleanup_pending(&context()).await.unwrap(), 1);
+    assert_eq!(fake.aborts.load(Ordering::Relaxed), 2);
+    assert!(lock(&fake.uploads).is_empty());
+    assert_eq!(storage.snapshot().pending_multipart_uploads, 0);
+    assert_eq!(storage.snapshot().reserved_buffer_bytes, 0);
+    storage.shutdown(&context()).await.unwrap();
+}
+
+#[tokio::test]
+async fn lost_multipart_completion_does_not_claim_rollback_or_retry_the_commit() {
+    let (storage, fake) = fixture(StoragePolicy::default());
+    fake.lost_completion.store(true, Ordering::Relaxed);
+    let size = 5 * MIB + 1;
+    assert_eq!(
+        storage
+            .upload(
+                &user("a"),
+                "committed",
+                options(size as u64),
+                body(size),
+                &context()
+            )
+            .await
+            .unwrap_err(),
+        StorageError::OutcomeUnknown
+    );
+    // One initiation, two parts and one completion; no replay after response loss.
+    assert_eq!(fake.calls.load(Ordering::Relaxed), 4);
+    assert_eq!(fake.aborts.load(Ordering::Relaxed), 1);
+    assert_eq!(storage.snapshot().pending_multipart_uploads, 0);
+    assert_eq!(storage.snapshot().reserved_buffer_bytes, 0);
+    assert_eq!(storage.snapshot().uploaded_bytes, 0);
+    assert_eq!(
+        storage
+            .metadata(&user("a"), "committed", &context())
+            .await
+            .unwrap()
+            .size,
+        size as u64
+    );
+    // Abort cleans incomplete uploads; it cannot undo an already committed object.
+    assert!(lock(&fake.uploads).is_empty());
+    assert_eq!(lock(&fake.objects).len(), 1);
+    storage.shutdown(&context()).await.unwrap();
+}
+
+#[tokio::test]
+async fn invalid_small_put_receipt_preserves_the_unknown_committed_outcome() {
+    let (storage, fake) = fixture(StoragePolicy::default());
+    fake.invalid_put_receipt.store(true, Ordering::Relaxed);
+    assert_eq!(
+        storage
+            .upload(&user("a"), "committed", options(3), body(3), &context())
+            .await
+            .unwrap_err(),
+        StorageError::OutcomeUnknown
+    );
+    assert_eq!(fake.calls.load(Ordering::Relaxed), 1);
+    assert_eq!(lock(&fake.objects).len(), 1);
+    assert_eq!(storage.snapshot().uploaded_bytes, 0);
+    assert_eq!(storage.snapshot().reserved_buffer_bytes, 0);
+    assert_eq!(storage.snapshot().active_operations, 0);
+    assert_eq!(
+        storage
+            .metadata(&user("a"), "committed", &context())
+            .await
+            .unwrap()
+            .size,
+        3
+    );
+    storage.shutdown(&context()).await.unwrap();
 }
 
 #[tokio::test]

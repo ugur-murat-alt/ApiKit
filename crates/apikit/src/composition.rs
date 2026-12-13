@@ -124,6 +124,70 @@ impl Infrastructure {
         )
     }
 
+    /// Bind the native managed HTTP resource to the shared metrics catalog and
+    /// an optional typed resilience dependency. Both resources retain their
+    /// existing lifecycle; destinations still select retry policies explicitly.
+    #[cfg(feature = "http-client")]
+    pub fn managed_http(
+        &self,
+        key: &crate::core::ResourceKey<crate::integrations::http::OutboundClient>,
+        policy: crate::integrations::http::OutboundPolicy,
+        destinations: Vec<crate::integrations::http::Destination>,
+        resilience: Option<&crate::core::ResourceKey<crate::core::resilience::ResilienceManager>>,
+    ) -> crate::core::ResourceSpec {
+        let mut resource = crate::integrations::http::ManagedHttpClient::new(policy, destinations);
+        if let Some(metrics) = &self.metrics {
+            resource = resource.metrics(metrics.clone());
+        }
+        match resilience {
+            Some(manager) => key
+                .spec(resource.resilience_resource(manager.name()))
+                .depends_on_key(manager),
+            None => key.spec(resource),
+        }
+    }
+
+    /// Register the existing PostgreSQL outbox store with its typed pool
+    /// dependency. This neither applies a migration nor activates dispatch.
+    #[cfg(feature = "outbox-postgres")]
+    pub fn postgres_outbox(
+        &self,
+        key: &crate::core::ResourceKey<crate::outbox::postgres::PostgresOutbox>,
+        pool: &crate::core::ResourceKey<crate::integrations::sql::sqlx::PgPool>,
+        namespace: impl Into<String>,
+        capacity: u32,
+    ) -> Result<crate::core::ResourceSpec, crate::outbox::OutboxError> {
+        let resource = crate::outbox::postgres::PostgresOutboxResource::new(
+            pool.clone(),
+            namespace,
+            capacity,
+        )?;
+        Ok(key.spec(resource).depends_on_key(pool))
+    }
+
+    /// Use the same explicit SecretProvider and optional metrics for native S3.
+    /// The typed resource name is the static metric name. Credentials resolve
+    /// only during resource startup; tenant and transfer policies remain explicit.
+    #[cfg(feature = "object-storage-s3")]
+    pub fn s3(
+        &self,
+        key: &crate::core::ResourceKey<crate::object_storage::ObjectStorage>,
+        config: crate::object_storage::s3::S3Config,
+        credentials: crate::object_storage::s3::S3Credentials,
+        policy: crate::object_storage::StoragePolicy,
+    ) -> Result<crate::core::ResourceSpec, AppError> {
+        let mut resource = crate::object_storage::s3::S3Resource::new(
+            config,
+            credentials,
+            self.secret_provider(),
+            policy,
+        );
+        if let Some(metrics) = self.operation_metrics(OperationKind::Outbound, key.name())? {
+            resource = resource.with_metrics(metrics);
+        }
+        Ok(key.spec(resource))
+    }
+
     /// Bind one CacheAside instance to a typed store and the shared catalog.
     /// Its existing resource dependency determines start/stop order.
     #[cfg(feature = "cache")]

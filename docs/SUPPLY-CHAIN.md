@@ -1,8 +1,29 @@
 # Dependency, compiler and CI policy
 
+## Post-PR-34 acceptance tooling
+
+ADR 0031 adds no product dependency, feature default or lockfile change. Native
+protobuf compatibility uses Buf **1.76.0**, SHA-256-pinned to the official Linux
+x86-64 release asset, in the existing contract job. The gate checks the binary
+digest and reported version before execution and retains native failure output.
+The existing OpenAPI Generator **7.20.0** Maven JAR now also has a repository
+SHA-256 content pin. Its official Maven bytes were checked against the upstream
+SHA-1; the SHA-256 is a repository pin, not a claim that Maven publishes that
+digest or an upstream signature. No new workflow/job, advisory ignore, license
+exception or publish capability is introduced.
+
+Unpublished source-candidate preparation and native TLS/PostgreSQL fixtures
+are explicit test/review tools. Their provenance, limits and current execution
+belong to [VERIFICATION](../VERIFICATION.md) and
+[PRODUCTION-READINESS](PRODUCTION-READINESS.md); they do not certify a deployed
+service or satisfy registry/binary signing requirements.
+
 This policy applies to the members of the product workspace, the composed
-orders/inventory reference workspace, and their committed dependency resolution.
-All tracked Rust lockfiles, including benchmark and both SDK consumer locks, are
+orders/inventory and developer-productivity reference workspaces, and their
+committed dependency resolution. All three workspaces are checked explicitly
+by the all-feature dependency/license policy and exported inventory gates.
+All six tracked Rust lockfiles, including benchmark, developer-productivity
+and both SDK consumer locks, are
 automatically included in the advisory audit. It preserves the owner-selected `MIT OR Apache-2.0`
 project license and `publish = false`. It does not authorize publication or
 change the licenses or notice obligations of third-party code.
@@ -18,7 +39,8 @@ not improve the release baseline. The lockfile also includes dependencies with
 their own minimum compiler requirements; the entire selected graph must compile.
 
 The `Security and compatibility` workflow runs the minimal facade and the
-all-target/all-feature product, benchmark and orders/inventory workspaces on
+all-target/all-feature product, benchmark, orders/inventory and
+developer-productivity workspaces on
 **1.95.0** on Linux and Windows. The existing Rust workflow continues testing the
 latest stable compiler, including its independent feature matrix. The reference
 Redis/Valkey acceptance jobs build, test and lint the composed applications on
@@ -51,13 +73,14 @@ dependency checks, allowing new RustSec advisories to fail without rebuilding
 the entire product. PR/main events run the corresponding source gates as well.
 
 - `cargo audit` discovers every tracked Rust lockfile with Git: product,
-  benchmark, quickstart Rust SDK, orders/inventory and reference Rust SDK
-  (five locks at integration). A missing/empty lock inventory is a failure.
+  benchmark, quickstart Rust SDK, orders/inventory, reference Rust SDK and
+  developer-productivity (six locks at this integration). A missing/empty
+  lock inventory is a failure.
   Vulnerabilities and informational warnings are blocking; there
   are no current advisory exceptions. The advisory database is fetched
   on every run and stale databases are rejected.
-- `cargo deny` checks both the product and reference all-feature dependency
-  graphs against the same root policy for both supported targets, including
+- `cargo deny` checks the product, orders/inventory and developer-productivity
+  all-feature dependency graphs against the same root policy for both supported targets, including
   build and development dependencies. Unknown Git/registry sources, yanked
   crates, unmaintained/unsound advisories and unapproved licenses fail.
   Unpublished workspace members are still checked. Reference native dependencies
@@ -68,7 +91,7 @@ the entire product. PR/main events run the corresponding source gates as well.
   cargo-audit's exception list to match cargo-deny's dated, explained list, and
   rejects expired exceptions before either tool runs.
 - The job uploads audit JSON for all lockfiles and separate cargo-deny logs,
-  resolved Cargo metadata and native license inventories for product/reference. Failed checks keep their failure
+  resolved Cargo metadata and native license inventories for all three workspaces. Failed checks keep their failure
   status when evidence is uploaded. These are per-commit results; the presence of
   a workflow or policy file alone is not evidence of a clean dependency audit.
 

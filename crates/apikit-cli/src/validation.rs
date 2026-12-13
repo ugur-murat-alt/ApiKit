@@ -29,6 +29,39 @@ pub struct ResponseChecks {
     pub max_ms: Option<u64>,
 }
 
+impl ResponseChecks {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Assert a JSON Pointer against the actual response. Repeating an exact
+    /// pointer replaces its expectation; pointer and value bounds are validated
+    /// by the existing runner before resources start.
+    pub fn json(mut self, pointer: impl Into<String>, expected: Value) -> Self {
+        self.json.insert(pointer.into(), expected);
+        self
+    }
+
+    /// Assert a response header. Existing case-insensitive duplicate and input
+    /// validation remain authoritative.
+    pub fn header(mut self, name: impl Into<String>, expected: impl Into<String>) -> Self {
+        self.headers.insert(name.into(), expected.into());
+        self
+    }
+
+    /// Supply the existing explicit offline response-schema override.
+    pub fn schema(mut self, schema: Value) -> Self {
+        self.schema = Some(schema);
+        self
+    }
+
+    /// Assert the existing positive response duration budget in milliseconds.
+    pub fn max_ms(mut self, maximum: u64) -> Self {
+        self.max_ms = Some(maximum);
+        self
+    }
+}
+
 impl fmt::Debug for ResponseChecks {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ResponseChecks")

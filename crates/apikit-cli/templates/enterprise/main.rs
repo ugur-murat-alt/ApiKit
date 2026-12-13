@@ -27,41 +27,37 @@ fn application() -> Api {
 }
 
 fn fixtures() -> TestSuite {
-    let mut hello = TestFixture::new("hello.read", RequestSpec::new("GET", "/v1/hello"), 200);
-    hello
-        .checks
-        .json
-        .insert("/message".into(), serde_json::json!("Hello from APIKit"));
-    let mut sql = TestFixture::new(
-        "database.read",
-        RequestSpec::new("GET", "/v1/database"),
-        200,
-    );
-    sql.checks
-        .json
-        .insert("/value".into(), serde_json::json!(1));
-    let denied = TestFixture::new(
-        "private.unauthenticated",
-        RequestSpec::new("GET", "/v1/private"),
-        401,
-    );
-    let mut request = RequestSpec::new("GET", "/v1/private");
-    request.headers.insert(
-        "x-api-key".into(),
-        HeaderSource::Env {
-            env: "APIKIT_API_KEY".into(),
-        },
-    );
-    let mut allowed = TestFixture::new("private.authorized", request, 200);
-    allowed
-        .checks
-        .json
-        .insert("/authenticated".into(), serde_json::json!(true));
     TestSuite::new()
-        .case(hello)
-        .case(sql)
-        .case(denied)
-        .case(allowed)
+        .case(
+            TestFixture::new("hello.read", RequestSpec::new("GET", "/v1/hello"), 200)
+                .assert_json("/message", serde_json::json!("Hello from APIKit")),
+        )
+        .case(
+            TestFixture::new(
+                "database.read",
+                RequestSpec::new("GET", "/v1/database"),
+                200,
+            )
+            .assert_json("/value", serde_json::json!(1)),
+        )
+        .case(TestFixture::new(
+            "private.unauthenticated",
+            RequestSpec::new("GET", "/v1/private"),
+            401,
+        ))
+        .case(
+            TestFixture::new(
+                "private.authorized",
+                RequestSpec::new("GET", "/v1/private").header(
+                    "x-api-key",
+                    HeaderSource::Env {
+                        env: "APIKIT_API_KEY".into(),
+                    },
+                ),
+                200,
+            )
+            .assert_json("/authenticated", serde_json::json!(true)),
+        )
 }
 
 #[tokio::main]

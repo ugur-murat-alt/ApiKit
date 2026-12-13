@@ -1,0 +1,832 @@
+{
+  "schema_version": 1,
+  "record_kind": "local-production-acceptance-evidence",
+  "date": "2026-12-12",
+  "recorded_utc": "2026-12-12T10:03:17.883526+00:00",
+  "baseline_revision": "ee4dee40d00299459775b8f365f397d57842059f",
+  "branch": "hardening/production-readiness-20261212",
+  "candidate_source_state": "working-tree before final commit; relevant changed source and unchanged lock hashes below bind these results",
+  "production_accepted": false,
+  "publication_authorized": false,
+  "merge_authorized": false,
+  "roadmap_checkboxes_changed": false,
+  "candidate_remote_ci": "intentionally budget-skipped; not a pass",
+  "ci_job_sets_unchanged": true,
+  "environment": {
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "rust_workspace": "1.95.0",
+    "rust_format_clippy_semver": "1.100.1",
+    "python": "3.12.16",
+    "openssl_python": "OpenSSL 3.5.9 29 Sep 2026",
+    "git": "git version 2.56.1",
+    "zlib_build": "1.3.2",
+    "zlib_runtime": "1.3.2",
+    "java": "21.0.13.1",
+    "node": "24.24.0",
+    "typescript": "5.9.3",
+    "generator": {
+      "java_version": "21.0.13.1",
+      "locally_observed_sha256": "871e0155287a87b579ff31096b2d45b1f95a115edfe631411ec6cff4848d0f03",
+      "official_checksum_kind": "SHA-1",
+      "official_checksum_verified": true,
+      "official_sha256_and_sha512_endpoints": "HTTP 404",
+      "sha1": "7140962346dfc78fb15bff501ff5124e0b3d6eb8",
+      "url": "https://repo.maven.apache.org/maven2/org/openapitools/openapi-generator-cli/7.20.0/openapi-generator-cli-7.20.0.jar",
+      "version": "7.20.0"
+    },
+    "oasdiff": {
+      "archive_sha256": "38e86350eac8a1cb6e0dfe2e87b0fee04ebb44f552e2db693ce7284cbaed9462",
+      "binary_sha256": "72c03c2a10423f9f897d4eb68b60e21752da0bf92e3c211f4f54e2834e5cbe0c",
+      "official_asset_id": 834122861,
+      "release_url": "https://github.com/oasdiff/oasdiff/releases/tag/v1.42.0",
+      "verified_against_official_asset_digest": true,
+      "version": "1.42.0"
+    },
+    "security_tools": [
+      {
+        "name": "cargo-audit",
+        "version": "0.23.0",
+        "url": "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.23.0/cargo-audit-x86_64-unknown-linux-musl-v0.23.0.tgz",
+        "archive_sha256": "4f01c74ed84b2dffd0b1d37012a62cdf2a92c96e25bdf8eec7fcc0d4d3eb7811",
+        "binary_sha256": "ae133cc7bdfc6d61d1f9d000da3259423f1a232e6275e9ade45b4b4c67207b64",
+        "checksum_source": "official GitHub release asset digest",
+        "archive_bytes": 6481356
+      },
+      {
+        "name": "cargo-deny",
+        "version": "0.22.3",
+        "url": "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz",
+        "archive_sha256": "f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c",
+        "binary_sha256": "5e7b8eeebfd444dad8e949ca7ba2148091fd56e5a7e6464dc59c76a2225f81ad",
+        "checksum_source": "official GitHub release asset digest",
+        "archive_bytes": 5046992
+      }
+    ],
+    "cargo_profile": {
+      "dev_debug": 0,
+      "test_debug": 0,
+      "incremental": 0,
+      "build_jobs": "3-4"
+    },
+    "per_command_timestamps": "Recorded where the native structured reports supplied them; otherwise no start/end timestamp is inferred from file mtime."
+  },
+  "changed_source": {
+    ".github/workflows/ci.yml": {
+      "bytes": 20618,
+      "sha256": "456df6802e12e4c55e2cce9effc5132b739399ecd5adad3aa63b06eefa4cb3e7"
+    },
+    ".github/workflows/contracts.yml": {
+      "bytes": 9547,
+      "sha256": "ba3b02433d8bfce0c3787be3c78d963be2c1189535dffee853bf2e4d64df6023"
+    },
+    "contracts/quickstart.protobuf.binpb": {
+      "bytes": 1887,
+      "sha256": "edfd523653e9956b1ffe8f998c70e7bc18fc6e7a576bcc766af8133751280f31"
+    },
+    "crates/apikit/src/object_storage/mod.rs": {
+      "bytes": 45527,
+      "sha256": "d190d98a1daadeb306b972a7f1ad8a74dd76de873073c1eeb74801cd25143fd3"
+    },
+    "crates/apikit/src/object_storage/tests.rs": {
+      "bytes": 29400,
+      "sha256": "689e572c2a7260bb3dc2482af1fa57d0e98386c9323e1df9da25de6e31a43611"
+    },
+    "crates/apikit/tests/application_lifecycle.rs": {
+      "bytes": 20333,
+      "sha256": "0ce217f461cb464dde1449b0af6e3656afdd42a9b90b5d0f1954f73ecbe4ad25"
+    },
+    "crates/apikit/tests/lifecycle_soak.rs": {
+      "bytes": 9153,
+      "sha256": "61009abe25568e4df2516f4e986396a6a31329b58f3b5d582497e0acf76f2317"
+    },
+    "crates/apikit/tests/outbound_http.rs": {
+      "bytes": 30618,
+      "sha256": "680e1c7852de4811ff815f99fbe564140bcc196ac24b2d8be2427c4349f347db"
+    },
+    "crates/apikit/tests/outbox_postgres.rs": {
+      "bytes": 37128,
+      "sha256": "b044dc80302017e574cefc09d25d7b84fbe495ca0b9a7ea7974f9f849f0101e8"
+    },
+    "crates/apikit/tests/outbox_runtime.rs": {
+      "bytes": 32607,
+      "sha256": "9102dd8a7711c3ff9f87c757e471a88ee5d91b3997e1e1f495eb10be08a73ac9"
+    },
+    "scripts/contract-tools/check-protobuf.py": {
+      "bytes": 9179,
+      "sha256": "0757ad251df0b425fd782029b0bf3aeb7ee97901815bd647ee084e9803c5c0ea"
+    },
+    "scripts/release/prepare-source.py": {
+      "bytes": 8227,
+      "sha256": "6de5e86826530e8135a2be62d94821d76dc2e43736f35113fe6ddb911f3c7c6a"
+    },
+    "scripts/release/test_prepare_source.py": {
+      "bytes": 8589,
+      "sha256": "11f4109b1804cd55ad1b62e119d91169615fc29f7433c417c78b2648ccc0e036"
+    },
+    "scripts/run-postgres-recovery-tests.py": {
+      "bytes": 16109,
+      "sha256": "32e88b8914ab6038475ba84dac1b3407e7cefddbb30116e50f8881ace31f1f2b"
+    },
+    "scripts/run-transport-tests.py": {
+      "bytes": 18057,
+      "sha256": "eeb739eb3a042785bb4a361b38e64d40b2d395931b12373c209700c7bfdac769"
+    },
+    "scripts/tests/test_postgres_recovery.py": {
+      "bytes": 9420,
+      "sha256": "27240f87730485b713e601c1b549f481d6d0fbb6832d01de1e9da75ddfee0738"
+    }
+  },
+  "unchanged_committed_locks": {
+    "Cargo.lock": {
+      "sha256": "954f8f66924939f7cf41c138edc5e8c63d0c36cea98da9e239a06eadfdd1b919",
+      "unchanged_from_base": true
+    },
+    "benchmarks/Cargo.lock": {
+      "sha256": "2cadd6a8d055f5c41b3d9507431795c14bc82c8829cbafb73c5b75356a70e645",
+      "unchanged_from_base": true
+    },
+    "examples/orders-inventory/Cargo.lock": {
+      "sha256": "19848daa91a818089faf75ce1760606742e548386d2a9659a0d60318357ba21a",
+      "unchanged_from_base": true
+    },
+    "examples/orders-inventory/sdk/rust/Cargo.lock": {
+      "sha256": "7c6a3bc49a03e0ba8871fdb6dd032cdbc95c51483b809926267ff11c42c3b17e",
+      "unchanged_from_base": true
+    },
+    "tests/sdk/rust/Cargo.lock": {
+      "sha256": "2ac7e83754f0b713b8718fa73c0b1e0f8f3722976df54a711bf53422f1c31b7b",
+      "unchanged_from_base": true
+    }
+  },
+  "results": [
+    {
+      "id": "workspace_all_features",
+      "command": "cargo test --locked --workspace --all-targets --all-features",
+      "status": "passed",
+      "rust": "1.95.0",
+      "exit_code": 0,
+      "passed": 790,
+      "failed": 0,
+      "ignored": 30,
+      "harnesses": 97,
+      "log": "workspace-all-features.log"
+    },
+    {
+      "id": "default_check",
+      "command": "cargo check --locked --workspace --all-targets",
+      "status": "passed",
+      "rust": "1.95.0",
+      "exit_code": 0,
+      "log": "workspace-default-check.log"
+    },
+    {
+      "id": "minimal_check",
+      "command": "cargo check --locked -p apikit --no-default-features",
+      "status": "passed",
+      "rust": "1.95.0",
+      "exit_code": 0,
+      "log": "minimal-check.log"
+    },
+    {
+      "id": "format",
+      "command": "cargo fmt --all --check",
+      "status": "passed",
+      "rust": "1.100.1",
+      "exit_code": 0,
+      "log": "format.log"
+    },
+    {
+      "id": "clippy",
+      "command": "cargo clippy --locked --workspace --all-targets --all-features -- -D warnings",
+      "status": "passed",
+      "rust": "1.100.1",
+      "exit_code": 0,
+      "log": "clippy-stable.log"
+    },
+    {
+      "id": "feature_isolation",
+      "command": "python3 scripts/check-grpc-feature-isolation.py",
+      "status": "passed",
+      "exit_code": 0,
+      "resolved_graphs": 23,
+      "log": "feature-isolation.log"
+    },
+    {
+      "id": "storage_regression",
+      "command": "cargo test --locked -p apikit --features object-storage,outbox --lib object_storage::tests",
+      "status": "passed",
+      "exit_code": 0,
+      "passed": 18,
+      "failed": 0,
+      "scope": "adapter protocol doubles; overlaps workspace run",
+      "log": "durability-after.log"
+    },
+    {
+      "id": "outbox_runtime",
+      "command": "cargo test --locked -p apikit --features outbox --test outbox_runtime",
+      "status": "passed",
+      "exit_code": 0,
+      "passed": 13,
+      "failed": 0,
+      "scope": "runtime protocol doubles; overlaps workspace run",
+      "log": "outbox-runtime.log"
+    },
+    {
+      "id": "native_socket_lifecycle",
+      "command": "cargo test --locked -p apikit --all-features --test application_lifecycle --test outbound_http",
+      "status": "passed",
+      "exit_code": 0,
+      "passed": 22,
+      "failed": 0,
+      "scope": "9 application lifecycle +13 outbound HTTP tests; overlaps workspace run",
+      "log": "lifecycle-outbound.log"
+    },
+    {
+      "id": "owned_lifecycle_soak",
+      "command": "APIKIT_LIFECYCLE_SOAK_SECONDS=120 cargo test --locked -p apikit --test lifecycle_soak -- --ignored --nocapture",
+      "status": "passed",
+      "exit_code": 0,
+      "passed": 1,
+      "requested_seconds": 120,
+      "elapsed_seconds": 120.004,
+      "completed_requests": 1417072,
+      "workers": 16,
+      "work_cap_per_worker": 600000,
+      "scope": "in-process ownership/cleanup; no network load, RSS or capacity conclusion",
+      "log": "lifecycle-soak-120s.log"
+    },
+    {
+      "id": "owned_tls_proxy",
+      "command": "python3 scripts/run-transport-tests.py --binary target/debug/quickstart --output <report.json>",
+      "status": "passed",
+      "exit_code": 0,
+      "passed": 47,
+      "failed": 0,
+      "elapsed_seconds": 0.566,
+      "application_binary_sha256": "10e1705c35f36f66bc8d44e3961ac53e411c5a86293eae74aa636614c33aa5b7",
+      "limitations": [
+        "Disposable native Python/OpenSSL TLS terminator and client, not APIKit outbound TLS.",
+        "HTTP/1.1 quickstart only; production ingress, HTTP/2, mTLS, WS/SSE, gRPC and OIDC remain unverified.",
+        "A bounded local repetition is not a long-duration soak, RSS bound or production capacity claim.",
+        "Quickstart is volatile; restart verifies reachability/ownership, not durable business recovery."
+      ],
+      "log": "transport-tls-proxy-final.json"
+    },
+    {
+      "id": "postgres_process_recovery",
+      "command": "python3 scripts/run-postgres-recovery-tests.py --allow-write --pg-bin <PostgreSQL16.4-bin> --output <new-empty-directory>",
+      "status": "passed",
+      "exit_code": 0,
+      "started_utc": "2026-12-12T09:53:25.303588+00:00",
+      "finished_utc": "2026-12-12T09:53:42.624862+00:00",
+      "elapsed_seconds": 17.321,
+      "postgres_version": "pg_ctl (PostgreSQL) 16.4",
+      "process_restart_verified": true,
+      "cluster_stopped": true,
+      "temporary_data_removed": true,
+      "durability_before": "on|on|on|2026-12-12 12:53:32.473378+03",
+      "durability_after": "on|on|on|2026-12-12 12:53:36.180767+03",
+      "postmaster_pid_before": 51,
+      "postmaster_pid_after": 110,
+      "outbox_tests_passed": 13,
+      "sql_fixture_tests_passed": 5,
+      "remaining_fixture_schemas": 0,
+      "cli_acceptance_passed": true,
+      "scope": "single-node PostgreSQL immediate process stop and WAL recovery; not application-worker crash, HA or host/power loss",
+      "log": "postgres-recovery-reproducible/report.json"
+    },
+    {
+      "id": "native_s3",
+      "command": "python3 scripts/run-object-storage-tests.py --allow-write --tools-dir <pinned-tools>",
+      "status": "passed",
+      "exit_code": 0,
+      "service": "Garage 2.6.0",
+      "native_tests_passed": 3,
+      "file_api_cases_passed": 8,
+      "incomplete_uploads": 0,
+      "objects_after_cleanup": 0,
+      "service_stopped": true,
+      "log": "s3-acceptance-final.log"
+    },
+    {
+      "id": "cli_protocols",
+      "command": "existing verify-discovery.py, verify-jobs.py and built gRPC/realtime/events/webhook examples",
+      "status": "passed",
+      "exit_code": 0,
+      "grpc_passed": 8,
+      "realtime_passed": 5,
+      "events_passed": 3,
+      "runtime_errors": 0,
+      "skipped": 0,
+      "signed_webhook_delivery_passed": true
+    },
+    {
+      "id": "openapi_sdk",
+      "command": "existing check-gate.py; contract breaking/sdk; cargo test --locked --manifest-path tests/sdk/rust/Cargo.toml --no-run; npm ci/tsc; python3 scripts/contract-tools/verify-clients.py --binary target/debug/quickstart --allow-write",
+      "status": "passed",
+      "exit_code": 0,
+      "base_comparison": {
+        "command": "contract.breaking",
+        "compatible": true,
+        "exit_code": 0,
+        "fail_on": "ERR",
+        "findings": [],
+        "ok": true,
+        "report_version": 1,
+        "tool": "oasdiff",
+        "tool_version": "1.42.0"
+      },
+      "openapi_sha256": "99b2c6c71cc93b8d72895e4ed9ab104eabf76073304647badcf9081fc052d558",
+      "openapi_unchanged": true,
+      "generated_rust_compiled": true,
+      "generated_typescript_compiled": true,
+      "paired_clients_same_owned_api": true,
+      "consumer_cases": [
+        "GET",
+        "list",
+        "create",
+        "read-back",
+        "404",
+        "409",
+        "422"
+      ],
+      "log": "sdk-paired-clients.log"
+    },
+    {
+      "id": "protobuf",
+      "command": "python3 scripts/contract-tools/check-protobuf.py --buf target/contract-tools/buf-1.76.0 --current contracts/quickstart.protobuf.binpb --baseline target/protobuf-compatibility-local/base.protobuf.binpb --current-source examples/quickstart/proto --baseline-kind exact-base-proto-source --revision ee4dee40d00299459775b8f365f397d57842059f --base-revision ee4dee40d00299459775b8f365f397d57842059f --output <report.json>",
+      "status": "passed",
+      "exit_code": 0,
+      "candidate_source_state": "working-tree",
+      "tool": {
+        "name": "buf",
+        "sha256": "a5207dc47826c273d84ce310b803e802c44d5de7d00e999ab3f240905696a0b8",
+        "version": "1.76.0"
+      },
+      "baseline": {
+        "bytes": 1887,
+        "files": [
+          "pricing.proto"
+        ],
+        "sha256": "494e3af9cf4a08976e7b6154e6883e0094216d5bae3e8eaee67e64f9cd4ad01d"
+      },
+      "current": {
+        "bytes": 1887,
+        "files": [
+          "pricing.proto"
+        ],
+        "sha256": "edfd523653e9956b1ffe8f998c70e7bc18fc6e7a576bcc766af8133751280f31"
+      },
+      "rules": [
+        "FILE"
+      ],
+      "comparison": {
+        "compatible": true,
+        "exit_code": 0,
+        "findings": []
+      },
+      "source_equivalence": {
+        "generated_against_source": {
+          "compatible": true,
+          "exit_code": 0,
+          "findings": []
+        },
+        "source": {
+          "bytes": 1887,
+          "files": [
+            "pricing.proto"
+          ],
+          "sha256": "494e3af9cf4a08976e7b6154e6883e0094216d5bae3e8eaee67e64f9cd4ad01d"
+        },
+        "source_against_generated": {
+          "compatible": true,
+          "exit_code": 0,
+          "findings": []
+        }
+      },
+      "native_fixtures": [
+        {
+          "compatible": true,
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "expected_rule": null,
+          "name": "unchanged",
+          "passed": true
+        },
+        {
+          "compatible": true,
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "expected_rule": null,
+          "name": "additive_field",
+          "passed": true
+        },
+        {
+          "compatible": false,
+          "exit_code": 100,
+          "expected_exit_code": 100,
+          "expected_rule": "FIELD_NO_DELETE",
+          "name": "renumbered_field",
+          "passed": true
+        },
+        {
+          "compatible": false,
+          "exit_code": 100,
+          "expected_exit_code": 100,
+          "expected_rule": "RPC_SAME_SERVER_STREAMING",
+          "name": "changed_rpc_stream",
+          "passed": true
+        },
+        {
+          "name": "empty_descriptor_rejected",
+          "passed": true
+        },
+        {
+          "name": "malformed_descriptor_rejected",
+          "passed": true
+        }
+      ],
+      "detached_base_checkout_descriptor_identical": true
+    },
+    {
+      "id": "dependency_policy",
+      "command": "python3 scripts/security/check-policy.py",
+      "status": "passed",
+      "exit_code": 0,
+      "log": "dependency-policy.log"
+    },
+    {
+      "id": "advisory_audit",
+      "command": "cargo audit --file <each-committed-Cargo.lock> --db <fresh-RustSec-db> --json",
+      "status": "passed",
+      "exit_code": 0,
+      "locks": [
+        {
+          "path": "Cargo.lock",
+          "sha256": "954f8f66924939f7cf41c138edc5e8c63d0c36cea98da9e239a06eadfdd1b919",
+          "exit_code": 0,
+          "advisories": 0,
+          "warnings": {}
+        },
+        {
+          "path": "benchmarks/Cargo.lock",
+          "sha256": "2cadd6a8d055f5c41b3d9507431795c14bc82c8829cbafb73c5b75356a70e645",
+          "exit_code": 0,
+          "advisories": 0,
+          "warnings": {}
+        },
+        {
+          "path": "examples/orders-inventory/Cargo.lock",
+          "sha256": "19848daa91a818089faf75ce1760606742e548386d2a9659a0d60318357ba21a",
+          "exit_code": 0,
+          "advisories": 0,
+          "warnings": {}
+        },
+        {
+          "path": "examples/orders-inventory/sdk/rust/Cargo.lock",
+          "sha256": "7c6a3bc49a03e0ba8871fdb6dd032cdbc95c51483b809926267ff11c42c3b17e",
+          "exit_code": 0,
+          "advisories": 0,
+          "warnings": {}
+        },
+        {
+          "path": "tests/sdk/rust/Cargo.lock",
+          "sha256": "2ac7e83754f0b713b8718fa73c0b1e0f8f3722976df54a711bf53422f1c31b7b",
+          "exit_code": 0,
+          "advisories": 0,
+          "warnings": {}
+        }
+      ],
+      "database": {
+        "advisory-count": 1641,
+        "last-commit": "9af89d8dc6de67777f9d58b78106c8add835ea2b",
+        "last-updated": "2026-12-11T09:57:40+01:00"
+      },
+      "tool": "cargo-audit 0.23.0",
+      "new_ignores": 0
+    },
+    {
+      "id": "dependency_license_source_policy",
+      "command": "cargo deny --manifest-path <Cargo.toml|examples/orders-inventory/Cargo.toml> --config deny.toml --locked --all-features check advisories licenses bans sources",
+      "status": "passed",
+      "exit_code": 0,
+      "tool": "cargo-deny 0.22.3",
+      "manifests": [
+        {
+          "path": "Cargo.toml",
+          "exit_code": 0,
+          "warnings": 24,
+          "errors": 0,
+          "lockfile_unchanged": true
+        },
+        {
+          "path": "examples/orders-inventory/Cargo.toml",
+          "exit_code": 0,
+          "warnings": 14,
+          "errors": 0,
+          "lockfile_unchanged": true
+        }
+      ],
+      "warnings_disposition": "24 workspace duplicate warnings; 13 reference duplicates plus1 unused exact approved tiny-keccak2.0.2 CC0 exception; no policy change"
+    },
+    {
+      "id": "rust_public_api",
+      "command": "cargo semver-checks --baseline-rev ee4dee40d00299459775b8f365f397d57842059f --all-features --release-type patch -p <apikit|apikit-cli|apikit-core>",
+      "status": "passed",
+      "rust": "1.100.1",
+      "tool": "cargo-semver-checks 0.52.0",
+      "packages": {
+        "apikit": {
+          "checks_passed": 235,
+          "tool_checks_skipped": 44,
+          "semver_update_required": false,
+          "log": "semver.log"
+        },
+        "apikit-cli": {
+          "checks_passed": 235,
+          "tool_checks_skipped": 44,
+          "semver_update_required": false,
+          "log": "semver-cli-retry.log"
+        },
+        "apikit-core": {
+          "checks_passed": 235,
+          "tool_checks_skipped": 44,
+          "semver_update_required": false,
+          "log": "semver-core-retry.log"
+        }
+      },
+      "scope": "apikit completed in original combined run; CLI/core in successful individual retries after disk exhaustion"
+    },
+    {
+      "id": "source_packager_regressions",
+      "command": "PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/release -p 'test_*.py' -v",
+      "status": "passed",
+      "exit_code": 0,
+      "passed": 10,
+      "failed": 0,
+      "log": "source-packager-regressions.log"
+    },
+    {
+      "id": "recovery_fixture_regressions",
+      "command": "PYTHONDONTWRITEBYTECODE=1 python3 scripts/tests/test_postgres_recovery.py",
+      "status": "passed",
+      "exit_code": 0,
+      "passed": 4,
+      "failed": 0,
+      "scope": "real isolated child process timeout; synthetic native stop/test cleanup failures; no database",
+      "log": "postgres-recovery-regressions-final.log"
+    }
+  ],
+  "ignored_rust_test_accounting": {
+    "whole_workspace_ignored": 30,
+    "separately_executed": {
+      "outbox_postgres": 13,
+      "sql_fixtures": 5,
+      "object_storage_s3": 3,
+      "lifecycle_soak": 1
+    },
+    "still_unrun": {
+      "redis_valkey": 5,
+      "postgres_smoke": 1,
+      "postgres_transaction": 1,
+      "mysql_transaction": 1
+    },
+    "cli_python_cases_not_counted_in_rust_total": true
+  },
+  "retained_failures": [
+    {
+      "id": "post_dispatch_invalid_receipt",
+      "observed": "17 passed/1 failed, Integrity instead of OutcomeUnknown despite committed object",
+      "resolution": "existing mutation_error mapping; same test and full18-test suite pass",
+      "log": "durability-before.log"
+    },
+    {
+      "id": "postgres_expiry_fixture_race",
+      "observed": "12 passed/1 failed after reusing row while SQLx queued rollback on drop",
+      "resolution": "separate fixtures for independent variants; unchanged expiry/lock/fencing assertions; final13pass",
+      "log": "postgres-failed-outbox.log"
+    },
+    {
+      "id": "fixture_prerequisites",
+      "observed": "PostgreSQL Unix socket EPERM; OpenSSL rejects negative certificate days; intermediate pinned-future borrow compilation error",
+      "resolution": "owned numeric loopback TCP, explicit openssl ca past dates, corrected Rust scope; final native runs pass"
+    },
+    {
+      "id": "disk_exhaustion",
+      "observed": "first full S3 API example build and CLI/core semver rustdoc failed; initial full run remains failed",
+      "resolution": "removed only owned completed reproducible caches; full S3 and CLI/core reruns pass",
+      "logs": [
+        "s3-acceptance.log",
+        "semver.log"
+      ]
+    }
+  ],
+  "unverified_release_blockers": [
+    "Full current-candidate remote CI and Windows support matrix; independent default/stable/feature execution; separate reference and benchmark MSRV/runtime gates",
+    "CI Java17/Node22 generated-consumer combination; local lane used Java21/Node24",
+    "Eight ignored native-service Rust tests listed above",
+    "Production ingress/proxy/TLS/mTLS/HTTP2 and APIKit outbound trust-store/provider behavior",
+    "Deployment issuer/JWKS/secret rotation, permissions/IAM and native provider interoperability",
+    "Application/outbox-worker process death, host/power loss, HA/failover and receiver reconciliation",
+    "Provider-crash/orphan multipart lifecycle; passing owned cleanup does not close this",
+    "Representative independent long soak and post-load process resource accounting; no new performance/productivity acceptance claim",
+    "Native registry-package rehearsal, independent binary/SDK reproducibility, notices, signing/provenance and explicit owner release/deployment decision"
+  ],
+  "post_commit_checks": "Actual clean-commit source archive equality/checksums and native Buf repetition are recorded separately in the PR; this pre-commit ledger does not claim them.",
+  "raw_evidence": {
+    "location": "Task-local evidence directory, not embedded in Git; hashes preserve the identification of the observed logs. Reproduce with the committed commands and owned fixtures.",
+    "files": [
+      {
+        "name": "workspace-all-features.log",
+        "bytes": 101650,
+        "sha256": "2206c3c79b79989265d0769cb98359fbb112402a003e60a9fffd4271ec21c9a1"
+      },
+      {
+        "name": "workspace-default-check.log",
+        "bytes": 6527,
+        "sha256": "3abf015704bf37a4e735b24306c38ffbd9f1ddb3d8a7ae2451a0cb3e65dc7b05"
+      },
+      {
+        "name": "minimal-check.log",
+        "bytes": 750,
+        "sha256": "8f8e0acbece398396777b2a1acffc431940184143670ef1cab2398e21bb1e13d"
+      },
+      {
+        "name": "clippy-stable.log",
+        "bytes": 12626,
+        "sha256": "f29f1d5e380040fb827f1ad1379fe42b8d695593b5af90d7edd0a66b301ea537"
+      },
+      {
+        "name": "format.log",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "feature-isolation.log",
+        "bytes": 1876,
+        "sha256": "adcecb05831b96c66aa90b8ad97a3ca8681ef4076aa81b8d3182747d82fb5bb1"
+      },
+      {
+        "name": "durability-before.log",
+        "bytes": 8994,
+        "sha256": "44880d474a702e7b5524e5a9f006c24b5511fa76bdcbd67f0cac942557753211"
+      },
+      {
+        "name": "durability-after.log",
+        "bytes": 2100,
+        "sha256": "4ee3b4d74734b4250f23212aa416f1780bf3be7d78035ff937500e978d1ffe89"
+      },
+      {
+        "name": "outbox-runtime.log",
+        "bytes": 1337,
+        "sha256": "34847c655f58b3d024bdd78b52b53515f06e7657ab0c3d37cea264948e69075c"
+      },
+      {
+        "name": "lifecycle-outbound.log",
+        "bytes": 18398,
+        "sha256": "ecd089469105e3f006293333e56ebc04267f02128958f30a380a93b9f72f5bf2"
+      },
+      {
+        "name": "lifecycle-soak-120s.log",
+        "bytes": 693,
+        "sha256": "a424d4129e1b6d71f73ab9d59c9eecba5173a2937a402b74fef19aa93c831e33"
+      },
+      {
+        "name": "transport-initial-fixture-failure.json",
+        "bytes": 757,
+        "sha256": "383e9282c1f76b8a175bc87c0236dc0752f1a45b5cba85b386ed3d7f791bd968"
+      },
+      {
+        "name": "transport-tls-proxy-final.json",
+        "bytes": 4409,
+        "sha256": "488c226d14cfe43ecda05114754f7d4ca6982b663d7b6b5659398b4523cf558b"
+      },
+      {
+        "name": "transport-blocked-control.json",
+        "bytes": 683,
+        "sha256": "32fd0ed63b743bfd509fb5d7ab948e089cee8d2dd0faa663984fa2c8a622cdcd"
+      },
+      {
+        "name": "transport-optimized-python-blocked.json",
+        "bytes": 713,
+        "sha256": "91f490a3882db52c39d3c4e7922fbe2e54f96caf06cdbef554e46e3269eba0af"
+      },
+      {
+        "name": "postgres-initial-acceptance.json",
+        "bytes": 454,
+        "sha256": "8c03b32d4868e48e3b2ad79ab60d33a020672c89ee803c80cbc9757a416f36de"
+      },
+      {
+        "name": "postgres-failed-acceptance.json",
+        "bytes": 1278,
+        "sha256": "5939e468bc155a2bee336f2588c19719c32fba6299a3392f2260d4e5a131b59a"
+      },
+      {
+        "name": "postgres-failed-outbox.log",
+        "bytes": 1922,
+        "sha256": "98e6376b312c18f58500ed0a95ffa20cf0c6b4c25b8671bd47a9b72b7d15da6b"
+      },
+      {
+        "name": "postgres-recovery-reproducible/report.json",
+        "bytes": 6464,
+        "sha256": "17d65ab16a2f4d3bab068e2a7481f63c80331b900384ae1f796a1c9c3d7b4850"
+      },
+      {
+        "name": "postgres-recovery-reproducible/outbox.log",
+        "bytes": 1242,
+        "sha256": "4758a8d36bf7c5c7a26aefe4819f28ad425d9b637df9ba72788fe8e8bb1894e2"
+      },
+      {
+        "name": "postgres-recovery-reproducible/postgres.log",
+        "bytes": 3441,
+        "sha256": "b3a0e57bfc8eb5710d1b8575575f6dddcba919fa800072c75076e7b55f386645"
+      },
+      {
+        "name": "postgres-recovery-reproducible/sql-fixtures.log",
+        "bytes": 498,
+        "sha256": "13241375fca9daafefa65390e1e49ed6292d2c5117d1d0c099b177ddf37d849d"
+      },
+      {
+        "name": "postgres-recovery-reproducible/outbox-cli.log",
+        "bytes": 131,
+        "sha256": "650e134b5cc49f92823b886abd79b4b7810773b11d789f9560fc768d5fd592dd"
+      },
+      {
+        "name": "s3-acceptance.log",
+        "bytes": 4096,
+        "sha256": "9df37c01b918ce24ee522b540b8e178539e8bbb14a0138e4af41c4482b02d47d"
+      },
+      {
+        "name": "s3-acceptance-final.log",
+        "bytes": 5623,
+        "sha256": "a502037d7fae1878d82a254bcde0821431dbd8080de5f73ae4beba18a7c0879c"
+      },
+      {
+        "name": "sdk-paired-clients.log",
+        "bytes": 626,
+        "sha256": "47a67a3a74a15a8a5c133dccaa29fe9d3338a145ab6bf6da997265de3f89037d"
+      },
+      {
+        "name": "cli-grpc.json",
+        "bytes": 3365,
+        "sha256": "635037c93c96ca6ba405bd5bdf802d7d3496f6b89555a8eb1fc4bd2957ba208e"
+      },
+      {
+        "name": "cli-realtime.json",
+        "bytes": 1702,
+        "sha256": "c844cf377e9f98704e40476e20f9aa8604919cf94fffb7b9367ad31bb66a80d8"
+      },
+      {
+        "name": "cli-events.json",
+        "bytes": 1319,
+        "sha256": "217590e8d822ede75ec165d5ad6484d5447b558794709adc9012bffa12a9edc0"
+      },
+      {
+        "name": "security-audit-summary.json",
+        "bytes": 3552,
+        "sha256": "b3220370d41760c14ed16f069c61d43ffb1b35ff43b98f9dd7ded0a513955b23"
+      },
+      {
+        "name": "security-deny-summary.json",
+        "bytes": 1319,
+        "sha256": "befb852f4e634f7a2ce1375968faba2f1863004c70dbefe7779bd5cf9fc1d5a3"
+      },
+      {
+        "name": "semver.log",
+        "bytes": 10926,
+        "sha256": "995d9f7c88825f46b974d4d6311347655969e4a6c4f2f4216147c04dc2b4ce14"
+      },
+      {
+        "name": "semver-cli-retry.log",
+        "bytes": 555,
+        "sha256": "d7112540089a03aea3abf37c6170d02f76b62807d5e0b673f87939be2e145655"
+      },
+      {
+        "name": "semver-core-retry.log",
+        "bytes": 561,
+        "sha256": "88bff37e91534ad9107cfe48866857e4c6421b849451e577fb6dd314dfcc6d14"
+      },
+      {
+        "name": "source-packager-regressions.log",
+        "bytes": 1573,
+        "sha256": "0f75fae40abfd669d06cdf5e531e2c06cdaf5d9e8101c15f0639c53011386c54"
+      },
+      {
+        "name": "postgres-recovery-regressions-final.log",
+        "bytes": 102,
+        "sha256": "d5e6659f8b5463f88f99ce41f3019360511dab47dbe3cd21989311c01b843a55"
+      }
+    ]
+  },
+  "contract_evidence": {
+    "protobuf_report": {
+      "bytes": 2920,
+      "sha256": "8da5fee8a8580c1cbc8b3106a40e329624185a93f87dd2e8b35a2c31dc5d9d3f"
+    },
+    "openapi_sdk_generation_report": {
+      "bytes": 3566,
+      "sha256": "60281d98a318607297a6f9076c03f637e06dd7840f193a3532d4d0588af19b1e"
+    },
+    "note": "The SDK generation report predates the root paired Rust/TypeScript runtime run; sdk-paired-clients.log provides that later successful result."
+  }
+}

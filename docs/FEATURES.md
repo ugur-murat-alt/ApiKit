@@ -1,5 +1,71 @@
 # Feature inventory
 
+## Combined PR #35 / #36 / #37 integration
+
+The ergonomic typed APIs, shared immutable runtime state and production
+hardening retain one set of resource/request/task owners. Added integration
+regressions exercise typed handle identity, verified principal data, restrictive
+route policy, cancellation/re-admission, worker-before-resource shutdown and
+multipart tail cleanup after the buffer optimization. No new module or public
+API is introduced by this integration. [Candidate verification and remaining
+acceptance](INTEGRATION-PRS-35-36-37.md) are separate from the historical source
+PR reports. Fresh productivity/performance evidence keeps unmet targets visible.
+
+## Consumer ergonomics after PR #34 (ADR 0030)
+
+Additive `routes_with_policy!` and generated `register_with_policy` reuse the
+existing RoutePolicy with inferred contracts/typed headers. `Infrastructure`
+adds managed HTTP, PostgreSQL outbox and S3 helpers returning ordinary resource
+specs. Fluent request/check/fixture methods preserve original public fields,
+validators, isolation and lifecycle behavior.
+`AppState::require` provides typed handler lookup with the existing safe internal
+error mapping; native and optional registry access remain available.
+
+`discover --section` selects output only after full validation; schema selection
+retains its OpenAPI root. Additive guide metadata connects current features to
+their public documentation. Existing minimal/SQL/enterprise templates consume
+the APIs and emit project-local `AGENTS.md` plus Rust 1.95.0 metadata. Optional
+services are still explicitly selected. [Module-by-module audit](ERGONOMICS-AUDIT.md),
+[usage](AGENT-GUIDE.md), [ADR 0030](adr/0030-developer-agent-ergonomics.md) and
+[measured reference scope](DEVELOPER-PRODUCTIVITY.md) distinguish implementation,
+executed acceptance and remaining numerical targets. No new runtime owner,
+default dependency, source compatibility waiver or product-wide efficiency
+claim is introduced.
+
+## Production acceptance after PR #34 (ADR 0031)
+
+[Production readiness](PRODUCTION-READINESS.md) maps every open P0–P3 criterion
+to evidence and unresolved acceptance. Added native socket disconnect/restart,
+owned TLS proxy and uncertain storage/outbox settlement regressions reuse
+existing runtime owners. A small PUT's invalid post-dispatch receipt now stays
+`OutcomeUnknown`, matching multipart behavior; it is not retried automatically.
+
+Actual-base native protobuf compatibility complements current descriptor drift.
+Unpublished source-candidate preparation verifies a clean exact Git tree,
+normalized metadata and SHA-256 inventory; registry release, native binary
+reproducibility and signing remain open. Feature defaults, public signatures,
+dependency pins and CLI report v1 are unchanged. Execution is recorded in
+[VERIFICATION](../VERIFICATION.md); no phase or production gate is closed.
+
+## Runtime cost follow-up after PR #34 (ADR 0029)
+
+Managed requests use one native Tower coordinator/body-limit composition.
+Private immutable application state and verified principals share their payload;
+public accessors and existing authorization/lifecycle behavior are retained.
+`TraceContext::traceparent_bytes` adds fixed-width output while preserving the
+String API. Scoped cache keys preserve their byte representation, and managed
+multipart uploads avoid reserving a full extra buffer after the last part.
+
+The [measurement record](performance/runtime-cost-2026-12-12/README.md) contains
+matched HTTP fixtures and separate bounded probes for registry/router/tasks,
+jobs/events, resource/plugin lifecycle, storage, signed-webhook verification,
+native PostgreSQL outbox operations and native gRPC. These are benchmark tools,
+not new production transports or owners. Storage probe data is a deterministic
+sink/source, and probe CPU scopes differ from server-only HTTP CPU/request.
+See [ADR 0029](adr/0029-runtime-cost-followup.md),
+[probe reproduction](RUNTIME-COST-PROBES.md) and
+[verification](../VERIFICATION.md) for exact scope and outstanding acceptance.
+
 ## Transactional outbox after PR #30 (ADR 0026)
 
 Default-disabled `outbox` and `outbox-postgres` add typed delivery records, an

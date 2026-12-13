@@ -22,7 +22,6 @@ use crate::{
 use axum::{
     extract::Request,
     http::{header, HeaderValue, StatusCode},
-    middleware::Next,
     response::{IntoResponse, Response},
 };
 use sha2::{Digest, Sha256};
@@ -1087,7 +1086,7 @@ impl RouteTraffic {
     pub(crate) async fn dispatch(
         &self,
         request: Request,
-        next: Next,
+        next: impl crate::request::Dispatch,
         budget: &OperationBudget,
         max_body_bytes: usize,
         #[cfg(all(feature = "schema-validation", feature = "http-cache"))] validation: Option<
@@ -1201,7 +1200,7 @@ impl RouteTraffic {
         engine: &crate::idempotency::Idempotency,
         scope: IdempotencyScope,
         request: Request,
-        next: Next,
+        next: impl crate::request::Dispatch,
         budget: &OperationBudget,
         max_body_bytes: usize,
     ) -> Response {
@@ -1525,7 +1524,7 @@ fn response_outcome(response: &Response, budget: &OperationBudget) -> OperationO
 
 /// The callback can run after a quota/store/singleflight wait. Recheck the same
 /// verified principal immediately before executing application code.
-async fn authorized_dispatch(request: Request, next: Next) -> Response {
+async fn authorized_dispatch(request: Request, next: impl crate::request::Dispatch) -> Response {
     if let Err(error) = crate::auth::check_principal(request.extensions().get()) {
         return error.into_response();
     }

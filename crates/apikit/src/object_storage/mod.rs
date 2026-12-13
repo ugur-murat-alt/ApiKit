@@ -606,7 +606,16 @@ impl ObjectStorage {
                                 .await?;
                             validate_receipt(&receipt)?;
                             parts.push(receipt);
-                            buffer = Vec::with_capacity(policy.part_size);
+                            // `received` includes the rest of the current
+                            // chunk. Reserve only bytes still to assemble,
+                            // including that remainder: a final exact part
+                            // needs no replacement allocation at all.
+                            let remaining = options.content_length - received + chunk.len() as u64;
+                            buffer = Vec::with_capacity(
+                                policy
+                                    .part_size
+                                    .min(usize::try_from(remaining).unwrap_or(usize::MAX)),
+                            );
                         }
                     }
                 }
@@ -649,7 +658,10 @@ impl ObjectStorage {
                     )
                     .await
                     .map_err(mutation_error)?;
-                validate_put_receipt(&receipt)?;
+                // The PUT has already been dispatched. An invalid receipt does
+                // not establish rollback; keep the same uncertainty contract
+                // as multipart completion so callers reconcile before retry.
+                validate_put_receipt(&receipt).map_err(mutation_error)?;
                 Ok(receipt)
             }
         }

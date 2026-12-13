@@ -24,8 +24,24 @@ use tokio::task::JoinSet;
 use tower::ServiceExt;
 
 const WORKERS: usize = 16;
-const DURATION: Duration = Duration::from_secs(20);
+const DEFAULT_SECONDS: u64 = 20;
+const MAX_SECONDS: u64 = 3600;
 const MAX_ITERATIONS_PER_WORKER: usize = 100_000;
+
+fn duration() -> Duration {
+    let seconds = match std::env::var("APIKIT_LIFECYCLE_SOAK_SECONDS") {
+        Ok(value) => value
+            .parse::<u64>()
+            .expect("APIKIT_LIFECYCLE_SOAK_SECONDS must be a whole number"),
+        Err(std::env::VarError::NotPresent) => DEFAULT_SECONDS,
+        Err(error) => panic!("invalid APIKIT_LIFECYCLE_SOAK_SECONDS: {error}"),
+    };
+    assert!(
+        (DEFAULT_SECONDS..=MAX_SECONDS).contains(&seconds),
+        "APIKIT_LIFECYCLE_SOAK_SECONDS must be between 20 and 3600"
+    );
+    Duration::from_secs(seconds)
+}
 
 #[derive(Default)]
 struct Counters {
@@ -95,8 +111,14 @@ fn request(path: &str) -> Request<Body> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "20-second owned load/cancellation soak; explicitly run by lifecycle-soak CI"]
+#[ignore = "owned load/cancellation soak (20 seconds by default); explicitly run by lifecycle-soak CI"]
 async fn sustained_load_drops_every_body_and_returns_all_capacity_before_resource_stop() {
+    let duration = duration();
+    // Keep both bounds finite, scaling the existing work cap with an explicitly
+    // requested longer run. Exhausting a work cap before the requested deadline
+    // is incomplete acceptance, not a successful shortened soak.
+    let max_iterations =
+        MAX_ITERATIONS_PER_WORKER * duration.as_secs().div_ceil(DEFAULT_SECONDS) as usize;
     let counters = Arc::new(Counters::default());
     let metrics = Metrics::new(16).unwrap();
     let running = Api::new("owned-soak")
@@ -133,13 +155,14 @@ async fn sustained_load_drops_every_body_and_returns_all_capacity_before_resourc
         .await
         .unwrap();
     let router = running.router();
-    let deadline = tokio::time::Instant::now() + DURATION;
+    let started = tokio::time::Instant::now();
+    let deadline = started + duration;
     let mut workers = JoinSet::new();
     for worker in 0..WORKERS {
         let router = router.clone();
         workers.spawn(async move {
             let mut completed = 0usize;
-            for iteration in 0..MAX_ITERATIONS_PER_WORKER {
+            for iteration in 0..max_iterations {
                 if tokio::time::Instant::now() >= deadline {
                     break;
                 }
@@ -171,12 +194,18 @@ async fn sustained_load_drops_every_body_and_returns_all_capacity_before_resourc
                     );
                 }
                 completed += 1;
+                if completed == max_iterations {
+                    assert!(
+                        tokio::time::Instant::now() >= deadline,
+                        "owned soak worker {worker} exhausted its {max_iterations}-request cap before the requested duration; soak acceptance is incomplete"
+                    );
+                }
                 tokio::task::yield_now().await;
             }
             completed
         });
     }
-    let completed = tokio::time::timeout(DURATION + Duration::from_secs(10), async {
+    let completed = tokio::time::timeout(duration + Duration::from_secs(10), async {
         let mut total = 0;
         while let Some(result) = workers.join_next().await {
             let count = result.expect("owned load worker must complete");
@@ -187,6 +216,14 @@ async fn sustained_load_drops_every_body_and_returns_all_capacity_before_resourc
     })
     .await
     .expect("load workers must finish within their fixed deadline");
+    eprintln!(
+        "owned lifecycle soak: requested_seconds={}, elapsed_seconds={:.3}, completed_requests={}, workers={}, work_cap_per_worker={}",
+        duration.as_secs(),
+        started.elapsed().as_secs_f64(),
+        completed,
+        WORKERS,
+        max_iterations,
+    );
     assert_eq!(counters.active.load(Ordering::SeqCst), 0);
     assert_eq!(
         counters.created.load(Ordering::SeqCst),

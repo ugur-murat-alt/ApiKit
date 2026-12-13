@@ -1,5 +1,108 @@
 # Performance baseline and measurement contract
 
+## Combined PR #35 / #36 / #37 evidence
+
+The [combined-candidate measurement record](performance/integration-pr-35-36-37/README.md)
+is separate from ADR 0029's historical source-PR measurements below. It retains
+the exact main baseline, current product file hashes, rebuilt binaries, paired
+trials and separate instrumentation/module/service scopes. The [integration
+assessment](INTEGRATION-PRS-35-36-37.md) and [target inventory](verification/integration-pr-35-36-37-targets.json)
+keep each workload's primary and advanced verdicts separate. Shared-host timing,
+cache-dependent build costs and native loopback probes do not complete production
+performance acceptance.
+
+## Runtime cost follow-up after PR #34 — ADR 0029
+
+This section retains PR #37's source-candidate observations at
+`303c27ebc2986545c0a7f829a3ab21cd7a2f5cd1`. References to the candidate within
+this historical section refer to that source PR, not the combined integration.
+
+The current candidate is compared with main
+`ee4dee40d00299459775b8f365f397d57842059f` and, separately, with the existing
+behavior-equivalent direct-Axum fixtures. See the complete
+[measurement record](performance/runtime-cost-2026-12-12/README.md), its
+machine-readable trials/provenance, [ADR 0029](adr/0029-runtime-cost-followup.md),
+and [verification ledger](../VERIFICATION.md). Product-source hashes bind the
+pre-publication measurements to the committed implementation. Historical
+results below retain their original scope.
+
+The latest preceding [PR #34 performance run](https://github.com/ugur-murat-alt/ApiKit/actions/runs/48900967660)
+was inspected to identify outstanding CPU/RSS costs. Its hosted-runner values
+are historical context, not a before/after baseline across different hosts.
+Both baseline and candidate were rebuilt locally with the same declared
+configuration for this comparison.
+
+Six balanced paired trials per scenario, with complete response validation,
+produce the following CPU/request effects against previous APIKit. Intervals
+are 95% paired bootstrap intervals; an interval spanning zero does not establish
+a directional improvement. No failed or slower valid scenario was removed.
+
+| Scenario | Candidate / previous CPU/request change [95% interval] |
+|---|---|
+| `/plaintext` | -6.10% [-11.74, +13.39] |
+| `/json` | -3.45% [-15.23, +8.26] |
+| `/echo` | -2.35% [-12.83, +16.53] |
+| `/resources`, 0 resources | **-12.04% [-27.34, -7.21]** |
+| `/resources`, 32 resources | -9.52% [-18.87, +1.19] |
+| `/auth` | +0.64% [-8.09, +8.39] |
+| `/cache` | -6.88% [-17.22, +2.28] |
+| `/sql` | +4.77% [-1.09, +16.10] |
+| `/schema` | **-14.43% [-17.41, -8.08]** |
+
+Only the zero-resource and schema CPU intervals exclude zero in the improving
+direction. General CPU or throughput superiority is not established. The
+direct-Axum CPU primary target is met for schema, missed for JSON, 32 resources
+and auth, and inconclusive elsewhere. Full throughput/P50/P99 assessments and
+absolute server/load-generator CPU are retained per scenario.
+
+**RSS acceptance remains open:** all five public scenarios miss both RSS
+limits against direct Axum. All four active scenarios meet the primary RSS
+limit but miss the advanced limit. Previous-version RSS has no clear reduction;
+auth, cache and SQL instead show small positive RSS intervals. A reduction in
+allocation calls must not be presented as the same reduction in RAM.
+
+Separate DHAT N/2N observations show allocation count reductions of
+**16.03–32.32%**, and allocated-byte reductions of **1.44–8.92%**, versus previous
+APIKit across six scenarios. Public counts change **52 → 39**; auth
+**65 → 43.994**; cache **50.084 → 37.080**. The public outer request future grows
+by 824 bytes while other allocation sites shrink by 1,072 bytes, leaving only
+248 bytes/request net savings. Traceparent still allocates its 55 header bytes.
+The cache fixture does not execute `ScopedKey::encode`, so no measured gain is
+assigned to that independent encoding change. Single N/2N pairs do not provide
+repeated allocation acceptance.
+
+Multipart DHAT observes **61 → 53 allocation blocks per complete operation**.
+For 5 MiB + 17-byte and 10 MiB payloads, allocated bytes fall respectively
+**49.99% and 33.33%** in the bounded sink/source fixture. The preserved operation
+includes upload, validated download/EOF and deletion. These single-pair
+allocation observations are not S3, sampled RSS or throughput claims; ordinary
+storage timing intervals still span zero.
+
+Separate Callgrind profiles observe **21.95%, 18.79% and 15.53% fewer simulated
+instructions** on public/auth/cache versus previous APIKit. These are not
+hardware-cycle or ordinary-release CPU claims. Source-level allocator,
+formatting and ownership attributions retain their caveats in the full record.
+
+Compiled-but-unused and activated features are measured separately. The
+all-feature unused fixture still costs **+27.02% CPU/request
+[+13.54, +43.47]** and **+100.05% RSS [+97.09, +106.30]** versus minimal in its
+paired group. Thus enabled-unused isolation is not solved. The 23 passing
+dependency-graph checks establish structural feature isolation only.
+Stripped public/active binary sizes fall by 10,144/22,272 bytes; observed build
+times have evolving caches and establish no cold-build speedup.
+
+The record additionally covers fixed registry/router operations, managed
+tasks/jobs/events/resources/plugins, bounded storage streaming, webhook
+sign/verify/dedup, native gRPC unary/server streams, and real PostgreSQL outbox
+transactions. Their operation boundaries and cleanup are explicit. These
+module probes do not have direct-Axum equivalents and do not replace production
+services, TLS/proxy/fault tests, repeated allocation intervals or long soaks.
+The event completed-operation wall-time effect is -9.51% [-13.98, -4.89]; the
+other 15 module intervals span zero. Real outbox wall time is +7.59%
+[-10.48, +25.77], also inconclusive. No CPU improvement is inferred from their
+coarse probe-process ticks.
+No product target, CI gate, safety policy or lifecycle guarantee is relaxed.
+
 ## Additive primary and advanced assessments
 
 The #27–#29 integration adds `product_targets` to the existing timing,

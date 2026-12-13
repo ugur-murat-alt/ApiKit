@@ -18,6 +18,7 @@ import sys
 import tempfile
 import threading
 import time
+import tomllib
 import watch_cli
 
 
@@ -25,8 +26,8 @@ REPO = Path(__file__).resolve().parents[3]
 SUFFIX = ".exe" if os.name == "nt" else ""
 LAUNCHER = REPO / "target" / "debug" / ("apikit" + SUFFIX)
 ENV = dict(os.environ)
-# All generated projects share the compiled dependency cache, outside watch roots.
-ENV["CARGO_TARGET_DIR"] = str(REPO / "target")
+# Share a cache outside watch roots; honor Cargo's explicit local/CI override.
+ENV["CARGO_TARGET_DIR"] = str(Path(ENV.get("CARGO_TARGET_DIR", REPO / "target")).resolve())
 ENV["APIKIT_API_KEY"] = "apikit-ci-disposable-key-for-generated-projects"
 ENV.pop("DATABASE_URL", None)
 
@@ -209,6 +210,10 @@ def main():
             name = "ci-" + profile
             project = base / name
             cli([LAUNCHER, "new", name, "--template", profile, "--apikit-path", REPO, "--json"], base)
+            manifest = tomllib.loads((project / "Cargo.toml").read_text())
+            assert manifest["package"]["rust-version"] == "1.95.0"
+            agent_guide = (project / "AGENTS.md").read_text()
+            assert name in agent_guide and "{{project_name}}" not in agent_guide
             cli([LAUNCHER, "add", "module", "orders", "--json"], project)
             cli([LAUNCHER, "generate", "endpoint", "list", "--module", "orders",
                  "--method", "GET", "--route", "/v1/orders", "--access", "public", "--json"], project)
@@ -216,6 +221,14 @@ def main():
             app = Path(built["executable"])
             assert app.is_file(), built
             cli([app, "check", "--json"], project)
+            inventory = cli([app, "discover", "--section", "endpoints,tests", "--json"], project)
+            assert inventory["executed"] is False
+            assert inventory["selection"]["validation"] == "full_application_and_fixtures"
+            assert any(row["path"] == "/v1/orders" for row in inventory["endpoints"])
+            guide_inventory = cli([app, "discover", "--section", "guides,features", "--json"], project)
+            assert {"outbox", "plugins", "object_storage", "grpc"} <= {
+                guide["capability"] for guide in guide_inventory["guides"]
+            }
             # The combined launcher must forward the embedded contract command
             # into each actual generated application, retaining its report.
             snapshot = project / "ci-contract.openapi.json"

@@ -85,7 +85,7 @@ pub fn extract_trace_context(headers: &HeaderMap) -> Option<TraceContext> {
 pub fn inject_trace_context(headers: &mut HeaderMap, context: &TraceContext) {
     headers.insert(
         "traceparent",
-        HeaderValue::from_str(&context.traceparent()).expect("validated traceparent"),
+        HeaderValue::from_bytes(&context.traceparent_bytes()).expect("validated traceparent"),
     );
     headers.remove("tracestate");
     if let Some(state) = context.tracestate() {
