@@ -57,8 +57,8 @@ pub use apikit_core::trace_context::TraceContext;
 pub use apikit_core::{audit, metrics, trace_context};
 pub use app::*;
 pub use auth::{
-    AuthenticatedRequest, AuthenticationError, Authenticator, PrincipalContext, PrincipalId,
-    SubjectId, TenantId,
+    AuthenticatedContext, AuthenticatedRequest, AuthenticationError, Authenticator,
+    PrincipalContext, PrincipalId, SubjectId, TenantId, VerifiedAuthentication,
 };
 pub use axum;
 #[cfg(feature = "cache")]
@@ -104,13 +104,14 @@ pub mod prelude {
     #[cfg(feature = "macros")]
     pub use crate::{routes, routes_with_policy, ApiModel, JsonSchema};
     pub use crate::{
-        Access, Api, ApiError, ApiResult, ApiVersion, AppState, AuthenticatedRequest,
-        AuthenticationError, Authenticator, Contract, CorsPolicy, CursorCodec, CursorPage,
-        CursorQuery, CursorRequest, CursorToken, Deprecation, Endpoint, FilterSet, HeaderSpec,
-        HeaderValueError, HttpMethod, Infrastructure, OptionalRequestHeader, Page, PageQuery,
-        PolicyProfile, PrincipalContext, RequestCancellation, RequestContext, RequestHeader,
-        RequestLimits, RoutePolicy, SecurityScheme, Smoke, SortDirection, SortTerm, StableSort,
-        TenantId, TypedFilter, Validate, ValidatedJson, ValidatedPath, ValidatedQuery,
+        Access, Api, ApiError, ApiResult, ApiVersion, AppState, AuthenticatedContext,
+        AuthenticatedRequest, AuthenticationError, Authenticator, Contract, CorsPolicy,
+        CursorCodec, CursorPage, CursorQuery, CursorRequest, CursorToken, Deprecation, Endpoint,
+        FilterSet, HeaderSpec, HeaderValueError, HttpMethod, Infrastructure, OptionalRequestHeader,
+        Page, PageQuery, PolicyProfile, PrincipalContext, RequestCancellation, RequestContext,
+        RequestHeader, RequestLimits, RoutePolicy, SecurityScheme, Smoke, SortDirection, SortTerm,
+        StableSort, TenantId, TypedFilter, Validate, ValidatedJson, ValidatedPath, ValidatedQuery,
+        VerifiedAuthentication,
     };
     #[cfg(feature = "macros")]
     pub use apikit_macros::endpoint;

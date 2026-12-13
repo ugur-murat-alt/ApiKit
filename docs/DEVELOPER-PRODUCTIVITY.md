@@ -8,6 +8,16 @@ goal remains 40%. Quality, security and native access are not traded for counts.
 
 ## Current bounded portfolio
 
+The additional [E1 identity reference](../examples/identity-workflow/README.md)
+implements 14 real-provider operations in both consumers. It has its own
+predeclared source scope, report and `identity-preferences-summary-v1` maintenance
+task. Common session/provider/settings infrastructure is counted on both sides,
+including its migrations; only actual business domain SQL is classified as
+domain. [E1 execution](E1-IDENTITY-EXECUTION.md) records its applicable target,
+real-service results and separate remaining gates. The historical figures in
+this document are unchanged. An observational cohort with null unavailable
+model/collector metadata is explicitly nonqualifying product evidence.
+
 The [developer-productivity workspace](../examples/developer-productivity/README.md)
 adds a service-free minimal reference and a real SQLite CRUD reference alongside
 the existing multi-tenant orders/inventory application. Its

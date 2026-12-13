@@ -1,9 +1,12 @@
 # E1 acceptance contract (frozen before implementation)
 
 Base: `b95b3f4372f46bc644dabfaf5ce5ee7d75cf9163`.
-Status: **open; requirements, not implemented endpoints or executed evidence**.
+Status: **implemented reference candidates; full E1 acceptance remains open**.
 This is the E1 reference-consumer scope under ADR 0033/0035, not a production
 approval or a change to existing report meanings.
+The requirements below remain the frozen acceptance contract. Current source,
+executed results and unmet gates are recorded separately in
+[E1 execution](E1-IDENTITY-EXECUTION.md).
 
 ## Profile and trust boundaries
 
@@ -113,30 +116,23 @@ feature checks after implementation. Required fmt/check/test/clippy,
 default/all-features, MSRV, supported platform, service, CLI and contract/SDK
 gates remain open until exact candidate evidence exists.
 
-## Status
+## Implementation and historical first increment
 
-No E1 endpoint, provider, native comparator, real trial or runtime measurement
-is accepted by this document. The first bounded source change may consolidate
-the already duplicated managed request-extension extraction in the enterprise
-consumer; this is not an E1 provider/session implementation. Keep the product
-roadmap open and record execution blockers and exact evidence on the draft.
+The first increment consolidated managed `AuthenticatedRequest` extraction in
+eight enterprise handlers. It did not implement provider sessions. The complete
+[identity reference](../examples/identity-workflow/README.md) now implements the
+14 operations in both APIKit and direct Axum, sharing the same business domain,
+mature OAuth/OIDC client, server-side session service and real-service fixtures.
 
-## First implementation increment and discovered blockers
+The canonical registry now declares bodyless 302/303 redirects, cookie security,
+session-bound CSRF, protocol transitions, required response headers and private
+no-store finalization. Generic read-only scanning still excludes login/callback,
+even with a write flag. The endpoint macro diagnoses public authenticated
+extractors at compile time; explicit builders can declare the same requirement
+for offline checks. An unmarked arbitrary Axum handler remains a runtime
+fail-closed case, not an introspection claim.
 
-The current branch adds a shared managed `AuthenticatedRequest` extractor
-and adopts it in eight existing enterprise handlers; the macro recognizes
-the same type without inferring access. Existing principal, operation,
-trace, explicit policy and domain lookups remain unchanged. The real
-API-key adapter regression tests are source only until executed; they are
-not a substitute for the required OIDC flow.
-
-Inspection of the base identifies two additional public-contract gaps:
-`Api::check` validates 2xx success (apart from existing realtime transport
-success), and endpoint macros also reject non-2xx success. A real 302/303
-login/callback needs a deliberately supported redirect response contract,
-not a fabricated 200. `SecurityScheme` currently supports Bearer and
-ApiKeyHeader only; a real cookie profile needs an explicit cookie scheme
-and compatible CLI/OpenAPI/SDK/CSRF acceptance. Neither gap is closed by
-this increment. Do not weaken generic live-test safety to permit the login
-exchange. The identity profile, native comparator, deployment and trial
-gates remain open.
+The new reference and real-service evidence do not remove the numeric source
+target, matched runtime, browser, SDK, compiler/platform or independent-trial
+requirements above. The execution ledger keeps each gate's actual result and
+scope, including failed attempts and unavailable telemetry.

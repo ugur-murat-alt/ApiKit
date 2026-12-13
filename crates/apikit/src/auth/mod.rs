@@ -13,6 +13,7 @@ use axum::{
     http::{header, request::Parts, HeaderMap, HeaderName, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
 };
+use std::{any::Any, sync::Arc};
 
 use crate::{ApiError, AppError, SecurityScheme, TraceContext};
 
@@ -31,10 +32,67 @@ pub mod oidc;
 /// route must explicitly require a verified principal. Missing extensions
 /// indicate a handler/route configuration error and fail closed with the
 /// existing safe internal error. Native individual extensions remain available.
+/// Endpoint macros reject public access and declare this requirement for offline
+/// validation. Custom builder handlers can declare it with
+/// `Contract::requires_verified_principal()`; arbitrary Axum extractor types
+/// cannot be inspected by the raw route builder.
 pub struct AuthenticatedRequest {
     pub principal: PrincipalContext,
     pub operation: OperationContext,
     pub trace: TraceContext,
+}
+
+/// A verified identity plus optional request-only application context. Session
+/// identifiers and CSRF material belong here, never in the durable/auditable
+/// `PrincipalContext`. No context allocation occurs until `with_context` is used.
+pub struct VerifiedAuthentication {
+    principal: PrincipalContext,
+    context: Option<VerifiedContext>,
+}
+
+impl VerifiedAuthentication {
+    pub fn new(principal: PrincipalContext) -> Self {
+        Self {
+            principal,
+            context: None,
+        }
+    }
+
+    pub fn with_context<T: Send + Sync + 'static>(mut self, context: T) -> Self {
+        self.context = Some(VerifiedContext(Arc::new(context)));
+        self
+    }
+
+    pub(crate) fn into_parts(self) -> (PrincipalContext, Option<VerifiedContext>) {
+        (self.principal, self.context)
+    }
+}
+
+// One sealed request extension prevents application payloads from replacing the
+// principal, deadline, cancellation, tracing or any unrelated Axum extension.
+#[derive(Clone)]
+pub(crate) struct VerifiedContext(Arc<dyn Any + Send + Sync>);
+
+/// Extract one application context supplied by the successful authenticator for
+/// this request. Missing/wrong types fail closed. Raw route builders should also
+/// declare `Contract::requires_authenticated_context()` for offline diagnostics.
+pub struct AuthenticatedContext<T: Send + Sync + 'static>(pub Arc<T>);
+
+impl<S: Send + Sync, T: Send + Sync + 'static> FromRequestParts<S> for AuthenticatedContext<T> {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
+        let context = parts
+            .extensions
+            .get::<VerifiedContext>()
+            .ok_or_else(ApiError::internal)?;
+        context
+            .0
+            .clone()
+            .downcast::<T>()
+            .map(Self)
+            .map_err(|_| ApiError::internal())
+    }
 }
 
 impl<S: Send + Sync> FromRequestParts<S> for AuthenticatedRequest {
@@ -144,17 +202,20 @@ impl AuthenticationError {
     pub fn into_response(self, scheme: &SecurityScheme) -> Response {
         let mut response = ApiError::from(self).into_response();
         if response.status() == StatusCode::UNAUTHORIZED {
-            let challenge = match scheme {
-                SecurityScheme::ApiKeyHeader { .. } => "ApiKey",
-                _ => "Bearer",
-            };
-            response.headers_mut().insert(
-                header::WWW_AUTHENTICATE,
-                HeaderValue::from_static(challenge),
-            );
+            response
+                .headers_mut()
+                .insert(header::WWW_AUTHENTICATE, authentication_challenge(scheme));
         }
         response
     }
+}
+
+pub(crate) fn authentication_challenge(scheme: &SecurityScheme) -> HeaderValue {
+    HeaderValue::from_static(match scheme {
+        SecurityScheme::ApiKeyHeader { .. } => "ApiKey",
+        SecurityScheme::Cookie { .. } => "Session",
+        _ => "Bearer",
+    })
 }
 
 /// Opt-in credential verifier. I/O is request-owned and consumes the original
@@ -172,6 +233,48 @@ pub trait Authenticator: Send + Sync + 'static {
         headers: &HeaderMap,
         context: &OperationContext,
     ) -> Result<PrincipalContext, AuthenticationError>;
+
+    /// Opt in to one combined verification that also supplies request-only
+    /// application context. Ordinary adapters retain their existing call path.
+    fn provides_request_context(&self) -> bool {
+        false
+    }
+
+    /// Verify credentials and, when declared, session-bound CSRF in one owned
+    /// operation, then attach application context to this request only. The
+    /// runtime checks capability during configuration, validates CSRF header
+    /// shape after successful authentication and installs the payload only after
+    /// all authorization checks pass. Verify credentials before CSRF so missing
+    /// or invalid sessions retain their authentication error.
+    async fn authenticate_request(
+        &self,
+        _headers: &HeaderMap,
+        _csrf_header: Option<&str>,
+        _context: &OperationContext,
+    ) -> crate::ApiResult<VerifiedAuthentication> {
+        Err(ApiError::internal())
+    }
+
+    /// Whether this adapter implements session-bound CSRF verification. Merely
+    /// documenting a header or enabling CORS never establishes this capability.
+    fn supports_csrf(&self) -> bool {
+        false
+    }
+
+    /// Authenticate and verify an explicitly declared CSRF requirement in one
+    /// adapter operation. The caller supplies the original request budget and
+    /// rejects absent/repeated/oversized headers after successful authentication.
+    /// Implementations verify credentials first, then the token's session
+    /// binding and trusted browser origin before returning
+    /// a principal. This path is never used for ordinary bearer/API-key routes.
+    async fn authenticate_with_csrf(
+        &self,
+        _headers: &HeaderMap,
+        _csrf_header: &str,
+        _context: &OperationContext,
+    ) -> crate::ApiResult<PrincipalContext> {
+        Err(ApiError::internal())
+    }
 
     /// Must describe the actual credential transport this verifier accepts.
     fn security_scheme(&self) -> SecurityScheme;

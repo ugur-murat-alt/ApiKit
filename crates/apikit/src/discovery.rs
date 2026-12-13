@@ -366,6 +366,15 @@ pub(crate) fn schemas(document: &Value) -> Vec<Value> {
                     }
                     if let Some(responses) = operation.get("responses").and_then(Value::as_object) {
                         for (status, response) in responses {
+                            if let Some(headers) =
+                                response.get("headers").and_then(Value::as_object)
+                            {
+                                for (name, value) in headers {
+                                    if let Some(schema) = value.get("schema") {
+                                        result.push(json!({"location": format!("{base}/responses/{status}/headers/{}/schema", token(name)), "kind": "response_header", "schema": schema}));
+                                    }
+                                }
+                            }
                             if let Some(content) =
                                 response.get("content").and_then(Value::as_object)
                             {

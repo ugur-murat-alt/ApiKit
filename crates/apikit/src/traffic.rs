@@ -490,6 +490,11 @@ impl TrafficPolicy {
         #[cfg(feature = "idempotency")]
         if let Some(rule) = &self.idempotency {
             rule.backend.check(resources)?;
+            if endpoint.contract.protocol_transition || endpoint.contract.private_no_store {
+                return Err(invalid(
+                    "protocol transitions and private no-store operations cannot use idempotency replay",
+                ));
+            }
             rule.policy
                 .validate()
                 .map_err(|_| invalid("invalid idempotency policy"))?;
@@ -502,10 +507,13 @@ impl TrafficPolicy {
         #[cfg(feature = "http-cache")]
         if let Some(rule) = &self.cache {
             rule.backend.check(resources)?;
+            if endpoint.contract.private_no_store {
+                return Err(invalid("private no-store operations cannot use HTTP cache"));
+            }
             rule.policy
                 .validate(Duration::from_secs(365 * 24 * 3600))
                 .map_err(|_| invalid("invalid HTTP cache policy"))?;
-            if !endpoint.method.read_only() {
+            if !endpoint.read_only() {
                 return Err(invalid("HTTP cache requires GET (HEAD shares GET)"));
             }
             if rule.policy.scope == crate::http_cache::HttpCacheScope::Public

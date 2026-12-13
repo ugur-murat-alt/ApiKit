@@ -333,6 +333,8 @@ Fixture örneği aynı ürün ID'sini iki ayrı vakada oluşturur; her vakada ye
 - [docs/PRODUCT-TARGETS.md](docs/PRODUCT-TARGETS.md): güncel verimlilik, performans, ajan deneyimi ve karşılaştırma hedefleri
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): çalışma/derleme mimarisi
 - [docs/FEATURES.md](docs/FEATURES.md): özellik ve kapsam matrisi
+- [examples/identity-workflow/README.md](examples/identity-workflow/README.md): gerçek Keycloak/PostgreSQL ile 14 endpoint, oturum/CSRF/outbox ve native Axum karşılaştırması
+- [docs/E1-IDENTITY-EXECUTION.md](docs/E1-IDENTITY-EXECUTION.md): E1 çalıştırma kanıtı, kaynak ölçümü ve açık kabul koşulları
 - [docs/EVENTS-WEBHOOKS.md](docs/EVENTS-WEBHOOKS.md): tipli olaylar, webhook imzalama/doğrulama ve teslimat sınırları
 - [docs/PLUGINS.md](docs/PLUGINS.md): statik Rust plugin sözleşmesi, açık kayıt, uyumluluk ve yaşam döngüsü
 - [docs/TESTING.md](docs/TESTING.md): test ve performans stratejisi

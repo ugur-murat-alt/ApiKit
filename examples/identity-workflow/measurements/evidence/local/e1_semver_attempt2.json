@@ -1,0 +1,24 @@
+{
+  "command": [
+    "/workspace/scratch/e1880d153b71/services/tools/semver-checks-0.52.0/cargo-semver-checks",
+    "semver-checks",
+    "--baseline-rev",
+    "b95b3f4372f46bc644dabfaf5ce5ee7d75cf9163",
+    "--all-features",
+    "--release-type",
+    "patch",
+    "-p",
+    "apikit-core",
+    "-p",
+    "apikit",
+    "-p",
+    "apikit-cli",
+    "--color",
+    "never"
+  ],
+  "status": 100,
+  "duration_seconds": 610.669,
+  "compiler": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "base": "b95b3f4372f46bc644dabfaf5ce5ee7d75cf9163",
+  "working_tree": true
+}

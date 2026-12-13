@@ -48,6 +48,10 @@ struct Options {
     policy: Option<LitStr>,
     security: Option<Ident>,
     api_key: Option<LitStr>,
+    cookie: Option<LitStr>,
+    csrf: Option<LitStr>,
+    protocol_transition: bool,
+    private_no_store: bool,
     errors: Vec<LitInt>,
     deprecated: bool,
     smoke: Option<Expr>,
@@ -76,6 +80,10 @@ impl Options {
                 "policy" => options.policy = Some(meta.value()?.parse()?),
                 "security" => options.security = Some(meta.value()?.parse()?),
                 "api_key" => options.api_key = Some(meta.value()?.parse()?),
+                "cookie" => options.cookie = Some(meta.value()?.parse()?),
+                "csrf" => options.csrf = Some(meta.value()?.parse()?),
+                "protocol_transition" => options.protocol_transition = true,
+                "private_no_store" => options.private_no_store = true,
                 "smoke" => options.smoke = Some(meta.value()?.parse()?),
                 "deprecated" => options.deprecated = true,
                 "errors" => {
@@ -217,7 +225,22 @@ fn response_steps(
         }
     }
     let bodyless = matches!(status, 204 | 205);
+    if matches!(status, 302 | 303) && ty.and_then(type_name).as_deref() != Some("Redirect") {
+        return Err(Error::new_spanned(
+            span,
+            "302/303 requires a native Redirect response",
+        ));
+    }
     match ty {
+        Some(ty) if type_name(ty).as_deref() == Some("Redirect") => {
+            if !matches!(status, 302 | 303) {
+                return Err(Error::new_spanned(ty, "Redirect requires status = 302 or 303"));
+            }
+            if status == 302 && !dynamic {
+                return Err(Error::new_spanned(ty, "Redirect::to returns 303; use (StatusCode, Redirect) for 302"));
+            }
+            Ok(quote!(let contract = contract.redirect();))
+        }
         None => {
             if status != 200 {
                 return Err(Error::new_spanned(span, "unit response requires status = 200"));
@@ -303,10 +326,10 @@ fn expand_endpoint(options: Options, func: ItemFn) -> syn::Result<Tokens> {
         }
     };
     let status_value = status.base10_parse::<u16>()?;
-    if !(200..300).contains(&status_value) {
+    if !(200..300).contains(&status_value) && !matches!(status_value, 302 | 303) {
         return Err(Error::new_spanned(
             status,
-            "endpoint success status must be 2xx",
+            "endpoint success status must be 2xx or a 302/303 Redirect",
         ));
     }
     let access_name = access.to_string();
@@ -318,18 +341,33 @@ fn expand_endpoint(options: Options, func: ItemFn) -> syn::Result<Tokens> {
         }
         _ => return Err(Error::new_spanned(access, "access must be public, authenticated, or permission with a nonempty permission literal")),
     };
-    let security = match (access_name.as_str(), options.security, options.api_key) {
-        ("public", None, None) => quote!(),
-        ("public", _, _) => {
+    let csrf = options
+        .csrf
+        .map(|header| quote!(let contract = contract.csrf(#header);));
+    if csrf.is_some() && options.cookie.is_none() {
+        return Err(Error::new_spanned(
+            name,
+            "CSRF requires explicit cookie authentication",
+        ));
+    }
+    let protocol_transition = options
+        .protocol_transition
+        .then(|| quote!(let contract = contract.protocol_transition();));
+    let private_no_store = options
+        .private_no_store
+        .then(|| quote!(let contract = contract.private_no_store();));
+    let security = match (access_name.as_str(), options.security, options.api_key, options.cookie) {
+        ("public", None, None, None) => quote!(),
+        ("public", _, _, _) => {
             return Err(Error::new_spanned(
                 name,
                 "public endpoint cannot declare a security scheme",
             ))
         }
-        (_, Some(scheme), None) if scheme == "bearer" => {
+        (_, Some(scheme), None, None) if scheme == "bearer" => {
             quote!(let contract = contract.security(#facade::SecurityScheme::Bearer);)
         }
-        (_, None, Some(header))
+        (_, None, Some(header), None)
             if !header.value().is_empty()
                 && header
                     .value()
@@ -338,10 +376,16 @@ fn expand_endpoint(options: Options, func: ItemFn) -> syn::Result<Tokens> {
         {
             quote!(let contract = contract.security(#facade::SecurityScheme::ApiKeyHeader { name: #header.into() });)
         }
+        (_, None, None, Some(cookie)) if !cookie.value().is_empty()
+            && cookie.value().len() <= 128
+            && cookie.value().bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')) =>
+        {
+            quote!(let contract = contract.security(#facade::SecurityScheme::Cookie { name: #cookie.into() });)
+        }
         _ => {
             return Err(Error::new_spanned(
                 name,
-                "protected endpoint requires security = bearer or api_key = \"Header-Name\"",
+                "protected endpoint requires security = bearer, api_key = \"Header-Name\", or cookie = \"Cookie-Name\"",
             ))
         }
     };
@@ -351,6 +395,8 @@ fn expand_endpoint(options: Options, func: ItemFn) -> syn::Result<Tokens> {
     let mut query = None;
     let mut path_type = None;
     let mut headers = Vec::new();
+    let mut requires_verified_principal = false;
+    let mut requires_authenticated_context = false;
     for (index, arg) in func.sig.inputs.iter().enumerate() {
         let FnArg::Typed(arg) = arg else {
             return Err(Error::new_spanned(arg, "endpoint must be a free function"));
@@ -399,7 +445,25 @@ fn expand_endpoint(options: Options, func: ItemFn) -> syn::Result<Tokens> {
             }
             // Managed context contains no wire input or inferred authority.
             // Explicit route access still goes through the canonical validator.
-            Some("AuthenticatedRequest") if type_args(ty).is_empty() => {}
+            Some("AuthenticatedRequest") if type_args(ty).is_empty() => {
+                if access_name == "public" {
+                    return Err(Error::new_spanned(
+                        ty,
+                        "AuthenticatedRequest requires protected access",
+                    ));
+                }
+                requires_verified_principal = true;
+            }
+            Some("AuthenticatedContext") => {
+                one_arg(ty)?;
+                if access_name == "public" {
+                    return Err(Error::new_spanned(
+                        ty,
+                        "AuthenticatedContext requires protected access",
+                    ));
+                }
+                requires_authenticated_context = true;
+            }
             Some("RequestHeader" | "OptionalRequestHeader") => {
                 headers.push((
                     one_arg(ty)?,
@@ -481,6 +545,12 @@ fn expand_endpoint(options: Options, func: ItemFn) -> syn::Result<Tokens> {
         name,
         &facade,
     )?);
+    if requires_verified_principal {
+        steps.push(quote!(let contract = contract.requires_verified_principal();));
+    }
+    if requires_authenticated_context {
+        steps.push(quote!(let contract = contract.requires_authenticated_context();));
+    }
     let mut error_codes = BTreeSet::new();
     for code in options.errors {
         let value = code.base10_parse::<u16>()?;
@@ -527,6 +597,9 @@ fn expand_endpoint(options: Options, func: ItemFn) -> syn::Result<Tokens> {
             pub fn metadata() -> #facade::Endpoint {
                 let contract = #facade::Contract::default().operation(#operation, #summary);
                 #security
+                #csrf
+                #protocol_transition
+                #private_no_store
                 #(#steps)*
                 let metadata = #facade::Endpoint::new(
                     #facade::HttpMethod::#method_variant, #path, #access_value, #status_value

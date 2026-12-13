@@ -1,0 +1,138 @@
+name: Identity reference acceptance
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+        with:
+          toolchain: stable
+          components: rustfmt
+      - name: Validate the real standalone dependency resolution and formatting
+        run: |
+          cargo update --manifest-path examples/identity-workflow/Cargo.toml --workspace --locked
+          cargo fmt --manifest-path examples/identity-workflow/Cargo.toml --all --check
+          rustfmt --edition 2021 --check examples/identity-workflow/sdk/rust/src/main.rs
+      - name: Verify acceptance harness and unchanged source accounting
+        run: |
+          python3 -m py_compile examples/identity-workflow/scripts/*.py
+          python3 -m unittest discover -s examples/identity-workflow/scripts -p 'test_*.py' -v
+          python3 examples/identity-workflow/scripts/measure_code.py --check examples/identity-workflow/measurements/source.json
+  compile:
+    needs: source
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        toolchain: [stable, '1.95.0']
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+        with:
+          toolchain: ${{ matrix.toolchain }}
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: identity-${{ matrix.os }}-${{ matrix.toolchain }}
+          workspaces: examples/identity-workflow -> target
+      - name: Check all composed targets on the declared compiler and platform
+        run: cargo check --locked --manifest-path examples/identity-workflow/Cargo.toml --workspace --all-targets --all-features
+      - name: Test and lint both real reference implementations
+        run: |
+          cargo test --locked --manifest-path examples/identity-workflow/Cargo.toml --workspace --all-targets
+          cargo clippy --locked --manifest-path examples/identity-workflow/Cargo.toml --workspace --all-targets -- -D warnings
+  browser-services:
+    needs: source
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target/identity
+      CARGO_BUILD_JOBS: '4'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+        with:
+          toolchain: '1.95.0'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: identity-real-services
+          workspaces: examples/identity-workflow -> ../../target/identity
+      - name: Build both applications and explicit isolated migration utility
+        run: cargo build --locked --manifest-path examples/identity-workflow/Cargo.toml --workspace --bins
+      - name: Install the real browser and PostgreSQL tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql openssl
+          python3 -m venv "$RUNNER_TEMP/e1-tools"
+          "$RUNNER_TEMP/e1-tools/bin/pip" install playwright==1.62.0
+          "$RUNNER_TEMP/e1-tools/bin/python" -m playwright install --with-deps chromium
+          pg_config --bindir > "$RUNNER_TEMP/e1-postgres-bin"
+      - name: Download and verify the pinned real Keycloak distribution
+        run: |
+          curl --fail --location --retry 2 --max-time 180 --output "$RUNNER_TEMP/keycloak-26.8.2.tar.gz" https://github.com/keycloak/keycloak/releases/download/26.8.2/keycloak-26.8.2.tar.gz
+          printf '%s  %s\n' 'dd124787283918bc597628887168333465ee2a811a389e0003569e52be7e487f' "$RUNNER_TEMP/keycloak-26.8.2.tar.gz" | sha256sum --check
+      - name: Generate untouched SDKs from the actual identity registry
+        env:
+          APIKIT_GENERATOR_JAR: ${{ runner.temp }}/openapi-generator-cli-7.20.0.jar
+        run: |
+          curl --fail --location --retry 2 --max-time 180 --output "$APIKIT_GENERATOR_JAR" https://repo.maven.apache.org/maven2/org/openapitools/openapi-generator-cli/7.20.0/openapi-generator-cli-7.20.0.jar
+          printf '%s  %s\n' '871e0155287a87b579ff31096b2d45b1f95a115edfe631411ec6cff4848d0f03' "$APIKIT_GENERATOR_JAR" | sha256sum --check
+          mkdir -p target/identity-reference/sdk target/identity-evidence
+          target/identity/debug/identity-apikit contract snapshot --output examples/identity-workflow/contracts/identity.openapi.json --check --json
+          target/identity/debug/identity-apikit contract sdk --language rust --output target/identity-reference/sdk/rust --tool scripts/contract-tools/openapi-generator-cli --json
+          target/identity/debug/identity-apikit contract sdk --language typescript --output target/identity-reference/sdk/typescript --tool scripts/contract-tools/openapi-generator-cli --json
+          cargo build --locked --manifest-path examples/identity-workflow/sdk/rust/Cargo.toml
+          npm ci --prefix examples/identity-workflow/sdk/typescript --ignore-scripts --no-audit --no-fund
+          examples/identity-workflow/sdk/typescript/node_modules/.bin/tsc --project examples/identity-workflow/sdk/typescript/tsconfig.json
+      - name: Verify common browser, OIDC, session, PostgreSQL and recovery acceptance
+        run: |
+          "$RUNNER_TEMP/e1-tools/bin/python" examples/identity-workflow/scripts/run_acceptance.py \
+            --allow-write --client browser \
+            --apikit-bin target/identity/debug/identity-apikit \
+            --axum-bin target/identity/debug/identity-axum \
+            --fixture-bin target/identity/debug/identity-fixture \
+            --sdk-rust-bin target/identity/debug/identity-sdk-acceptance \
+            --sdk-ts-script target/identity-reference/sdk/compiled-typescript/examples/identity-workflow/sdk/typescript/acceptance.js \
+            --postgres-bin "$(cat "$RUNNER_TEMP/e1-postgres-bin")" \
+            --keycloak-archive "$RUNNER_TEMP/keycloak-26.8.2.tar.gz" \
+            --report target/identity-evidence/browser-services.json
+      - name: Preserve bounded evidence including failed attempts
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: identity-evidence-${{ github.sha }}
+          path: |
+            target/identity-evidence/
+            target/identity-reference/sdk/rust/apikit.openapi.json
+            target/identity-reference/sdk/rust/apikit-generation.json
+            target/identity-reference/sdk/typescript/apikit-generation.json
+          if-no-files-found: error
+          retention-days: 14

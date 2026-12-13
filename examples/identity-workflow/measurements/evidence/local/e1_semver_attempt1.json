@@ -1,0 +1,6 @@
+{
+  "status": "interrupted",
+  "reason": "named-toolchain installation exhausted shared disk; stable already provides exact rustc1.100.1; no compatibility verdict",
+  "exit_code": 130,
+  "baseline": "b95b3f4372f46bc644dabfaf5ce5ee7d75cf9163"
+}

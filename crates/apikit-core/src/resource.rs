@@ -784,6 +784,25 @@ impl Default for ResourceGraph {
 }
 
 impl ResourceGraph {
+    /// Validate a typed consumer binding against the existing graph without I/O.
+    /// This does not start a resource, construct a handle or add a dependency.
+    pub fn check_key<T: Send + Sync + 'static>(
+        &self,
+        key: &ResourceKey<T>,
+    ) -> Result<(), LifecycleError> {
+        let mut matches = self.specs.iter().filter(|spec| spec.name == key.name());
+        if matches
+            .next()
+            .is_none_or(|spec| spec.handle_type != TypeId::of::<T>())
+            || matches.next().is_some()
+        {
+            return Err(LifecycleError::InvalidGraph(
+                "resource binding requires one registered handle of the declared type".into(),
+            ));
+        }
+        Ok(())
+    }
+
     /// Describe the existing graph in stable name order without starting it.
     /// Call `order` to validate it and obtain its actual startup order.
     pub fn inventory(&self) -> Vec<ResourceDescription> {
