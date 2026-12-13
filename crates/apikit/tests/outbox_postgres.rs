@@ -23,6 +23,9 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 use tokio::time::Instant;
 
+#[path = "support/outbox_process_recovery.rs"]
+mod process_recovery;
+
 #[derive(Serialize, Deserialize)]
 struct Created {
     value: u64,

@@ -33,7 +33,11 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           PYTHONDONTWRITEBYTECODE: '1'
-        run: python3 scripts/tests/test_postgres_recovery.py
+        run: |
+          python3 scripts/tests/test_postgres_recovery.py
+          python3 scripts/tests/test_identity_rotation.py
+          python3 scripts/tests/test_object_storage_recovery.py
+          python3 scripts/tests/test_transport_acceptance.py
       - name: Verify optional transport, worker and storage dependency isolation
         if: ${{ !cancelled() && steps.lock.outcome == 'success' }}
         run: python3 scripts/check-grpc-feature-isolation.py
@@ -109,13 +113,30 @@ jobs:
   lifecycle-soak:
     needs: source-checks
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Includes a predeclared 600-second wire soak plus compilation and cleanup;
+    # individual runtime/request bounds and the existing lifecycle gate remain.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       # Ordinary suites retain the explicit ignore; this job executes the
       # sustained fixture against owned resources, never an external endpoint.
       - run: cargo test --locked -p apikit --test lifecycle_soak -- --ignored
+      - name: Build the actual REST application for independent load
+        run: cargo build --locked -p quickstart
+      - name: Verify fixed-arrival TLS soak and post-load native resource reclamation
+        run: >-
+          python3 scripts/run-transport-tests.py --binary target/debug/quickstart
+          --soak-seconds 600 --rate 10 --inflight 16 --idle-seconds 10
+          --output target/production-open-loop-soak.json
+      - name: Retain long-soak acceptance and failure evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: production-open-loop-soak-${{ github.sha }}
+          path: target/production-open-loop-soak.json
+          if-no-files-found: error
+          retention-days: 7
   verify:
     needs: source-checks
     strategy:
@@ -184,6 +205,34 @@ jobs:
       - name: Verify owned TLS proxy, certificate checks and service restart
         if: ${{ runner.os == 'Linux' }}
         run: python3 scripts/run-transport-tests.py --binary target/debug/quickstart --output target/transport-tls-proxy.json
+      - name: Verify real HTTPS issuer, JWKS, entitlement and secret rotation
+        if: ${{ runner.os == 'Linux' }}
+        shell: bash
+        run: |
+          cargo test --locked -p apikit --all-features --test identity_rotation_https --no-run --message-format=json > target/identity-build.jsonl
+          python3 - <<'PY'
+          import json, pathlib, subprocess, sys
+          rows = [json.loads(line) for line in pathlib.Path('target/identity-build.jsonl').read_text().splitlines()]
+          binaries = [row['executable'] for row in rows if row.get('reason') == 'compiler-artifact' and row.get('target', {}).get('name') == 'identity_rotation_https' and row.get('executable')]
+          assert len(binaries) == 1, 'exact identity integration test binary is required'
+          subprocess.run([sys.executable, 'scripts/run-identity-rotation-tests.py', '--allow-write', '--test-binary', binaries[0], '--output', 'target/identity-rotation.json'], check=True)
+          PY
+      - name: Verify encrypted WS, SSE and native generated gRPC fault and shutdown paths
+        if: ${{ runner.os == 'Linux' }}
+        run: |
+          cargo test --locked -p apikit --all-features --test transport_tls -- --ignored --nocapture
+          cargo test --locked -p quickstart --features grpc --test grpc tls_proxy -- --ignored --nocapture
+      - name: Retain owned identity and REST transport evidence
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: production-identity-transport-${{ github.sha }}
+          path: |
+            target/identity-rotation.json
+            target/identity-rotation.test.log
+            target/transport-tls-proxy.json
+          if-no-files-found: error
+          retention-days: 7
       - name: Build the supervised jobs example once
         run: cargo build --locked -p quickstart --example jobs --features jobs
       - name: Execute real jobs, schedules and isolated CLI contracts
@@ -349,7 +398,17 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - name: Verify real Garage S3, multipart cleanup, presigned requests and file API
-        run: python3 scripts/run-object-storage-tests.py --allow-write --service garage
+        run: >-
+          python3 scripts/run-object-storage-tests.py --allow-write --service garage
+          --output target/object-storage-acceptance
+      - name: Retain owned S3 recovery and failure evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: production-s3-recovery-${{ github.sha }}
+          path: target/object-storage-acceptance
+          if-no-files-found: error
+          retention-days: 7
   mysql-integration:
     needs: source-checks
     runs-on: ubuntu-latest

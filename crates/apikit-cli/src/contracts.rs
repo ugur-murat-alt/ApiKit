@@ -480,6 +480,13 @@ async fn tool(
     arguments: &[OsString],
     deadline: tokio::time::Instant,
 ) -> Result<ToolOutput, Failure> {
+    // Preparation and every tool invocation consume the same command budget.
+    // In particular, never start the second process after slow file I/O or a
+    // version probe has already exhausted it. timeout_at checks only after the
+    // child is spawned and can poll an immediately ready result first.
+    if tokio::time::Instant::now() >= deadline {
+        return Err(Failure::runtime("tool_deadline_exceeded"));
+    }
     let mut child = Command::new(program)
         .args(arguments)
         .stdin(Stdio::null())
@@ -516,7 +523,9 @@ async fn tool(
     })
     .await;
     match result {
-        Ok(Ok((status, stdout, _stderr))) => Ok(ToolOutput { status, stdout }),
+        Ok(Ok((status, stdout, _stderr))) => {
+            complete_tool_output(ToolOutput { status, stdout }, deadline)
+        }
         result => {
             let _ = child.start_kill();
             let _ = tokio::time::timeout(Duration::from_secs(5), child.wait()).await;
@@ -528,6 +537,19 @@ async fn tool(
     }
 }
 
+fn complete_tool_output(
+    output: ToolOutput,
+    deadline: tokio::time::Instant,
+) -> Result<ToolOutput, Failure> {
+    // timeout_at polls its inner future before the timer. A resumed waiter can
+    // therefore observe fully ready output only after its absolute budget.
+    // The child is already reaped and both pipes consumed at this boundary.
+    if tokio::time::Instant::now() >= deadline {
+        return Err(Failure::runtime("tool_deadline_exceeded"));
+    }
+    Ok(output)
+}
+
 async fn version(
     program: &Path,
     argument: &str,
@@ -535,6 +557,10 @@ async fn version(
     deadline: tokio::time::Instant,
 ) -> Result<(), Failure> {
     let output = tool(program, &[argument.into()], deadline).await?;
+    validate_version(&output, expected)
+}
+
+fn validate_version(output: &ToolOutput, expected: &str) -> Result<(), Failure> {
     if !output.status.success()
         || !String::from_utf8_lossy(&output.stdout)
             .split_whitespace()
@@ -575,6 +601,10 @@ async fn breaking(
         deadline,
     )
     .await?;
+    breaking_report(output)
+}
+
+fn breaking_report(output: ToolOutput) -> Result<(u8, Value), Failure> {
     let findings: Value = serde_json::from_slice(&output.stdout)
         .map_err(|_| Failure::runtime("invalid_oasdiff_report"))?;
     if !findings.is_array() || !matches!(output.status.code(), Some(0 | 1)) {
@@ -896,36 +926,97 @@ mod tests {
         path
     }
 
+    #[cfg(any(unix, windows))]
+    fn tool_output(code: u32, stdout: &[u8]) -> ToolOutput {
+        #[cfg(unix)]
+        let status = {
+            use std::os::unix::process::ExitStatusExt;
+            ExitStatus::from_raw((code as i32) << 8)
+        };
+        #[cfg(windows)]
+        let status = {
+            use std::os::windows::process::ExitStatusExt;
+            ExitStatus::from_raw(code)
+        };
+        ToolOutput {
+            status,
+            stdout: stdout.to_vec(),
+        }
+    }
+
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn compatibility_adapter_distinguishes_findings_failures_and_wrong_versions() {
+        // Exercise the production classifiers without making their meaning race
+        // two fsyncs and two real children against an unrelated one-second clock.
+        // Native end-to-end execution is retained in check-gate.py; the separate
+        // real-child deadline/output-cap tests below still enforce those bounds.
+        let findings = br#"[{"id":"api-path-removed","level":3}]"#;
+        let (exit, report) = breaking_report(tool_output(1, findings)).unwrap();
+        assert_eq!(exit, 1);
+        assert_eq!(report["compatible"], false);
+        assert_eq!(report["findings"][0]["id"], "api-path-removed");
+
+        for bytes in [b"[]".as_slice(), findings.as_slice()] {
+            let (exit, report) = breaking_report(tool_output(0, bytes)).unwrap();
+            assert_eq!(exit, 0);
+            assert_eq!(report["compatible"], true);
+        }
+        for (code, bytes, kind) in [
+            (1, b"[]".as_slice(), "oasdiff_failed_without_findings"),
+            (2, findings.as_slice(), "oasdiff_failed"),
+            (0, b"{}".as_slice(), "oasdiff_failed"),
+            (0, b"not json".as_slice(), "invalid_oasdiff_report"),
+        ] {
+            let failure = breaking_report(tool_output(code, bytes)).unwrap_err();
+            assert_eq!(failure.exit, 3);
+            assert_eq!(failure.kind, kind);
+        }
+        for bytes in [b"oasdiff version 1.42.0".as_slice(), b"oasdiff v1.42.0"] {
+            validate_version(&tool_output(0, bytes), OASDIFF_VERSION).unwrap();
+        }
+        for (code, bytes) in [
+            (0, b"oasdiff version 0.0.1".as_slice()),
+            (1, b"oasdiff version 1.42.0".as_slice()),
+            (0, b"oasdiff version 1.42.00".as_slice()),
+        ] {
+            let failure = validate_version(&tool_output(code, bytes), OASDIFF_VERSION).unwrap_err();
+            assert_eq!(failure.exit, 2);
+            assert_eq!(failure.kind, "tool_version_mismatch");
+        }
+    }
+
     #[cfg(unix)]
     #[tokio::test]
-    async fn compatibility_adapter_distinguishes_findings_failures_and_wrong_versions() {
+    async fn expired_contract_budget_is_rejected_before_starting_another_tool() {
         let directory = Temporary::new(&std::env::temp_dir()).unwrap();
-        let baseline = directory.path.join("baseline.json");
-        fs::write(&baseline, canonical(&spec()).unwrap()).unwrap();
-        let program = executable(&directory, "if [ \"$1\" = --version ]; then printf 'oasdiff version 1.42.0'; exit 0; fi\nprintf '[{\"id\":\"api-path-removed\",\"level\":3}]'; exit 1");
-        assert_eq!(
-            breaking(&spec(), &baseline, &program, 1000)
-                .await
-                .unwrap()
-                .0,
-            1
-        );
-        executable(&directory, "if [ \"$1\" = --version ]; then printf 'oasdiff version 1.42.0'; exit 0; fi\nprintf '[]'; exit 1");
-        assert_eq!(
-            breaking(&spec(), &baseline, &program, 1000)
-                .await
-                .unwrap_err()
-                .exit,
-            3
-        );
-        executable(&directory, "printf 'oasdiff version 0.0.1'");
-        assert_eq!(
-            breaking(&spec(), &baseline, &program, 1000)
-                .await
-                .unwrap_err()
-                .kind,
-            "tool_version_mismatch"
-        );
+        // File preparation and the version probe share the command's deadline.
+        // An expired budget must win before even trying to resolve a program.
+        let deadline = tokio::time::Instant::now() - Duration::from_secs(1);
+        let failure = tool(&directory.path.join("absent-tool"), &[], deadline)
+            .await
+            .err()
+            .expect("expired command must fail");
+        assert_eq!(failure.exit, 3);
+        assert_eq!(failure.kind, "tool_deadline_exceeded");
+    }
+
+    #[cfg(any(unix, windows))]
+    #[tokio::test]
+    async fn ready_tool_output_cannot_complete_after_the_absolute_deadline() {
+        let deadline = tokio::time::Instant::now() - Duration::from_secs(1);
+        // Tokio polls the inner future first: fully collected output can be
+        // ready when a delayed caller resumes after the timer has expired.
+        // Reproduce that documented poll ordering without native scheduling,
+        // sleeping or filesystem timing, then use the real success finalizer.
+        let output = tokio::time::timeout_at(deadline, std::future::ready(tool_output(0, b"[]")))
+            .await
+            .expect("ready-first timeout behavior is the counterexample");
+        let failure = complete_tool_output(output, deadline)
+            .err()
+            .expect("late collected output must not report success");
+        assert_eq!(failure.exit, 3);
+        assert_eq!(failure.kind, "tool_deadline_exceeded");
     }
 
     #[cfg(unix)]

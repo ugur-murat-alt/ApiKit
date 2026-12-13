@@ -23,6 +23,11 @@ import time
 
 
 ROOT = Path(__file__).resolve().parents[1]
+PROCESS_DEATH_CASES = (
+    "process_recovery::postgres_application_death_keeps_business_and_outbox_atomic",
+    "process_recovery::postgres_worker_death_reconciles_receiver_inbox_before_fenced_settlement",
+    "process_recovery::postgres_worker_death_without_retry_preserves_unknown_and_receiver_evidence",
+)
 
 
 def stop_owned_group(process):
@@ -137,6 +142,14 @@ def require_tests(log, minimum):
     return int(match[1])
 
 
+def require_process_death_cases(log):
+    text = log.read_text(encoding="utf-8")
+    for name in PROCESS_DEATH_CASES:
+        if not re.search(r"^test " + re.escape(name) + r" \.\.\. ok$", text, re.MULTILINE):
+            raise RuntimeError(f"{log.name}: required process-death case did not pass: {name}")
+    return list(PROCESS_DEATH_CASES)
+
+
 def interrupt(signum, _frame):
     raise InterruptedError(f"fixture interrupted by signal {signum}")
 
@@ -170,7 +183,7 @@ def main():
         file.write('{"ok": false, "status": "running"}\n')
     environment = dict(os.environ)
     for key in list(environment):
-        if key.startswith("PG") or key in {
+        if key.startswith(("PG", "APIKIT_OUTBOX_DEATH_")) or key in {
             "APIKIT_TEST_POSTGRES_URL", "APIKIT_TEST_POSTGRES_RESTART",
             "APIKIT_TEST_POSTGRES_RESTART_CONTROL",
         }:
@@ -280,7 +293,9 @@ def main():
         if code or not report["process_restart_verified"]:
             raise RuntimeError("required outbox tests or process restart did not complete successfully")
         active_test = None
-        report["outbox_tests_passed"] = require_tests(output / "outbox.log", 13)
+        report["outbox_tests_passed"] = require_tests(output / "outbox.log", 16)
+        report["application_worker_death_cases"] = require_process_death_cases(output / "outbox.log")
+        report["receiver_reconciliation"] = "native_transactional_inbox; same_database; not_external_receiver_or_ha"
         environment.pop("APIKIT_TEST_POSTGRES_RESTART")
         environment.pop("APIKIT_TEST_POSTGRES_RESTART_CONTROL")
         run([sql_fixtures, "--ignored", "--test-threads=1"], "sql-fixtures.log", environment, output, report, 120)

@@ -317,11 +317,18 @@ async fn io_budget(
             match result {
                 Ok(Ok(())) => admission.context.check(),
                 Ok(Err(_)) => Err(ConnectionError::Closed),
-                Err(_) => Err(if Instant::now() >= admission.context.deadline {
-                    ConnectionError::Expired
-                } else {
-                    ConnectionError::Backpressure
-                }),
+                Err(_) => {
+                    let error = if Instant::now() >= admission.context.deadline {
+                        ConnectionError::Expired
+                    } else {
+                        ConnectionError::Backpressure
+                    };
+                    // Queue-send timeouts already preserve this terminal cause.
+                    // Native wire backpressure must also remain visible through
+                    // escaped context/sender handles after the worker closes.
+                    admission.context.fail(error);
+                    Err(error)
+                },
             }
         }
     }
@@ -366,4 +373,73 @@ async fn close_socket(
         }
     };
     let _ = tokio::time::timeout_at(deadline, close).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::future::pending;
+
+    fn admission(send_timeout: Duration, lifetime: Duration) -> ConnectionAdmission {
+        ConnectionRuntime::new(
+            ConnectionPolicy {
+                send_timeout,
+                max_lifetime: lifetime,
+                ..ConnectionPolicy::default()
+            },
+            CancellationToken::new(),
+            None,
+            "/native-wire-budget",
+        )
+        .unwrap()
+        .admit(
+            &HeaderMap::new(),
+            None,
+            TraceContext::new_root(),
+            "native-wire-budget".into(),
+            Instant::now() + Duration::from_secs(1),
+        )
+        .unwrap()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn native_io_send_timeout_retains_backpressure_for_escaped_context() {
+        let admission = admission(Duration::from_millis(10), Duration::from_secs(1));
+        let escaped = admission.context.clone();
+        let result = io_budget(pending(), &admission, &CancellationToken::new()).await;
+        assert_eq!(result, Err(ConnectionError::Backpressure));
+        admission.context.cancel();
+        assert_eq!(escaped.check(), Err(ConnectionError::Backpressure));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn native_io_connection_deadline_retains_expiry_instead_of_backpressure() {
+        let admission = admission(Duration::from_secs(1), Duration::from_millis(10));
+        let escaped = admission.context.clone();
+        let result = io_budget(pending(), &admission, &CancellationToken::new()).await;
+        assert_eq!(result, Err(ConnectionError::Expired));
+        admission.context.cancel();
+        assert_eq!(escaped.check(), Err(ConnectionError::Expired));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn native_io_explicit_cancellation_stays_cancelled() {
+        let admission = admission(Duration::from_secs(1), Duration::from_secs(2));
+        let escaped = admission.context.clone();
+        let entered = Arc::new(tokio::sync::Notify::new());
+        let cancel_entered = entered.clone();
+        let cancel_context = escaped.clone();
+        let cancel = tokio::spawn(async move {
+            cancel_entered.notified().await;
+            cancel_context.cancel();
+        });
+        let operation = async move {
+            entered.notify_one();
+            pending().await
+        };
+        let result = io_budget(operation, &admission, &CancellationToken::new()).await;
+        cancel.await.unwrap();
+        assert_eq!(result, Err(ConnectionError::Cancelled));
+        assert_eq!(escaped.check(), Err(ConnectionError::Cancelled));
+    }
 }

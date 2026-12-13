@@ -45,6 +45,10 @@ use tonic::{
 };
 use tower::ServiceExt;
 
+#[cfg(unix)]
+#[path = "../../../crates/apikit/tests/support/tls_proxy.rs"]
+mod tls_proxy;
+
 const TEST_KEY: &str = "disposable-grpc-test-key-at-least-32-bytes";
 
 struct TestSecrets;
@@ -138,6 +142,8 @@ fn channel_stream<T: Send + 'static>(
 }
 
 struct Server {
+    #[cfg(unix)]
+    address: std::net::SocketAddr,
     router: Router,
     tasks: AppTasks,
     shutdown: CancellationToken,
@@ -171,6 +177,8 @@ impl Server {
         (
             PricingClient::new(channel),
             Self {
+                #[cfg(unix)]
+                address,
                 router,
                 tasks,
                 shutdown,
@@ -1309,4 +1317,177 @@ mod cli {
             assert_eq!(starts.load(Ordering::SeqCst), 0);
         }
     }
+}
+
+#[cfg(unix)]
+fn tls_fixture(server: &Server) -> tls_proxy::TlsProxy {
+    tls_proxy::TlsProxy::start(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../scripts/transport_tls_fixture.py"),
+        server.address,
+        "h2",
+    )
+}
+
+#[cfg(unix)]
+async fn tls_client(proxy: &tls_proxy::TlsProxy) -> PricingClient<Channel> {
+    PricingClient::new(
+        within(
+            Endpoint::from_shared(format!("http://{}", proxy.address))
+                .unwrap()
+                .connect_timeout(Duration::from_secs(2))
+                .connect(),
+        )
+        .await
+        .unwrap(),
+    )
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "native Python/OpenSSL TLS acceptance; run explicitly with --ignored tls_proxy"]
+async fn tls_proxy_preserves_four_rpc_shapes_and_verified_access() {
+    let metrics = Metrics::new(64).unwrap();
+    let (plain, server) = Server::start(api().metrics(metrics.clone())).await;
+    drop(plain);
+    let proxy = tls_fixture(&server);
+    let mut client = tls_client(&proxy).await;
+    let quote = within(client.get_quote(request(quote_request("coffee", 2))))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(quote.total_minor, 2500);
+    let mut listed = within(client.list_quotes(request(ListQuotesRequest { quantity: 2 })))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(within(listed.message()).await.unwrap().unwrap(), quote);
+    assert_eq!(
+        within(listed.message()).await.unwrap().unwrap().total_minor,
+        1400
+    );
+    assert!(within(listed.message()).await.unwrap().is_none());
+    let sum = within(client.sum_quotes(request(stream::iter([
+        quote_request("coffee", 2),
+        quote_request("tea", 3),
+    ]))))
+    .await
+    .unwrap()
+    .into_inner();
+    assert_eq!((sum.count, sum.total_minor), (2, 4600));
+    let (sender, receiver) = mpsc::channel(1);
+    sender.send(quote_request("coffee", 2)).await.unwrap();
+    let mut exchange = within(client.exchange_quotes(request(channel_stream(receiver))))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(within(exchange.message()).await.unwrap().unwrap(), quote);
+    sender.send(quote_request("tea", 3)).await.unwrap();
+    assert_eq!(
+        within(exchange.message())
+            .await
+            .unwrap()
+            .unwrap()
+            .total_minor,
+        2100
+    );
+    drop(sender);
+    assert!(within(exchange.message()).await.unwrap().is_none());
+    assert_eq!(
+        within(client.get_quote(quote_request("coffee", 1)))
+            .await
+            .unwrap_err()
+            .code(),
+        Code::Unauthenticated
+    );
+    assert_eq!(
+        within(client.get_quote(request(quote_request("private", 1))))
+            .await
+            .unwrap_err()
+            .code(),
+        Code::PermissionDenied
+    );
+    assert_eq!(
+        within(client.get_quote(request(quote_request("coffee", 0))))
+            .await
+            .unwrap_err()
+            .code(),
+        Code::InvalidArgument
+    );
+    drop((listed, exchange, client));
+    wait_for_inactive(&metrics).await;
+    server.close().await;
+    proxy.close();
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "native Python/OpenSSL TLS acceptance; run explicitly with --ignored tls_proxy"]
+async fn tls_proxy_loss_releases_pending_rpc_before_same_server_recovery() {
+    let probe = Arc::new(Probe::default());
+    let metrics = Metrics::new(64).unwrap();
+    let (plain, server) = Server::start(probe_api(probe.clone()).metrics(metrics.clone()).config(
+        Config {
+            max_concurrent_requests: 1,
+            request_timeout: Duration::from_secs(10),
+            ..Config::default()
+        },
+    ))
+    .await;
+    drop(plain);
+    let proxy = tls_fixture(&server);
+    let mut client = tls_client(&proxy).await;
+    let pending = tokio::spawn(async move { client.get_quote(QuoteRequest::default()).await });
+    within(probe.entered.notified()).await;
+    // Abrupt transport loss, not merely dropping a response future.
+    proxy.close();
+    assert!(within(pending).await.unwrap().is_err());
+    wait_for_inactive(&metrics).await;
+    assert_eq!(*probe.events.lock().unwrap(), ["handler_dropped"]);
+    let recovery_proxy = tls_fixture(&server);
+    let mut recovered = tls_client(&recovery_proxy).await;
+    let pending = tokio::spawn(async move { recovered.get_quote(QuoteRequest::default()).await });
+    within(probe.entered.notified()).await;
+    probe.release.notify_one();
+    within(pending).await.unwrap().unwrap();
+    wait_for_inactive(&metrics).await;
+    server.close().await;
+    recovery_proxy.close();
+    assert_eq!(
+        *probe.events.lock().unwrap(),
+        ["handler_dropped", "handler_dropped", "resource_stopped"]
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "native Python/OpenSSL TLS acceptance; run explicitly with --ignored tls_proxy"]
+async fn tls_proxy_backpressure_and_graceful_drain_keep_resource_order() {
+    let probe = Arc::new(Probe::default());
+    let (plain, server) = Server::start(probe_api(probe.clone())).await;
+    drop(plain);
+    let proxy = tls_fixture(&server);
+    let mut client = tls_client(&proxy).await;
+    let pending =
+        tokio::spawn(async move { client.list_quotes(ListQuotesRequest { quantity: 1 }).await });
+    within(probe.entered.notified()).await;
+    within(probe.second_started.notified()).await;
+    assert_eq!(probe.accepted.load(Ordering::SeqCst), 1);
+    assert_eq!(server.tasks.report().unfinished, 1);
+    tokio::task::yield_now().await;
+    assert_eq!(probe.accepted.load(Ordering::SeqCst), 1);
+    server.shutdown.cancel();
+    probe.release.notify_one();
+    let mut stream = within(pending).await.unwrap().unwrap().into_inner();
+    assert!(within(stream.message()).await.unwrap().is_some());
+    assert!(within(stream.message()).await.unwrap().is_some());
+    assert!(within(stream.message()).await.unwrap().is_none());
+    assert_eq!(probe.accepted.load(Ordering::SeqCst), 2);
+    drop(stream);
+    server.close().await;
+    proxy.close();
+    assert_eq!(
+        *probe.events.lock().unwrap(),
+        ["handler_dropped", "resource_stopped"]
+    );
 }

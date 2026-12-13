@@ -14,7 +14,9 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import secrets
+import signal
 import socket
 import subprocess
 import sys
@@ -26,6 +28,7 @@ import urllib.request
 
 
 ROOT = Path(__file__).resolve().parents[1]
+DEATH_TEST = "real_s3_process_death_boundary"
 BINARIES = {
     # The Garage digest is the repository pin of the official HTTPS download,
     # not a separately published upstream checksum or a signature claim.
@@ -95,11 +98,162 @@ def run(command, environment, timeout=900):
     subprocess.run(command, cwd=ROOT, env=environment, check=True, timeout=timeout)
 
 
+def logged_run(command, environment, output, name, timeout=900, input_text=None):
+    result = subprocess.run(
+        list(map(str, command)), cwd=ROOT, env=environment, capture_output=True,
+        text=True, timeout=timeout, input=input_text,
+    )
+    (output / name).write_text(result.stdout + result.stderr, encoding="utf-8")
+    if result.returncode:
+        raise RuntimeError(f"{name}: native command exited {result.returncode}; inspect retained log")
+    return result.stdout
+
+
+def service_test_binary(cargo, environment, output, all_features):
+    features = ["--all-features"] if all_features else ["--no-default-features", "--features", "object-storage-s3"]
+    text = logged_run(
+        [cargo, "test", "--locked", "-p", "apikit", *features,
+         "--test", "object_storage_s3", "--no-run", "--message-format=json"],
+        environment, output, "build-service-tests.log",
+    )
+    for line in text.splitlines():
+        item = json.loads(line)
+        if (item.get("reason") == "compiler-artifact"
+                and item.get("target", {}).get("name") == "object_storage_s3"
+                and item.get("executable")):
+            binary = Path(item["executable"])
+            if binary.is_file():
+                return binary.resolve()
+    raise RuntimeError("Cargo did not report the actual object_storage_s3 test executable")
+
+
+def check_native_service_tests(text):
+    match = re.search(r"test result: ok\. (\d+) passed; 0 failed; 0 ignored;", text)
+    if not match or int(match[1]) < 3:
+        raise RuntimeError("native S3 service tests were missing, skipped or failed")
+    return int(match[1])
+
+
+def lifecycle_rule_covers_orphans(document):
+    if not isinstance(document, dict):
+        return False
+    rules = document.get("Rules", [])
+    # This controller imports exactly one rule into its fresh owned bucket.
+    # A matching abort rule must not conceal another rule that deletes objects.
+    if not isinstance(rules, list) or len(rules) != 1 or not isinstance(rules[0], dict):
+        return False
+    return any(
+        rule.get("ID") == "apikit-owned-orphan-cleanup"
+        and rule.get("Status") == "Enabled"
+        and (rule.get("Filter") == {"Prefix": ""}
+             # Native S3 export may omit an empty bucket-wide filter entirely.
+             or ("Filter" not in rule and rule.get("Prefix", "") == ""))
+        and set(rule) <= {"ID", "Status", "Filter", "Prefix", "AbortIncompleteMultipartUpload"}
+        and type(rule.get("AbortIncompleteMultipartUpload", {}).get("DaysAfterInitiation")) is int
+        and rule["AbortIncompleteMultipartUpload"]["DaysAfterInitiation"] == 1
+        for rule in rules
+    )
+
+
+def checked_object_key(entry, suffix):
+    key = entry.get("key")
+    if (not isinstance(key, str) or not key.endswith("/" + suffix)
+            or key.startswith("/") or any(part in {"", ".", ".."} for part in key.split("/"))):
+        raise RuntimeError("native inventory did not identify the exact owned fixture object")
+    return key
+
+
+def process_death_checks(test_binary, mc, config, environment, fixture, output, bucket):
+    target = "apikit/" + bucket
+    native = [mc, "--config-dir", config]
+    rule = {"Rules": [{"ID": "apikit-owned-orphan-cleanup", "Status": "Enabled",
+                       "Filter": {"Prefix": ""}, "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 1}}]}
+    logged_run([*native, "ilm", "rule", "import", target], environment, output,
+               "lifecycle-import.log", 30, json.dumps(rule))
+    exported = json.loads(logged_run([*native, "ilm", "rule", "export", target], environment,
+                                    output, "lifecycle-export.json", 30))
+    if not lifecycle_rule_covers_orphans(exported):
+        raise RuntimeError("the provider did not retain the required multipart-only lifecycle rule")
+    if mc_json(mc, config, environment, "ls", "--incomplete", "--recursive", target):
+        raise RuntimeError("process-death fixture requires an initially empty multipart inventory")
+    if mc_json(mc, config, environment, "ls", "--recursive", target):
+        raise RuntimeError("process-death fixture requires an initially empty object inventory")
+    control = fixture / ("death-control-" + secrets.token_hex(12))
+    control.mkdir()
+    child_environment = dict(environment, APIKIT_S3_DEATH_CONTROL=str(control), APIKIT_S3_DEATH_STAGE="upload")
+    command = [str(test_binary), "--exact", DEATH_TEST, "--ignored", "--nocapture", "--test-threads=1"]
+    process = None
+    with (output / "process-death-upload.log").open("w", encoding="utf-8") as log:
+        try:
+            process = subprocess.Popen(command, cwd=ROOT, env=child_environment, stdin=subprocess.DEVNULL,
+                                       stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+            deadline = time.monotonic() + 20
+            while time.monotonic() < deadline:
+                if process.poll() is not None:
+                    raise RuntimeError("upload child exited before the required process-death boundary")
+                if (control / "ready").is_file():
+                    if (control / "ready").read_text() != str(process.pid):
+                        raise RuntimeError("upload readiness did not belong to the owned child")
+                    incomplete = mc_json(mc, config, environment, "ls", "--incomplete", "--recursive", target,
+                                         timeout=min(3, max(0.1, deadline - time.monotonic())))
+                    if len(incomplete) == 1:
+                        break
+                time.sleep(0.025)
+            else:
+                raise RuntimeError("native inventory did not observe one live multipart upload before death")
+            orphan_key = checked_object_key(incomplete[0], "abandoned.bin")
+            os.killpg(process.pid, signal.SIGKILL)
+            exit_code = process.wait(timeout=5)
+            if exit_code != -signal.SIGKILL:
+                raise RuntimeError("upload process did not die at the forced boundary")
+        finally:
+            if process is not None and process.poll() is None:
+                os.killpg(process.pid, signal.SIGKILL)
+                process.wait(timeout=5)
+    orphan_after_death = mc_json(mc, config, environment, "ls", "--incomplete", "--recursive", target)
+    if len(orphan_after_death) != 1 or checked_object_key(orphan_after_death[0], "abandoned.bin") != orphan_key:
+        raise RuntimeError("the actual upload did not survive process death as the expected orphan")
+    objects = mc_json(mc, config, environment, "ls", "--recursive", target)
+    if len(objects) != 1:
+        raise RuntimeError("only the acknowledged sentinel may appear as a committed object")
+    committed_key = checked_object_key(objects[0], "committed.bin")
+    child_environment["APIKIT_S3_DEATH_STAGE"] = "reopen"
+    text = logged_run(command, child_environment, output, "process-death-reopen.log", 30)
+    if not re.search(r"test result: ok\. 1 passed; 0 failed; 0 ignored;", text):
+        raise RuntimeError("reopened-process journal acceptance did not execute")
+    after_local_cleanup = mc_json(mc, config, environment, "ls", "--incomplete", "--recursive", target)
+    if len(after_local_cleanup) != 1 or checked_object_key(after_local_cleanup[0], "abandoned.bin") != orphan_key:
+        raise RuntimeError("new-process local cleanup must not claim provider orphan ownership")
+    # This is an explicit provider-native abort of one independently observed
+    # owned object key. It is not an APIKit journal scan or an automatic expiry.
+    # mc enumerates incomplete uploads only with --recursive; the target is
+    # still this one preverified random-namespace key, never the bucket root.
+    mc_json(mc, config, environment, "rm", "--incomplete", "--recursive", "--force", target + "/" + orphan_key)
+    remaining = mc_json(mc, config, environment, "ls", "--incomplete", "--recursive", target)
+    if remaining:
+        raise RuntimeError("provider-native abort left an incomplete upload")
+    retained = mc_json(mc, config, environment, "ls", "--recursive", target)
+    if len(retained) != 1 or checked_object_key(retained[0], "committed.bin") != committed_key:
+        raise RuntimeError("orphan cleanup changed the separately committed sentinel")
+    child_environment["APIKIT_S3_DEATH_STAGE"] = "cleanup"
+    text = logged_run(command, child_environment, output, "process-death-cleanup.log", 30)
+    if not re.search(r"test result: ok\. 1 passed; 0 failed; 0 ignored;", text):
+        raise RuntimeError("post-abort content verification and sentinel cleanup did not execute")
+    return {"child_exit_code": exit_code, "orphan_after_death": 1, "orphan_after_local_cleanup": 1,
+            "orphan_after_native_abort": 0, "committed_object_preserved": True,
+            "lifecycle_rule_roundtrip": True, "automatic_age_based_lifecycle_execution": "unverified",
+            "cleanup_mode": "native_explicit_abort_of_owned_key"}
+
+
 def mc_json(binary, config, environment, *arguments, timeout=30):
     result = subprocess.run(
         [str(binary), "--config-dir", str(config), "--json", *arguments],
-        env=environment, check=True, capture_output=True, text=True, timeout=timeout,
+        env=environment, check=False, capture_output=True, text=True, timeout=timeout,
     )
+    if result.returncode:
+        # Provider diagnostics may contain signed URLs or credentials. Retain
+        # the categorical operation/exit, not arbitrary native error text.
+        raise RuntimeError(f"native S3 fixture inspection failed: {arguments[0]}, exit {result.returncode}")
     records = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
     if any(record.get("status") == "error" for record in records):
         raise RuntimeError("native S3 fixture inspection command failed")
@@ -182,12 +336,17 @@ def wait_until_ready(server, ready_url, headers, mc, config, environment, bucket
 
 
 def stop_service(server):
+    if server.poll() is not None:
+        raise RuntimeError("owned service exited before controlled shutdown")
     server.terminate()
     try:
-        server.wait(timeout=10)
+        exit_code = server.wait(timeout=10)
     except subprocess.TimeoutExpired:
         server.kill()
         server.wait(timeout=5)
+        raise RuntimeError("owned service exceeded graceful shutdown; forced cleanup completed")
+    if exit_code != 0:
+        raise RuntimeError(f"owned service graceful shutdown had nonzero exit {exit_code}")
 
 
 def example_checks(environment, cargo):
@@ -217,11 +376,22 @@ def main():
     parser.add_argument("--cargo", default="cargo")
     parser.add_argument("--suite", choices=("service", "full"), default="full")
     parser.add_argument("--service", choices=("garage", "minio"), default="garage")
+    parser.add_argument("--all-features", action="store_true", help="reuse the workspace all-feature graph; default keeps the isolated S3 graph")
+    parser.add_argument("--output", type=Path, default=ROOT / "target/object-storage-acceptance", help="new or empty retained log/report directory")
     args = parser.parse_args()
     if not args.allow_write:
         parser.error("--allow-write is required for isolated service writes")
+    if sys.flags.optimize or "PYTHONOPTIMIZE" in os.environ:
+        parser.error("Python assertions must be enabled: remove PYTHONOPTIMIZE and do not use -O/-OO")
     if platform.system() != "Linux" or platform.machine() not in ("x86_64", "amd64"):
         parser.error("the pinned service fixture currently supports Linux x86-64 only")
+    output = args.output.resolve()
+    if output.exists() and (not output.is_dir() or any(output.iterdir())):
+        parser.error("--output must be new or empty; prior evidence is never overwritten")
+    output.mkdir(parents=True, exist_ok=True)
+    report = {"ok": False, "suite": args.suite, "service": args.service, "all_features": args.all_features}
+    report_path = output / "report.json"
+    report_path.write_text(json.dumps(report, indent=2) + "\n")
 
     binary = verified_binary(args.tools_dir, args.service)
     mc = verified_binary(args.tools_dir, "mc")
@@ -234,7 +404,7 @@ def main():
         bucket = "apikit-test-" + secrets.token_hex(12)
         environment = os.environ.copy()
         for key in list(environment):
-            if key.startswith(("MINIO_", "GARAGE_", "MC_HOST_")):
+            if key.startswith(("MINIO_", "GARAGE_", "MC_HOST_", "APIKIT_S3_DEATH_")):
                 environment.pop(key)
         for key in ("APIKIT_S3_SESSION_TOKEN", "AWS_SESSION_TOKEN", "MINIO_CONFIG_ENV_FILE"):
             environment.pop(key, None)
@@ -253,6 +423,7 @@ def main():
             "MC_HOST_apikit": f"http://{urllib.parse.quote(access)}:{urllib.parse.quote(secret)}@{endpoint.removeprefix('http://')}",
         })
         config = fixture / "mc-config"
+        test_binary = service_test_binary(args.cargo, environment, output, args.all_features)
         with (fixture / "server.log").open("wb") as log:
             server = subprocess.Popen(
                 command, cwd=fixture, env=environment, stdout=log, stderr=subprocess.STDOUT,
@@ -273,20 +444,42 @@ def main():
                 if args.service == "minio":
                     mc_json(mc, config, environment, "mb", "apikit/" + bucket)
                 print(f"Started pinned {args.service} with a new isolated loopback bucket", flush=True)
-                run(
-                    [args.cargo, "test", "--locked", "-p", "apikit", "--no-default-features",
-                     "--features", "object-storage-s3", "--test", "object_storage_s3", "--", "--ignored"],
-                    environment,
+                service_result = logged_run(
+                    [test_binary, "--ignored", "--skip", DEATH_TEST, "--test-threads=1"],
+                    environment, output, "service-tests.log", 120,
                 )
+                report["service_tests_passed"] = check_native_service_tests(service_result)
                 if args.suite == "full":
                     example_checks(environment, args.cargo)
+                report["process_death"] = process_death_checks(
+                    test_binary, mc, config, environment, fixture, output, bucket,
+                )
                 incomplete = mc_json(mc, config, environment, "ls", "--incomplete", "--recursive", "apikit/" + bucket)
                 objects = mc_json(mc, config, environment, "ls", "--recursive", "apikit/" + bucket)
                 if incomplete or objects:
                     raise RuntimeError(f"fixture cleanup incomplete: {len(incomplete)} multipart entries, {len(objects)} objects")
-                print(json.dumps({"suite": args.suite, "service": args.service, "incomplete_uploads": 0, "objects_after_cleanup": 0}), flush=True)
+                report.update(incomplete_uploads=0, objects_after_cleanup=0, ok=True)
+            except BaseException as error:
+                report.update(ok=False, error=f"{type(error).__name__}: {error}")
+                raise
             finally:
-                stop_service(server)
+                try:
+                    stop_service(server)
+                    report["service_stopped"] = server.poll() is not None
+                    report["service_exit_code"] = server.returncode
+                except BaseException as error:
+                    report.update(ok=False, cleanup_error=f"{type(error).__name__}: {error}")
+                    raise
+                finally:
+                    log.flush()
+                    detail = (fixture / "server.log").read_text(errors="replace")
+                    for value in (access, secret, environment["APIKIT_OBJECT_KEY"], *native_secrets):
+                        detail = detail.replace(value, "[REDACTED]")
+                    (output / "server.log").write_text(detail)
+                    report_path.write_text(json.dumps(report, indent=2) + "\n")
+    report["temporary_data_removed"] = not fixture.exists()
+    report_path.write_text(json.dumps(report, indent=2) + "\n")
+    print(json.dumps(report), flush=True)
 
 
 if __name__ == "__main__":
