@@ -107,6 +107,33 @@ pass a verified tenant principal. S3 presigned access is GET-only. The dedicated
 disposable-service runner owns its loopback server and requires write opt-in;
 static discovery and unprobed startup are not backend verification.
 
+## Post-PR-38 public APIs for repeated consumer work
+
+The [ADR 0033](adr/0033-consumer-cost-and-productivity-experiments.md) additions build on main
+`88d72022b2ab9764522ee0535f8651936162c27e`. Existing macro, builder and native
+entry points remain supported. Choose the relevant helper before creating an
+application-owned duplicate:
+
+| Repeated work | Public API | Boundary to keep explicit |
+|---|---|---|
+| Recreating a contract to add a query/body schema | `endpoint.map_contract(|contract| contract.query(schema))` or `.request_json(schema)` within that closure | Extend the supplied contract to retain its metadata; handler behavior, access, policy and typed headers stay explicit. No optional feature is needed for manual JSON schemas; typed schema generation uses `macros`. |
+| Mapping the installed operation's cancellation/deadline in each HTTP handler | `operation.run(future).await?` with `ApiResult` | `core::OperationError` maps to the existing safe request categories. Map the future's inner domain error separately; retain the original context and do not create a new standalone budget. |
+| Repeating SQL infrastructure/unknown-outcome matches | `error.into_api_error(map_domain)` on `TransactionError<E>` | Requires an enabled SQL driver. Only a confirmed `Body(E)` invokes the domain callback; SQL failures and unknown commit/rollback remain separate. Native matches and custom mappings remain available. |
+| Supplying the same Redis name in a constructor and dependency edge | `RedisCoordinationResource::new(...).acknowledge_noeviction().into_spec(&key)` | Requires `cache-redis` and `traffic`; register the native Redis resource separately. Review the noeviction deployment explicitly. Spec construction starts no I/O. |
+
+The [composition guide](COMPOSITION.md#post-pr-38-consumer-composition-adr-0033)
+contains self-contained builder examples. [Data/cache](DATA-CACHE.md#http-error-bridges-after-pr-38-adr-0033)
+lists the exact SQL categories, including the separate migration-uncertainty
+response. The SQLite reference drops its local `operation_unavailable` mapper
+in favor of the existing runtime request categories; that adoption does not
+change the error policy of other existing applications.
+
+These HTTP mappings do not replace native Tonic statuses, job retry decisions,
+event delivery results or outbox acknowledgements. Follow each module's guide
+and keep its existing task/resource owner. A shorter source file or smaller
+discovery response does not measure development time or model token consumption;
+use the independent trial requirements in [DEVELOPER-PRODUCTIVITY](DEVELOPER-PRODUCTIVITY.md).
+
 ## Discover, check, change, verify
 
 Build once with the existing launcher or Cargo, then reuse the emitted binary:

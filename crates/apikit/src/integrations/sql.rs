@@ -562,6 +562,40 @@ pub enum SqlError {
     MigrationUnconfirmed,
 }
 
+/// Safe HTTP categories for native SQL infrastructure failures. In particular,
+/// an uncertain commit or rollback never becomes a domain rejection or an
+/// instruction to retry. Applications may still provide a different explicit
+/// mapping instead of using this conversion.
+impl From<SqlError> for crate::ApiError {
+    fn from(error: SqlError) -> Self {
+        use axum::http::StatusCode;
+        let (status, code, detail) = match error {
+            SqlError::Budget(_) => (
+                StatusCode::GATEWAY_TIMEOUT,
+                "database_deadline",
+                "Database operation exceeded its request budget.",
+            ),
+            SqlError::CommitOutcomeUnknown | SqlError::RollbackUnconfirmed => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "transaction_outcome_unknown",
+                "The transaction outcome needs authoritative reconciliation; do not repeat the mutation with a new key.",
+            ),
+            #[cfg(feature = "sql-migrate")]
+            SqlError::MigrationUnconfirmed => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "migration_outcome_unknown",
+                "The migration outcome needs authoritative inspection of the migration ledger.",
+            ),
+            SqlError::Driver => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "dependency_unavailable",
+                "A required dependency is unavailable.",
+            ),
+        };
+        Self::new(status, code, detail)
+    }
+}
+
 /// The body receives a native connection borrowed from the transaction.
 /// Do not issue transaction-control SQL or implicit-commit DDL in the body.
 pub type TransactionFuture<'a, T, E = SqlError> =
@@ -573,6 +607,19 @@ pub type TransactionFuture<'a, T, E = SqlError> =
 pub enum TransactionError<E> {
     Body(E),
     Sql(SqlError),
+}
+
+impl<E> TransactionError<E> {
+    /// Apply the application's domain policy only to a confirmed body error.
+    /// The typed transaction helper releases `Body` only after rollback was
+    /// confirmed; infrastructure and uncertain outcomes retain their separate,
+    /// safe HTTP categories. No formatting or trait bound on `E` is required.
+    pub fn into_api_error(self, map_body: impl FnOnce(E) -> crate::ApiError) -> crate::ApiError {
+        match self {
+            Self::Body(error) => map_body(error),
+            Self::Sql(error) => error.into(),
+        }
+    }
 }
 
 impl<E> fmt::Debug for TransactionError<E> {

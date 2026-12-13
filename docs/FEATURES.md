@@ -1,5 +1,76 @@
 # Feature inventory
 
+## Current integration and planned evolution
+
+[PRs #39–#41](INTEGRATION-PRS-39-40-41.md) combine the implemented changes below.
+Integration also checks the original CLI deadline during SDK manifest/spec
+finalization and publication; a late successful rename reports
+`sdk_published_after_deadline` and retains the complete output. Candidate tests
+and outstanding acceptance remain in [VERIFICATION](../VERIFICATION.md).
+
+[ADR 0035](adr/0035-product-evolution-and-data-flows.md) is the next product
+direction, not an implementation announcement. Typed module/context redesign,
+complete provider/session flows, managed WS binary and coherent HTTP byte
+contracts, compression and payload encryption remain **planned**. Current
+HTTP body/storage streams and four native gRPC forms are implemented within
+their existing limits; SSE is text and managed WS currently accepts JSON text.
+No new Cargo feature, default dependency or runtime transform is enabled by
+the roadmap change.
+
+## Verified performance gaps after PR #38 (ADR 0032)
+
+Ready operations avoid registering unused timer/cancellation waiters; pending
+work keeps its original pinned future, deadline and cancellation. Public
+requests no longer carry the largest inactive auth/traffic/schema future state.
+Health, job and event workers install their private entry point only through
+the existing explicit builders. Fallback and cleanup code share concrete types
+without changing their policies or owners. PostgreSQL new-event insert and
+quota accounting share one statement inside the existing business transaction;
+namespace serialization and the post-lock duplicate snapshot remain separate.
+
+No public feature or dependency is added. [ADR 0032](adr/0032-verified-performance-gaps.md),
+[performance evidence](performance/verified-gaps-pr38/README.md) and the
+[target inventory](verification/verified-gaps-pr38-targets.json) distinguish
+verified behavior from numerical targets that remain open.
+
+## Production reliability after PR #38 (ADR 0034)
+
+The CLI's private semantic classifiers retain report-v1/error behavior without
+making their unit tests depend on filesystem/process timing. An expired command
+budget now prevents another child from starting or late collected output from
+being accepted; the existing deadline/output limits and actual native
+compatibility gate remain enforced. Native WebSocket write timeouts retain
+their terminal `Backpressure` reason through escaped connection contexts.
+
+New owned HTTPS rotation/revocation, actual application/outbox-worker process
+death and durable receiver reconciliation, native S3 orphan-state, encrypted
+WS/SSE/gRPC and independent-process network-soak acceptance reuse the existing
+public extension points and runtime owners. They add no runtime integration,
+default feature, dependency, storage format or automatic cleanup/retry behavior.
+[ADR 0034](adr/0034-production-acceptance-recovery.md) records exact boundaries;
+the [production matrix](PRODUCTION-READINESS.md) and [verification ledger](../VERIFICATION.md)
+keep fixture evidence, deployment acceptance and release authority separate.
+
+## Consumer cost and independent task experiments (ADR 0033)
+
+`Endpoint::map_contract` extends the existing canonical contract without
+repeating operation/response metadata. `RedisCoordinationResource::into_spec`
+records the adapter's actual Redis dependency with native handle typing and
+retains explicit noeviction acknowledgement. `OperationError` and `SqlError`
+gain safe HTTP conversions; `TransactionError::into_api_error` retains explicit
+domain mapping and conservative unknown-outcome precedence. Original manual
+APIs, feature gates, native handles and lifecycle owners remain available.
+
+The SQLite and enterprise references consume these APIs, with unchanged domain,
+comparator and configuration inputs. Both meet the independent 20% source
+arithmetic target, including authored configuration; this is not measured
+human/agent task productivity or whole-product equivalence. Versioned independent
+maintenance tasks, frozen executable acceptance and a stdlib experiment recorder
+support reproducible trials with missing telemetry kept unknown.
+[Decision](adr/0033-consumer-cost-and-productivity-experiments.md),
+[usage](COMPOSITION.md), [source results and limits](DEVELOPER-PRODUCTIVITY.md),
+[experiment protocol](../examples/developer-productivity/experiments/README.md).
+
 ## Combined PR #35 / #36 / #37 integration
 
 The ergonomic typed APIs, shared immutable runtime state and production

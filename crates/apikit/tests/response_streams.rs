@@ -424,6 +424,100 @@ async fn ready_producer_cancellation_cannot_emit_a_frame_or_record_success() {
     running.shutdown().await.unwrap();
 }
 
+struct CancellingPendingBody {
+    cancellation: RequestCancellation,
+    metrics: Metrics,
+    dropped_with_lease: Arc<AtomicBool>,
+}
+
+impl HttpBody for CancellingPendingBody {
+    type Data = Bytes;
+    type Error = std::io::Error;
+
+    fn poll_frame(
+        self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, Self::Error>>> {
+        self.cancellation.cancel();
+        // No producer wake: cancellation occurs before the managed body has
+        // registered its lazy waiters, so its same-poll recheck must observe it.
+        Poll::Pending
+    }
+}
+
+impl Drop for CancellingPendingBody {
+    fn drop(&mut self) {
+        let active = self
+            .metrics
+            .operation(OperationKind::Inbound, "GET /pending-cancel")
+            .unwrap()
+            .snapshot()
+            .active;
+        self.dropped_with_lease.store(active == 1, Ordering::SeqCst);
+    }
+}
+
+#[tokio::test]
+async fn cancellation_inside_first_pending_poll_drops_producer_before_releasing_lease() {
+    let metrics = Metrics::new(16).unwrap();
+    let dropped_with_lease = Arc::new(AtomicBool::new(false));
+    let running = Api::new("pending-cancel")
+        .metrics(metrics.clone())
+        .config(Config {
+            max_concurrent_requests: 1,
+            ..Config::default()
+        })
+        .route(
+            Endpoint::new(HttpMethod::Get, "/pending-cancel", Access::Public, 200),
+            {
+                let metrics = metrics.clone();
+                let dropped_with_lease = dropped_with_lease.clone();
+                move |Extension(cancellation): Extension<RequestCancellation>| {
+                    let metrics = metrics.clone();
+                    let dropped_with_lease = dropped_with_lease.clone();
+                    async move {
+                        Body::new(CancellingPendingBody {
+                            cancellation,
+                            metrics,
+                            dropped_with_lease,
+                        })
+                    }
+                }
+            },
+        )
+        .route(
+            Endpoint::new(HttpMethod::Get, "/resumed", Access::Public, 204),
+            || async { StatusCode::NO_CONTENT },
+        )
+        .build()
+        .await
+        .unwrap();
+    let mut body = send(&running.router(), "GET", "/pending-cancel")
+        .await
+        .into_body();
+    let first = poll_fn(|cx| Poll::Ready(Pin::new(&mut body).poll_frame(cx))).await;
+    assert!(matches!(first, Poll::Ready(Some(Err(_)))));
+    assert!(dropped_with_lease.load(Ordering::SeqCst));
+    assert!(poll_fn(|cx| Pin::new(&mut body).poll_frame(cx))
+        .await
+        .is_none());
+    let snapshot = metrics
+        .operation(OperationKind::Inbound, "GET /pending-cancel")
+        .unwrap()
+        .snapshot();
+    assert_eq!(
+        (snapshot.started, snapshot.completed, snapshot.active),
+        (1, 1, 0)
+    );
+    assert_eq!(snapshot.outcome_count(OperationOutcome::Cancelled), 1);
+    assert_eq!(snapshot.outcome_count(OperationOutcome::Success), 0);
+    assert_eq!(
+        send(&running.router(), "GET", "/resumed").await.status(),
+        StatusCode::NO_CONTENT
+    );
+    running.shutdown().await.unwrap();
+}
+
 #[tokio::test]
 async fn head_keeps_native_content_length_and_releases_without_body_polling() {
     let metrics = Metrics::new(16).unwrap();

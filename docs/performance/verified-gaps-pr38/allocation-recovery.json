@@ -1,0 +1,2031 @@
+{
+  "schema_version": 1,
+  "contract": "apikit-allocation-conversation-recovery-v1",
+  "reconstructed_on": "2026-12-13",
+  "repository": "ugur-murat-alt/ApiKit",
+  "recovery_status": {
+    "basis": "Previously observed tool outputs and conversation record; no new measurements, executor access, bootstrap or reclassification",
+    "original_raw_currently_accessible": false,
+    "evidence_delivery_complete": false,
+    "original_summary_restored": false,
+    "original_full_trial_archive_restored": false,
+    "production_acceptance": "unverified",
+    "warning": "This is a new recovery document, not the original135046-byte summary or58117-byte attribution. Local execution environment went offline before evidence publication. Original bytes, full trials, logs and complete stack hashes cannot currently be supplied."
+  },
+  "source": {
+    "revision": "302cfb063aa7a09c63cb8f5f836a00b42d31b2e4",
+    "product_source_sha256": "9e13a90855cc4f40a7fa53f2f89e9cbc31b977ae6b54ec91a7f759fde709a4c8"
+  },
+  "baseline": {
+    "revision": "88d72022b2ab9764522ee0535f8651936162c27e",
+    "product_source_sha256": "70e8913f868b17aaa5942aaa2cc96d45be47f335412d18e318cd57cf7dc48982"
+  },
+  "measurement_plan": {
+    "N": 500,
+    "two_N": 1000,
+    "fixed_warmup_requests_per_process": 100,
+    "independent_trials_per_scenario_variant": 6,
+    "bootstrap_resamples": 10000,
+    "bootstrap_seed": 1729,
+    "confidence": 0.95,
+    "ordering": "Balanced scenario/variant rotation; alternating N/2N order; ordinary HTTP/Outbox finished before these isolated instrumented cohorts",
+    "public": {
+      "scenarios": 5,
+      "variants": 3,
+      "independent_pairs": 90,
+      "dhat_processes": 180
+    },
+    "active": {
+      "scenarios": 4,
+      "variants": 3,
+      "independent_pairs": 72,
+      "dhat_processes": 144
+    },
+    "all_unused_prior": {
+      "scenarios": 1,
+      "variants": 2,
+      "independent_pairs": 12,
+      "dhat_processes": 24
+    },
+    "total_dhat_processes": 348,
+    "previously_observed_dhat_failures": 0,
+    "failed_trial_replacements": 0,
+    "instrument": "valgrind-3.24.0",
+    "rustc": "1.100.1",
+    "profile": "release opt-level3 debug1; same build/profile/lock/fixture guards",
+    "active_features": "auth-api-key,cache-memory,sqlite,schema-validation",
+    "timing_claim": "None from DHAT wall/CPU time"
+  },
+  "scenarios": [
+    {
+      "path": "/plaintext",
+      "resources": 0,
+      "cohort": "public",
+      "trials_per_variant": 6,
+      "medians": {
+        "raw": {
+          "allocation_count_per_request": 42,
+          "allocated_bytes_per_request": 11885
+        },
+        "base": {
+          "allocation_count_per_request": 35,
+          "allocated_bytes_per_request": 15759
+        },
+        "head": {
+          "allocation_count_per_request": 35,
+          "allocated_bytes_per_request": 15543
+        }
+      },
+      "head_over_raw": {
+        "lane": "runtime_overhead",
+        "allocation_count": {
+          "median_percent_change": -16.6666667,
+          "ci_percent": [
+            -16.6666667,
+            -16.6666667
+          ],
+          "confidence": 0.95,
+          "precision": "rounded_retained_conversation_summary",
+          "method": "Previously observed trial-paired percentile bootstrap; not recalculated during recovery"
+        },
+        "allocated_bytes": null,
+        "previously_observed_count_primary": {
+          "threshold_percent": 15,
+          "inclusive": true,
+          "status": "met"
+        },
+        "previously_observed_count_advanced": {
+          "threshold_percent": 5,
+          "inclusive": true,
+          "status": "met"
+        }
+      },
+      "head_over_base": {
+        "lane": "apikit_revision_regression",
+        "allocation_count": {
+          "median_percent_change": 0,
+          "ci_percent": [
+            0,
+            0
+          ],
+          "confidence": 0.95,
+          "precision": "retained_tool_output",
+          "method": "Previously observed trial-paired percentile bootstrap; not recalculated during recovery"
+        },
+        "allocated_bytes": null,
+        "primary_status": "not_applicable",
+        "advanced_status": "not_applicable"
+      },
+      "recovery_limit": "Original per-trial points and original evaluator dictionaries are not restored by this transcription."
+    },
+    {
+      "path": "/json",
+      "resources": 0,
+      "cohort": "public",
+      "trials_per_variant": 6,
+      "medians": {
+        "raw": {
+          "allocation_count_per_request": 46,
+          "allocated_bytes_per_request": 12073
+        },
+        "base": {
+          "allocation_count_per_request": 39,
+          "allocated_bytes_per_request": 15947
+        },
+        "head": {
+          "allocation_count_per_request": 39,
+          "allocated_bytes_per_request": 15731
+        }
+      },
+      "head_over_raw": {
+        "lane": "runtime_overhead",
+        "allocation_count": {
+          "median_percent_change": -15.2173913,
+          "ci_percent": [
+            -15.2173913,
+            -15.2173913
+          ],
+          "confidence": 0.95,
+          "precision": "rounded_retained_conversation_summary",
+          "method": "Previously observed trial-paired percentile bootstrap; not recalculated during recovery"
+        },
+        "allocated_bytes": null,
+        "previously_observed_count_primary": {
+          "threshold_percent": 15,
+          "inclusive": true,
+          "status": "met"
+        },
+        "previously_observed_count_advanced": {
+          "threshold_percent": 5,
+          "inclusive": true,
+          "status": "met"
+        }
+      },
+      "head_over_base": {
+        "lane": "apikit_revision_regression",
+        "allocation_count": {
+          "median_percent_change": 0,
+          "ci_percent": [
+            0,
+            0
+          ],
+          "confidence": 0.95,
+          "precision": "retained_tool_output",
+          "method": "Previously observed trial-paired percentile bootstrap; not recalculated during recovery"
+        },
+        "allocated_bytes": null,
+        "primary_status": "not_applicable",
+        "advanced_status": "not_applicable"
+      },
+      "recovery_limit": "Original per-trial points and original evaluator dictionaries are not restored by this transcription."
+    },
+    {
+      "path": "/echo",
+      "resources": 0,
+      "cohort": "public",
+      "trials_per_variant": 6,
+      "medians": {
+        "raw": {
+          "allocation_count_per_request": 57,
+          "allocated_bytes_per_request": 13385
+        },
+        "base": {
+          "allocation_count_per_request": 50.002,
+          "allocated_bytes_per_request": 17267.232
+        },
+        "head": {
+          "allocation_count_per_request": 50,
+          "allocated_bytes_per_request": 17043
+        }
+      },
+      "head_over_raw": {
+        "lane": "runtime_overhead",
+        "allocation_count": {
+          "median_percent_change": -12.2688185,
+          "ci_percent": [
+            -12.3145365,
+            -12.2368421
+          ],
+          "confidence": 0.95,
+          "precision": "rounded_retained_conversation_summary",
+          "method": "Previously observed trial-paired percentile bootstrap; not recalculated during recovery"
+        },
+        "allocated_bytes": null,
+        "previously_observed_count_primary": {
+          "threshold_percent": 15,
+          "inclusive": true,
+          "status": "met"
+        },
+        "previously_observed_count_advanced": {
+          "threshold_percent": 5,
+          "inclusive": true,
+          "status": "met"
+        }
+      },
+      "head_over_base": {
+        "lane": "apikit_revision_regression",
+        "allocation_count": {
+          "median_percent_change": 0.0040003,
+          "ci_percent": [
+            -0.0119987,
+            0.0299938
+          ],
+          "confidence": 0.95,
+          "precision": "rounded_retained_conversation_summary",
+          "method": "Previously observed trial-paired percentile bootstrap; not recalculated during recovery"
+        },
+        "allocated_bytes": null,
+        "primary_status": "not_applicable",
+        "advanced_status": "not_applicable"
+      },
+      "recovery_limit": "Original per-trial points and original evaluator dictionaries are not restored by this transcription."
+    },
+    {
+      "path": "/resources",
+      "resources": 0,
+      "cohort": "public",
+      "trials_per_variant": 6,
+      "medians": {
+        "raw": {
+          "allocation_count_per_request": 46,
+          "allocated_bytes_per_request": 13096
+        },
+        "base": {
+          "allocation_count_per_request": 39,
+          "allocated_bytes_per_request": 16970
+        },
+        "head": {
+          "allocation_count_per_request": 39,
+          "allocated_bytes_per_request": 16754
+        }
+      },
+      "head_over_raw": {
+        "lane": "runtime_overhead",
+        "allocation_count": {
+          "median_percent_change": -15.2173913,
+          "ci_percent": [
+            -15.2173913,
+            -15.2173913
+          ],
+          "confidence": 0.95,
+          "precision": "rounded_retained_conversation_summary",
+          "method": "Previously observed trial-paired percentile bootstrap; not recalculated during recovery"
+        },
+        "allocated_bytes": null,
+        "previously_observed_count_primary": {
+          "threshold_percent": 15,
+          "inclusive": true,
+          "status": "met"
+        },
+        "previously_observed_count_advanced": {
+          "threshold_percent": 5,
+          "inclusive": true,
+          "status": "met"
+        }
+      },
+      "head_over_base": {
+        "lane": "apikit_revision_regression",
+        "allocation_count": {
+          "median_percent_change": 0,
+          "ci_percent": [
+            0,
+            0
+          ],
+          "confidence": 0.95,
+          "precision": "retained_tool_output",
+          "method": "Previously observed trial-paired percentile bootstrap; not recalculated during recovery"
+        },
+        "allocated_bytes": null,
+        "primary_status": "not_applicable",
+        "advanced_status": "not_applicable"
+      },
+      "recovery_limit": "Original per-trial points and original evaluator dictionaries are not restored by this transcription."
+    },
+    {
+      "path": "/resources",
+      "resources": 32,
+      "cohort": "public",
+      "trials_per_variant": 6,
+      "medians": {
+        "raw": {
+          "allocation_count_per_request": 46,
+          "allocated_bytes_per_request": 13096
+        },
+        "base": {
+          "allocation_count_per_request": 39,
+          "allocated_bytes_per_request": 16970
+        },
+        "head": {
+          "allocation_count_per_request": 39,
+          "allocated_bytes_per_request": 16754
+        }
+      },
+      "head_over_raw": {
+        "lane": "runtime_overhead",
+        "allocation_count": {
+          "median_percent_change": -15.2173913,
+          "ci_percent": [
+            -15.2173913,
+            -15.2173913
+          ],
+          "confidence": 0.95,
+          "precision": "rounded_retained_conversation_summary",
+          "method": "Previously observed trial-paired percentile bootstrap; not recalculated during recovery"
+        },
+        "allocated_bytes": null,
+        "previously_observed_count_primary": {
+          "threshold_percent": 15,
+          "inclusive": true,
+          "status": "met"
+        },
+        "previously_observed_count_advanced": {
+          "threshold_percent": 5,
+          "inclusive": true,
+          "status": "met"
+        }
+      },
+      "head_over_base": {
+        "lane": "apikit_revision_regression",
+        "allocation_count": {
+          "median_percent_change": 0,
+          "ci_percent": [
+            0,
+            0
+          ],
+          "confidence": 0.95,
+          "precision": "retained_tool_output",
+          "method": "Previously observed trial-paired percentile bootstrap; not recalculated during recovery"
+        },
+        "allocated_bytes": null,
+        "primary_status": "not_applicable",
+        "advanced_status": "not_applicable"
+      },
+      "recovery_limit": "Original per-trial points and original evaluator dictionaries are not restored by this transcription."
+    },
+    {
+      "path": "/auth",
+      "resources": 0,
+      "cohort": "active",
+      "trials_per_variant": 6,
+      "medians": {
+        "raw": {
+          "allocation_count_per_request": 52.998999999999995,
+          "allocated_bytes_per_request": 13271.965
+        },
+        "base": {
+          "allocation_count_per_request": 44.001000000000005,
+          "allocated_bytes_per_request": 16973.112
+        },
+        "head": {
+          "allocation_count_per_request": 47,
+          "allocated_bytes_per_request": 18293
+        }
+      },
+      "head_over_raw": {
+        "lane": "runtime_overhead",
+        "allocation_count": {
+          "median_percent_change": -11.320968324187387,
+          "ci_percent": [
+            -11.333320866250613,
+            -11.302313294841305
+          ],
+          "confidence": 0.95,
+          "precision": "retained_tool_output",
+          "method": "Previously observed trial-paired percentile bootstrap; not recalculated during recovery"
+        },
+        "allocated_bytes": {
+          "median_percent_change": 37.839906839131345,
+          "ci_percent": [
+            37.777467322791296,
+            37.92536041118622
+          ],
+          "confidence": 0.95,
+          "precision": "retained_tool_output",
+          "method": "Previously observed trial-paired percentile bootstrap; not recalculated during recovery"
+        },
+        "previously_observed_count_primary": {
+          "threshold_percent": 15,
+          "inclusive": true,
+          "status": "met"
+        },
+        "previously_observed_count_advanced": {
+          "threshold_percent": 5,
+          "inclusive": true,
+          "status": "met"
+        }
+      },
+      "head_over_base": {
+        "lane": "apikit_revision_regression",
+        "allocation_count": {
+          "median_percent_change": 6.8175620961478,
+          "ci_percent": [
+            6.799381930558068,
+            6.824999704183887
+          ],
+          "confidence": 0.95,
+          "precision": "retained_tool_output",
+          "method": "Previously observed trial-paired percentile bootstrap; not recalculated during recovery"
+        },
+        "allocated_bytes": {
+          "median_percent_change": 7.773634122055018,
+          "ci_percent": [
+            7.697257507615795,
+            7.814524278384605
+          ],
+          "confidence": 0.95,
+          "precision": "retained_tool_output",
+          "method": "Previously observed trial-paired percentile bootstrap; not recalculated during recovery"
+        },
+        "primary_status": "not_applicable",
+        "advanced_status": "not_applicable"
+      },
+      "recovery_limit": "Original per-trial points and original evaluator dictionaries are not restored by this transcription."
+    },
+    {
+      "path": "/cache",
+      "resources": 0,
+      "cohort": "active",
+      "trials_per_variant": 6,
+      "medians": {
+        "raw": {
+          "allocation_count_per_request": 46.08,
+          "allocated_bytes_per_request": 14056.478
+        },
+        "base": {
+          "allocation_count_per_request": 37.08,
+          "allocated_bytes_per_request": 17964.744
+        },
+        "head": {
+          "allocation_count_per_request": 39.08,
+          "allocated_bytes_per_request": 18938.76
+        }
+      },
+      "head_over_raw": {
+        "lane": "runtime_overhead",
+        "allocation_count": {
+          "median_percent_change": -15.19097206245889,
+          "ci_percent": [
+            -15.198003470730555,
+            -15.184268522586063
+          ],
+          "confidence": 0.95,
+          "precision": "retained_tool_output",
+          "method": "Previously observed trial-paired percentile bootstrap; not recalculated during recovery"
+        },
+        "allocated_bytes": {
+          "median_percent_change": 34.732001231371335,
+          "ci_percent": [
+            34.70435743089992,
+            34.75222464991094
+          ],
+          "confidence": 0.95,
+          "precision": "retained_tool_output",
+          "method": "Previously observed trial-paired percentile bootstrap; not recalculated during recovery"
+        },
+        "previously_observed_count_primary": {
+          "threshold_percent": 15,
+          "inclusive": true,
+          "status": "met"
+        },
+        "previously_observed_count_advanced": {
+          "threshold_percent": 5,
+          "inclusive": true,
+          "status": "met"
+        }
+      },
+      "head_over_base": {
+        "lane": "apikit_revision_regression",
+        "allocation_count": {
+          "median_percent_change": 5.396440129449842,
+          "ci_percent": [
+            5.37982357005694,
+            5.399428232374981
+          ],
+          "confidence": 0.95,
+          "precision": "retained_tool_output",
+          "method": "Previously observed trial-paired percentile bootstrap; not recalculated during recovery"
+        },
+        "allocated_bytes": {
+          "median_percent_change": 5.413132834612167,
+          "ci_percent": [
+            5.3966613905569005,
+            5.446407161673383
+          ],
+          "confidence": 0.95,
+          "precision": "retained_tool_output",
+          "method": "Previously observed trial-paired percentile bootstrap; not recalculated during recovery"
+        },
+        "primary_status": "not_applicable",
+        "advanced_status": "not_applicable"
+      },
+      "recovery_limit": "Original per-trial points and original evaluator dictionaries are not restored by this transcription."
+    },
+    {
+      "path": "/sql",
+      "resources": 0,
+      "cohort": "active",
+      "trials_per_variant": 6,
+      "medians": {
+        "raw": {
+          "allocation_count_per_request": 61.18,
+          "allocated_bytes_per_request": 22576.131
+        },
+        "base": {
+          "allocation_count_per_request": 52.528000000000006,
+          "allocated_bytes_per_request": 29485.792
+        },
+        "head": {
+          "allocation_count_per_request": 54.146,
+          "allocated_bytes_per_request": 30441.04
+        }
+      },
+      "head_over_raw": {
+        "lane": "runtime_overhead",
+        "allocation_count": {
+          "median_percent_change": -11.501294310493748,
+          "ci_percent": [
+            -11.99638081894685,
+            -10.88935444074195
+          ],
+          "confidence": 0.95,
+          "precision": "retained_tool_output",
+          "method": "Previously observed trial-paired percentile bootstrap; not recalculated during recovery"
+        },
+        "allocated_bytes": {
+          "median_percent_change": 34.88603936221062,
+          "ci_percent": [
+            34.69378348958956,
+            34.929056462921594
+          ],
+          "confidence": 0.95,
+          "precision": "retained_tool_output",
+          "method": "Previously observed trial-paired percentile bootstrap; not recalculated during recovery"
+        },
+        "previously_observed_count_primary": {
+          "threshold_percent": 15,
+          "inclusive": true,
+          "status": "met"
+        },
+        "previously_observed_count_advanced": {
+          "threshold_percent": 5,
+          "inclusive": true,
+          "status": "met"
+        }
+      },
+      "head_over_base": {
+        "lane": "apikit_revision_regression",
+        "allocation_count": {
+          "median_percent_change": 2.891329310738333,
+          "ci_percent": [
+            1.8469390448001333,
+            4.6356645364943
+          ],
+          "confidence": 0.95,
+          "precision": "retained_tool_output",
+          "method": "Previously observed trial-paired percentile bootstrap; not recalculated during recovery"
+        },
+        "allocated_bytes": {
+          "median_percent_change": 3.14500234416365,
+          "ci_percent": [
+            2.962677331511643,
+            3.473291437016801
+          ],
+          "confidence": 0.95,
+          "precision": "retained_tool_output",
+          "method": "Previously observed trial-paired percentile bootstrap; not recalculated during recovery"
+        },
+        "primary_status": "not_applicable",
+        "advanced_status": "not_applicable"
+      },
+      "recovery_limit": "Original per-trial points and original evaluator dictionaries are not restored by this transcription."
+    },
+    {
+      "path": "/schema",
+      "resources": 0,
+      "cohort": "active",
+      "trials_per_variant": 6,
+      "medians": {
+        "raw": {
+          "allocation_count_per_request": 95.001,
+          "allocated_bytes_per_request": 18110.595
+        },
+        "base": {
+          "allocation_count_per_request": 68.004,
+          "allocated_bytes_per_request": 19779.095999999998
+        },
+        "head": {
+          "allocation_count_per_request": 70.00999999999999,
+          "allocated_bytes_per_request": 20744.055999999997
+        }
+      },
+      "head_over_raw": {
+        "lane": "runtime_overhead",
+        "allocation_count": {
+          "median_percent_change": -26.306038831315462,
+          "ci_percent": [
+            -26.316398416046326,
+            -26.259703776471248
+          ],
+          "confidence": 0.95,
+          "precision": "retained_tool_output",
+          "method": "Previously observed trial-paired percentile bootstrap; not recalculated during recovery"
+        },
+        "allocated_bytes": {
+          "median_percent_change": 14.719981673590997,
+          "ci_percent": [
+            14.196457703981347,
+            15.85316078188782
+          ],
+          "confidence": 0.95,
+          "precision": "retained_tool_output",
+          "method": "Previously observed trial-paired percentile bootstrap; not recalculated during recovery"
+        },
+        "previously_observed_count_primary": {
+          "threshold_percent": 15,
+          "inclusive": true,
+          "status": "met"
+        },
+        "previously_observed_count_advanced": {
+          "threshold_percent": 5,
+          "inclusive": true,
+          "status": "met"
+        }
+      },
+      "head_over_base": {
+        "lane": "apikit_revision_regression",
+        "allocation_count": {
+          "median_percent_change": 2.9377211868615527,
+          "ci_percent": [
+            2.9096108911817353,
+            2.9984870739069747
+          ],
+          "confidence": 0.95,
+          "precision": "retained_tool_output",
+          "method": "Previously observed trial-paired percentile bootstrap; not recalculated during recovery"
+        },
+        "allocated_bytes": {
+          "median_percent_change": 4.732896623468774,
+          "ci_percent": [
+            4.373114047058346,
+            5.493710924238371
+          ],
+          "confidence": 0.95,
+          "precision": "retained_tool_output",
+          "method": "Previously observed trial-paired percentile bootstrap; not recalculated during recovery"
+        },
+        "primary_status": "not_applicable",
+        "advanced_status": "not_applicable"
+      },
+      "recovery_limit": "Original per-trial points and original evaluator dictionaries are not restored by this transcription."
+    }
+  ],
+  "all_unused_prior": {
+    "path": "/json",
+    "features": "all",
+    "lane": "apikit_revision_regression",
+    "trials": 6,
+    "medians": {
+      "base": {
+        "count": 39.003,
+        "bytes": 50411.087
+      },
+      "head": {
+        "count": 39,
+        "bytes": 16627
+      }
+    },
+    "allocation_count": {
+      "median_percent_change": -0.005127810684601997,
+      "ci_percent": [
+        -0.02307271612789208,
+        0
+      ],
+      "confidence": 0.95,
+      "precision": "retained_tool_output",
+      "method": "Previously observed trial-paired percentile bootstrap; not recalculated during recovery"
+    },
+    "allocated_bytes": {
+      "median_percent_change": -67.01713825360417,
+      "ci_percent": [
+        -67.01808608725113,
+        -67.01709970064773
+      ],
+      "confidence": 0.95,
+      "precision": "retained_tool_output",
+      "method": "Previously observed trial-paired percentile bootstrap; not recalculated during recovery"
+    },
+    "target_status": "not_applicable"
+  },
+  "allocation_attribution": {
+    "method": "Post-hoc direct allocator-caller regex within first12 frames; disjoint stack sets checked per observed run. These are allocator-requested Box bytes in this compiled fixture, not universal Rust size_of or RSS attribution.",
+    "original_verified_positive_groups": 51,
+    "recovered_positive_groups": [
+      {
+        "cohort": "public",
+        "path": "/plaintext",
+        "resources": 0,
+        "variant": "base",
+        "mechanism": "outer_request_future",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 4552,
+          "median": 4552,
+          "max": 4552
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "public",
+        "path": "/plaintext",
+        "resources": 0,
+        "variant": "base",
+        "mechanism": "managed_body_wrapper",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 464,
+          "median": 464,
+          "max": 464
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "public",
+        "path": "/plaintext",
+        "resources": 0,
+        "variant": "head",
+        "mechanism": "outer_request_future",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 4328,
+          "median": 4328,
+          "max": 4328
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "public",
+        "path": "/plaintext",
+        "resources": 0,
+        "variant": "head",
+        "mechanism": "managed_body_wrapper",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 472,
+          "median": 472,
+          "max": 472
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "public",
+        "path": "/json",
+        "resources": 0,
+        "variant": "base",
+        "mechanism": "outer_request_future",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 4552,
+          "median": 4552,
+          "max": 4552
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "public",
+        "path": "/json",
+        "resources": 0,
+        "variant": "base",
+        "mechanism": "managed_body_wrapper",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 464,
+          "median": 464,
+          "max": 464
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "public",
+        "path": "/json",
+        "resources": 0,
+        "variant": "head",
+        "mechanism": "outer_request_future",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 4328,
+          "median": 4328,
+          "max": 4328
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "public",
+        "path": "/json",
+        "resources": 0,
+        "variant": "head",
+        "mechanism": "managed_body_wrapper",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 472,
+          "median": 472,
+          "max": 472
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "public",
+        "path": "/echo",
+        "resources": 0,
+        "variant": "base",
+        "mechanism": "outer_request_future",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 4552,
+          "median": 4552,
+          "max": 4552
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "public",
+        "path": "/echo",
+        "resources": 0,
+        "variant": "base",
+        "mechanism": "managed_body_wrapper",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 464,
+          "median": 464,
+          "max": 464
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "public",
+        "path": "/echo",
+        "resources": 0,
+        "variant": "head",
+        "mechanism": "outer_request_future",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 4328,
+          "median": 4328,
+          "max": 4328
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "public",
+        "path": "/echo",
+        "resources": 0,
+        "variant": "head",
+        "mechanism": "managed_body_wrapper",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 472,
+          "median": 472,
+          "max": 472
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "public",
+        "path": "/resources",
+        "resources": 0,
+        "variant": "base",
+        "mechanism": "outer_request_future",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 4552,
+          "median": 4552,
+          "max": 4552
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "public",
+        "path": "/resources",
+        "resources": 0,
+        "variant": "base",
+        "mechanism": "managed_body_wrapper",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 464,
+          "median": 464,
+          "max": 464
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "public",
+        "path": "/resources",
+        "resources": 0,
+        "variant": "head",
+        "mechanism": "outer_request_future",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 4328,
+          "median": 4328,
+          "max": 4328
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "public",
+        "path": "/resources",
+        "resources": 0,
+        "variant": "head",
+        "mechanism": "managed_body_wrapper",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 472,
+          "median": 472,
+          "max": 472
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "public",
+        "path": "/resources",
+        "resources": 32,
+        "variant": "base",
+        "mechanism": "outer_request_future",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 4552,
+          "median": 4552,
+          "max": 4552
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "public",
+        "path": "/resources",
+        "resources": 32,
+        "variant": "base",
+        "mechanism": "managed_body_wrapper",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 464,
+          "median": 464,
+          "max": 464
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "public",
+        "path": "/resources",
+        "resources": 32,
+        "variant": "head",
+        "mechanism": "outer_request_future",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 4328,
+          "median": 4328,
+          "max": 4328
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "public",
+        "path": "/resources",
+        "resources": 32,
+        "variant": "head",
+        "mechanism": "managed_body_wrapper",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 472,
+          "median": 472,
+          "max": 472
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "active",
+        "path": "/auth",
+        "resources": 0,
+        "variant": "base",
+        "mechanism": "outer_request_future",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 4648,
+          "median": 4648,
+          "max": 4648
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "active",
+        "path": "/auth",
+        "resources": 0,
+        "variant": "base",
+        "mechanism": "managed_body_wrapper",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 464,
+          "median": 464,
+          "max": 464
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "active",
+        "path": "/auth",
+        "resources": 0,
+        "variant": "base",
+        "mechanism": "api_key_authenticator_future",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 424,
+          "median": 424,
+          "max": 424
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "active",
+        "path": "/auth",
+        "resources": 0,
+        "variant": "head",
+        "mechanism": "outer_request_future",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 4424,
+          "median": 4424,
+          "max": 4424
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "active",
+        "path": "/auth",
+        "resources": 0,
+        "variant": "head",
+        "mechanism": "managed_body_wrapper",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 472,
+          "median": 472,
+          "max": 472
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "active",
+        "path": "/auth",
+        "resources": 0,
+        "variant": "head",
+        "mechanism": "schema_request_future",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 728,
+          "median": 728,
+          "max": 728
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "active",
+        "path": "/auth",
+        "resources": 0,
+        "variant": "head",
+        "mechanism": "schema_response_future",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 440,
+          "median": 440,
+          "max": 440
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "active",
+        "path": "/auth",
+        "resources": 0,
+        "variant": "head",
+        "mechanism": "api_key_authenticator_future",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 448,
+          "median": 448,
+          "max": 448
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "active",
+        "path": "/auth",
+        "resources": 0,
+        "variant": "head",
+        "mechanism": "authorize_request_future",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 344,
+          "median": 344,
+          "max": 344
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "active",
+        "path": "/cache",
+        "resources": 0,
+        "variant": "base",
+        "mechanism": "outer_request_future",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 4648,
+          "median": 4648,
+          "max": 4648
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "active",
+        "path": "/cache",
+        "resources": 0,
+        "variant": "base",
+        "mechanism": "managed_body_wrapper",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 464,
+          "median": 464,
+          "max": 464
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "active",
+        "path": "/cache",
+        "resources": 0,
+        "variant": "head",
+        "mechanism": "outer_request_future",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 4424,
+          "median": 4424,
+          "max": 4424
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "active",
+        "path": "/cache",
+        "resources": 0,
+        "variant": "head",
+        "mechanism": "managed_body_wrapper",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 472,
+          "median": 472,
+          "max": 472
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "active",
+        "path": "/cache",
+        "resources": 0,
+        "variant": "head",
+        "mechanism": "schema_request_future",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 728,
+          "median": 728,
+          "max": 728
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "active",
+        "path": "/cache",
+        "resources": 0,
+        "variant": "head",
+        "mechanism": "schema_response_future",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 440,
+          "median": 440,
+          "max": 440
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "active",
+        "path": "/sql",
+        "resources": 0,
+        "variant": "base",
+        "mechanism": "outer_request_future",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 4648,
+          "median": 4648,
+          "max": 4648
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "active",
+        "path": "/sql",
+        "resources": 0,
+        "variant": "base",
+        "mechanism": "managed_body_wrapper",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 464,
+          "median": 464,
+          "max": 464
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "active",
+        "path": "/sql",
+        "resources": 0,
+        "variant": "head",
+        "mechanism": "outer_request_future",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 4424,
+          "median": 4424,
+          "max": 4424
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "active",
+        "path": "/sql",
+        "resources": 0,
+        "variant": "head",
+        "mechanism": "managed_body_wrapper",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 472,
+          "median": 472,
+          "max": 472
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "active",
+        "path": "/sql",
+        "resources": 0,
+        "variant": "head",
+        "mechanism": "schema_request_future",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 728,
+          "median": 728,
+          "max": 728
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "active",
+        "path": "/sql",
+        "resources": 0,
+        "variant": "head",
+        "mechanism": "schema_response_future",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 440,
+          "median": 440,
+          "max": 440
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "active",
+        "path": "/schema",
+        "resources": 0,
+        "variant": "base",
+        "mechanism": "outer_request_future",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 4648,
+          "median": 4648,
+          "max": 4648
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "active",
+        "path": "/schema",
+        "resources": 0,
+        "variant": "base",
+        "mechanism": "managed_body_wrapper",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 464,
+          "median": 464,
+          "max": 464
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "active",
+        "path": "/schema",
+        "resources": 0,
+        "variant": "head",
+        "mechanism": "outer_request_future",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 4424,
+          "median": 4424,
+          "max": 4424
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "active",
+        "path": "/schema",
+        "resources": 0,
+        "variant": "head",
+        "mechanism": "managed_body_wrapper",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 472,
+          "median": 472,
+          "max": 472
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "active",
+        "path": "/schema",
+        "resources": 0,
+        "variant": "head",
+        "mechanism": "schema_request_future",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 728,
+          "median": 728,
+          "max": 728
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "active",
+        "path": "/schema",
+        "resources": 0,
+        "variant": "head",
+        "mechanism": "schema_response_future",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 440,
+          "median": 440,
+          "max": 440
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "all-unused",
+        "path": "/json",
+        "resources": 0,
+        "variant": "base",
+        "mechanism": "outer_request_future",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 38984,
+          "median": 38984,
+          "max": 38984
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "all-unused",
+        "path": "/json",
+        "resources": 0,
+        "variant": "base",
+        "mechanism": "managed_body_wrapper",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 480,
+          "median": 480,
+          "max": 480
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "all-unused",
+        "path": "/json",
+        "resources": 0,
+        "variant": "head",
+        "mechanism": "outer_request_future",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 5192,
+          "median": 5192,
+          "max": 5192
+        },
+        "original_independent_trials": 6
+      },
+      {
+        "cohort": "all-unused",
+        "path": "/json",
+        "resources": 0,
+        "variant": "head",
+        "mechanism": "managed_body_wrapper",
+        "allocation_count_per_request": {
+          "min": 1,
+          "median": 1,
+          "max": 1
+        },
+        "allocated_bytes_per_request": {
+          "min": 488,
+          "median": 488,
+          "max": 488
+        },
+        "original_independent_trials": 6
+      }
+    ],
+    "original_paired_decompositions": 60,
+    "original_full_stack_hash_list_recovered": false,
+    "original_json_pointer_list_recovered": false,
+    "arithmetic": {
+      "public_selected_bytes_delta": -216,
+      "active_auth_selected_bytes_delta": 1320,
+      "active_auth_selected_count_delta": 3,
+      "active_other_selected_bytes_delta": 952,
+      "active_other_selected_count_delta": 2,
+      "all_unused_selected_bytes_delta": -33784
+    },
+    "residual_byte_ranges": {
+      "public_plaintext": [
+        0,
+        0
+      ],
+      "public_json": [
+        0,
+        0
+      ],
+      "public_resources0": [
+        0,
+        0
+      ],
+      "public_resources32": [
+        0,
+        0
+      ],
+      "public_echo": [
+        -32.927999999999884,
+        65.85599999999977
+      ],
+      "active_auth": [
+        -13.599999999998545,
+        12.736000000000786
+      ],
+      "active_cache": [
+        15.488000000001193,
+        28.144000000000233
+      ],
+      "active_sql": [
+        -101.98400000000038,
+        84.47999999999956
+      ],
+      "active_schema": [
+        -114.38400000000183,
+        239.08799999999974
+      ],
+      "all_unused_json": [
+        -1.09599999999773,
+        0
+      ]
+    },
+    "residual_scope": "Unattributed; every original trial reconciled observed totals=selected disjoint Boxes+residual. Separate medians must not be summed as exact decomposition.",
+    "buffer": "Hyper/BytesMut read buffer8192B/request and1allocation/request in most scenarios for raw/base/head; POST echo/schema had variable N/2N slopes. Shared cost is not APIKit-specific RSS overhead.",
+    "inclusive_ancestors": "OperationContext, authorization, body and registry ancestor totals overlap and are not isolated self-cost. Ready-first CPU gain is not derived from inclusive DHAT allocations.",
+    "registry": "Resources0/32 have equal observed count/byte medians; this does not prove universal zero-cost registry operations."
+  },
+  "idle": {
+    "source": {
+      "revision": "302cfb063aa7a09c63cb8f5f836a00b42d31b2e4",
+      "product_source_sha256": "9e13a90855cc4f40a7fa53f2f89e9cbc31b977ae6b54ec91a7f759fde709a4c8"
+    },
+    "processes": 32,
+    "variants": 4,
+    "trials_per_variant": 8,
+    "idle_seconds": 3,
+    "sample_seconds": 0.25,
+    "observed_failures": 0,
+    "all_observations": {
+      "startup_cpu_ticks": 0,
+      "idle_cpu_ticks": 0,
+      "kernel_threads": 3,
+      "file_descriptors": 10
+    },
+    "medians": {
+      "base_default": {
+        "process_start_to_listen_seconds": 0.0026284629993824637,
+        "application_startup_seconds": 0.0008252765,
+        "idle_peak_sampled_rss_bytes": 3399680
+      },
+      "head_default": {
+        "process_start_to_listen_seconds": 0.0027858730009029387,
+        "application_startup_seconds": 0.000789709,
+        "idle_peak_sampled_rss_bytes": 3418112
+      },
+      "base_all": {
+        "process_start_to_listen_seconds": 0.004188772000816243,
+        "application_startup_seconds": 0.001259352,
+        "idle_peak_sampled_rss_bytes": 6508544
+      },
+      "head_all": {
+        "process_start_to_listen_seconds": 0.004513442999268591,
+        "application_startup_seconds": 0.0015098425000000001,
+        "idle_peak_sampled_rss_bytes": 6547456
+      }
+    },
+    "clean_comparisons": [
+      {
+        "reference": "head-default",
+        "candidate": "head-all",
+        "lane": "enabled_unused_features",
+        "idle_rss": {
+          "median_percent_change": 91.90147188318323,
+          "ci_percent": [
+            87.51500600240097,
+            93.1159420289855
+          ],
+          "confidence": 0.95,
+          "precision": "retained_tool_output",
+          "method": "Previously observed trial-paired percentile bootstrap; not recalculated during recovery"
+        },
+        "process_start_to_listen": {
+          "median_percent_change": 40.08899333339977,
+          "ci_percent": [
+            27.170237174995094,
+            119.60180757722027
+          ],
+          "confidence": 0.95,
+          "precision": "retained_tool_output",
+          "method": "Previously observed trial-paired percentile bootstrap; not recalculated during recovery"
+        },
+        "application_startup": {
+          "median_percent_change": 40.77186823015437,
+          "ci_percent": [
+            -15.016670838303526,
+            154.66960824286318
+          ],
+          "confidence": 0.95,
+          "precision": "retained_tool_output",
+          "method": "Previously observed trial-paired percentile bootstrap; not recalculated during recovery"
+        }
+      },
+      {
+        "reference": "base-all",
+        "candidate": "head-all",
+        "lane": "apikit_revision_regression",
+        "idle_rss": {
+          "median_percent_change": 0.18681877859867413,
+          "ci_percent": [
+            -2.3824068417837463,
+            1.6528925619834656
+          ],
+          "confidence": 0.95,
+          "precision": "retained_tool_output",
+          "method": "Previously observed trial-paired percentile bootstrap; not recalculated during recovery"
+        },
+        "process_start_to_listen": {
+          "median_percent_change": 2.1903271667007838,
+          "ci_percent": [
+            -54.89017170098005,
+            46.57789045851275
+          ],
+          "confidence": 0.95,
+          "precision": "retained_tool_output",
+          "method": "Previously observed trial-paired percentile bootstrap; not recalculated during recovery"
+        },
+        "application_startup": {
+          "median_percent_change": -0.3020837604191584,
+          "ci_percent": [
+            -41.70308116819573,
+            58.093293079973954
+          ],
+          "confidence": 0.95,
+          "precision": "retained_tool_output",
+          "method": "Previously observed trial-paired percentile bootstrap; not recalculated during recovery"
+        }
+      }
+    ],
+    "limitations": [
+      "Zero observed kernel ticks are finite-resolution observations, not universal zero CPU.",
+      "Kernel thread/fd counts do not enumerate Tokio tasks or timer ownership.",
+      "Same-source feature changes and same-feature revision changes remain separate; no mixed-effect clean claim.",
+      "No request sent before idle; complete response checked before owned shutdown."
+    ]
+  },
+  "disabled": {
+    "source": {
+      "revision": "302cfb063aa7a09c63cb8f5f836a00b42d31b2e4",
+      "product_source_sha256": "9e13a90855cc4f40a7fa53f2f89e9cbc31b977ae6b54ec91a7f759fde709a4c8"
+    },
+    "previously_completed": true,
+    "enumerated_feature_gated_module_files": 30,
+    "module_file_list_recovered": false,
+    "no_feature_original_and_poisoned_executable_sha256": "4dfd866e088a3cb89fbadf9460ab1bf759a9364ee0461c357bfbae7d50299c23",
+    "identical_executable_bytes_observed": true,
+    "all_feature_positive_control": {
+      "expected_compile_exit_code": 101,
+      "exact_sentinel_errors_observed": 30,
+      "every_sentinel_observed": true
+    },
+    "scope": "Isolated owned source clone; same-path no-feature build before/after appended compile_error sentinels; enabled positive compiler control failed for all30 intended sentinels. Sourceguards and rawlog hashes checked before offline.",
+    "limits": [
+      "Only the30 enumerated feature-gated module files; not all conditional items within shared modules.",
+      "Identical bytes support exclusion of those poisoned module contents; finite idle ticks alone do not prove absence.",
+      "Original binary/source/log archive presently inaccessible, so delivery remains incomplete."
+    ]
+  },
+  "superseded_ce_linkage_diagnostic": {
+    "source": {
+      "revision": "3fb2a45e09a5a4e600f2e6992eb1d951c092ac79",
+      "product_source_sha256": "ce5961cc14bf1f8dfbf22cdeb15a5d732376ccaed3d2a26cf2aa4d2c84bae4f8"
+    },
+    "final_acceptance": "not_applicable",
+    "processes": 16,
+    "paired_trials": 8,
+    "idle_seconds": 3,
+    "json_requests_per_process": 2000,
+    "validated_responses": 32000,
+    "raw_smaps_files": 48,
+    "observed_failures": 0,
+    "intervention": "Same absolute isolated workspace and all-feature product source; remove only conditional active fixture module/configuration and explicitly reject --active. Full public/capacity parity passed. Both original/control binary and build hashes bound.",
+    "old_source_limit": "ce/3fb preceded the final OperationContext Send/Sync lexical-scope fix; never final9e13 acceptance.",
+    "post_load_rss": {
+      "median_percent_change": -27.77243703715156,
+      "ci_percent": [
+        -30.1578660860098,
+        -27.580372250423014
+      ],
+      "confidence": 0.95,
+      "precision": "retained_tool_output",
+      "method": "Previously observed trial-paired percentile bootstrap; not recalculated during recovery"
+    },
+    "startup_idle_rss": {
+      "median_percent_change": -26.365107760456596,
+      "ci_percent": [
+        -27.37430167597765,
+        -25.6265664160401
+      ],
+      "confidence": 0.95,
+      "precision": "retained_tool_output",
+      "method": "Previously observed trial-paired percentile bootstrap; not recalculated during recovery"
+    },
+    "post_load_mapping_median_delta_bytes": {
+      "file_executable": -980992,
+      "file_other": -1054720,
+      "allocator_heap": 0,
+      "anonymous": -12288,
+      "named_stack": 2048,
+      "other_special": 0
+    },
+    "mapping_rule": "Every original paired class delta reconciled to total RSS delta. Independently computed component medians need not sum to median total.",
+    "startup_cpu_tick_series": {
+      "original": [
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "control": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "idle_cpu_tick_differences": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "active_rejection": {
+      "return_code": 1,
+      "attributable": true,
+      "listener_started": false
+    },
+    "binary_sha256": {
+      "original": "67acb8dc421c0fbf18832cd1fee918d6dab5d0d0eaa1268153e15166dcdd760d",
+      "control": "0fb727e15fada45017a61217d3f4cd2a54d2584b3bff6c7c6468522ab815d851"
+    },
+    "fixture_patch_sha256": "ada6934347aab52911231342ee2ffd96b655ca352056391d0f7307151585b297"
+  },
+  "retained_failures_and_uncertainty": [
+    {
+      "kind": "raw_delivery_failure",
+      "detail": "Execution environment became offline before final artifact publication. Recovery documents do not repair the missing raw delivery."
+    },
+    {
+      "kind": "summary_size_guard",
+      "detail": "Initial compact generator produced174714B and failed its150KB guard before writing output. Original generator snapshot and failure record were retained locally. Removing duplicated frame previews yielded135046B without changing raw data or numbers; local records now inaccessible."
+    },
+    {
+      "kind": "floating_point_ci_diagnostic",
+      "detail": "Final plaintext allocated-byte CI endpoints were observed reversed by about3.6e-15 floating-point epsilon. Exact endpoint digits are not recoverable here. Original numeric values were retained, not recomputed/repaired; allocation-count verdict unaffected.",
+      "exact_endpoints": null
+    },
+    {
+      "kind": "active_allocation_regression",
+      "detail": "All four active prior-version allocation-count and byte CIs are positive; preserved alongside CPU improvements."
+    },
+    {
+      "kind": "startup_uncertainty",
+      "detail": "Same all-feature revision startup/idle-RSS CIs crosszero; no idle/startup improvement claim."
+    },
+    {
+      "kind": "superseded_source",
+      "detail": "Older ce control is diagnostic only and retained separately from final9e13. No trial substituted or result cherry-picked."
+    }
+  ],
+  "whole_process_live_heap": {
+    "was_retained_in_original_reports": true,
+    "N": 500,
+    "two_N": 1000,
+    "fields": [
+      "peak_live_bytes",
+      "peak_live_blocks",
+      "exit_live_bytes",
+      "exit_live_blocks"
+    ],
+    "full_ranges_recovered": false,
+    "scope": "Whole-process live totals; not marginal per-request peaks or leak labels. Missing values are not fabricated."
+  },
+  "previously_verified_artifacts": [
+    {
+      "path_at_last_verification": "evidence/final-allocation-feature-summary.json",
+      "bytes": 135046,
+      "sha256": "50d44aeb80601b48e0bb925658f35e2af4f901a07762f17ecdb4bbada19468cd",
+      "status": "Previously verified locally; original bytes currently inaccessible; hash is not proof of present delivery"
+    },
+    {
+      "path_at_last_verification": "evidence/final-allocation-stack-attribution.json",
+      "bytes": 58117,
+      "sha256": "f87ff512d55aaca3bf7484d67c110495e0266ce65ab1dc5636adb6ae0ea1f2ec",
+      "status": "Previously verified locally; original bytes currently inaccessible; hash is not proof of present delivery"
+    },
+    {
+      "path_at_last_verification": "evidence/final-allocation-stack-attribution.md",
+      "bytes": null,
+      "sha256": "fb5600d32bc560518d886a2f0fc5488bd283351379a6392e1c1c623bba13d77f",
+      "status": "Previously verified locally; original bytes currently inaccessible; hash is not proof of present delivery"
+    },
+    {
+      "path_at_last_verification": "evidence/allocations-final-v2/public/allocations.json",
+      "bytes": null,
+      "sha256": "3c0051d33ef8b116034424cf2aa44817573919bc62847c6e6d44eb8e4ff053fe",
+      "status": "Previously verified locally; original bytes currently inaccessible; hash is not proof of present delivery"
+    },
+    {
+      "path_at_last_verification": "evidence/allocations-final-v2/active/allocations.json",
+      "bytes": null,
+      "sha256": "e65cd85d96ddfb6f906b18ebced1138f936a5d933dc7ed94606f2e291fdccf3b",
+      "status": "Previously verified locally; original bytes currently inaccessible; hash is not proof of present delivery"
+    },
+    {
+      "path_at_last_verification": "evidence/allocations-final-v2/all-unused/allocations.json",
+      "bytes": null,
+      "sha256": "ea9d8457b8beff1fef2e8459bafb604061aed4da73ac4b5e271e1a345b544223",
+      "status": "Previously verified locally; original bytes currently inaccessible; hash is not proof of present delivery"
+    },
+    {
+      "path_at_last_verification": "evidence/idle-final-v2/idle.json",
+      "bytes": null,
+      "sha256": "fa9b293dd8b422aaf0ae87ffc33a59428fa568f7fba362e3a9eb65c858924182",
+      "status": "Previously verified locally; original bytes currently inaccessible; hash is not proof of present delivery"
+    },
+    {
+      "path_at_last_verification": "evidence/dormant-linkage-runtime-ce/linkage-runtime.json",
+      "bytes": null,
+      "sha256": "64b86b464cdb255159436fdb6b8a663b21bba6ca35797562c081a0f4c68e9240",
+      "status": "Previously verified locally; original bytes currently inaccessible; hash is not proof of present delivery"
+    }
+  ],
+  "last_local_summary_validation": {
+    "source_reference_hashes_matched": true,
+    "resolvable_json_pointers": 138,
+    "matching_stack_hashes": 109,
+    "count_assessments_copied_exactly": true,
+    "ce_separated_from_final": true,
+    "verification_scope": "Historical successful local check, not a new verification of presently accessible raw files."
+  },
+  "completion_limits": [
+    "Public RSS primary20% target is still open/missed in the separate HTTP evidence; allocation-byte savings do not close it.",
+    "Main and advanced targets are unchanged.",
+    "The nine count target statuses are previously observed statuses, not independently reproducible from this partial recovery alone.",
+    "Full original raw trial arrays, all stack hashes/pointers, stdout/stderr, binary archives and N/2N live ranges remain unavailable pending environment recovery."
+  ]
+}

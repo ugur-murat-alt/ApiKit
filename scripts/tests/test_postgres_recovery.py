@@ -33,6 +33,18 @@ def executable(path, body):
 
 
 class RecoveryFixtureTests(unittest.TestCase):
+    def test_process_death_gate_requires_each_named_executed_case(self):
+        with tempfile.TemporaryDirectory(prefix="apikit-death-gate-control-") as temporary:
+            log = Path(temporary) / "outbox.log"
+            complete = [f"test {name} ... ok" for name in RUNNER.PROCESS_DEATH_CASES]
+            log.write_text("\n".join(complete) + "\n")
+            self.assertEqual(RUNNER.require_process_death_cases(log), list(RUNNER.PROCESS_DEATH_CASES))
+            for variant in (complete[:-1], complete[:-1] + [complete[-1].replace("... ok", "... ignored")],
+                            complete[:-1] + [complete[-1].replace("... ok", "... FAILED")]):
+                log.write_text("\n".join(variant) + "\ntest result: ok. 99 passed; 0 failed; 0 ignored;\n")
+                with self.assertRaisesRegex(RuntimeError, "required process-death case did not pass"):
+                    RUNNER.require_process_death_cases(log)
+
     def test_timeout_stops_grandchild_after_leader_exits(self):
         with tempfile.TemporaryDirectory(prefix="apikit-group-control-") as temporary:
             directory = Path(temporary)

@@ -1,9 +1,6 @@
 use crate::resources::{select_schema, Services};
 use apikit::{
-    integrations::{
-        sql::{self, SqlError, TransactionError},
-        OperationBudget,
-    },
+    integrations::{sql, OperationBudget},
     prelude::*,
 };
 use orders_domain::DomainError;
@@ -24,24 +21,14 @@ where
     F: for<'a> FnOnce(&'a mut sqlx::PgConnection) -> DomainFuture<'a, T> + Send + 'static,
 {
     let schema = services.settings.schema.clone();
-    let result = sql::transaction_postgres_typed(services.pool.as_ref(), budget, move |connection| Box::pin(async move {
+    sql::transaction_postgres_typed(services.pool.as_ref(), budget, move |connection| Box::pin(async move {
         select_schema(connection, &schema).await.map_err(|_| DomainError::Database)?;
         // Explicit server-side bounds supplement the shared client deadline.
         // They prevent a lost connection from keeping a lock-holding query alive.
         sqlx::query("SELECT set_config('statement_timeout', '4500ms', true), set_config('lock_timeout', '2000ms', true)")
             .execute(&mut *connection).await.map_err(|_| DomainError::Database)?;
         action(connection).await
-    })).await;
-    match result {
-        Ok(value) => Ok(value),
-        Err(TransactionError::Body(error)) => Err(domain_error(error)),
-        Err(TransactionError::Sql(SqlError::CommitOutcomeUnknown | SqlError::RollbackUnconfirmed)) => Err(ApiError::new(
-            StatusCode::SERVICE_UNAVAILABLE, "transaction_outcome_unknown",
-            "The transaction outcome needs authoritative reconciliation; do not repeat the mutation with a new key.",
-        )),
-        Err(TransactionError::Sql(SqlError::Budget(_))) => Err(ApiError::new(StatusCode::GATEWAY_TIMEOUT, "database_deadline", "Database operation exceeded its request budget.")),
-        Err(_) => Err(unavailable()),
-    }
+    })).await.map_err(|error| error.into_api_error(domain_error))
 }
 
 pub fn domain_error(error: DomainError) -> ApiError {
@@ -65,9 +52,5 @@ pub fn domain_error(error: DomainError) -> ApiError {
 }
 
 pub fn unavailable() -> ApiError {
-    ApiError::new(
-        StatusCode::SERVICE_UNAVAILABLE,
-        "dependency_unavailable",
-        "A required dependency is unavailable.",
-    )
+    sql::SqlError::Driver.into()
 }

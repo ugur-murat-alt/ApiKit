@@ -177,7 +177,7 @@ where
         let replacement = self.inner.clone();
         let ready = std::mem::replace(&mut self.inner, replacement);
         let runtime = self.runtime.clone();
-        Box::pin(async move { Ok(manage(runtime, request, NativeDispatch(ready)).await) })
+        Box::pin(manage(runtime, request, NativeDispatch(ready)))
     }
 }
 
@@ -207,7 +207,7 @@ async fn manage(
     runtime: Arc<RequestRuntime>,
     mut request: Request,
     next: impl Dispatch,
-) -> Response {
+) -> Result<Response, Infallible> {
     // A context from another dispatch must never bypass this route's verifier.
     // HTTP headers cannot populate this extension either. Public and legacy
     // routes deliberately execute without a PrincipalContext.
@@ -350,7 +350,7 @@ async fn manage(
             let response = async {
                 #[cfg(feature = "traffic")]
                 if let Some(traffic) = &runtime.traffic {
-                    if let Some(response) = traffic.admit_global(&budget).await {
+                    if let Some(response) = Box::pin(traffic.admit_global(&budget)).await {
                         return response;
                     }
                 }
@@ -358,8 +358,16 @@ async fn manage(
                     if let Some(trace) = &trace {
                         trace.record("authorization", "started");
                     }
-                    let authorization =
-                        authorize_request(&runtime, &mut request, &operation, deadline_scope).await;
+                    // Keep the verifier's state out of every public request
+                    // future. The allocation is paid only by protected routes;
+                    // the same verifier and completion checks still run.
+                    let authorization = Box::pin(authorize_request(
+                        &runtime,
+                        &mut request,
+                        &operation,
+                        deadline_scope,
+                    ))
+                    .await;
                     if let Err(response) = authorization {
                         if let Some(trace) = &trace {
                             trace.record("authorization", "rejected");
@@ -384,7 +392,9 @@ async fn manage(
                         .extensions()
                         .get::<crate::traffic::TrustedScope>()
                         .cloned();
-                    if let Some(response) = traffic.admit_scoped(scope.as_ref(), &budget).await {
+                    if let Some(response) =
+                        Box::pin(traffic.admit_scoped(scope.as_ref(), &budget)).await
+                    {
                         return response;
                     }
                 }
@@ -403,9 +413,10 @@ async fn manage(
                 }
                 #[cfg(feature = "schema-validation")]
                 if let Some(validation) = &runtime.schema_validation {
-                    request = match validation
-                        .request(request, runtime.limits.max_body_bytes)
-                        .await
+                    request = match Box::pin(
+                        validation.request(request, runtime.limits.max_body_bytes),
+                    )
+                    .await
                     {
                         Ok(request) => request,
                         Err(error) => return error.into_response(),
@@ -451,16 +462,15 @@ async fn manage(
                 let execute = async {
                 #[cfg(feature = "traffic")]
                 let response = if let Some(traffic) = &runtime.traffic {
-                    traffic
-                        .dispatch(
+                    Box::pin(traffic.dispatch(
                             request,
                             next,
                             &budget,
                             runtime.limits.max_body_bytes,
                             #[cfg(all(feature = "schema-validation", feature = "http-cache"))]
                             runtime.schema_validation.as_deref(),
-                        )
-                        .await
+                        ))
+                    .await
                 } else {
                     next.run(request).await
                 };
@@ -502,9 +512,7 @@ async fn manage(
                     // a long-lived response into the HTTP schema validator.
                     response
                 } else {
-                    validation
-                        .response(&method, normalize_response(response, id))
-                        .await
+                    Box::pin(validation.response(&method, normalize_response(response, id))).await
                 }
             } else {
                 response
@@ -609,13 +617,13 @@ async fn manage(
             // uses its independent token, capacity and lifetime policy.
             connected.commit();
             lifecycle.finish(status, outcome);
-            return response;
+            return Ok(response);
         }
         // Dropping an uncommitted marker cancels any reserved transport worker.
     }
     // An already failed dispatch must still deliver its bounded problem body.
     // HEAD and known-empty responses have no application body lifetime to own.
-    if outcome != "completed" {
+    Ok(if outcome != "completed" {
         lifecycle.finish(status, outcome);
         response
     } else if response.body().is_end_stream() {
@@ -629,6 +637,7 @@ async fn manage(
                 deadline: tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)),
                 cancelled: cancellation.token.clone().cancelled_owned(),
                 forced: runtime.control.forced.clone().cancelled_owned(),
+                forced_token: runtime.control.forced.clone(),
                 lifecycle,
                 status,
                 done: false,
@@ -658,7 +667,7 @@ async fn manage(
                 },
             })
         })
-    }
+    })
 }
 
 fn check_principal_expiry(expiry: Option<std::time::SystemTime>) -> ApiResult<()> {
@@ -945,6 +954,7 @@ pin_project! {
         cancelled: WaitForCancellationFutureOwned,
         #[pin]
         forced: WaitForCancellationFutureOwned,
+        forced_token: CancellationToken,
         lifecycle: RequestGuard,
         status: StatusCode,
         done: bool,
@@ -967,6 +977,7 @@ impl ManagedBody {
     fn interruption(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
+        register: bool,
     ) -> Option<(&'static str, std::io::ErrorKind)> {
         let mut this = self.project();
         #[cfg(feature = "grpc")]
@@ -975,10 +986,15 @@ impl ManagedBody {
                 return Some(("credentials_expired", std::io::ErrorKind::PermissionDenied));
             }
         }
-        if this.cancelled.as_mut().poll(cx).is_ready() || this.forced.as_mut().poll(cx).is_ready() {
+        if this.lifecycle.cancellation.is_cancelled()
+            || this.forced_token.is_cancelled()
+            || (register
+                && (this.cancelled.as_mut().poll(cx).is_ready()
+                    || this.forced.as_mut().poll(cx).is_ready()))
+        {
             Some(("cancelled", std::io::ErrorKind::Interrupted))
         } else if tokio::time::Instant::now() >= this.deadline.deadline()
-            || this.deadline.as_mut().poll(cx).is_ready()
+            || (register && this.deadline.as_mut().poll(cx).is_ready())
         {
             Some(("deadline_exceeded", std::io::ErrorKind::TimedOut))
         } else {
@@ -1035,14 +1051,14 @@ impl HttpBody for ManagedBody {
         if self.done {
             return Poll::Ready(None);
         }
-        if let Some((outcome, kind)) = self.as_mut().interruption(cx) {
+        if let Some((outcome, kind)) = self.as_mut().interruption(cx, false) {
             return self.fail(outcome, kind);
         }
         let frame = Pin::new(self.as_mut().project().body).poll_frame(cx);
         // A ready producer may cancel its token or spend the remaining budget
         // during its poll. Ready output never wins over those terminal signals.
         if frame.is_ready() {
-            if let Some((outcome, kind)) = self.as_mut().interruption(cx) {
+            if let Some((outcome, kind)) = self.as_mut().interruption(cx, false) {
                 return self.fail(outcome, kind);
             }
         }
@@ -1084,7 +1100,16 @@ impl HttpBody for ManagedBody {
                 }
                 Poll::Ready(Some(Ok(frame)))
             }
-            Poll::Pending => Poll::Pending,
+            Poll::Pending => {
+                // Ready frames need no registered timer or notification waiter.
+                // A pending producer must register every wake source and check
+                // again: it may have triggered cancellation during its poll.
+                if let Some((outcome, kind)) = self.as_mut().interruption(cx, true) {
+                    self.fail(outcome, kind)
+                } else {
+                    Poll::Pending
+                }
+            }
         }
     }
 

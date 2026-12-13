@@ -1,0 +1,663 @@
+{
+  "schema_version": 1,
+  "target_set_version": "product-targets-2026-12-11-v1",
+  "target_evaluation_schema_version": 1,
+  "assessment_scope": "RECOVERY reconstruction of previously verified results. Numeric row status is the recorded local primary aggregate across nine declared scenarios; hosted cohorts and source controls remain separate. Raw evidence publication is incomplete after the execution environment outage.",
+  "baseline_full_inventory": {
+    "path": "docs/verification/integration-pr-35-36-37-targets.json",
+    "sha256": "e483f06a6308c42f2c93d3193ce3cf1ab3f2b9f4ca25d38738689b46fdfabddb",
+    "objective_count": 106
+  },
+  "candidate": {
+    "baseline_revision": "88d72022b2ab9764522ee0535f8651936162c27e",
+    "product_source_sha256": "9e13a90855cc4f40a7fa53f2f89e9cbc31b977ae6b54ec91a7f759fde709a4c8",
+    "implementation_revision": "302cfb063aa7a09c63cb8f5f836a00b42d31b2e4"
+  },
+  "numeric_thresholds_unchanged": true,
+  "status": "missed",
+  "whole_product_acceptance": "unverified",
+  "production_acceptance": "unverified",
+  "release_authorized": false,
+  "objectives": [
+    {
+      "id": "runtime.throughput",
+      "objective": "Successful complete-response throughput loss",
+      "status": "inconclusive",
+      "scope": "Nine local bounded complete-response HTTP scenarios versus behavior-matched direct Axum; status is local primary only.",
+      "previous_assessment": {
+        "source": "docs/verification/integration-pr-35-36-37-targets.json",
+        "status": "inconclusive"
+      },
+      "reason": "Aggregate and counts were verified before the outage. Complete scenario records are not reproduced in this recovery projection.",
+      "primary": {
+        "status": "inconclusive",
+        "threshold_percent": 10,
+        "direction": "maximum",
+        "inclusive": true
+      },
+      "advanced": {
+        "status": "inconclusive",
+        "threshold_percent": 3,
+        "direction": "maximum",
+        "inclusive": true
+      },
+      "assessment_basis": "Previously verified pre-outage result; recovery does not revalidate raw samples.",
+      "raw_evidence_availability": "currently_unavailable",
+      "cohort_assessments": {
+        "local": {
+          "scenario_count": 9,
+          "paired_trials_per_scenario": 9,
+          "primary_status": "inconclusive",
+          "advanced_status": "inconclusive",
+          "primary_counts": {
+            "met": 8,
+            "missed": 0,
+            "inconclusive": 1,
+            "unverified": 0
+          },
+          "advanced_counts": {
+            "met": 3,
+            "missed": 0,
+            "inconclusive": 6,
+            "unverified": 0
+          }
+        },
+        "hosted": {
+          "scenario_count": 9,
+          "paired_trials_per_scenario": 9,
+          "primary_status": "met",
+          "advanced_status": "inconclusive",
+          "primary_counts": {
+            "met": 9,
+            "missed": 0,
+            "inconclusive": 0,
+            "unverified": 0
+          },
+          "advanced_counts": {
+            "met": 1,
+            "missed": 0,
+            "inconclusive": 8,
+            "unverified": 0
+          },
+          "recovery_source": "docs/performance/verified-gaps-pr38/hosted-recovery.json"
+        }
+      }
+    },
+    {
+      "id": "runtime.p50",
+      "objective": "P50 complete-response latency increase",
+      "status": "inconclusive",
+      "scope": "Nine local bounded complete-response HTTP scenarios versus behavior-matched direct Axum; status is local primary only.",
+      "previous_assessment": {
+        "source": "docs/verification/integration-pr-35-36-37-targets.json",
+        "status": "inconclusive"
+      },
+      "reason": "Aggregate and counts were verified before the outage. Complete scenario records are not reproduced in this recovery projection.",
+      "primary": {
+        "status": "inconclusive",
+        "threshold_percent": 10,
+        "direction": "maximum",
+        "inclusive": true
+      },
+      "advanced": {
+        "status": "inconclusive",
+        "threshold_percent": 3,
+        "direction": "maximum",
+        "inclusive": true
+      },
+      "assessment_basis": "Previously verified pre-outage result; recovery does not revalidate raw samples.",
+      "raw_evidence_availability": "currently_unavailable",
+      "cohort_assessments": {
+        "local": {
+          "scenario_count": 9,
+          "paired_trials_per_scenario": 9,
+          "primary_status": "inconclusive",
+          "advanced_status": "inconclusive",
+          "primary_counts": {
+            "met": 8,
+            "missed": 0,
+            "inconclusive": 1,
+            "unverified": 0
+          },
+          "advanced_counts": {
+            "met": 4,
+            "missed": 0,
+            "inconclusive": 5,
+            "unverified": 0
+          }
+        },
+        "hosted": {
+          "scenario_count": 9,
+          "paired_trials_per_scenario": 9,
+          "primary_status": "inconclusive",
+          "advanced_status": "inconclusive",
+          "primary_counts": {
+            "met": 6,
+            "missed": 0,
+            "inconclusive": 3,
+            "unverified": 0
+          },
+          "advanced_counts": {
+            "met": 1,
+            "missed": 0,
+            "inconclusive": 8,
+            "unverified": 0
+          },
+          "recovery_source": "docs/performance/verified-gaps-pr38/hosted-recovery.json"
+        }
+      }
+    },
+    {
+      "id": "runtime.p99",
+      "objective": "P99 complete-response latency increase",
+      "status": "inconclusive",
+      "scope": "Nine local bounded complete-response HTTP scenarios versus behavior-matched direct Axum; status is local primary only.",
+      "previous_assessment": {
+        "source": "docs/verification/integration-pr-35-36-37-targets.json",
+        "status": "inconclusive"
+      },
+      "reason": "Aggregate and counts were verified before the outage. Complete scenario records are not reproduced in this recovery projection.",
+      "primary": {
+        "status": "inconclusive",
+        "threshold_percent": 15,
+        "direction": "maximum",
+        "inclusive": true
+      },
+      "advanced": {
+        "status": "inconclusive",
+        "threshold_percent": 5,
+        "direction": "maximum",
+        "inclusive": true
+      },
+      "assessment_basis": "Previously verified pre-outage result; recovery does not revalidate raw samples.",
+      "raw_evidence_availability": "currently_unavailable",
+      "cohort_assessments": {
+        "local": {
+          "scenario_count": 9,
+          "paired_trials_per_scenario": 9,
+          "primary_status": "inconclusive",
+          "advanced_status": "inconclusive",
+          "primary_counts": {
+            "met": 7,
+            "missed": 0,
+            "inconclusive": 2,
+            "unverified": 0
+          },
+          "advanced_counts": {
+            "met": 2,
+            "missed": 0,
+            "inconclusive": 7,
+            "unverified": 0
+          }
+        },
+        "hosted": {
+          "scenario_count": 9,
+          "paired_trials_per_scenario": 9,
+          "primary_status": "inconclusive",
+          "advanced_status": "inconclusive",
+          "primary_counts": {
+            "met": 8,
+            "missed": 0,
+            "inconclusive": 1,
+            "unverified": 0
+          },
+          "advanced_counts": {
+            "met": 2,
+            "missed": 0,
+            "inconclusive": 7,
+            "unverified": 0
+          },
+          "recovery_source": "docs/performance/verified-gaps-pr38/hosted-recovery.json"
+        }
+      }
+    },
+    {
+      "id": "runtime.server_cpu",
+      "objective": "Server CPU per successful completed request increase",
+      "status": "inconclusive",
+      "scope": "Nine local bounded complete-response HTTP scenarios versus behavior-matched direct Axum; status is local primary only.",
+      "previous_assessment": {
+        "source": "docs/verification/integration-pr-35-36-37-targets.json",
+        "status": "missed"
+      },
+      "reason": "Aggregate and counts were verified before the outage. Complete scenario records are not reproduced in this recovery projection.",
+      "primary": {
+        "status": "inconclusive",
+        "threshold_percent": 15,
+        "direction": "maximum",
+        "inclusive": true
+      },
+      "advanced": {
+        "status": "inconclusive",
+        "threshold_percent": 5,
+        "direction": "maximum",
+        "inclusive": true
+      },
+      "assessment_basis": "Previously verified pre-outage result; recovery does not revalidate raw samples.",
+      "raw_evidence_availability": "currently_unavailable",
+      "cohort_assessments": {
+        "local": {
+          "scenario_count": 9,
+          "paired_trials_per_scenario": 9,
+          "primary_status": "inconclusive",
+          "advanced_status": "inconclusive",
+          "primary_counts": {
+            "met": 8,
+            "missed": 0,
+            "inconclusive": 1,
+            "unverified": 0
+          },
+          "advanced_counts": {
+            "met": 4,
+            "missed": 0,
+            "inconclusive": 5,
+            "unverified": 0
+          }
+        },
+        "hosted": {
+          "scenario_count": 9,
+          "paired_trials_per_scenario": 9,
+          "primary_status": "met",
+          "advanced_status": "inconclusive",
+          "primary_counts": {
+            "met": 9,
+            "missed": 0,
+            "inconclusive": 0,
+            "unverified": 0
+          },
+          "advanced_counts": {
+            "met": 2,
+            "missed": 0,
+            "inconclusive": 7,
+            "unverified": 0
+          },
+          "recovery_source": "docs/performance/verified-gaps-pr38/hosted-recovery.json"
+        }
+      }
+    },
+    {
+      "id": "runtime.peak_rss",
+      "objective": "Sampled peak server RSS increase",
+      "status": "missed",
+      "scope": "Nine local bounded complete-response HTTP scenarios versus behavior-matched direct Axum; status is local primary only.",
+      "previous_assessment": {
+        "source": "docs/verification/integration-pr-35-36-37-targets.json",
+        "status": "missed"
+      },
+      "reason": "Aggregate and counts were verified before the outage. Complete scenario records are not reproduced in this recovery projection.",
+      "primary": {
+        "status": "missed",
+        "threshold_percent": 20,
+        "direction": "maximum",
+        "inclusive": true
+      },
+      "advanced": {
+        "status": "missed",
+        "threshold_percent": 10,
+        "direction": "maximum",
+        "inclusive": true
+      },
+      "assessment_basis": "Previously verified pre-outage result; recovery does not revalidate raw samples.",
+      "raw_evidence_availability": "currently_unavailable",
+      "cohort_assessments": {
+        "local": {
+          "scenario_count": 9,
+          "paired_trials_per_scenario": 9,
+          "primary_status": "missed",
+          "advanced_status": "missed",
+          "primary_counts": {
+            "met": 4,
+            "missed": 5,
+            "inconclusive": 0,
+            "unverified": 0
+          },
+          "advanced_counts": {
+            "met": 0,
+            "missed": 8,
+            "inconclusive": 1,
+            "unverified": 0
+          }
+        },
+        "hosted": {
+          "scenario_count": 9,
+          "paired_trials_per_scenario": 9,
+          "primary_status": "missed",
+          "advanced_status": "missed",
+          "primary_counts": {
+            "met": 4,
+            "missed": 3,
+            "inconclusive": 2,
+            "unverified": 0
+          },
+          "advanced_counts": {
+            "met": 3,
+            "missed": 5,
+            "inconclusive": 1,
+            "unverified": 0
+          },
+          "recovery_source": "docs/performance/verified-gaps-pr38/hosted-recovery.json"
+        }
+      }
+    },
+    {
+      "id": "runtime.allocation_count",
+      "objective": "Allocations per successful completed request increase",
+      "status": "met",
+      "scope": "Nine local direct-Axum scenarios; six independent N/2N pairs for each raw/base/head variant, N=500 and 2N=1000, fixed100 warmup.",
+      "previous_assessment": {
+        "source": "docs/verification/integration-pr-35-36-37-targets.json",
+        "status": "unverified"
+      },
+      "reason": "All nine repeated count targets were verified met at both levels before the outage. Allocated bytes and prior-version regressions have separate scope.",
+      "primary": {
+        "status": "met",
+        "threshold_percent": 15,
+        "direction": "maximum",
+        "inclusive": true
+      },
+      "advanced": {
+        "status": "met",
+        "threshold_percent": 5,
+        "direction": "maximum",
+        "inclusive": true
+      },
+      "assessment_basis": "Previously verified pre-outage result; recovery does not revalidate raw samples.",
+      "raw_evidence_availability": "currently_unavailable",
+      "cohort_assessments": {
+        "local": {
+          "scenario_count": 9,
+          "paired_trials_per_scenario_and_variant": 6,
+          "primary_counts": {
+            "met": 9,
+            "missed": 0,
+            "inconclusive": 0,
+            "unverified": 0
+          },
+          "advanced_counts": {
+            "met": 9,
+            "missed": 0,
+            "inconclusive": 0,
+            "unverified": 0
+          },
+          "processes": 324
+        },
+        "hosted": {
+          "status": "unverified",
+          "reason": "Single N/2N hosted pairs are retained diagnostic observations, not repeated95% allocation acceptance."
+        }
+      },
+      "source_references": [
+        {
+          "path": "allocations-final-v2/public/allocations.json",
+          "sha256": "3c0051d33ef8b116034424cf2aa44817573919bc62847c6e6d44eb8e4ff053fe",
+          "pairs": 90,
+          "processes": 180
+        },
+        {
+          "path": "allocations-final-v2/active/allocations.json",
+          "sha256": "e65cd85d96ddfb6f906b18ebced1138f936a5d933dc7ed94606f2e291fdccf3b",
+          "pairs": 72,
+          "processes": 144
+        },
+        {
+          "path": "allocations-final-v2/all-unused/allocations.json",
+          "sha256": "ea9d8457b8beff1fef2e8459bafb604061aed4da73ac4b5e271e1a345b544223",
+          "pairs": 12,
+          "processes": 24,
+          "scope": "previous APIKit comparison, not direct Axum"
+        }
+      ]
+    },
+    {
+      "id": "runtime.disabled_work",
+      "objective": "No measurable additional runtime work from disabled optional modules",
+      "status": "unverified",
+      "scope": "General disabled-feature objective; the finite module-file control is separate.",
+      "previous_assessment": {
+        "source": "docs/verification/integration-pr-35-36-37-targets.json",
+        "status": "unverified"
+      },
+      "reason": "The30 enumerated positive-feature-gated module files do not cover every conditional item in shared files. No universal zero-work claim.",
+      "primary": {
+        "status": "unverified",
+        "condition": "No measurable additional work"
+      },
+      "advanced": {
+        "status": "unverified",
+        "condition": "No measurable additional work"
+      },
+      "assessment_basis": "Previously verified pre-outage result; recovery does not revalidate raw samples.",
+      "raw_evidence_availability": "currently_unavailable",
+      "scoped_assessments": [
+        {
+          "scope": "30 enumerated module files; disabled executable bytes identical; all30 sentinels observed in the intentional positive-control compile failure",
+          "recorded_primary_status": "met",
+          "recorded_advanced_status": "met",
+          "raw_evidence_availability": "currently_unavailable",
+          "source_sha256": "6342dead007cb418ebb3cdc427539a76679407732903182708f4f30527a40806",
+          "limitations": [
+            "Shared-file conditional items are outside the control.",
+            "Identical executable bytes do not prove literal zero OS/allocator work.",
+            "Enabled-unused and active work remain separate."
+          ]
+        }
+      ]
+    }
+  ],
+  "measurement_record": "docs/performance/verified-gaps-pr38/README.md",
+  "known_blockers": [
+    "Raw evidence publication is incomplete: the local environment became unavailable during packaging; no final local raw archive delivery is verified; a separately saved exploratory-binary archive is not final acceptance evidence.",
+    "Public RSS misses the20% primary target in all five local scenarios; hosted public RSS has three misses and two inconclusive results.",
+    "Local SQL CPU remains inconclusive: its upper95% bound15.06646123925477 exceeds15%; it must not be rounded into a pass.",
+    "Local throughput/P50/P99/CPU aggregates remain inconclusive. Hosted P50/P99 are inconclusive and hosted RSS is missed; all five hosted ordinary advanced aggregates are non-met.",
+    "Passing direct-Axum allocation-count targets does not close active prior-version increases in allocation count and allocated bytes.",
+    "The general disabled-work objective remains unverified outside30 enumerated module files.",
+    "Enabled-unused residency and definitive historical Outbox regression closure remain open.",
+    "Whole-product, production and release acceptance are unverified; no release is authorized."
+  ],
+  "recovery_record": {
+    "classification": "reconstructed_from_verified_conversation_results_and_remote_existing_contract",
+    "original_local_inventory": {
+      "bytes": 288850,
+      "sha256": "fc1848f0d000697c6457dec7e2466535a4b2abe0ed7e002f829f746cab082eec",
+      "availability": "currently_unavailable",
+      "same_content_reproduced": false
+    },
+    "raw_evidence_availability": {
+      "local_raw_evidence": "currently_unavailable",
+      "reason": "The shared execution environment went offline during packaging. Subsequent access and upload rescue failed.",
+      "evidence_publication": "incomplete",
+      "original_full_local_inventory_recovered": false,
+      "original_hosted_compact_files_recovered": false,
+      "current_source_validation_rerun": false,
+      "measurement_or_bootstrap_rerun": false,
+      "observation_basis": "Verified tool outputs and completed-result messages recorded before the outage; selected GitHub metadata refreshed remotely during recovery.",
+      "warning": "This reconstructed record is not the original full inventory or raw archive. Recorded verdicts are retained, but complete raw publication and independent replay remain blocked."
+    },
+    "prior_completed_validation": {
+      "ordinary_metric_rows": 90,
+      "repeated_allocation_metric_rows": 9,
+      "byte_revision_scenarios": 10,
+      "product_source_files": 230,
+      "note": "Recorded before the outage; not rerun in recovery."
+    }
+  },
+  "raw_evidence_availability": {
+    "local_raw_evidence": "currently_unavailable",
+    "reason": "The shared execution environment went offline during packaging. Subsequent access and upload rescue failed.",
+    "evidence_publication": "incomplete",
+    "original_full_local_inventory_recovered": false,
+    "original_hosted_compact_files_recovered": false,
+    "current_source_validation_rerun": false,
+    "measurement_or_bootstrap_rerun": false,
+    "observation_basis": "Verified tool outputs and completed-result messages recorded before the outage; selected GitHub metadata refreshed remotely during recovery.",
+    "warning": "This reconstructed record is not the original full inventory or raw archive. Recorded verdicts are retained, but complete raw publication and independent replay remain blocked."
+  },
+  "aggregate_rule": "Recorded conservative all-scenario summary: any missed => missed; otherwise unverified precedes inconclusive; met requires all applicable scenarios met. No scenario or host averaging.",
+  "metric_provider_rule": "Ordinary timing supplies throughput/latency/CPU/RSS; six independent N/2N pairs supply allocation count. Timing allocation placeholders never overwrite DHAT. Disabled module-file controls do not cover shared-file conditional items.",
+  "critical_observed_results": {
+    "local_sql_cpu": {
+      "scenario": "/sql",
+      "observed_percent": 5.906778640415555,
+      "interval_percent": [
+        -17.278076531472763,
+        15.06646123925477
+      ],
+      "primary_status": "inconclusive",
+      "primary_limit": 15,
+      "paired_trials": 9,
+      "confidence": 0.95,
+      "source_report_sha256": "dcd564db89b362bd354b26557efcc95804cadc56e271fdd39e100446fe92d20e",
+      "source_json_pointer": "/product_targets/comparisons/7/metrics/3"
+    },
+    "local_public_rss": [
+      {
+        "path": "/plaintext",
+        "resources": 0,
+        "observed_percent": 33.90052356020943,
+        "interval_percent": [
+          28.7166454891995,
+          35.81890812250332
+        ],
+        "primary_status": "missed",
+        "advanced_status": "missed",
+        "confidence": 0.95,
+        "paired_trials": 9
+      },
+      {
+        "path": "/json",
+        "resources": 0,
+        "observed_percent": 33.72395833333333,
+        "interval_percent": [
+          27.352572145545807,
+          35.13174404015056
+        ],
+        "primary_status": "missed",
+        "advanced_status": "missed",
+        "confidence": 0.95,
+        "paired_trials": 9
+      },
+      {
+        "path": "/echo",
+        "resources": 0,
+        "observed_percent": 33.119383825417195,
+        "interval_percent": [
+          30.229591836734706,
+          38.49206349206349
+        ],
+        "primary_status": "missed",
+        "advanced_status": "missed",
+        "confidence": 0.95,
+        "paired_trials": 9
+      },
+      {
+        "path": "/resources",
+        "resources": 0,
+        "observed_percent": 31.605562579013903,
+        "interval_percent": [
+          31.424936386768444,
+          34.78835978835979
+        ],
+        "primary_status": "missed",
+        "advanced_status": "missed",
+        "confidence": 0.95,
+        "paired_trials": 9
+      },
+      {
+        "path": "/resources",
+        "resources": 32,
+        "observed_percent": 35.931307793923374,
+        "interval_percent": [
+          32.868020304568525,
+          38.107752956636
+        ],
+        "primary_status": "missed",
+        "advanced_status": "missed",
+        "confidence": 0.95,
+        "paired_trials": 9
+      }
+    ],
+    "active_prior_allocation_regressions": [
+      {
+        "path": "/auth",
+        "count_percent_rounded": 6.8176,
+        "bytes_percent_rounded": 7.7736,
+        "both_ci95_lower_bounds_positive": true,
+        "interval_bounds": "not reconstructed"
+      },
+      {
+        "path": "/cache",
+        "count_percent": 5.396440129449842,
+        "count_ci95": [
+          5.37982357005694,
+          5.399428232374981
+        ],
+        "bytes_percent": 5.413132834612167,
+        "bytes_ci95": [
+          5.3966613905569005,
+          5.446407161673383
+        ]
+      },
+      {
+        "path": "/sql",
+        "count_percent": 2.891329310738333,
+        "count_ci95": [
+          1.8469390448001333,
+          4.6356645364943
+        ],
+        "bytes_percent": 3.14500234416365,
+        "bytes_ci95": [
+          2.962677331511643,
+          3.473291437016801
+        ]
+      },
+      {
+        "path": "/schema",
+        "count_percent": 2.9377211868615527,
+        "count_ci95": [
+          2.9096108911817353,
+          2.9984870739069747
+        ],
+        "bytes_percent": 4.732896623468774,
+        "bytes_ci95": [
+          4.373114047058346,
+          5.493710924238371
+        ]
+      }
+    ],
+    "prior_all_feature_json_allocation": {
+      "count_percent": -0.005127810684601997,
+      "count_ci95": [
+        -0.02307271612789208,
+        0
+      ],
+      "bytes_percent": -67.01713825360417,
+      "bytes_ci95": [
+        -67.01808608725113,
+        -67.01709970064773
+      ],
+      "paired_trials": 6,
+      "direct_axum_target_applicability": false
+    }
+  },
+  "separate_lanes": {
+    "previous_apikit": {
+      "baseline_revision": "88d72022b2ab9764522ee0535f8651936162c27e",
+      "direct_axum_targets_applicable": false
+    },
+    "enabled_unused": {
+      "direct_axum_targets_applicable": false,
+      "hosted_record": "docs/performance/verified-gaps-pr38/hosted-recovery.json"
+    },
+    "outbox": {
+      "direct_axum_targets_applicable": false,
+      "definitive_historical_regression_closure": "unverified",
+      "reason": "The original+6.19% regression and inconclusive/noisy follow-ups remain open; this recovery inventory adds no new Outbox target."
+    },
+    "superseded_ce_linkage": {
+      "revision": "3fb2a45e09a5a4e600f2e6992eb1d951c092ac79",
+      "product_source_sha256": "ce5961cc14bf1f8dfbf22cdeb15a5d732376ccaed3d2a26cf2aa4d2c84bae4f8",
+      "target_acceptance": "not_applicable"
+    }
+  }
+}

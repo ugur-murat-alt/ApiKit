@@ -1,10 +1,19 @@
-# Production acceptance after PR #34
+# Production acceptance after PR #38
 
-Status: **not accepted for production or publication**. This assessment starts
-from `ee4dee40d00299459775b8f365f397d57842059f`, the merged PR #34 main. The
-unpublished package version remains 0.3.0, the supported Rust floor is 1.95.0,
+The current [#39–#41 integration](INTEGRATION-PRS-39-40-41.md) retains this
+matrix and its unresolved deployment evidence. [ADR 0035](adr/0035-product-evolution-and-data-flows.md)
+allows deliberate unpublished API/example redesign; it does not waive
+identity, persistence, resource or release acceptance. New byte/compression/
+payload-protection work remains planned and must extend the relevant rows when
+implemented. Candidate execution is recorded in [VERIFICATION](../VERIFICATION.md).
+
+Status: **not accepted for production or publication**. The current follow-up
+starts from `88d72022b2ab9764522ee0535f8651936162c27e`, the merged PR #38 main.
+The original PR #34/ADR 0031 evidence remains historical and is not relabelled.
+The unpublished package version remains 0.3.0, the supported Rust floor is 1.95.0,
 and every existing quality gate remains required. See [ADR 0031](adr/0031-production-readiness.md)
-for the decision and [VERIFICATION](../VERIFICATION.md) for executed candidate
+and [ADR 0034](adr/0034-production-acceptance-recovery.md) for the decisions and
+[VERIFICATION](../VERIFICATION.md) for executed candidate
 commands, failures, platforms and limits. A test named below is a coverage
 pointer, not a statement that it passed on the release candidate.
 
@@ -16,6 +25,27 @@ classification and separately measured runtime evidence. The existing phase
 criteria below remain open; local native-service success does not replace
 Windows, hosted/Docker execution, production identity/IAM/networking, long
 deployment soak or product-owner release authorization.
+
+### Current bounded acceptance increment (ADR 0034)
+
+The [2026-12-13 candidate ledger](verification/production-2026-12-13.json)
+records the actual commands, result scopes, preserved failures and source
+identities. The new executable coverage uses the existing application,
+Resource Lifecycle, TaskSupervisor, SQLx/OpenDAL and native protocol clients.
+
+| Scope | Added executable evidence | What remains separate |
+| --- | --- | --- |
+| CLI compatibility | Deterministic production report/version classifiers; expired-budget pre-spawn and completion regressions; existing native deadline/output-cap tests; three real oasdiff cases plus four exact CLI failure cases | A transient hosted failure's precise I/O cause was not measured. Production command budgets and failure exits are unchanged. |
+| Identity and secrets | `run-identity-rotation-tests.py`: real HTTPS discovery/JWKS overlap/retirement, same-token entitlement revocation, provider outage/recovery, API-key rotation, native certificate negatives and owned cleanup | Application-provided private-CA source; deployment issuer, default public DNS, open-stream revocation and existing pool credential replacement remain unaccepted. |
+| Durable process recovery | Three new `outbox_postgres` cases kill actual application/worker processes, inspect committed business/outbox/inbox/effect state and restart a worker with fenced reconciliation; existing PostgreSQL immediate-stop/WAL recovery remains | Request dispatch occurs through the real router inside the child. This does not prove host/power loss, HA or an external receiver's semantics. |
+| Orphan multipart state | Native S3 process death, independent provider listing, empty reopened local journal versus retained orphan, exact-key provider abort and committed sentinel preservation; multipart-only lifecycle rule readback | A configured one-day rule is not evidence that age-based automatic cleanup ran. Native abort, in-process journal cleanup and provider lifecycle are different contracts. |
+| TLS streams and shutdown | Opted-in WS/SSE and generated gRPC suites use a native verified TLS relay; abrupt proxy loss, readmission, real slow readers and resource-stop order; native WS backpressure retains its terminal context reason | The loopback TLS bridge does not establish native Tonic TLS/mTLS configuration or production ingress behavior. |
+| Sustained network load | Existing transport runner adds fixed arrivals from a separate process, 600–3600-second duration, finite in-flight work, full-body checks, post-load idle sampling/reclamation and graceful cleanup | Shared host and finite public REST profile; RSS is observed, not a hard or comparative memory limit. Production-duration independent-host soak remains open. |
+
+Ignored acceptance definitions are explicitly invoked in the existing CI jobs;
+their presence or their ignored status in a broad suite is never a passing run.
+The lifecycle job's larger overall budget accommodates the new 600-second
+network phase and compilation; request limits and the original soak are retained.
 
 Keep four different decisions visible:
 
@@ -52,7 +82,7 @@ P0 exit gate remain **partial/open**.
 | Resource lifecycle | Core lifecycle and `automatic_recovery`; facade `core_runtime_integration`, `application_lifecycle`, `lifecycle_soak` | Prove ownership through startup failure/cancellation, reverse cleanup and bounded recovery under representative repeated failure; failed-start handle replacement and process-crash recovery are not implemented guarantees. |
 | Request lifecycle | `request_lifecycle`, `response_streams`, `schema_stream_lifecycle`, real peer-disconnect regressions | Every supported transport must release permits and cooperative work on completion/error/drop/deadline; expand wire-disconnect coverage and deployment slow-client tests. Response-byte quotas and CPU/blocking isolation remain open. |
 | API builder/policy | `runtime`, `policy_budgets`, `request_headers`, `discovery` | Preserve restrictive inheritance, explicit access and failure before resource I/O; audit application native-router escape hatches. Richer policy tiers remain planned. |
-| Configuration/secrets | Core `configuration_secrets`; native adapter/CLI provider tests | Exercise actual provider failure/rotation and configuration rollback without exposing secrets; additional providers, application schemas and hot reload are not supplied. |
+| Configuration/secrets | Core `configuration_secrets`; native adapter/CLI tests; owned HTTPS secret rotation and provider outage/recovery | Validate selected deployment providers and configuration rollback without exposing secrets; additional providers, existing pool credential replacement, application schemas and hot reload are not supplied. |
 | Task supervisor | Core supervisor tests; facade `background_composition`, `background_jobs`, resource-stop ordering | Bound admission and retained outcomes; drain/abort accepted work before resources stop; test application-owned blocking work separately. Arbitrary detached task discovery/restart and process-memory limits are not promised. |
 | Resource budget | `policy_budgets`, `response_streams`, `outbound_http`, storage byte/operation tests | Verify declared task/request/connection/buffer budgets under sustained contention. Logical permits and weights must not be described as CPU or RSS limits. Driver auto-sizing and response/CPU quotas remain open. |
 | Health manager | Core `automatic_recovery`; facade health and outage tests | Distinguish startup history, current health, unprobed and exhausted recovery; validate native service recovery. Public whole-graph probe deadlines and distributed/adaptive scheduling remain open. |
@@ -70,7 +100,7 @@ existing bounded scope; they do not close P1.
 | --- | --- | --- |
 | Resilience policy | Core `resilience`; facade `data_resilience`, `resilience_configuration`, `outbound_http` | Finite attempts and one deadline; only explicitly repeatable effects retry. Prove circuit/bulkhead recovery against real outages; distributed budgets/degraded policy and operational soak remain open. |
 | SQLx adapters | `data_adapters`, `sql_fixtures`, `sql_ergonomics`, `outbox_postgres`; orders reference | Verify every claimed driver, real certificate/hostname checks, bounded acquisition/transactions, rollback and pool recovery. Local PostgreSQL evidence does not certify MySQL, production TLS, failover or server-side statement cancellation. |
-| Authentication/authorization | API-key/JWT/OIDC suites, `authentication_runtime`, `integration_identity_traffic`, orders reference | Keep identity verified, object/tenant checks authoritative and cache/replay/HEAD reauthorization intact. Actual issuer/JWKS rotation, entitlement revocation, production TLS and application permissions need deployment evidence. |
+| Authentication/authorization | API-key/JWT/OIDC suites, `authentication_runtime`, `integration_identity_traffic`, orders reference; owned real HTTPS issuer/JWKS rotation, same-token entitlement revocation and handler-denial checks | Keep identity verified, object/tenant checks authoritative and cache/replay/HEAD reauthorization intact. Deployment issuer/permissions/TLS, default public-DNS source and ongoing open-stream entitlement policy remain separate. |
 | HTTP client | `outbound_http`: partial-body failure, slot release and same-address service restart | Verify configured TLS/DNS/proxy/egress behavior and bounded response lifetime. Managed HTTP/1 deliberately has no pooling/HTTP2; raw native client policy stays application-owned. |
 | Observability | Core metrics/trace/audit suites; facade `observability_runtime`, `data_observability`, `trace_propagation` | Validate finite labels, accurate outcomes, redaction and actual exporter shutdown. CPU/RAM and overhead acceptance belong to the performance workstream. |
 | Cache modules | Cache unit/adapter suites, `http_cache`, identity/traffic tests, Redis/Valkey reference | Tenant/private scope, capacity, invalidation and outage behavior must remain intact. Production persistence, eviction/ACL policy, cross-process coherence and proxy completeness remain open. |
@@ -90,12 +120,12 @@ must remain intact in every supported feature combination.
 
 | Roadmap criterion | Evidence and invariant | Remaining acceptance condition |
 | --- | --- | --- |
-| WebSocket/SSE | `realtime`, `realtime_resources`, `realtime_fairness`; real CLI exchange | Separate handshake/session budgets, verified tenant, bounded queues, slow peers, expiry and owned shutdown. Production TLS/proxy/HTTP2/load, online revocation, replay and realtime SDK/schema coverage remain open. |
+| WebSocket/SSE | `realtime`, `realtime_resources`, `realtime_fairness`; real CLI exchange; opted-in native TLS relay slow-reader/disconnect/re-admission/shutdown cases | Separate handshake/session budgets, verified tenant, bounded queues, retained terminal reasons, expiry and owned shutdown. Production TLS/proxy/HTTP2/load, online revocation, replay and realtime SDK/schema coverage remain open. |
 | gRPC | Quickstart generated-client/composition suites, CLI native status/payload checks and descriptor drift; pinned native Buf FILE check against exact base, bidirectional source/generated equivalence and six real gate fixtures | All four RPC forms retain deadline/cancellation/capacity/auth semantics. Initial historical baseline is built from complete base proto sources until a committed descriptor exists. Wire compatibility is separate from runtime authorization, production TLS/mTLS/proxy/load and additional clients, which remain open. |
 | Background jobs | Bounded worker/queue/schedule/retry/cancellation suites and actual CLI jobs | This backend is volatile. Do not claim restart delivery, transactional durability or distributed scheduling; durable backend and production stress/soak remain open. |
 | Event bus/webhooks | Core/facade event suites, signed webhook loopback and composition acceptance | Distinguish queue admission, handler completion and receiver acknowledgement. Local queue/dedup state is volatile; native brokers, persisted delivery and production TLS/interoperability/soak remain open. |
-| Transactional outbox | Real PostgreSQL atomicity/claims/fencing tests and opt-in immediate process stop/restart with WAL recovery; lost-settlement runtime regression | Business data and row commit together; stale owners cannot settle; lost settlement remains unknown. The owned single-node process restart does not prove host/power loss or HA/failover. Validate deployment retry/retention and receiver reconciliation. Conditional at-least-once is not exactly-once. |
-| Object storage | Real owned S3 suite/file API; bounded streaming/multipart/tenant tests; post-dispatch receipt and cleanup cancellation regressions | Invalid/lost write acknowledgement stays unknown; no automatic write retry. Validate bucket lifecycle cleanup after lost upload IDs/process death, production TLS/IAM and provider interoperability. S3 presigned PUT remains unsupported. |
+| Transactional outbox | Real PostgreSQL atomicity/claims/fencing tests, immediate database stop/restart with WAL recovery; killed application/worker processes, durable receiver inbox reconciliation and parked unknown state | Business data and row commit together; stale owners cannot settle; lost settlement remains unknown. The owned single-node process restart does not prove host/power loss or HA/failover. Validate deployment retry/retention and the actual receiver. Conditional at-least-once is not exactly-once. |
+| Object storage | Real owned S3 suite/file API; post-dispatch receipt/cleanup cancellation; process-death orphan listing, exact-key abort, committed-object preservation and lifecycle-rule readback | Invalid/lost write acknowledgement stays unknown; no automatic write retry. Automatic age-based provider cleanup, production TLS/IAM and provider interoperability remain open. S3 presigned PUT remains unsupported. |
 | Plugin interface | `plugins`, `plugin_workers`, external plugin consumer/CLI | Registration fails before I/O for incompatible/duplicate composition; resources and workers keep their existing owner. Static code is trusted application code; no sandbox/hot replacement/ABI claim. Ecosystem/deployment acceptance remains open. |
 | Advanced tooling | Existing generated-project, discovery/watch/bench and SDK tests | Preserve actual generated projects and conservative selection/report semantics. JUnit and quantified developer-loop/runtime results remain separate workstreams. |
 
@@ -105,7 +135,7 @@ must remain intact in every supported feature combination.
 | --- | --- | --- |
 | Release maturity | Existing API/MSRV policy; unpublished deterministic source-candidate preparation with integrity regressions; changelog/migration amendments | Actual Cargo registry package rehearsal, package-name/version decisions, complete consumer docs/notes, native artifacts/SDKs, independent reproducible builds, signing/provenance and explicit owner authorization. A source tarball meets only its stated source-integrity scope. |
 | Security maturity | Existing threat model, disclosure instructions, fresh advisory/deny policy and candidate tests | Complete candidate/platform execution, review new advisories, verify private reporting access and actual deployment identity/TLS/secret/ACL policy. No policy text constitutes certification. |
-| Stress/soak/dependency failure and resource evidence | Owned lifecycle soak with 20-second default and explicit 20–3600-second duration; early work-cap exhaustion fails; bounded transport/restart fixture and service suites | Long-duration representative deployment soak with independent load and post-load idle/resource accounting; reproduce dependency outages and recovery. CPU/RAM/binary-size/performance target acceptance remains in its dedicated workstream. |
+| Stress/soak/dependency failure and resource evidence | Original 20–3600-second lifecycle soak; new 600–3600-second independent-process fixed-arrival REST load, full-body checks and post-idle FD/thread accounting; TLS stream and native service failures | Long-duration representative deployment soak on independent hosts; extend driver/task and allocator accounting and reproduce deployment dependency recovery. CPU/RAM/binary-size/performance target acceptance remains in its dedicated workstream. |
 | Public APIs/failure states/feature isolation | Existing real-base SemVer, report compatibility, OpenAPI/SDK/native descriptor tests and independent feature graphs; uncertain-write classification fix | No unexplained signature/wire/storage/behavioral break, hidden optional dependency or unowned failure path; complete native consumer and platform matrix and disposition every blocker. |
 
 ## Release blockers and required evidence
@@ -116,11 +146,11 @@ pass, suppressing an advisory, or treating an ignored test as success.
 
 | ID / priority | Blocker | Exit evidence / responsibility |
 | --- | --- | --- |
-| R1 — critical | Current candidate has not completed every supported platform/feature/security/contract gate | Exact candidate run records, including Windows and generated consumers; release maintainer schedules the full matrix when budget is available. Local results stay separately scoped. |
-| R2 — critical | Production identity, tenant/object permissions and deployment transport are not accepted | Deployment-owned isolated ingress/issuer/native-service validation with verified TLS, trusted proxy/origin reachability, rotation/revocation and negative access cases. |
-| R3 — critical | External-effect and crash recovery boundaries need operational acceptance | Extend the passing local single-node PostgreSQL process-crash test to application/outbox-worker process death, host/power loss and HA/failover; verify authoritative business/inbox reconciliation, durable unknown-outcome handling and provider lifecycle for orphan multipart uploads. Application/operator owns retained evidence. |
-| R4 — high | Sustained resource and overload behavior is not production-proven | Representative long soak with full response consumption, cancellations, slow peers, failures/recovery, bounded queues, post-load quiescence and resource-stop order; performance measurements remain separately owned. |
-| R5 — high | Compatibility includes more than Rust signatures/current snapshots | Actual-base Rust/OpenAPI/protobuf comparisons, legacy report consumers, generated Rust/TypeScript/native gRPC clients, macro/feature matrix, stored-key/outcome migration review. |
+| R1 — critical | Current candidate still requires every supported platform/feature/security/contract gate | ADR 0034 removes the semantic CLI test's clock race and tightens exact errors while preserving real deadline gates. Require exact candidate run records, including Windows and generated consumers; older PR #38 success remains historical. Local results and hosted CI stay separately scoped. |
+| R2 — critical | Production identity, tenant/object permissions and deployment transport are not accepted | The owned HTTPS rotation/revocation/secret and encrypted WS/SSE/gRPC fixtures add scoped evidence. Deployment-owned ingress/issuer/native-service validation, trusted proxy/origin reachability, actual object ACLs, provider interoperability and ongoing stream entitlement policy remain required. |
+| R3 — critical | External-effect and crash recovery boundaries still need operational acceptance | New application/worker process death, authoritative inbox reconciliation and durable unknown handling complement the existing database crash test. Native S3 orphan observation, exact-key cleanup and lifecycle readback are separate. Host/power loss, HA/failover, production receiver reconciliation and automatic age-based provider cleanup remain open. |
+| R4 — high | Sustained resource and overload behavior is not production-proven | The repeatable 600-second independent-process/fixed-arrival profile asserts complete responses and post-idle FD/thread reclamation; separate TLS stream tests cover drops/backpressure/stop order. Require representative independent-host/deployment-duration overload and recovery, internal driver/task accounting and the separately owned performance evidence. |
+| R5 — high | Contract evolution includes more than Rust signatures/current snapshots | Retain actual-base Rust/OpenAPI/protobuf, versioned report meanings, generated Rust/TypeScript/native gRPC and macro/feature/platform checks. ADR 0035 permits reviewed unpublished API breaks with updated consumers; it does not permit undisclosed wire/storage changes or erasing unknown outcomes. Published compatibility and durable-data migrations retain their own acceptance. |
 | R6 — high | Distribution is not a verified reproducible signed release | Registry package/dependency resolution rehearsal without publishing, full licenses/notices, independently rebuilt artifacts and verified signing/provenance. Source archive reproducibility alone is insufficient. |
 | R7 — high | Release/support decisions are not authorized | Product-owner approval of package names/version/profile, migration and residual risks; verified private disclosure channel and maintenance/support responsibility. |
 | R8 — open product criteria | Remaining roadmap capabilities and numerical product targets | Preserve all explicitly listed exclusions and current missed/inconclusive/unverified measurements. A profile decision cannot silently remove work or close a phase. |
@@ -139,13 +169,21 @@ owns a fresh loopback PostgreSQL cluster with `fsync`, `synchronous_commit` and
 `full_page_writes` enabled. The transaction test commits business/outbox data,
 hands control to an immediate server stop/restart, verifies a changed native
 server-start timestamp, then verifies retained data, a higher lease fence and
-stale-settlement rejection. The helper requires all 13 outbox and five SQL
+stale-settlement rejection. The helper requires all 16 outbox and five SQL
 fixture tests plus the existing outbox CLI acceptance, checks for remaining
 fixture schemas, and stops/removes its cluster. Its POSIX process groups,
 bounded TERM/KILL cleanup, optimized-Python refusal and failure-preserving
-teardown have four separate regression tests. A successful forced cleanup does
+teardown have five separate regression tests. A successful forced cleanup does
 not turn a failed graceful stop into success. Ordinary external-service mode
 still states explicitly when only pool reconstruction was tested.
+
+The three newly required cases additionally kill the application around
+transaction commit and the actual supervised worker after receiver commit but
+before acknowledgement. A separately started worker reconciles the receiver's
+durable inbox and effect without duplication; stale fencing and a deliberately
+parked unknown state remain asserted. Ordinary hosted PostgreSQL service mode
+executes these cases, while the owned local-cluster runner separately proves
+database-process stop/restart.
 
 For storage, inspect actual object/multipart state after failure when the
 fixture permits it. An invalid response after PUT dispatch, a lost multipart

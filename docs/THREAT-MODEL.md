@@ -1,5 +1,23 @@
 # APIKit threat model and defensive source review
 
+## Planned data-flow review obligations (ADR 0035)
+
+The [product direction](adr/0035-product-evolution-and-data-flows.md) adds no
+implemented transform or crypto mechanism. Byte/binary, compression and optional
+payload-protection implementations must extend this review before acceptance:
+
+| Boundary | Required design and verification |
+| --- | --- |
+| Byte/record exhaustion | Separate wire/decoded/message/queued-byte and working-buffer limits; split/coalesced frames, slow peers, cancellation and post-load cleanup under the existing owners. Async timeouts do not preempt arbitrary CPU work. |
+| Compression | Explicit native negotiation and algorithms, expansion/CPU limits, correct representation/cache/flush behavior and a threat decision for secret plus untrusted input/history. Never silently enable decompression in an existing managed client. |
+| Transport and payload protection | TLS termination/trusted hops and optional payload recipient boundaries are separate. Use reviewed standards/libraries, tenant/purpose-bound key access, rotation and authenticated-record handling; no custom primitives or downgrade. |
+| Long-lived authority | Verified issuer/subject/tenant and authoritative object checks remain independent of codec. Expiry, ongoing revocation, authority outage, reconnect and key changes need real flow tests; a handshake snapshot is not online revocation. |
+| Validation and delivery | Do not claim hidden plaintext schema validation for opaque ciphertext or remote processing from queue/write completion. Preserve native signatures, idempotency and unknown outcomes; log no payload or key material. |
+
+These are planned acceptance obligations, not new findings against an external
+system and not evidence that the capabilities have shipped. Earlier reviewed
+baselines and current implemented controls follow unchanged below.
+
 Review baseline: `c001c292b458a05eda96ca9e6a4959d29339b39d`, main after PR #16.
 Updated by the security/release-stability change, 2026-12-10.
 Scope: owned repository source, configuration and CI; existing and added isolated
@@ -32,6 +50,27 @@ results remain required; source presence is not a test result or certification.
 No third-party endpoint or production credentials are probed.
 
 ## Assets, actors and trust assumptions
+
+### Post-PR-38 consumer composition (ADR 0033)
+
+The additive endpoint contract transform uses the same canonical validator;
+protected access, version/path validation and authorization remain mandatory.
+The coordination resource spec binds the native Redis handle type before I/O
+and retains explicit noeviction acknowledgement. It neither resolves credentials
+nor changes namespace persistence or reconciliation policy.
+
+HTTP error conversion accepts categorical operation/SQL errors only; arbitrary
+driver strings and domain payloads are not copied into a response. Domain
+mapping is caller-owned and only confirmed rollback releases a transaction body
+error. Unknown commit, rollback and migration outcomes remain distinct from
+ordinary business rejection and never trigger an automatic retry. Native gRPC,
+job, event and storage error contracts remain separate.
+
+Independent productivity-task workspaces and telemetry logs are trusted local
+experiment inputs, not a sandbox for hostile participants or provider-signed
+attestations. Frozen acceptance hashes, input provenance and failed/incomplete
+outcomes support reproducibility; missing telemetry remains unknown. See
+[ADR 0033](adr/0033-consumer-cost-and-productivity-experiments.md).
 
 Assets are protected application data and effects; verified identity/tenant
 membership; provider credentials; cache/replay representations and uncertain

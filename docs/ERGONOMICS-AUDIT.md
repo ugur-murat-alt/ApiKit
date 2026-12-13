@@ -116,3 +116,61 @@ measurements. Exact commands/results and unavailable platform/service checks
 belong in [VERIFICATION](../VERIFICATION.md). Matched portfolio measurements,
 including failures or unequal scopes, must retain their own classification;
 this audit cannot turn an unmeasured productivity target into a pass.
+
+## Post-PR-38 follow-up: ADR 0033
+
+This follow-up reviews main `88d72022b2ab9764522ee0535f8651936162c27e`
+and the additive [ADR 0033](adr/0033-consumer-cost-and-productivity-experiments.md) changes. The
+preceding PR-34/ADR-0030 findings retain their historical scope; they are not
+retrospectively reclassified. For the current APIs, this section updates the
+earlier table where an ADR 0033 helper addresses a previously retained burden.
+It is a source/API review, separate from executed acceptance, source accounting
+and matched human/agent experiments.
+
+Three recurring consumer responsibilities now have general public solutions:
+
+- `Endpoint::map_contract` extends an existing route contract without repeating
+  its operation, response, version and error declarations. The returned contract
+  still uses the canonical validator. Access and route policy stay outside the
+  transform; replacing a contract deliberately remains possible.
+- `core::OperationError` and `SqlError` have controlled HTTP-category conversions.
+  `TransactionError<E>::into_api_error(map_domain)` keeps application domain
+  mapping explicit and preserves the typed helper's confirmed-rollback and
+  uncertain-outcome precedence. These are conversions of known infrastructure
+  categories, not a blanket conversion of arbitrary driver/domain messages.
+  Migration uncertainty has its own ledger-inspection category.
+- `RedisCoordinationResource::into_spec` derives the typed Redis dependency
+  from the constructor's existing resource name. Registration remains offline;
+  noeviction acknowledgement, namespace, capacity, persistence policy and the
+  native Redis owner remain explicit. The resulting ordinary spec can be used
+  by applications or plugins.
+
+The SQLite reference also removes an endpoint body-limit declaration that was
+identical to the still-enforced global request limit. It adopts the existing
+runtime operation-error categories instead of its local `operation_unavailable`
+mapper. The enterprise adoption keeps native schema selection and server-side
+SQL bounds, transactional audit, tenant predicates, domain errors and traffic
+policies. Domain/configuration/comparator source is not moved to disguise burden.
+
+### Joint review of the eight requested module families
+
+| Family | Source/API reviewed | ADR 0033 decision and remaining explicit work |
+|---|---|---|
+| REST | [Endpoint](../crates/apikit/src/endpoint.rs), [request coordinator](../crates/apikit/src/request.rs), [SQL helpers](../crates/apikit/src/integrations/sql.rs) | Adopt contract transforms and controlled HTTP error bridges. Keep auth, object policy, body limits, domain validation and native SQL decisions in their existing layers. |
+| Realtime | [ConnectionContext](../crates/apikit/src/realtime/mod.rs), `websocket_with_policy` / `sse_with_policy` | Retain separate handshake and connection lifetimes. `ConnectionContext::operation` bounds work by remaining connection/credential life; no HTTP helper should renew that life or hide backpressure and cleanup. |
+| gRPC | [GrpcContext and GrpcService](../crates/apikit/src/grpc.rs) | Retain native Tonic status, protobuf descriptors and per-method policy. `GrpcContext::run` already uses the shared operation; no automatic HTTP error conversion or replacement code generator is introduced. |
+| Jobs | [Jobs::register and JobContext](../crates/apikit/src/jobs/mod.rs) | Retain the existing supervisor and typed handlers. Schedules, overlap, capacities, `JobFailure` retry decisions and volatile delivery remain explicit; a common registration helper must not imply durability. |
+| Events | [LocalEventBusBuilder and EventContext](../crates/apikit/src/events.rs) | Retain typed subscriptions and the original task/operation owner. Queue admission, handler completion and durable delivery remain distinct. No common result wrapper collapses these outcomes. |
+| Outbox | [Outbox registration and activation](../crates/apikit/src/outbox/runtime.rs), [PostgreSQL adapter](../crates/apikit/src/outbox/postgres.rs) | Retain inert construction, explicit migration/`start_outbox`, same-transaction insertion and receiver acknowledgement. SQL error mapping neither settles delivery nor removes lease/fencing or reconciliation requirements. |
+| Storage | [ObjectStorage](../crates/apikit/src/object_storage/mod.rs), [S3 adapter](../crates/apikit/src/object_storage/s3.rs) | Retain native configuration, verified tenant permissions, streaming/memory admission and multipart cleanup ownership. Existing shared provider/spec composition is used; no full-file buffering or implicit ACL is added. |
+| Plugin | [PluginRegistrar](../crates/apikit/src/plugins.rs) | Existing typed resource/route/jobs/events/gRPC/realtime methods forward to the same builders. Contract/spec helpers work through those paths without another plugin lifecycle. Manifest compatibility, capabilities and resource dependency edges remain separate checks. |
+
+The broader modules are reviewed for consistent composition, not rewritten to
+make their constructors look alike. No new scheduler, resource owner, ORM,
+dependency or enabled-by-default integration follows from this increment.
+The SQL and enterprise source comparisons apply only to their declared profiles;
+they do not measure source or task savings for every row in this table.
+Development time, reported tokens, tool invocations, correction cycles and
+configuration operations require independent matched attempts with retained
+telemetry and acceptance results. Missing observations remain unverified;
+source review and functional tests cannot supply those measurements.

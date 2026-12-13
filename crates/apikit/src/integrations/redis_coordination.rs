@@ -11,7 +11,7 @@ use super::{
     },
     redis::RedisCache,
 };
-use crate::core::{Registry, Resource, ResourceError};
+use crate::core::{Registry, Resource, ResourceError, ResourceKey, ResourceSpec};
 use async_trait::async_trait;
 use std::{
     sync::{
@@ -77,7 +77,8 @@ end
 return {1, false}
 "#;
 
-/// Register after RedisCacheResource and declare `.depends_on(redis_resource)`.
+/// Use `into_spec` to bind the native Redis dependency, or register after
+/// RedisCacheResource with an explicit `.depends_on(redis_resource)`.
 /// Shutdown closes this wrapper but intentionally retains claims and quotas.
 pub struct RedisCoordinationResource {
     redis_resource: String,
@@ -106,6 +107,15 @@ impl RedisCoordinationResource {
     pub fn acknowledge_noeviction(mut self) -> Self {
         self.noeviction_acknowledged = true;
         self
+    }
+
+    /// Build the ordinary graph resource with the native Redis dependency
+    /// declared once. The dependency's handle type is checked before startup.
+    /// This does not acknowledge deployment policy, resolve credentials, open
+    /// sockets, or own a second lifecycle. Customization remains on ResourceSpec.
+    pub fn into_spec(self, key: &ResourceKey<RedisCoordinationStore>) -> ResourceSpec {
+        let redis = ResourceKey::<RedisCache>::named(self.redis_resource.clone());
+        key.spec(self).depends_on_key(&redis)
     }
 }
 
@@ -340,12 +350,9 @@ mod tests {
         ));
         for name in ["a", "b"] {
             graph.add(
-                ResourceSpec::new(
-                    name,
-                    RedisCoordinationResource::new("redis", &namespace, config.clone())
-                        .acknowledge_noeviction(),
-                )
-                .depends_on("redis"),
+                RedisCoordinationResource::new("redis", &namespace, config.clone())
+                    .acknowledge_noeviction()
+                    .into_spec(&ResourceKey::new(name)),
             );
         }
         let running = graph.start().await.unwrap();

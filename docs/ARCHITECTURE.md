@@ -2,7 +2,26 @@
 
 This document describes the integrated code. Verification of a particular revision is recorded in [VERIFICATION.md](../VERIFICATION.md); broader incomplete work remains in [ROADMAP.md](../ROADMAP.md).
 
+The owner-approved next direction is [ADR 0035](adr/0035-product-evolution-and-data-flows.md).
+It permits replacing inadequate unpublished APIs while retaining the existing
+resource/request/connection/task ownership guarantees. Its module/context,
+binary-stream, compression and payload-encryption concepts are planned work,
+not additional implemented layers in this architecture. In particular, managed
+WebSocket binary application messages are currently rejected; ordinary HTTP
+body frames, storage ByteStream and native gRPC are distinct existing contracts.
+
 ## Layers and public boundaries
+
+ADR 0032 keeps these owners while reducing measured cost. Immediately ready
+operations complete before waiters are registered; pending operations keep the
+same pinned future and absolute budget. Optional request-state boxes exist only
+on selected branches. Explicit health/jobs/events setters retain typed worker
+entry points, so unused startup branches need not link their worker machinery.
+Shutdown and Drop use one cleanup-worker type, still independent of a dropped
+waiter. PostgreSQL outbox insert/quota work shares one statement after the
+existing namespace lock and fresh duplicate lookup. See
+[the decision](adr/0032-verified-performance-gaps.md) for tradeoffs and preserved
+security, ownership and uncertain-outcome semantics.
 
 ADR 0026 adds optional transactional outbox contracts and a native PostgreSQL
 adapter over the existing SQLx pool. Business SQL and typed event staging share

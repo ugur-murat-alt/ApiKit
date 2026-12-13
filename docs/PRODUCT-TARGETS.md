@@ -11,6 +11,13 @@ document for future product assessment.
 
 ## Purpose and boundaries
 
+The 2026-12-13 product-owner decision permits replacing inadequate unpublished
+APIs/examples without backward-compatibility shims (ADR 0035). It changes no
+numeric target or historical measurement. Revised consumers need new versioned
+tasks, matched native baselines and acceptance; old raw results and report
+meanings are retained. The [current roadmap](../ROADMAP.md) adds byte/live-data,
+compression and optional payload-protection work within the existing portfolio.
+
 APIKit is a comprehensive, modular Rust API development infrastructure for
 humans and coding agents. Its job is to remove repeated application-level
 infrastructure work, make standard behavior safe and discoverable, and let
@@ -113,7 +120,30 @@ configuration operations require the matched evidence above and remain
 unverified when absent. Existing target identifiers and historical reports are
 unchanged; local executed results are distinct from hosted CI or release approval.
 
+### ADR 0033 consumer-cost follow-up
+
+The post-PR-38 increment retains these same applicable profiles, direct-Axum
+comparators, runtime classifications and thresholds. New source reports assess
+the updated consumers independently and retain configuration-inclusive burden;
+old misses are not overwritten. The separate
+[maintenance-task experiments](../examples/developer-productivity/experiments/README.md)
+predeclare new SQLite and enterprise changes, executable acceptance and clean
+independent arms. They support the human/agent accounting above but do not
+substitute controller tests or reference execution for task trials. Unknown
+provider usage stays unknown, and incomplete acceptance cannot count as task
+success. [ADR 0033](adr/0033-consumer-cost-and-productivity-experiments.md)
+records the API decisions and evidence limits. Target-set identifiers and
+primary/advanced numerical requirements are unchanged.
+
 ## 2. Runtime performance and resource efficiency
+
+The post-PR-38 [ADR 0032 evidence](performance/verified-gaps-pr38/README.md)
+and [scoped inventory](verification/verified-gaps-pr38-targets.json) assess
+confirmed gaps against the same target identifiers and numeric limits below.
+Repeated allocations, excluded-module controls and startup/idle observations
+have their own scope; an all-feature unused executable is not disabled-module
+evidence. The preceding combined report remains historical and is not relabelled
+as a result of this candidate.
 
 Compare APIKit with an application using Axum/Tokio and the necessary mature
 dependencies directly, under matched **observable behavior and safety
@@ -231,7 +261,7 @@ successful capability tests alone do not satisfy a numerical target.
 
 Security, correctness, explicit access/tenant policy, resource ownership,
 bounded queues/tasks/connections/retries, deadline/cancellation, optional
-feature isolation, compatibility, real integration tests, safe native escape
+feature isolation, explicit contract evolution, real integration tests, safe native escape
 hatches and secret redaction are mandatory. Existing audit, license, MSRV,
 SemVer, format, lint, contract and functional gates remain. A missing capability,
 failed check, skipped acceptance or unverified claim cannot count as success.
@@ -240,9 +270,18 @@ Do not sacrifice a guarantee to improve a metric.
 Suggested planning weights (not a composite acceptance score or permission
 to trade security for speed): developer/agent productivity 30%, security and
 reliability 25%, runtime performance/resource efficiency 20%, capability
-coverage 15%, maintainability/compatibility 10%. Keep advancing useful roadmap
+coverage 15%, maintainability/evolvability 10%. Keep advancing useful roadmap
 capabilities and ergonomic improvements together. The product owner's
 acceptance of a scope or release is separate from these measurements.
+
+For the planned data-flow work (ADR 0035), predeclare protocol, direction,
+representation/framing, TLS/payload protection, compression and equal safety
+policies in each comparator. Add first-byte/event latency, messages and bytes
+per second, wire bytes, CPU per byte/message, queued/live allocations and
+post-load recovery. Do not label a per-message observation as CPU/request or
+apply an unrelated denominator. Existing primary/advanced limits continue for
+their applicable matched metrics; new metric thresholds must be declared
+before trials. Disabled, enabled-unused and active costs remain separate.
 
 ## 6. Target history and reporting transition
 
@@ -274,9 +313,12 @@ comparator, applicability, confidence and exclusions. Their legacy `targets`,
 meaning; this version does not change a CI gate or retrospectively reclassify
 an earlier measurement.
 
-The current reference report is
+At the #27–#29 checkpoint the reference report was
 [`code-volume-pr-27-28-29.json`](../examples/orders-inventory/measurements/code-volume-pr-27-28-29.json).
-The prior `code-volume.json` remains historical. Authored configuration/manual
+Both it and the prior `code-volume.json` remain historical. Current scoped
+source measurements are linked from [DEVELOPER-PRODUCTIVITY](DEVELOPER-PRODUCTIVITY.md)
+under ADR 0033; they do not change these historical observations.
+Authored configuration/manual
 glue and combined authored burden are reported separately from runtime source.
 An unequal comparator cannot receive product acceptance from arithmetic alone.
 Unmeasured productivity, insufficient allocation repetitions and unmatched

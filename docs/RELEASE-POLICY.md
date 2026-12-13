@@ -6,13 +6,40 @@ project maturity, not a different Cargo version. This policy does not authorize
 a release, merge, package-name reservation or license change. The existing
 MIT OR Apache-2.0 licensing is unchanged.
 
+## Unpublished development policy (ADR 0035)
+
+On 2026-12-13 the product owner confirmed that APIKit has no current package
+users and authorized redesign of inadequate pre-alpha APIs and examples.
+For the current unpublished source, backward compatibility is **not a product
+requirement**: replacements/removals need no legacy shim, deprecation interval
+or automatic version bump. This supersedes ADR 0018's preservation-first rule
+for this stage. The supported Rust floor, licensing and publication-disabled
+state do not change. [ADR 0035](adr/0035-product-evolution-and-data-flows.md)
+records the purpose and design constraints.
+
+Each change still identifies affected Rust/macro/feature/wire/report/storage
+contracts, explains its benefit, updates repository-owned consumers/templates,
+and tests the new behavior and failures. Existing comparison jobs remain
+enabled against real bases. A future intentional breaking change needs a
+specific reviewed disposition and corresponding contract tests; blanket
+suppression, fabricated baselines or version bumps that hide diffs are invalid.
+This integration changes no public Rust signature or wire format and needs no
+such exception. Historical report fields keep their original meanings; new
+incompatible machine formats require a distinct version. Unknown persistent
+business outcomes cannot be discarded as part of an API redesign.
+
+Once a supported package or consumer contract is published, its declared
+compatibility line and migration policy apply. The product owner chooses that
+release boundary separately. Current redesign and merge authorization is not
+package-publication, deployment or license-change authorization.
+
 ## Compatibility surfaces
 
 | Surface | Contract and required review |
 |---|---|
 | Rust libraries | Public types, fields, constructors, traits, implementations, bounds, error variants, exports and native driver types exposed by `apikit-core`, `apikit` and the CLI library are consumer API. Removing an item, adding required trait methods/struct fields, narrowing accepted bounds or breaking exhaustive matches is reviewed as breaking. |
 | Cargo features | Existing names, default sets and independent combinations are API. Optional adapters must not become unconditional. Enabling a new default or changing an exposed upstream major can break consumers even if internal source compiles. |
-| Macros | Accepted syntax, generated names/paths/traits and behavior must remain compatible. Renamed-dependency and trybuild tests complement manual review; rustdoc-based SemVer checks do not prove procedural-macro compatibility. |
+| Macros | Accepted syntax, generated names/paths/traits and behavior need explicit review and updated consumers when intentionally changed. Renamed-dependency and trybuild tests complement manual review; rustdoc-based SemVer checks do not prove procedural-macro compatibility. |
 | HTTP/OpenAPI | The route registry remains the only contract source. Public path/method/status/media/schema/security/version behavior follows ADR 0015 and the pinned OpenAPI/SDK acceptance workflow. Authorization and tenant policy are part of behavior, not optional documentation. |
 | gRPC/Protobuf | Optional native Tonic/Prost public types, canonical service/method names, protobuf field numbers/types, streaming signatures, access policy, message/deadline bounds and status/trailer behavior are consumer contracts. Native codegen and descriptor export complement real generated-client tests; existing OpenAPI tooling does not certify protobuf compatibility. |
 | CLI and machine reports | Command/flag behavior, exit precedence and version-1 field meaning/types are stable within the compatibility line. Consumers must tolerate additive report fields; incompatible meanings/removals require a new report version and migration path. Empty/skipped/cleanup-failed runs must never become success. |
@@ -42,9 +69,10 @@ unstable test implementation details are not promised public API.
 ## Version decisions
 
 APIKit follows [Cargo SemVer compatibility](https://doc.rust-lang.org/cargo/reference/semver.html).
-Within the current `0.3.x` line, patches preserve supported consumer contracts.
-Intentional incompatible changes move to the next minor line while the major
-version is zero, and require a migration note and explicit release decision.
+The unpublished-development rule above applies to the current source. For a
+published `0.x` compatibility line, patches preserve supported consumer
+contracts and intentional incompatible changes move to the next minor line
+with migration notes and an explicit release decision.
 After 1.0, incompatible public changes require a major version; compatible
 additions use a minor and compatible fixes use a patch. No publication has been
 approved by introducing this policy.
@@ -101,25 +129,30 @@ unreleased nightly. CI tooling may require a newer pinned compiler than the
 library MSRV. See [SUPPLY-CHAIN](SUPPLY-CHAIN.md) for the exact gate commands and
 current dependency policy.
 
-Raising MSRV requires a dedicated explanation, manifest/docs/CI changes together,
-and the next compatible release decision; it is not an unannounced patch-line
-change. A lock refresh must pass MSRV again. For a future published library,
+Raising MSRV requires a dedicated explanation, manifest/docs/CI changes together
+and actual verification on the new floor. For a published compatibility line,
+it also requires the appropriate release/version decision, not an unannounced
+patch-line change. A lock refresh must pass MSRV again. For a published library,
 downstream resolver behavior also matters: a repository lockfile alone does not
 constrain consumer resolution. Review minimum declared dependencies and public
 dependency ranges before publication.
 
 ## Deprecation and removal
 
-For a public Rust API, retain the existing entry point where feasible and add a
-documented replacement. Use `#[deprecated(since = "...", note = "...")]` only
+During current unpublished development, remove or replace an inadequate API
+directly when justified, updating its callers and tests in the same change.
+Do not retain duplicate APIs solely to satisfy a nonexistent consumer promise.
+For a published public Rust API, retain the existing entry point where feasible
+and add a documented replacement. Use `#[deprecated(since = "...", note = "...")]` only
 with a real version and actionable migration; update examples/internal callers
 so library-owned builds remain warning-free. Do not mark APIs deprecated merely
 to satisfy a roadmap item. Do not add blanket lint allowances or retrofit
 `non_exhaustive` onto existing exhaustive types as an unnoticed change.
 
-Removal requires the appropriate breaking version and migration documentation.
-The pre-alpha state does not justify silent patch-line removals. HTTP route
-deprecation is separate: preserve existing major paths, documented deprecation
+Removal from a published compatibility line requires the appropriate breaking
+version and migration documentation. The current owner-authorized unpublished
+exception still requires explicit change records. HTTP route deprecation in a
+deployed application is separate: preserve its existing major paths, deprecation
 and Sunset behavior and the explicit ADR 0015 schedule; a Rust deprecation
 attribute does not retire a live endpoint.
 

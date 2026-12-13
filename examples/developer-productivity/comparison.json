@@ -71,7 +71,16 @@
   "verification_and_measurement": [
     "acceptance.rs",
     "../../scripts/measure-developer-productivity.py",
-    "../../scripts/test_developer_productivity_measurement.py"
+    "../../scripts/test_developer_productivity_measurement.py",
+    "../../scripts/productivity_experiments.py",
+    "../../scripts/test_productivity_experiments.py",
+    "experiments/README.md",
+    "experiments/tasks.json",
+    "experiments/actor.example.json",
+    "experiments/sqlite-rename.md",
+    "experiments/sqlite-rename.rs",
+    "experiments/enterprise-availability.md",
+    "experiments/enterprise-availability.py"
   ],
   "classification": "Each profile includes its full consumer implementation and package wiring. Shared domain/configuration and test/measurement sources are reported separately. Package wiring is counted for each profile without pretending the features are independent binaries.",
   "non_equivalent_capabilities": [

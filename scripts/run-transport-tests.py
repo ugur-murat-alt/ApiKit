@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import concurrent.futures
 from datetime import datetime, timedelta, timezone
 import hashlib
 import http.client
@@ -305,14 +306,165 @@ def assert_proxy_stopped(port: int) -> None:
         return
 
 
+
+def process_sample(pid: int) -> dict:
+    """Native Linux samples, distinct from logical APIKit permit accounting."""
+    root = Path(f"/proc/{pid}")
+    status = {}
+    for line in (root / "status").read_text(encoding="utf-8").splitlines():
+        name, _, value = line.partition(":")
+        if name in {"VmRSS", "Threads"}:
+            status[name] = int(value.split()[0])
+    stat = (root / "stat").read_text(encoding="utf-8")
+    fields = stat[stat.rfind(")") + 2:].split()
+    return {
+        "rss_bytes": status["VmRSS"] * 1024,
+        "threads": status["Threads"],
+        "file_descriptors": len(list((root / "fd").iterdir())),
+        "cpu_seconds": (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK"),
+    }
+
+
+def scheduled_load(action, seconds: float, rate: int, concurrency: int, sample):
+    """Fixed arrival schedule independent of response completion; no catch-up burst.
+
+    Both runnable workers and outstanding futures are capped. Missed arrivals or
+    a generator that cannot sustain its declared schedule invalidate acceptance;
+    they never disappear from the denominator or become a capacity claim.
+    """
+    expected = int(seconds * rate)
+    started = time.monotonic()
+    completed = 0
+    rejected = 0
+    failed = 0
+    late = 0
+    maximum_lag = 0.0
+    pending = set()
+    observations = []
+    next_sample = started
+    cpu_started = time.process_time()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=concurrency) as workers:
+        for index in range(expected):
+            arrival = started + index / rate
+            remaining = arrival - time.monotonic()
+            if remaining > 0:
+                time.sleep(remaining)
+            now = time.monotonic()
+            lag = max(0.0, now - arrival)
+            maximum_lag = max(maximum_lag, lag)
+            if now >= next_sample:
+                observations.append({"elapsed_seconds": round(now - started, 3), **sample()})
+                next_sample = now + 1
+            done = {item for item in pending if item.done()}
+            for item in done:
+                try:
+                    item.result()
+                    completed += 1
+                except (AssertionError, OSError, RuntimeError, http.client.HTTPException):
+                    failed += 1
+            pending -= done
+            if lag >= 1 / rate:
+                late += 1
+                continue
+            if len(pending) >= concurrency:
+                rejected += 1
+                continue
+            pending.add(workers.submit(action))
+        remaining = started + seconds - time.monotonic()
+        if remaining > 0:
+            time.sleep(remaining)
+        for item in pending:
+            try:
+                item.result(timeout=IO_TIMEOUT + 1)
+                completed += 1
+            except (AssertionError, OSError, RuntimeError, http.client.HTTPException, concurrent.futures.TimeoutError):
+                failed += 1
+    return {
+        "requested_seconds": seconds,
+        "elapsed_seconds": round(time.monotonic() - started, 3),
+        "rate_per_second": rate,
+        "max_inflight": concurrency,
+        "expected_arrivals": expected,
+        "completed_valid_full_bodies": completed,
+        "failed": failed,
+        "capacity_rejected_arrivals": rejected,
+        "late_arrivals": late,
+        "maximum_scheduler_lag_seconds": maximum_lag,
+        "generator_and_proxy_cpu_seconds": time.process_time() - cpu_started,
+        "server_samples": observations,
+    }
+
+
+def assert_complete_load(report):
+    assert report["elapsed_seconds"] >= report["requested_seconds"], "requested soak duration was shortened"
+    assert report["completed_valid_full_bodies"] == report["expected_arrivals"], "not every scheduled arrival completed with the asserted body"
+    assert report["failed"] == 0, "load had failed/incomplete responses"
+    assert report["capacity_rejected_arrivals"] == 0, "generator capacity invalidated the declared load"
+    assert report["late_arrivals"] == 0, "generator missed its fixed arrival schedule"
+
+
+def independent_soak(app, proxy, trust, seconds, rate, concurrency, idle_seconds, report):
+    if not Path(f"/proc/{app.process.pid}/status").is_file():
+        raise Blocked("independent soak requires native Linux /proc resource samples")
+    baseline = process_sample(app.process.pid)
+    # This Python generator is a separate OS process from the actual APIKit
+    # application. Its fixed arrivals are not coupled to previous responses.
+    load = scheduled_load(lambda: assert_product(tls_request(proxy.port, trust)),
+                          seconds, rate, concurrency,
+                          lambda: process_sample(app.process.pid))
+    report["independent_soak"] = {
+        "profile": "owned-loopback-tls-rest-open-loop-v1",
+        "application_pid": app.process.pid,
+        "generator_pid": os.getpid(),
+        "baseline_after_warmup": baseline,
+        "load": load,
+        "idle_requested_seconds": idle_seconds,
+        "limitations": [
+            "Separate process on the same shared host, not an independent load host or production ingress.",
+            "Generator CPU includes the Python TLS proxy, scheduler, workers and resource sampler in that process.",
+            "One finite public REST workload; transport fault/stream cases are separate acceptance tests.",
+            "RSS is observed, not an allocator-release assertion, hard limit or comparative performance verdict.",
+            "FD/thread reclamation and final graceful process exit do not expose internal driver or task gauges.",
+        ],
+    }
+    assert_complete_load(load)
+    idle = []
+    idle_started = time.monotonic()
+    while time.monotonic() - idle_started < idle_seconds:
+        idle.append({"elapsed_seconds": round(time.monotonic() - idle_started, 3),
+                     **process_sample(app.process.pid)})
+        time.sleep(max(0, min(1, idle_seconds - (time.monotonic() - idle_started))))
+    final = process_sample(app.process.pid)
+    report["independent_soak"].update({
+        "idle_elapsed_seconds": round(time.monotonic() - idle_started, 3),
+        "idle_samples": idle,
+        "idle_final": final,
+        "idle_rss_delta_bytes": final["rss_bytes"] - baseline["rss_bytes"],
+        "server_cpu_seconds": final["cpu_seconds"] - baseline["cpu_seconds"],
+    })
+    assert final["file_descriptors"] <= baseline["file_descriptors"], "application retained native descriptors after idle"
+    assert final["threads"] <= baseline["threads"], "application retained extra threads after idle"
+    assert_product(tls_request(proxy.port, trust))
+    report["independent_soak"]["post_idle_readmission"] = "passed"
+    report["independent_soak"]["status"] = "passed"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, required=True, help="built quickstart executable")
     parser.add_argument("--requests", type=int, default=32, help="bounded complete TLS requests (1..1024)")
     parser.add_argument("--output", type=Path, help="optional machine-readable evidence file")
+    parser.add_argument("--soak-seconds", type=int, default=0, help="explicit long open-loop phase: 600..3600 seconds; 0 disables it")
+    parser.add_argument("--rate", type=int, default=10, help="predeclared fixed arrivals/second for soak (1..100)")
+    parser.add_argument("--inflight", type=int, default=16, help="finite generator worker/pending bound (1..64)")
+    parser.add_argument("--idle-seconds", type=int, default=10, help="post-load native-resource observation (5..60 seconds)")
     args = parser.parse_args()
     if not 1 <= args.requests <= 1024:
         parser.error("--requests must be between 1 and 1024")
+    if args.soak_seconds != 0 and not 600 <= args.soak_seconds <= 3600:
+        parser.error("--soak-seconds must be 0 or between 600 and 3600; short runs are not long soak acceptance")
+    if not 1 <= args.rate <= 100 or not 1 <= args.inflight <= 64 or not 5 <= args.idle_seconds <= 60:
+        parser.error("invalid finite soak rate, inflight or idle bounds")
     report = {
         "report_version": 1,
         "suite": "owned_tls_proxy_recovery",
@@ -321,18 +473,19 @@ def main() -> int:
         "limitations": [
             "Disposable native Python/OpenSSL TLS terminator and client, not APIKit outbound TLS.",
             "HTTP/1.1 quickstart only; production ingress, HTTP/2, mTLS, WS/SSE, gRPC and OIDC remain unverified.",
-            "A bounded local repetition is not a long-duration soak, RSS bound or production capacity claim.",
+            "The default bounded repetition is not a long soak; optional open-loop evidence has its own declared profile and limitations.",
             "Quickstart is volatile; restart verifies reachability/ownership, not durable business recovery.",
         ],
         "python": sys.version.split()[0],
         "openssl": ssl.OPENSSL_VERSION,
+        "harness_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
     }
     started = time.monotonic()
-    deadline = started + 120
+    deadline = started + 120 + args.soak_seconds + args.idle_seconds
 
     def check(name, action):
         if time.monotonic() >= deadline:
-            raise AssertionError("fixture exceeded its 120-second operation budget")
+            raise AssertionError("fixture exceeded its declared operation budget")
         row = {"name": name, "status": "failed"}
         report["checks"].append(row)
         result = action()
@@ -382,6 +535,10 @@ def main() -> int:
                 ))
                 for index in range(args.requests):
                     check(f"complete_tls_request_{index + 1}", lambda: assert_product(tls_request(proxy.port, trust)))
+                if args.soak_seconds:
+                    check("independent_open_loop_soak_and_idle_reclamation", lambda: independent_soak(
+                        app, proxy, trust, args.soak_seconds, args.rate, args.inflight, args.idle_seconds, report,
+                    ))
                 check("backend_graceful_stop", app.stop)
 
                 def outage():

@@ -85,6 +85,7 @@ class MeasurementTests(unittest.TestCase):
                 output = root / "output"
                 arguments = ["build.py", "--workspace", str(workspace), "--out", str(output)]
                 with mock.patch("sys.argv", arguments), mock.patch.dict(os.environ, {"RUSTFLAGS": ""}), \
+                        mock.patch.object(build, "toolchain", return_value={"rustc": "fixture", "cargo": "fixture"}), \
                         mock.patch.object(build.subprocess, "run", side_effect=simulated_compile):
                     with self.assertRaisesRegex(RuntimeError, "build inputs changed"):
                         build.main()

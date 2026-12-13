@@ -1,0 +1,452 @@
+{
+  "schema_version": 1,
+  "classification": "RECOVERY reconstruction; not the original hosted compact JSON or raw artifact",
+  "implementation_revision": "302cfb063aa7a09c63cb8f5f836a00b42d31b2e4",
+  "product_source_sha256": "9e13a90855cc4f40a7fa53f2f89e9cbc31b977ae6b54ec91a7f759fde709a4c8",
+  "baseline_revision": "88d72022b2ab9764522ee0535f8651936162c27e",
+  "raw_evidence_availability": {
+    "local_raw_evidence": "currently_unavailable",
+    "reason": "The shared execution environment went offline during packaging. Subsequent access and upload rescue failed.",
+    "evidence_publication": "incomplete",
+    "original_full_local_inventory_recovered": false,
+    "original_hosted_compact_files_recovered": false,
+    "current_source_validation_rerun": false,
+    "measurement_or_bootstrap_rerun": false,
+    "observation_basis": "Verified tool outputs and completed-result messages recorded before the outage; selected GitHub metadata refreshed remotely during recovery.",
+    "warning": "This reconstructed record is not the original full inventory or raw archive. Recorded verdicts are retained, but complete raw publication and independent replay remain blocked."
+  },
+  "remotely_refreshed_workflows": [
+    {
+      "id": 49099357304,
+      "name": "Contract and SDK",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/ugur-murat-alt/ApiKit/actions/runs/49099357304"
+    },
+    {
+      "id": 49099357268,
+      "name": "Security and compatibility",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/ugur-murat-alt/ApiKit/actions/runs/49099357268"
+    },
+    {
+      "id": 49099357324,
+      "name": "Orders reference API",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/ugur-murat-alt/ApiKit/actions/runs/49099357324"
+    },
+    {
+      "id": 49099357287,
+      "name": "Rust CI",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/ugur-murat-alt/ApiKit/actions/runs/49099357287"
+    },
+    {
+      "id": 49099357278,
+      "name": "Performance and allocation baseline",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/ugur-murat-alt/ApiKit/actions/runs/49099357278"
+    }
+  ],
+  "quality_tree_equivalence": {
+    "remotely_refreshed": true,
+    "product_commit": "302cfb063aa7a09c63cb8f5f836a00b42d31b2e4",
+    "synthetic_quality_merge": "00b7a038b2570c8c3360ccecbe0d2e3b4e8f0be0",
+    "identical_full_tree": "328571dc8e2e9f3e9e8a6c97cac58f1794ec53f9",
+    "synthetic_merge_parents": [
+      "88d72022b2ab9764522ee0535f8651936162c27e",
+      "302cfb063aa7a09c63cb8f5f836a00b42d31b2e4"
+    ],
+    "pull_request_merged": false
+  },
+  "quality_counts": {
+    "basis": "Actual log inspection completed before outage; counts are not recalculated in recovery. Default/all-feature suites overlap and are not unique-test totals.",
+    "Linux": {
+      "job_id": 151033786266,
+      "default": {
+        "passed": 449,
+        "failed": 0,
+        "ignored": 1
+      },
+      "all_features": {
+        "passed": 824,
+        "failed": 0,
+        "ignored": 32
+      }
+    },
+    "Windows": {
+      "job_id": 151033786252,
+      "default": {
+        "passed": 444,
+        "failed": 0,
+        "ignored": 1
+      },
+      "all_features": {
+        "passed": 819,
+        "failed": 0,
+        "ignored": 32
+      }
+    },
+    "ignored_fixture_coverage": {
+      "distinct_names": 32,
+      "matched_successful_names": 32,
+      "unmatched": 0,
+      "scope": "Separate Linux native-service/soak jobs; Windows broad native fixtures remain ignored."
+    },
+    "native_linux": {
+      "postgres": 22,
+      "redis": 5,
+      "valkey": 5,
+      "mysql": 1,
+      "s3": 3,
+      "lifecycle_soak": 1
+    },
+    "local_core": {
+      "passed": 147,
+      "failed": 0,
+      "ignored": 0,
+      "scope": "Pre-outage local final-source run; not rerun during recovery."
+    },
+    "msrv": {
+      "version": "1.95.0",
+      "linux_job": 151033679323,
+      "windows_job": 151033679352,
+      "status": "passed"
+    },
+    "semver": {
+      "job": 151033679431,
+      "libraries": [
+        "apikit",
+        "apikit-core",
+        "apikit-cli"
+      ],
+      "passes_per_library": 235,
+      "skips_per_library": 44
+    },
+    "source_files_before_outage": {
+      "verified": 230,
+      "validation_rerun": false
+    }
+  },
+  "performance_workflow": 49099357278,
+  "settings": {
+    "public_scenarios": 5,
+    "active_scenarios": 4,
+    "paired_trials": 9,
+    "seconds": 5,
+    "warmup_seconds": 2,
+    "concurrency": 16,
+    "client_workers": 2,
+    "public_processes": 135,
+    "active_processes": 108,
+    "measured_failures": 0
+  },
+  "aggregate_assessments": [
+    {
+      "id": "runtime.throughput",
+      "primary_status": "met",
+      "advanced_status": "inconclusive",
+      "primary_counts": {
+        "met": 9,
+        "missed": 0,
+        "inconclusive": 0,
+        "unverified": 0
+      },
+      "advanced_counts": {
+        "met": 1,
+        "missed": 0,
+        "inconclusive": 8,
+        "unverified": 0
+      }
+    },
+    {
+      "id": "runtime.p50",
+      "primary_status": "inconclusive",
+      "advanced_status": "inconclusive",
+      "primary_counts": {
+        "met": 6,
+        "missed": 0,
+        "inconclusive": 3,
+        "unverified": 0
+      },
+      "advanced_counts": {
+        "met": 1,
+        "missed": 0,
+        "inconclusive": 8,
+        "unverified": 0
+      }
+    },
+    {
+      "id": "runtime.p99",
+      "primary_status": "inconclusive",
+      "advanced_status": "inconclusive",
+      "primary_counts": {
+        "met": 8,
+        "missed": 0,
+        "inconclusive": 1,
+        "unverified": 0
+      },
+      "advanced_counts": {
+        "met": 2,
+        "missed": 0,
+        "inconclusive": 7,
+        "unverified": 0
+      }
+    },
+    {
+      "id": "runtime.server_cpu",
+      "primary_status": "met",
+      "advanced_status": "inconclusive",
+      "primary_counts": {
+        "met": 9,
+        "missed": 0,
+        "inconclusive": 0,
+        "unverified": 0
+      },
+      "advanced_counts": {
+        "met": 2,
+        "missed": 0,
+        "inconclusive": 7,
+        "unverified": 0
+      }
+    },
+    {
+      "id": "runtime.peak_rss",
+      "primary_status": "missed",
+      "advanced_status": "missed",
+      "primary_counts": {
+        "met": 4,
+        "missed": 3,
+        "inconclusive": 2,
+        "unverified": 0
+      },
+      "advanced_counts": {
+        "met": 3,
+        "missed": 5,
+        "inconclusive": 1,
+        "unverified": 0
+      }
+    }
+  ],
+  "public_rss_head_over_raw": [
+    {
+      "path": "/plaintext",
+      "resources": 0,
+      "observed_percent": 22.00180342651037,
+      "interval_percent": [
+        16.289198606271782,
+        23.565754633715798
+      ],
+      "primary_status": "inconclusive",
+      "advanced_status": "missed",
+      "paired_trials": 9,
+      "confidence": 0.95
+    },
+    {
+      "path": "/json",
+      "resources": 0,
+      "observed_percent": 24.165915238954017,
+      "interval_percent": [
+        20.990990990990998,
+        26.1414503133393
+      ],
+      "primary_status": "missed",
+      "advanced_status": "missed",
+      "paired_trials": 9,
+      "confidence": 0.95
+    },
+    {
+      "path": "/echo",
+      "resources": 0,
+      "observed_percent": 22.033898305084755,
+      "interval_percent": [
+        20.714285714285708,
+        23.318385650224215
+      ],
+      "primary_status": "missed",
+      "advanced_status": "missed",
+      "paired_trials": 9,
+      "confidence": 0.95
+    },
+    {
+      "path": "/resources",
+      "resources": 0,
+      "observed_percent": 20.512820512820507,
+      "interval_percent": [
+        16.73783091374894,
+        22.456140350877195
+      ],
+      "primary_status": "inconclusive",
+      "advanced_status": "missed",
+      "paired_trials": 9,
+      "confidence": 0.95
+    },
+    {
+      "path": "/resources",
+      "resources": 32,
+      "observed_percent": 22.232142857142854,
+      "interval_percent": [
+        20.66787003610109,
+        24.558303886925792
+      ],
+      "primary_status": "missed",
+      "advanced_status": "missed",
+      "paired_trials": 9,
+      "confidence": 0.95
+    }
+  ],
+  "auth": {
+    "head_over_raw": {
+      "cpu_percent": 2.2325936077831177,
+      "cpu_ci95": [
+        -3.4174991691794943,
+        6.924125597940045
+      ],
+      "cpu_primary": "met",
+      "cpu_advanced": "inconclusive",
+      "rss_percent": 8.579599618684464,
+      "rss_ci95": [
+        7.586657946370168,
+        11.280185246443919
+      ],
+      "rss_primary": "met",
+      "rss_advanced": "inconclusive"
+    },
+    "head_over_previous_apikit": {
+      "cpu_percent": -15.311014892911224,
+      "cpu_ci95": [
+        -20.09921335044179,
+        -9.042294403748642
+      ],
+      "direct_axum_targets_applicable": false
+    }
+  },
+  "enabled_unused": {
+    "all": {
+      "paired_trials": 8,
+      "direct_axum_targets_applicable": false,
+      "cpu_percent": 5.684761948427431,
+      "cpu_ci95": [
+        -14.241355844659742,
+        8.66964845629945
+      ],
+      "rss_percent": 77.73505263735002,
+      "rss_ci95": [
+        72.33259749816041,
+        81.64739884393065
+      ],
+      "startup_rss_percent": 76.93703568383876,
+      "startup_rss_ci95": [
+        70.56384742951907,
+        78.27202737382378
+      ],
+      "listen_seconds_percent": 24.20035517496464,
+      "listen_seconds_ci95": [
+        17.914702357580992,
+        26.60404592129735
+      ],
+      "application_startup_percent": 13.660484596822476,
+      "application_startup_ci95": [
+        4.228283603520255,
+        28.844061500587962
+      ],
+      "loaded_rss_medians_bytes": {
+        "default": 5634048,
+        "all": 9998336
+      },
+      "scope": "Same final product, enabled-all but unexercised public JSON fixture; dormant active-branch linkage remains included."
+    },
+    "prometheus": {
+      "paired_trials": 8,
+      "direct_axum_targets_applicable": false,
+      "cpu_percent_rounded": -2.0326253,
+      "cpu_ci95_rounded": [
+        -4.1520931,
+        4.1515794
+      ],
+      "rss_percent_rounded": -0.2522619,
+      "rss_ci95_rounded": [
+        -2.8129395,
+        1.7608217
+      ],
+      "startup_rss_percent": 0.16899109951579172,
+      "startup_rss_ci95": [
+        -2.095557418273264,
+        1.2809564474807855
+      ],
+      "listen_seconds_percent": -2.0487616191163016,
+      "listen_seconds_ci95": [
+        -6.381755987357685,
+        3.205067678304574
+      ],
+      "application_startup_percent": 2.754357925980744,
+      "application_startup_ci95": [
+        -9.859620996659546,
+        4.5523210590648455
+      ],
+      "interpretation": "Intervals include zero; neither a cost/benefit nor literal zero-cost acceptance follows."
+    }
+  },
+  "artifacts": [
+    {
+      "id": 16670634514,
+      "scope": "public",
+      "report_sha256": "4cd0283f9bff2e660215df26b08a90d16e28b63cf7e4564b9d5ac6be29ce25ea",
+      "original_zip_sha256": "21d66c68afec6fe035cdc310ff042a3409cc446448f82a953f131da9725f31e2",
+      "metadata_url": "https://api.github.com/repos/ugur-murat-alt/ApiKit/actions/artifacts/16670634514",
+      "availability": "Known remote artifact identity; this recovery did not download or reopen binary archives."
+    },
+    {
+      "id": 16670699009,
+      "scope": "active",
+      "original_zip_sha256": "bf03b69b8f7efaaa5f2422eaae976375c285c51ffc2684e09e26e8692fe42935",
+      "metadata_url": "https://api.github.com/repos/ugur-murat-alt/ApiKit/actions/artifacts/16670699009",
+      "availability": "Known remote artifact identity; this recovery did not download or reopen binary archives."
+    },
+    {
+      "id": 16670452437,
+      "scope": "all-unused",
+      "report_sha256": "dea79a3c5a21be62b2e620d1427b69e05bebfd776921363379082541617bacb8",
+      "metadata_url": "https://api.github.com/repos/ugur-murat-alt/ApiKit/actions/artifacts/16670452437",
+      "availability": "Known remote artifact identity; this recovery did not download or reopen binary archives."
+    },
+    {
+      "id": 16669794018,
+      "scope": "prometheus-unused",
+      "report_sha256": "84b5f66bc3dc03a6ac2d9f5be709231f9432417a43192ec6992f388ac16f3c99",
+      "metadata_url": "https://api.github.com/repos/ugur-murat-alt/ApiKit/actions/artifacts/16669794018",
+      "availability": "Known remote artifact identity; this recovery did not download or reopen binary archives."
+    },
+    {
+      "id": 16670423824,
+      "scope": "single-pair allocation diagnostic",
+      "metadata_url": "https://api.github.com/repos/ugur-murat-alt/ApiKit/actions/artifacts/16670423824",
+      "availability": "Known remote artifact identity; this recovery did not download or reopen binary archives."
+    },
+    {
+      "id": 16670463709,
+      "scope": "instruction diagnostic",
+      "metadata_url": "https://api.github.com/repos/ugur-murat-alt/ApiKit/actions/artifacts/16670463709",
+      "availability": "Known remote artifact identity; this recovery did not download or reopen binary archives."
+    },
+    {
+      "id": 16671400524,
+      "scope": "active profile diagnostic",
+      "metadata_url": "https://api.github.com/repos/ugur-murat-alt/ApiKit/actions/artifacts/16671400524",
+      "availability": "Known remote artifact identity; this recovery did not download or reopen binary archives."
+    }
+  ],
+  "limitations": [
+    "This is a selected recovery projection, not a complete set of scenario samples or raw artifact members.",
+    "Original latency gzip files, stderr, failure logs and profiler stacks are currently unavailable locally; durable re-publication is not verified.",
+    "Successful CI workflow execution is separate from numerical target acceptance.",
+    "Single hosted N/2N pairs are not repeated allocation acceptance; local six-pair results belong to the separate inventory.",
+    "No cross-host averages, no new measurement and no release authorization."
+  ],
+  "production_acceptance": "unverified",
+  "release_authorized": false
+}

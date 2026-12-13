@@ -1,0 +1,195 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-13",
+  "repository": "ugur-murat-alt/ApiKit",
+  "product_checkpoint": "b35da3b540abcc5ddf4d7a32e1c35d05f515da80",
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "python": "3.12.16",
+  "rust": "1.95.0",
+  "cargo": "1.95.0",
+  "build_jobs": 3,
+  "profile_debug": 0,
+  "incremental": false,
+  "checks": [
+    {
+      "log": "apikit-core-test.log",
+      "command": "cargo test --locked -p apikit-core --test operation_completion",
+      "exit": 0,
+      "passed": 9,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "log": "apikit-cli-contract-tests.log",
+      "command": "cargo test --locked -p apikit-cli --lib contracts::tests",
+      "exit": 0,
+      "passed": 10,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "log": "apikit-workspace-default.log",
+      "command": "cargo test --locked --workspace --all-targets",
+      "exit": 0,
+      "passed": 458,
+      "failed": 0,
+      "ignored": 1,
+      "harness_results": 99
+    },
+    {
+      "log": "apikit-workspace-all-features.log",
+      "command": "cargo test --locked --workspace --all-targets --all-features",
+      "exit": 101,
+      "status": "blocked_during_linking",
+      "reason": "temporary filesystem ENOSPC",
+      "completed_test_run": false,
+      "log_may_be_truncated": true
+    },
+    {
+      "log": "benchmark-integrity-retry.log",
+      "command": "python3 -m unittest discover -s benchmarks -p 'test_*.py' -v",
+      "exit": 0,
+      "passed": 84
+    },
+    {
+      "log": "controller-tests-retry.log",
+      "command": "python3 -m unittest discover -s scripts/tests -p 'test_*.py' -v",
+      "exit": 0,
+      "passed": 23
+    },
+    {
+      "log": "productivity-tests-retry.log",
+      "command": "python3 scripts/test_productivity_experiments.py",
+      "exit": 0,
+      "passed": 25
+    },
+    {
+      "log": "source-measurement-tests-retry.log",
+      "command": "python3 scripts/test_developer_productivity_measurement.py",
+      "exit": 0,
+      "passed": 5
+    },
+    {
+      "log": "current-counts.log",
+      "command": "python3 scripts/measure-developer-productivity.py --check examples/developer-productivity/measurements/consumer-cost-adr0033.json",
+      "exit": 0
+    },
+    {
+      "log": "enterprise-counts.log",
+      "command": "python3 examples/orders-inventory/scripts/measure_code.py --check examples/orders-inventory/measurements/code-volume-adr0033.json",
+      "exit": 0
+    },
+    {
+      "command": "cargo fmt --all --check",
+      "exit": 0,
+      "toolchain": "1.95.0"
+    },
+    {
+      "command": "git diff --check",
+      "exit": 0
+    }
+  ],
+  "initial_python_attempts": {
+    "count": 4,
+    "exit": 120,
+    "status": "failed_with_full_temporary_filesystem",
+    "logs": [
+      "apikit-benchmark-integrity.log",
+      "apikit-controller-tests.log",
+      "apikit-productivity-tests.log",
+      "apikit-source-measurement-tests.log"
+    ]
+  },
+  "logs": [
+    {
+      "path": "apikit-benchmark-integrity.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "apikit-cli-contract-tests.log",
+      "bytes": 10947,
+      "sha256": "d88b1a68dd5f019aa1cd47bf59b8a7260efe34aa86183684c6232046026c79ae"
+    },
+    {
+      "path": "apikit-controller-tests.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "apikit-core-test.log",
+      "bytes": 3951,
+      "sha256": "a991f2e965971f1ececd817ee9ef0be379db85ed1de99ce79b538884bed64a38"
+    },
+    {
+      "path": "apikit-productivity-tests.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "apikit-source-measurement-tests.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "apikit-workspace-all-features.log",
+      "bytes": 24576,
+      "sha256": "1ffa12cc99871ca44c881fd2421ea2ec0fc656f9b77e7c01bf964371ed247993"
+    },
+    {
+      "path": "apikit-workspace-default.log",
+      "bytes": 65368,
+      "sha256": "4f75f082bfda467ed4353e76b7ad31badea270e706de854999c283584443a67e"
+    },
+    {
+      "path": "benchmark-integrity-retry.log",
+      "bytes": 15583,
+      "sha256": "9fd8f861c7bdc03b41e7c939651f140d5a3839b67314955a981d48bb78b0eda6"
+    },
+    {
+      "path": "controller-tests-retry.log",
+      "bytes": 3754,
+      "sha256": "6974c280430219625a4410b3133d027be68a8ac5e9f5a871122e0bb82afef82d"
+    },
+    {
+      "path": "current-counts.log",
+      "bytes": 84,
+      "sha256": "8f18430774f2258adeeaf313647084aacf8e91c4267d127ddcd6dcaddddc20bc"
+    },
+    {
+      "path": "enterprise-counts.log",
+      "bytes": 585,
+      "sha256": "392729235624538ed882442a03db085825470a91c940500faf5b6ae583566be0"
+    },
+    {
+      "path": "failed-attempt-context.json",
+      "bytes": 1628,
+      "sha256": "6d0310c0da60dbf219faa46ca892b42e35f0534f464b5218e67c42339fc1e71a"
+    },
+    {
+      "path": "productivity-tests-retry.log",
+      "bytes": 124,
+      "sha256": "b059daea4caf6dfeba0cddf550e0a99dbdaf978c87cf55880abb37aa059570d3"
+    },
+    {
+      "path": "source-measurement-tests-retry.log",
+      "bytes": 103,
+      "sha256": "6273232de4d3ef7acd4ecafa5c86beeeb974f56586b21089a2990b3f72facbe6"
+    }
+  ],
+  "archive": {
+    "path": "integration-pr-39-40-41-local-evidence.zip",
+    "bytes": 34911,
+    "sha256": "91dac1234265fd7c863559a903c38847766498105f3a3fc3201abd38455c029b"
+  },
+  "claims": {
+    "production_accepted": false,
+    "publication_authorized": false,
+    "local_all_features_passed": false,
+    "human_agent_productivity_measured": false,
+    "recovered_pr39_original_raw_evidence": false
+  },
+  "local_product_checkpoint": "8ea5b2a8d0f02bae6d960d5e647a694d74cc4acd",
+  "product_tree": "23920ba5d76caffe772308d196eec3f6875d2af0",
+  "upload_provenance": "Connected GitHub Git objects; all blob/tree SHAs matched the locally tested product tree; commit metadata differs."
+}
