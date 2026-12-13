@@ -17,6 +17,15 @@ their existing limits; SSE is text and managed WS currently accepts JSON text.
 No new Cargo feature, default dependency or runtime transform is enabled by
 the roadmap change.
 
+## Q1 after PR #42 (partial candidate)
+
+The request coordinator avoids allocating schema futures for the validator's
+existing passthrough cases (untyped request, absent optional body, status-only
+success and conditional GET/HEAD 304). Explicit schemas, error validation,
+normalization and request/body ownership remain in the existing paths.
+No public API or feature is added. [Source and evidence boundary](performance/q1-after-42/README.md);
+numerical and correctness acceptance of the candidate remains open.
+
 ## Verified performance gaps after PR #38 (ADR 0032)
 
 Ready operations avoid registering unused timer/cancellation waiters; pending
