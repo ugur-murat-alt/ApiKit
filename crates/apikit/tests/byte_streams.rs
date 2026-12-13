@@ -99,11 +99,23 @@ async fn empty_fragmented_and_unknown_length_uploads_preserve_digest() {
         } else {
             Sha256::digest(b"\x00\xffabc")
         };
-        let body = Body::from_stream(stream::iter(chunks.into_iter().map(Ok::<_, std::io::Error>)));
-        let response = router.clone().oneshot(upload("/upload", body)).await.unwrap();
+        let body = Body::from_stream(stream::iter(
+            chunks.into_iter().map(Ok::<_, std::io::Error>),
+        ));
+        let response = router
+            .clone()
+            .oneshot(upload("/upload", body))
+            .await
+            .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
-        assert_eq!(response.headers()["content-type"], "application/octet-stream");
-        assert_eq!(to_bytes(response.into_body(), 32).await.unwrap().as_ref(), &expected[..]);
+        assert_eq!(
+            response.headers()["content-type"],
+            "application/octet-stream"
+        );
+        assert_eq!(
+            to_bytes(response.into_body(), 32).await.unwrap().as_ref(),
+            &expected[..]
+        );
     }
     drop(router);
     running.shutdown().await.unwrap();
@@ -114,9 +126,12 @@ async fn bad_media_partial_length_and_both_limits_fail_closed() {
     let running = api().build().await.unwrap();
     let router = running.router();
     let mut bad = upload("/upload", Body::empty());
-    bad.headers_mut().insert("content-encoding", "gzip".parse().unwrap());
+    bad.headers_mut()
+        .insert("content-encoding", "gzip".parse().unwrap());
     let mut partial = upload("/upload", Body::from("ab"));
-    partial.headers_mut().insert("content-length", "3".parse().unwrap());
+    partial
+        .headers_mut()
+        .insert("content-length", "3".parse().unwrap());
     let too_large = Body::from_stream(stream::iter([
         Ok::<_, std::io::Error>(Bytes::from_static(b"1234")),
         Ok(Bytes::from_static(b"56789")),
@@ -129,7 +144,10 @@ async fn bad_media_partial_length_and_both_limits_fail_closed() {
         (bad, StatusCode::UNSUPPORTED_MEDIA_TYPE),
         (partial, StatusCode::BAD_REQUEST),
         (upload("/upload", too_large), StatusCode::PAYLOAD_TOO_LARGE),
-        (upload("/native-limit", native_limit), StatusCode::PAYLOAD_TOO_LARGE),
+        (
+            upload("/native-limit", native_limit),
+            StatusCode::PAYLOAD_TOO_LARGE,
+        ),
     ] {
         let response = router.clone().oneshot(request).await.unwrap();
         assert_eq!(response.status(), status);
@@ -174,10 +192,15 @@ async fn exchange(address: std::net::SocketAddr, request: &[u8]) -> Vec<u8> {
 }
 
 fn response_bytes(response: &[u8]) -> &[u8] {
-    let boundary = response.windows(4).position(|part| part == b"\r\n\r\n").unwrap();
+    let boundary = response
+        .windows(4)
+        .position(|part| part == b"\r\n\r\n")
+        .unwrap();
     let headers = std::str::from_utf8(&response[..boundary]).unwrap();
     assert!(headers.starts_with("HTTP/1.1 200"));
-    assert!(headers.to_ascii_lowercase().contains("content-type: application/octet-stream"));
+    assert!(headers
+        .to_ascii_lowercase()
+        .contains("content-type: application/octet-stream"));
     &response[boundary + 4..]
 }
 
@@ -194,7 +217,10 @@ async fn loopback_http_chunked_upload_and_binary_download() {
         b"POST /upload HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Type: application/octet-stream\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n\x00\xff\r\n3\r\nabc\r\n0\r\n\r\n",
     )
     .await;
-    assert_eq!(response_bytes(&uploaded), &Sha256::digest(b"\x00\xffabc")[..]);
+    assert_eq!(
+        response_bytes(&uploaded),
+        &Sha256::digest(b"\x00\xffabc")[..]
+    );
 
     let downloaded = exchange(
         address,

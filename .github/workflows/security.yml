@@ -100,6 +100,8 @@ jobs:
           cargo --version --verbose
       - name: Verify minimal facade on the declared MSRV
         run: cargo check --locked -p apikit --no-default-features
+      - name: Verify standalone byte streams on the declared MSRV
+        run: cargo check --locked -p apikit --all-targets --no-default-features --features byte-streams
       - name: Verify every workspace target and optional adapter on the MSRV
         run: cargo check --locked --workspace --all-targets --all-features
       - name: Verify the reference workspace on the declared MSRV

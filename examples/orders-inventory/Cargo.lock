@@ -91,7 +91,6 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "http-body",
- "http-body-util",
  "httpdate",
  "jsonschema",
  "moka",
