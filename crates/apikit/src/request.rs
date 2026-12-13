@@ -1240,8 +1240,8 @@ mod service_tests {
                 true,
             ),
         ] {
-            let endpoint = Endpoint::new(HttpMethod::Post, "/items", Access::Public, 200)
-                .contract(contract);
+            let endpoint =
+                Endpoint::new(HttpMethod::Post, "/items", Access::Public, 200).contract(contract);
             let validation = Arc::new(
                 crate::schema_validation::PreparedValidation::new(
                     &endpoint,

@@ -108,3 +108,27 @@ no local fmt/check/test/clippy, MSRV, Windows or service pass claims.
 The existing CI gates remain unchanged. Check their actual results against
 the final PR head; prior source/integration green results are not evidence
 for this candidate. This draft is not Q1 closure or a merge recommendation.
+
+## Formatting follow-up (PR #44)
+
+Reviewed head: `f2495714778da5ace2ce81af862b46f5587a6fdc`; base unchanged. The existing
+[Rust CI source-checks job](https://github.com/ugur-murat-alt/ApiKit/actions/runs/49151133500/job/151198033219)
+ran real stable Rust 1.100.1 workspace formatting, including `cargo fmt --all`
+followed by `git diff -- crates examples`. Its single request.rs hunk changes
+only the layout of the test endpoint builder (old blob
+`448a03062eb1329ff40237ca18499e50c97170c5`, formatter output blob `ec18cbc37050f53dcd4133751f7163a8f2e87ef4`).
+The same hunk appears in the reference and performance format failures.
+The follow-up applies that exact formatter-produced hunk; the resulting Git
+blob prefix matches the runner's diff. No assertions, product logic, fixtures,
+thresholds or workflows are changed. The CI developer source-accounting
+failure also reached the same formatting difference after its source
+classification/hash/arithmetic verification passed.
+
+Local environment recheck: Git 2.47.3 is installed, but GitHub DNS and
+`git ls-remote` fail; Rust/Cargo/Rustfmt, PostgreSQL, container runtime and
+external profilers are unavailable. The change uses the connected GitHub
+fast-forward ref update, not a local checkout or local Rustfmt invocation.
+The historical #39 hosted artifact listing was rechecked: 12 hosted artifacts,
+no identified final local archive. No historical raw bytes were recovered or
+new independent trials executed. No new CPU, RSS, allocation or Outbox verdict
+is claimed; Q1 remains open. CI on the new head must be assessed separately.
