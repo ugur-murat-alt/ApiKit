@@ -2,13 +2,38 @@
 
 ## Verified performance gaps after PR #38 — ADR 0032
 
-The [candidate record](docs/performance/verified-gaps-pr38/README.md) binds
-execution to merged PR #38 and the measured product-source digest. It retains
-local correctness, numerical results and failed attempts separately from
-current-head hosted/platform checks. [The scoped target inventory](docs/verification/verified-gaps-pr38-targets.json)
-does not overwrite the historical 106-objective integration snapshot below.
-No numerical target, production gate or release is accepted from an exploratory
-profile or a successful functional test alone.
+Measured source: `302cfb063aa7a09c63cb8f5f836a00b42d31b2e4`, product digest
+`9e13a90855cc4f40a7fa53f2f89e9cbc31b977ae6b54ec91a7f759fde709a4c8`.
+The [record](docs/performance/verified-gaps-pr38/README.md) and
+[inventory](docs/verification/verified-gaps-pr38-targets.json) retain all scoped
+passes, misses and uncertainty; the historical 106-objective inventory below is
+not overwritten.
+
+All five workflows for that measured source succeeded. Hosted Linux executed
+449 default/824 all-feature tests and Windows 444/819, with zero failures.
+The visible 1/32 ignored defaults/all-feature tests were covered separately by
+32 distinct Linux native-service/soak definitions; this is not native Windows
+service coverage. MSRV 1.95, SemVer, supply-chain, strict Clippy, CLI and contract
+checks have separate actual runs. [Hosted recovery](docs/performance/verified-gaps-pr38/hosted-recovery.json)
+records run links and the source distinction. Later documentation commits
+must report their own CI state rather than inherit these run identities.
+
+Local final-source checks included 147 core tests, strict core all-feature
+Clippy/formatting, real old/fixed consumer future-trait checks, 15 native Outbox
+tests and 72 measurement-harness integrity cases. Final ordinary local collection
+had 277 observations with zero response failures; DHAT 348 processes, idle 32,
+disabled 30 sentinel diagnostics, RSS diagnostic 36 and Outbox 192 completed.
+This does not claim a final local broad workspace run that was not performed.
+
+The prior 3fb checkpoint's output-dependent Send/Sync regression, ENOSPC and
+SIGKILL attempts, failed native run/unchanged retry, unchanged-file default-only
+Clippy failure, superseded diagnostics and uncertain numerical results remain
+in the [failure/delivery catalog](docs/performance/verified-gaps-pr38/evidence-recovery.json).
+The execution environment disconnected during final evidence packaging. These
+are explicitly reconstructed observed summaries; original final raw reports,
+complete archives and the originally prepared 21-file docs update were not
+confirmed delivered. No full raw replay or new validation of inaccessible
+files is claimed, and no phase, production gate or release is accepted.
 
 ## Combined PR #35 / #36 / #37 candidate
 

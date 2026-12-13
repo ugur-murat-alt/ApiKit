@@ -123,7 +123,9 @@ statement snapshot to see a predecessor's commit. Combining lock acquisition
 and duplicate lookup into one statement would break that guarantee.
 
 For a new event, one data-modifying CTE performs the existing insert and the
-quota increment, returning exactly one accepted record. Both operations remain
+quota increment, using INSERT RETURNING namespace to connect the quota update.
+The executor requires exactly one affected quota row; it does not return an
+event record to the caller. Both operations remain
 inside the caller's business transaction. Admission checks, namespace lock,
 deduplication, capacity limits, fencing, retry and uncertain commit semantics
 stay unchanged. The CTE removes one client/server round trip; it does not make
@@ -180,6 +182,53 @@ structural result. Zero sampled ticks do not prove literal zero CPU work.
 Public/API-key HTTP parity, existing lifecycle/streaming/identity/feature suites
 and the real PostgreSQL regressions remain required. No unsafe code, dependency,
 license change, CI waiver, MSRV change or public API exception is introduced.
+
+## Observed results and publication status at measured source 302cfb0
+
+The measured product digest is
+`9e13a90855cc4f40a7fa53f2f89e9cbc31b977ae6b54ec91a7f759fde709a4c8`.
+[The updated report](../performance/verified-gaps-pr38/README.md) distinguishes
+observed measurement verdicts from complete evidence delivery.
+
+- API-key CPU/request meets the 15% primary limit in local and hosted cohorts;
+  the 5% advanced result remains inconclusive.
+- Local public RSS remains 31.61–35.93% above Axum, missing 20% in all five
+  scenarios. Final diagnostic snapshots put most of the residual difference in
+  main executable mappings; they are not substituted for peak-RSS acceptance.
+- All-feature unused versus previous all-feature reduces CPU 37.86%, RSS 6.37%
+  and allocated bytes/request 67.02%, but candidate all/default RSS adds 93.68%
+  and no startup improvement is established.
+- Six repeated N/2N estimates per lane complete the nine direct-Axum allocation
+  count targets at both levels. Active paths increase count/bytes against
+  previous APIKit. This measured tradeoff is retained, not hidden by public
+  or unused-feature improvements.
+- Thirty gated-file positive controls and an unchanged poisoned no-feature
+  binary complete the declared disabled file-exclusion scope. Global disabled
+  runtime work remains unverified.
+- Native Outbox producer time improves in the long campaign, but A/A also
+  drifts. The historical 6.19% total-time regression is not declared closed.
+  The two campaigns and uncertain short results are retained.
+
+The Read Committed and data-modifying CTE semantics used in the design are
+documented by PostgreSQL 17 in
+[transaction isolation](https://www.postgresql.org/docs/17/transaction-iso.html)
+and [WITH queries](https://www.postgresql.org/docs/17/queries-with.html).
+The namespace-lock statement and subsequent duplicate statement remain
+separate; the optimization only combines the new-event insert and quota update.
+
+Five hosted workflows on 302cfb0 passed, including current-source Linux/Windows,
+MSRV, native-service and compatibility gates. The earlier 3fb source was rejected
+after a real consumer exposed output-dependent Send/Sync behavior despite its
+green CI; the fix and permanent regression are part of 302cfb0.
+
+**Final raw-evidence publication is incomplete.** The execution environment
+disconnected during packaging after all planned local measurements and documents
+were prepared. The committed recovery records are reconstructed from previously
+observed outputs and accessible hosted checks; they are not the original full
+JSON, trial arrays, stack archives or 288,850-byte inventory. Original hashes and
+failure history are catalogued without asserting present artifact availability.
+Complete delivery and independent raw replay remain blocked. No statistic or
+failed result was regenerated as if it were the missing original.
 
 ## Acceptance and remaining scope
 

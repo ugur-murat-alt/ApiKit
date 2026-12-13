@@ -2,14 +2,35 @@
 
 ## Verified gaps after PR #38 — ADR 0032
 
-[ADR 0032](adr/0032-verified-performance-gaps.md) targets the measured public
-RSS, authentication CPU, unused-feature state and PostgreSQL producer costs.
-The [candidate evidence](performance/verified-gaps-pr38/README.md) separates
-direct-Axum overhead from prior-main change, repeated allocation, disabled
-controls and native outbox phases. Its [scoped target inventory](verification/verified-gaps-pr38-targets.json)
-is additive to the unchanged historical combined inventory. A smaller future,
-linked binary or instruction count does not itself close a CPU/RSS target.
-Primary and advanced limits, failed attempts and uncertain results are retained.
+[ADR 0032](adr/0032-verified-performance-gaps.md) records the measured-source
+implementation at `302cfb063aa7a09c63cb8f5f836a00b42d31b2e4`. The
+[observed results](performance/verified-gaps-pr38/README.md) and
+[scoped inventory](verification/verified-gaps-pr38-targets.json) retain separate
+direct-Axum, previous-APIKit, disabled, enabled-unused and active comparisons.
+Primary and advanced thresholds and the historical results below are unchanged.
+
+API-key CPU/request meets the primary 15% limit locally (-0.76%, interval
+[-8.68,+7.10]) and on hosted Linux (+2.23%, [-3.42,+6.92]); the advanced
+5% result remains inconclusive. Public local RSS remains +31.61–35.93%:
+all five workloads miss 20%. Final per-file snapshots attribute most of the
+remaining difference to executable-file residency, not request heap alone.
+
+Candidate all-feature unused versus previous all-feature reduces CPU/request
+37.86%, RSS 6.37% and allocated bytes/request 67.02%; candidate all/default still
+adds 93.68% RSS, and startup improvement is not established. Repeated DHAT
+completes all nine direct-Axum count comparisons at both target levels, while
+active allocation counts/bytes regress versus previous APIKit. The 30-file
+disabled sentinel scope is met; universal disabled runtime work remains unverified.
+The Outbox producer round-trip improvement does not establish historical +6.19%
+causal closure because the long A/A control also drifts.
+
+**Evidence delivery is incomplete:** the execution environment disconnected
+during final packaging. The linked recovery files preserve results observed
+before the outage and accessible hosted checks; they do not reconstruct missing
+trial arrays or claim the original raw archives were uploaded. See the
+[delivery/failure catalog](performance/verified-gaps-pr38/evidence-recovery.json).
+Observed passes are scoped; complete replay, production and phase acceptance
+remain blocked.
 
 ## Combined PR #35 / #36 / #37 evidence
 

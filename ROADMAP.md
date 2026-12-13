@@ -4,14 +4,22 @@
 
 ## Verified performance gaps after PR #38
 
-[ADR 0032](docs/adr/0032-verified-performance-gaps.md) addresses measured
-request bookkeeping, inactive optional state, linked worker code and outbox
-producer round trips. The [evidence record](docs/performance/verified-gaps-pr38/README.md)
-and [scoped target inventory](docs/verification/verified-gaps-pr38-targets.json)
-retain direct-Axum, prior-main, disabled, enabled-unused and active comparisons.
-The 20% RSS and 15% CPU primary limits and all advanced targets remain unchanged.
-Implementation, local numerical acceptance and production acceptance are
-separate; this increment closes no roadmap phase.
+[ADR 0032](docs/adr/0032-verified-performance-gaps.md) implements focused changes
+to ready-operation bookkeeping, optional future state, worker linkage and one
+Outbox producer round trip. The measured source is `302cfb0`; the
+[record](docs/performance/verified-gaps-pr38/README.md) and
+[inventory](docs/verification/verified-gaps-pr38-targets.json) keep observed
+numerical results separate from complete evidence delivery and production
+acceptance. Targets remain 20% RSS/15% CPU primary and unchanged advanced limits.
+
+API-key primary CPU and repeated direct-Axum allocation-count scopes meet their
+limits. Public RSS still misses; unused-feature RSS/startup costs, active
+allocation regressions, universal disabled work and historical Outbox causality
+remain open. Five final-source hosted workflows passed, but the execution
+environment disconnected during final raw-evidence packaging. Reconstructed
+observed summaries are committed; the original final local artifacts and
+complete delivery remain unverified. This increment closes no roadmap phase
+and authorizes no merge, release or production acceptance.
 
 ## Integration of PRs #35, #36 and #37
 
