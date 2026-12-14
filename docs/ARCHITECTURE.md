@@ -24,6 +24,18 @@ existing namespace lock and fresh duplicate lookup. See
 [the decision](adr/0032-verified-performance-gaps.md) for tradeoffs and preserved
 security, ownership and uncertain-outcome semantics.
 
+The [core runtime cost follow-up](performance/core-runtime-costs/README.md)
+keeps each operation in one projected pinned slot, rather than reserving space
+for both the captured input and a second pinned slot in an async wrapper. Native Tokio
+cancellation/deadline waiters are still lazy; terminal completion drops the
+producer before publishing its result. Original HTTP route/fallback dispatch,
+HEAD/Allow behavior and response-body ownership are retained. The outbox setter now
+retains its typed bind entry point, following health/jobs/events registration;
+this changes link reachability, not worker activation or resource ownership.
+Outbox durable boundaries validate and strip process-local authority once.
+SQL locking, snapshots, transactions, quotas, fencing and unknown outcomes are
+unchanged. The report separates allocated bytes, code size and observed RSS.
+
 ADR 0026 adds optional transactional outbox contracts and a native PostgreSQL
 adapter over the existing SQLx pool. Business SQL and typed event staging share
 the existing transaction owner; namespace quotas, leases, scope-bound fencing,

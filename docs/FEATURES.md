@@ -29,6 +29,16 @@ are explicitly unsupported. [E2 guide](E2-BYTE-STREAMS.md) and
 [executed evidence](verification/e2/README.md) distinguish implementation,
 acceptance, shared-host cost observations and remaining deployment work.
 
+## Core runtime cost follow-up
+
+The [measured follow-up](performance/core-runtime-costs/README.md) reduces
+operation-future storage, makes outbox binding reachable through explicit registration,
+and removes repeated decoding at durable outbox boundaries. No feature or
+new runtime owner is added. Core directly uses the already locked
+`pin-project-lite` version for safe projection; optional feature selections
+and public `.run(...).await` usage remain unchanged. Numerical acceptance and
+unmet targets are recorded independently of these implementation facts.
+
 ## Q1 after PR #42 (partial candidate)
 
 The request coordinator avoids allocating schema futures for the validator's

@@ -1,0 +1,265 @@
+{
+  "schema_version": 1,
+  "baseline_git": "048c72eb772340e30ffacb13a93f8cd639ad15c4",
+  "tested_code_git": "67bc7b099f13803a6f3d57700a24cca8a6cba257",
+  "product_source_sha256": "7a316d8e62000e80b6734248f061f9fb31d0e5a0b299de720eaa86e5a920d5cb",
+  "bundles": [
+    "APIKit_Core_Runtime_Evidence_20261214.tar.gz",
+    "APIKit_Core_Runtime_Binaries_20261214.tar.gz"
+  ],
+  "notes": [
+    "Paths resolve inside the evidence bundle; ELF contents and path aliases are in the binary bundle.",
+    "A/B fallback experiments are rejected; the interrupted A active campaign is incomplete and not acceptance.",
+    "Outbox DHAT and fallback DHAT are mechanism diagnostics, not repeated 95% target acceptance.",
+    "Main/current-lock differences are recorded; the target evaluator is unchanged.",
+    "Raw request traces, failed attempts, full profiles and original binaries are outside Git."
+  ],
+  "records": [
+    {
+      "path": "evidence/http-public/report.json",
+      "role": "final_measurement",
+      "bytes": 2218111,
+      "sha256": "87d499499983866c8eb0fe63b7f537373176f919f9e1cecf202300ef6a4447e4",
+      "measurement_complete": true,
+      "runs_count": 90,
+      "attempts_count": 93,
+      "parity_count": 18
+    },
+    {
+      "path": "evidence/http-active/report.json",
+      "role": "final_measurement",
+      "bytes": 1834536,
+      "sha256": "63fd3d1c501c52aef96984258292b910e9d29821d18d00c580b38f918b33be90",
+      "measurement_complete": true,
+      "runs_count": 72,
+      "attempts_count": 75,
+      "parity_count": 27
+    },
+    {
+      "path": "evidence/http-unused/report.json",
+      "role": "final_measurement",
+      "bytes": 941107,
+      "sha256": "38afcba1feaddfa7e656415dd265caf350e95867440ad80e90011ab17b6c1949",
+      "measurement_complete": true,
+      "runs_count": 24,
+      "attempts_count": 28,
+      "parity_count": 8
+    },
+    {
+      "path": "evidence/feature-idle/idle.json",
+      "role": "final_measurement",
+      "bytes": 1085548,
+      "sha256": "f2879ca64d579e76a1695b06e8539291fe1747c68397b9b0cc6bade3c2bb88eb",
+      "measurement_complete": true,
+      "runs_count": 24,
+      "attempts_count": 24
+    },
+    {
+      "path": "evidence/http-allocations-public-v3/allocations.json",
+      "role": "final_measurement",
+      "bytes": 25864518,
+      "sha256": "29aff5cefdd1b5501ea7138cecd3146012fce86040d307f08b03c32cc16e0880",
+      "measurement_complete": true,
+      "runs_count": 90,
+      "attempts_count": 180,
+      "parity_count": 9
+    },
+    {
+      "path": "evidence/http-allocations-active-v3/allocations.json",
+      "role": "final_measurement",
+      "bytes": 35975959,
+      "sha256": "dc017924fec34bb84c9afa961777687533f78293c1672ed797433a5a6aab5759",
+      "measurement_complete": true,
+      "runs_count": 72,
+      "attempts_count": 144,
+      "parity_count": 9
+    },
+    {
+      "path": "evidence/outbox/ordinary-aa/report.json",
+      "role": "final_measurement",
+      "bytes": 113603,
+      "sha256": "8eda695396191597236a8e9722d2e07dbae20ad8f39bd1caed8e36683a5e7e0e",
+      "measurement_complete": true,
+      "runs_count": 12,
+      "attempts_count": 12
+    },
+    {
+      "path": "evidence/outbox/ordinary-main-head/report.json",
+      "role": "final_measurement",
+      "bytes": 146379,
+      "sha256": "f4437c6409db7663637e7582e95107fee97d94ba7f5c3e855d4534c9cdeac805",
+      "measurement_complete": true,
+      "runs_count": 24,
+      "attempts_count": 24
+    },
+    {
+      "path": "evidence/outbox/base-dhat-n100/report.json",
+      "role": "final_measurement",
+      "bytes": 6088362,
+      "sha256": "e66e7e8fa30474937e7570cd669881f5619606aac78117bcc3c9ab87142c3c2d",
+      "runs_count": 2
+    },
+    {
+      "path": "evidence/outbox/head-dhat-v3-n100/report.json",
+      "role": "final_measurement",
+      "bytes": 4405086,
+      "sha256": "7d8f96455b9e4dcdc25947c4f6ccf9bf6ac8fbe768d8146ad10618e71a0ea76c",
+      "runs_count": 2
+    },
+    {
+      "path": "evidence/fallback-allocations-c/report.json",
+      "role": "final_measurement",
+      "bytes": 1461519,
+      "sha256": "38231aba83495f0aaf4b8eb7bda7f45383e6cda0666e365714cd6a71e0ed5dc4",
+      "runs_count": 4,
+      "attempts_count": 8
+    },
+    {
+      "path": "evidence/public-ordinary-summary-v3.json",
+      "role": "diagnostic_summary",
+      "bytes": 35147,
+      "sha256": "a1dc6f1984b575857651d2c8ce426b43fc84b55366f316509f029da89f383575",
+      "measurement_complete": true
+    },
+    {
+      "path": "evidence/active-ordinary-summary-v3.json",
+      "role": "diagnostic_summary",
+      "bytes": 34750,
+      "sha256": "1711f01a2507fe226abc06543ff069e6ef62a10a3788b4435674c26a24d2d431",
+      "measurement_complete": true
+    },
+    {
+      "path": "evidence/unused-ordinary-summary-v3.json",
+      "role": "diagnostic_summary",
+      "bytes": 54058,
+      "sha256": "a7ca8097536e4b6a51bcfedbaf92e32d33f233a0f72028906a6c2ba70546b421",
+      "measurement_complete": true
+    },
+    {
+      "path": "evidence/binary-package-verification.json",
+      "role": "diagnostic_summary",
+      "bytes": 326,
+      "sha256": "7d198e535fae349d95e56969fc0af27ab81f33c6f0dd9d128d1fffc3a41eaa9d"
+    },
+    {
+      "path": "evidence/public-v3-binary-sections.json",
+      "role": "diagnostic_summary",
+      "bytes": 10653,
+      "sha256": "83df60a831d9b8112b4a78119004557be6d64de4920e20b0beba031dbb57b637"
+    },
+    {
+      "path": "evidence/outbox/mechanism-comparison-v3.json",
+      "role": "diagnostic_summary",
+      "bytes": 4160,
+      "sha256": "9d83d451ec397c2b72fd18ff8c69b9bef64d0f2dca27d046039cdca5239ef276"
+    },
+    {
+      "path": "evidence/outbox/ordinary-summary-v3.json",
+      "role": "diagnostic_summary",
+      "bytes": 22379,
+      "sha256": "4f469b7710bc7e895b6a816a33cc0abfe76951fb7ec186ab99b9b44fe8f08b78"
+    },
+    {
+      "path": "evidence/fallback-allocations-c/coordinator-attribution.json",
+      "role": "diagnostic_summary",
+      "bytes": 617,
+      "sha256": "15177ce868ab85648f42f8971e86014e47724f1ae32e4133902d3cf1bce81205"
+    },
+    {
+      "path": "evidence/http-allocations-active/interrupted-profiler-finalization-audit.json",
+      "role": "diagnostic_summary",
+      "bytes": 19657,
+      "sha256": "9c6c1b37bdd5933efa268c016776cd9ef24a770e38168138fe62f5c0f68b5c5a"
+    },
+    {
+      "path": "evidence/campaign-v3.json",
+      "role": "provenance",
+      "bytes": 2874,
+      "sha256": "b7f6d69ef4be164387b5f8eb717d05a05392d8086daa2d08acdbd945884aa239"
+    },
+    {
+      "path": "evidence/ordinary-plan-v3.json",
+      "role": "provenance",
+      "bytes": 4866,
+      "sha256": "450a1905798be990b391c3669595dac79a615d9f57798e5d834574d204fab660"
+    },
+    {
+      "path": "evidence/ordinary-controller-v3.json",
+      "role": "provenance",
+      "bytes": 5924,
+      "sha256": "6c39a085aabd518fcca14bf0e9507899941928f36fe568f70f7c7ed523cefe5f"
+    },
+    {
+      "path": "evidence/lock-equivalence.json",
+      "role": "provenance",
+      "bytes": 2029,
+      "sha256": "9a6ed9be10ab60602320c00c97b353e8da151c5cee1a75e034fdaa9749947c77"
+    },
+    {
+      "path": "evidence/final-validation.json",
+      "role": "provenance",
+      "bytes": 857,
+      "sha256": "9d8aa983154a316c980ca1c5f895ebe5d9cc79d13640d15a7d4bee476506571d"
+    },
+    {
+      "path": "evidence/builds/base-default/build.json",
+      "role": "build_provenance",
+      "bytes": 34992,
+      "sha256": "34a9cefefb2752fedf6842fe3b5eea5b5d2957ffc9a2959e5e44ab2953681524"
+    },
+    {
+      "path": "evidence/builds/raw-default-current-lock/build.json",
+      "role": "build_provenance",
+      "bytes": 34880,
+      "sha256": "4eb495ec6eca6d663ad21379cea62bcc73b19c4f9d3a8c7891c22ce966fd6e0f"
+    },
+    {
+      "path": "evidence/builds/head-default-v3/build.json",
+      "role": "build_provenance",
+      "bytes": 34951,
+      "sha256": "9ba23f8534ffd6ec80175b2ca7a17be182bebb253d433892e501c7202530d17a"
+    },
+    {
+      "path": "evidence/builds/base-active/build.json",
+      "role": "build_provenance",
+      "bytes": 35298,
+      "sha256": "4df1dc0214a3773a9eb141ec47eade3c1a37ef410712476cb513ec43d883baa2"
+    },
+    {
+      "path": "evidence/builds/raw-active/build.json",
+      "role": "build_provenance",
+      "bytes": 35183,
+      "sha256": "cdfe6e2750056205ca5fad4d8d9bdbb9a5a76a63f620ac6ebcac59f23f0e6d14"
+    },
+    {
+      "path": "evidence/builds/head-active-v3/build.json",
+      "role": "build_provenance",
+      "bytes": 35241,
+      "sha256": "445c4eb38118736e38a836478412bdb57de3adde34345b1d9ae5487cb7d33a87"
+    },
+    {
+      "path": "evidence/builds/base-all/build.json",
+      "role": "build_provenance",
+      "bytes": 36232,
+      "sha256": "0ab8d6c41718f90c84df9e31ded910b24afce694f43b9a90cf695092064248a2"
+    },
+    {
+      "path": "evidence/builds/head-all-v3/build.json",
+      "role": "build_provenance",
+      "bytes": 36181,
+      "sha256": "97fab71021178833b2d7a3664db2db2d53fa4335c0ca55fda89379071b52f93b"
+    },
+    {
+      "path": "evidence/outbox/base-build/build.json",
+      "role": "build_provenance",
+      "bytes": 33867,
+      "sha256": "eb7952118b9cb8516e5a127a2a013ea4f834b0aaf3203a564aee22185c5f47fc"
+    },
+    {
+      "path": "evidence/outbox/head-build-v3/build.json",
+      "role": "build_provenance",
+      "bytes": 33814,
+      "sha256": "46e694d1860028072ad34bad06bbce4889ac7961161252acce7b8e04d6c279b9"
+    }
+  ]
+}

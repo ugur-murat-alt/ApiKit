@@ -46,6 +46,14 @@ remain open. These are source-PR measurements, not new integrated-candidate
 results. Source evidence is retained unchanged; combined observations have a
 separate provenance and do not close a missed target by association.
 
+The [core runtime follow-up](docs/performance/core-runtime-costs/README.md)
+starts from integrated main `048c72e`. It records smaller per-operation future
+storage, reduced repeated Outbox decoding and explicit outbox bind registration,
+with separate final-candidate measurements and retained rejected experiments.
+All nine local allocation-count comparisons meet the primary and advanced
+ceilings; this does not certify RSS, CPU or latency. Historical Outbox duration
+causality and the broader Q1 acceptance remain open.
+
 ## E1 reference candidate status
 
 The [frozen E1 acceptance contract](docs/E1-IDENTITY-ACCEPTANCE.md) defines the
