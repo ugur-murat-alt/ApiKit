@@ -20,9 +20,9 @@ and authored configuration. Historical v1 reports are unchanged.
 | Scope | Integration baseline: APIKit / native | Current: APIKit / native | Current reduction |
 | --- | ---: | ---: | ---: |
 | Recurring infrastructure | 2,678 / 2,584 (-3.64%) | 2,026 / 2,659 | 23.81% |
-| Including authored configuration | 2,770 / 2,677 (-3.47%) | 2,122 / 2,753 | 22.92% |
+| Including authored configuration | 2,770 / 2,677 (-3.47%) | 2,123 / 2,754 | 22.91% |
 | Fixed historical native denominator, infrastructure | 2,584 native | 2,026 / 2,584 | **21.59%** |
-| Fixed historical native denominator, combined | 2,677 native | 2,122 / 2,677 | **20.73%** |
+| Fixed historical native denominator, combined | 2,677 native | 2,123 / 2,677 | **20.69%** |
 
 The 20% source arithmetic target passes even without credit for the native
 comparison interface's added lines. The 40% target is missed. This is 652 fewer
@@ -75,6 +75,10 @@ caches were removed before retrying the same preserved binaries. Historical
 runtime +71.16% and the earlier +32.13% result are not rewritten or discarded.
 The new measurements bind an uncommitted candidate by per-file source hashes;
 their recorded base HEAD must not be relabeled as the eventual PR commit.
+The initial PR tree exactly matched these measurement inputs. Subsequent CI
+repairs centralize existing `zeroize`/`async-trait` declarations and correct a
+YAML command scalar; the original measurements are not relabeled as fresh runs
+of those manifest changes. Configuration counts include the new shared entry.
 
 Compact report SHA-256 receipts (full raw bundles are not added to Git):
 

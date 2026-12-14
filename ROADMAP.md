@@ -66,8 +66,8 @@ the 20% primary limit. Its source comparison was 2,678/2,584 (-3.64%).
 The consumer-efficiency follow-up moves reusable native OIDC glue into an
 optional adapter, uses typed context/endpoint composition and shares standard
 error schemas. Current consumer infrastructure is 2,026/2,659 (**23.81% less**);
-including authored configuration it is 2,122/2,753 (**22.92% less**). Fixed old
-native denominators still yield **21.59% / 20.73%**, passing the 20% source
+including authored configuration it is 2,123/2,754 (**22.91% less**). Fixed old
+native denominators still yield **21.59% / 20.69%**, passing the 20% source
 arithmetic target without relying on comparison-glue growth. The 40% target is
 missed. The measured deployment build's RSS overhead is **23.93%** (95% interval
 22.16–25.13%), so the 20% RSS target remains missed. CPU/request meets its 15%

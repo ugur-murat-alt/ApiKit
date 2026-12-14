@@ -458,7 +458,8 @@ jobs:
         run: cargo test --locked -p apikit --no-default-features --features "${{ matrix.features }}" --test authentication_runtime --test auth_api_key --test auth_jwt --test auth_oidc --test auth_cors
       - name: Run isolated OIDC authorization-code client contracts
         if: ${{ matrix.features == 'auth-oidc-client' }}
-        run: cargo test --locked -p apikit --no-default-features --features auth-oidc-client --lib auth::oidc_client::
+        run: |
+          cargo test --locked -p apikit --no-default-features --features auth-oidc-client --lib auth::oidc_client::
       - name: Run isolated telemetry adapter contracts
         if: ${{ matrix.features == 'prometheus' || matrix.features == 'opentelemetry' }}
         run: cargo test --locked -p apikit --no-default-features --features "${{ matrix.features }}" --test telemetry

@@ -225,5 +225,5 @@ default-features = false
 optional = true
 
 [dependencies.zeroize]
-version = "1"
+workspace = true
 optional = true

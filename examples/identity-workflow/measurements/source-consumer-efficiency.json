@@ -11,7 +11,7 @@
     "reduction_percent": 21.59,
     "primary_20_percent": "met",
     "axum_combined_authored_lines": 2677,
-    "combined_reduction_percent": 20.73,
+    "combined_reduction_percent": 20.69,
     "combined_primary_20_percent": "met"
   },
   "scope_sha256": "9208d48e8e14bcf0e51c9d50bc0c157e097480cb220207c6f4f28ec7126e03a4",
@@ -198,7 +198,7 @@
       "files": [
         {
           "path": "examples/identity-workflow/apikit-app/Cargo.toml",
-          "sha256": "4745e3564c96e68362640a1907e91a337c82c3219079f63a334960556d39b9e9",
+          "sha256": "af19bba811bcab0dd15b250060d442684650c9afbb139348bcec480e36453a72",
           "physical_lines": 27,
           "code_lines": 25,
           "runtime_code_lines": 25,
@@ -221,15 +221,15 @@
       ]
     },
     "shared_configuration_counted_on_both_sides": {
-      "runtime_code_lines": 71,
+      "runtime_code_lines": 72,
       "test_code_lines": 0,
       "files": [
         {
           "path": "examples/identity-workflow/Cargo.toml",
-          "sha256": "2081ce49bfb5c0e5cfb4b4caa602bf9cc9fd58158fbb6e098dc44160de73c4e2",
-          "physical_lines": 25,
-          "code_lines": 23,
-          "runtime_code_lines": 23,
+          "sha256": "97d65dd797e482684c1e86254c11f9e4da2686d586f9896b813a355d292769f6",
+          "physical_lines": 26,
+          "code_lines": 24,
+          "runtime_code_lines": 24,
           "test_code_lines": 0
         },
         {
@@ -242,7 +242,7 @@
         },
         {
           "path": "examples/identity-workflow/session/Cargo.toml",
-          "sha256": "1b2486830eaed6cca33428d74611fb31764aac10217bcc1f55969d5bdd0a840a",
+          "sha256": "b4a34bd5bc6765f6b476b18a1070da1f472c88d1ce0a24b502b129faff1a2346",
           "physical_lines": 36,
           "code_lines": 35,
           "runtime_code_lines": 35,
@@ -411,9 +411,9 @@
     "reduction_percent": 23.81,
     "primary_20_percent": "met",
     "advanced_40_percent": "missed",
-    "apikit_combined_authored_lines": 2122,
-    "axum_combined_authored_lines": 2753,
-    "combined_reduction_percent": 22.92
+    "apikit_combined_authored_lines": 2123,
+    "axum_combined_authored_lines": 2754,
+    "combined_reduction_percent": 22.91
   },
   "functional_acceptance": "reported_separately",
   "agent_productivity": null
