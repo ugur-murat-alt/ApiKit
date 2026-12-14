@@ -86,7 +86,7 @@ impl InstalledValidation {
 
 pub(crate) struct PreparedValidation {
     max_body_bytes: usize,
-    success: u16,
+    status_only_success: Option<u16>,
     request: Option<jsonschema::Validator>,
     request_optional: bool,
     responses: BTreeMap<u16, BTreeMap<String, jsonschema::Validator>>,
@@ -151,7 +151,8 @@ impl PreparedValidation {
         };
         Ok(Self {
             max_body_bytes: policy.max_body_bytes,
-            success: endpoint.success,
+            status_only_success: (!responses.contains_key(&endpoint.success))
+                .then_some(endpoint.success),
             request,
             request_optional: contract.request_body_optional,
             responses,
@@ -159,19 +160,29 @@ impl PreparedValidation {
         })
     }
 
+    fn request_validator(&self, headers: &HeaderMap) -> Option<&jsonschema::Validator> {
+        let validator = self.request.as_ref()?;
+        // Match Axum Option<Json>: no Content-Type is absence; a present wrong
+        // media type is still a rejection, and an empty JSON body is malformed.
+        if self.request_optional && !headers.contains_key(header::CONTENT_TYPE) {
+            None
+        } else {
+            Some(validator)
+        }
+    }
+
+    pub(crate) fn request_is_passthrough(&self, headers: &HeaderMap) -> bool {
+        self.request_validator(headers).is_none()
+    }
+
     pub(crate) async fn request(
         &self,
         request: Request,
         route_limit: usize,
     ) -> Result<Request, ApiError> {
-        let Some(validator) = &self.request else {
+        let Some(validator) = self.request_validator(request.headers()) else {
             return Ok(request);
         };
-        // Match Axum Option<Json>: no Content-Type is absence; a present wrong
-        // media type is still a rejection, and an empty JSON body is malformed.
-        if self.request_optional && !request.headers().contains_key(header::CONTENT_TYPE) {
-            return Ok(request);
-        }
         if !media(request.headers()).is_some_and(|media| json_media(&media)) {
             return Err(ApiError::new(
                 StatusCode::UNSUPPORTED_MEDIA_TYPE,
@@ -207,18 +218,20 @@ impl PreparedValidation {
         Ok(Request::from_parts(parts, Body::from(bytes)))
     }
 
+    pub(crate) fn response_is_passthrough(&self, method: &Method, status: StatusCode) -> bool {
+        // Conditional GET/HEAD is a protocol result with no entity body.
+        // A status-only success has no declared body schema. Its presence is
+        // computed from the immutable response alternatives during preparation.
+        (status == StatusCode::NOT_MODIFIED && (method == Method::GET || method == Method::HEAD))
+            || self.status_only_success == Some(status.as_u16())
+    }
+
     pub(crate) async fn response(&self, method: &Method, response: Response) -> Response {
         let status = response.status();
-        // Conditional GET/HEAD is a protocol result with no entity body.
-        if status == StatusCode::NOT_MODIFIED && (method == Method::GET || method == Method::HEAD) {
+        if self.response_is_passthrough(method, status) {
             return response;
         }
         let alternatives = self.responses.get(&status.as_u16());
-        if alternatives.is_none() && status.as_u16() == self.success {
-            // An untyped contract declares status only. Never pretend it
-            // provides a body schema or buffer an undeclared stream.
-            return response;
-        }
         let Some(media) = media(response.headers()) else {
             return response_error();
         };
@@ -368,6 +381,38 @@ mod tests {
             .unwrap();
         let problem: Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(problem["code"], "response_contract_violation");
+    }
+
+    #[test]
+    fn passthrough_preserves_explicit_schema_and_protocol_boundaries() {
+        let ordinary = prepared(Contract::default());
+        let required = prepared(Contract::default().request_json(json!({"type":"string"})));
+        let optional =
+            prepared(Contract::default().optional_request_json(json!({"type":"string"})));
+        let mut headers = HeaderMap::new();
+        assert!(ordinary.request_is_passthrough(&headers));
+        assert!(!required.request_is_passthrough(&headers));
+        assert!(optional.request_is_passthrough(&headers));
+        headers.insert(header::CONTENT_TYPE, "text/plain".parse().unwrap());
+        assert!(ordinary.request_is_passthrough(&headers));
+        assert!(!required.request_is_passthrough(&headers));
+        assert!(!optional.request_is_passthrough(&headers));
+        let typed = prepared(Contract::default().response_json(json!({"type":"string"})));
+        let explicit = prepared(Contract::default().response(
+            200,
+            "application/json",
+            json!({"type":"string"}),
+        ));
+        for method in [Method::GET, Method::HEAD, Method::POST] {
+            assert!(ordinary.response_is_passthrough(&method, StatusCode::OK));
+            assert!(!typed.response_is_passthrough(&method, StatusCode::OK));
+            assert!(!explicit.response_is_passthrough(&method, StatusCode::OK));
+            assert!(!ordinary.response_is_passthrough(&method, StatusCode::BAD_REQUEST));
+            assert_eq!(
+                typed.response_is_passthrough(&method, StatusCode::NOT_MODIFIED),
+                method == Method::GET || method == Method::HEAD,
+            );
+        }
     }
 
     #[tokio::test]

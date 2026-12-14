@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "scope": "byte verification of historical integration 35/36/37 raw evidence; not a new measurement campaign or recovery of PR39 final raw data",
+  "archive_parts": [
+    {
+      "file": "APIKit_Integration_35_36_37_Evidence_Part_1.zip",
+      "bytes": 345642584,
+      "sha256": "cc9dd893155e7df4007df49a95d772041fb0c9fda8d4b7040177880b628c415a"
+    },
+    {
+      "file": "APIKit_Integration_35_36_37_Evidence_Part_2.zip",
+      "bytes": 345638622,
+      "sha256": "a70f313511a6e3e3d41a9cd1569edf8b4091d3f51ce468594487b208834b3cc0"
+    }
+  ],
+  "internal_manifest_sha256": "f5a1e64f0285bb33e1b1a44c28f51ec604c936c50ef85592fcffa6c2c62ba68f",
+  "internal_manifest_files_verified": 4708,
+  "internal_manifest_mismatches": [],
+  "repository_performance_manifest_files_verified": 3359,
+  "repository_performance_manifest_mismatches": [],
+  "duplicate_archive_members": [
+    "MANIFEST.json",
+    "README.md"
+  ],
+  "source_revision": "7cbe765668385b9a41d0b830987bc46092deb857",
+  "candidate_revision": "7cbe765668385b9a41d0b830987bc46092deb857",
+  "outbox_report_sha256": "396ce052ac3eb43d21d0983130483b900d25b131bb7c3e3d342f75333c897edf",
+  "outbox_measurement_complete": true,
+  "outbox_trials": 6,
+  "outbox_operations": 100,
+  "outbox_warmup": 10,
+  "outbox_comparisons": [
+    {
+      "reference": "base",
+      "candidate": "head",
+      "wall_ns_per_completed_operation": {
+        "paired_trials": 6,
+        "median_percent_change": 6.191464206220698,
+        "trial_percent_changes": [
+          -1.7567492034159304,
+          4.624835255523441,
+          19.140011702508986,
+          3.599818815178857,
+          8.344568828016929,
+          7.758093156917956
+        ],
+        "confidence": 0.95,
+        "method": "percentile bootstrap of paired trial median percent changes",
+        "resamples": 10000,
+        "seed": 1729,
+        "ci_percent": [
+          0.9215348058814632,
+          13.742290265262957
+        ]
+      },
+      "cpu_percentage_effect": null,
+      "cpu_reason": "Coarse probe-only CPU ticks; PostgreSQL CPU is excluded and zero ticks are unresolved.",
+      "direct_axum_target_acceptance": "not_applicable",
+      "production_acceptance": "unverified"
+    }
+  ]
+}

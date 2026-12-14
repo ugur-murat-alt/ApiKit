@@ -132,7 +132,7 @@ struct AppTaskState {
     supervisor: Option<TaskSupervisor>,
     report: TaskReport,
     #[cfg(any(feature = "jobs", feature = "outbox"))]
-    admission_closed: CancellationToken,
+    admission_closed: Option<CancellationToken>,
 }
 
 impl AppTasks {
@@ -142,7 +142,7 @@ impl AppTasks {
                 supervisor: Some(TaskSupervisor::with_owner("application", capacity)?),
                 report: TaskReport::default(),
                 #[cfg(any(feature = "jobs", feature = "outbox"))]
-                admission_closed: CancellationToken::new(),
+                admission_closed: None,
             })),
         })
     }
@@ -185,7 +185,9 @@ impl AppTasks {
     pub(crate) fn close_admission(&self) {
         let mut inner = self.inner.lock().unwrap_or_else(|error| error.into_inner());
         #[cfg(any(feature = "jobs", feature = "outbox"))]
-        inner.admission_closed.cancel();
+        if let Some(admission_closed) = &inner.admission_closed {
+            admission_closed.cancel();
+        }
         if let Some(supervisor) = &mut inner.supervisor {
             supervisor.close();
         }
@@ -193,10 +195,23 @@ impl AppTasks {
 
     #[cfg(any(feature = "jobs", feature = "outbox"))]
     pub(crate) fn admission_closed_token(&self) -> CancellationToken {
-        self.inner
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
+        let mut inner = self.inner.lock().unwrap_or_else(|error| error.into_inner());
+        // Compiled but unused jobs/outbox need no separate token. Creation and
+        // closure share the admission lock, including a first lookup after the
+        // supervisor has closed or transferred to its shutdown owner.
+        let closed = inner
+            .supervisor
+            .as_ref()
+            .is_none_or(TaskSupervisor::is_closed);
+        inner
             .admission_closed
+            .get_or_insert_with(|| {
+                let token = CancellationToken::new();
+                if closed {
+                    token.cancel();
+                }
+                token
+            })
             .clone()
     }
 
@@ -407,6 +422,13 @@ pub struct ConnectionContract {
     pub outgoing_type: &'static str,
 }
 
+// Keep the native CORS service entry point reachable only from explicit
+// registration, while preparing its validated layer before resource I/O.
+struct InstalledCors {
+    policy: CorsPolicy,
+    apply: fn(Router, tower_http::cors::CorsLayer) -> Router,
+}
+
 // Install the worker entry point only when the application selects polling.
 // Merely building an API must not retain the optional supervision/recovery
 // worker and its task state machines in the linked request-server binary.
@@ -451,7 +473,7 @@ pub struct Api {
     header_registration_error: Option<&'static str>,
     authorizer: Option<Arc<dyn Authorizer>>,
     authenticator: Option<Arc<dyn Authenticator>>,
-    cors: Option<CorsPolicy>,
+    cors: Option<InstalledCors>,
     isolated_test: bool,
     policies: Vec<(String, PolicyProfile)>,
     metrics: Option<Metrics>,
@@ -676,7 +698,10 @@ impl Api {
     }
     /// Enable explicit CORS allowlists. No CORS headers are emitted by default.
     pub fn cors(mut self, policy: CorsPolicy) -> Self {
-        self.cors = Some(policy);
+        self.cors = Some(InstalledCors {
+            policy,
+            apply: |router, layer| router.layer(layer),
+        });
         self
     }
     /// Opt in to a bounded metrics registry. Routes are registered before resource
@@ -1684,7 +1709,7 @@ impl Api {
             }
         }
         if let Some(cors) = &self.cors {
-            cors.check()?;
+            cors.policy.check()?;
         }
         let _resource_order = self.graph.order()?;
         #[cfg(feature = "traffic")]
@@ -1964,7 +1989,11 @@ impl Api {
         )?;
         #[cfg(feature = "schema-validation")]
         let mut prepared_validation = prepared_validation.into_iter();
-        let cors_layer = self.cors.as_ref().map(CorsPolicy::layer).transpose()?;
+        let cors_layer = self
+            .cors
+            .as_ref()
+            .map(|cors| cors.policy.layer().map(|layer| (layer, cors.apply)))
+            .transpose()?;
         let default_limits = resolve_limits(&self.config, None, RequestLimits::default())?;
         let control = RequestControl::new(self.config.max_concurrent_requests);
         let permits = control.permits.clone();
@@ -2103,15 +2132,14 @@ impl Api {
                 #[cfg(feature = "traffic")]
                 traffic: None,
             };
-            let label = format!("{} {}", endpoint.method.as_str(), endpoint.path);
-            let head_label = (endpoint.method == crate::HttpMethod::Get)
-                .then(|| format!("HEAD {}", endpoint.path));
-            let runtime = observed_runtime(
-                runtime,
-                self.metrics.as_ref(),
-                &label,
-                head_label.as_deref(),
-            )?;
+            let runtime = if let Some(metrics) = &self.metrics {
+                let label = format!("{} {}", endpoint.method.as_str(), endpoint.path);
+                let head_label = (endpoint.method == crate::HttpMethod::Get)
+                    .then(|| format!("HEAD {}", endpoint.path));
+                observed_runtime(runtime, Some(metrics), &label, head_label.as_deref())?
+            } else {
+                runtime
+            };
             prepared.push((route, runtime));
         }
         #[cfg(feature = "traffic")]
@@ -2309,10 +2337,10 @@ impl Api {
                 .layer(RequestBodyLimitLayer::new(self.config.max_body_bytes))
                 .layer(DefaultBodyLimit::max(self.config.max_body_bytes))));
         let mut router: Router = router.with_state(state);
-        if let Some(cors_layer) = cors_layer {
+        if let Some((cors_layer, apply)) = cors_layer {
             // Browser preflights carry no credentials. The CORS layer handles
             // them outside protected dispatch; actual requests still verify.
-            router = router.layer(cors_layer);
+            router = apply(router, cors_layer);
         }
         Ok(RunningApi {
             router,
@@ -2794,4 +2822,78 @@ pub(crate) async fn shutdown_signal() {
         }
     }
     let _ = tokio::signal::ctrl_c().await;
+}
+
+#[cfg(all(test, any(feature = "jobs", feature = "outbox")))]
+mod task_admission_tests {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn first_admission_token_after_close_is_cancelled() {
+        let tasks = AppTasks::new(1).unwrap();
+        tasks.clone().close_admission();
+        assert!(tasks.admission_closed_token().is_cancelled());
+        assert!(tasks.clone().admission_closed_token().is_cancelled());
+        assert!(matches!(
+            tasks.spawn_named("after-close", |_| async { Ok(()) }),
+            Err(SpawnError::Closed)
+        ));
+        let report = tasks
+            .shutdown(Duration::from_secs(1), Duration::from_secs(1))
+            .await;
+        assert_eq!(report.unfinished, 0);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn admission_close_wakes_existing_waiters_across_handles() {
+        let tasks = AppTasks::new(1).unwrap();
+        let first = tasks.admission_closed_token();
+        let second = tasks.clone().admission_closed_token();
+        assert!(!first.is_cancelled());
+        assert!(!second.is_cancelled());
+        let (registered, receiver) = tokio::sync::oneshot::channel();
+        let waiter = tokio::spawn(async move {
+            let cancelled = first.cancelled();
+            tokio::pin!(cancelled);
+            let mut registered = Some(registered);
+            std::future::poll_fn(|context| {
+                let result = cancelled.as_mut().poll(context);
+                if result.is_pending() {
+                    if let Some(registered) = registered.take() {
+                        registered.send(()).unwrap();
+                    }
+                }
+                result
+            })
+            .await;
+        });
+        tokio::time::timeout(Duration::from_secs(1), receiver)
+            .await
+            .unwrap()
+            .unwrap();
+        tasks.clone().close_admission();
+        assert!(second.is_cancelled());
+        tokio::time::timeout(Duration::from_secs(1), waiter)
+            .await
+            .unwrap()
+            .unwrap();
+        let report = tasks
+            .shutdown(Duration::from_secs(1), Duration::from_secs(1))
+            .await;
+        assert_eq!(report.unfinished, 0);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn first_admission_token_after_supervisor_transfer_is_cancelled() {
+        let tasks = AppTasks::new(1).unwrap();
+        let report = tasks
+            .shutdown(Duration::from_secs(1), Duration::from_secs(1))
+            .await;
+        assert_eq!(report.unfinished, 0);
+        assert!(tasks.admission_closed_token().is_cancelled());
+        assert!(matches!(
+            tasks.spawn_named("after-shutdown", |_| async { Ok(()) }),
+            Err(SpawnError::Closed)
+        ));
+    }
 }

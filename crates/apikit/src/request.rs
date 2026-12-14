@@ -412,7 +412,11 @@ async fn manage(
                     }
                 }
                 #[cfg(feature = "schema-validation")]
-                if let Some(validation) = &runtime.schema_validation {
+                if let Some(validation) = runtime
+                    .schema_validation
+                    .as_ref()
+                    .filter(|validation| !validation.request_is_passthrough(request.headers()))
+                {
                     request = match Box::pin(
                         validation.request(request, runtime.limits.max_body_bytes),
                     )
@@ -512,7 +516,12 @@ async fn manage(
                     // a long-lived response into the HTTP schema validator.
                     response
                 } else {
-                    Box::pin(validation.response(&method, normalize_response(response, id))).await
+                    let response = normalize_response(response, id);
+                    if validation.response_is_passthrough(&method, response.status()) {
+                        response
+                    } else {
+                        Box::pin(validation.response(&method, response)).await
+                    }
                 }
             } else {
                 response
@@ -1183,6 +1192,116 @@ mod service_tests {
             assert!(std::mem::replace(&mut self.ready, false));
             self.calls.fetch_add(1, Ordering::SeqCst);
             std::future::ready(Ok("ready".into_response()))
+        }
+    }
+
+    #[cfg(feature = "schema-validation")]
+    #[tokio::test]
+    async fn coordinator_schema_passthrough_keeps_contracts_and_body_ownership() {
+        use crate::{Contract, Endpoint, HttpMethod, SchemaValidation};
+        use serde_json::json;
+
+        for (contract, content_type, expected, dispatched) in [
+            (Contract::default(), None, StatusCode::OK, true),
+            (
+                Contract::default().optional_request_json(json!({"type":"string"})),
+                None,
+                StatusCode::OK,
+                true,
+            ),
+            (
+                Contract::default().request_json(json!({"type":"string"})),
+                None,
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                false,
+            ),
+            (
+                Contract::default().optional_request_json(json!({"type":"string"})),
+                Some("text/plain"),
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                false,
+            ),
+            (
+                Contract::default().optional_request_json(json!({"type":"string"})),
+                Some("application/json"),
+                StatusCode::BAD_REQUEST,
+                false,
+            ),
+            (
+                Contract::default().response_json(json!({"type":"string"})),
+                None,
+                StatusCode::INTERNAL_SERVER_ERROR,
+                true,
+            ),
+            (
+                Contract::default().response(200, "application/json", json!({"type":"string"})),
+                None,
+                StatusCode::INTERNAL_SERVER_ERROR,
+                true,
+            ),
+        ] {
+            let endpoint =
+                Endpoint::new(HttpMethod::Post, "/items", Access::Public, 200).contract(contract);
+            let validation = Arc::new(
+                crate::schema_validation::PreparedValidation::new(
+                    &endpoint,
+                    SchemaValidation::default(),
+                    &mut None,
+                )
+                .unwrap(),
+            );
+            let control = RequestControl::new(1);
+            let runtime = RequestRuntime {
+                limits: ResolvedLimits {
+                    timeout: Duration::from_secs(10),
+                    max_body_bytes: 64,
+                    endpoint_concurrency: None,
+                    deadline_scope: BudgetScope::Global,
+                },
+                budget: RequestBudget::new(control.permits.clone(), None, None),
+                control: control.clone(),
+                access: Access::Public,
+                authorizer: None,
+                authenticator: None,
+                authorization: None,
+                metrics: None,
+                deprecation: None,
+                headers: None,
+                #[cfg(feature = "grpc")]
+                grpc: None,
+                #[cfg(any(feature = "websocket", feature = "sse"))]
+                connection: None,
+                #[cfg(any(feature = "websocket", feature = "sse"))]
+                connection_success: None,
+                schema_validation: Some(validation),
+                #[cfg(feature = "traffic")]
+                traffic: None,
+            };
+            let calls = Arc::new(AtomicUsize::new(0));
+            let mut service = RequestLayer::new(runtime).layer(ReadyRequired {
+                ready: false,
+                calls: calls.clone(),
+            });
+            let mut request = Request::builder().method("POST").uri("/items");
+            if let Some(content_type) = content_type {
+                request = request.header(axum::http::header::CONTENT_TYPE, content_type);
+            }
+            let response = service
+                .ready()
+                .await
+                .unwrap()
+                .call(request.body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(response.status(), expected);
+            assert_eq!(calls.load(Ordering::SeqCst), usize::from(dispatched));
+            let body = axum::body::to_bytes(response.into_body(), 8192)
+                .await
+                .unwrap();
+            if expected == StatusCode::OK {
+                assert_eq!(body.as_ref(), b"ready");
+            }
+            assert_eq!(control.active(), 0);
         }
     }
 

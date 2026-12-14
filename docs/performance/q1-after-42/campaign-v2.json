@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "campaign": "q1-after-42-2026-12-13-v2",
+  "declared_at_utc": "2026-12-13T20:06:09Z",
+  "purpose": "Independent Q1 measurements after recovery failed to locate the final PR39 raw archive; historical evidence is not replaced.",
+  "target_set": "product-targets-2026-12-11-v1",
+  "main_baseline": "b95b3f4372f46bc644dabfaf5ce5ee7d75cf9163",
+  "entry_candidate": "db05b74706f50e475b1c6de1755d905ca6cc5da3",
+  "final_candidate_identity": "Exact per-file product digest and compiled artifact identity are required in each retained build.json; not inferred from a later documentation commit.",
+  "http": {
+    "trials": 6,
+    "seconds": 5,
+    "warmup_seconds": 2,
+    "concurrency": 16,
+    "client_workers": 2,
+    "public_scenarios": ["plaintext", "json", "echo", "resources-0", "resources-32"],
+    "active_scenarios": ["auth", "cache", "sql", "schema"],
+    "active_features": "auth-api-key,cache-memory,sqlite,schema-validation",
+    "lanes": ["native Axum versus baseline and candidate", "previous APIKit versus candidate", "entry schema candidate versus final candidate when product source changes"],
+    "configuration": "Existing fixed native release opt-level=3, debug=1, no LTO or target-cpu override; identical fixture bytes, locked dependencies, safety policies and complete-response/negative/capacity parity.",
+    "interval": "Existing paired bootstrap, 10000 resamples, seed 1729, 95% percentile interval; each scenario retains its own result."
+  },
+  "allocation": {
+    "trials": 6,
+    "n_requests": 500,
+    "two_n_requests": 1000,
+    "warmup_requests": 100,
+    "method": "Existing repeated HTTP DHAT harness, independent N/2N processes, all declared public and active scenarios. Allocation stack diagnostics and whole-process live/peak values remain separate from ordinary timing and total RSS acceptance.",
+    "mechanism_pilots": "Separately labelled fixed-workload instrumented diagnostics may identify allocation stacks before edits; single pilots do not establish repeated target acceptance."
+  },
+  "feature_idle": {
+    "trials": 6,
+    "idle_seconds": 3,
+    "sample_seconds": 0.25,
+    "features": ["disabled", "all compiled but unused"],
+    "method": "Existing startup/idle controller; source revision and feature-configuration lanes remain distinct. Kernel thread counts are not Tokio task counts. Zero sampled ticks do not prove zero work."
+  },
+  "rss_attribution": {
+    "acceptance": "Unadjusted sampled total peak RSS against the matched native Axum process.",
+    "diagnostics": ["per-file executable and non-executable mapping residency", "anonymous mappings and named allocator heap", "external allocator/live-object stacks"],
+    "prohibition": "No mapping, allocator reserve or idle component is subtracted from the total RSS used for acceptance. Mapping classes are not Rust object sizes."
+  },
+  "outbox": {
+    "historical_base": "ee4dee40d00299459775b8f365f397d57842059f",
+    "historical_candidate": "88d72022b2ab9764522ee0535f8651936162c27e",
+    "trials_per_pair": 12,
+    "operations": 1000,
+    "warmup_operations": 10,
+    "lanes": ["same previous-main binary A/A", "historical source pair rebuilt with identical harness", "current main versus final candidate"],
+    "method": "Separate owned native PostgreSQL clusters per lane; fsync, synchronous_commit and full_page_writes enabled; balanced serial processes, complete business/receipt/outbox verification and independently confirmed schema cleanup. No A/A subtraction or cross-host pooling.",
+    "causal_limit": "A new reproducibility result cannot identify the old host's cause by itself. Nonzero A/A drift or missing server evidence keeps causal closure open."
+  },
+  "failure_policy": "Keep every failed/partial attempt in its original directory and mark it invalid. A corrected implementation or setup has a separately identified cohort; no selective reruns or outlier removal for a favorable verdict.",
+  "execution_scope": "Shared Linux host, owned loopback fixtures; no dedicated-host capacity, external TLS/proxy, Windows performance or production acceptance is claimed. E1/E2 source is outside this campaign."
+}

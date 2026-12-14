@@ -1,5 +1,27 @@
 # Performance baseline and measurement contract
 
+## Q1 after PR #42 — independent v2 campaign
+
+The [v2 measurement record](performance/q1-after-42/results-v2.md) retains
+native Axum, starting main, entry schema candidate and final product source
+separately. It includes actual Rust/PostgreSQL/profiler execution, repeated
+paired trials, 95% intervals, unchanged targets and complete raw provenance.
+The measured product is `df6272d8c067d55b8f639041c73cde991a88ea95`; its 87 CI
+jobs pass. CI success is not numerical performance acceptance.
+
+Local public total peak RSS still misses both targets in all five scenarios.
+Auth CPU/request meets the primary ceiling but not a conclusive advanced
+result. Compiled-unused all-feature loaded RSS decreases versus entry, while
+the final all/default cost remains large and the idle cohort retains an
+adverse startup-time interval. Repeated allocation counts and allocated bytes
+are reported separately. No executable component is subtracted from RSS.
+
+The original historical +6.19% Outbox report and raw invocations were recovered
+and byte-verified; PR #39's final raw campaign remains unavailable. New A/A,
+historical-pair and main/final experiments have intervals including zero and
+do not establish historical causality. Q1 remains open. Existing historical
+results and all primary/advanced gates below remain unchanged.
+
 ## Verified gaps after PR #38 — ADR 0032
 
 [ADR 0032](adr/0032-verified-performance-gaps.md) records the measured-source
