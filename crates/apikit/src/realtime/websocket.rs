@@ -320,6 +320,13 @@ where
         Heartbeat,
     }
     let result = async {
+        // Keep the same registered wake sources across data/control events.
+        // Idle rechecks the latest activity when its existing timer wakes.
+        let connection_cancelled = admission.context.cancellation.cancelled();
+        let task_cancelled = task.cancelled();
+        let lifetime = tokio::time::sleep_until(admission.context.deadline);
+        let idle = activity.idle(admission.policy.idle_timeout);
+        tokio::pin!(connection_cancelled, task_cancelled, lifetime, idle);
         loop {
             admission.context.check()?;
             let pong_deadline = pending_pong
@@ -330,13 +337,13 @@ where
             // IO is selected fairly so a busy sender cannot starve reads or Ping.
             let event = tokio::select! {
                 biased;
-                _ = admission.context.cancellation.cancelled() => return Err(admission.context.cancellation_error()),
-                _ = task.cancelled() => return Err(ConnectionError::Cancelled),
-                _ = tokio::time::sleep_until(admission.context.deadline) => return Err(ConnectionError::Expired),
+                _ = &mut connection_cancelled => return Err(admission.context.cancellation_error()),
+                _ = &mut task_cancelled => return Err(ConnectionError::Cancelled),
+                _ = &mut lifetime => return Err(ConnectionError::Expired),
                 _ = tokio::time::sleep_until(flushing_deadline), if drain_deadline.is_some() => {
                     return Err(ConnectionError::Backpressure);
                 },
-                _ = activity.idle(admission.policy.idle_timeout) => return Err(ConnectionError::IdleTimeout),
+                _ = &mut idle => return Err(ConnectionError::IdleTimeout),
                 _ = tokio::time::sleep_until(pong_deadline), if pending_pong.is_some() => {
                     return Err(ConnectionError::HeartbeatTimeout);
                 },
@@ -566,6 +573,22 @@ mod tests {
             Instant::now() + Duration::from_secs(1),
         )
         .unwrap()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn persistent_idle_waiter_rechecks_activity_at_its_original_deadline() {
+        let activity = Activity::new();
+        let idle = activity.idle(Duration::from_secs(5));
+        tokio::pin!(idle);
+        assert!(futures_util::poll!(&mut idle).is_pending());
+        tokio::time::advance(Duration::from_secs(4)).await;
+        activity.touch();
+        tokio::time::advance(Duration::from_secs(1)).await;
+        assert!(futures_util::poll!(&mut idle).is_pending());
+        tokio::time::advance(Duration::from_secs(3)).await;
+        assert!(futures_util::poll!(&mut idle).is_pending());
+        tokio::time::advance(Duration::from_secs(1)).await;
+        assert!(futures_util::poll!(&mut idle).is_ready());
     }
 
     #[tokio::test(start_paused = true)]
