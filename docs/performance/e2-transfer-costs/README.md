@@ -185,6 +185,25 @@ its originally armed deadline. Existing negative byte/lifecycle/identity tests
 remain intact, including late producer errors/excess data, expiry while pending,
 bounded polling and native stalled-writer shutdown.
 
+## Publication provenance
+
+The verified local commits below were published through the connected GitHub
+Git-object API because terminal Git had no write credentials. Commit metadata
+changes the commit IDs; each returned tree SHA was checked against the original
+local tree before branch creation. The measured product/benchmark content is unchanged.
+
+| Local source commit | GitHub commit with identical tree | Tree SHA |
+| --- | --- | --- |
+| `932574bc1c3f5a13f052dae3d778636296c9374d` | `3a53a3b1f650e5616058175ab1608aa5bb73d632` | `0a6a2fc8503a10588c35640f3c1fd5bee70b6442` |
+| `530221580fc028f2b32d81e328bf3623e468bdc3` | `6241f614b4053dd58fe7e8dcac9e0e610a44869a` | `5999254207a45d4808750cdabad9cc4f4264db52` |
+| `e41818b851694847dc91a261cb2d776f043fc214` | `c73e1d3b82b5d11f939db0f436439108d8bd6394` | `e38a28648bf64f3e4f3b5f2777aba8e7fd4f621a` |
+| `089aa07215305f39502841b6b1fc3e62e1c53ebe` | `c78aec75a95c331317857e57bb4b2296f05aeb8d` | `5f54bdacbf11a2d6092b6c5314cd9da200345b19` |
+
+To reproduce the final measured source from GitHub, use
+`c73e1d3b82b5d11f939db0f436439108d8bd6394`; it is content-identical to
+the `e41818b` source named by the raw measurement records. Later commits only
+record the report and this publication mapping.
+
 ## Reproduction and evidence
 
 A single external evidence bundle, `APIKit_E2_Transfer_Evidence.tar.gz`, contains
