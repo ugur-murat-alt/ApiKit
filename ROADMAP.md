@@ -72,7 +72,8 @@ arithmetic target without relying on comparison-glue growth. The 40% target is
 missed. The measured deployment build's RSS overhead is **23.93%** (95% interval
 22.16–25.13%), so the 20% RSS target remains missed. CPU/request meets its 15%
 primary limit in that campaign; latency/throughput remain inconclusive. The
-default CLI build is a separate cost scope. E1 stays open for the remaining
+default CLI build separately measures **47.65%** RSS overhead (46.08–48.51%)
+and also misses the 20% limit. E1 stays open for the remaining
 runtime and qualifying task/agent-productivity evidence and current-head CI;
 source reduction does not establish the 30% task-time target.
 

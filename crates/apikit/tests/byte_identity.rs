@@ -5,16 +5,18 @@
 use apikit::{
     auth::{
         api_key::{ApiKeyAuthenticator, ApiKeyCredential},
-        AuthenticationMethod, IssuerId, Permission, PrincipalContext, PrincipalId, SubjectId,
-        TenantId,
+        AuthenticationError, AuthenticationMethod, Authenticator, IssuerId, Permission,
+        PrincipalContext, PrincipalId, SubjectId, TenantId,
     },
     axum::{
         body::{to_bytes, Body, Bytes, HttpBody},
-        http::{Request, StatusCode},
+        http::{HeaderMap, Request, StatusCode},
     },
     byte_streams::{ByteCapacityPolicy, ByteDownload, ByteUpload},
+    core::OperationContext,
     secrets::{SecretError, SecretProvider, SecretRef, SecretValue},
     Access, Api, ApiResult, ByteStreamContract, Config, Contract, Endpoint, HttpMethod,
+    SecurityScheme,
 };
 use async_trait::async_trait;
 use http_body::Frame;
@@ -24,7 +26,7 @@ use std::{
     pin::Pin,
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
-        Arc,
+        Arc, OnceLock,
     },
     task::{Context, Poll},
     time::{Duration, SystemTime},
@@ -79,6 +81,31 @@ fn verifier(scopes: &[(&str, &str, Option<SystemTime>)]) -> (ApiKeyAuthenticator
     )
 }
 
+// Arm the real verifier after build so schema preparation cannot consume the TTL.
+#[derive(Clone, Default)]
+struct ArmedVerifier(Arc<OnceLock<ApiKeyAuthenticator>>);
+
+#[async_trait]
+impl Authenticator for ArmedVerifier {
+    async fn authenticate(
+        &self,
+        headers: &HeaderMap,
+        context: &OperationContext,
+    ) -> Result<PrincipalContext, AuthenticationError> {
+        self.0
+            .get()
+            .ok_or(AuthenticationError::InvalidConfiguration)?
+            .authenticate(headers, context)
+            .await
+    }
+
+    fn security_scheme(&self) -> SecurityScheme {
+        SecurityScheme::ApiKeyHeader {
+            name: "x-api-key".into(),
+        }
+    }
+}
+
 fn policy() -> ByteCapacityPolicy {
     ByteCapacityPolicy {
         max_transfers: 4,
@@ -115,7 +142,7 @@ fn request(method: &str, path: &str, key: Option<&str>, body: Body) -> Request<B
     builder.body(body).unwrap()
 }
 
-fn app(verifier: ApiKeyAuthenticator, capacity: ByteCapacityPolicy) -> Api {
+fn app(verifier: impl Authenticator, capacity: ByteCapacityPolicy) -> Api {
     Api::new("byte identity")
         .authenticator(verifier)
         .byte_capacity(capacity)
@@ -291,11 +318,10 @@ async fn consume(mut upload: ByteUpload<64>) -> ApiResult<StatusCode> {
 async fn credential_expiry_wakes_pending_upload_and_download_before_request_deadline() {
     for download in [false, true] {
         let metrics = apikit::metrics::Metrics::new(32).unwrap();
-        let expiry = SystemTime::now() + Duration::from_millis(500);
-        let (verifier, keys) = verifier(&[("registry-a", "tenant-a", Some(expiry))]);
+        let armed = ArmedVerifier::default();
         let polled = Arc::new(tokio::sync::Notify::new());
         let dropped = Arc::new(AtomicBool::new(false));
-        let running = app(verifier, policy()).metrics(metrics.clone())
+        let running = app(armed.clone(), policy()).metrics(metrics.clone())
             .route(endpoint(HttpMethod::Post, "/upload"), consume)
             .route(endpoint(HttpMethod::Get, "/download"), {
                 let polled = polled.clone(); let dropped = dropped.clone();
@@ -303,6 +329,10 @@ async fn credential_expiry_wakes_pending_upload_and_download_before_request_dead
                     ByteDownload::stream(Body::new(Parked { polled, dropped }), 64, 4)
                 }}
             }).build().await.unwrap();
+        assert!(armed.0.get().is_none());
+        let expiry = SystemTime::now() + Duration::from_millis(500);
+        let (verifier, keys) = verifier(&[("registry-a", "tenant-a", Some(expiry))]);
+        armed.0.set(verifier).expect("arm the test verifier once");
         if download {
             let response = running
                 .router()
@@ -368,14 +398,10 @@ async fn credential_expiry_wakes_pending_upload_and_download_before_request_dead
 
 #[tokio::test]
 async fn local_buffer_wait_wakes_at_credential_expiry_without_polling_next_frame() {
-    let (verifier, keys) = verifier(&[(
-        "registry-a",
-        "tenant-a",
-        Some(SystemTime::now() + Duration::from_millis(500)),
-    )]);
+    let armed = ArmedVerifier::default();
     let polled = Arc::new(AtomicUsize::new(0));
     let dropped = Arc::new(AtomicBool::new(false));
-    let running = app(verifier, policy())
+    let running = app(armed.clone(), policy())
         .route(
             endpoint(HttpMethod::Post, "/upload"),
             |mut upload: ByteUpload<64>| async move {
@@ -414,6 +440,13 @@ async fn local_buffer_wait_wakes_at_credential_expiry_without_polling_next_frame
         polled: polled.clone(),
         dropped: dropped.clone(),
     });
+    assert!(armed.0.get().is_none());
+    let (verifier, keys) = verifier(&[(
+        "registry-a",
+        "tenant-a",
+        Some(SystemTime::now() + Duration::from_millis(500)),
+    )]);
+    armed.0.set(verifier).expect("arm the test verifier once");
     let response = tokio::time::timeout(
         Duration::from_secs(2),
         running

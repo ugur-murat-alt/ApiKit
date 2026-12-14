@@ -46,6 +46,7 @@ bootstrap; distinct revision campaigns are not a paired revision experiment.
 | Fresh integration-main baseline | 10.6465 / 18.1875 | 70.78% | 70.01–73.58% | 28,414 / 0 |
 | Deployment before standard-schema sharing | 10.9180 / 14.4063 | 32.13% | 31.22–34.09% | 55,619 / 0 |
 | Deployment with shared schemas | 10.9492 / 13.5469 | **23.93%** | **22.16–25.13%** | **60,789 / 0** |
+| Default embedded CLI at `1e360d9` | 11.1094 / 16.3789 | **47.65%** | **46.08–48.51%** | **66,963 / 0** |
 
 The **20% RSS limit remains missed**. Sampled peak RSS includes executable
 mappings. After-load paired median mapping differences are about +2.111 MiB
@@ -65,8 +66,11 @@ and dependency trees omit CLI and `schema-validation`, while retaining macro,
 OIDC-client, PostgreSQL, jobs, events and outbox support. E1 did not install a
 runtime schema-validation policy before this split. Typed/domain validation,
 static contract checks and response-header enforcement remain active. The
-default embedded-CLI variant is a separate build/cost scope; no deployment
-result is assigned to it.
+default embedded-CLI variant is a separate build/cost scope and also misses
+the 20% RSS target. Its CPU/request increase is 5.54% (1.20–12.62%), meeting
+the 15% limit in this campaign. Throughput loss is 0.21% (-8.15–10.48%) and
+P99 increase 12.33% (-0.28–35.68%); those verdicts remain inconclusive. No
+deployment result is assigned to the embedded variant.
 
 All complete campaigns passed cleanup without forced application termination.
 The first shared-schema attempt stopped before any trial because binary-copy
@@ -79,22 +83,37 @@ The initial PR tree exactly matched these measurement inputs. Subsequent CI
 repairs centralize existing `zeroize`/`async-trait` declarations and correct a
 YAML command scalar; the original measurements are not relabeled as fresh runs
 of those manifest changes. Configuration counts include the new shared entry.
+All four deployment dependency/feature trees and both lockfiles remain
+byte-identical after that inheritance change. The embedded campaign binds the
+clean `1e360d9` source. Later test-only repairs start byte-identity fixtures'
+unchanged 500 ms credential lifetime after application build and explicitly
+cross the chosen HTTP deadline under a controlled clock in the SSE handoff
+test. Production source and policies are unchanged; producer poll/drop,
+capacity and outcome assertions remain in place.
 
 Compact report SHA-256 receipts (full raw bundles are not added to Git):
 
 - Main: `bab3962b7dd6c8887b57b9e0c08018f3afd86756b5f4a42339f37b1c380f641c`.
 - First deployment: `77c90db42696507dec61463beb8a2a6d4ea219b102dd2e53221822af2bdb7261`.
 - Shared-schema deployment: `8203f8af8c19efe3568d8a492152c9684fd4480dc23c87fbcf5bc42059c497d4`.
+- Embedded CLI: `7d3af92fb9e81e23cea25be3f67501e06c310f8c32bef430164737125b34e89b`.
+- Protocol acceptance: `15bcfa914296a91a110a7c38b2578705737b5e45b64ae31060053977df22ecd7`.
 
 ### Validation and remaining goals
 
 Focused local authentication, context/CSRF/lifecycle, macro/compile-fail,
 schema-sharing/isolation and contract-reference tests pass. The typed-route
-conversion preserved the existing 315,082-byte canonical OpenAPI snapshot.
+conversion and final embedded binary preserve the existing 315,082-byte
+canonical OpenAPI snapshot. Local protocol acceptance passes 42/42 cases,
+21 per arm, including provider failure, application death, refresh fencing and
+outbox recovery. Canonical CLI checks cover all 14 operations and real doctor;
+cleanup passes. The protocol report correctly remains `incomplete` (exit 2),
+because it does not establish browser cookie/redirect enforcement or SDK use.
 Python acceptance/provenance tests, all five workspace lock checks and the
-29 dependency-isolation graphs pass. The final candidate still requires its
-own normal CI service/browser/SDK/platform gates; earlier PR #43 results do
-not certify this revision. The local Chromium launch is blocked by the host's
+29 dependency-isolation graphs pass. Current-head CI service/browser/SDK/platform
+results are tracked in [PR #47](https://github.com/ugur-murat-alt/ApiKit/pull/47);
+earlier PR #43 results do not certify this revision. The local Chromium launch
+is blocked by the host's
 process/socket sandbox; browser acceptance must use the existing hosted lane.
 
 The 30% task-time goal, 25% token/tool goals and 30% correction/configuration
