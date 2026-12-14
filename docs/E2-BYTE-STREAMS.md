@@ -10,6 +10,10 @@ Axum/Tokio transport. Executed acceptance, source identities, failures and
 measurement limitations are recorded in [the E2 evidence](verification/e2/README.md).
 This is not production-readiness, online-revocation or performance-target acceptance.
 
+The later [transfer cost follow-up](performance/e2-transfer-costs/README.md)
+records post-integration ownership/socket changes, current measurements and
+unmet numerical targets; the original E2 provenance above remains historical.
+
 ## Supported representations
 
 | Surface | Implemented contract | Boundary |

@@ -29,6 +29,10 @@ are explicitly unsupported. [E2 guide](E2-BYTE-STREAMS.md) and
 [executed evidence](verification/e2/README.md) distinguish implementation,
 acceptance, shared-host cost observations and remaining deployment work.
 
+The [post-integration transfer cost report](performance/e2-transfer-costs/README.md)
+records bounded buffer reuse, listener and WebSocket waiter changes, matched
+before/after measurements and the throughput/CPU/allocation targets still open.
+
 ## Q1 after PR #42 (partial candidate)
 
 The request coordinator avoids allocating schema futures for the validator's
