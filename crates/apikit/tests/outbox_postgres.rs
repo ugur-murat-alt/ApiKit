@@ -5,7 +5,7 @@
 
 use apikit::{
     core::{
-        events::{Event, EventEnvelope},
+        events::{Event, EventEnvelope, EventError},
         CancellationToken, OperationContext, ResourceGraph, ResourceSpec, RunningResources,
     },
     integrations::{
@@ -270,6 +270,90 @@ async fn postgres_outbox_duplicate_is_immutable_and_capacity_is_transactional() 
     );
     transaction.rollback().await.unwrap();
     assert_eq!(fixture.store.list(&context(), 8).await.unwrap().len(), 1);
+    fixture.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires explicitly provisioned isolated PostgreSQL service"]
+async fn postgres_outbox_invalid_envelopes_do_not_commit_claims() {
+    let fixture = Fixture::new(1).await;
+    let value = record(1, retry(3));
+    fixture.insert(&value).await;
+    let original: serde_json::Value = serde_json::from_slice(value.event().as_bytes()).unwrap();
+    let mut different_id = value.key().event_id().to_owned();
+    different_id.replace_range(
+        ..1,
+        if different_id.starts_with('a') {
+            "b"
+        } else {
+            "a"
+        },
+    );
+    let invalid = OutboxError::Event(EventError::InvalidEnvelope);
+    let mut corrupt = vec![("{".to_owned(), invalid)];
+    for (field, replacement, error) in [
+        ("envelope_version", serde_json::json!(2), invalid),
+        ("version", serde_json::json!(0), invalid),
+        ("traceparent", serde_json::json!("untrusted"), invalid),
+        (
+            "id",
+            serde_json::json!("00000000-0000-0000-0000-000000000000"),
+            invalid,
+        ),
+        (
+            "id",
+            serde_json::json!("AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA"),
+            invalid,
+        ),
+        // Canonical but different from the persisted record identity.
+        ("id", serde_json::json!(different_id), OutboxError::Invalid),
+    ] {
+        let mut changed = original.clone();
+        changed[field] = replacement;
+        corrupt.push((serde_json::to_string(&changed).unwrap(), error));
+    }
+    for (envelope, expected) in corrupt {
+        sqlx::query("UPDATE apikit_outbox_records_v1 SET envelope=$2 WHERE namespace=$1")
+            .bind(&fixture.namespace)
+            .bind(envelope)
+            .execute(fixture.pool.as_ref())
+            .await
+            .unwrap();
+        assert_eq!(
+            fixture
+                .store
+                .claim(&context(), &claim_request(1, 5000))
+                .await
+                .unwrap_err(),
+            expected
+        );
+        let status = fixture
+            .store
+            .get(&context(), value.key())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(status.state, OutboxState::Pending);
+        assert_eq!(status.attempts, 0);
+        assert_eq!(status.last_fencing_token, 0);
+        assert!(status.lease_expires_at_unix_ms.is_none());
+    }
+    sqlx::query("UPDATE apikit_outbox_records_v1 SET envelope=$2 WHERE namespace=$1")
+        .bind(&fixture.namespace)
+        .bind(std::str::from_utf8(value.event().as_bytes()).unwrap())
+        .execute(fixture.pool.as_ref())
+        .await
+        .unwrap();
+    let lease = fixture
+        .store
+        .claim(&context(), &claim_request(1, 5000))
+        .await
+        .unwrap()
+        .remove(0);
+    assert_eq!(lease.record.event().as_bytes(), value.event().as_bytes());
+    assert_eq!(lease.record.key(), value.key());
+    assert_eq!((lease.attempt, lease.fencing_token), (1, 1));
+    assert!(lease.record.event().principal().is_none());
     fixture.close().await;
 }
 

@@ -20,6 +20,7 @@ sha2.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 futures-util.workspace = true
+pin-project-lite = "0.2"
 tokio-util.workspace = true
 uuid = { workspace = true, optional = true }
 

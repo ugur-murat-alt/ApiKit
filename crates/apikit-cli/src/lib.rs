@@ -875,8 +875,8 @@ async fn call(api: Api, args: CallArgs, trace: bool, services: &RunnerServices) 
     if let Err(error) = runner::check_contract_credentials(&endpoints, &specification) {
         return fail(args.json, command, error.message, error.exit_code);
     }
-    if !runner::request_read_only(&endpoints, &specification)
-        && !(api.is_isolated_test() && args.allow_write)
+    if !(runner::request_read_only(&endpoints, &specification)
+        || api.is_isolated_test() && args.allow_write)
     {
         return fail(
             args.json,

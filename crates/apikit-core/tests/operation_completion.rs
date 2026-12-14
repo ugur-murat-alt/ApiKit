@@ -15,6 +15,79 @@ use tokio::time::Instant;
 
 struct DropCount(Arc<AtomicUsize>);
 
+struct InlineOperation<const N: usize>([u8; N]);
+
+impl<const N: usize> Future for InlineOperation<N> {
+    type Output = usize;
+
+    fn poll(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<usize> {
+        Poll::Ready(self.0.len())
+    }
+}
+
+#[test]
+fn operation_future_does_not_duplicate_large_inline_work() {
+    let context = OperationContext::new(
+        Instant::now() + Duration::from_secs(30),
+        CancellationToken::new(),
+    );
+    let small = std::mem::size_of_val(&context.run(InlineOperation([0; 128])));
+    let large = std::mem::size_of_val(&context.run(InlineOperation([0; 4096])));
+    // An operation can contain an entire HTTP dispatch future. Its state must
+    // grow once with that work, not retain a second full input-sized slot.
+    // Allow alignment without depending on a platform-specific wrapper size.
+    assert!(large - small <= 4096 - 128 + 64, "{small} -> {large}");
+}
+
+#[test]
+fn ready_operation_needs_no_runtime_or_timer_driver() {
+    let context = OperationContext::new(
+        Instant::now() + Duration::from_secs(30),
+        CancellationToken::new(),
+    );
+    let drops = Arc::new(AtomicUsize::new(0));
+    let owned = DropCount(drops.clone());
+    let producer = poll_fn(move |_| {
+        let _keep_alive = &owned;
+        Poll::Ready(7)
+    });
+    let mut operation = Box::pin(context.run(producer));
+    let mut cx = Context::from_waker(futures_util::task::noop_waker_ref());
+    assert_eq!(operation.as_mut().poll(&mut cx), Poll::Ready(Ok(7)));
+    // The completed wrapper is still alive. Its producer must already be gone.
+    assert_eq!(drops.load(Ordering::SeqCst), 1);
+    drop(operation);
+    assert_eq!(drops.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn cancellation_wakes_an_idle_operation_without_a_producer_wakeup() {
+    let token = CancellationToken::new();
+    let worker_token = token.clone();
+    let (registered, observed) = tokio::sync::oneshot::channel();
+    let task = tokio::spawn(async move {
+        let context = OperationContext::new(Instant::now() + Duration::from_secs(30), worker_token);
+        let mut registered = Some(registered);
+        context
+            .run(poll_fn(move |_| {
+                if let Some(registered) = registered.take() {
+                    registered.send(()).unwrap();
+                }
+                Poll::<()>::Pending
+            }))
+            .await
+    });
+    observed.await.unwrap();
+    token.cancel();
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(1), task)
+            .await
+            .unwrap()
+            .unwrap(),
+        Err(OperationError::Cancelled)
+    );
+}
+
 impl Drop for DropCount {
     fn drop(&mut self) {
         self.0.fetch_add(1, Ordering::SeqCst);
