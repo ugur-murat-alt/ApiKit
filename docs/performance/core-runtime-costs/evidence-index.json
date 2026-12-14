@@ -12,6 +12,7 @@
     "A/B fallback experiments are rejected; the interrupted A active campaign is incomplete and not acceptance.",
     "Outbox DHAT and fallback DHAT are mechanism diagnostics, not repeated 95% target acceptance.",
     "Main/current-lock differences are recorded; the target evaluator is unchanged.",
+    "Final workspace pin-project-lite inheritance preserves Rust sources, lockfiles and seven resolved Cargo metadata graphs; original measured build identities are not rewritten.",
     "Raw request traces, failed attempts, full profiles and original binaries are outside Git."
   ],
   "records": [
@@ -198,8 +199,20 @@
     {
       "path": "evidence/final-validation.json",
       "role": "provenance",
-      "bytes": 857,
-      "sha256": "9d8aa983154a316c980ca1c5f895ebe5d9cc79d13640d15a7d4bee476506571d"
+      "bytes": 933,
+      "sha256": "3b75d7d64ac81832772304ae7d8eec50288f22d41b728873a1b3b5824f4131fe"
+    },
+    {
+      "path": "evidence/workspace-dependency-normalization/equivalence.json",
+      "role": "provenance",
+      "bytes": 4081,
+      "sha256": "14999e7cfa12659e747bd6ffe490302ec5f5e61e3acf54e8ef29a6470c1bf546"
+    },
+    {
+      "path": "evidence/workspace-dependency-normalization/cargo-deny-bans-receipt.json",
+      "role": "provenance",
+      "bytes": 433,
+      "sha256": "e23e8a84cc0eee5f46c0df5ad0bf8a45090cfbd2b927db3d6df78e2d5196c355"
     },
     {
       "path": "evidence/builds/base-default/build.json",

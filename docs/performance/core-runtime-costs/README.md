@@ -5,7 +5,10 @@ Branch: `perf/core-runtime-costs`. This is a new local campaign; historical
 Q1 evidence and every primary/advanced threshold remain unchanged.
 The tested product tree is published at
 `67bc7b099f13803a6f3d57700a24cca8a6cba257`; its product files match the frozen
-build inputs byte-for-byte. Final reporting commits change documentation only.
+build inputs byte-for-byte. The first reporting commit, `53133fa`, changes
+documentation only. The subsequent workspace-dependency normalization below
+preserves all Rust sources, lockfiles and resolved Cargo metadata; it is not
+a new performance campaign or a rewritten binary receipt.
 
 ## Outcome
 
@@ -317,6 +320,16 @@ evaluator therefore does not automatically certify its Axum-overhead target
 classification. Starting-main/candidate observations are a separate revision
 comparison, not an exemption from the target rules.
 
+The first PR CI run correctly rejects two inline `pin-project-lite`
+declarations under the existing workspace-duplicate policy. The final manifests
+declare `pin-project-lite = "0.2"` once in workspace dependencies; core and the
+facade inherit it. The resolved package remains 0.2.19. Seven real locked Cargo
+metadata comparisons are identical before/after: root and benchmark default/all,
+plus orders-inventory, developer-productivity and identity-workflow. Rust files
+and every lockfile are unchanged by this normalization. The same CI-pinned
+`cargo-deny 0.22.3` passes the focused root all-feature bans check. The original
+failure and complete equivalence records are retained; policy is unchanged.
+
 The separate [E1 PR #47](https://github.com/ugur-murat-alt/ApiKit/pull/47)
 changes contract-schema storage and consumer configuration. Those changes are
 outside this candidate's measured tree. Combining the two requires a fresh
@@ -368,6 +381,9 @@ not covered by that suite. Core and Outbox suites ran before C restored the
 original fallback; their tested core/Outbox files are byte-identical in C.
 Final C fallback tests, facade/CLI Clippy and the real quickstart CLI
 check/discover/HTTP smoke pass. Core Clippy and workspace rustfmt pass.
+The later manifest-only inheritance fix passes the focused dependency gate
+and seven locked metadata equivalence checks; existing CI runs again on that
+final source. The recorded C timings and binary identities are left unchanged.
 Early failed test/build attempts remain in the external evidence; no
 assertion or gate is weakened to conceal them.
 
