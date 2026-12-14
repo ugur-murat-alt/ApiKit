@@ -1,0 +1,1694 @@
+{
+  "schema_version": 1,
+  "scope": "Read-only attribution of preserved startup allocations and static linked code; no new execution",
+  "script_sha256": "493cb81c6f2753e60dced3110cf83bdd42a80afa6480e792f9fa41da62a8bbe2",
+  "campaign": "/workspace/scratch/a20add72f04a/ApiKit/target/q1-campaign",
+  "input_sources": {
+    "builds/entry-default/build.json": {
+      "sha256": "aaf23b5c76f5857e094833f3868c3fbf1d37a0ee880d635c7f80a77434fd44d4",
+      "bytes": 32420
+    },
+    "builds/entry-all/build.json": {
+      "sha256": "e2836393713af68889a8dddb4c3a930fbaf177a3217bf0273bffa1eeb1f4386f",
+      "bytes": 33623
+    },
+    "builds/entry-all-matched/build.json": {
+      "sha256": "35df2c478b5d3cab8e9cf291f13119ed860c0e84bdc7e308bf85a4c70b1c67a2",
+      "bytes": 33620
+    },
+    "builds/final-default/build.json": {
+      "sha256": "359af92095982da4399c21ffb710cb6dde5da873c41bc06e34b905ed0faaad1c",
+      "bytes": 32374
+    },
+    "builds/final-active/build.json": {
+      "sha256": "c33deea8cbcd1b6c09f955b83c3b3035c2c238f3493fe2e75899218b29b7f7fc",
+      "bytes": 32725
+    },
+    "builds/final-all/build.json": {
+      "sha256": "16a7948dddd3519e3243bd51f52d64dde27132b1adde919f88dc85148aa5371d",
+      "bytes": 33618
+    },
+    "preflight/product-transport-receipt.json": {
+      "sha256": "58e9cd60d38740d8078afa8e25f384426efd84fc5ef41ff88a0fb9a5d1f89b99",
+      "bytes": 643
+    },
+    "diagnostics/final-startup-mechanisms/report.json": {
+      "sha256": "a81b6ed46e26b833494987f4f1c7faab9edb28aba5234776c741295325df1d77",
+      "bytes": 1845
+    },
+    "diagnostics/allocation-pilot-entry-default/report.json": {
+      "sha256": "16242b12a765dbbcef4ae29842f1b413d4a3c12fd604c5f83d717a72c128cacf",
+      "bytes": 2335370
+    },
+    "diagnostics/allocation-pilot-entry-default/dhat.json": {
+      "sha256": "6209db1f0134a6791ccfdbce68833aef5488443cbd76a41e9ca574bebcafcbba",
+      "bytes": 537014
+    },
+    "diagnostics/final-startup-mechanisms/entry-all-matched/dhat.json": {
+      "sha256": "8779c72b8f7edf1f0176bdd076873f85057e387e17e3b04c0057715d04076e85",
+      "bytes": 485383
+    },
+    "diagnostics/final-startup-mechanisms/entry-all-matched-selected-stacks.json": {
+      "sha256": "a47cfff5a4753c35b0f3f679d3986f771daad38f70718b069ce592ae92bb4dd4",
+      "bytes": 32472
+    },
+    "diagnostics/final-startup-mechanisms/entry-all-matched/input.json": {
+      "sha256": "39dbd0bb3df995abb8afcf805b5f27ccdd106a59fd9c57a76a87604c201a7fd7",
+      "bytes": 586
+    },
+    "diagnostics/final-startup-mechanisms/final-default/dhat.json": {
+      "sha256": "64d9db85d248a21a447ff27b45298cc0f136d129815454552fde1c3dfd80091f",
+      "bytes": 491337
+    },
+    "diagnostics/final-startup-mechanisms/final-default-selected-stacks.json": {
+      "sha256": "286ba986a9ccee71a60a51314adaf19de8ea3bd28d230ba99b2b83ec307d0d7e",
+      "bytes": 17514
+    },
+    "diagnostics/final-startup-mechanisms/final-default/input.json": {
+      "sha256": "a84dbac12aa0a275f1670827e1462b2eb1d5d2cd1ef393e8fc491f1982825c56",
+      "bytes": 578
+    },
+    "diagnostics/final-startup-mechanisms/final-all/dhat.json": {
+      "sha256": "6d015c8124179a4141fc0f312e1b9c6d5e854dd1771fff2ece9023ce90654c0c",
+      "bytes": 483553
+    },
+    "diagnostics/final-startup-mechanisms/final-all-selected-stacks.json": {
+      "sha256": "4e01566853b3099119525b7ff38e504926502d4b3bf46dac24a9b13fdd475983",
+      "bytes": 18846
+    },
+    "diagnostics/final-startup-mechanisms/final-all/input.json": {
+      "sha256": "1f40bb38ae6ae4900b8d54c27d42190083819851f5421c8bb422da623945ea24",
+      "bytes": 570
+    },
+    "link-inspection-entry/report.json": {
+      "sha256": "58d397e2206cd61e84dad771893d431d7cff802f14ed5aac0812de3bf6e50874",
+      "bytes": 42768
+    },
+    "link-inspection-entry/entry-default/readelf-sections.txt": {
+      "sha256": "7cabb43166a42ef7d35745d299ee2b4340010de9bd76c66b7accbab14375e056",
+      "bytes": 4177
+    },
+    "link-inspection-entry/entry-default/readelf-segments.txt": {
+      "sha256": "b8844f46e9d78cda7d55f1d546e0cc74ed94eae00edb223d463c51f1d3a8120c",
+      "bytes": 2060
+    },
+    "link-inspection-entry/entry-default/size-sections.txt": {
+      "sha256": "e80bec40f1d3ca83797f1fab73384338da4e0c59ee1d8d3b7083fbc7662c8170",
+      "bytes": 1681
+    },
+    "link-inspection-entry/entry-default/nm-symbols.txt": {
+      "sha256": "194f030851d1505169583e475f2c61c14d13f9370c093488fc1fed8bed8a6b2d",
+      "bytes": 1079860
+    },
+    "link-inspection-entry/entry-all/readelf-sections.txt": {
+      "sha256": "d3f3d696c0c2b9af0cbdf114223dc2c222a59a4d97087bedffc5d5add6120c39",
+      "bytes": 4368
+    },
+    "link-inspection-entry/entry-all/readelf-segments.txt": {
+      "sha256": "83016e15f0763e105ad8d0e02f6b0543cda2aa376932bba27bfb8dfcb03ad54b",
+      "bytes": 2061
+    },
+    "link-inspection-entry/entry-all/size-sections.txt": {
+      "sha256": "30e7daccd85b43519a8006d98cac190841ad72faf12d8d8825a948fe87d33e3c",
+      "bytes": 1848
+    },
+    "link-inspection-entry/entry-all/nm-symbols.txt": {
+      "sha256": "e37958015c0fb9893141a18e49ecf6657ddd0140e01e046246972d203a892ee7",
+      "bytes": 5596773
+    },
+    "link-inspection-final-http/report.json": {
+      "sha256": "bba92c886afbc4c53531733f6c2407a863dacf20827ad2c1827ee2656105c0cf",
+      "bytes": 21068
+    },
+    "link-inspection-final-http/final-default/readelf-sections.txt": {
+      "sha256": "52699c44161b361815691c0b86e28358a88cbb3e3101300d3a87434914d4eae4",
+      "bytes": 4177
+    },
+    "link-inspection-final-http/final-default/readelf-segments.txt": {
+      "sha256": "79c48be948d13e0c5867ae2c9ce2517a342e4bbb7fd4853815764545c1a6ee9b",
+      "bytes": 2060
+    },
+    "link-inspection-final-http/final-default/size-sections.txt": {
+      "sha256": "42e2b333fde2dbb4a47d192f8fdc0d6c1eb8d225edd018381eef030c727c54e8",
+      "bytes": 1681
+    },
+    "link-inspection-final-http/final-default/nm-symbols.txt": {
+      "sha256": "678e3c5cb8b5df96b401ae60b690391e31402e89c1d67adbb15f38d8cd04a653",
+      "bytes": 1055329
+    },
+    "link-inspection-final-http/final-active/readelf-sections.txt": {
+      "sha256": "92ddf83993afee70a53183a4b8671631acb8c944d45fe6809a1ff22dc9f4d104",
+      "bytes": 4275
+    },
+    "link-inspection-final-http/final-active/readelf-segments.txt": {
+      "sha256": "f53818829f8e3545de3734fa0e390cb9e3046bb9d08674583d1060ecb66dcb6d",
+      "bytes": 2061
+    },
+    "link-inspection-final-http/final-active/size-sections.txt": {
+      "sha256": "ccfcf1be3aa86470e340234459c97db400a25f744a06303b3829fa4a77a8b706",
+      "bytes": 1801
+    },
+    "link-inspection-final-http/final-active/nm-symbols.txt": {
+      "sha256": "ec1cc5826811bd2b1c3972b07a1db2573d410776b8634ca9703911ac69388ef5",
+      "bytes": 4258838
+    },
+    "link-inspection-final-all/report.json": {
+      "sha256": "2c2a8e80f7710d40195a9e522312925f93e944c95acec2e3bf311000fe2fae8d",
+      "bytes": 30604
+    },
+    "link-inspection-final-all/final-all/readelf-sections.txt": {
+      "sha256": "b9db7bf71f85946c27e88d76e04bfa1ca169f9f1e67605a874216abbc676fa36",
+      "bytes": 4367
+    },
+    "link-inspection-final-all/final-all/readelf-segments.txt": {
+      "sha256": "c0b23ac2ccae6cf5bcaab35995e145396a10785979eee707aa3eee604b46ad6b",
+      "bytes": 2061
+    },
+    "link-inspection-final-all/final-all/size-sections.txt": {
+      "sha256": "cca1ed889e9f792f5b214e12bc900caf951245b91abe3be05653d679796add6c",
+      "bytes": 1840
+    },
+    "link-inspection-final-all/final-all/nm-symbols.txt": {
+      "sha256": "00440a120f7be4f83839d43918e39336b54ebf2ee354d000b8db564d2c5f8aaf",
+      "bytes": 5560989
+    }
+  },
+  "profiles": {
+    "entry-default": {
+      "raw_source": "diagnostics/allocation-pilot-entry-default/dhat.json",
+      "binary_sha256": "38620a75e47eb1a61ede6b852e02051fef59b6045112ccc6d646122d7f329ef5",
+      "raw_command": "/workspace/scratch/a20add72f04a/ApiKit/target/q1-campaign/builds/entry-default/server --addr 127.0.0.1:0 --workers 2 --capacity 128 --resources 0 --timeout-ms 10000",
+      "input": {
+        "source": "older report and raw DHAT command",
+        "profile_command": [
+          "/workspace/scratch/a20add72f04a/tooling/prefix/usr/bin/valgrind",
+          "--extra-debuginfo-path=/workspace/scratch/a20add72f04a/tooling/prefix/usr/lib/debug",
+          "--tool=dhat",
+          "--error-exitcode=97",
+          "--num-callers=24",
+          "--dhat-out-file=/workspace/scratch/a20add72f04a/ApiKit/target/q1-campaign/diagnostics/allocation-pilot-entry-default/dhat.json"
+        ]
+      },
+      "selected_stacks_reconciled": null,
+      "point_count_scanned": 340,
+      "categories": {
+        "metrics_route_labels": {
+          "total_blocks": 16,
+          "total_bytes": 200,
+          "points": [
+            {
+              "point_json_pointer": "/pps/87",
+              "point_canonical_sha256": "dd526365c03139f596d0c9630cc89a90f2fd958fb615526bd802182c79b982b9",
+              "stack_sha256": "f4cf200dca9bba236be39a5b9a7595f385273bf9ae25abe83207b884d70acd18",
+              "frame_indices": [
+                1034,
+                1035,
+                1036,
+                1037,
+                1038,
+                1039,
+                1040,
+                1041,
+                1042,
+                1043,
+                1044,
+                1045,
+                1046,
+                1047,
+                1048,
+                1049,
+                1050,
+                1051,
+                1052,
+                1053,
+                1054,
+                919,
+                920,
+                921,
+                922,
+                923,
+                598,
+                599,
+                600,
+                601,
+                602,
+                603,
+                604,
+                75,
+                76,
+                77,
+                78,
+                79,
+                80,
+                81,
+                82,
+                83,
+                84,
+                85,
+                86,
+                15
+              ],
+              "total_blocks": 10,
+              "total_bytes": 120,
+              "relevant_frames": [
+                {
+                  "json_pointer": "/ftbl/1053",
+                  "frame": "0x3847D0: alloc::fmt::format::format_inner (fmt.rs:656)",
+                  "sha256": "87991bc7b473851ab0df25cb06c77d43b565374d9adfa838016e40f9b97340e7"
+                },
+                {
+                  "json_pointer": "/ftbl/1054",
+                  "frame": "0x21D5E2: <apikit::app::Api>::build::{closure#0} (src/app.rs:2106)",
+                  "sha256": "47d47a2c74a70b835ecda6e22dde828b9661aeaf0e32e135757f057ec962a4df"
+                }
+              ]
+            },
+            {
+              "point_json_pointer": "/pps/88",
+              "point_canonical_sha256": "74c24f55fe2ce403af2356f4c492856ba1fbe76ec9087a88d3748b2d4053aa7b",
+              "stack_sha256": "0cb175139024c851e1baf432b7fbd378d374b2a022a2261b5cdce67fa4e082b1",
+              "frame_indices": [
+                1055,
+                1056,
+                1057,
+                1058,
+                1059,
+                1060,
+                1061,
+                1062,
+                1063,
+                1064,
+                1065,
+                1066,
+                1067,
+                1068,
+                1069,
+                1070,
+                1071,
+                919,
+                920,
+                921,
+                922,
+                923,
+                598,
+                599,
+                600,
+                601,
+                602,
+                603,
+                604,
+                75,
+                76,
+                77,
+                78,
+                79,
+                80,
+                81,
+                82,
+                83,
+                84,
+                85,
+                86,
+                15
+              ],
+              "total_blocks": 6,
+              "total_bytes": 80,
+              "relevant_frames": [
+                {
+                  "json_pointer": "/ftbl/1065",
+                  "frame": "0x38479A: alloc::fmt::format::format_inner (fmt.rs:654)",
+                  "sha256": "10c660565f1a5aea222330f0037136a868d3fac8c9c253381e257196891ff99d"
+                },
+                {
+                  "json_pointer": "/ftbl/1071",
+                  "frame": "0x21D666: <apikit::app::Api>::build::{closure#0} (src/app.rs:2108)",
+                  "sha256": "f48e14285e41d91404b02b403d1d4507f8b2096114d73d147b1f25117211afae"
+                }
+              ]
+            }
+          ]
+        },
+        "inactive_admission_token": {
+          "total_blocks": 0,
+          "total_bytes": 0,
+          "points": []
+        },
+        "supervisor_cancellation_token": {
+          "total_blocks": 1,
+          "total_bytes": 112,
+          "points": [
+            {
+              "point_json_pointer": "/pps/91",
+              "point_canonical_sha256": "a577785c8eac844b465307aa0a695e5dc6085684aa6751b897aff64fb54ad83e",
+              "stack_sha256": "ddefa9f2ec4e625795aae8d227487375eda901c773a4ae90b02c7068d80c8b49",
+              "frame_indices": [
+                1007,
+                1008,
+                1009,
+                1010,
+                1011,
+                1012,
+                1013,
+                1014,
+                1101,
+                1088,
+                1089,
+                1090,
+                919,
+                920,
+                921,
+                922,
+                923,
+                598,
+                599,
+                600,
+                601,
+                602,
+                603,
+                604,
+                75,
+                76,
+                77,
+                78,
+                79,
+                80,
+                81,
+                82,
+                83,
+                84,
+                85,
+                86,
+                15
+              ],
+              "total_blocks": 1,
+              "total_bytes": 112,
+              "relevant_frames": [
+                {
+                  "json_pointer": "/ftbl/1014",
+                  "frame": "0x2DEA84: <tokio_util::sync::cancellation_token::CancellationToken>::new (cancellation_token.rs:161)",
+                  "sha256": "9bc11db06e1fca0a48a9795e2e92109e90855c08043fabadf2965c1e695451f6"
+                },
+                {
+                  "json_pointer": "/ftbl/1101",
+                  "frame": "0x294348: <apikit_core::tasks::TaskSupervisor>::with_policy::<&str> (src/tasks.rs:137)",
+                  "sha256": "fa4d1c5bce57f346d9a50fdace93873860e871c164a78d0aacc26ae437295ad3"
+                },
+                {
+                  "json_pointer": "/ftbl/1089",
+                  "frame": "0x280E5C: <apikit::app::AppTasks>::new (app.rs:142)",
+                  "sha256": "bfe3234051d40e9954bf74624e7689f96ef7c25cbb89fe4346e12b1b1d411ff0"
+                },
+                {
+                  "json_pointer": "/ftbl/1090",
+                  "frame": "0x21D86D: <apikit::app::Api>::build::{closure#0} (src/app.rs:2126)",
+                  "sha256": "2d34b2aae819f88c05b3c10599209867e469af9fc65c94e272f7cafd345d1eef"
+                }
+              ]
+            }
+          ]
+        },
+        "app_task_state": {
+          "total_blocks": 1,
+          "total_bytes": 288,
+          "points": [
+            {
+              "point_json_pointer": "/pps/92",
+              "point_canonical_sha256": "c0d5f6db28821fb917735549a8287254f20b597aa3401e2197f47fe190b9a6ba",
+              "stack_sha256": "9725c7cb8dacfe173682707a82154942eee04d72504ba60f5577115b39c0047e",
+              "frame_indices": [
+                1102,
+                1103,
+                1104,
+                1105,
+                1106,
+                1107,
+                1108,
+                1109,
+                1090,
+                919,
+                920,
+                921,
+                922,
+                923,
+                598,
+                599,
+                600,
+                601,
+                602,
+                603,
+                604,
+                75,
+                76,
+                77,
+                78,
+                79,
+                80,
+                81,
+                82,
+                83,
+                84,
+                85,
+                86,
+                15
+              ],
+              "total_blocks": 1,
+              "total_bytes": 288,
+              "relevant_frames": [
+                {
+                  "json_pointer": "/ftbl/1109",
+                  "frame": "0x280EF3: <apikit::app::AppTasks>::new (app.rs:141)",
+                  "sha256": "177fd4895e2f40a058c16bdcb23b53bbd8596548ed52acd9a6ef40a889bde35d"
+                },
+                {
+                  "json_pointer": "/ftbl/1090",
+                  "frame": "0x21D86D: <apikit::app::Api>::build::{closure#0} (src/app.rs:2126)",
+                  "sha256": "2d34b2aae819f88c05b3c10599209867e469af9fc65c94e272f7cafd345d1eef"
+                }
+              ]
+            }
+          ]
+        },
+        "admission_getter": {
+          "total_blocks": 0,
+          "total_bytes": 0,
+          "points": []
+        }
+      }
+    },
+    "entry-all-matched": {
+      "raw_source": "diagnostics/final-startup-mechanisms/entry-all-matched/dhat.json",
+      "binary_sha256": "656595ff24a26053cddbe5c5ab0b1abaed92ecf6c9da0056fa3d7aa538f6e988",
+      "raw_command": "/workspace/scratch/a20add72f04a/ApiKit/target/q1-campaign/builds/entry-all-matched/server --addr 127.0.0.1:0 --workers 2 --capacity 128 --resources 0 --timeout-ms 10000",
+      "input": {
+        "binary": "/workspace/scratch/a20add72f04a/ApiKit/target/q1-campaign/builds/entry-all-matched/server",
+        "prefix": [
+          "/workspace/scratch/a20add72f04a/tooling/prefix/usr/bin/valgrind",
+          "--tool=dhat",
+          "--error-exitcode=97",
+          "--dhat-out-file=/workspace/scratch/a20add72f04a/ApiKit/target/q1-campaign/diagnostics/final-startup-mechanisms/entry-all-matched/dhat.json"
+        ],
+        "path": "/json",
+        "resources": 0,
+        "requests": 500,
+        "warmup_requests": 100,
+        "active": false,
+        "metrics": false,
+        "instrumented_request_timeout_ms": 10000,
+        "point_timeout_seconds": 600
+      },
+      "selected_stacks_reconciled": 7,
+      "point_count_scanned": 330,
+      "categories": {
+        "metrics_route_labels": {
+          "total_blocks": 16,
+          "total_bytes": 200,
+          "points": [
+            {
+              "point_json_pointer": "/pps/83",
+              "point_canonical_sha256": "e2065549d8d3982444f799deaefc62452d691d7c72ceb53c333f7bca0f4adacd",
+              "stack_sha256": "204ab122cfac389f46538805de3fcbd3e5189438fb7afd81d98556f557b69c5a",
+              "frame_indices": [
+                944,
+                945,
+                946,
+                947,
+                948,
+                949,
+                950,
+                951,
+                952,
+                953,
+                954,
+                955,
+                956,
+                957,
+                958,
+                959,
+                960,
+                961,
+                962,
+                963,
+                964,
+                831,
+                832,
+                571,
+                572,
+                573,
+                574,
+                545,
+                546,
+                547,
+                548,
+                549,
+                550,
+                524
+              ],
+              "total_blocks": 10,
+              "total_bytes": 120,
+              "relevant_frames": [
+                {
+                  "json_pointer": "/ftbl/963",
+                  "frame": "0xFF1EB0: alloc::fmt::format::format_inner (fmt.rs:656)",
+                  "sha256": "7f30d714fefc239cc3d951ae88f480e7698a0febae0a97e305a935fab2bb6e08"
+                },
+                {
+                  "json_pointer": "/ftbl/964",
+                  "frame": "0x5907F9: <apikit::app::Api>::build::{closure#0} (src/app.rs:2106)",
+                  "sha256": "ff9b7b2a5f7ff1fe4d9107b784cb977d4486fa92e9371595d47ebdfb817bd983"
+                }
+              ]
+            },
+            {
+              "point_json_pointer": "/pps/84",
+              "point_canonical_sha256": "2e146211e7c1cac10cf0d2c5a11b5df53c2f8c7b46f4a5bca9d3490b9e3d7d81",
+              "stack_sha256": "9e07d46e0150b7a1844b7dfa663c0a1e871cd673f95fe55c30ddf1db0f9b36cf",
+              "frame_indices": [
+                965,
+                966,
+                967,
+                968,
+                969,
+                970,
+                971,
+                972,
+                973,
+                974,
+                975,
+                976,
+                977,
+                978,
+                979,
+                980,
+                981,
+                831,
+                832,
+                571,
+                572,
+                573,
+                574,
+                545,
+                546,
+                547,
+                548,
+                549,
+                550,
+                524,
+                75,
+                76,
+                77,
+                78,
+                79,
+                80,
+                81,
+                82,
+                83,
+                84,
+                85,
+                86,
+                15
+              ],
+              "total_blocks": 6,
+              "total_bytes": 80,
+              "relevant_frames": [
+                {
+                  "json_pointer": "/ftbl/975",
+                  "frame": "0xFF1E7A: alloc::fmt::format::format_inner (fmt.rs:654)",
+                  "sha256": "34247ba79bf950995fd9710158ec95fb7257ab520fa55f60ead7f7dbd32e7e5c"
+                },
+                {
+                  "json_pointer": "/ftbl/981",
+                  "frame": "0x590887: <apikit::app::Api>::build::{closure#0} (src/app.rs:2108)",
+                  "sha256": "2cd1ff39c94e3db81dc8c5c1826234965335eb0575d80ce657e0f6f1d6167ad9"
+                }
+              ]
+            }
+          ]
+        },
+        "inactive_admission_token": {
+          "total_blocks": 1,
+          "total_bytes": 112,
+          "points": [
+            {
+              "point_json_pointer": "/pps/88",
+              "point_canonical_sha256": "f0dc4ce2d71bfce6441fb77e574e943d21511a27e01a7b8461d50358f73d63fc",
+              "stack_sha256": "79c145a7ad20695011ba45061ba35d8075b1b89894e93f491ded35629c66cf35",
+              "frame_indices": [
+                916,
+                917,
+                918,
+                919,
+                920,
+                921,
+                922,
+                923,
+                1012,
+                1000,
+                831,
+                832,
+                571,
+                572,
+                573,
+                574,
+                545,
+                546,
+                547,
+                548,
+                549,
+                550,
+                524,
+                75,
+                76,
+                77,
+                78,
+                79,
+                80,
+                81,
+                82,
+                83,
+                84,
+                85,
+                86
+              ],
+              "total_blocks": 1,
+              "total_bytes": 112,
+              "relevant_frames": [
+                {
+                  "json_pointer": "/ftbl/923",
+                  "frame": "0xF80FF4: <tokio_util::sync::cancellation_token::CancellationToken>::new (cancellation_token.rs:161)",
+                  "sha256": "70540c7efd25a37aabc1f1d605c152350fbdd440cae65130d9813237b1805e12"
+                },
+                {
+                  "json_pointer": "/ftbl/1012",
+                  "frame": "0x92123C: <apikit::app::AppTasks>::new (app.rs:145)",
+                  "sha256": "4396c78817c3458ee578f20ceadca5c09d119963854477164e5872642ee0c1cb"
+                },
+                {
+                  "json_pointer": "/ftbl/1000",
+                  "frame": "0x591551: <apikit::app::Api>::build::{closure#0} (src/app.rs:2126)",
+                  "sha256": "0d0ec465d73a6e37414bcc1f5bdbcb0651238bb55f7fbf5595406a738ccbbb4a"
+                }
+              ]
+            }
+          ]
+        },
+        "supervisor_cancellation_token": {
+          "total_blocks": 1,
+          "total_bytes": 112,
+          "points": [
+            {
+              "point_json_pointer": "/pps/87",
+              "point_canonical_sha256": "aca5976ce935f10e60f6c23d916562face9aa631673f071c5dcacb1a07f625bc",
+              "stack_sha256": "45d6fbd08bca6f6d2558b7d8a717456843cde4978355f2fc6af9a099c57f5eb7",
+              "frame_indices": [
+                916,
+                917,
+                918,
+                919,
+                920,
+                921,
+                922,
+                923,
+                1011,
+                998,
+                999,
+                1000,
+                831,
+                832,
+                571,
+                572,
+                573,
+                574,
+                545,
+                546,
+                547,
+                548,
+                549,
+                550,
+                524,
+                75,
+                76,
+                77
+              ],
+              "total_blocks": 1,
+              "total_bytes": 112,
+              "relevant_frames": [
+                {
+                  "json_pointer": "/ftbl/923",
+                  "frame": "0xF80FF4: <tokio_util::sync::cancellation_token::CancellationToken>::new (cancellation_token.rs:161)",
+                  "sha256": "70540c7efd25a37aabc1f1d605c152350fbdd440cae65130d9813237b1805e12"
+                },
+                {
+                  "json_pointer": "/ftbl/1011",
+                  "frame": "0x74FA28: <apikit_core::tasks::TaskSupervisor>::with_policy::<&str> (src/tasks.rs:137)",
+                  "sha256": "d8f86a4e6c5b92bd61946b7074a276eb1340965cf09ad42628a4faa482ce0e94"
+                },
+                {
+                  "json_pointer": "/ftbl/999",
+                  "frame": "0x9211FB: <apikit::app::AppTasks>::new (app.rs:142)",
+                  "sha256": "4b4aee6f57722b11722e92aa41c31441dbe7313030f3d3491c5ac7a42eb8da56"
+                },
+                {
+                  "json_pointer": "/ftbl/1000",
+                  "frame": "0x591551: <apikit::app::Api>::build::{closure#0} (src/app.rs:2126)",
+                  "sha256": "0d0ec465d73a6e37414bcc1f5bdbcb0651238bb55f7fbf5595406a738ccbbb4a"
+                }
+              ]
+            }
+          ]
+        },
+        "app_task_state": {
+          "total_blocks": 1,
+          "total_bytes": 296,
+          "points": [
+            {
+              "point_json_pointer": "/pps/89",
+              "point_canonical_sha256": "1e16761f3d759dc106c0c0ff523cc4610fcb7de8dbd49638511b6674c256dfcf",
+              "stack_sha256": "d692d743dc990cb1b04162681abe72c6c67d7fc99daf151fe345827614180750",
+              "frame_indices": [
+                1013,
+                1014,
+                1015,
+                1016,
+                1017,
+                1018,
+                1019,
+                1020,
+                1000,
+                831,
+                832,
+                571,
+                572,
+                573,
+                574,
+                545,
+                546,
+                547,
+                548,
+                549,
+                550,
+                524,
+                75,
+                76,
+                77,
+                78,
+                79,
+                80,
+                81,
+                82,
+                83,
+                84,
+                85,
+                86,
+                15
+              ],
+              "total_blocks": 1,
+              "total_bytes": 296,
+              "relevant_frames": [
+                {
+                  "json_pointer": "/ftbl/1020",
+                  "frame": "0x9212E7: <apikit::app::AppTasks>::new (app.rs:141)",
+                  "sha256": "b828d4072a8758ab63963720e3dec088c55b8bce50746f35941120d451da951d"
+                },
+                {
+                  "json_pointer": "/ftbl/1000",
+                  "frame": "0x591551: <apikit::app::Api>::build::{closure#0} (src/app.rs:2126)",
+                  "sha256": "0d0ec465d73a6e37414bcc1f5bdbcb0651238bb55f7fbf5595406a738ccbbb4a"
+                }
+              ]
+            }
+          ]
+        },
+        "admission_getter": {
+          "total_blocks": 0,
+          "total_bytes": 0,
+          "points": []
+        }
+      }
+    },
+    "final-default": {
+      "raw_source": "diagnostics/final-startup-mechanisms/final-default/dhat.json",
+      "binary_sha256": "1f3e7053fc73c5b8c1ba7c19214674070ad95e01ad92c18d42772130f9e6b7b3",
+      "raw_command": "/workspace/scratch/a20add72f04a/ApiKit/target/q1-campaign/builds/final-default/server --addr 127.0.0.1:0 --workers 2 --capacity 128 --resources 0 --timeout-ms 10000",
+      "input": {
+        "binary": "/workspace/scratch/a20add72f04a/ApiKit/target/q1-campaign/builds/final-default/server",
+        "prefix": [
+          "/workspace/scratch/a20add72f04a/tooling/prefix/usr/bin/valgrind",
+          "--tool=dhat",
+          "--error-exitcode=97",
+          "--dhat-out-file=/workspace/scratch/a20add72f04a/ApiKit/target/q1-campaign/diagnostics/final-startup-mechanisms/final-default/dhat.json"
+        ],
+        "path": "/json",
+        "resources": 0,
+        "requests": 500,
+        "warmup_requests": 100,
+        "active": false,
+        "metrics": false,
+        "instrumented_request_timeout_ms": 10000,
+        "point_timeout_seconds": 600
+      },
+      "selected_stacks_reconciled": 4,
+      "point_count_scanned": 326,
+      "categories": {
+        "metrics_route_labels": {
+          "total_blocks": 0,
+          "total_bytes": 0,
+          "points": []
+        },
+        "inactive_admission_token": {
+          "total_blocks": 0,
+          "total_bytes": 0,
+          "points": []
+        },
+        "supervisor_cancellation_token": {
+          "total_blocks": 1,
+          "total_bytes": 112,
+          "points": [
+            {
+              "point_json_pointer": "/pps/83",
+              "point_canonical_sha256": "fb1b446ceb302dbc13f0486e4a785f4923e5c3e9f30b1ffb7e76894d94dac811",
+              "stack_sha256": "5835e3c53f124545ebd7bf47f28df9378887933ff91c17455497ae17bb7558b0",
+              "frame_indices": [
+                951,
+                952,
+                953,
+                954,
+                955,
+                956,
+                957,
+                958,
+                1007,
+                994,
+                995,
+                996,
+                863,
+                864,
+                865,
+                866,
+                867,
+                542,
+                543,
+                544,
+                545,
+                546,
+                547,
+                548,
+                75,
+                76,
+                77,
+                78,
+                79,
+                80,
+                81,
+                82,
+                83,
+                84,
+                85,
+                86
+              ],
+              "total_blocks": 1,
+              "total_bytes": 112,
+              "relevant_frames": [
+                {
+                  "json_pointer": "/ftbl/958",
+                  "frame": "0x2D3924: <tokio_util::sync::cancellation_token::CancellationToken>::new (cancellation_token.rs:161)",
+                  "sha256": "8f9509ae9f4c929abd97781ec2555ee022629448deb0902ff19cfa55ecef0f85"
+                },
+                {
+                  "json_pointer": "/ftbl/1007",
+                  "frame": "0x280758: <apikit_core::tasks::TaskSupervisor>::with_policy::<&str> (src/tasks.rs:137)",
+                  "sha256": "a7221cfc7050e4738dd8290fc0971d18f6f74f1c1b6e1d7d2cd66469981960ff"
+                },
+                {
+                  "json_pointer": "/ftbl/995",
+                  "frame": "0x27641C: <apikit::app::AppTasks>::new (app.rs:142)",
+                  "sha256": "982a0bd871e4f48b305b3e893d473c0e47af3350922e6495f15659e13e69209a"
+                },
+                {
+                  "json_pointer": "/ftbl/996",
+                  "frame": "0x1E4EE5: <apikit::app::Api>::build::{closure#0} (src/app.rs:2154)",
+                  "sha256": "fdae7000fd36e44f33290923a069f037203264c1f772604e0e35a36768409c92"
+                }
+              ]
+            }
+          ]
+        },
+        "app_task_state": {
+          "total_blocks": 1,
+          "total_bytes": 288,
+          "points": [
+            {
+              "point_json_pointer": "/pps/84",
+              "point_canonical_sha256": "763992f02bb5a5486ecd5249c3e131c182dc809bb87548355e3afd5df30970da",
+              "stack_sha256": "2bb591af8bdc70f390994d22ec2745f64d832efdd40412ee2dbb910525957748",
+              "frame_indices": [
+                1008,
+                1009,
+                1010,
+                1011,
+                1012,
+                1013,
+                1014,
+                1015,
+                996,
+                863,
+                864,
+                865,
+                866,
+                867,
+                542,
+                543,
+                544,
+                545,
+                546,
+                547,
+                548,
+                75,
+                76,
+                77,
+                78,
+                79,
+                80,
+                81,
+                82,
+                83,
+                84,
+                85,
+                86,
+                15
+              ],
+              "total_blocks": 1,
+              "total_bytes": 288,
+              "relevant_frames": [
+                {
+                  "json_pointer": "/ftbl/1015",
+                  "frame": "0x2764B3: <apikit::app::AppTasks>::new (app.rs:141)",
+                  "sha256": "e84d49032c3b2870feb767612fea3d1628020673c84a00b924718465179a5602"
+                },
+                {
+                  "json_pointer": "/ftbl/996",
+                  "frame": "0x1E4EE5: <apikit::app::Api>::build::{closure#0} (src/app.rs:2154)",
+                  "sha256": "fdae7000fd36e44f33290923a069f037203264c1f772604e0e35a36768409c92"
+                }
+              ]
+            }
+          ]
+        },
+        "admission_getter": {
+          "total_blocks": 0,
+          "total_bytes": 0,
+          "points": []
+        }
+      }
+    },
+    "final-all": {
+      "raw_source": "diagnostics/final-startup-mechanisms/final-all/dhat.json",
+      "binary_sha256": "38b1e5f00bb8d33eea1f3e2a3ed52278a63ff6fb1af9a427038992452d8a6150",
+      "raw_command": "/workspace/scratch/a20add72f04a/ApiKit/target/q1-campaign/builds/final-all/server --addr 127.0.0.1:0 --workers 2 --capacity 128 --resources 0 --timeout-ms 10000",
+      "input": {
+        "binary": "/workspace/scratch/a20add72f04a/ApiKit/target/q1-campaign/builds/final-all/server",
+        "prefix": [
+          "/workspace/scratch/a20add72f04a/tooling/prefix/usr/bin/valgrind",
+          "--tool=dhat",
+          "--error-exitcode=97",
+          "--dhat-out-file=/workspace/scratch/a20add72f04a/ApiKit/target/q1-campaign/diagnostics/final-startup-mechanisms/final-all/dhat.json"
+        ],
+        "path": "/json",
+        "resources": 0,
+        "requests": 500,
+        "warmup_requests": 100,
+        "active": false,
+        "metrics": false,
+        "instrumented_request_timeout_ms": 10000,
+        "point_timeout_seconds": 600
+      },
+      "selected_stacks_reconciled": 4,
+      "point_count_scanned": 328,
+      "categories": {
+        "metrics_route_labels": {
+          "total_blocks": 0,
+          "total_bytes": 0,
+          "points": []
+        },
+        "inactive_admission_token": {
+          "total_blocks": 0,
+          "total_bytes": 0,
+          "points": []
+        },
+        "supervisor_cancellation_token": {
+          "total_blocks": 1,
+          "total_bytes": 112,
+          "points": [
+            {
+              "point_json_pointer": "/pps/91",
+              "point_canonical_sha256": "9dd316c081ecf0419a17e9de41cb78e2cd6ca7d704f29c527df4e752423b838d",
+              "stack_sha256": "20089165e4fe4431a6491fb768408331fefb0963afc618677f8c58bbfc087ab8",
+              "frame_indices": [
+                972,
+                973,
+                974,
+                975,
+                976,
+                977,
+                978,
+                979,
+                1029,
+                1016,
+                1017,
+                1018,
+                887,
+                888,
+                627,
+                628,
+                629,
+                630,
+                601,
+                602,
+                603,
+                604,
+                605,
+                606,
+                580,
+                75,
+                76,
+                77
+              ],
+              "total_blocks": 1,
+              "total_bytes": 112,
+              "relevant_frames": [
+                {
+                  "json_pointer": "/ftbl/979",
+                  "frame": "0xF72734: <tokio_util::sync::cancellation_token::CancellationToken>::new (cancellation_token.rs:161)",
+                  "sha256": "356bd1af9ddee4fdfe31f5ca26ae94c7cbdc625e74445a3c7db07b8fdbefbf02"
+                },
+                {
+                  "json_pointer": "/ftbl/1029",
+                  "frame": "0x70BD78: <apikit_core::tasks::TaskSupervisor>::with_policy::<&str> (src/tasks.rs:137)",
+                  "sha256": "2bbd39577bde38645c91a49179bca5c0568c8bc638826ac68cda2a595f6f8c27"
+                },
+                {
+                  "json_pointer": "/ftbl/1017",
+                  "frame": "0x7AAFAC: <apikit::app::AppTasks>::new (app.rs:142)",
+                  "sha256": "e060ef96d2566502e4496c3573e69fad28366b295aacb4549bd8a2956a4a8338"
+                },
+                {
+                  "json_pointer": "/ftbl/1018",
+                  "frame": "0x58C6BB: <apikit::app::Api>::build::{closure#0} (src/app.rs:2154)",
+                  "sha256": "4aba54b788c22a24656d8b53476db9f8b86bc171e1a406c20cc38ebff301a167"
+                }
+              ]
+            }
+          ]
+        },
+        "app_task_state": {
+          "total_blocks": 1,
+          "total_bytes": 296,
+          "points": [
+            {
+              "point_json_pointer": "/pps/92",
+              "point_canonical_sha256": "c051051240f4cb1d721b4d94de644153a3b858e3ced684eeec2c552728ec6fad",
+              "stack_sha256": "b5fb6dc79cd518316d25b2a264b6a92b5c563b55fbae52401a62a57d6a10c3ee",
+              "frame_indices": [
+                1030,
+                1031,
+                1032,
+                1033,
+                1034,
+                1035,
+                1036,
+                1037,
+                1018,
+                887,
+                888,
+                627,
+                628,
+                629,
+                630,
+                601,
+                602,
+                603,
+                604,
+                605,
+                606,
+                580,
+                75,
+                76,
+                77,
+                78,
+                79,
+                80,
+                81,
+                82,
+                83,
+                84,
+                85,
+                86,
+                15
+              ],
+              "total_blocks": 1,
+              "total_bytes": 296,
+              "relevant_frames": [
+                {
+                  "json_pointer": "/ftbl/1037",
+                  "frame": "0x7AB040: <apikit::app::AppTasks>::new (app.rs:141)",
+                  "sha256": "1978cf039255ee15267ccf490d208a05e01b5570f9aa5f19fa47387e5f985573"
+                },
+                {
+                  "json_pointer": "/ftbl/1018",
+                  "frame": "0x58C6BB: <apikit::app::Api>::build::{closure#0} (src/app.rs:2154)",
+                  "sha256": "4aba54b788c22a24656d8b53476db9f8b86bc171e1a406c20cc38ebff301a167"
+                }
+              ]
+            }
+          ]
+        },
+        "admission_getter": {
+          "total_blocks": 0,
+          "total_bytes": 0,
+          "points": []
+        }
+      }
+    }
+  },
+  "linkage": {
+    "entry-default": {
+      "record_prefix": "link-inspection-entry/entry-default",
+      "binary_sha256": "38620a75e47eb1a61ede6b852e02051fef59b6045112ccc6d646122d7f329ef5",
+      "feature_set": "none",
+      "sections_bytes": {
+        ".text": 1899100,
+        ".rodata": 131348,
+        ".eh_frame": 270796,
+        ".data.rel.ro": 66808
+      },
+      "stripped_binary_bytes": 2742648,
+      "groups": {
+        "tower_cors_mentions": {
+          "substring": "tower_http::cors::",
+          "defined_symbol_mentions": 91,
+          "text_symbol_mentions": 91,
+          "text_address_union_bytes": 40707
+        },
+        "apikit_cors_mentions": {
+          "substring": "apikit::cors::",
+          "defined_symbol_mentions": 14,
+          "text_symbol_mentions": 14,
+          "text_address_union_bytes": 11298
+        },
+        "native_cors_service": {
+          "substring": "tower_http::cors::Cors<",
+          "defined_symbol_mentions": 5,
+          "text_symbol_mentions": 5,
+          "text_address_union_bytes": 1917,
+          "rows": [
+            {
+              "line": 4981,
+              "address": 1013248,
+              "size_bytes": 131,
+              "type": "t",
+              "line_sha256": "7bcaa3042e93a95fb05622370c56bcfcd496dcaf101094c60d6a5ce1f3029ff0",
+              "symbol_preview": "core::ptr::drop_glue::<tower::util::map_future::MapFuture<axum::util::MapIntoResponse<tower::util::map_err::MapErr<tower_http::cors::Cors<axum::routing::route::Route>, <! as core::"
+            },
+            {
+              "line": 8541,
+              "address": 1417056,
+              "size_bytes": 1410,
+              "type": "t",
+              "line_sha256": "9dd4b2f9e7e2ecdbf2757491f58ad308238ddf4bb5f9af6459d6c47ecddf4215",
+              "symbol_preview": "<axum::util::MapIntoResponse<tower::util::map_err::MapErr<tower_http::cors::Cors<axum::routing::route::Route>, <! as core::convert::Into<!>>::into>> as tower_service::Service<http:"
+            },
+            {
+              "line": 8553,
+              "address": 1039696,
+              "size_bytes": 227,
+              "type": "t",
+              "line_sha256": "0c8455fb980c705fb8d2f2170dbca3f18eaebc438f951790fec26a20c864e3eb",
+              "symbol_preview": "<tower::util::map_future::MapFuture<axum::util::MapIntoResponse<tower::util::map_err::MapErr<tower_http::cors::Cors<axum::routing::route::Route>, <! as core::convert::Into<!>>::int"
+            },
+            {
+              "line": 9107,
+              "address": 1048752,
+              "size_bytes": 11,
+              "type": "t",
+              "line_sha256": "3423d33f07ad2e23ba25b4b9a46dccedf64b402bc9bdad14158455f34fb047d5",
+              "symbol_preview": "<tower::util::map_future::MapFuture<axum::util::MapIntoResponse<tower::util::map_err::MapErr<tower_http::cors::Cors<axum::routing::route::Route>, <! as core::convert::Into<!>>::int"
+            },
+            {
+              "line": 9108,
+              "address": 1048768,
+              "size_bytes": 138,
+              "type": "t",
+              "line_sha256": "3f06bebe61247d904f1213f6dccb77c128599bedfe7d2f7fa1c257d5634e9f22",
+              "symbol_preview": "<tower::util::map_future::MapFuture<axum::util::MapIntoResponse<tower::util::map_err::MapErr<tower_http::cors::Cors<axum::routing::route::Route>, <! as core::convert::Into<!>>::int"
+            }
+          ]
+        },
+        "native_cors_response_future": {
+          "substring": "tower_http::cors::ResponseFuture<",
+          "defined_symbol_mentions": 4,
+          "text_symbol_mentions": 4,
+          "text_address_union_bytes": 6705,
+          "rows": [
+            {
+              "line": 4922,
+              "address": 1012256,
+              "size_bytes": 11,
+              "type": "t",
+              "line_sha256": "ee7979091e80c3d89352b70116f2d9a9d9bd8b71bcaf6fad466e7ceb19f687bf",
+              "symbol_preview": "core::ptr::drop_glue::<axum::util::MapIntoResponseFuture<tower::util::map_err::MapErrFuture<tower_http::cors::ResponseFuture<axum::routing::route::RouteFuture<!>>, <! as core::conv"
+            },
+            {
+              "line": 5293,
+              "address": 1014944,
+              "size_bytes": 120,
+              "type": "t",
+              "line_sha256": "a10d6357c447820cbca45ad1eb78b2a67ab9f3e2eb6d90a2498102c7cfde2ec1",
+              "symbol_preview": "core::ptr::drop_glue::<futures_util::future::try_future::into_future::IntoFuture<tower_http::cors::ResponseFuture<axum::routing::route::RouteFuture<!>>>>"
+            },
+            {
+              "line": 8341,
+              "address": 1409952,
+              "size_bytes": 6491,
+              "type": "t",
+              "line_sha256": "54e2f8bf0b67e38c62b4423f829c2c9d1a36a12d716fd464cab783b8cb28231e",
+              "symbol_preview": "<futures_util::future::future::map::Map<futures_util::future::try_future::into_future::IntoFuture<tower_http::cors::ResponseFuture<axum::routing::route::RouteFuture<!>>>, futures_u"
+            },
+            {
+              "line": 8738,
+              "address": 1418688,
+              "size_bytes": 83,
+              "type": "t",
+              "line_sha256": "d247c60e16ff028fd14261655c630b13da416a4671574188f9995581d77b866b",
+              "symbol_preview": "<axum::util::MapIntoResponseFuture<tower::util::map_err::MapErrFuture<tower_http::cors::ResponseFuture<axum::routing::route::RouteFuture<!>>, <! as core::convert::Into<!>>::into>> "
+            }
+          ]
+        }
+      }
+    },
+    "entry-all": {
+      "record_prefix": "link-inspection-entry/entry-all",
+      "binary_sha256": "656595ff24a26053cddbe5c5ab0b1abaed92ecf6c9da0056fa3d7aa538f6e988",
+      "feature_set": "all",
+      "sections_bytes": {
+        ".text": 11105340,
+        ".rodata": 867580,
+        ".eh_frame": 1233616,
+        ".data.rel.ro": 496296
+      },
+      "stripped_binary_bytes": 16251928,
+      "groups": {
+        "tower_cors_mentions": {
+          "substring": "tower_http::cors::",
+          "defined_symbol_mentions": 98,
+          "text_symbol_mentions": 98,
+          "text_address_union_bytes": 40140
+        },
+        "apikit_cors_mentions": {
+          "substring": "apikit::cors::",
+          "defined_symbol_mentions": 13,
+          "text_symbol_mentions": 13,
+          "text_address_union_bytes": 11293
+        },
+        "native_cors_service": {
+          "substring": "tower_http::cors::Cors<",
+          "defined_symbol_mentions": 5,
+          "text_symbol_mentions": 5,
+          "text_address_union_bytes": 1807,
+          "rows": [
+            {
+              "line": 33063,
+              "address": 5199664,
+              "size_bytes": 131,
+              "type": "t",
+              "line_sha256": "76e4c5a4ba272f25f415abc3a45c09751d885c7cbd18c57a5415161d91f28902",
+              "symbol_preview": "core::ptr::drop_glue::<tower::util::map_future::MapFuture<axum::util::MapIntoResponse<tower::util::map_err::MapErr<tower_http::cors::Cors<axum::routing::route::Route>, <! as core::"
+            },
+            {
+              "line": 44801,
+              "address": 5258928,
+              "size_bytes": 227,
+              "type": "t",
+              "line_sha256": "887517b21bfb81d8b5d63ebe20982430d47bebf04842aeee3c8102c96479709e",
+              "symbol_preview": "<tower::util::map_future::MapFuture<axum::util::MapIntoResponse<tower::util::map_err::MapErr<tower_http::cors::Cors<axum::routing::route::Route>, <! as core::convert::Into<!>>::int"
+            },
+            {
+              "line": 45512,
+              "address": 5910640,
+              "size_bytes": 1300,
+              "type": "t",
+              "line_sha256": "ca916d1e05daceeca753823474acc4f012ff213e86e6da482e9c1a84160a812b",
+              "symbol_preview": "<tower_http::cors::Cors<axum::routing::route::Route> as tower_service::Service<http::request::Request<axum_core::body::Body>>>::call"
+            },
+            {
+              "line": 47332,
+              "address": 5274576,
+              "size_bytes": 11,
+              "type": "t",
+              "line_sha256": "fe07d1fa33d6b2e9c9cf906d98be555fa567e33a59fa47e0bb450f0da2f09c8e",
+              "symbol_preview": "<tower::util::map_future::MapFuture<axum::util::MapIntoResponse<tower::util::map_err::MapErr<tower_http::cors::Cors<axum::routing::route::Route>, <! as core::convert::Into<!>>::int"
+            },
+            {
+              "line": 47333,
+              "address": 5274592,
+              "size_bytes": 138,
+              "type": "t",
+              "line_sha256": "f6ba7211af91c8d76c7db95ee6532a4f605c25e1cdfdfb9bb43735bfd5ff2cbb",
+              "symbol_preview": "<tower::util::map_future::MapFuture<axum::util::MapIntoResponse<tower::util::map_err::MapErr<tower_http::cors::Cors<axum::routing::route::Route>, <! as core::convert::Into<!>>::int"
+            }
+          ]
+        },
+        "native_cors_response_future": {
+          "substring": "tower_http::cors::ResponseFuture<",
+          "defined_symbol_mentions": 5,
+          "text_symbol_mentions": 5,
+          "text_address_union_bytes": 3705,
+          "rows": [
+            {
+              "line": 32598,
+              "address": 5198640,
+              "size_bytes": 11,
+              "type": "t",
+              "line_sha256": "b8cf3be899b372d9437ee6d0530637428b9d554f428fd42624cb115a4a6ab8fb",
+              "symbol_preview": "core::ptr::drop_glue::<axum::util::MapIntoResponseFuture<tower::util::map_err::MapErrFuture<tower_http::cors::ResponseFuture<axum::routing::route::RouteFuture<!>>, <! as core::conv"
+            },
+            {
+              "line": 33644,
+              "address": 5201984,
+              "size_bytes": 120,
+              "type": "t",
+              "line_sha256": "1a90ba3acec749fb1bd03516a9493c6ec696818efd7ccaf736f5ccdc8000556b",
+              "symbol_preview": "core::ptr::drop_glue::<futures_util::future::try_future::into_future::IntoFuture<tower_http::cors::ResponseFuture<axum::routing::route::RouteFuture<!>>>>"
+            },
+            {
+              "line": 44327,
+              "address": 5977392,
+              "size_bytes": 283,
+              "type": "t",
+              "line_sha256": "2b2781bc3de3d0f8dfb16493f2ad1788619dd48b8ba0df8eca21759ebbe8eebc",
+              "symbol_preview": "<futures_util::future::future::map::Map<futures_util::future::try_future::into_future::IntoFuture<tower_http::cors::ResponseFuture<axum::routing::route::RouteFuture<!>>>, futures_u"
+            },
+            {
+              "line": 45524,
+              "address": 5262528,
+              "size_bytes": 83,
+              "type": "t",
+              "line_sha256": "1570d435c37b2d7e1dfa5c2b2fd5960418062974e9bd9cf7449c24103f090a48",
+              "symbol_preview": "<axum::util::MapIntoResponseFuture<tower::util::map_err::MapErrFuture<tower_http::cors::ResponseFuture<axum::routing::route::RouteFuture<!>>, <! as core::convert::Into<!>>::into>> "
+            },
+            {
+              "line": 45779,
+              "address": 5912432,
+              "size_bytes": 3208,
+              "type": "t",
+              "line_sha256": "0ff848ba1f8e999153e5fa143646633540a72c6736f870cb56c21c60fb4fcd00",
+              "symbol_preview": "<tower_http::cors::ResponseFuture<axum::routing::route::RouteFuture<!>> as core::future::future::Future>::poll"
+            }
+          ]
+        }
+      }
+    },
+    "final-default": {
+      "record_prefix": "link-inspection-final-http/final-default",
+      "binary_sha256": "1f3e7053fc73c5b8c1ba7c19214674070ad95e01ad92c18d42772130f9e6b7b3",
+      "feature_set": "none",
+      "sections_bytes": {
+        ".text": 1862684,
+        ".rodata": 130132,
+        ".eh_frame": 265480,
+        ".data.rel.ro": 65448
+      },
+      "stripped_binary_bytes": 2695792,
+      "groups": {
+        "tower_cors_mentions": {
+          "substring": "tower_http::cors::",
+          "defined_symbol_mentions": 32,
+          "text_symbol_mentions": 32,
+          "text_address_union_bytes": 11530
+        },
+        "apikit_cors_mentions": {
+          "substring": "apikit::cors::",
+          "defined_symbol_mentions": 8,
+          "text_symbol_mentions": 8,
+          "text_address_union_bytes": 7260
+        },
+        "native_cors_service": {
+          "substring": "tower_http::cors::Cors<",
+          "defined_symbol_mentions": 0,
+          "text_symbol_mentions": 0,
+          "text_address_union_bytes": 0,
+          "rows": []
+        },
+        "native_cors_response_future": {
+          "substring": "tower_http::cors::ResponseFuture<",
+          "defined_symbol_mentions": 0,
+          "text_symbol_mentions": 0,
+          "text_address_union_bytes": 0,
+          "rows": []
+        }
+      }
+    },
+    "final-active": {
+      "record_prefix": "link-inspection-final-http/final-active",
+      "binary_sha256": "5d99870711df30516027c1335869cd79f8d64865f81e6a82c35d27149d9f3bce",
+      "feature_set": "auth-api-key,cache-memory,sqlite,schema-validation",
+      "sections_bytes": {
+        ".text": 9564076,
+        ".rodata": 736020,
+        ".eh_frame": 1055680,
+        ".data.rel.ro": 426224
+      },
+      "stripped_binary_bytes": 13309592,
+      "groups": {
+        "tower_cors_mentions": {
+          "substring": "tower_http::cors::",
+          "defined_symbol_mentions": 28,
+          "text_symbol_mentions": 28,
+          "text_address_union_bytes": 10221
+        },
+        "apikit_cors_mentions": {
+          "substring": "apikit::cors::",
+          "defined_symbol_mentions": 8,
+          "text_symbol_mentions": 8,
+          "text_address_union_bytes": 7062
+        },
+        "native_cors_service": {
+          "substring": "tower_http::cors::Cors<",
+          "defined_symbol_mentions": 0,
+          "text_symbol_mentions": 0,
+          "text_address_union_bytes": 0,
+          "rows": []
+        },
+        "native_cors_response_future": {
+          "substring": "tower_http::cors::ResponseFuture<",
+          "defined_symbol_mentions": 0,
+          "text_symbol_mentions": 0,
+          "text_address_union_bytes": 0,
+          "rows": []
+        }
+      }
+    },
+    "final-all": {
+      "record_prefix": "link-inspection-final-all/final-all",
+      "binary_sha256": "38b1e5f00bb8d33eea1f3e2a3ed52278a63ff6fb1af9a427038992452d8a6150",
+      "feature_set": "all",
+      "sections_bytes": {
+        ".text": 11065916,
+        ".rodata": 865660,
+        ".eh_frame": 1228296,
+        ".data.rel.ro": 495160
+      },
+      "stripped_binary_bytes": 16191128,
+      "groups": {
+        "tower_cors_mentions": {
+          "substring": "tower_http::cors::",
+          "defined_symbol_mentions": 36,
+          "text_symbol_mentions": 36,
+          "text_address_union_bytes": 12612
+        },
+        "apikit_cors_mentions": {
+          "substring": "apikit::cors::",
+          "defined_symbol_mentions": 8,
+          "text_symbol_mentions": 8,
+          "text_address_union_bytes": 7260
+        },
+        "native_cors_service": {
+          "substring": "tower_http::cors::Cors<",
+          "defined_symbol_mentions": 0,
+          "text_symbol_mentions": 0,
+          "text_address_union_bytes": 0,
+          "rows": []
+        },
+        "native_cors_response_future": {
+          "substring": "tower_http::cors::ResponseFuture<",
+          "defined_symbol_mentions": 0,
+          "text_symbol_mentions": 0,
+          "text_address_union_bytes": 0,
+          "rows": []
+        }
+      }
+    }
+  },
+  "paired_static_deltas": [
+    {
+      "before_link_record": "entry-default",
+      "before_matched_build": "entry-default",
+      "after": "final-default",
+      "section_deltas_bytes": {
+        ".text": -36416,
+        ".rodata": -1216,
+        ".eh_frame": -5316,
+        ".data.rel.ro": -1360
+      },
+      "stripped_binary_delta_bytes": -46856
+    },
+    {
+      "before_link_record": "entry-all",
+      "before_matched_build": "entry-all-matched",
+      "after": "final-all",
+      "section_deltas_bytes": {
+        ".text": -39424,
+        ".rodata": -1920,
+        ".eh_frame": -5320,
+        ".data.rel.ro": -1136
+      },
+      "stripped_binary_delta_bytes": -60800
+    }
+  ],
+  "build_provenance": {
+    "entry-default": {
+      "revision": "db05b74706f50e475b1c6de1755d905ca6cc5da3",
+      "package": "apikit-bench-managed",
+      "features": "none",
+      "measurement_contract": "bounded-loopback-http1-v1",
+      "product_source_sha256": "6fdb46b3c4231c70298cdff97b205dc7454fac0a8e59136b5befd779c2c2f822",
+      "harness_sha256": "c9937d605f2cae0dea78026682f5fcfdcf21298a8c141c26cf3e6b806dd90b9f",
+      "binary_sha256": "38620a75e47eb1a61ede6b852e02051fef59b6045112ccc6d646122d7f329ef5",
+      "build_environment": {
+        "RUSTFLAGS": null,
+        "CARGO_ENCODED_RUSTFLAGS": null,
+        "CARGO_BUILD_JOBS": "3",
+        "CARGO_PROFILE_RELEASE_OPT_LEVEL": null,
+        "CARGO_PROFILE_RELEASE_DEBUG": null,
+        "CARGO_PROFILE_RELEASE_LTO": null,
+        "CARGO_PROFILE_RELEASE_CODEGEN_UNITS": null
+      }
+    },
+    "entry-all": {
+      "revision": "db05b74706f50e475b1c6de1755d905ca6cc5da3",
+      "package": "apikit-bench-managed",
+      "features": "all",
+      "measurement_contract": "bounded-loopback-http1-v1",
+      "product_source_sha256": "6fdb46b3c4231c70298cdff97b205dc7454fac0a8e59136b5befd779c2c2f822",
+      "harness_sha256": "c9937d605f2cae0dea78026682f5fcfdcf21298a8c141c26cf3e6b806dd90b9f",
+      "binary_sha256": "656595ff24a26053cddbe5c5ab0b1abaed92ecf6c9da0056fa3d7aa538f6e988",
+      "build_environment": {
+        "RUSTFLAGS": null,
+        "CARGO_ENCODED_RUSTFLAGS": null,
+        "CARGO_BUILD_JOBS": "2",
+        "CARGO_PROFILE_RELEASE_OPT_LEVEL": null,
+        "CARGO_PROFILE_RELEASE_DEBUG": null,
+        "CARGO_PROFILE_RELEASE_LTO": null,
+        "CARGO_PROFILE_RELEASE_CODEGEN_UNITS": null
+      }
+    },
+    "entry-all-matched": {
+      "revision": "db05b74706f50e475b1c6de1755d905ca6cc5da3",
+      "package": "apikit-bench-managed",
+      "features": "all",
+      "measurement_contract": "bounded-loopback-http1-v1",
+      "product_source_sha256": "6fdb46b3c4231c70298cdff97b205dc7454fac0a8e59136b5befd779c2c2f822",
+      "harness_sha256": "c9937d605f2cae0dea78026682f5fcfdcf21298a8c141c26cf3e6b806dd90b9f",
+      "binary_sha256": "656595ff24a26053cddbe5c5ab0b1abaed92ecf6c9da0056fa3d7aa538f6e988",
+      "build_environment": {
+        "RUSTFLAGS": null,
+        "CARGO_ENCODED_RUSTFLAGS": null,
+        "CARGO_BUILD_JOBS": "3",
+        "CARGO_PROFILE_RELEASE_OPT_LEVEL": null,
+        "CARGO_PROFILE_RELEASE_DEBUG": null,
+        "CARGO_PROFILE_RELEASE_LTO": null,
+        "CARGO_PROFILE_RELEASE_CODEGEN_UNITS": null
+      }
+    },
+    "final-default": {
+      "revision": "df6272d8c067d55b8f639041c73cde991a88ea95",
+      "package": "apikit-bench-managed",
+      "features": "none",
+      "measurement_contract": "bounded-loopback-http1-v1",
+      "product_source_sha256": "15d2081c08f00bb9d82c77e5403a5e9a1b9913a1e2a0390296bf5b2c954be545",
+      "harness_sha256": "c9937d605f2cae0dea78026682f5fcfdcf21298a8c141c26cf3e6b806dd90b9f",
+      "binary_sha256": "1f3e7053fc73c5b8c1ba7c19214674070ad95e01ad92c18d42772130f9e6b7b3",
+      "build_environment": {
+        "RUSTFLAGS": null,
+        "CARGO_ENCODED_RUSTFLAGS": null,
+        "CARGO_BUILD_JOBS": "3",
+        "CARGO_PROFILE_RELEASE_OPT_LEVEL": null,
+        "CARGO_PROFILE_RELEASE_DEBUG": null,
+        "CARGO_PROFILE_RELEASE_LTO": null,
+        "CARGO_PROFILE_RELEASE_CODEGEN_UNITS": null
+      }
+    },
+    "final-active": {
+      "revision": "df6272d8c067d55b8f639041c73cde991a88ea95",
+      "package": "apikit-bench-managed",
+      "features": "auth-api-key,cache-memory,sqlite,schema-validation",
+      "measurement_contract": "bounded-loopback-http1-v1",
+      "product_source_sha256": "15d2081c08f00bb9d82c77e5403a5e9a1b9913a1e2a0390296bf5b2c954be545",
+      "harness_sha256": "c9937d605f2cae0dea78026682f5fcfdcf21298a8c141c26cf3e6b806dd90b9f",
+      "binary_sha256": "5d99870711df30516027c1335869cd79f8d64865f81e6a82c35d27149d9f3bce",
+      "build_environment": {
+        "RUSTFLAGS": null,
+        "CARGO_ENCODED_RUSTFLAGS": null,
+        "CARGO_BUILD_JOBS": "3",
+        "CARGO_PROFILE_RELEASE_OPT_LEVEL": null,
+        "CARGO_PROFILE_RELEASE_DEBUG": null,
+        "CARGO_PROFILE_RELEASE_LTO": null,
+        "CARGO_PROFILE_RELEASE_CODEGEN_UNITS": null
+      }
+    },
+    "final-all": {
+      "revision": "146186ca6e966cd128ba6336d9953bfbb4c9356c",
+      "package": "apikit-bench-managed",
+      "features": "all",
+      "measurement_contract": "bounded-loopback-http1-v1",
+      "product_source_sha256": "15d2081c08f00bb9d82c77e5403a5e9a1b9913a1e2a0390296bf5b2c954be545",
+      "harness_sha256": "c9937d605f2cae0dea78026682f5fcfdcf21298a8c141c26cf3e6b806dd90b9f",
+      "binary_sha256": "38b1e5f00bb8d33eea1f3e2a3ed52278a63ff6fb1af9a427038992452d8a6150",
+      "build_environment": {
+        "RUSTFLAGS": null,
+        "CARGO_ENCODED_RUSTFLAGS": null,
+        "CARGO_BUILD_JOBS": "3",
+        "CARGO_PROFILE_RELEASE_OPT_LEVEL": null,
+        "CARGO_PROFILE_RELEASE_DEBUG": null,
+        "CARGO_PROFILE_RELEASE_LTO": null,
+        "CARGO_PROFILE_RELEASE_CODEGEN_UNITS": null
+      }
+    }
+  },
+  "product_transport": {
+    "transport": "GitHub Git data API; native HTTPS git push could not read Username",
+    "branch": "perf/q1-runtime-after-42",
+    "remote_parent": "db05b74706f50e475b1c6de1755d905ca6cc5da3",
+    "remote_commit": "df6272d8c067d55b8f639041c73cde991a88ea95",
+    "prepared_local_commit": "146186ca6e966cd128ba6336d9953bfbb4c9356c",
+    "identical_tree": "4c7b003654a0c8dc6d8116c6aee3edd3e14d2316",
+    "force": false,
+    "expected_sha_checked": true,
+    "reason_for_distinct_commit_ids": "Connected API assigns its author/committer metadata; file tree and sole parent exactly match the prepared local commit.",
+    "recorded_at_utc": "2026-12-13T20:41:49Z"
+  },
+  "limitations": [
+    "One instrumented process per profile; no repeated acceptance, ordinary CPU, RSS or startup-time conclusion.",
+    "The 200 B/16 blocks are fixture startup route-label allocations, not a per-request or universal application saving.",
+    "The 112 B/one block saving applies to compiled but unconfigured jobs/outbox; default did not contain that admission token.",
+    "The supervisor's separate cancellation token remains present; no cancellation/ownership work is removed.",
+    "Older default pilot explicitly selected --num-callers=24; new profiles omit that flag. Use the matched all-feature pair for same-configuration mechanism evidence, not whole-process default deltas.",
+    "Symbol groups contain generic/drop-glue mentions and may overlap; address unions within a group avoid aliases but are not independent code-source attributions.",
+    "Native CORS symbol-name absence is evidence for these frozen linked binaries; policy/layer-preparation code remains. Active has final-state evidence only in this inspection.",
+    "Section/file byte changes cover the complete app.rs patch; they are not CORS-only attribution and are not resident-memory savings.",
+    "Binary identities are cross-checked among preserved build/profile/link records; binaries are not rehashed during the serial runtime campaign."
+  ],
+  "detail_receipt": {
+    "file": "startup-mechanism-receipt.json",
+    "sha256": "8d722a903e194411c8de7802035394aa654b9ec8d88762df8606a3fe92056f06",
+    "derivation": "Only build metadata inventories omitted here; original build.json hashes, identity/recipe fields, DHAT point/frame proofs and ELF accounting are preserved."
+  }
+}

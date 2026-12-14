@@ -6,6 +6,10 @@ APIKit HTTP motoru veya ORM değildir. Axum, Tower ve Tokio üzerinde uygulaman�
 
 > Durum: **0.3.0 pre-alpha.** Core, HTTP, CLI, veri/cache, configuration/resilience ve macro geliştirmelerinin ayrı CI kanıtları mevcut; güncel bütünleşik dalın doğrulaması [VERIFICATION.md](VERIFICATION.md) içinde ayrı izlenir. P0 ve production-readiness kabulü tamamlanmış değildir. Mevcut `main` dalındaki ürün sahibi kararıyla lisans **MIT OR Apache-2.0**; bu entegrasyon lisans kararı değiştirmez. MSRV **Rust 1.95.0**; paket adı/yayımlama kararı açık ve tüm paketler `publish = false`. Güvenlik ve sürüm politikası [ADR 0018](docs/adr/0018-security-release-stability.md), [threat model](docs/THREAT-MODEL.md) ve [release policy](docs/RELEASE-POLICY.md) içinde tanımlıdır; yeni kapıların gerçek sonuçları doğrulama kaydında izlenir.
 
+E1/Q1/E2 birleşik adayının kapsamı, kaynak başları ve ayrı doğrulama kaydı:
+[#43–#45 entegrasyonu](docs/INTEGRATION-PRS-43-44-45.md). E1 kaynak tasarrufu/RSS,
+Q1 public RSS ve E2 büyük aktarım/allocation hedefleri açık kalır.
+
 ## Geliştirici ve ajan keşfi
 
 Güncel [yol haritası](ROADMAP.md), #39–#41 bütünleştirmesini ve açık performans/
@@ -14,7 +18,13 @@ yayımlanmamış API'ler ve örnekler gerekirse yeniden tasarlanabilir; eski API
 korumak geliştirmeyi sınırlamaz. [ADR 0035](docs/adr/0035-product-evolution-and-data-flows.md)
 tam kullanıcı/ajan akışları, ham byte/canlı veri, sıkıştırma ve opsiyonel payload
 şifrelemesini mevcut sahiplik modeli üzerinden planlar. Bu yeni yetenekler
-uygulanmış değildir; mevcut WS binary mesajları reddeder, SSE metinseldir.
+için güncel uygulama kapsamı ayrı izlenir: opsiyonel `byte-streams`, yönetilen
+HTTP upload/download ve `websocket` ile birlikte açık codec üzerinden binary
+WebSocket desteği sağlar; SSE
+metinseldir. Gerçek yetkilendirilmiş referans/istemci, kapasite ve tooling
+sözleşmeleri [E2 kaydında](docs/E2-BYTE-STREAMS.md), çalıştırılmış kontroller ve
+ölçümler [kanıt kaydında](docs/verification/e2/README.md) yer alır. Online revocation,
+generated streaming SDK, sıkıştırma ve payload şifrelemesi destekleniyor sayılmaz.
 Sayısal hedefler, güvenlik/veri bütünlüğü ve gerçek doğrulama gereksinimleri korunur.
 
 PR #38 sonrası tüketici sadeleştirmesi: `Endpoint::map_contract` mevcut sözleşmeyi
@@ -333,6 +343,8 @@ Fixture örneği aynı ürün ID'sini iki ayrı vakada oluşturur; her vakada ye
 - [docs/PRODUCT-TARGETS.md](docs/PRODUCT-TARGETS.md): güncel verimlilik, performans, ajan deneyimi ve karşılaştırma hedefleri
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): çalışma/derleme mimarisi
 - [docs/FEATURES.md](docs/FEATURES.md): özellik ve kapsam matrisi
+- [examples/identity-workflow/README.md](examples/identity-workflow/README.md): gerçek Keycloak/PostgreSQL ile 14 endpoint, oturum/CSRF/outbox ve native Axum karşılaştırması
+- [docs/E1-IDENTITY-EXECUTION.md](docs/E1-IDENTITY-EXECUTION.md): E1 çalıştırma kanıtı, kaynak ölçümü ve açık kabul koşulları
 - [docs/EVENTS-WEBHOOKS.md](docs/EVENTS-WEBHOOKS.md): tipli olaylar, webhook imzalama/doğrulama ve teslimat sınırları
 - [docs/PLUGINS.md](docs/PLUGINS.md): statik Rust plugin sözleşmesi, açık kayıt, uyumluluk ve yaşam döngüsü
 - [docs/TESTING.md](docs/TESTING.md): test ve performans stratejisi

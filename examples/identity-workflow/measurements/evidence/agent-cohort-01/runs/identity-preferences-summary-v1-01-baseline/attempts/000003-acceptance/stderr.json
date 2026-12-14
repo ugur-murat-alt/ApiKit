@@ -1,0 +1,7 @@
+{
+  "encoding": "utf-8",
+  "original_relative_path": "runs/identity-preferences-summary-v1-01-baseline/attempts/000003-acceptance/stderr",
+  "raw_sha256": "4d751948e6fe1c1ce61e6c7aa9893e83f96f7bef7b26cb15562f3913bf0247bd",
+  "raw_bytes": 593,
+  "content": "{\"arm\": \"axum\", \"case\": \"existing_identity_authentication\", \"status\": \"passed\"}\n{\"arm\": \"axum\", \"case\": \"existing_identity_csrf\", \"status\": \"passed\"}\n{\"arm\": \"axum\", \"case\": \"existing_identity_tenant_scope\", \"status\": \"passed\"}\n{\"arm\": \"axum\", \"case\": \"summary_authenticated_contract\", \"status\": \"passed\"}\n{\"arm\": \"axum\", \"case\": \"summary_user_tenant_isolation\", \"status\": \"passed\"}\n{\"arm\": \"axum\", \"case\": \"summary_persistence_restart\", \"status\": \"passed\"}\n{\"arm\": \"axum\", \"case\": \"summary_revoked_access\", \"status\": \"passed\"}\n{\"arm\": \"axum\", \"case\": \"summary_read_only\", \"status\": \"passed\"}\n"
+}

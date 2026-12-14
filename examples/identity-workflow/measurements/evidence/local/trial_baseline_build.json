@@ -1,0 +1,20 @@
+{
+  "source_revision": "0809dbd3fa5282002c9d3a6785e056c91f1da1da",
+  "command": [
+    "cargo",
+    "build",
+    "--locked",
+    "--manifest-path",
+    "examples/identity-workflow/Cargo.toml",
+    "--workspace",
+    "--bins"
+  ],
+  "exit_code": 0,
+  "elapsed_seconds": 12.967,
+  "binary_sha256": {
+    "identity-fixture": "1d9cb4b3f2d72f16cf4256ac6e925218dc34c005017c509ec8016fe77b7ab81a",
+    "identity-apikit": "62c5bab6387c0bdf8f631ef17df087e4dbd897db3dc2be53e0db47b0758f39c5",
+    "identity-axum": "b9ddf9a076a7e66f9b19bd1a98b52640b543a8ffdf57c82b654214a73f2a673d"
+  },
+  "purpose": "Build exact committed functional baseline after EOF-only normalization for independently frozen experiments."
+}

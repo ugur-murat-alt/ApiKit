@@ -1,0 +1,29 @@
+{
+  "schema": "apikit.native-cargo-progress-fixture.v1",
+  "source_head": "77d7adffae4bce2a1b8dccda66ac0982c54301b4",
+  "native_stderr_sha256": "c0dd1279dbb2b8570cdd6f377b5f160b6d99a1c0a11dafacc5f426b7974c1c0a",
+  "origin": "integration-evidence/native-api-01/native.stderr.log",
+  "scope": "Exact cold-build Cargo progress from the first real integrated native run. The native tool returned 100; the wrapper rejected this previously unseen Cargo progress format. These lines are a parser regression fixture, not acceptance evidence.",
+  "lines": [
+    {
+      "line": 13,
+      "text": "    Checking cfg-if v1.0.5\n"
+    },
+    {
+      "line": 15,
+      "text": "    Checking typenum v1.20.1\n"
+    },
+    {
+      "line": 17,
+      "text": "    Checking zeroize v1.9.2\n"
+    },
+    {
+      "line": 18,
+      "text": "    Checking rand_core v0.10.1\n"
+    },
+    {
+      "line": 19,
+      "text": "    Checking subtle v2.6.1\n"
+    }
+  ]
+}

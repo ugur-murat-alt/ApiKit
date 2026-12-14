@@ -366,3 +366,43 @@ watch cycles. Existing PostgreSQL, Contract/SDK, Orders reference and Performanc
 workflows exercise the respective code paths. Exact candidate results belong
 in [VERIFICATION](../VERIFICATION.md), not inferred from source/test presence.
 ADR [0021](adr/0021-developer-agent-discovery.md) records these boundaries.
+
+## E1 managed handler context
+
+For protected handlers that need all three managed extensions, use
+`request: AuthenticatedRequest` instead of defining a local extractor.
+Read `request.principal`, `request.operation` and `request.trace`; keep
+the existing explicit route access and policy, and load/authorize domain
+objects explicitly. The same extractor works with `Api::route` and
+`#[endpoint]`; it does not infer authorization or renew the budget.
+The enterprise consumer adopts it for eight existing protected handlers.
+Endpoint macros diagnose a public route using this extractor at compile time.
+An explicit builder should mark `Contract::requires_verified_principal()` so
+`Api::check` can reject a public/legacy-authorizer-only registration before I/O.
+The raw builder cannot inspect arbitrary Axum handler types; an unmarked misuse
+continues to return a safe internal error rather than creating a principal.
+
+If a session verifier already loaded application identity, opt in with
+`Authenticator::provides_request_context` and return
+`VerifiedAuthentication::new(principal).with_context(identity)` from
+`authenticate_request`. Read it with `AuthenticatedContext<Identity>` and mark
+`requires_authenticated_context()` on explicit builder contracts. The runtime
+stores one sealed context and installs it only after authentication, declared
+CSRF and authorization succeed. It cannot overwrite the managed deadline,
+trace or principal. Ordinary verifiers keep their existing path.
+
+Bind a verifier that needs managed resources with
+`Api::authenticator_resource(&KEY, actual_scheme)`; the typed resource graph
+and existing lifecycle own its pool and service. Cookie routes must declare
+`SecurityScheme::Cookie` and unsafe routes must declare `csrf_header` with a
+capable verifier. Authentication precedes CSRF; the runtime also validates the
+single bounded header after verification. Merely documenting a header is not
+verification.
+
+For login/callback use explicit `redirect()` and `protocol_transition()` contracts.
+They retain real 302/303 status and a bounded Location response header. Generic
+live scanners reject those transitions; use the isolated real-provider driver.
+Use `private_no_store()` for session/private responses including failures.
+See the [runnable identity reference](../examples/identity-workflow/README.md),
+[frozen acceptance contract](E1-IDENTITY-ACCEPTANCE.md) and
+[execution results](E1-IDENTITY-EXECUTION.md).

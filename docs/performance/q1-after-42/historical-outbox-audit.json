@@ -1,0 +1,367 @@
+{
+  "schema_version": 1,
+  "kind": "byte_verified_historical_outbox_reanalysis",
+  "new_runtime_trial": false,
+  "source_report_sha256": "396ce052ac3eb43d21d0983130483b900d25b131bb7c3e3d342f75333c897edf",
+  "all_raw_observations_consistent": true,
+  "recomputed_original_total_effect": {
+    "paired_trials": 6,
+    "median_percent_change": 6.191464206220698,
+    "trial_percent_changes": [
+      -1.7567492034159304,
+      4.624835255523441,
+      19.140011702508986,
+      3.599818815178857,
+      8.344568828016929,
+      7.758093156917956
+    ],
+    "confidence": 0.95,
+    "method": "percentile bootstrap of paired trial median percent changes",
+    "resamples": 10000,
+    "seed": 1729,
+    "ci_percent": [
+      0.9215348058814632,
+      13.742290265262957
+    ]
+  },
+  "total_effect_exactly_matches_historical_report": true,
+  "phase_effects_recomputed_from_original_arrays": {
+    "claim_and_envelope_assertion": {
+      "paired_trials": 6,
+      "median_percent_change": 7.026353491497151,
+      "trial_percent_changes": [
+        0.5288350802375774,
+        2.0151169417740533,
+        8.169507227332629,
+        6.122265018931405,
+        9.680357057101174,
+        7.930441964062895
+      ],
+      "confidence": 0.95,
+      "method": "percentile bootstrap of paired trial median percent changes",
+      "resamples": 10000,
+      "seed": 1729,
+      "ci_percent": [
+        1.2719760110058154,
+        8.924932142216901
+      ]
+    },
+    "local_receiver_receipt_transaction": {
+      "paired_trials": 6,
+      "median_percent_change": 11.38356723941435,
+      "trial_percent_changes": [
+        -4.349261049633357,
+        12.899172117692782,
+        34.673593533592076,
+        9.867962361135918,
+        6.406214802733223,
+        15.313828084946302
+      ],
+      "confidence": 0.95,
+      "method": "percentile bootstrap of paired trial median percent changes",
+      "resamples": 10000,
+      "seed": 1729,
+      "ci_percent": [
+        1.028476876549933,
+        24.99371080926919
+      ]
+    },
+    "producer_transaction_and_envelope": {
+      "paired_trials": 6,
+      "median_percent_change": 7.252716425807703,
+      "trial_percent_changes": [
+        -1.5579445867676345,
+        3.1264888954146253,
+        21.85512202336288,
+        6.538825814614269,
+        7.966607037001139,
+        12.22183694160126
+      ],
+      "confidence": 0.95,
+      "method": "percentile bootstrap of paired trial median percent changes",
+      "resamples": 10000,
+      "seed": 1729,
+      "ci_percent": [
+        0.7842721543234954,
+        17.03847948248207
+      ]
+    },
+    "settlement": {
+      "paired_trials": 6,
+      "median_percent_change": 3.4070012977138298,
+      "trial_percent_changes": [
+        -1.487079950250414,
+        4.481875569855975,
+        19.441349491901548,
+        -3.960075772983729,
+        7.516141608010862,
+        2.332127025571684
+      ],
+      "confidence": 0.95,
+      "method": "percentile bootstrap of paired trial median percent changes",
+      "resamples": 10000,
+      "seed": 1729,
+      "ci_percent": [
+        -2.7235778616170716,
+        13.478745549956205
+      ]
+    },
+    "status_readback_and_assertions": {
+      "paired_trials": 6,
+      "median_percent_change": -1.921696420232688,
+      "trial_percent_changes": [
+        -5.127280812014945,
+        1.2838879715495688,
+        9.13794873338536,
+        -7.126266192465602,
+        13.016891761365002,
+        -15.227736828878669
+      ],
+      "confidence": 0.95,
+      "method": "percentile bootstrap of paired trial median percent changes",
+      "resamples": 10000,
+      "seed": 1729,
+      "ci_percent": [
+        -11.177001510672135,
+        11.07742024737518
+      ]
+    }
+  },
+  "phase_scope": "client wall time including SQL execution, loopback trips and assertions; not CPU attribution or causal proof",
+  "variants": [
+    {
+      "label": "base",
+      "binary_sha256": "9e73240ba1f3a0c40ce26a378af7d99d9b2c458dc232a527fb7528b0b80293f9",
+      "product_source_sha256": "bd6ec8b38e7d7c07269362a5806a0542bbfd9d2164f4c66d6050f7f9aecc2315",
+      "probe_source_sha256": "25c500a69204e87e29c0b7075479e8dc6cbdaea293b3fda11fe3b6dab3f062af",
+      "revision": "ee4dee40d00299459775b8f365f397d57842059f",
+      "source_identity": "clean product paths at revision",
+      "lock_sha256": "4abf64c9e86324861f83fa1584b4a28a1befe55b4dae812c0bfe7d9e82b40bcf",
+      "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5",
+      "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+      "features": "jobs,events,plugins,object-storage,webhooks,outbox-postgres",
+      "profile": "release; opt-level=3; debug=1; no LTO or target-cpu override",
+      "build_environment": {
+        "RUSTFLAGS": null,
+        "CARGO_ENCODED_RUSTFLAGS": null,
+        "CARGO_BUILD_JOBS": "3",
+        "CARGO_PROFILE_RELEASE_OPT_LEVEL": null,
+        "CARGO_PROFILE_RELEASE_DEBUG": "1",
+        "CARGO_PROFILE_RELEASE_LTO": null,
+        "CARGO_PROFILE_RELEASE_CODEGEN_UNITS": null
+      },
+      "command": [
+        "cargo",
+        "build",
+        "--locked",
+        "--release",
+        "--manifest-path",
+        "/workspace/scratch/3de37f43f568/ApiKit-performance-baseline/benchmarks/Cargo.toml",
+        "-p",
+        "apikit-bench-managed",
+        "--bin",
+        "runtime_cost_probe",
+        "--no-default-features",
+        "--features",
+        "jobs,events,plugins,object-storage,webhooks,outbox-postgres",
+        "--target-dir",
+        "/workspace/scratch/3de37f43f568/performance-cache/probes/apikit-probes/ddaaf95e5408feb175de-module/target",
+        "--config",
+        "build.build-dir=\"/workspace/scratch/3de37f43f568/performance-cache/probes/apikit-probes/ddaaf95e5408feb175de-module/build\"",
+        "--message-format=json-render-diagnostics"
+      ]
+    },
+    {
+      "label": "head",
+      "binary_sha256": "67c125452539ee46b08fb5548530b9335166f4984377f1cfd3631bf96f277248",
+      "product_source_sha256": "da053f6f759a53c347077aca4de55c7163c11fc252474f8acb913be2c9a56ee9",
+      "probe_source_sha256": "25c500a69204e87e29c0b7075479e8dc6cbdaea293b3fda11fe3b6dab3f062af",
+      "revision": "58ea4b7f6621df9ddf30b00cb56bccc39637cfde",
+      "source_identity": "working tree with per-file hashes",
+      "lock_sha256": "3ae579cc982b762e838ddab43b7c604771a704f52187d551688731d09140cb52",
+      "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5",
+      "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+      "features": "jobs,events,plugins,object-storage,webhooks,outbox-postgres",
+      "profile": "release; opt-level=3; debug=1; no LTO or target-cpu override",
+      "build_environment": {
+        "RUSTFLAGS": null,
+        "CARGO_ENCODED_RUSTFLAGS": null,
+        "CARGO_BUILD_JOBS": "3",
+        "CARGO_PROFILE_RELEASE_OPT_LEVEL": null,
+        "CARGO_PROFILE_RELEASE_DEBUG": "1",
+        "CARGO_PROFILE_RELEASE_LTO": null,
+        "CARGO_PROFILE_RELEASE_CODEGEN_UNITS": null
+      },
+      "command": [
+        "cargo",
+        "build",
+        "--locked",
+        "--release",
+        "--manifest-path",
+        "/workspace/scratch/3de37f43f568/ApiKit/benchmarks/Cargo.toml",
+        "-p",
+        "apikit-bench-managed",
+        "--bin",
+        "runtime_cost_probe",
+        "--no-default-features",
+        "--features",
+        "jobs,events,plugins,object-storage,webhooks,outbox-postgres",
+        "--target-dir",
+        "/workspace/scratch/3de37f43f568/performance-cache/probes/apikit-probes/de7b16588a5ffad4ce5c-module/target",
+        "--config",
+        "build.build-dir=\"/workspace/scratch/3de37f43f568/performance-cache/probes/apikit-probes/de7b16588a5ffad4ce5c-module/build\"",
+        "--message-format=json-render-diagnostics"
+      ]
+    }
+  ],
+  "critical_source_comparison": {
+    "Cargo.lock": {
+      "base": "954f8f66924939f7cf41c138edc5e8c63d0c36cea98da9e239a06eadfdd1b919",
+      "head": "954f8f66924939f7cf41c138edc5e8c63d0c36cea98da9e239a06eadfdd1b919",
+      "equal": true
+    },
+    "crates/apikit-core/src/operation.rs": {
+      "base": "25447d0c43e8159c7523ebc36862f652e1bbf434145e3960c2aa323c913eb3b5",
+      "head": "25447d0c43e8159c7523ebc36862f652e1bbf434145e3960c2aa323c913eb3b5",
+      "equal": true
+    },
+    "crates/apikit/src/integrations/sql.rs": {
+      "base": "cd5dbd28a0ff711bace9b6d4ad492dedba0d71baec84a33fe1d3cc5019401c86",
+      "head": "cd5dbd28a0ff711bace9b6d4ad492dedba0d71baec84a33fe1d3cc5019401c86",
+      "equal": true
+    },
+    "crates/apikit/src/outbox/mod.rs": {
+      "base": "915b39bbf15a4a9f1762ad609ad1670dbf623ef5baee229214377001f16f5093",
+      "head": "915b39bbf15a4a9f1762ad609ad1670dbf623ef5baee229214377001f16f5093",
+      "equal": true
+    },
+    "crates/apikit/src/outbox/postgres-v1.sql": {
+      "base": "40a6fb3c03a7253ca73021d692a64a405a9593a001ca58b1ff34de3cc73e046e",
+      "head": "40a6fb3c03a7253ca73021d692a64a405a9593a001ca58b1ff34de3cc73e046e",
+      "equal": true
+    },
+    "crates/apikit/src/outbox/postgres.rs": {
+      "base": "ce5fe9afee41c17a9a35c2d77102eeb7758c839c78f2b0eb5b6ee45ae6c4625e",
+      "head": "ce5fe9afee41c17a9a35c2d77102eeb7758c839c78f2b0eb5b6ee45ae6c4625e",
+      "equal": true
+    },
+    "crates/apikit/src/outbox/runtime.rs": {
+      "base": "8baa4f731c6d9351ae175d0b41a89ce716ad0de8c0a9124abe874b061f8be68a",
+      "head": "8baa4f731c6d9351ae175d0b41a89ce716ad0de8c0a9124abe874b061f8be68a",
+      "equal": true
+    },
+    "crates/apikit/src/outbox/sinks.rs": {
+      "base": "20b2a5a5425abb20f681c9ae0431c3cc330c3789f57697c02006304d9ec70034",
+      "head": "20b2a5a5425abb20f681c9ae0431c3cc330c3789f57697c02006304d9ec70034",
+      "equal": true
+    }
+  },
+  "git_object_verification": {
+    "Cargo.lock": {
+      "revisions": [
+        "ee4dee40d00299459775b8f365f397d57842059f",
+        "88d72022b2ab9764522ee0535f8651936162c27e"
+      ],
+      "sha256": [
+        "954f8f66924939f7cf41c138edc5e8c63d0c36cea98da9e239a06eadfdd1b919",
+        "954f8f66924939f7cf41c138edc5e8c63d0c36cea98da9e239a06eadfdd1b919"
+      ],
+      "matches_historical_record": true
+    },
+    "crates/apikit-core/src/operation.rs": {
+      "revisions": [
+        "ee4dee40d00299459775b8f365f397d57842059f",
+        "88d72022b2ab9764522ee0535f8651936162c27e"
+      ],
+      "sha256": [
+        "25447d0c43e8159c7523ebc36862f652e1bbf434145e3960c2aa323c913eb3b5",
+        "25447d0c43e8159c7523ebc36862f652e1bbf434145e3960c2aa323c913eb3b5"
+      ],
+      "matches_historical_record": true
+    },
+    "crates/apikit/src/integrations/sql.rs": {
+      "revisions": [
+        "ee4dee40d00299459775b8f365f397d57842059f",
+        "88d72022b2ab9764522ee0535f8651936162c27e"
+      ],
+      "sha256": [
+        "cd5dbd28a0ff711bace9b6d4ad492dedba0d71baec84a33fe1d3cc5019401c86",
+        "cd5dbd28a0ff711bace9b6d4ad492dedba0d71baec84a33fe1d3cc5019401c86"
+      ],
+      "matches_historical_record": true
+    },
+    "crates/apikit/src/outbox/mod.rs": {
+      "revisions": [
+        "ee4dee40d00299459775b8f365f397d57842059f",
+        "88d72022b2ab9764522ee0535f8651936162c27e"
+      ],
+      "sha256": [
+        "915b39bbf15a4a9f1762ad609ad1670dbf623ef5baee229214377001f16f5093",
+        "915b39bbf15a4a9f1762ad609ad1670dbf623ef5baee229214377001f16f5093"
+      ],
+      "matches_historical_record": true
+    },
+    "crates/apikit/src/outbox/postgres-v1.sql": {
+      "revisions": [
+        "ee4dee40d00299459775b8f365f397d57842059f",
+        "88d72022b2ab9764522ee0535f8651936162c27e"
+      ],
+      "sha256": [
+        "40a6fb3c03a7253ca73021d692a64a405a9593a001ca58b1ff34de3cc73e046e",
+        "40a6fb3c03a7253ca73021d692a64a405a9593a001ca58b1ff34de3cc73e046e"
+      ],
+      "matches_historical_record": true
+    },
+    "crates/apikit/src/outbox/postgres.rs": {
+      "revisions": [
+        "ee4dee40d00299459775b8f365f397d57842059f",
+        "88d72022b2ab9764522ee0535f8651936162c27e"
+      ],
+      "sha256": [
+        "ce5fe9afee41c17a9a35c2d77102eeb7758c839c78f2b0eb5b6ee45ae6c4625e",
+        "ce5fe9afee41c17a9a35c2d77102eeb7758c839c78f2b0eb5b6ee45ae6c4625e"
+      ],
+      "matches_historical_record": true
+    },
+    "crates/apikit/src/outbox/runtime.rs": {
+      "revisions": [
+        "ee4dee40d00299459775b8f365f397d57842059f",
+        "88d72022b2ab9764522ee0535f8651936162c27e"
+      ],
+      "sha256": [
+        "8baa4f731c6d9351ae175d0b41a89ce716ad0de8c0a9124abe874b061f8be68a",
+        "8baa4f731c6d9351ae175d0b41a89ce716ad0de8c0a9124abe874b061f8be68a"
+      ],
+      "matches_historical_record": true
+    },
+    "crates/apikit/src/outbox/sinks.rs": {
+      "revisions": [
+        "ee4dee40d00299459775b8f365f397d57842059f",
+        "88d72022b2ab9764522ee0535f8651936162c27e"
+      ],
+      "sha256": [
+        "20b2a5a5425abb20f681c9ae0431c3cc330c3789f57697c02006304d9ec70034",
+        "20b2a5a5425abb20f681c9ae0431c3cc330c3789f57697c02006304d9ec70034"
+      ],
+      "matches_historical_record": true
+    }
+  },
+  "causality": "The relevant Outbox, SQL and OperationContext inputs were identical and a shared native receiver phase also slowed. Original run had no same-binary A/A control; changes to other linked code, host/DB noise and drift cannot be separated. Reanalysis does not identify or close the historical cause.",
+  "missing_pr39_final_raw": true,
+  "full_product_manifest_git_checks": [
+    {
+      "revision": "ee4dee40d00299459775b8f365f397d57842059f",
+      "mismatches": []
+    },
+    {
+      "revision": "88d72022b2ab9764522ee0535f8651936162c27e",
+      "mismatches": [
+        {
+          "path": "crates/apikit-cli/tests/bench_cli.py",
+          "recorded": "48473752d860c0ddd25b80622635bd852f313471a5a3cfa8ecb26c43cfbc5e7a",
+          "current": "dc67db288623dd34e64666188550bbe838eeb030e968f27b3944fcfd8083643d"
+        }
+      ]
+    }
+  ]
+}

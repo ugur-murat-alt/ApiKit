@@ -18,6 +18,15 @@ tasks, matched native baselines and acceptance; old raw results and report
 meanings are retained. The [current roadmap](../ROADMAP.md) adds byte/live-data,
 compression and optional payload-protection work within the existing portfolio.
 
+E1 adds the predeclared applicable identity/session profile with a full direct
+Axum comparator. Its [scope and source report](../examples/identity-workflow/comparison.json),
+[frozen acceptance](E1-IDENTITY-ACCEPTANCE.md) and
+[execution ledger](E1-IDENTITY-EXECUTION.md) are new evidence, not replacements
+for historical SQLite/enterprise results. Shared authored session/provider glue
+counts on both sides. A protocol run, an observational agent cohort with unknown
+provider telemetry, or debug-process resource samples do not satisfy the distinct
+browser, qualified-productivity or matched-runtime gates below.
+
 APIKit is a comprehensive, modular Rust API development infrastructure for
 humans and coding agents. Its job is to remove repeated application-level
 infrastructure work, make standard behavior safe and discoverable, and let

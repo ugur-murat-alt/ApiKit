@@ -1,0 +1,80 @@
+[
+  {
+    "name": "benchmark-harness",
+    "command": [
+      "python3",
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      "benchmarks",
+      "-p",
+      "test_*.py"
+    ],
+    "exit_code": 0,
+    "seconds": 3.846
+  },
+  {
+    "name": "feature-isolation",
+    "command": [
+      "python3",
+      "scripts/check-grpc-feature-isolation.py"
+    ],
+    "exit_code": 0,
+    "seconds": 5.632
+  },
+  {
+    "name": "e1-harness",
+    "command": [
+      "python3",
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      "examples/identity-workflow/scripts",
+      "-p",
+      "test_*.py",
+      "-v"
+    ],
+    "exit_code": 0,
+    "seconds": 1.004
+  },
+  {
+    "name": "e1-source-accounting",
+    "command": [
+      "python3",
+      "examples/identity-workflow/scripts/measure_code.py",
+      "--check",
+      "examples/identity-workflow/measurements/source-maintained-oidc.json"
+    ],
+    "exit_code": 0,
+    "seconds": 0.107
+  },
+  {
+    "name": "developer-accounting",
+    "command": [
+      "python3",
+      "scripts/measure-developer-productivity.py",
+      "--check",
+      "examples/developer-productivity/measurements/consumer-cost-e1-controller.json"
+    ],
+    "exit_code": 0,
+    "seconds": 0.099
+  },
+  {
+    "name": "source-integrity",
+    "command": [
+      "python3",
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      "scripts/release",
+      "-p",
+      "test_*.py",
+      "-v"
+    ],
+    "exit_code": 0,
+    "seconds": 0.88
+  }
+]

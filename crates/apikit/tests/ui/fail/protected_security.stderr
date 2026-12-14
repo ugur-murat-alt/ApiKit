@@ -1,4 +1,4 @@
-error: protected endpoint requires security = bearer or api_key = "Header-Name"
+error: protected endpoint requires security = bearer, api_key = "Header-Name", or cookie = "Cookie-Name"
  --> tests/ui/fail/protected_security.rs:2:10
   |
 2 | async fn protected() {}

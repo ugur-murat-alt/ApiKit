@@ -154,6 +154,108 @@ fn echo_exchange(expected: Value) -> RealtimeExchange {
     }
 }
 
+#[cfg(all(feature = "websocket", feature = "byte-streams"))]
+fn binary_app(counts: &Arc<Counts>) -> Api {
+    let owned = counts.clone();
+    app(counts, true, false).websocket_binary(
+        Endpoint::new(HttpMethod::Get, "/binary", Access::Public, 101),
+        ConnectionPolicy::default(),
+        move |_, mut connection| {
+            let counts = owned.clone();
+            async move {
+                let _active = Active::new(counts);
+                while let Some(bytes) = connection.recv().await? {
+                    connection.send(bytes).await?;
+                }
+                Ok(())
+            }
+        },
+    )
+}
+
+#[cfg(all(feature = "websocket", feature = "byte-streams"))]
+#[tokio::test]
+async fn binary_exchange_preserves_messages_redaction_and_owned_cleanup() {
+    for matches in [true, false] {
+        let counts = Arc::new(Counts::default());
+        let message = vec![0, 255, 128, 13, 10];
+        let exchange = RealtimeExchange::WebSocketBinary {
+            send: vec![Vec::new(), message.clone()],
+            receive: vec![Vec::new(), if matches { message } else { vec![77] }],
+        };
+        let report = run_suite_with_services(
+            || binary_app(&counts),
+            TestSuite::new().case(TestFixture::new(
+                "binary",
+                RequestSpec::new("GET", "/binary"),
+                101,
+            )),
+            options(),
+            services("binary", exchange),
+        )
+        .await
+        .unwrap();
+        assert_eq!(report.runtime_errors, 0);
+        assert_eq!(
+            report.cases[0].result,
+            if matches {
+                CaseResult::Passed
+            } else {
+                CaseResult::Failed
+            }
+        );
+        assert_eq!(counts.starts.load(Ordering::SeqCst), 1);
+        assert_eq!(counts.stops.load(Ordering::SeqCst), 1);
+        assert_eq!(counts.active.load(Ordering::SeqCst), 0);
+        let encoded = serde_json::to_string(&report).unwrap();
+        assert!(!encoded.contains("[0,255,128,13,10]"));
+    }
+}
+
+#[cfg(all(feature = "websocket", feature = "byte-streams"))]
+#[tokio::test]
+async fn binary_exchange_refuses_json_frames_and_retains_write_opt_in() {
+    let counts = Arc::new(Counts::default());
+    let case = TestFixture::new("wrong-codec", RequestSpec::new("GET", "/socket"), 101);
+    let exchange = RealtimeExchange::WebSocketBinary {
+        send: vec![vec![1]],
+        receive: vec![vec![1]],
+    };
+    let report = run_suite_with_services(
+        || app(&counts, true, false),
+        TestSuite::new().case(case),
+        options(),
+        services("wrong-codec", exchange.clone()),
+    )
+    .await
+    .unwrap();
+    assert_ne!(report.exit_code, 0);
+    assert_eq!(counts.active.load(Ordering::SeqCst), 0);
+    let case = TestFixture::new("blocked", RequestSpec::new("GET", "/binary"), 101);
+    let report = run_suite_with_services(
+        || binary_app(&counts),
+        TestSuite::new().case(case),
+        RunOptions {
+            allow_write: false,
+            ..options()
+        },
+        services("blocked", exchange),
+    )
+    .await
+    .unwrap();
+    assert_ne!(report.exit_code, 0);
+    assert_eq!(report.cases[0].error_code, Some("write_not_enabled"));
+}
+
+#[cfg(all(feature = "websocket", feature = "byte-streams"))]
+#[test]
+fn binary_exchange_fixture_document_is_bounded_and_uses_explicit_codec() {
+    let valid = br#"{"fixture_version":1,"cases":[{"id":"binary","request":{"method":"GET","path":"/binary"},"expected":101}],"exchanges":{"binary":{"transport":"websocket_binary","send":[[0,255]],"receive":[[0,255]]}}}"#;
+    assert!(RealtimeSuite::from_slice(valid).is_ok());
+    let invalid = br#"{"fixture_version":1,"cases":[{"id":"binary","request":{"method":"GET","path":"/binary"},"expected":101}],"exchanges":{"binary":{"transport":"websocket_binary","send":[[256]],"receive":[[0]]}}}"#;
+    assert!(RealtimeSuite::from_slice(invalid).is_err());
+}
+
 #[cfg(feature = "websocket")]
 #[tokio::test]
 async fn real_websocket_exchange_preserves_fixture_phases_and_redacted_failures() {
@@ -466,6 +568,11 @@ async fn embedded_cli_reads_additive_exchange_document_and_uses_same_runner() {
     let mut unused_builtin = builtin.clone();
     unused_builtin.id = "unused_builtin".into();
     let wrong_exchange = match exchange {
+        #[cfg(all(feature = "websocket", feature = "byte-streams"))]
+        RealtimeExchange::WebSocketBinary { send, .. } => RealtimeExchange::WebSocketBinary {
+            send,
+            receive: vec![vec![77]],
+        },
         #[cfg(feature = "websocket")]
         RealtimeExchange::WebSocket { send, .. } => RealtimeExchange::WebSocket {
             send,

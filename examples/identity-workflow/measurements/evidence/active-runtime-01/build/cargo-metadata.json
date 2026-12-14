@@ -1,0 +1,1031 @@
+{
+  "packages": [
+    {
+      "name": "identity-domain",
+      "version": "0.1.0",
+      "id": "path+file:///workspace/scratch/e1880d153b71/ApiKit/examples/identity-workflow/domain#identity-domain@0.1.0",
+      "license": "MIT OR Apache-2.0",
+      "license_file": null,
+      "description": null,
+      "source": null,
+      "dependencies": [
+        {
+          "name": "schemars",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^1.2",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "serde",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^1",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [
+            "derive"
+          ],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "serde_json",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^1",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "sqlx",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^0.9.1",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": false,
+          "features": [
+            "runtime-tokio",
+            "tls-rustls-ring-webpki",
+            "postgres",
+            "time",
+            "json"
+          ],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "thiserror",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^2",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [],
+          "target": null,
+          "registry": null
+        }
+      ],
+      "targets": [
+        {
+          "kind": [
+            "lib"
+          ],
+          "crate_types": [
+            "lib"
+          ],
+          "name": "identity_domain",
+          "src_path": "/workspace/scratch/e1880d153b71/ApiKit/examples/identity-workflow/domain/src/lib.rs",
+          "edition": "2021",
+          "doc": true,
+          "doctest": true,
+          "test": true
+        }
+      ],
+      "features": {},
+      "manifest_path": "/workspace/scratch/e1880d153b71/ApiKit/examples/identity-workflow/domain/Cargo.toml",
+      "metadata": null,
+      "publish": [],
+      "authors": [],
+      "categories": [],
+      "keywords": [],
+      "readme": null,
+      "repository": null,
+      "homepage": null,
+      "documentation": null,
+      "edition": "2021",
+      "links": null,
+      "default_run": null,
+      "rust_version": "1.95.0"
+    },
+    {
+      "name": "identity-session",
+      "version": "0.1.0",
+      "id": "path+file:///workspace/scratch/e1880d153b71/ApiKit/examples/identity-workflow/session#identity-session@0.1.0",
+      "license": "MIT OR Apache-2.0",
+      "license_file": null,
+      "description": null,
+      "source": null,
+      "dependencies": [
+        {
+          "name": "base64",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^0.22",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "bytes",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^1",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "cookie",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^0.18.4",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": false,
+          "features": [
+            "private",
+            "key-expansion"
+          ],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "futures-util",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^0.3",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "getrandom",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^0.4",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "http",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^1",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "huskarl",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^0.11.11",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": false,
+          "features": [],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "huskarl-crypto-native",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^0.11.4",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": false,
+          "features": [],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "identity-domain",
+          "source": null,
+          "req": "*",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [],
+          "target": null,
+          "registry": null,
+          "path": "/workspace/scratch/e1880d153b71/ApiKit/examples/identity-workflow/domain"
+        },
+        {
+          "name": "reqwest",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^0.13",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": false,
+          "features": [
+            "rustls-no-provider",
+            "stream"
+          ],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "rustls",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^0.23",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": false,
+          "features": [
+            "std",
+            "ring",
+            "tls12"
+          ],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "schemars",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^1.2",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "serde",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^1",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [
+            "derive"
+          ],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "serde_json",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^1",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "sha2",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^0.10.9",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "sqlx",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^0.9.1",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": false,
+          "features": [
+            "runtime-tokio",
+            "tls-rustls-ring-webpki",
+            "postgres",
+            "time",
+            "json"
+          ],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "subtle",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^2.6",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "thiserror",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^2",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "time",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^0.3",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [
+            "serde"
+          ],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "tokio",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^1",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [
+            "macros",
+            "rt-multi-thread",
+            "sync",
+            "time",
+            "net",
+            "signal"
+          ],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "tower-sessions",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^0.15",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": false,
+          "features": [],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "tower-sessions-sqlx-store",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^0.16",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": false,
+          "features": [
+            "postgres"
+          ],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "url",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^2",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "uuid",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^1",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [
+            "v4"
+          ],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "webpki-roots",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^1",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "zeroize",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^1",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [],
+          "target": null,
+          "registry": null
+        }
+      ],
+      "targets": [
+        {
+          "kind": [
+            "lib"
+          ],
+          "crate_types": [
+            "lib"
+          ],
+          "name": "identity_session",
+          "src_path": "/workspace/scratch/e1880d153b71/ApiKit/examples/identity-workflow/session/src/lib.rs",
+          "edition": "2021",
+          "doc": true,
+          "doctest": true,
+          "test": true
+        }
+      ],
+      "features": {},
+      "manifest_path": "/workspace/scratch/e1880d153b71/ApiKit/examples/identity-workflow/session/Cargo.toml",
+      "metadata": null,
+      "publish": [],
+      "authors": [],
+      "categories": [],
+      "keywords": [],
+      "readme": "README.md",
+      "repository": null,
+      "homepage": null,
+      "documentation": null,
+      "edition": "2021",
+      "links": null,
+      "default_run": null,
+      "rust_version": "1.95.0"
+    },
+    {
+      "name": "identity-apikit",
+      "version": "0.1.0",
+      "id": "path+file:///workspace/scratch/e1880d153b71/ApiKit/examples/identity-workflow/apikit-app#identity-apikit@0.1.0",
+      "license": "MIT OR Apache-2.0",
+      "license_file": null,
+      "description": null,
+      "source": null,
+      "dependencies": [
+        {
+          "name": "apikit",
+          "source": null,
+          "req": "*",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [
+            "macros",
+            "schema-validation",
+            "postgres",
+            "outbox-postgres",
+            "events",
+            "jobs"
+          ],
+          "target": null,
+          "registry": null,
+          "path": "/workspace/scratch/e1880d153b71/ApiKit/crates/apikit"
+        },
+        {
+          "name": "apikit-cli",
+          "source": null,
+          "req": "*",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [
+            "outbox-postgres"
+          ],
+          "target": null,
+          "registry": null,
+          "path": "/workspace/scratch/e1880d153b71/ApiKit/crates/apikit-cli"
+        },
+        {
+          "name": "async-trait",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^0.1",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "axum",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^0.8",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "identity-domain",
+          "source": null,
+          "req": "*",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [],
+          "target": null,
+          "registry": null,
+          "path": "/workspace/scratch/e1880d153b71/ApiKit/examples/identity-workflow/domain"
+        },
+        {
+          "name": "identity-session",
+          "source": null,
+          "req": "*",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [],
+          "target": null,
+          "registry": null,
+          "path": "/workspace/scratch/e1880d153b71/ApiKit/examples/identity-workflow/session"
+        },
+        {
+          "name": "schemars",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^1.2",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "serde",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^1",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [
+            "derive"
+          ],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "serde_json",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^1",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "sqlx",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^0.9.1",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": false,
+          "features": [
+            "runtime-tokio",
+            "tls-rustls-ring-webpki",
+            "postgres",
+            "time",
+            "json"
+          ],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "tokio",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^1",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [
+            "macros",
+            "rt-multi-thread",
+            "sync",
+            "time",
+            "net",
+            "signal"
+          ],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "tokio-util",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^0.7",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [
+            "rt"
+          ],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "uuid",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^1",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [
+            "v4"
+          ],
+          "target": null,
+          "registry": null
+        }
+      ],
+      "targets": [
+        {
+          "kind": [
+            "lib"
+          ],
+          "crate_types": [
+            "lib"
+          ],
+          "name": "identity_apikit",
+          "src_path": "/workspace/scratch/e1880d153b71/ApiKit/examples/identity-workflow/apikit-app/src/lib.rs",
+          "edition": "2021",
+          "doc": true,
+          "doctest": true,
+          "test": true
+        },
+        {
+          "kind": [
+            "bin"
+          ],
+          "crate_types": [
+            "bin"
+          ],
+          "name": "identity-apikit",
+          "src_path": "/workspace/scratch/e1880d153b71/ApiKit/examples/identity-workflow/apikit-app/src/main.rs",
+          "edition": "2021",
+          "doc": true,
+          "doctest": false,
+          "test": true
+        },
+        {
+          "kind": [
+            "bin"
+          ],
+          "crate_types": [
+            "bin"
+          ],
+          "name": "identity-fixture",
+          "src_path": "/workspace/scratch/e1880d153b71/ApiKit/examples/identity-workflow/apikit-app/src/bin/identity-fixture.rs",
+          "edition": "2021",
+          "doc": true,
+          "doctest": false,
+          "test": true
+        }
+      ],
+      "features": {},
+      "manifest_path": "/workspace/scratch/e1880d153b71/ApiKit/examples/identity-workflow/apikit-app/Cargo.toml",
+      "metadata": null,
+      "publish": [],
+      "authors": [],
+      "categories": [],
+      "keywords": [],
+      "readme": null,
+      "repository": null,
+      "homepage": null,
+      "documentation": null,
+      "edition": "2021",
+      "links": null,
+      "default_run": "identity-apikit",
+      "rust_version": "1.95.0"
+    },
+    {
+      "name": "identity-axum",
+      "version": "0.1.0",
+      "id": "path+file:///workspace/scratch/e1880d153b71/ApiKit/examples/identity-workflow/axum-app#identity-axum@0.1.0",
+      "license": "MIT OR Apache-2.0",
+      "license_file": null,
+      "description": null,
+      "source": null,
+      "dependencies": [
+        {
+          "name": "axum",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^0.8",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "futures-util",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^0.3",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "hyper",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^1",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [
+            "server",
+            "http1"
+          ],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "hyper-util",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^0.1",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [
+            "server",
+            "http1",
+            "tokio",
+            "service"
+          ],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "identity-domain",
+          "source": null,
+          "req": "*",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [],
+          "target": null,
+          "registry": null,
+          "path": "/workspace/scratch/e1880d153b71/ApiKit/examples/identity-workflow/domain"
+        },
+        {
+          "name": "identity-session",
+          "source": null,
+          "req": "*",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [],
+          "target": null,
+          "registry": null,
+          "path": "/workspace/scratch/e1880d153b71/ApiKit/examples/identity-workflow/session"
+        },
+        {
+          "name": "schemars",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^1.2",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "serde",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^1",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [
+            "derive"
+          ],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "serde_json",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^1",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "sqlx",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^0.9.1",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": false,
+          "features": [
+            "runtime-tokio",
+            "tls-rustls-ring-webpki",
+            "postgres",
+            "time",
+            "json"
+          ],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "tokio",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^1",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [
+            "macros",
+            "rt-multi-thread",
+            "sync",
+            "time",
+            "net",
+            "signal"
+          ],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "tokio-util",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^0.7",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [
+            "rt"
+          ],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "tower",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^0.5",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [
+            "util"
+          ],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "tower-http",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^0.6",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [
+            "limit"
+          ],
+          "target": null,
+          "registry": null
+        },
+        {
+          "name": "uuid",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "req": "^1",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "uses_default_features": true,
+          "features": [
+            "v4"
+          ],
+          "target": null,
+          "registry": null
+        }
+      ],
+      "targets": [
+        {
+          "kind": [
+            "bin"
+          ],
+          "crate_types": [
+            "bin"
+          ],
+          "name": "identity-axum",
+          "src_path": "/workspace/scratch/e1880d153b71/ApiKit/examples/identity-workflow/axum-app/src/main.rs",
+          "edition": "2021",
+          "doc": true,
+          "doctest": false,
+          "test": true
+        }
+      ],
+      "features": {},
+      "manifest_path": "/workspace/scratch/e1880d153b71/ApiKit/examples/identity-workflow/axum-app/Cargo.toml",
+      "metadata": null,
+      "publish": [],
+      "authors": [],
+      "categories": [],
+      "keywords": [],
+      "readme": null,
+      "repository": null,
+      "homepage": null,
+      "documentation": null,
+      "edition": "2021",
+      "links": null,
+      "default_run": null,
+      "rust_version": "1.95.0"
+    }
+  ],
+  "workspace_members": [
+    "path+file:///workspace/scratch/e1880d153b71/ApiKit/examples/identity-workflow/domain#identity-domain@0.1.0",
+    "path+file:///workspace/scratch/e1880d153b71/ApiKit/examples/identity-workflow/session#identity-session@0.1.0",
+    "path+file:///workspace/scratch/e1880d153b71/ApiKit/examples/identity-workflow/apikit-app#identity-apikit@0.1.0",
+    "path+file:///workspace/scratch/e1880d153b71/ApiKit/examples/identity-workflow/axum-app#identity-axum@0.1.0"
+  ],
+  "workspace_default_members": [
+    "path+file:///workspace/scratch/e1880d153b71/ApiKit/examples/identity-workflow/domain#identity-domain@0.1.0",
+    "path+file:///workspace/scratch/e1880d153b71/ApiKit/examples/identity-workflow/session#identity-session@0.1.0",
+    "path+file:///workspace/scratch/e1880d153b71/ApiKit/examples/identity-workflow/apikit-app#identity-apikit@0.1.0",
+    "path+file:///workspace/scratch/e1880d153b71/ApiKit/examples/identity-workflow/axum-app#identity-axum@0.1.0"
+  ],
+  "resolve": null,
+  "target_directory": "/workspace/scratch/e1880d153b71/e1-release-cache/identity-release-d94e11236781721e6ba7/target",
+  "build_directory": "/workspace/scratch/e1880d153b71/e1-release-cache/identity-release-d94e11236781721e6ba7/build",
+  "version": 1,
+  "workspace_root": "/workspace/scratch/e1880d153b71/ApiKit/examples/identity-workflow",
+  "metadata": null
+}

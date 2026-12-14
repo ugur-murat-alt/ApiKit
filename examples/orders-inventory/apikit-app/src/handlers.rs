@@ -5,55 +5,24 @@ use crate::{
     resources::{Services, APPLICATION},
 };
 use apikit::{
-    axum::{
-        extract::FromRequestParts,
-        http::{header, request::Parts},
-        response::IntoResponse,
-    },
-    core::OperationContext,
+    axum::{http::header, response::IntoResponse},
     integrations::{
         cache::{CacheLoadError, ScopedKey},
         OperationBudget,
     },
     prelude::*,
     telemetry::PrometheusExporter,
-    TraceContext,
 };
 use orders_domain::{AdjustStock, AuditEntry, CatalogProduct, CreateOrder, Order, Product};
 use std::sync::Arc;
 
-/// Merely groups APIKit-installed extensions; this extractor never authenticates
-/// a header, constructs a principal, or creates a fresh request deadline.
-pub struct RequestData {
-    pub principal: PrincipalContext,
-    pub operation: OperationContext,
-    pub trace: TraceContext,
+// Keep tenant and SQL metric policy explicit in the domain consumer.
+trait RequestDataExt {
+    fn tenant(&self) -> ApiResult<String>;
+    fn budget(&self, services: &Services) -> ApiResult<OperationBudget>;
 }
 
-impl<S: Send + Sync> FromRequestParts<S> for RequestData {
-    type Rejection = ApiError;
-    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
-        Ok(Self {
-            principal: parts
-                .extensions
-                .get::<PrincipalContext>()
-                .cloned()
-                .ok_or_else(ApiError::internal)?,
-            operation: parts
-                .extensions
-                .get::<OperationContext>()
-                .cloned()
-                .ok_or_else(ApiError::internal)?,
-            trace: parts
-                .extensions
-                .get::<TraceContext>()
-                .cloned()
-                .ok_or_else(ApiError::internal)?,
-        })
-    }
-}
-
-impl RequestData {
+impl RequestDataExt for AuthenticatedRequest {
     fn tenant(&self) -> ApiResult<String> {
         self.principal
             .tenant()
@@ -69,7 +38,7 @@ impl RequestData {
 
 pub async fn products(
     State(state): State<AppState>,
-    request: RequestData,
+    request: AuthenticatedRequest,
     ValidatedQuery(query): ValidatedQuery<ProductQuery>,
 ) -> ApiResult<Json<CursorPage<Product>>> {
     let services = state.require(&APPLICATION)?;
@@ -108,7 +77,7 @@ pub async fn products(
 
 pub async fn product(
     State(state): State<AppState>,
-    request: RequestData,
+    request: AuthenticatedRequest,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Product>> {
     let services = state.require(&APPLICATION)?;
@@ -122,7 +91,7 @@ pub async fn product(
 
 pub async fn catalog(
     State(state): State<AppState>,
-    request: RequestData,
+    request: AuthenticatedRequest,
     Path(id): Path<String>,
 ) -> ApiResult<Json<CatalogProduct>> {
     orders_domain::validate_id(&id).map_err(domain_error)?;
@@ -181,7 +150,7 @@ impl HeaderSpec for OrderKey {
 
 pub async fn create_order(
     State(state): State<AppState>,
-    request: RequestData,
+    request: AuthenticatedRequest,
     RequestHeader(key): RequestHeader<OrderKey>,
     Json(input): Json<CreateOrder>,
 ) -> ApiResult<(StatusCode, Json<Order>)> {
@@ -210,7 +179,7 @@ pub async fn create_order(
 
 pub async fn order(
     State(state): State<AppState>,
-    request: RequestData,
+    request: AuthenticatedRequest,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Order>> {
     let services = state.require(&APPLICATION)?;
@@ -224,7 +193,7 @@ pub async fn order(
 
 pub async fn orders(
     State(state): State<AppState>,
-    request: RequestData,
+    request: AuthenticatedRequest,
     ValidatedQuery(query): ValidatedQuery<PageParams>,
 ) -> ApiResult<Json<CursorPage<Order>>> {
     let services = state.require(&APPLICATION)?;
@@ -254,7 +223,7 @@ pub async fn orders(
 
 pub async fn adjust_stock(
     State(state): State<AppState>,
-    request: RequestData,
+    request: AuthenticatedRequest,
     Path(id): Path<String>,
     Json(input): Json<AdjustStock>,
 ) -> ApiResult<Json<Product>> {
@@ -280,7 +249,7 @@ pub async fn adjust_stock(
 
 pub async fn audit_log(
     State(state): State<AppState>,
-    request: RequestData,
+    request: AuthenticatedRequest,
     ValidatedQuery(query): ValidatedQuery<PageParams>,
 ) -> ApiResult<Json<CursorPage<AuditEntry>>> {
     let services = state.require(&APPLICATION)?;

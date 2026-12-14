@@ -4,11 +4,12 @@ This document describes the integrated code. Verification of a particular revisi
 
 The owner-approved next direction is [ADR 0035](adr/0035-product-evolution-and-data-flows.md).
 It permits replacing inadequate unpublished APIs while retaining the existing
-resource/request/connection/task ownership guarantees. Its module/context,
-binary-stream, compression and payload-encryption concepts are planned work,
-not additional implemented layers in this architecture. In particular, managed
-WebSocket binary application messages are currently rejected; ordinary HTTP
-body frames, storage ByteStream and native gRPC are distinct existing contracts.
+resource/request/connection/task ownership guarantees. E1's scoped identity
+reference and E2's optional HTTP bytes/binary WebSocket codec use those owners;
+compression and payload encryption remain planned. Ordinary HTTP body frames,
+storage ByteStream, textual SSE and native gRPC retain distinct contracts.
+The [#43–#45 integration record](INTEGRATION-PRS-43-44-45.md) separates source
+acceptance from verification of their combined candidate.
 
 ## Layers and public boundaries
 
@@ -160,6 +161,10 @@ All cleanup guarantees require a live Tokio runtime and cooperative async code. 
 
 ## Request path
 
+The [E2 HTTP byte candidate](E2-BYTE-STREAMS.md) uses the installed request
+operation and the existing response owner; it adds no stream scheduler.
+Its byte limits are logical payload limits, not process-memory guarantees.
+
 The same request coordinator owns admission, authorization, deadline/cancellation and response completion for each Axum method handler and the routing fallbacks. The selected policy/runtime is bound to the method router at construction; `MatchedPath` is used only for sanitized tracing. Axum remains responsible for path/method matching, HEAD, nesting and protocol routing behavior; APIKit does not implement a second router or resolve security policy from URL text. Built-in health routes and unmatched-path/method fallbacks use the application budget; only a matched endpoint adds its profile/endpoint budgets and access checks.
 
 ADR 0017 shares that private immutable runtime through `Arc<RequestRuntime>` so
@@ -263,6 +268,26 @@ Core owns typed settings, safe secret references and the dependency-operation ma
 Core identity types carry exact issuer/subject, validated tenant, bounded role/permission claims and credential lifetime without HTTP or credential-verifier dependencies. Facade Authenticator verifies credentials under the same OperationContext; runtime discards earlier principal extensions, enforces declared Access and typed policies, calls the backward-compatible Authorizer hook if configured, and checks completion before handler dispatch. Public/legacy-only paths do not synthesize principals. API-key secrets use the existing provider contract; optional JWT uses jsonwebtoken/RustCrypto, and optional OIDC adds bounded request-owned managed HTTP discovery/key refresh with hard TTL/cooldown and no background worker. Object policies require authoritative application-loaded ResourceContext; route registration rejects object rules that cannot be evaluated before domain lookup.
 
 OpenAPI resolves the actual registered verifier and rejects incompatible credential declarations; a generic bearer declaration can resolve to the actual OIDC metadata. Fixed tenant identities stay private. Tower CORS is enabled only by explicit bounded allowlists and stays outside preflight dispatch; actual requests still follow the verified lifecycle. The same verified principal now supplies canonical traffic scope and redacted audit actor identity; cache/replay/304 stay behind authorization and delayed lifetime checks. See [AUTHENTICATION](AUTHENTICATION.md) and [ADR 0011](adr/0011-authentication-authorization.md) for consumer contracts, compatibility and limits.
+
+The E1 reference binds a session verifier through `Api::authenticator_resource`:
+offline checks validate its existing typed resource key, while startup binds that
+same managed Arc and checks scheme/CSRF/context capability before serving. A
+failure takes the ordinary awaited cleanup path. There is no second pool, global
+cell or lifecycle. An opt-in combined verification returns a principal and one
+sealed optional typed request payload; policy checks precede attachment.
+`AuthenticatedContext<T>` and `AuthenticatedRequest` read existing extensions
+without I/O, renewing no deadline and replacing no managed extension. Ordinary
+authenticators retain their existing path without that payload allocation.
+
+The same registry describes cookie security, required CSRF/header contracts,
+bodyless redirects and protocol transitions. A transition GET is excluded from
+generic read-only tools; a real isolated browser/provider driver owns its flow.
+Private/no-store finalization also covers failures and deadlines. The concrete
+14-operation [reference](../examples/identity-workflow/README.md) persists local
+session/membership authority in PostgreSQL, retains uncertain refresh outcomes
+and stages profile events in the existing outbox transaction. Its separate
+[acceptance record](E1-IDENTITY-EXECUTION.md) does not extend REST revocation claims
+to already-open streams or turn a startup JWKS snapshot into live key rotation.
 ## Observability, audit and outbound ownership (ADR 0013)
 
 Core owns typed metrics/trace/audit contracts without an HTTP dependency. The facade binds request metric handles during router construction, before resource I/O; request guards account exactly once through rejection, timeout or future drop. SQL helpers, CacheAside/HttpCache and ResilienceManager explicitly bind those observation handles; traffic uses static route/policy bindings and no identity labels. Prometheus is a read-only renderer; OpenTelemetry accepts application-owned native API meters/tracers. No exporter, background sampler or public diagnostics endpoint is installed.
@@ -395,3 +420,23 @@ cleanup through an owned HTTP/2 loopback connection. Native gRPC status remains
 distinct from HTTP status in reports. `tonic-prost-build` generates Rust source;
 APIKit does not implement a protocol engine, separate lifecycle or SDK compiler.
 See [GRPC](GRPC.md) and [ADR 0023](adr/0023-grpc-transport.md).
+
+## Managed byte composition (E2)
+
+The optional HTTP byte path uses the canonical route Contract and the existing
+request coordinator. After verified auth/authz, one shared ByteCapacity admits
+the full declared request/response buffer windows and transfer slots against
+global and issuer-qualified tenant budgets. Directional native body wrappers
+reserve before polling and couple compact Bytes ownership to those windows.
+The installed OperationContext remains authoritative even for a native request
+Body that escapes its handler. ManagedBody alone owns response completion and
+the original lease; no detached stream worker or second runtime exists.
+
+Schema validation recognizes only declared managed byte success responses and
+still validates ordinary problem envelopes. Configuration rejects replay/cache
+policies and conflicting representation metadata. The existing realtime owner
+adds explicit JSON/opaque-binary codecs and a separate shared connection/byte
+pool. Native HTTP chunks, WebSocket messages, textual SSE and protobuf/gRPC
+remain distinct framing contracts. Logical quotas are not OS/native/allocator
+RSS bounds. [E2](E2-BYTE-STREAMS.md) specifies exact ownership, slow-peer limits,
+identity lifetime and future transform boundaries.

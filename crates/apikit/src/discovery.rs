@@ -124,7 +124,15 @@ fn configuration_diagnostic(message: &str) -> Diagnostic {
     if let Some(code) = message.strip_prefix("plugins: ") {
         return plugin_diagnostic(code);
     }
-    let (code, detail, contract, fix) = if message.starts_with("invalid outbox")
+    let (code, detail, contract, fix) = if message.contains("byte stream")
+        || message.contains("byte contract")
+        || message.contains("HTTP byte")
+        || message.contains("byte capacity")
+        || message.contains("upload/download working windows")
+        || message.starts_with("protected byte")
+    {
+        ("AK_BYTE_STREAM_CONTRACT", "The byte stream contract or its composition is invalid.", "docs/E2-BYTE-STREAMS.md", "Enable byte-streams, configure byte capacity and finite byte/chunk/buffer bounds, and declare opaque request/response contracts. Keep JSON schemas on JSON representations; remove incompatible body aggregation, HTTP caching or idempotency from this stream route.")
+    } else if message.starts_with("invalid outbox")
         || message.starts_with("outbox storage")
         || message.starts_with("outbox resource")
     {
@@ -294,6 +302,7 @@ pub fn features() -> Vec<Value> {
         "auth-api-key",
         "auth-jwt",
         "auth-oidc",
+        "byte-streams",
         "cache",
         "cache-layered",
         "cache-memory",
@@ -366,6 +375,15 @@ pub(crate) fn schemas(document: &Value) -> Vec<Value> {
                     }
                     if let Some(responses) = operation.get("responses").and_then(Value::as_object) {
                         for (status, response) in responses {
+                            if let Some(headers) =
+                                response.get("headers").and_then(Value::as_object)
+                            {
+                                for (name, value) in headers {
+                                    if let Some(schema) = value.get("schema") {
+                                        result.push(json!({"location": format!("{base}/responses/{status}/headers/{}/schema", token(name)), "kind": "response_header", "schema": schema}));
+                                    }
+                                }
+                            }
                             if let Some(content) =
                                 response.get("content").and_then(Value::as_object)
                             {

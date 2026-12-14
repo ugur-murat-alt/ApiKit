@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "campaign": "q1-after-42-2026-12-13-v2",
+  "declared_at_utc": "2026-12-13T20:47:37Z",
+  "reason": "Add an ordinary loaded CPU/RSS observation for compiled-but-unused features alongside startup/idle. Declared before any repeated v2 ordinary HTTP measurements. The existing fixture and evaluators remain unchanged.",
+  "scenario": "/json, 0 resources; active=false; metrics=false",
+  "trials": 6,
+  "seconds": 5,
+  "warmup_seconds": 2,
+  "concurrency": 16,
+  "client_workers": 2,
+  "variants": [
+    "entry-default",
+    "final-default",
+    "entry-all-matched",
+    "final-all"
+  ],
+  "confidence": "Existing paired bootstrap, 10000 resamples, seed1729, 95% interval; no outlier removal or selective retry.",
+  "scope": "Only this loaded public scenario represents all-compiled-but-unused features. No all-scenario or direct-Axum acceptance is inferred from an all/default pair.",
+  "source_identity_note": "The local prepared product commit146186ca and connected-GitHub commitdf6272d8 have exactly the same full tree4c7b0036 and per-file product digest15d2081c. Original build metadata is retained, including its original revision. Existing comparison-lane classifications are not rewritten."
+}

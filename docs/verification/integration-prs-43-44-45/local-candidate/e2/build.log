@@ -1,0 +1,49 @@
+    Blocking waiting for file lock on build directory
+   Compiling syn v2.0.119
+   Compiling tokio v1.54.1
+   Compiling futures-util v0.3.34
+   Compiling tracing-attributes v0.1.31
+   Compiling typenum v1.20.1
+   Compiling tracing v0.1.44
+   Compiling zeroize v1.9.2
+   Compiling tokio-util v0.7.20
+   Compiling generic-array v0.14.7
+   Compiling block-buffer v0.10.4
+   Compiling crypto-common v0.1.7
+   Compiling digest v0.10.7
+   Compiling getrandom v0.4.4
+   Compiling h2 v0.4.21
+   Compiling rustls-pki-types v1.16.0
+   Compiling futures-channel v0.3.34
+   Compiling subtle v2.6.1
+   Compiling ahash v0.8.16
+   Compiling rustls-webpki v0.103.17
+   Compiling tower v0.5.3
+   Compiling sha1 v0.10.7
+   Compiling tungstenite v0.29.0
+   Compiling rustls v0.23.48
+   Compiling hyper v1.13.1
+   Compiling hyper-util v0.1.21
+   Compiling referencing v0.65.0
+   Compiling jsonschema-value v0.65.0
+   Compiling tower-http v0.6.11
+   Compiling axum-core v0.5.6
+   Compiling tokio-rustls v0.26.6
+   Compiling tokio-tungstenite v0.29.0
+   Compiling strum_macros v0.28.0
+   Compiling webpki-roots v1.0.12
+   Compiling sha2 v0.10.9
+   Compiling axum v0.8.9
+   Compiling strum v0.28.0
+   Compiling apikit-core v0.3.0 (/workspace/scratch/1553654ecf39/preflight-checkout/crates/apikit-core)
+   Compiling hyper-rustls v0.27.10
+   Compiling apikit-macros v0.3.0 (/workspace/scratch/1553654ecf39/preflight-checkout/crates/apikit-macros)
+   Compiling jsonschema-graph v0.65.0
+   Compiling uuid v1.29.3
+   Compiling tracing-subscriber v0.3.23
+   Compiling jsonschema v0.65.0
+   Compiling apikit v0.3.0 (/workspace/scratch/1553654ecf39/preflight-checkout/crates/apikit)
+   Compiling reqwest v0.12.28
+   Compiling quickstart v0.3.0 (/workspace/scratch/1553654ecf39/preflight-checkout/examples/quickstart)
+   Compiling apikit-cli v0.3.0 (/workspace/scratch/1553654ecf39/preflight-checkout/crates/apikit-cli)
+    Finished `dev` profile [unoptimized] target(s) in 46.05s

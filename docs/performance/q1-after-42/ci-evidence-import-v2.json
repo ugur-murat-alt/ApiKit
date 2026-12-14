@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "recorded_at_utc": "2026-12-13T21:07:03Z",
+  "scope": "Import the standing workflow public/active/all-unused cohorts for this exact product commit, separately from the local v2 campaign. No additional CI measurement rerun is requested.",
+  "workflow_run_id": 49161212074,
+  "product_commit": "df6272d8c067d55b8f639041c73cde991a88ea95",
+  "artifact_name_suffix_is_workflow_merge_sha": "32b37d67ef5fd36fbd91f108d2e754ec81714b75",
+  "source_verification_required": "Open each build.json; verify actual source revisions, product per-file digests, native/control roles, locks, compiler, settings, complete trials, parity and failed attempts. Artifact names alone are not source proof.",
+  "selection_timing": "The local public cohort is already complete. No numerical result from these CI artifacts has been read. These public/active/all-unused scopes mirror the requested Q1 lanes and the standing workflow; every selected result, including misses and uncertainty, will be retained.",
+  "host_policy": "No cross-host pooling, no replacement of local outcomes, no acceptance from a green job alone. Archive downloads and unpacking occur after the local timed campaign.",
+  "artifacts": [
+    {
+      "lane": "public",
+      "id": 16695959483,
+      "filename": "performance-paired-32b37d67ef5fd36fbd91f108d2e754ec81714b75.zip",
+      "bytes": 194589307,
+      "sha256": "50db7dd8a9b02f1773a34ba91d5f84e01c3629b623d4a273d29523e75be7c632",
+      "declared_trials": 9
+    },
+    {
+      "lane": "active",
+      "id": 16697115838,
+      "filename": "performance-active-32b37d67ef5fd36fbd91f108d2e754ec81714b75.zip",
+      "bytes": 158684030,
+      "sha256": "042a10bd04c79921120c7d0d12afe1380f54ee828a963d1a5bf5e148321b4fa3",
+      "declared_trials": 9
+    },
+    {
+      "lane": "all-unused",
+      "id": 16696547086,
+      "filename": "performance-feature-all-32b37d67ef5fd36fbd91f108d2e754ec81714b75.zip",
+      "bytes": 85432556,
+      "sha256": "fe8853fd744f8fa8a8beeb490239a07814f8c1dea3bcaf32203671bea3022ad2",
+      "declared_trials": 8
+    }
+  ]
+}

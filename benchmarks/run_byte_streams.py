@@ -1,0 +1,345 @@
+#!/usr/bin/env python3
+"""Owned loopback E2 native/APIKit observations; timing and DHAT are separate.
+
+Requires Python websockets 16 (native maintained client) for the WS lane.
+Every response is consumed and checked; missing/failed work is never a pass.
+Only the child binary's printed loopback address can become a load target.
+"""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import contextlib
+from datetime import datetime, timezone
+import hashlib
+import http.client
+import importlib.metadata
+import json
+import os
+from pathlib import Path
+import platform
+import selectors
+import shutil
+import signal
+import statistics
+import subprocess
+import threading
+import time
+
+from build import product_provenance
+from profile_storage_allocations import validated_dhat
+
+
+def save(path, value):
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(json.dumps(value, indent=2, allow_nan=False) + "\n")
+    temporary.replace(path)
+
+
+def percentile(values, fraction):
+    ordered = sorted(values)
+    return ordered[max(0, min(len(ordered) - 1, int(len(ordered) * fraction + .999999) - 1))]
+
+
+def usage(pid):
+    root = Path(f"/proc/{pid}")
+    stat = (root / "stat").read_text().rsplit(")", 1)[1].split()
+    values = {}
+    for line in (root / "status").read_text().splitlines():
+        field = line.split()
+        if field[0] in ("VmRSS:", "VmHWM:"):
+            values[field[0][:-1]] = int(field[1]) * 1024
+    return {"cpu_ticks": int(stat[11]) + int(stat[12]), "rss_bytes": values["VmRSS"],
+            "high_water_rss_bytes": values["VmHWM"],
+            "threads": len(list((root / "task").iterdir())),
+            "file_descriptors": len(list((root / "fd").iterdir()))}
+
+
+class Sampler:
+    def __init__(self, pid):
+        self.pid, self.samples, self.stopped = pid, [], threading.Event()
+        self.thread = threading.Thread(target=self.run, daemon=True)
+
+    def run(self):
+        while not self.stopped.is_set():
+            try:
+                self.samples.append({"at": time.monotonic(), **usage(self.pid)})
+            except FileNotFoundError:
+                break
+            self.stopped.wait(.025)
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *_):
+        self.stopped.set()
+        self.thread.join(timeout=2)
+        if self.thread.is_alive():
+            raise RuntimeError("memory sampler did not stop")
+
+
+@contextlib.contextmanager
+def server(binary, variant, directory, affinity, valgrind=None):
+    directory.mkdir(parents=True, exist_ok=False)
+    prefix = [] if valgrind is None else [str(valgrind), "--tool=dhat", "--error-exitcode=97",
+        f"--dhat-out-file={directory / 'dhat.json'}"]
+    debug_root = os.environ.get("APIKIT_VALGRIND_DEBUG")
+    if valgrind is not None and debug_root:
+        prefix.append(f"--extra-debuginfo-path={debug_root}")
+    taskset = shutil.which("taskset")
+    if taskset is None:
+        raise RuntimeError("taskset is required to apply server affinity before exec")
+    command = [taskset, "--cpu-list", ",".join(map(str, affinity)),
+        *prefix, str(binary), variant, "127.0.0.1:0"]
+    save(directory / "command.json", command)
+    with (directory / "stderr.log").open("w") as stderr:
+        started = time.monotonic()
+        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=stderr, text=True,
+            start_new_session=True, env={**os.environ, "RUST_LOG": "off"})
+        try:
+            with selectors.DefaultSelector() as selector:
+                selector.register(process.stdout, selectors.EVENT_READ)
+                if not selector.select(60):
+                    raise TimeoutError("owned benchmark server did not announce its listener")
+                line = process.stdout.readline().strip()
+            (directory / "stdout.log").write_text(line + "\n")
+            if not line.startswith("LISTEN 127.0.0.1:") or process.poll() is not None:
+                raise RuntimeError(f"invalid server startup; see {directory}")
+            port = int(line.rsplit(":", 1)[1])
+            if not 1 <= port <= 65535:
+                raise RuntimeError("invalid owned listener port")
+            thread_masks = {thread.name: sorted(os.sched_getaffinity(int(thread.name)))
+                for thread in Path(f"/proc/{process.pid}/task").iterdir()}
+            save(directory / "thread-affinity.json", thread_masks)
+            if not thread_masks or any(mask != sorted(affinity) for mask in thread_masks.values()):
+                raise RuntimeError("native worker affinity differs from the declared server CPUs")
+            yield process, port, time.monotonic() - started
+        finally:
+            if process.poll() is None:
+                process.send_signal(signal.SIGINT)
+            try:
+                process.wait(timeout=30 if valgrind else 5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
+                raise RuntimeError("owned benchmark server exceeded shutdown bound")
+            if process.returncode != 0:
+                raise RuntimeError(f"owned benchmark server exited {process.returncode}; see {directory}")
+
+
+def http_worker(port, kind, size, count, barrier, warmup):
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+    payload = b"Z" * size
+    expected = hashlib.sha256(payload).digest() if kind == "upload" else payload
+    timings, first_byte, connection_first = [], [], []
+
+    def one(measured):
+        started = time.perf_counter_ns()
+        if kind == "upload":
+            # Deliberately unknown length; HTTP native framing is from stdlib.
+            chunks = (payload[index:index + 65536] for index in range(0, size, 65536))
+            connection.request("POST", "/upload", body=chunks,
+                headers={"Content-Type": "application/octet-stream"}, encode_chunked=True)
+        else:
+            connection.request("GET", f"/{kind}/{size}")
+        response = connection.getresponse()
+        if response.status != 200 or response.getheader("Content-Type") != "application/octet-stream":
+            raise AssertionError(f"HTTP byte contract rejected: {response.status}")
+        first = response.read(1)
+        first_ns = time.perf_counter_ns() - started
+        body = first + response.read(len(expected))
+        if response.read(1) or body != expected:
+            raise AssertionError("HTTP byte payload length/digest mismatch")
+        if kind == "known" and response.getheader("Content-Length") != str(size):
+            raise AssertionError("known length is not represented by native Content-Length")
+        if kind == "unknown" and response.getheader("Content-Length") is not None:
+            raise AssertionError("unknown producer was collected into a known-length body")
+        if measured:
+            timings.append((time.perf_counter_ns() - started) / 1e6)
+            first_byte.append(first_ns / 1e6)
+
+    try:
+        for _ in range(warmup):
+            one(False)
+        barrier.wait(timeout=30)
+        for _ in range(count):
+            one(True)
+        connection_first = first_byte[:1]
+        return timings, first_byte, connection_first
+    finally:
+        connection.close()
+
+
+def ws_worker(port, _kind, size, count, barrier, warmup):
+    from websockets.sync.client import connect
+    payload = b"Z" * size
+    timings, first_message = [], []
+    with connect(f"ws://127.0.0.1:{port}/echo", compression=None, proxy=None,
+                 open_timeout=30, close_timeout=5, max_size=65536) as connection:
+        for _ in range(warmup):
+            connection.send(payload)
+            if connection.recv(timeout=30) != payload:
+                raise AssertionError("WS warmup mismatch")
+        barrier.wait(timeout=30)
+        for index in range(count):
+            start = time.perf_counter_ns()
+            connection.send(payload)
+            if connection.recv(timeout=30) != payload:
+                raise AssertionError("WS message mismatch")
+            elapsed = (time.perf_counter_ns() - start) / 1e6
+            timings.append(elapsed)
+            if index == 0:
+                first_message.append(elapsed)
+    return timings, timings, first_message
+
+
+def workload(process, port, kind, size, count, concurrency, warmup=8):
+    barrier = threading.Barrier(concurrency + 1)
+    worker = ws_worker if kind == "websocket" else http_worker
+    with ThreadPoolExecutor(max_workers=concurrency) as executor, Sampler(process.pid) as sampler:
+        futures = [executor.submit(worker, port, kind, size, count // concurrency, barrier, warmup)
+                   for _ in range(concurrency)]
+        # Wait until all clients finished warmup, before sampling CPU/start.
+        deadline = time.monotonic() + 60
+        while barrier.n_waiting < concurrency:
+            for future in futures:
+                if future.done():
+                    future.result()  # fail immediately instead of hiding failed warmup
+            if time.monotonic() > deadline:
+                barrier.abort()
+                raise TimeoutError("client warmup did not complete")
+            time.sleep(.002)
+        before = usage(process.pid)
+        started = time.monotonic()
+        barrier.wait(timeout=5)
+        results = [future.result(timeout=120) for future in futures]
+        elapsed = time.monotonic() - started
+        after = usage(process.pid)
+    latencies = [sample for row in results for sample in row[0]]
+    first = [sample for row in results for sample in row[1]]
+    initial = [sample for row in results for sample in row[2]]
+    if len(latencies) != count:
+        raise AssertionError("incomplete workload")
+    time.sleep(.25)
+    post = usage(process.pid)
+    cpu_seconds = (after["cpu_ticks"] - before["cpu_ticks"]) / os.sysconf("SC_CLK_TCK")
+    mib = size * count / (1024 * 1024)
+    return {"kind": kind, "payload_bytes": size, "completed": count, "failures": 0,
+        "concurrency": concurrency, "warmup_per_connection": warmup, "elapsed_seconds": elapsed,
+        "payload_mib_per_second": mib / elapsed, "operations_per_second": count / elapsed,
+        "latency_ms": {"median": statistics.median(latencies), "p99": percentile(latencies, .99)},
+        "first_byte_or_message_ms": {"median": statistics.median(first), "p99": percentile(first, .99)},
+        "first_operation_per_connection_ms": initial,
+        "server_cpu_seconds": cpu_seconds, "server_cpu_ns_per_payload_byte": cpu_seconds * 1e9 / (size * count),
+        "before": before, "after": after, "post_load": post,
+        "peak_sampled_rss_bytes": max([before["rss_bytes"], after["rss_bytes"],
+                                      *[sample["rss_bytes"] for sample in sampler.samples]]),
+        "latency_samples_ms": latencies, "first_byte_or_message_samples_ms": first}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--binary", type=Path, required=True)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--trials", type=int, default=3)
+    parser.add_argument("--requests", type=int, default=256)
+    parser.add_argument("--concurrency", type=int, default=4)
+    parser.add_argument("--valgrind", type=Path)
+    parser.add_argument("--allocation-count", type=int, default=32)
+    args = parser.parse_args()
+    if platform.system() != "Linux" or not 1 <= args.trials <= 10 or not 1 <= args.concurrency <= 8:
+        parser.error("Linux; 1..10 trials and 1..8 concurrent clients required")
+    if not 16 <= args.requests <= 10000 or args.requests % args.concurrency:
+        parser.error("16..10000 requests divisible by concurrency required")
+    if not 8 <= args.allocation_count <= 512:
+        parser.error("8..512 allocation operations required")
+    out = args.out.resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    if any(out.iterdir()):
+        parser.error("output must be empty; failed evidence is retained")
+    binary = args.binary.resolve(strict=True)
+    root = Path(__file__).resolve().parent.parent
+    allowed = sorted(os.sched_getaffinity(0))
+    server_cpus = allowed[:2]
+    client_cpus = allowed[2:4] if len(allowed) >= 4 else allowed
+    os.sched_setaffinity(0, client_cpus)
+    report = {"schema_version": 1, "contract": "apikit-e2-byte-observation-v1", "complete": False,
+        "started_at_utc": datetime.now(timezone.utc).isoformat(),
+        "campaign": {"trials": args.trials, "requests_per_scenario": args.requests,
+            "concurrency": args.concurrency, "allocation_count": args.allocation_count,
+            "allocation_profiler": str(args.valgrind) if args.valgrind else None},
+        "environment": {"platform": platform.platform(), "cpu_ticks_per_second": os.sysconf("SC_CLK_TCK"),
+            "server_cpu_affinity": server_cpus, "client_cpu_affinity": client_cpus,
+            "websockets_version": importlib.metadata.version("websockets"),
+            "rustc": subprocess.check_output(["rustc", "-Vv"], text=True),
+            "git_head": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()},
+        "provenance": {"binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
+            "runner_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+            "example_sha256": hashlib.sha256((root / "examples/quickstart/examples/byte_streams_bench.rs").read_bytes()).hexdigest(),
+            **product_provenance(root / "benchmarks")},
+        "limitations": ["Shared host loopback, not a dedicated deployment or product-threshold acceptance.",
+            "Active comparison uses one release executable with two explicit native/APIKit configurations; it cannot compare feature-disabled binary RSS.",
+            "Public deterministic payload/echo profile; authorized identity and failure acceptance is separate.",
+            "Payload throughput counts useful one-way payload bytes; WS echoes incur both inbound and outbound traffic, HTTP framing excluded.",
+            "WS first-message latency is complete native application message delivery; it is not first wire octet.",
+            "Server CPU ticks are finite-resolution; client process CPU is excluded. Instrumented DHAT times are not latency evidence.",
+            "RSS includes allocator/native/OS mappings; logical byte pools are not an RSS limit."],
+        "runs": [], "allocations": [], "comparisons": []}
+    path = out / "results.json"
+    save(path, report)
+    workloads = [(kind, size) for kind in ("known", "unknown", "upload") for size in (65536, 1048576)]
+    workloads += [("websocket", size) for size in (4096, 65536)]
+    try:
+        for trial in range(args.trials):
+            variants = ("native", "apikit") if trial % 2 == 0 else ("apikit", "native")
+            for kind, size in workloads:
+                for variant in variants:
+                    directory = out / f"t{trial}-{variant}-{kind}-{size}"
+                    with server(binary, variant, directory, server_cpus) as (process, port, startup):
+                        row = workload(process, port, kind, size, args.requests, args.concurrency)
+                        row.update(variant=variant, trial=trial, startup_seconds=startup)
+                        report["runs"].append(row)
+                    save(path, report)
+        for kind, size in workloads:
+            rows = [r for r in report["runs"] if r["kind"] == kind and r["payload_bytes"] == size]
+            medians = {variant: {key: statistics.median([r[key] for r in rows if r["variant"] == variant])
+                for key in ("payload_mib_per_second", "server_cpu_ns_per_payload_byte", "peak_sampled_rss_bytes")}
+                for variant in ("native", "apikit")}
+            for variant in medians:
+                values = [r for r in rows if r["variant"] == variant]
+                medians[variant]["p99_latency_ms"] = statistics.median(r["latency_ms"]["p99"] for r in values)
+                medians[variant]["p99_first_byte_or_message_ms"] = statistics.median(r["first_byte_or_message_ms"]["p99"] for r in values)
+            effects = {key: (medians["apikit"][key] / value - 1) * 100 if value else None
+                       for key, value in medians["native"].items()}
+            report["comparisons"].append({"kind": kind, "payload_bytes": size, "medians": medians,
+                                           "apikit_change_percent": effects})
+        save(path, report)
+        if args.valgrind:
+            for kind, size in [("unknown", 65536), ("upload", 65536), ("websocket", 4096)]:
+                for variant in ("native", "apikit"):
+                    points = []
+                    for count in (args.allocation_count, 2 * args.allocation_count):
+                        directory = out / f"dhat-{variant}-{kind}-{count}"
+                        with server(binary, variant, directory, server_cpus, args.valgrind) as (process, port, _):
+                            observed = workload(process, port, kind, size, count, 1, warmup=4)
+                        totals, _ = validated_dhat(directory / "dhat.json")
+                        points.append({"completed": observed["completed"], "count": count, **totals,
+                            "dhat_sha256": hashlib.sha256((directory / "dhat.json").read_bytes()).hexdigest()})
+                        save(directory / "accounting.json", points[-1])
+                    slope = {key: (points[1][key] - points[0][key]) / args.allocation_count
+                             for key in ("allocation_blocks", "allocated_bytes")}
+                    if any(value <= 0 for value in slope.values()):
+                        raise AssertionError("nonpositive DHAT allocation slope; retained failed pair")
+                    report["allocations"].append({"variant": variant, "kind": kind, "payload_bytes": size,
+                        "warmup": 4, "points": points, "per_operation": slope})
+                    save(path, report)
+        report["complete"] = True
+    except BaseException as error:
+        report["error"] = f"{type(error).__name__}: {error}"
+        raise
+    finally:
+        report["finished_at_utc"] = datetime.now(timezone.utc).isoformat()
+        save(path, report)
+
+
+if __name__ == "__main__":
+    main()

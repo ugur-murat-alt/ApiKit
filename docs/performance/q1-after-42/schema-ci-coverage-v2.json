@@ -1,0 +1,241 @@
+{
+  "schema_version": 1,
+  "product_commit": "df6272d8c067d55b8f639041c73cde991a88ea95",
+  "run_id": 49161212049,
+  "job_id": 151230466273,
+  "job_url": "https://github.com/ugur-murat-alt/ApiKit/actions/runs/49161212049/job/151230466273",
+  "command": "cargo test --locked --workspace --all-targets --all-features",
+  "raw_log": "verification/product-ci-linux-verify.log",
+  "raw_log_sha256": "0d9594cc3277dbfb60c6eb960077f0868a29b3fd98eaae4be32b63da7b4869b0",
+  "relevant_test_results": [
+    {
+      "test": "optional_json_presence_rules_and_head_preserve_native_semantics",
+      "status": "passed",
+      "matches": [
+        {
+          "line_number": 3481,
+          "line": "2026-12-13T20:50:09.2185858Z test optional_json_presence_rules_and_head_preserve_native_semantics ... ok"
+        }
+      ]
+    },
+    {
+      "test": "authorization_precedes_body_inspection",
+      "status": "passed",
+      "matches": [
+        {
+          "line_number": 3474,
+          "line": "2026-12-13T20:50:09.2110268Z test authorization_precedes_body_inspection ... ok"
+        }
+      ]
+    },
+    {
+      "test": "request_and_response_reads_consume_the_existing_deadline",
+      "status": "passed",
+      "matches": [
+        {
+          "line_number": 3478,
+          "line": "2026-12-13T20:50:09.2166037Z test request_and_response_reads_consume_the_existing_deadline ... ok"
+        }
+      ]
+    },
+    {
+      "test": "schema_compatible_cache_hits_head_and_304_still_require_fresh_authentication",
+      "status": "passed",
+      "matches": [
+        {
+          "line_number": 3504,
+          "line": "2026-12-13T20:50:09.8729617Z test schema_compatible_cache_hits_head_and_304_still_require_fresh_authentication ... ok"
+        }
+      ]
+    },
+    {
+      "test": "deferred_expiry::schema_reads_recheck_credential_expiry_before_dispatch_and_response_return",
+      "status": "passed",
+      "matches": [
+        {
+          "line_number": 2620,
+          "line": "2026-12-13T20:48:35.2289341Z test deferred_expiry::schema_reads_recheck_credential_expiry_before_dispatch_and_response_return ... ok"
+        }
+      ]
+    }
+  ],
+  "other_ignored_test_lines": [
+    {
+      "line_number": 1007,
+      "line": "2026-12-13T20:44:24.4091104Z test sustained_load_drops_every_body_and_returns_all_capacity_before_resource_stop ... ignored, owned load/cancellation soak (20 seconds by default); explicitly run by lifecycle-soak CI"
+    },
+    {
+      "line_number": 2445,
+      "line": "2026-12-13T20:48:32.8457142Z test integrations::redis::tests::redis_service_isolation_expiry_and_disconnect_recovery ... ignored, requires explicitly provisioned isolated Redis or Valkey service"
+    },
+    {
+      "line_number": 2446,
+      "line": "2026-12-13T20:48:32.8458380Z test integrations::redis::tests::redis_service_layered_cache_consistency ... ignored, requires explicitly provisioned isolated Redis or Valkey service"
+    },
+    {
+      "line_number": 2447,
+      "line": "2026-12-13T20:48:32.8465388Z test integrations::redis_coordination::tests::redis_service_coordination_atomic_claim_capacity_and_expiry ... ignored, requires explicitly provisioned isolated Redis or Valkey service"
+    },
+    {
+      "line_number": 2448,
+      "line": "2026-12-13T20:48:32.8468224Z test integrations::redis_coordination::tests::redis_service_idempotency_replay_uncertainty_and_tenant_isolation ... ignored, requires explicitly provisioned isolated Redis or Valkey service"
+    },
+    {
+      "line_number": 2449,
+      "line": "2026-12-13T20:48:32.8471614Z test integrations::redis_coordination::tests::redis_service_rate_quota_is_shared_across_independent_handles ... ignored, requires explicitly provisioned isolated Redis or Valkey service"
+    },
+    {
+      "line_number": 2454,
+      "line": "2026-12-13T20:48:32.8494582Z test integrations::sql::postgres_service_smoke ... ignored, requires explicitly provisioned isolated PostgreSQL service"
+    },
+    {
+      "line_number": 2699,
+      "line": "2026-12-13T20:48:35.5094537Z test mysql_service_transaction ... ignored, requires explicitly provisioned isolated MySQL service"
+    },
+    {
+      "line_number": 2700,
+      "line": "2026-12-13T20:48:35.5096830Z test postgres_service_transaction ... ignored, requires explicitly provisioned isolated PostgreSQL service"
+    },
+    {
+      "line_number": 2829,
+      "line": "2026-12-13T20:48:38.4004461Z test owned_https_identity_rotation_and_revocation ... ignored, requires scripts/run-identity-rotation-tests.py --allow-write and its owned HTTPS issuer"
+    },
+    {
+      "line_number": 2879,
+      "line": "2026-12-13T20:48:40.0189337Z test sustained_load_drops_every_body_and_returns_all_capacity_before_resource_stop ... ignored, owned load/cancellation soak (20 seconds by default); explicitly run by lifecycle-soak CI"
+    },
+    {
+      "line_number": 3199,
+      "line": "2026-12-13T20:50:08.1554330Z test real_s3_input_failure_cancellation_and_dropped_upload_cleanup ... ignored, requires the explicitly opted-in, disposable S3 service fixture runner"
+    },
+    {
+      "line_number": 3200,
+      "line": "2026-12-13T20:50:08.1555054Z test real_s3_process_death_boundary ... ignored, requires the process-death controller in run-object-storage-tests.py"
+    },
+    {
+      "line_number": 3201,
+      "line": "2026-12-13T20:50:08.1555733Z test real_s3_streaming_metadata_pagination_tenant_and_presigned_download ... ignored, requires the explicitly opted-in, disposable S3 service fixture runner"
+    },
+    {
+      "line_number": 3202,
+      "line": "2026-12-13T20:50:08.1556896Z test real_s3_zero_byte_put_and_download_drop_release_capacity ... ignored, requires the explicitly opted-in, disposable S3 service fixture runner"
+    },
+    {
+      "line_number": 3238,
+      "line": "2026-12-13T20:50:08.2439878Z test postgres_outbox_business_and_event_share_commit_and_rollback ... ignored, requires explicitly provisioned isolated PostgreSQL service"
+    },
+    {
+      "line_number": 3239,
+      "line": "2026-12-13T20:50:08.2441064Z test postgres_outbox_cancelled_operations_do_not_claim_or_stage_work ... ignored, requires explicitly provisioned isolated PostgreSQL service"
+    },
+    {
+      "line_number": 3240,
+      "line": "2026-12-13T20:50:08.2441737Z test postgres_outbox_concurrent_claims_are_disjoint_and_bounded ... ignored, requires explicitly provisioned isolated PostgreSQL service"
+    },
+    {
+      "line_number": 3241,
+      "line": "2026-12-13T20:50:08.2442436Z test postgres_outbox_concurrent_staging_cannot_overrun_namespace_quota ... ignored, requires explicitly provisioned isolated PostgreSQL service"
+    },
+    {
+      "line_number": 3242,
+      "line": "2026-12-13T20:50:08.2443166Z test postgres_outbox_duplicate_is_immutable_and_capacity_is_transactional ... ignored, requires explicitly provisioned isolated PostgreSQL service"
+    },
+    {
+      "line_number": 3243,
+      "line": "2026-12-13T20:50:08.2443935Z test postgres_outbox_existing_transaction_owner_preserves_domain_and_unknown_commit_errors ... ignored, requires explicitly provisioned isolated PostgreSQL service"
+    },
+    {
+      "line_number": 3244,
+      "line": "2026-12-13T20:50:08.2444720Z test postgres_outbox_expiry_while_waiting_for_row_lock_cannot_renew_or_settle ... ignored, requires explicitly provisioned isolated PostgreSQL service"
+    },
+    {
+      "line_number": 3245,
+      "line": "2026-12-13T20:50:08.2445626Z test postgres_outbox_namespace_isolation_and_payload_free_observation ... ignored, requires explicitly provisioned isolated PostgreSQL service"
+    },
+    {
+      "line_number": 3246,
+      "line": "2026-12-13T20:50:08.2446641Z test postgres_outbox_quota_write_failure_rolls_back_business_and_event ... ignored, requires explicitly provisioned isolated PostgreSQL service"
+    },
+    {
+      "line_number": 3247,
+      "line": "2026-12-13T20:50:08.2447762Z test postgres_outbox_restart_recovers_expired_lease_and_fences_old_owner ... ignored, requires explicitly provisioned isolated PostgreSQL service"
+    },
+    {
+      "line_number": 3248,
+      "line": "2026-12-13T20:50:08.2448694Z test postgres_outbox_retention_is_explicit_bounded_and_keeps_unresolved_records ... ignored, requires explicitly provisioned isolated PostgreSQL service"
+    },
+    {
+      "line_number": 3249,
+      "line": "2026-12-13T20:50:08.2449632Z test postgres_outbox_retry_delay_and_attempt_exhaustion_are_persisted ... ignored, requires explicitly provisioned isolated PostgreSQL service"
+    },
+    {
+      "line_number": 3250,
+      "line": "2026-12-13T20:50:08.2450692Z test postgres_outbox_same_namespace_in_separate_schemas_has_distinct_lease_authority ... ignored, requires explicitly provisioned isolated PostgreSQL service"
+    },
+    {
+      "line_number": 3251,
+      "line": "2026-12-13T20:50:08.2451446Z test postgres_outbox_unknown_requires_opt_in_and_exhaustion_preserves_ambiguity ... ignored, requires explicitly provisioned isolated PostgreSQL service"
+    },
+    {
+      "line_number": 3252,
+      "line": "2026-12-13T20:50:08.2452179Z test postgres_outbox_waiting_producer_observes_commit_rollback_and_quota ... ignored, requires explicitly provisioned isolated PostgreSQL service"
+    },
+    {
+      "line_number": 3253,
+      "line": "2026-12-13T20:50:08.2453172Z test process_recovery::postgres_application_death_keeps_business_and_outbox_atomic ... ignored, requires explicitly provisioned isolated PostgreSQL service"
+    },
+    {
+      "line_number": 3254,
+      "line": "2026-12-13T20:50:08.2453980Z test process_recovery::postgres_worker_death_reconciles_receiver_inbox_before_fenced_settlement ... ignored, requires explicitly provisioned isolated PostgreSQL service"
+    },
+    {
+      "line_number": 3255,
+      "line": "2026-12-13T20:50:08.2454810Z test process_recovery::postgres_worker_death_without_retry_preserves_unknown_and_receiver_evidence ... ignored, requires explicitly provisioned isolated PostgreSQL service"
+    },
+    {
+      "line_number": 3525,
+      "line": "2026-12-13T20:50:09.8970316Z test postgres_fixture_cleanup_waits_for_commit_fence_and_preserves_foreign_marker ... ignored, requires explicitly provisioned isolated PostgreSQL service"
+    },
+    {
+      "line_number": 3526,
+      "line": "2026-12-13T20:50:09.8971565Z test postgres_fixture_dropped_start_waiter_cleans_committed_setup ... ignored, requires explicitly provisioned isolated PostgreSQL service"
+    },
+    {
+      "line_number": 3527,
+      "line": "2026-12-13T20:50:09.8972711Z test postgres_fixture_failed_or_cancelled_setup_keeps_cleanup_owned ... ignored, requires explicitly provisioned isolated PostgreSQL service"
+    },
+    {
+      "line_number": 3528,
+      "line": "2026-12-13T20:50:09.8973514Z test postgres_fixture_isolates_identical_data_and_cleans_after_dependents ... ignored, requires explicitly provisioned isolated PostgreSQL service"
+    },
+    {
+      "line_number": 3529,
+      "line": "2026-12-13T20:50:09.8974196Z test postgres_fixture_never_adopts_or_drops_existing_schema ... ignored, requires explicitly provisioned isolated PostgreSQL service"
+    },
+    {
+      "line_number": 3578,
+      "line": "2026-12-13T20:50:10.1018407Z test tls_proxy_slow_sse_peer_exhausts_only_bounded_queue_and_releases_producer ... ignored, native Python/OpenSSL slow-peer acceptance; run explicitly with --ignored"
+    },
+    {
+      "line_number": 3579,
+      "line": "2026-12-13T20:50:10.1019462Z test tls_proxy_slow_websocket_peer_preserves_backpressure_and_returns_capacity ... ignored, native Python/OpenSSL slow-peer acceptance; run explicitly with --ignored"
+    },
+    {
+      "line_number": 3580,
+      "line": "2026-12-13T20:50:10.1020287Z test tls_proxy_ws_sse_disconnect_reclaim_capacity_and_shutdown_before_resources ... ignored, native Python/OpenSSL TLS acceptance; run explicitly with --ignored"
+    },
+    {
+      "line_number": 4175,
+      "line": "2026-12-13T20:50:14.4583725Z test tls_proxy_backpressure_and_graceful_drain_keep_resource_order ... ignored, native Python/OpenSSL TLS acceptance; run explicitly with --ignored tls_proxy"
+    },
+    {
+      "line_number": 4176,
+      "line": "2026-12-13T20:50:14.4584504Z test tls_proxy_loss_releases_pending_rpc_before_same_server_recovery ... ignored, native Python/OpenSSL TLS acceptance; run explicitly with --ignored tls_proxy"
+    },
+    {
+      "line_number": 4177,
+      "line": "2026-12-13T20:50:14.4585255Z test tls_proxy_preserves_four_rpc_shapes_and_verified_access ... ignored, native Python/OpenSSL TLS acceptance; run explicitly with --ignored tls_proxy"
+    }
+  ],
+  "scope": "These CI results are separate from the 83 locally executed tests. Ignored service tests elsewhere are retained, not represented as passed."
+}

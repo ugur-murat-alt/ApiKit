@@ -1,0 +1,13 @@
+{
+  "name": "final-cache-disk-usage",
+  "argv": [
+    "du",
+    "-sk",
+    "/workspace/scratch/e1880d153b71/target-identity"
+  ],
+  "started_at_utc": "2026-12-13T22:28:57.975126+00:00",
+  "finished_at_utc": "2026-12-13T22:28:58.181681+00:00",
+  "exit_code": 0,
+  "stdout": "1541628\t/workspace/scratch/e1880d153b71/target-identity\n",
+  "stderr": ""
+}

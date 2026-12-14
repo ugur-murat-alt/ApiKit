@@ -1,12 +1,14 @@
 # Independent maintenance-task experiments (ADR 0033)
 
-This is a reproducible experiment protocol and coordinator. **No matched human
-or agent productivity cohort has been executed for this change.** Controller
-unit tests, compiling an evaluator, and verifying that an unsolved task fails
-are integrity controls, not development-time or model-cost observations.
+This is a reproducible experiment protocol and coordinator. Controller unit
+tests, compiling an evaluator, and verifying that an unsolved task fails are
+integrity controls, not development-time or model-cost observations. Executed
+cohorts need their own frozen plans, ledgers and reports; this protocol alone
+is not such evidence.
 
-The [task manifest](tasks.json) freezes two new maintenance requirements before
-trials. Both implementations start with the same already working application
+The [task manifest](tasks.json) preserves the two original default maintenance
+tasks and adds an explicitly selected identity task. Both implementations start
+with the same already working application
 profile and must implement new behavior. This avoids treating an existing
 acceptance run as if an agent had just developed that application.
 
@@ -14,6 +16,7 @@ acceptance run as if an agent had just developed that application.
 |---|---|---|
 | [SQLite conditional rename](sqlite-rename.md) | Atomic expected-name update, typed validation and safe conflicts | Original 161 SQLite cases, 20 task cases, competing updates, unchanged state on rejection and pool cleanup |
 | [Enterprise availability](enterprise-availability.md) | Authoritative stock read under existing tenant/reader/admin grants | Positive/negative permissions, tenant scope, query/ID validation, no read-side writes, immediate stock freshness, existing shared domain suite and owned server/schema cleanup |
+| [Identity preference summary](identity-preferences-summary.md), opt-in | Read the current user's persisted locale and notification preference through its existing verified local session | Existing real-provider authentication/CSRF/tenant checks, summary defaults/freshness/isolation, application restart, session/membership denial, private no-store responses, no read-side writes and owned service cleanup |
 
 The default comparison is direct Axum versus APIKit. An optional before/after
 APIKit comparison uses `--baseline-implementation apikit`; its lane is explicitly
@@ -70,6 +73,118 @@ its real build outcomes and duration are recorded outside task time. A failed
 prime cannot establish a warm initial condition. Warm service provisioning must
 be the same predeclared condition in both arms. Never reuse one arm's cache or
 source as the other's initial state.
+
+## Opt-in E1 maintenance task
+
+The identity task is selected with `--task identity-preferences-summary-v1`.
+Without `--task`, the original SQLite and enterprise task cohort is unchanged.
+Repeated `--task` arguments select a predeclared subset; empty, duplicate and
+unknown IDs are rejected. Each selected task still needs at least three matched
+trials. Commit a working, accepted 14-endpoint identity baseline before creating
+the plan; the new summary route must be absent in both starting consumers.
+
+Use the same exact baseline commit for direct Axum and APIKit when comparing
+the two consumers. The plan requires identical shared identity domain, session,
+settings, fixture and acceptance sources, including the existing TLS owner.
+Only the selected app and domain sources are editable. The fixture migration
+utility remains frozen even though its source is inside the APIKit app.
+The peer app's source and prior measurement reports are removed from each
+archived trial. No private native service directory, archive or credential is
+copied into a trial source tree.
+
+Provide a JSON descriptor outside the repository with these public fields:
+
+```json
+{
+  "source_revision": "<exact committed baseline SHA>",
+  "fixture_binary": {
+    "path": "/absolute/path/identity-fixture",
+    "sha256": "<actual binary SHA-256>"
+  },
+  "postgres_bin": "/absolute/path/postgresql/bin",
+  "postgres_share": "/absolute/path/postgresql/share",
+  "keycloak_archive": {
+    "path": "/absolute/path/keycloak-pinned-version.tar.gz",
+    "sha256": "<actual pinned archive SHA-256>"
+  }
+}
+```
+
+Replace placeholders with observed values; this example is not runnable
+evidence. `postgres_share` may be omitted when the native installation finds
+its own share directory. Build `identity-fixture` from the named committed
+revision before freezing the descriptor. It is the existing acceptance utility,
+passed identically to both arms; it is not a new service or identity server.
+The controller freezes its actual binary hash, exact source revision/tree,
+the provider archive hash, PostgreSQL tool hashes and the optional share tree
+hash. It rechecks these artifacts before and after required verification.
+The controller retains this normalized manifest in the plan and each immutable
+evaluator directory; changing the original descriptor cannot change a plan.
+Source/binary correspondence is an operator attestation with retained hashes,
+not a reproducible-build proof. Record the native library/JVM/toolchain versions,
+PATH and library-search setup in the actor's environment descriptor too.
+
+```sh
+python3 scripts/productivity_experiments.py plan \
+  --baseline "$ACCEPTED_IDENTITY_SHA" --candidate "$ACCEPTED_IDENTITY_SHA" \
+  --task identity-preferences-summary-v1 \
+  --identity-fixtures /absolute/path/identity-fixtures.json \
+  --actor /absolute/path/actual-actor.json --condition warm --trials 3 \
+  --output /absolute/path/identity-cohort
+python3 scripts/productivity_experiments.py prepare \
+  --plan /absolute/path/identity-cohort/plan.json \
+  --id identity-preferences-summary-v1-01-baseline
+```
+
+For a warm cohort, prime each run independently before its timer. Shared
+provider downloads, installed native tools and the unchanged migration binary
+are predeclared public inputs. The evaluator creates fresh PostgreSQL, Keycloak,
+TLS and temporary credentials **inside each required check**; this provisioning
+time belongs to the trial in both arms. The environment must support the
+existing native fixtures, including OpenSSL and the pinned provider's JVM.
+No external service URL or credential is accepted by this task descriptor.
+Missing services or changed artifacts fail; they never become a successful
+skip. All services use the existing E1 owners and bounded shutdown, including
+up to 60 seconds of cleanup allowance after controller termination.
+
+The evaluator uses the existing real HTTPS protocol client and a real OIDC
+Authorization Code + PKCE login. Its report explicitly states
+`browser_verified: false` and `full_e1_acceptance: false`. This bounded
+maintenance task reuses three existing security cases; it does not replace
+the complete E1/browser/SDK/runtime suites. Its required checks run through the
+normal controller command, without substituting a manual HTTP result:
+
+```sh
+python3 scripts/productivity_experiments.py check --run "$RUN" --allow-write
+```
+
+Completed run caches may be removed after their final report has been retained
+to recover disk space. Source, evaluator, metadata, ledger, attempt output and
+process evidence must remain intact; never reuse a previous run's cache as a
+different run's undeclared initial condition.
+
+### Observational agent sessions with unknown provider metadata
+
+The existing `agent` kind still requires actual model, exact version, effort
+and collector strings. Its gate and the human participant-protocol gate have
+not been relaxed. When the platform exposes only a model-family label, use
+the separate `observational_agent` kind. Supply the observed `model` label,
+explicit `null` for each unavailable `model_version`, `effort` or `collector`,
+and an `unavailable_reasons` object naming exactly those unknown fields. All
+ordinary environment, hardware, permission, budget, initial-context digest and
+independent-session requirements still apply. For example, an unexposed exact
+model version is recorded as null with a reason; the family label is not
+silently promoted to a version identifier.
+
+This lane is always marked `observational_nonqualifying` with
+`qualifying_productivity_evidence: false`. Real task-to-acceptance time and all
+failed attempts may be described, but this lane cannot establish a product
+productivity target. Missing token, cost, tool and configuration collectors
+leave their metrics null. Do not submit a synthetic coverage event, treat
+coordinator subprocesses as agent tool calls or estimate tokens from source.
+The report's product target remains `unverified` even if every observed task
+passes. Fresh sessions must receive only their own frozen source/brief and
+declared documentation; the same isolation limitations described below apply.
 
 ## Independent worker and timer boundary
 
@@ -200,11 +315,14 @@ descriptive cohort is not automatic product acceptance.
 
 ## Current evidence gaps and verification
 
-The committed protocol has no completed model/human runs. Actual provider usage,
-tool-event collector coverage, independent sessions, task-to-success distributions,
-manual configuration counts, matched service conditions and reviewed paired
-statistics remain missing. The enterprise task requires real disposable service
-execution; script presence is not that evidence. Full portfolio/production
+The original SQLite and enterprise protocol did not include completed
+model/human runs. Any later cohort must retain its actual records separately;
+neither this protocol nor a passing controller test supplies that evidence.
+Actual provider usage, tool-event collector coverage, independent sessions,
+task-to-success distributions, manual configuration counts, matched service
+conditions and reviewed paired statistics must be assessed from those records.
+The enterprise and identity tasks require real disposable service execution;
+script presence is not that evidence. Full portfolio/production
 acceptance and broader REST/realtime/gRPC/jobs/events/outbox/storage/plugin task
 comparisons remain separate work.
 

@@ -8,14 +8,35 @@ finalization and publication; a late successful rename reports
 `sdk_published_after_deadline` and retains the complete output. Candidate tests
 and outstanding acceptance remain in [VERIFICATION](../VERIFICATION.md).
 
-[ADR 0035](adr/0035-product-evolution-and-data-flows.md) is the next product
-direction, not an implementation announcement. Typed module/context redesign,
-complete provider/session flows, managed WS binary and coherent HTTP byte
-contracts, compression and payload encryption remain **planned**. Current
-HTTP body/storage streams and four native gRPC forms are implemented within
-their existing limits; SSE is text and managed WS currently accepts JSON text.
-No new Cargo feature, default dependency or runtime transform is enabled by
-the roadmap change.
+[ADR 0035](adr/0035-product-evolution-and-data-flows.md) remains the product
+direction. E1 implements the scoped real provider/session reference; full E1
+source-cost and runtime acceptance remains open. Compression and payload
+encryption remain planned. E2 implements optional managed HTTP byte transfer and an
+explicit binary WebSocket codec under the existing owners; JSON WebSocket,
+textual SSE and native gRPC retain their representations.
+
+## E2 managed byte and live data
+
+The default-disabled `byte-streams` feature exposes `ByteUpload` / `ByteDownload`,
+known/unknown length, directional total/chunk/buffer limits and shared
+issuer-qualified tenant/global admission. With `websocket` it adds explicit
+opaque binary messages and connection/global/tenant byte limits. Discovery,
+OpenAPI binary metadata, bounded CLI fixtures and the real authorized Rust
+HTTP/1.1, HTTP/2 and WS reference client are implemented. Configuration rejects
+cache/idempotency and incompatible schema combinations rather than collecting
+streams. Generated streaming SDKs, online revocation and content transforms
+are explicitly unsupported. [E2 guide](E2-BYTE-STREAMS.md) and
+[executed evidence](verification/e2/README.md) distinguish implementation,
+acceptance, shared-host cost observations and remaining deployment work.
+
+## Q1 after PR #42 (partial candidate)
+
+The request coordinator avoids allocating schema futures for the validator's
+existing passthrough cases (untyped request, absent optional body, status-only
+success and conditional GET/HEAD 304). Explicit schemas, error validation,
+normalization and request/body ownership remain in the existing paths.
+No public API or feature is added. [Source and evidence boundary](performance/q1-after-42/README.md);
+numerical and correctness acceptance of the candidate remains open.
 
 ## Verified performance gaps after PR #38 (ADR 0032)
 
@@ -50,6 +71,34 @@ default feature, dependency, storage format or automatic cleanup/retry behavior.
 [ADR 0034](adr/0034-production-acceptance-recovery.md) records exact boundaries;
 the [production matrix](PRODUCTION-READINESS.md) and [verification ledger](../VERIFICATION.md)
 keep fixture evidence, deployment acceptance and release authority separate.
+
+## E1 identity reference and composition
+
+`AuthenticatedRequest` reads the verified principal, operation context and trace.
+`AuthenticatedContext<T>` reads one sealed, typed payload supplied by the same
+successful verifier; extracting either performs no database I/O. Endpoint
+macros reject public authenticated extractors and mark their requirements in the
+canonical contract. Raw builders can declare those requirements explicitly for
+offline checks; an undeclared invalid handler still fails closed at runtime.
+`Api::authenticator_resource` binds the existing typed resource handle after
+startup and validates scheme/capabilities before serving, using ordinary cleanup
+on failure. It adds no pool, dependency container or lifecycle owner.
+
+Contracts now support explicit bodyless 302/303 redirects, cookie security,
+CSRF verification capability, protocol-transition exclusion from generic live
+scanning, required bounded response headers and private/no-store finalization.
+The ordinary bearer path retains its verifier call without allocating an
+application-context payload. The v1 CLI HTTP result still treats non-2xx as a
+nonzero result; declared redirect success is additional metadata, not a changed
+meaning of an old report.
+
+The [14-operation reference](../examples/identity-workflow/README.md) and direct
+Axum comparator use mature OAuth/OIDC and server-session libraries, actual
+Keycloak, PostgreSQL, local session/membership revocation and atomic profile/
+outbox writes. Browser/SDK acceptance, measured costs and independent trials
+have distinct results in [E1 execution](E1-IDENTITY-EXECUTION.md). This bounded
+reference is not a general identity server, multi-issuer adapter or proof of
+online revocation for existing realtime streams. Full E1 remains open.
 
 ## Consumer cost and independent task experiments (ADR 0033)
 
@@ -266,17 +315,17 @@ The measured 7.43% infrastructure-code reduction at that checkpoint did not meet
 | Resource state / recovery | Partial | Historical startup versus current state; explicit in-place recovery; opt-in finite automatic attempts, capped backoff, consecutive-observation hysteresis and inspectable exhaustion (ADR 0016) | Event streaming, failed-start replacement and distributed retry coordination |
 | Request lifecycle | Partial | Request ID, one absolute deadline/cancellation and permits through response-body EOF/error/drop; ordered capacity/global quota/verification/authorization/scoped traffic/extraction/response and operation trace inheritance | Complete wire-disconnect detection, detached/blocking-work ownership; post-header failures terminate the body |
 | Error handling | Partial | Correlated RFC 9457 `ApiError`; normalized 404/405/413/raw extractor errors; semantic headers preserved; readiness and explicit app problems retained | App-owned problem validation/redaction and failures after response headers remain outside normalization |
-| Validation | Partial | `Validate`, `ValidatedJson/Query/Path`, explicit model validator adapter; CLI offline Draft 2020-12 response schemas, JSON-pointer/header/content-type assertions and registered JSON/text decoding; opt-in bounded runtime request/response checks under the same lease, including cache/replay and pre-304/HEAD representations | Stream/binary/query and external/dynamic references remain unsupported |
-| Auth / authorization | Partial | Verified immutable PrincipalContext and tenant types; optional SecretProvider API key, asymmetric JWT, pinned HTTPS OIDC/JWKS; bounded rotation/deadline/cancellation; typed role/permission/resource/tenant/owner checks, PrincipalContext to TrustedScope linkage, issuer-qualified audit identity, legacy Authorizer compatibility and method/HEAD enforcement (ADR 0011) | Real issuer/TLS integration, online revocation/entitlement freshness, multi-issuer dispatch, sessions/PKCE/opaque tokens, production security acceptance and stress |
+| Validation | Partial | `Validate`, `ValidatedJson/Query/Path`, explicit model validator adapter; CLI offline Draft 2020-12 response schemas, JSON-pointer/header/content-type assertions and registered JSON/text decoding; opt-in bounded runtime request/response checks under the same lease, including cache/replay and pre-304/HEAD representations | Declared byte contracts avoid JSON collection; arbitrary stream/query schema validation and external/dynamic references remain unsupported |
+| Auth / authorization | Partial; E1 reference implemented | Verified immutable principal/tenant, native API-key/JWT/OIDC adapters and typed policy; canonical cookie/redirect/CSRF contracts, resource-backed verifier and sealed request context; 14-operation real Keycloak/PostgreSQL session reference with local membership/session revocation and fenced refresh | Full E1 evidence is tracked separately; deployment issuer/TLS, online open-stream revocation, multi-issuer/opaque-token adapters, transparent session-provider JWKS rotation and production stress remain open |
 | CORS | Implemented bounded slice | Disabled by default; explicit exact HTTPS/loopback origins, concrete methods/headers, credential opt-in, bounded preflight lifetime via Tower | Application CSRF/cookie/session policy and deployment validation |
 | Policy profiles / endpoint limits | Partial | Shared named-profile capacity/deadline/access; typed application → profile → endpoint tightening with widening rejection; route version/deprecation metadata | Resolved-policy inventory is implemented (ADR 0021); richer policy tiers and route versioning remain |
 | Configuration / secrets | Partial | Typed JSON settings and explicit dev/test/prod selection; defaults → base → selected profile → allowlisted env; secret references, deadline-bound provider contract, env provider, non-serializable zeroizing values and explicit literal redaction (ADR 0008) | Rotation, additional providers, application-specific schemas; CLI explicitly consumes the shared provider (ADR 0014); no hot reload |
-| Resource budgets | Partial | Non-waiting scoped admission through response bodies; absolute deadline/request-body cap; resource/application startup, shutdown and server drain bounds; connection/task capacity; shared OperationContext | Automatic driver capacity sizing, CPU isolation, response byte quotas and hard process-RSS bounds |
+| Resource budgets | Partial | Non-waiting scoped admission through response bodies; absolute deadline/request-body cap; resource/application startup, shutdown and server drain bounds; connection/task capacity; shared OperationContext | Automatic driver capacity sizing, CPU isolation and hard process-RSS bounds; response byte quotas apply to declared E2 routes |
 | Health manager | Partial | Bounded probes/dependency readiness, truthful unprobed evidence, terminal-state protection; opt-in one supervised poller with cycle budget and recovery hysteresis | Public on-demand whole-probe deadline, process restart and adaptive/distributed scheduling |
 | Task supervisor | Partial | Existing named JoinSet owner, bounded admission/completion records, outcomes and resumable drain; facade shares that owner with application tasks/health polling and optional job workers, joining before resource stop | Automatic arbitrary-task discovery, arbitrary-task restart and blocking-work isolation |
 | Resilience | Partial | Opt-in per-dependency manager; bounded repeatable retry, exponential equal jitter, single half-open probe, generation-safe completion, fail-fast bulkheads, deadline/cancellation, resource-owned close/drain (ADR 0008) | Automatic adapter adoption, distributed retry budgets, degraded mode, operational stress/soak |
 | Macros | Partial | Opt-in endpoint/model derives, typed routes!, named path models, optional JSON/extensions, HTTP parts, HTML/text/header tuples, major-version metadata, Cargo alias resolver and real renamed dependency fixture (ADR 0015) | Multipart/custom extractors, arbitrary response wrappers; unsupported signatures use builder |
-| OpenAPI / compatibility | Partial | OpenAPI 3.1 inventory; Schemars type schemas, status/media alternatives, problem contracts, bearer/header-key/OIDC declarations derived from registered verifier with mismatch rejection, typed auth extensions, path/query metadata; CLI status/media validation | ADR 0015 adds deterministic snapshot/base-diff gates, URL major/deprecation policy and optional offline body checks; broader parameters, streams/binary, semantic linting and legacy custom-authorizer proof remain open |
+| OpenAPI / compatibility | Partial | OpenAPI 3.1 inventory; Schemars type schemas, status/media alternatives, problem contracts, bearer/header-key/OIDC declarations derived from registered verifier with mismatch rejection, typed auth extensions, path/query metadata; CLI status/media validation | ADR 0015 adds deterministic snapshot/base-diff gates, URL major/deprecation policy and optional offline body checks; E2 adds declared HTTP binary metadata; broader parameters, arbitrary stream schemas, semantic linting and legacy custom-authorizer proof remain open |
 | SQLx | Partial | SQLx 0.9 PostgreSQL/SQLite/MySQL native pools, patched SQLite floor; aggregate configured connection allowance, bounded acquisition and typed domain-error transactions, provider-backed startup and native options with enforced TLS/pool budgets, opt-in native migrations | Production TLS evidence pending; driver statement-server deadlines and cluster-wide allocation remain open; trusted hooks must be safe to repeat and avoid sensitive diagnostics |
 | HTTP cache | Partial | Opt-in bounded complete 200 GET/HEAD; explicit public/tenant/principal scope, configured Vary, ETag/304, Date/Age freshness, CacheAside singleflight/exact invalidation (ADR 0012) | Conservative RFC 9111 origin subset; unsupported/no-cache/streaming paths bypass, conditional processing there remains app-owned; no background revalidation/distributed coherence |
 | Memory cache | Partial | Moka TTL/TTI, weighted capacity, legacy raw API and shared scoped CacheStore; bounded cache-aside with typed loader errors, same-instance load/invalidation serialization and closed admission | Weights are not RSS; verified scope and mutation ordering remain app-owned |
@@ -296,7 +345,8 @@ The measured 7.43% infrastructure-code reduction at that checkpoint did not meet
 | Test harness / fault simulation | Partial | Deterministic resource/request/CLI and data/resilience regressions; SQLite, explicit PostgreSQL/MySQL/Redis/Valkey service jobs, 49 facade feature configurations, three CLI driver checks and Linux/Windows generated-project acceptance, plus bounded lifecycle soak and dedicated contract/SDK and performance CI, cross-module identity/traffic/deadline/metrics, isolated authentication/telemetry regressions and trybuild | Automatic property/fault generation, transactional fixtures, comprehensive stress/soak |
 | SDK generation | Partial | Contract-scoped pinned OpenAPI Generator Rust/TypeScript adapters; CI compiles and exercises actual generated clients against owned quickstart, including IDs above i32, typed headers and referenced optional scalar/enum queries (ADRs 0015/0021) | Full OpenAPI 3.1 shapes, other languages, publication and consumer acceptance; TypeScript number cannot represent all u64 values |
 | Security / release stability | Implemented bounded slice | Defensive owned-source threat model; raw-JSON known-secret redaction; production live HTTPS; native TLS provider ownership; Rust 1.95.0/MSRV inheritance, strict warnings, audit/deny and Rust API compatibility CI; SemVer/deprecation/disclosure policy and explicit unpublished 0.3 native SQLx boundary (ADR 0018) | Current-head evidence in VERIFICATION; documented advisory exceptions, real TLS/issuer/proxy acceptance, behavioral compatibility and publication decision remain open |
-| WebSocket / SSE | Implemented bounded first slice; broader area partial | Independent opt-in features, typed JSON callbacks, verified tenant context, separate handshake/session budgets, bounded connections/queues/serialization, native heartbeat, idle/expiry, supervised shutdown, finite metrics and real local CLI exchanges (ADR 0022) | HTTP/1 WS only; production TLS/proxy/load, online revocation, per-message domain quotas, replay and message schema/SDK export remain open; [guide](REALTIME.md) |
+| Managed HTTP bytes | Implemented bounded E2 scope | Optional `byte-streams`, known/unknown length, total/chunk/retained-buffer quotas, global/tenant slots and windows, original operation ownership, discovery/OpenAPI, CLI and native clients | No compression/encryption/range, generated streaming SDK, online revocation or hard RSS guarantee; [E2](E2-BYTE-STREAMS.md) |
+| WebSocket / SSE | Implemented bounded first slice; broader area partial | Independent opt-in features, typed JSON and explicit opaque binary callbacks, verified tenant context, separate handshake/session budgets, bounded connections/queues/serialization, native heartbeat, idle/expiry, supervised shutdown, finite metrics and real local CLI exchanges (ADR 0022) | HTTP/1 WS only; production TLS/proxy/load, online revocation, per-message domain quotas, replay and message schema/SDK export remain open; [guide](REALTIME.md) |
 | gRPC | Implemented bounded first slice; broader area partial | Opt-in Tonic/Prost native generated services and all four RPC forms, existing verified principal/authz/budgets/resource lifecycle/task owner, bounded message/stream handling, gRPC statuses/trailers, descriptor discovery/export, real local CLI calls and shared REST/gRPC domain example (ADR 0023) | Production TLS/proxy/load, online revocation, reflection, additional generated languages and matched productivity/runtime acceptance; [guide](GRPC.md) |
 | Background jobs | Implemented bounded first slice; broader area partial | Optional typed definitions/registration, bounded volatile queues and workers, one-off/delayed/fixed-delay execution, explicit retry policy, cancellation/deadline/outcomes, overlap control, static discovery and isolated CLI tests under the existing TaskSupervisor (ADR 0024) | No durable backend, restart recovery, cluster scheduler or exactly-once guarantee; persistence contract is an extension boundary; see [JOBS](JOBS.md) |
 | Events / local publish-subscribe | Implemented bounded first slice; broader area partial | Opt-in typed versioned envelopes, explicit registered subscriptions, bounded atomic local fan-out admission, finite queue/consumer budgets, shared OperationContext/PrincipalContext and application TaskSupervisor; static discovery (ADR 0025) | Process-local queues; acceptance is not handler success; no automatic local retry/deduplication, durable replay, transaction coupling or exactly-once guarantee |

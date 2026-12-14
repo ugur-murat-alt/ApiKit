@@ -364,3 +364,38 @@ license exception, advisory ignore or publication decision changes here.
 Actual candidate checks and feature-isolation results remain separate from
 source assertions in [VERIFICATION](../VERIFICATION.md). See
 [ADR 0028](adr/0028-static-plugin-interface.md).
+
+## E2 byte transfer dependency boundary
+
+The facade and CLI `byte-streams` features are disabled by default. The facade
+uses the existing locked `http-body-util` crate for native body composition;
+binary WebSocket support additionally requires the existing `websocket`
+feature and uses Axum/Tungstenite framing. No codec runtime, compression or
+payload-encryption dependency is introduced. The CLI's SHA-256 byte-fixture
+assertions reuse the workspace's existing `sha2` line.
+
+The quickstart byte reference, native client and matched measurement examples
+share one explicit `byte-streams` example feature. Native Axum HTTP/2,
+Hyper/Hyper-util, http-body-util, Tokio-Tungstenite, futures-util and sha2 dependencies remain
+optional in that consumer. They do not enable the facade's byte feature in a
+default application. The native client verifies HTTP/2 with that explicit
+consumer selection; the standalone facade feature does not silently enable
+Axum HTTP/2. All dependency versions remain under the existing lock,
+advisory, source and license policy.
+
+`scripts/check-grpc-feature-isolation.py` retains its established command path
+and also checks actual default, byte-only and byte/WebSocket normal/build
+graphs for both the facade and CLI. Stable Linux/Windows runtime gates exercise
+the standalone byte fixtures and authorized binary WebSocket tests. The same
+platforms retain explicit Rust 1.95.0 byte-only, composed and all-feature checks.
+The benchmark facade forwards `byte-streams`; its enabled-unused HTTP and
+byte/WebSocket combinations have separate cost jobs. These configured gates
+are not execution or performance acceptance until they pass on the candidate.
+
+The product and separate orders/inventory and developer-productivity locks
+are generated and checked with Cargo resolution. An optional dependency absent
+from a consumer's resolved feature graph must not be added to its package edge
+list by hand. No default feature, MSRV increase, advisory exception, license or
+publication decision changes as part of this work. See
+[E2 acceptance](E2-BYTE-STREAMS.md) for the tested capabilities and remaining
+deployment and measurement limits.

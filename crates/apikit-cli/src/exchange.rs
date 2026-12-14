@@ -26,6 +26,14 @@ pub enum RealtimeExchange {
         send: Vec<Value>,
         receive: Vec<Value>,
     },
+    /// Opaque binary messages; vector boundaries are WebSocket messages.
+    #[cfg(all(feature = "websocket", feature = "byte-streams"))]
+    #[serde(rename = "websocket_binary")]
+    WebSocketBinary {
+        #[serde(default)]
+        send: Vec<Vec<u8>>,
+        receive: Vec<Vec<u8>>,
+    },
     #[cfg(feature = "sse")]
     Sse { receive: Vec<Value> },
 }
@@ -39,6 +47,24 @@ impl std::fmt::Debug for RealtimeExchange {
 impl RealtimeExchange {
     pub(crate) fn validate(&self) -> Result<usize, RunnerError> {
         let (send, receive): (&[Value], &[Value]) = match self {
+            #[cfg(all(feature = "websocket", feature = "byte-streams"))]
+            Self::WebSocketBinary { send, receive } => {
+                if send.len() > MAX_MESSAGES || receive.is_empty() || receive.len() > MAX_MESSAGES {
+                    return Err(RunnerError::usage(
+                        "binary exchanges require 1..=16 received messages and at most 16 sends",
+                    ));
+                }
+                let mut bytes = 0usize;
+                for value in send.iter().chain(receive) {
+                    bytes = bytes.saturating_add(value.len());
+                    if value.len() > MAX_MESSAGE_BYTES || bytes > MAX_EXCHANGE_BYTES {
+                        return Err(RunnerError::usage(
+                            "binary exchange exceeds its message or total byte limit",
+                        ));
+                    }
+                }
+                return Ok(bytes);
+            }
             #[cfg(feature = "websocket")]
             Self::WebSocket { send, receive } => (send, receive),
             #[cfg(feature = "sse")]
@@ -65,6 +91,8 @@ impl RealtimeExchange {
 
     pub(crate) fn requires_write(&self) -> bool {
         match self {
+            #[cfg(all(feature = "websocket", feature = "byte-streams"))]
+            Self::WebSocketBinary { .. } => true,
             #[cfg(feature = "websocket")]
             Self::WebSocket { .. } => true,
             #[cfg(feature = "sse")]
@@ -79,6 +107,8 @@ impl RealtimeExchange {
         checks: &crate::ResponseChecks,
     ) -> Result<(), RunnerError> {
         let status = match self {
+            #[cfg(all(feature = "websocket", feature = "byte-streams"))]
+            Self::WebSocketBinary { .. } => 101,
             #[cfg(feature = "websocket")]
             Self::WebSocket { .. } => 101,
             #[cfg(feature = "sse")]
@@ -87,13 +117,19 @@ impl RealtimeExchange {
         if request.method != "GET"
             || request.body.is_some()
             || request.raw_body.is_some()
+            || request.byte_body.is_some()
             || expected != status
         {
             return Err(RunnerError::usage(
                 "realtime exchanges require bodyless GET and the transport success status",
             ));
         }
-        if !checks.json.is_empty() || checks.schema.is_some() {
+        if !checks.json.is_empty()
+            || checks.schema.is_some()
+            || checks.bytes.is_some()
+            || checks.byte_length.is_some()
+            || checks.sha256.is_some()
+        {
             return Err(RunnerError::usage(
                 "use exchange receive values for message assertions; HTTP body assertions do not describe a stream",
             ));
@@ -296,7 +332,23 @@ pub(crate) async fn dispatch(
     match exchange {
         #[cfg(feature = "websocket")]
         RealtimeExchange::WebSocket { send, receive } => Ok(ExchangeResult::new(
-            websocket(parts, address, send, receive, started).await,
+            websocket(
+                parts,
+                address,
+                WebSocketFixtures::Json { send, receive },
+                started,
+            )
+            .await,
+        )),
+        #[cfg(all(feature = "websocket", feature = "byte-streams"))]
+        RealtimeExchange::WebSocketBinary { send, receive } => Ok(ExchangeResult::new(
+            websocket(
+                parts,
+                address,
+                WebSocketFixtures::Binary { send, receive },
+                started,
+            )
+            .await,
         )),
         #[cfg(feature = "sse")]
         RealtimeExchange::Sse { receive } => sse(parts, address, receive, started).await,
@@ -337,11 +389,23 @@ fn compare_message(bytes: &[u8], expected: &Value, index: usize, failures: &mut 
 }
 
 #[cfg(feature = "websocket")]
+enum WebSocketFixtures<'a> {
+    Json {
+        send: &'a [Value],
+        receive: &'a [Value],
+    },
+    #[cfg(feature = "byte-streams")]
+    Binary {
+        send: &'a [Vec<u8>],
+        receive: &'a [Vec<u8>],
+    },
+}
+
+#[cfg(feature = "websocket")]
 async fn websocket(
     parts: apikit::axum::http::request::Parts,
     address: SocketAddr,
-    send: &[Value],
-    receive: &[Value],
+    fixtures: WebSocketFixtures<'_>,
     started: Instant,
 ) -> Result<ResponseData, String> {
     use futures_util::{SinkExt, StreamExt};
@@ -374,11 +438,28 @@ async fn websocket(
     let status = handshake.status().as_u16();
     let headers = handshake.headers().clone();
     let mut failures = Vec::new();
-    for value in send {
-        let text = serde_json::to_string(value)
-            .map_err(|_| "could not encode WebSocket fixture message")?;
+    let (outgoing, expected_messages): (Vec<Message>, usize) = match &fixtures {
+        WebSocketFixtures::Json { send, receive } => (
+            send.iter()
+                .map(|value| {
+                    serde_json::to_string(value)
+                        .map(|text| Message::Text(text.into()))
+                        .map_err(|_| "could not encode WebSocket fixture message")
+                })
+                .collect::<Result<Vec<_>, _>>()?,
+            receive.len(),
+        ),
+        #[cfg(feature = "byte-streams")]
+        WebSocketFixtures::Binary { send, receive } => (
+            send.iter()
+                .map(|value| Message::Binary(value.clone().into()))
+                .collect(),
+            receive.len(),
+        ),
+    };
+    for message in outgoing {
         socket
-            .send(Message::Text(text.into()))
+            .send(message)
             .await
             .map_err(|_| "loopback WebSocket send failed")?;
     }
@@ -386,7 +467,7 @@ async fn websocket(
     let mut controls = 0usize;
     let mut closed = false;
     let mut received_bytes = 0usize;
-    while messages < receive.len() {
+    while messages < expected_messages {
         let message = socket.next().await;
         if let Some(Ok(message)) = &message {
             received_bytes = received_bytes.saturating_add(message.len());
@@ -396,14 +477,39 @@ async fn websocket(
         }
         match message {
             Some(Ok(Message::Text(text))) => {
-                compare_message(text.as_bytes(), &receive[messages], messages, &mut failures);
+                match &fixtures {
+                    WebSocketFixtures::Json { receive, .. } => compare_message(
+                        text.as_bytes(),
+                        &receive[messages],
+                        messages,
+                        &mut failures,
+                    ),
+                    #[cfg(feature = "byte-streams")]
+                    WebSocketFixtures::Binary { .. } => {
+                        failures.push(format!("realtime message {} was not binary", messages + 1))
+                    }
+                }
                 messages += 1;
             }
-            Some(Ok(Message::Binary(_))) => {
-                failures.push(format!(
-                    "realtime message {} was not JSON text",
-                    messages + 1
-                ));
+            Some(Ok(Message::Binary(bytes))) => {
+                match &fixtures {
+                    #[cfg(feature = "byte-streams")]
+                    WebSocketFixtures::Binary { receive, .. } => {
+                        if bytes.as_ref() != receive[messages].as_slice() {
+                            failures.push(format!(
+                                "realtime binary message {} assertion failed",
+                                messages + 1
+                            ));
+                        }
+                    }
+                    WebSocketFixtures::Json { .. } => {
+                        let _ = bytes;
+                        failures.push(format!(
+                            "realtime message {} was not JSON text",
+                            messages + 1
+                        ));
+                    }
+                }
                 messages += 1;
             }
             Some(Ok(Message::Ping(_) | Message::Pong(_))) => {

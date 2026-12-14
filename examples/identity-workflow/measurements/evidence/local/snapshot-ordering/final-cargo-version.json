@@ -1,0 +1,12 @@
+{
+  "name": "final-cargo-version",
+  "argv": [
+    "cargo",
+    "--version"
+  ],
+  "started_at_utc": "2026-12-13T22:28:57.927176+00:00",
+  "finished_at_utc": "2026-12-13T22:28:57.974757+00:00",
+  "exit_code": 0,
+  "stdout": "cargo 1.100.1 (3acc79c0c 2026-11-05)\n",
+  "stderr": ""
+}

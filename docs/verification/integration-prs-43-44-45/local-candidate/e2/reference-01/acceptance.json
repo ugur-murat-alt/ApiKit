@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "status": "passed",
+  "steps": [
+    {
+      "name": "check",
+      "arguments": [
+        "check",
+        "--json"
+      ],
+      "status": "passed",
+      "exit_code": 0
+    },
+    {
+      "name": "discover",
+      "arguments": [
+        "discover",
+        "--json"
+      ],
+      "status": "passed",
+      "exit_code": 0
+    },
+    {
+      "name": "in-process",
+      "arguments": [
+        "test",
+        "--case",
+        "bytes.upload-known",
+        "--case",
+        "bytes.upload-chunked",
+        "--case",
+        "bytes.download-known",
+        "--case",
+        "bytes.download-unknown",
+        "--case",
+        "bytes.unauthenticated",
+        "--case",
+        "bytes.cross-tenant",
+        "--allow-write",
+        "--json"
+      ],
+      "status": "passed",
+      "exit_code": 0
+    },
+    {
+      "name": "loopback",
+      "arguments": [
+        "test",
+        "--all",
+        "--local",
+        "--allow-write",
+        "--json"
+      ],
+      "status": "passed",
+      "exit_code": 0
+    },
+    {
+      "name": "native-client",
+      "arguments": [],
+      "status": "passed",
+      "exit_code": 0
+    }
+  ],
+  "binary_sha256": "f479ba8532a8960e5097776d866b4ee5ac6c0808d499b622a8f620c2470dca3e",
+  "client_sha256": "5e64a475b8ef3cbd3cd6577026342f73ae060ae4d37384f7f2ea686fe6f3bf77",
+  "online_revocation": false,
+  "tls_deployment_acceptance": false
+}

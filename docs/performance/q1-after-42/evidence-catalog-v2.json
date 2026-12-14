@@ -1,0 +1,107 @@
+{
+  "schema_version": 1,
+  "campaign": "q1-after-42-2026-12-13-v2",
+  "product_commit": "df6272d8c067d55b8f639041c73cde991a88ea95",
+  "product_source_sha256": "15d2081c08f00bb9d82c77e5403a5e9a1b9913a1e2a0390296bf5b2c954be545",
+  "delivery_status": "All three standalone ZIP files delivered successfully to the task owner; exact filenames and hashes follow. Private delivery identifiers are not repository data.",
+  "local": {
+    "schema_version": 1,
+    "archive": {
+      "schema_version": 1,
+      "verified_at_utc": "2026-12-13T22:15:05Z",
+      "file_name": "APIKit_Q1_v2_Local_Evidence.tar.gz",
+      "bytes": 716304241,
+      "sha256": "5143334c659be6879f0c376612a7dd9de8427f1d7e24f3dd6ddd3f0dc6a6768a",
+      "verified_members": 6710,
+      "logical_payload_bytes": 4377943875,
+      "manifest_sha256": "980e746beab3e81560919d87bd7f1ca0839e2751b9ce660bfe81df2b902caf00",
+      "all_payload_hashes_match": true,
+      "controller_finalized": true,
+      "all_commands_passed": true
+    },
+    "assembly": {
+      "schema_version": 1,
+      "archive_name": "APIKit_Q1_v2_Local_Evidence.tar.gz",
+      "archive_bytes": 716304241,
+      "archive_sha256": "5143334c659be6879f0c376612a7dd9de8427f1d7e24f3dd6ddd3f0dc6a6768a",
+      "parts": [
+        {
+          "part": 1,
+          "payload_name": "APIKit_Q1_v2_Local_Evidence.tar.gz.part01",
+          "bytes": 367001600,
+          "sha256": "551b2b41aa384d799fa6bcc4e5ed74fc92c4e33b050d0dcb07b7cf745d39ab93"
+        },
+        {
+          "part": 2,
+          "payload_name": "APIKit_Q1_v2_Local_Evidence.tar.gz.part02",
+          "bytes": 349302641,
+          "sha256": "7d9bed22242accb6074854d3048c2d739b51246f7a9f5808ec0d0cc8adfa93e0"
+        }
+      ],
+      "original_payload_manifest_sha256": "980e746beab3e81560919d87bd7f1ca0839e2751b9ce660bfe81df2b902caf00"
+    },
+    "deliveries": [
+      {
+        "file_name": "APIKit_Q1_v2_Local_Evidence_Part_1.zip",
+        "bytes": 368344557,
+        "sha256": "d461c253a293b86bb0c3e86b80653a138217c5bf2d7842b763fa48baa6f57c10",
+        "part": 1,
+        "payload_bytes": 367001600,
+        "payload_sha256": "551b2b41aa384d799fa6bcc4e5ed74fc92c4e33b050d0dcb07b7cf745d39ab93",
+        "headers_and_payload_verified": true
+      },
+      {
+        "file_name": "APIKit_Q1_v2_Local_Evidence_Part_2.zip",
+        "bytes": 350645598,
+        "sha256": "6a2fc8db56739d4694095c4c1cd49dd20fc5f2a3f256758cf06fbf9645bcffad",
+        "part": 2,
+        "payload_bytes": 349302641,
+        "payload_sha256": "7d9bed22242accb6074854d3048c2d739b51246f7a9f5808ec0d0cc8adfa93e0",
+        "headers_and_payload_verified": true
+      }
+    ],
+    "delivered_zip_concatenation_verified": true
+  },
+  "hosted": {
+    "archive": {
+      "schema_version": 1,
+      "file_name": "APIKit_Q1_v2_CI_Evidence.zip",
+      "bytes": 445899169,
+      "sha256": "16b455a985b1a954880503f724ab805862eec8d7e8d0c39eb9cbb9fe1f46919c",
+      "manifest_sha256": "2cb20e1ac7007ab4a5855b279b5bcdaca67b1cf94a4262697d488406bafc80fe",
+      "verified_members": 52,
+      "all_payload_hashes_match": true,
+      "all_selected_cohorts_verified": true,
+      "verified_at_utc": "2026-12-13T22:18:17Z"
+    },
+    "original_artifacts": [
+      {
+        "lane": "public",
+        "id": 16695959483,
+        "filename": "performance-paired-32b37d67ef5fd36fbd91f108d2e754ec81714b75.zip",
+        "bytes": 194589307,
+        "sha256": "50db7dd8a9b02f1773a34ba91d5f84e01c3629b623d4a273d29523e75be7c632",
+        "declared_trials": 9
+      },
+      {
+        "lane": "active",
+        "id": 16697115838,
+        "filename": "performance-active-32b37d67ef5fd36fbd91f108d2e754ec81714b75.zip",
+        "bytes": 158684030,
+        "sha256": "042a10bd04c79921120c7d0d12afe1380f54ee828a963d1a5bf5e148321b4fa3",
+        "declared_trials": 9
+      },
+      {
+        "lane": "all-unused",
+        "id": 16696547086,
+        "filename": "performance-feature-all-32b37d67ef5fd36fbd91f108d2e754ec81714b75.zip",
+        "bytes": 85432556,
+        "sha256": "fe8853fd744f8fa8a8beeb490239a07814f8c1dea3bcaf32203671bea3022ad2",
+        "declared_trials": 8
+      }
+    ],
+    "workflow_run_id": 49161212074,
+    "all_selected_cohorts_verified": true
+  },
+  "retention_scope": "Raw completed/failed measurement attempts, immutable binaries and source identities, environment, historical recovery, repeated allocations/mappings/database trials, original CI artifacts and verification manifests. No historical result is rewritten."
+}

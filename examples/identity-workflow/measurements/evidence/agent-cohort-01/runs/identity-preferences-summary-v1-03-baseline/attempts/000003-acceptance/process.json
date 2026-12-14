@@ -1,0 +1,54 @@
+{
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+    "-B",
+    "/workspace/scratch/e1880d153b71/analysis/e1-cohort/runs/identity-preferences-summary-v1-03-baseline/evaluator/identity-preferences-summary.py",
+    "--workspace",
+    "/workspace/scratch/e1880d153b71/analysis/e1-cohort/runs/identity-preferences-summary-v1-03-baseline/source/examples/identity-workflow",
+    "--kind",
+    "axum",
+    "--binary",
+    "/workspace/scratch/e1880d153b71/analysis/e1-cohort/runs/identity-preferences-summary-v1-03-baseline/cache/target/debug/identity-axum",
+    "--reports",
+    "/workspace/scratch/e1880d153b71/analysis/e1-cohort/runs/identity-preferences-summary-v1-03-baseline/attempts/000003-service-reports",
+    "--allow-write",
+    "--fixture-manifest",
+    "/workspace/scratch/e1880d153b71/analysis/e1-cohort/runs/identity-preferences-summary-v1-03-baseline/evaluator/identity-fixtures.json"
+  ],
+  "completed": {
+    "boot": "aa5e85fd-da3c-4d23-8ebb-1c430f3fb88f",
+    "host": "e6cf1f701a52",
+    "monotonic_ns": 14101239528111,
+    "wall_time_ns": 1797199966436566560
+  },
+  "descendant_cleanup": {
+    "forced": 0,
+    "observed": 62,
+    "still_running": 0
+  },
+  "elapsed_ms": 51783.418916,
+  "failure": null,
+  "label": "000003-acceptance",
+  "outputs": {
+    "stderr": {
+      "bytes": 593,
+      "observed_bytes": 593,
+      "sha256": "4d751948e6fe1c1ce61e6c7aa9893e83f96f7bef7b26cb15562f3913bf0247bd",
+      "truncated": false
+    },
+    "stdout": {
+      "bytes": 1787,
+      "observed_bytes": 1787,
+      "sha256": "31f41437085046606d8e2ca38ec6ca4ba8e0c63cd59f26ed6293d35d850bb38e",
+      "truncated": false
+    }
+  },
+  "passed": true,
+  "returncode": 0,
+  "started": {
+    "boot": "aa5e85fd-da3c-4d23-8ebb-1c430f3fb88f",
+    "host": "e6cf1f701a52",
+    "monotonic_ns": 14049456109195,
+    "wall_time_ns": 1797199914653148046
+  }
+}

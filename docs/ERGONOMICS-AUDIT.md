@@ -174,3 +174,21 @@ Development time, reported tokens, tool invocations, correction cycles and
 configuration operations require independent matched attempts with retained
 telemetry and acceptance results. Missing observations remain unverified;
 source review and functional tests cannot supply those measurements.
+
+## E1 first bounded consumer change (unverified execution)
+
+At base `b95b3f4372f46bc644dabfaf5ce5ee7d75cf9163`, the enterprise
+`apikit-app/src/handlers.rs` locally implemented a three-extension extractor
+and repeated its ownership boundary. Eight handlers consumed it. Move that
+extraction into the existing facade as `AuthenticatedRequest`; the consumer
+retains the explicit tenant and SQL metric policy in a local extension trait.
+Source inspection of this single classified infrastructure file counts
+298 -> 269 nonblank/noncomment physical lines (net 29 fewer);
+no domain, configuration, generated output or native comparator source was
+changed. This is a file-local arithmetic observation, not a new matched
+acceptance or identity-profile reduction. No new feature or dependency is
+activated. The enterprise generator uses only a principal extension today,
+so it retains the cheaper single-extension handler rather than acquiring
+unused context. Macro and explicit builder support are source changes;
+the new real API-key adapter regressions require execution.
+The [E1 acceptance contract](E1-IDENTITY-ACCEPTANCE.md) remains open.

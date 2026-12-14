@@ -1,0 +1,5 @@
+   Compiling apikit-core v0.3.0 (/workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit-core)
+   Compiling quickstart v0.3.0 (/workspace/scratch/32ffbd4ecf61/ApiKit/examples/quickstart)
+   Compiling apikit v0.3.0 (/workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit)
+   Compiling apikit-cli v0.3.0 (/workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit-cli)
+    Finished `dev` profile [unoptimized] target(s) in 25.65s

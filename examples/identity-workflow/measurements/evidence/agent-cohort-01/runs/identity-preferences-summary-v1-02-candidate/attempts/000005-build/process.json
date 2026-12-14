@@ -1,0 +1,49 @@
+{
+  "command": [
+    "cargo",
+    "build",
+    "--locked",
+    "--manifest-path",
+    "examples/identity-workflow/Cargo.toml",
+    "-p",
+    "identity-apikit",
+    "--bin",
+    "identity-apikit"
+  ],
+  "completed": {
+    "boot": "aa5e85fd-da3c-4d23-8ebb-1c430f3fb88f",
+    "host": "e6cf1f701a52",
+    "monotonic_ns": 12642045385234,
+    "wall_time_ns": 1797198507242423667
+  },
+  "descendant_cleanup": {
+    "forced": 0,
+    "observed": 5,
+    "still_running": 0
+  },
+  "elapsed_ms": 10397.643221,
+  "failure": null,
+  "label": "000005-build",
+  "outputs": {
+    "stderr": {
+      "bytes": 245,
+      "observed_bytes": 245,
+      "sha256": "7a18adf5d8eab8cb80b716eb091c1c1ed300045a47395742cbfaff6df4545094",
+      "truncated": false
+    },
+    "stdout": {
+      "bytes": 0,
+      "observed_bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "truncated": false
+    }
+  },
+  "passed": true,
+  "returncode": 0,
+  "started": {
+    "boot": "aa5e85fd-da3c-4d23-8ebb-1c430f3fb88f",
+    "host": "e6cf1f701a52",
+    "monotonic_ns": 12631647742013,
+    "wall_time_ns": 1797198496844780384
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "source": "https://github.com/obi1kenobi/cargo-semver-checks/releases/download/v0.52.0/cargo-semver-checks-x86_64-unknown-linux-gnu.tar.gz",
+  "github_release_asset_sha256": "3240d156a489369b42e17dddced9cb4bb3e976dc4a84ab1d93e46e47115e0e4b",
+  "download_sha256": "3240d156a489369b42e17dddced9cb4bb3e976dc4a84ab1d93e46e47115e0e4b",
+  "binary_sha256": "1951449fec0f2492d9f93ef7218a712ea4578378c34e64e0ad182d7fb1f38239",
+  "version": "cargo-semver-checks 0.52.0",
+  "binary": "/workspace/scratch/1553654ecf39/environment/cargo/bin/cargo-semver-checks"
+}

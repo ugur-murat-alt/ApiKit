@@ -1,0 +1,202 @@
+{
+  "schema_version": 1,
+  "tool_version": "0.52.0",
+  "baseline_sha": "b95b3f4372f46bc644dabfaf5ce5ee7d75cf9163",
+  "crates": [
+    "apikit-core",
+    "apikit",
+    "apikit-cli"
+  ],
+  "decision": "docs/adr/0035-product-evolution-and-data-flows.md",
+  "rationale": "Exact owner-authorized unpublished E2 API redesign. Native status 100 remains incompatible; this is not a SemVer pass or a release authorization.",
+  "native_check_policy": {
+    "selected": 235,
+    "default_skipped": 44,
+    "selected_lints_sha256": "2806761feef9d1581ec1696a62e003db2e6cc2b675f493a07853db7f03500d2d"
+  },
+  "initial_native_evidence": {
+    "exit_code": 100,
+    "stdout_sha256": "fc0e76be5c8f63e3db93dc9cc3ca4cf24bc765f76f7ceda3234a791113e3a43e",
+    "stderr_sha256": "602e3e7852d9b94dc0b19a59ac0e77dbee4330277199a3357f667ebb165454ee"
+  },
+  "findings": [
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "ConnectionContract"
+      ],
+      "item": "ConnectionContract",
+      "member": "capacity"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "ConnectionContract"
+      ],
+      "item": "ConnectionContract",
+      "member": "codec"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "ConnectionContract"
+      ],
+      "item": "ConnectionContract",
+      "member": "framing"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "ConnectionContract"
+      ],
+      "item": "ConnectionContract",
+      "member": "max_buffered_bytes"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "ConnectionContract"
+      ],
+      "item": "ConnectionContract",
+      "member": "max_message_bytes"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "Contract"
+      ],
+      "item": "Contract",
+      "member": "request_bytes"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "Contract"
+      ],
+      "item": "Contract",
+      "member": "response_bytes"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "prelude",
+        "Contract"
+      ],
+      "item": "Contract",
+      "member": "request_bytes"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "prelude",
+        "Contract"
+      ],
+      "item": "Contract",
+      "member": "response_bytes"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "realtime",
+        "ConnectionPolicy"
+      ],
+      "item": "ConnectionPolicy",
+      "member": "max_buffered_bytes"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit_cli",
+        "RequestSpec"
+      ],
+      "item": "RequestSpec",
+      "member": "byte_body"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit_cli",
+        "ResponseChecks"
+      ],
+      "item": "ResponseChecks",
+      "member": "byte_length"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit_cli",
+        "ResponseChecks"
+      ],
+      "item": "ResponseChecks",
+      "member": "bytes"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit_cli",
+        "ResponseChecks"
+      ],
+      "item": "ResponseChecks",
+      "member": "sha256"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit_cli",
+        "inputs",
+        "RequestSpec"
+      ],
+      "item": "RequestSpec",
+      "member": "byte_body"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit_cli",
+        "validation",
+        "ResponseChecks"
+      ],
+      "item": "ResponseChecks",
+      "member": "byte_length"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit_cli",
+        "validation",
+        "ResponseChecks"
+      ],
+      "item": "ResponseChecks",
+      "member": "bytes"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit_cli",
+        "validation",
+        "ResponseChecks"
+      ],
+      "item": "ResponseChecks",
+      "member": "sha256"
+    },
+    {
+      "lint": "enum_variant_added",
+      "path": [
+        "apikit_cli",
+        "RealtimeExchange"
+      ],
+      "item": "RealtimeExchange",
+      "member": "WebSocketBinary"
+    }
+  ]
+}

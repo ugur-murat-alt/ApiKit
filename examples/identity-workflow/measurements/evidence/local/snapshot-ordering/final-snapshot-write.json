@@ -1,0 +1,23 @@
+{
+  "name": "final-snapshot-write",
+  "argv": [
+    "/workspace/scratch/e1880d153b71/target-identity/debug/identity-apikit",
+    "contract",
+    "snapshot",
+    "--output",
+    "/workspace/scratch/e1880d153b71/ApiKit/examples/identity-workflow/contracts/identity.openapi.json",
+    "--json"
+  ],
+  "started_at_utc": "2026-12-13T22:28:30.340156+00:00",
+  "finished_at_utc": "2026-12-13T22:28:30.463617+00:00",
+  "exit_code": 0,
+  "stdout": {
+    "bytes": 315082,
+    "command": "contract.snapshot",
+    "exit_code": 0,
+    "mode": "write",
+    "ok": true,
+    "report_version": 1
+  },
+  "stderr": ""
+}

@@ -1,6 +1,6 @@
 # APIKit roadmap
 
-Updated: 2026-12-13. APIKit is comprehensive, modular Rust API infrastructure
+Updated: 2026-12-14. APIKit is comprehensive, modular Rust API infrastructure
 for humans and coding agents. The aim is less recurring application work,
 correct and discoverable behavior, broad useful API capabilities and low
 measured resource cost. Existing examples serve that goal; they are replaceable
@@ -23,8 +23,9 @@ The former chronological entries are retained in
 
 ## Current baseline and unresolved evidence
 
-The [#39–#41 integration record](docs/INTEGRATION-PRS-39-40-41.md) binds the three
-source heads, review findings and combined checks. Source-PR CI success is not
+The [#43–#45 integration record](docs/INTEGRATION-PRS-43-44-45.md) binds the E1,
+Q1 and E2 source heads, integration findings and combined checks, on top of the
+[#39–#41 baseline](docs/INTEGRATION-PRS-39-40-41.md). Source-PR CI success is not
 combined-source acceptance. Merge, numerical target acceptance, deployment
 acceptance and release approval remain separate decisions.
 
@@ -33,11 +34,36 @@ acceptance and release approval remain separate decisions.
 | Runtime | PR #39 retains original operation/body ownership while reducing ready-path bookkeeping and inactive future state. API-key CPU meets the primary limit in its measured cohorts. | Public RSS still exceeds the 20% primary target; enabled-unused residency/startup, active allocation regressions and historical Outbox causality remain open. The original final local raw archive is unavailable; reconstructed summaries are not replayable raw evidence. |
 | Consumer effort | PR #41's scoped source counts: SQLite 118/161 (26.71%), enterprise 1,149/1,440 (20.21%); configuration-inclusive reductions 20.18% and 20.26%. | The 40% advanced source target is missed. Real independent human/agent development-time, tokens, tool calls, correction and configuration improvements remain unverified. |
 | Reliability | PR #40 adds real owned identity/secret rotation, process recovery, S3 orphan-state and TLS-relay/soak evidence. Integration extends SDK finalization deadline checks. | Real deployment issuer/ingress/IAM, online open-stream revocation, native TLS/mTLS, host/HA recovery, automatic age-based S3 cleanup and independent-host production-duration soak remain open. |
-| Data flows | Managed HTTP body ownership, storage byte streams, JSON WS/SSE and all four native gRPC forms exist. | WS binary is explicitly rejected today. A coherent byte/framing contract, managed compression and payload encryption remain planned. |
+| Data flows | Managed HTTP body ownership, storage byte streams, JSON WS/SSE and all four native gRPC forms exist. | E2 implements declared opaque HTTP bytes and binary WS under existing owners; exact acceptance is tracked separately. Managed compression and payload encryption remain planned. |
 
 These results retain the source/cohort limits in their original records. They
 are not fresh measurements of a later merged head. P0–P3 parent gates remain
 open; the full phase criteria below are retained.
+
+The E1 source reduction **-3.64%** and active RSS **+71.16%**, Q1 public RSS
+**+30.37–35.93%**, and E2 large-transfer throughput/CPU and allocation gaps
+remain open. These are source-PR measurements, not new integrated-candidate
+results. Source evidence is retained unchanged; combined observations have a
+separate provenance and do not close a missed target by association.
+
+## E1 reference candidate status
+
+The [frozen E1 acceptance contract](docs/E1-IDENTITY-ACCEPTANCE.md) defines the
+14 provider-backed operations and matched native/agent experiment scope.
+Both APIKit and direct Axum now implement the 14 operations with real Keycloak,
+PostgreSQL, protected server-side sessions and transactional outbox delivery.
+Canonical redirect/cookie/CSRF contracts, typed verified request context and
+resource-backed authenticator binding remove concrete consumer duplication.
+The [execution ledger](docs/E1-IDENTITY-EXECUTION.md) separates real protocol
+acceptance from browser/SDK, source cost, task experiments and runtime gates.
+The maintained candidate passed 44/44 real sandboxed-browser/service/SDK cases.
+All six independent observational maintenance sessions were accepted, but their
+paired median time reduction was -27.79% and required provider telemetry was
+unavailable. The matched release `/me` measurement completed twelve trials with
+57,038 successful requests and zero failures; RSS overhead was 71.16%, above
+the 20% primary limit. The source comparison remains 2,678/2,584 (-3.64%).
+E1 remains open until all applicable gates pass; implemented source and passing
+functional cases alone do not establish the 20% source or productivity target.
 
 ## Next work and dependencies
 
@@ -47,8 +73,8 @@ capability development and are checked again after relevant changes.
 
 | ID / order | Work and outcome | Completion evidence / dependency |
 | --- | --- | --- |
-| I0 — current integration | Review and combine #39/#40/#41; preserve source histories/evidence; fix SDK finalization deadlines and the combined soak workload scheduling conflict; update product direction. | Current combined-source default/all-feature, Linux/Windows/MSRV, feature/service, contract/SDK/protobuf, security and measurement-integrity CI; explicit failed/skipped outcomes. No release claim. |
-| Q1 — continuous performance | Attribute and reduce public RSS; reduce compiled-but-unused residency/startup and active allocation costs; establish Outbox causality with controlled A/A and paired trials. | Unchanged <=20% RSS, <=15% CPU and allocation-count primary limits; unchanged advanced targets. Record source/binary/raw provenance, uncertainty and disabled/enabled-unused/active costs. Recover and byte-verify original #39 raw artifacts, or run a new independently labelled campaign without rewriting the missing historical evidence. |
+| I1 — E1/Q1/E2 integration | Combine #43/#44/#45 on main b95b3f4, retaining source histories and evidence; reconcile identity/CSRF, byte admission, schema fast paths, canonical tooling and strict API disposition. | Current combined-source default/all-feature, Linux/Windows/MSRV, independent workspaces, real E1 browser/service/SDK and E2 native-client cases, native actual-base API comparison and performance regression CI. Record failed/skipped outcomes; source target misses remain open. No release claim. |
+| Q1 — continuous performance | Attribute and reduce public RSS; reduce compiled-but-unused residency/startup and active allocation costs; establish Outbox causality with controlled A/A and paired trials. | Unchanged <=20% RSS, <=15% CPU and allocation-count primary limits; unchanged advanced targets. Record source/binary/raw provenance, uncertainty and disabled/enabled-unused/active costs. Recover and byte-verify original #39 raw artifacts, or run a new independently labelled campaign without rewriting the missing historical evidence. [Independent v2 campaign and retained evidence](docs/performance/q1-after-42/results-v2.md): repeated local/hosted cohorts, total-RSS misses, measured startup/linkage reductions, an adverse startup interval and unresolved historical Outbox causality; Q1 remains open. |
 | E1 — complete developer/agent workflow | Freeze and implement a >10-endpoint provider-backed identity/user reference, including refresh/logout/session revocation and failure paths; simplify typed module/context/resource/policy/SQL composition where the workflow demonstrates recurring burden. | Working real-verifier flows, tenant/object checks, generated-project/contract/native escape-hatch tests, an equivalent native comparator and independent task trials. Exact public syntax follows the architecture review; no second DI/lifecycle/ORM. Examples may be rewritten with new versioned measurements. |
 | E2 — managed byte and live data | Complete HTTP byte upload/download and WS binary/explicit codec support on existing owners; distinguish opaque transfers from framed messages; add response/queued/decoded-byte budgets, cancellation and slow-peer behavior. | End-to-end byte integrity, fragmentation, partial/error/EOF, expiry, backpressure/drop/shutdown, discovery/contracts/CLI and native-client tests. E1's contract/task design informs this work; native gRPC and textual SSE remain intact. |
 | E3 — optional compression | Add protocol-appropriate native compression after E2's representation and budget contracts; HTTP negotiation/cache semantics, WS extension capability verification and gRPC native options stay distinct. | Encoded/decoded/expansion/CPU/memory limits, unsupported negotiation, flush/heartbeat/proxy behavior, sensitive-data policy, wire-byte/latency/CPU/RSS measurements and off/unused/active isolation. No global compression switch. |
@@ -58,12 +84,11 @@ capability development and are checked again after relevant changes.
 | E5 — portfolio acceptance | Run complete tasks across minimal REST, SQL CRUD, multi-tenant, financial, realtime, distributed and background profiles as capabilities become usable. | Matched native baselines, all attempted human/agent runs, actual token/tool telemetry, supported generated clients, cold/warm costs and measurable regression reports. Do not wait for a final release to collect evidence. |
 
 **Immediate next assignments after integration:** Q1's RSS/unused-feature/Outbox
-evidence work, E1's complete identity/user workflow and composition design, and
-E2's byte/framing contract and implementation. E1 and E2 agree on metadata,
-policy and ownership before independently freezing public APIs. E4a proceeds
-with E1/Q2. E3 and E4b may research native support in parallel, but their stream
-implementations must consume the accepted byte/identity contracts. Q2 remains
-active throughout.
+evidence gaps, E1's source-cost/productivity and active RSS gaps, and E2's
+large-transfer/allocation costs and remaining deployment acceptance. The shared
+identity, byte, policy and canonical tooling contracts remain one integration
+boundary. E4a proceeds with E1/Q2. E3 and E4b consume accepted byte/identity
+contracts and remain separate work; Q2 stays active throughout.
 
 ## Completion rule for every increment
 
@@ -97,7 +122,7 @@ before a concrete requirement and native-library fit are established.
 - [ ] Resource budget (`partial`): scoped permits now cover response-body lifetime; resource/app startup/cleanup, server grace/force, task and connection limits are explicit (ADR 0016). Request, secret, resilience and adapter operations keep the same deadline/cancellation primitive. Driver capacity auto-sizing, CPU/response-byte quotas and hard process-memory limits remain open.
 - [ ] Health manager (`partial`): startup evidence, bounded probes/dependency propagation, unprobed status and in-place recovery exist. Opt-in supervised polling and bounded automatic recovery use consecutive-observation hysteresis without masking live unhealthy reports. On-demand whole-graph deadlines and adaptive/distributed scheduling remain open. CLI unprobed evidence stays incomplete.
 - [ ] Macros (`partial`): opt-in `#[endpoint]`, `ApiModel` + Schemars derive, explicit validation adapter, typed `routes!` and trybuild fixtures. Builder remains canonical; unsupported signatures use the builder. ADR 0015 extends optional JSON, named paths, HTTP parts, text/header responses and Cargo crate-name hygiene. Multipart/custom extractors and arbitrary response wrappers remain open; current CI evidence is tracked separately.
-- [ ] OpenAPI (`partial`): single route/schema inventory exports OpenAPI 3.1 with typed request/response schemas, named path and object-query metadata, explicit error/status/media and bearer/header-key schemes; CLI consumes standalone Draft 2020-12 schemas. ADR 0015 adds optional offline JSON/text runtime checks, snapshots and compatibility gates. Streams/binary/parameter encodings, broader auth schemes and semantic linting remain open.
+- [ ] OpenAPI (`partial`): single route/schema inventory exports OpenAPI 3.1 with typed request/response schemas, named path and object-query metadata, explicit error/status/media and bearer/header-key schemes; CLI consumes standalone Draft 2020-12 schemas. ADR 0015 adds optional offline JSON/text runtime checks, snapshots and compatibility gates. E2 adds declared binary metadata; arbitrary stream schemas, parameter encodings, broader auth schemes and semantic linting remain open.
 - [ ] CLI/test runner (`partial`): `routes`, `check`, `doctor`, `health`, `call`, `test`, `trace`, `openapi`, `serve`, fixture inventory, per-case factory isolation, credential references, negative cases, body/header/schema checks and report/exit semantics are implemented. Loopback, conservative `--changed` selection and bounded serial launcher `watch` exist. ADR 0014 adds explicit read-only live transport, provider-backed credentials, bounded isolated setup/teardown requests, generators, `dev`, standalone `build` and `migrate`. ADR 0021 adds static discovery, actionable diagnostics, owned PostgreSQL fixture scopes, dependency-aware watch via the same conservative selector, and `bench` over the existing local harness. Compiler-derived dependencies and general transactional rollback fixtures remain planned. Skipped/empty/failed runs must remain non-green.
 
 **Exit gate remains open:** earlier revisions have build/lifecycle/CLI evidence; current combined-head evidence is recorded separately in VERIFICATION. The remaining P0 workstreams, declared MSRV/gate verification, release decisions and benchmark acceptance still require completion. Source completeness, package count or CI success alone cannot substitute for the whole gate.
@@ -108,7 +133,7 @@ Adapter increment: see [ADR 0009](docs/adr/0009-data-cache-adapters.md) and [dat
 
 - [ ] Resilience policy (`partial`): source includes explicit repeatability, bounded attempts, exponential equal jitter, absolute deadline/cancellation, per-dependency circuit breakers, fail-fast bulkheads, static dependency policies and resource-owned close/drain (ADR 0008). Adapters can explicitly reuse the same operation context. Automatic driver adoption/outbound propagation, degraded-mode policies, cross-process retry budgets and production stress/soak remain open.
 - [ ] SQLx adapter: native PostgreSQL/SQLite/MySQL pools, bounded helpers and explicit programmatic migrations implemented (exact revision evidence in VERIFICATION); multiple named typed pools, acquisition and statement/transaction deadlines, lifecycle hooks, health, explicit migration CLI, transaction helpers, connection budgets. Use driver-native types; no generic query language or ORM.
-- [ ] Authentication adapters (`partial`): ADR 0011 implements verified immutable PrincipalContext/tenant types, API key via SecretProvider, asymmetric JWT and pinned OIDC discovery/JWKS with explicit issuer/audience/expiry/algorithm/key-use validation and bounded rotation. All-of role/permission/tenant route policy and authoritative resource/owner checks, legacy Authorizer compatibility, exact allowlist CORS and runtime-derived OpenAPI are implemented. Provider rotation is observed per API-key resolution; OIDC key rotation obeys TTL/cooldown. Owned HTTPS rotation/revocation fixtures exist (ADR 0034); production issuer/TLS acceptance, online open-stream revocation/entitlement refresh, multiple issuers, opaque tokens, sessions/login/PKCE, audits and operational stress remain open. E1/E4 extend mature provider/session adapters; no custom cryptography or identity server.
+- [ ] Authentication adapters (`partial`): ADR 0011 implements verified immutable PrincipalContext/tenant types, API key via SecretProvider, asymmetric JWT and pinned OIDC discovery/JWKS with explicit issuer/audience/expiry/algorithm/key-use validation and bounded rotation. All-of role/permission/tenant route policy and authoritative resource/owner checks, legacy Authorizer compatibility, exact allowlist CORS and runtime-derived OpenAPI are implemented. Provider rotation is observed per API-key resolution; OIDC key rotation obeys TTL/cooldown. Owned HTTPS rotation/revocation fixtures exist (ADR 0034); the E1 reference now implements provider-backed login/PKCE and local sessions with its separate acceptance ledger. Production issuer/TLS acceptance, online open-stream revocation/entitlement refresh, multiple issuers, generic opaque-token adapters, audits and operational stress remain open. E1/E4 extend mature provider/session adapters; no custom cryptography or identity server.
 - [ ] HTTP client adapter (`partial`): native reqwest/rustls compatibility adapter retained; additive managed named destinations, validated DNS/pinned private services, independent request and HTTP/1 exchange capacities, bounded body/headers, explicit same-origin redirects, W3C propagation, shared deadline/cancellation and opt-in existing resilience are implemented (ADR 0013). Managed mode disables idle pooling/native retries; production network/TLS evidence, HTTP2 and reusable pools with auditable live-socket limits remain open. Inbound access and outbound egress are separate policies.
 - [ ] Observability (`partial`): existing spans/stage traces now share typed bounded W3C context; finite operation catalogs provide count, active, outcomes, errors and latency histograms with cumulative P50/P95/P99 bucket estimates. SQL pool/cache/resilience/lifecycle observation contracts with explicit SQL/CacheAside/Resilience bindings, finite traffic outcomes, optional Prometheus exposition and native OpenTelemetry API instruments/context/span helpers are implemented (ADR 0013). Interval RPS/windowed quantiles use exported counters/buckets. No automatic exporter/provider/server, arbitrary identity labels or queues; automatic raw-driver instrumentation, CPU/RAM, SDK transport acceptance and measured overhead remain open.
 - [ ] Cache modules (`partial`): Moka, scoped Redis/Valkey, optional L1/L2 and CacheAside remain the data foundation. ADR 0012 adds opt-in origin HTTP caching: bounded full-200 GET/HEAD, explicit public/tenant/principal scope, configured Vary, ETag/304, Date/Age freshness and exact invalidation. Unknown-length/no-cache/no-store/unsupported responses conservatively bypass; conditional handling on bypass paths remains application-owned. Proxy completeness, stale-while-revalidate, cross-process invalidation/coherence and production stress remain open.
@@ -124,10 +149,10 @@ Adapter increment: see [ADR 0009](docs/adr/0009-data-cache-adapters.md) and [dat
 
 ## Phase 2: optional advanced modules (P2)
 
-- [ ] Managed binary/byte data flows (`planned`, ADR 0035 / E2): HTTP upload/download and WebSocket binary messages with explicit framing/media, byte and queue budgets, backpressure, ownership, contracts/discovery and real CLI/native-client acceptance. Existing storage streams and gRPC do not by themselves complete this contract.
+- [ ] Managed binary/byte data flows (`implemented E2 candidate`, ADR 0035): [HTTP and WS contract](docs/E2-BYTE-STREAMS.md) supplies known/unknown byte transfer, explicit binary codec, global/tenant/directional capacities, cancellation/expiry, discovery/OpenAPI, CLI and actual native-client acceptance. [Executed gates and matched observations](docs/verification/e2/README.md) retain failures and limits. Dedicated performance/production TLS/long-soak acceptance and online revocation are not implied.
 - [ ] Compression (`planned`, ADR 0035 / E3): opt-in native codecs, protocol negotiation, encoded/decoded/CPU/memory bounds, flush, cache/representation semantics and measured costs. No global automatic transform or unverified WS extension support.
 - [ ] Payload protection (`planned`, ADR 0035 / E4): separately configurable transport TLS and optional application-level authenticated encryption using reviewed standards/libraries, tenant/purpose key lifecycle, client interoperability, validation and explicit failure outcomes. No ad hoc crypto, silent transport downgrade or claim that ciphertext is schema-validated.
-- [ ] WebSocket/SSE (`partial`, ADR 0022): optional typed JSON WS/SSE, separate handshake/session budgets, verified tenant context, bounded connections/queues/serialization, slow peers, heartbeat/idle/expiry, supervised shutdown and real local CLI tests implemented. Owned TLS-relay failure evidence exists (ADR 0034); production TLS/proxy/load, online revocation, per-message quota policy, HTTP/2 WS, replay and realtime SDK/schema export remain open. Managed binary messages remain planned under E2. No default caching/idempotency.
+- [ ] WebSocket/SSE (`partial`, ADR 0022): optional typed JSON WS/SSE, separate handshake/session budgets, verified tenant context, bounded connections/queues/serialization, slow peers, heartbeat/idle/expiry, supervised shutdown and real local CLI tests implemented. Owned TLS-relay failure evidence exists (ADR 0034); production TLS/proxy/load, online revocation, per-message quota policy, HTTP/2 WS, replay and realtime SDK/schema export remain open. Managed binary messages and aggregate byte admission are implemented under E2; generated streaming SDKs remain unsupported. No default caching/idempotency.
 - [ ] gRPC (`partial`, ADR 0023): optional native Tonic/Prost unary/server-streaming/client-streaming/bidirectional RPCs; existing principal/authz, bounded request/stream lifetime, resources/tasks/shutdown, protobuf discovery/export, generated Rust client and real local CLI contracts. REST shares domain behavior in the quote example. Production TLS/proxy/load, online revocation, reflection, additional generated languages and measured distributed-services targets remain open.
 - [ ] Background jobs (`partial`, ADR 0024): optional typed registration, bounded volatile queues and supervised workers, one-off/delayed/fixed-delay execution, explicit repeatable retries, timeout/cancellation, outcomes and overlap control; CLI discovery and isolated real job tests. Persistence is an explicit adapter contract, not an implemented durable backend. Distributed scheduling, restart recovery, transactional delivery and production stress/soak remain open.
 - [ ] Event bus/webhook adapters (`partial`, ADR 0025): opt-in typed event/version/envelope contracts, bounded local publish/subscribe and registered handlers, explicit external-adapter boundary, shared supervised ownership, signed managed-HTTP delivery/verification, bounded retry and deduplication, static discovery and owned integration examples. Local queues and deduplication are process-local; durable broker implementations, production TLS/interoperability/soak and delivery persistence remain open. No exactly-once guarantee.

@@ -483,6 +483,18 @@ impl TrafficPolicy {
 
     pub(crate) fn check(&self, endpoint: &Endpoint, resources: &[String]) -> Result<(), AppError> {
         let _ = (endpoint, resources);
+        if endpoint.contract.has_byte_streams() {
+            #[cfg(feature = "idempotency")]
+            if self.idempotency.is_some() {
+                return Err(AppError::Invalid("byte streams cannot use buffering HTTP idempotency; commit and reconcile application effects explicitly".into()));
+            }
+            #[cfg(feature = "http-cache")]
+            if self.cache.is_some() {
+                return Err(AppError::Invalid(
+                    "byte streams cannot use buffering HTTP response cache".into(),
+                ));
+            }
+        }
         #[cfg(feature = "rate-limit")]
         if let Some(rule) = &self.rate {
             rule.check(resources)?;
@@ -490,6 +502,11 @@ impl TrafficPolicy {
         #[cfg(feature = "idempotency")]
         if let Some(rule) = &self.idempotency {
             rule.backend.check(resources)?;
+            if endpoint.contract.protocol_transition || endpoint.contract.private_no_store {
+                return Err(invalid(
+                    "protocol transitions and private no-store operations cannot use idempotency replay",
+                ));
+            }
             rule.policy
                 .validate()
                 .map_err(|_| invalid("invalid idempotency policy"))?;
@@ -502,10 +519,13 @@ impl TrafficPolicy {
         #[cfg(feature = "http-cache")]
         if let Some(rule) = &self.cache {
             rule.backend.check(resources)?;
+            if endpoint.contract.private_no_store {
+                return Err(invalid("private no-store operations cannot use HTTP cache"));
+            }
             rule.policy
                 .validate(Duration::from_secs(365 * 24 * 3600))
                 .map_err(|_| invalid("invalid HTTP cache policy"))?;
-            if !endpoint.method.read_only() {
+            if !endpoint.read_only() {
                 return Err(invalid("HTTP cache requires GET (HEAD shares GET)"));
             }
             if rule.policy.scope == crate::http_cache::HttpCacheScope::Public

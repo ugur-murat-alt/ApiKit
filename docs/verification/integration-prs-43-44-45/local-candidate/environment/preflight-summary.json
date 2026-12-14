@@ -1,0 +1,123 @@
+{
+  "schema": "apikit.integration.environment.summary.v1",
+  "checkout": "/workspace/scratch/1553654ecf39/preflight-checkout",
+  "initial_main": "b95b3f4372f46bc644dabfaf5ce5ee7d75cf9163",
+  "initial_source_heads": {
+    "43": "2b0192b7868f845affcc7d526ec6991998b5ee99",
+    "44": "554a2c663d155253e0990a235818fbef0ff34472",
+    "45": "a32dcdc03161d1433c7f8d7c75d72b1b760351d6"
+  },
+  "toolchains": {
+    "stable-rustc-version": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "stable-cargo-version": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+    "1.95.0-rustc-version": "rustc 1.95.0 (59807616e 2026-04-14)",
+    "1.95.0-cargo-version": "cargo 1.95.0 (f2d3ce0bd 2026-03-21)"
+  },
+  "postgres": {
+    "schema": "apikit.integration.postgres.preflight.v1",
+    "attempt": 2,
+    "version": "postgres (PostgreSQL) 17.12 (Debian 17.12-0+deb13u1)",
+    "isolated": true,
+    "started": true,
+    "sql_verified": true,
+    "stopped": true,
+    "private_data_removed": true,
+    "steps": [
+      {
+        "step": "postgres-initdb-preflight",
+        "exit_code": 0
+      },
+      {
+        "step": "postgres-start-preflight",
+        "exit_code": 0
+      },
+      {
+        "step": "postgres-sql-preflight",
+        "exit_code": 0
+      },
+      {
+        "step": "postgres-stop-preflight",
+        "exit_code": 0
+      }
+    ],
+    "sql_result": [
+      "17.12 (Debian 17.12-0+deb13u1)|postgres|agent",
+      "BEGIN",
+      "CREATE TABLE",
+      "INSERT 0 2",
+      "2|3",
+      "COMMIT"
+    ],
+    "finished_at_unix": 1797237413.0854506
+  },
+  "keycloak": {
+    "url": "https://github.com/keycloak/keycloak/releases/download/26.8.2/keycloak-26.8.2.tar.gz",
+    "sha256": "dd124787283918bc597628887168333465ee2a811a389e0003569e52be7e487f",
+    "expected_sha256": "dd124787283918bc597628887168333465ee2a811a389e0003569e52be7e487f",
+    "matches": true,
+    "bytes": 173550645,
+    "archive": "/workspace/scratch/1553654ecf39/environment/downloads/keycloak-26.8.2.tar.gz"
+  },
+  "e1_services_preflight": {
+    "schema": "apikit.identity.environment.v1",
+    "status": "passed",
+    "scope": "environment_only",
+    "browser_verified": false,
+    "postgres_version": "17.12 (Debian 17.12-0+deb13u1)",
+    "provider": {
+      "name": "Keycloak",
+      "version": "26.8.2",
+      "distribution": "native",
+      "archive_sha256": "dd124787283918bc597628887168333465ee2a811a389e0003569e52be7e487f",
+      "container_verified": false,
+      "discovery_verified": true,
+      "jwks_verified": true,
+      "pkce_s256_configured": true,
+      "refresh_rotation_configured": true,
+      "refresh_max_reuse_configured": 0
+    },
+    "cleanup": {
+      "status": "passed",
+      "errors": [],
+      "processes": [
+        {
+          "process": "keycloak",
+          "exit": 143,
+          "forced": false
+        },
+        {
+          "process": "postgres",
+          "exit": 0,
+          "forced": false
+        }
+      ],
+      "app_tls_relay": {
+        "accepted": 0,
+        "verified_tls_sessions": 0,
+        "forwarded_bytes": 0,
+        "workers_remaining": 0,
+        "sockets_remaining": 0
+      },
+      "provider_tls_relay": {
+        "accepted": 65,
+        "verified_tls_sessions": 2,
+        "forwarded_bytes": 10949,
+        "workers_remaining": 0,
+        "sockets_remaining": 0
+      }
+    },
+    "full_e1_acceptance": false
+  },
+  "container_runtime_verified": false,
+  "browser": {
+    "launcher_present": true,
+    "actual_browser_present": false,
+    "playwright_present": true,
+    "user_namespace_probe_exit": 0,
+    "download_exit": 1,
+    "restriction": "Playwright CDN returned explicit platform access restriction (HTTP 403). No alternate-host, proxy, or sandbox bypass attempted.",
+    "sandbox_weakened": false
+  },
+  "setup_script": "/workspace/scratch/1553654ecf39/environment/setup.sh",
+  "scope": "Environment installation and preflight only; no application build/test or integration commit/push performed by environment agent."
+}

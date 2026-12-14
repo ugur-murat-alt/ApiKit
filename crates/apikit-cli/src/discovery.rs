@@ -103,7 +103,7 @@ pub(crate) fn extend(
             let write_required = std::iter::once(&case.request)
                 .chain(case.setup.iter().map(|step| &step.request))
                 .chain(case.teardown.iter().map(|step| &step.request))
-                .any(|request| !matches!(request.method.as_str(), "GET" | "HEAD" | "OPTIONS"));
+                .any(|request| !runner::request_read_only(&endpoints, request));
             #[cfg(any(feature = "websocket", feature = "sse"))]
             let exchange = _services.exchanges.get(&case.id);
             #[cfg(any(feature = "websocket", feature = "sse"))]
@@ -117,6 +117,8 @@ pub(crate) fn extend(
                     .map(|endpoint| endpoint.path.as_str()).unwrap_or("<unmatched>"),
                 "expected": case.expected, "disabled": case.skip.is_some(),
                 "negative": !(200..300).contains(&case.expected) && case.expected != 101,
+                "declared_success": runner::find_endpoint(&endpoints, &case.request.method, &case.request.path)
+                    .is_some_and(|endpoint| endpoint.success == case.expected),
                 "source": if registered.contains(&case.id) { "fixture" } else { "smoke" },
                 "depends_on": case.depends_on,
                 "setup_steps": case.setup.len(), "teardown_steps": case.teardown.len(),
@@ -170,6 +172,7 @@ pub(crate) fn extend(
             {"name": "migrate-postgres", "compiled": cfg!(feature = "migrate-postgres")},
             {"name": "migrate-sqlite", "compiled": cfg!(feature = "migrate-sqlite")},
             {"name": "websocket", "compiled": cfg!(feature = "websocket")},
+            {"name": "byte-streams", "compiled": cfg!(feature = "byte-streams")},
             {"name": "sse", "compiled": cfg!(feature = "sse")},
             {"name": "grpc", "compiled": cfg!(feature = "grpc")},
         ],
@@ -202,6 +205,7 @@ fn guides() -> Value {
         {"capability": "traffic", "guide": "docs/TRAFFIC.md", "related_facade_features": ["rate-limit", "idempotency", "http-cache"], "related_cli_features": []},
         {"capability": "observability_audit_outbound", "guide": "docs/OBSERVABILITY-OUTBOUND.md", "related_facade_features": ["prometheus", "opentelemetry", "http-client"], "related_cli_features": []},
         {"capability": "realtime", "guide": "docs/REALTIME.md", "related_facade_features": ["websocket", "sse"], "related_cli_features": ["websocket", "sse"]},
+        {"capability": "byte-streams", "guide": "docs/E2-BYTE-TOOLING.md", "related_facade_features": ["byte-streams", "websocket"], "related_cli_features": ["byte-streams", "websocket"]},
         {"capability": "grpc", "guide": "docs/GRPC.md", "related_facade_features": ["grpc"], "related_cli_features": ["grpc"]},
         {"capability": "jobs", "guide": "docs/JOBS.md", "related_facade_features": ["jobs"], "related_cli_features": ["jobs"]},
         {"capability": "events_and_webhooks", "guide": "docs/EVENTS-WEBHOOKS.md", "related_facade_features": ["events", "webhooks"], "related_cli_features": []},
@@ -367,6 +371,32 @@ mod tests {
         assert_eq!(case["teardown_steps"], 1);
         assert_eq!(document["tests"]["isolation_attested"], false);
         assert_eq!(document["tests"]["executed"], false);
+    }
+
+    #[test]
+    fn redirect_success_is_additive_to_legacy_negative_and_requires_write() {
+        let api = Api::new("Protocol inventory").route(
+            Endpoint::new(HttpMethod::Get, "/login", Access::Public, 303)
+                .contract(Contract::default().redirect().protocol_transition()),
+            || async { apikit::axum::response::Redirect::to("/complete") },
+        );
+        let suite = TestSuite::new().case(TestFixture::new(
+            "login",
+            RequestSpec::new("GET", "/login"),
+            303,
+        ));
+        let document = extend(
+            api.inventory().unwrap(),
+            &api,
+            suite,
+            true,
+            &crate::RunnerServices::default(),
+        )
+        .unwrap();
+        let case = &document["tests"]["cases"][0];
+        assert_eq!(case["negative"], true);
+        assert_eq!(case["declared_success"], true);
+        assert_eq!(case["write_required"], true);
     }
 
     #[test]

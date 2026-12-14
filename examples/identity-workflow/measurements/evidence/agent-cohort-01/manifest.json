@@ -1,0 +1,370 @@
+{
+  "schema": "apikit.identity.observational-cohort.v1",
+  "frozen_local_revision": "0809dbd3fa5282002c9d3a6785e056c91f1da1da",
+  "public_same_tree_revision": "a67dec8822c5781c8f0b103959c9ca0b30597946",
+  "tree": "e19dc7476abb5412adcbf3405d17baa064d13793",
+  "plan_semantic_sha256": "3f95966f61c07d5475f708e98f8a8cfe9d075eb48cca2bca650bc2441719e6b9",
+  "qualifying_productivity_evidence": false,
+  "full_e1_acceptance": false,
+  "files_sha256": {
+    "plan.json": "67a0fe73835ae620b134640f8b4383b2aa16c3612acd2f2a3e3485f0d436d2da",
+    "report.json": "1cd4799c189c1a9e353af0859b49c773ee87006292206669bbaeb735e9e519c5",
+    "actor.json": "7c6c6e7537e3daf5757e4a9c51c8b3de0e979dc53a685cb7a9ea6d1d779e7064",
+    "prompts/worker-message-01.txt": "f4947714a9a22eb94cbc4dfbc618c1f71ff4e2bf2b795e4397ed4097ab8c10b4",
+    "prompts/worker-message-02.txt": "c334b70388f57194f7a57de7291df3705c9966324c086905345c69eeee017503",
+    "prompts/worker-message-03.txt": "04d63836024c48ab674473bd9263e3b328b2b95609b3a63f32393bc7cf7a41df",
+    "prompts/worker-message-04.txt": "9c3918dc6f4bf037a1df6b112610e552a53f2977fa2512729af50b036c73bd80",
+    "prompts/worker-message-05.txt": "b8a83708e68da5bdfeb4a6e62f1065d5ce970831ab031a39afe5369fd31a0026",
+    "prompts/worker-message-06.txt": "c7fb5f5eebc751cf46e4e5887af8c1c765cc37214ae69d8fd6b10d924455ecb1",
+    "runs/identity-preferences-summary-v1-01-baseline/metadata.json": "42d17259fdf7c93caf75ed3b7708c1f92589155c63146bd3e973dfee8284d68e",
+    "runs/identity-preferences-summary-v1-01-baseline/events/000001.json": "0c2e396a3513b2a74119f8cd9585daa60b934ae554f077ba4394e8a38848c83f",
+    "runs/identity-preferences-summary-v1-01-baseline/events/000002.json": "2f3c74cd21a310f979be12aea9e22dd43534a4276ad07edad0328cc2a4263df9",
+    "runs/identity-preferences-summary-v1-01-baseline/events/000003.json": "3c4837dd06fe1b23902bde0d6d7733be4fe2cd7289d56e04156a8a053f0790ff",
+    "runs/identity-preferences-summary-v1-01-baseline/events/000004.json": "ca2dd3228229f954105b287f558ee8d777216c133470572b126c62606b6b6ddc",
+    "runs/identity-preferences-summary-v1-01-baseline/events/000005.json": "b7c0ef30f56704dd28d9f2120a825dc67444d0a84c6fe6c616db7d115079f568",
+    "runs/identity-preferences-summary-v1-01-baseline/attempts/000003-acceptance/process.json": "3a65e32b4c08bc129c982e798c2abb3c12870d938046ae095a18b9a122133e18",
+    "runs/identity-preferences-summary-v1-01-baseline/attempts/000003-acceptance/stderr.json": "fcc02db8246a13a7445e4ef72f70f655534144eb98fa454e3cd0f0264b0718fd",
+    "runs/identity-preferences-summary-v1-01-baseline/attempts/000003-acceptance/stdout.json": "4e1a21ce22e9e9f6d2e11dbc7cfbef39bce38fe2c90a5138b274f40d7fc0a1ba",
+    "runs/identity-preferences-summary-v1-01-baseline/attempts/000003-build/process.json": "df0890611a4572f7dd6c9f2481b1ebad92d0aa3dc6428e676f34441ec86e9259",
+    "runs/identity-preferences-summary-v1-01-baseline/attempts/000003-build/stderr.json": "37ece4d6768a46a3ed10a89930f77e734ffbefdc2d8ca7573c5327f2e065dd51",
+    "runs/identity-preferences-summary-v1-01-baseline/attempts/000003-build/stdout.json": "b8893a65c0fd6d9bb558f5ac29afee89b4acb9233868e58dfa8b8d5496722935",
+    "runs/identity-preferences-summary-v1-01-baseline/attempts/000003-service-reports/acceptance.json": "cc8eb15bc16e83049ec97a7d88c73e094d15e78c219129c16aedcf1d708fa3bc",
+    "runs/identity-preferences-summary-v1-01-candidate/metadata.json": "d420a9275d89959e7825ccded633a9a894eb7b412c0cdc83f9652d9c2f3d490c",
+    "runs/identity-preferences-summary-v1-01-candidate/events/000001.json": "8fa3c2cd01b3feb6f0e3a724b893e10456bef11d687ce715cc57aebc6ed39f5b",
+    "runs/identity-preferences-summary-v1-01-candidate/events/000002.json": "af4ec45e3d750339963771d92778063a3286f70e1b2a9ba768b635ddaa2dbd4e",
+    "runs/identity-preferences-summary-v1-01-candidate/events/000003.json": "f21370783d59469d5852e8a53314c96c572756e4fb0e8907c0ff28c959c0114e",
+    "runs/identity-preferences-summary-v1-01-candidate/events/000004.json": "93499e7fdbda30c637384f2f091b80f8e3bac7fb481acf07e539068e24a1630e",
+    "runs/identity-preferences-summary-v1-01-candidate/events/000005.json": "33e27d4ef26cedb2410412e4397983c23030477a8f392852ce7c6dec6617d884",
+    "runs/identity-preferences-summary-v1-01-candidate/attempts/000003-acceptance/process.json": "dbc9eed5986f2d5d527cc8d9b4ae9b55cfd0c1aebf8947bc49cf5bc25b72a026",
+    "runs/identity-preferences-summary-v1-01-candidate/attempts/000003-acceptance/stderr.json": "f48eb4c8c96632a69a79c85aa758680ad205becbc8e0a76fd71d9b246589d9ec",
+    "runs/identity-preferences-summary-v1-01-candidate/attempts/000003-acceptance/stdout.json": "f34b1dbef5a501aea7372268747817bc297ec986d81229df535267c9eaaca01b",
+    "runs/identity-preferences-summary-v1-01-candidate/attempts/000003-build/process.json": "c4e7cd70b523cf9fb42d865be84169d66066e2bf0e834640db2bcb9a2a25d1fd",
+    "runs/identity-preferences-summary-v1-01-candidate/attempts/000003-build/stderr.json": "e2a500f7f4cab17329b60eb3a207825310d4d3b7e782a6035c2802bb945a6b3b",
+    "runs/identity-preferences-summary-v1-01-candidate/attempts/000003-build/stdout.json": "dc726af840f0ca55e0b90093106673a85b41f1fd77325426e702851b427208b9",
+    "runs/identity-preferences-summary-v1-01-candidate/attempts/000003-service-reports/acceptance.json": "d1b8d13d27858c93a3c7fd587c556faf9b03f2f49b4054df7fc38a8b35f99a5c",
+    "runs/identity-preferences-summary-v1-02-candidate/metadata.json": "d9128467f90a5ce5b2233ef2199bda9be83694b1f58790a5ad86592593646e6f",
+    "runs/identity-preferences-summary-v1-02-candidate/events/000001.json": "482b9a042a970fedb76706f7e4b7efd310c1e0e931e4aa140b9084d519a753fc",
+    "runs/identity-preferences-summary-v1-02-candidate/events/000002.json": "0fb19c9fa48c3d2175aae977b154d4a7079cb278fc5446cc88e3868bbc02ef67",
+    "runs/identity-preferences-summary-v1-02-candidate/events/000003.json": "fc375ecb76c570d53c55b74f4f14e81b9e0d375efe89b3df31dba771441d1a8a",
+    "runs/identity-preferences-summary-v1-02-candidate/events/000004.json": "8c5ede84523a244559f38f277fe369a56e92bab7b1f17261c1539fd0f04b21ca",
+    "runs/identity-preferences-summary-v1-02-candidate/events/000005.json": "96a40442ac6b1123d6a65757d645391171db67e963302118108763e74cdeca35",
+    "runs/identity-preferences-summary-v1-02-candidate/events/000006.json": "a040e26d8fb7b3ba6a2033b72a0cfc20a4c30132c184a278dd6a87f4194a208b",
+    "runs/identity-preferences-summary-v1-02-candidate/events/000007.json": "1b76184c38dc1ff8c121d703d6fb0532786ec8574cfb27c4a2ca31c40f6dc88b",
+    "runs/identity-preferences-summary-v1-02-candidate/attempts/000003-acceptance/process.json": "235e555fc6afc26ce1f34cf15d5d01b3065abc5e5bb4a0d9f8dce4a7c082d031",
+    "runs/identity-preferences-summary-v1-02-candidate/attempts/000003-acceptance/stderr.json": "017e7fd49a87fa63cdf8dadf299a5650fd2dd3713fa301826e3706790051c83c",
+    "runs/identity-preferences-summary-v1-02-candidate/attempts/000003-acceptance/stdout.json": "4a6eb7135ba12fe407899109d06b316a16f3756ff5867a098fea317f7d6625a5",
+    "runs/identity-preferences-summary-v1-02-candidate/attempts/000003-build/process.json": "054baa338c79ea2c2cf3342ec59bfd41fc49f506197a2b273f0d378ebe748e8c",
+    "runs/identity-preferences-summary-v1-02-candidate/attempts/000003-build/stderr.json": "26a67fa38c3ce9ce308f1faefe49ca29f85bfc0a274aa2f463d70043855395e1",
+    "runs/identity-preferences-summary-v1-02-candidate/attempts/000003-build/stdout.json": "a761da081af2c7825ab2ed3e0c104d3ee30650dd93f40271a8559697b0a20ab3",
+    "runs/identity-preferences-summary-v1-02-candidate/attempts/000003-service-reports/acceptance.json": "f5b088b563d618886a1dd8bf8caeaf5cdc40cad14545fd7e654c2d4e27c599b5",
+    "runs/identity-preferences-summary-v1-02-candidate/attempts/000005-acceptance/process.json": "7454284144dbdfef49dec80ea54a13c5ec55814412045ace73556c8db7938239",
+    "runs/identity-preferences-summary-v1-02-candidate/attempts/000005-acceptance/stderr.json": "30538732b3d518e34670549bc489ac421c6baaca0e9aca525e9fcb73674da0f5",
+    "runs/identity-preferences-summary-v1-02-candidate/attempts/000005-acceptance/stdout.json": "7e9342b5372d5288348f0b791cd73bb3735f7b247e2e824f3be6cfba3594d353",
+    "runs/identity-preferences-summary-v1-02-candidate/attempts/000005-build/process.json": "35d66853ec3dd15b87a8a62a3147c708123d4dc254138f235f01e6b3f9f328a8",
+    "runs/identity-preferences-summary-v1-02-candidate/attempts/000005-build/stderr.json": "3581c8d75455e5bba9209b2d1909923f1657fb695beb1e0147b7acd476618086",
+    "runs/identity-preferences-summary-v1-02-candidate/attempts/000005-build/stdout.json": "597821fca23cf63ceb8af933f7d3de2ba1311b129b6c4ebd25ffcb71b37a47a6",
+    "runs/identity-preferences-summary-v1-02-candidate/attempts/000005-service-reports/acceptance.json": "2c520c43f0b3ce9599be601e2b46efc2484dffaab26c1280627a473a3851bb78",
+    "runs/identity-preferences-summary-v1-02-baseline/metadata.json": "6e9add385ee34d3ab94cb873edd0421307c7d11617d61f3835be627c40d6536e",
+    "runs/identity-preferences-summary-v1-02-baseline/events/000001.json": "d48e5afd6e67dac31114a3ea237f26d042cc6287c1516974c2bb955d8f3403f1",
+    "runs/identity-preferences-summary-v1-02-baseline/events/000002.json": "84ccfe69ea516b0da5255c59587253778a7d264ae6bcc9f710e91ee66dcb70d7",
+    "runs/identity-preferences-summary-v1-02-baseline/events/000003.json": "ec351720b93695b041c7efc8a94ed463af2188998f61f03051452cf7662166fc",
+    "runs/identity-preferences-summary-v1-02-baseline/events/000004.json": "a21f800cebf8c91cd01170fd15c1f961cd27b595350aac9ef7fc158fda29826a",
+    "runs/identity-preferences-summary-v1-02-baseline/events/000005.json": "63b5d8a1571e33aba5b9584d58b82cb5e17d19a22f94cc3854c5347b2231f26c",
+    "runs/identity-preferences-summary-v1-02-baseline/attempts/000003-acceptance/process.json": "4389ced34a752c35c9879c6bab3051ab866ea7a3e1b5b3523c9c3221eabbc97b",
+    "runs/identity-preferences-summary-v1-02-baseline/attempts/000003-acceptance/stderr.json": "bc07c91fd3a08466be477e081b0c8a180c2a2cf08f0803a606f0c7c7ffb37c5d",
+    "runs/identity-preferences-summary-v1-02-baseline/attempts/000003-acceptance/stdout.json": "57e2d4c69711ece9233d2a6a4acdb32fb1b518e0caa4d0a81286a8d236d5319c",
+    "runs/identity-preferences-summary-v1-02-baseline/attempts/000003-build/process.json": "f651e4b91b107aa8dee95e621af0766a4dd2392c602fd762c9b078a4142f059c",
+    "runs/identity-preferences-summary-v1-02-baseline/attempts/000003-build/stderr.json": "837a111e11b6f29bafbe3ad4e291d89853cc8d71960d2825686225e6d986db5d",
+    "runs/identity-preferences-summary-v1-02-baseline/attempts/000003-build/stdout.json": "4c8097761ab291ec2f26c57c2bac865340b1a8705796d300ab649affd4213b7d",
+    "runs/identity-preferences-summary-v1-02-baseline/attempts/000003-service-reports/acceptance.json": "d7bd5d46e6562b960d77c5d85d8e3c5e0fc0612114bfb11ec600de4f16c2236d",
+    "runs/identity-preferences-summary-v1-03-baseline/metadata.json": "6e6c443dc440768fc9655b94e37dfeba984811baedb510e30c5bd6869ce531f8",
+    "runs/identity-preferences-summary-v1-03-baseline/events/000001.json": "566757090357674a2b25ef67bf5e07e066406da8f80955f4d2facd77767cf65a",
+    "runs/identity-preferences-summary-v1-03-baseline/events/000002.json": "20d7fdcc43144f9918da4a16b40bf8f2e2a85156a69cc65b23d6ce9effb15451",
+    "runs/identity-preferences-summary-v1-03-baseline/events/000003.json": "a902a7e11cd6926ca2d63f3f93f3b0a0af4a6e27457b92ef74aeeab17a4ecf37",
+    "runs/identity-preferences-summary-v1-03-baseline/events/000004.json": "64f08c8c182338f11b49bfdddf72cac2c20475af3a45cce520da63120901ef00",
+    "runs/identity-preferences-summary-v1-03-baseline/events/000005.json": "df1752e08d0390c74b4d25006c24392d85295de0137a6a5ecb91934618165219",
+    "runs/identity-preferences-summary-v1-03-baseline/attempts/000003-acceptance/process.json": "4b71c743c74699dd23b20d94cca443c4b3f9b1a980ca722a08463425de84e971",
+    "runs/identity-preferences-summary-v1-03-baseline/attempts/000003-acceptance/stderr.json": "6912d5d636d6f0702d3458b9e3ded614d1fe5a59ea454d05406f9094b67ea5cc",
+    "runs/identity-preferences-summary-v1-03-baseline/attempts/000003-acceptance/stdout.json": "486261f7cf8d45f4a8af7cec0e7e10265547a26ab9d12d20f45d0a97a0c91d0f",
+    "runs/identity-preferences-summary-v1-03-baseline/attempts/000003-build/process.json": "a7f7c11b5c83d76af4a88f43195ca8e2582dfee3d2696b6a36b183634f2cb2a1",
+    "runs/identity-preferences-summary-v1-03-baseline/attempts/000003-build/stderr.json": "8d2180abb2982cd248982635a498767d458d61845d0f6961701ca5cf8f6f7875",
+    "runs/identity-preferences-summary-v1-03-baseline/attempts/000003-build/stdout.json": "0f9d04f63e9f2beddf1ef90fa5fc4944292e2eb9ea682c60af2a79f9faa07b51",
+    "runs/identity-preferences-summary-v1-03-baseline/attempts/000003-service-reports/acceptance.json": "00e3e1c927d7e22049f266358c3bb9a1826e9d3789fcf9993c921cc46a97c677",
+    "runs/identity-preferences-summary-v1-03-baseline/cache-cleanup.json": "b3d3c8f5c9f13507d600a60fc745e723c0f010f55c4e0696665869af4a357636",
+    "runs/identity-preferences-summary-v1-03-candidate/metadata.json": "07ee269bad2e729bc8fad2f976c390d7b9e9dd65f461d4efcc7e489e2a6991fe",
+    "runs/identity-preferences-summary-v1-03-candidate/events/000001.json": "b93be0593a34285b29ac79f8abcc02dd91b1e319503a23746e0e1cf72be14c2e",
+    "runs/identity-preferences-summary-v1-03-candidate/events/000002.json": "043d852415b53daad5e9101bf2b185b57add29d804c161c37e22af33895729ea",
+    "runs/identity-preferences-summary-v1-03-candidate/events/000003.json": "2a7096edbfb365dc8ad3b4f9a10fe363da4022a60dc164ba075b4ae6daf3a596",
+    "runs/identity-preferences-summary-v1-03-candidate/events/000004.json": "007e96d4aa9ed9823d89e4f5fd0f5aaff38b638f71a1853b356718740166d93a",
+    "runs/identity-preferences-summary-v1-03-candidate/events/000005.json": "88f5e4fe59de8ffa9cd50a91bd808144edfe82a09efb03b4424cd6d1e41bf927",
+    "runs/identity-preferences-summary-v1-03-candidate/attempts/000003-acceptance/process.json": "48faa7dddcf06af6312be32552ae429c4dc814ecea615c7cebc09b4924eae21a",
+    "runs/identity-preferences-summary-v1-03-candidate/attempts/000003-acceptance/stderr.json": "0430458914f0d30d3087152804d5acadfcf97e8a1180a7eb9511ab3c54fc2c6e",
+    "runs/identity-preferences-summary-v1-03-candidate/attempts/000003-acceptance/stdout.json": "edd11a6c631e2cb6b54fb27eef2880559c00a23e3b45f126ad0c7afc94e440b3",
+    "runs/identity-preferences-summary-v1-03-candidate/attempts/000003-build/process.json": "d1f3334a15ad6cb816e292f5be981e8dc8b56531c23d313eafbc0031374104b5",
+    "runs/identity-preferences-summary-v1-03-candidate/attempts/000003-build/stderr.json": "2c8cf330d45476fa4253e215cf24ff1b3910405abe19208b77de39c99a935913",
+    "runs/identity-preferences-summary-v1-03-candidate/attempts/000003-build/stdout.json": "6d175a45a231d734cecd16a5cc47aa080a14e56d60891fb276084c3f811e3b86",
+    "runs/identity-preferences-summary-v1-03-candidate/attempts/000003-service-reports/acceptance.json": "c5b92394cbdeda6a0c9788277a53bc77e998ed275587041b835f9032cc30b8ff",
+    "runs/identity-preferences-summary-v1-03-candidate/cache-cleanup.json": "20eb75848f05ef85308b9d03928d1ded9be19dee31b97381c204a40b30b8a6f4",
+    "README.md": "51a6cf12f2bd255010540176a5b11b8acd3d1dfad5e5600124a95fe1701ab9bd",
+    "runs/identity-preferences-summary-v1-01-baseline/solution.patch.json": "cc44d74d4f39f6ea36d0578f8e9672e9855fbceb6a2f697336c4a8dc70688c40",
+    "runs/identity-preferences-summary-v1-01-candidate/solution.patch.json": "1df6343c362f93a0dfe4972ced424de2f6eecda645cd6d48f5cecd339139bbbf",
+    "runs/identity-preferences-summary-v1-02-candidate/solution.patch.json": "399cf3f4032e8579b0405b388f52fd2e0824e089f4553a3adeb60af7647f81b0",
+    "runs/identity-preferences-summary-v1-02-baseline/solution.patch.json": "3e7626b543d2035a67c30ddccdc1a8a21618c82974873ebff37eaab69f92316b",
+    "runs/identity-preferences-summary-v1-03-baseline/solution.patch.json": "d00ca09c6a73ac2a401428f1d71120d17bbc50b1105d9d80dbb679c860db803e",
+    "runs/identity-preferences-summary-v1-03-candidate/solution.patch.json": "2589c1388908b8e827aa9dc6dd3aa748460f0519751eb4bc5a14cfc72962d9e6"
+  },
+  "raw_log_envelopes": [
+    {
+      "original": "runs/identity-preferences-summary-v1-01-baseline/attempts/000003-acceptance/stderr",
+      "envelope": "runs/identity-preferences-summary-v1-01-baseline/attempts/000003-acceptance/stderr.json",
+      "sha256": "4d751948e6fe1c1ce61e6c7aa9893e83f96f7bef7b26cb15562f3913bf0247bd"
+    },
+    {
+      "original": "runs/identity-preferences-summary-v1-01-baseline/attempts/000003-acceptance/stdout",
+      "envelope": "runs/identity-preferences-summary-v1-01-baseline/attempts/000003-acceptance/stdout.json",
+      "sha256": "c07972be866c1a0bc04e9a2c58c3b787b62b1d42c43b1f9504de9b480f87e376"
+    },
+    {
+      "original": "runs/identity-preferences-summary-v1-01-baseline/attempts/000003-build/stderr",
+      "envelope": "runs/identity-preferences-summary-v1-01-baseline/attempts/000003-build/stderr.json",
+      "sha256": "44d8ef48909dd6a9b078b33076f92f37e312df386b638127a827fe908784c8a7"
+    },
+    {
+      "original": "runs/identity-preferences-summary-v1-01-baseline/attempts/000003-build/stdout",
+      "envelope": "runs/identity-preferences-summary-v1-01-baseline/attempts/000003-build/stdout.json",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "original": "runs/identity-preferences-summary-v1-01-candidate/attempts/000003-acceptance/stderr",
+      "envelope": "runs/identity-preferences-summary-v1-01-candidate/attempts/000003-acceptance/stderr.json",
+      "sha256": "1a458b5652d642b4e8aa0997e5106f83abf3e9443af1c5129e38b0929a420be9"
+    },
+    {
+      "original": "runs/identity-preferences-summary-v1-01-candidate/attempts/000003-acceptance/stdout",
+      "envelope": "runs/identity-preferences-summary-v1-01-candidate/attempts/000003-acceptance/stdout.json",
+      "sha256": "343855e60265ccb4202315fcdfb66c4eb3a1a184bd61f67a534f2ecff28f0e8d"
+    },
+    {
+      "original": "runs/identity-preferences-summary-v1-01-candidate/attempts/000003-build/stderr",
+      "envelope": "runs/identity-preferences-summary-v1-01-candidate/attempts/000003-build/stderr.json",
+      "sha256": "d1ad36a4065ccef73ddab134554b2af2bbef67a8968bcbb5f956c4e200574c52"
+    },
+    {
+      "original": "runs/identity-preferences-summary-v1-01-candidate/attempts/000003-build/stdout",
+      "envelope": "runs/identity-preferences-summary-v1-01-candidate/attempts/000003-build/stdout.json",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "original": "runs/identity-preferences-summary-v1-02-candidate/attempts/000003-acceptance/stderr",
+      "envelope": "runs/identity-preferences-summary-v1-02-candidate/attempts/000003-acceptance/stderr.json",
+      "sha256": "47008fb3eb55bde22cd052e81634c37afcce40753105a82a1747abc9db484622"
+    },
+    {
+      "original": "runs/identity-preferences-summary-v1-02-candidate/attempts/000003-acceptance/stdout",
+      "envelope": "runs/identity-preferences-summary-v1-02-candidate/attempts/000003-acceptance/stdout.json",
+      "sha256": "f96936b30e0758d3b479f3688edef07496ae96a09044de6d725a1fd486d75471"
+    },
+    {
+      "original": "runs/identity-preferences-summary-v1-02-candidate/attempts/000003-build/stderr",
+      "envelope": "runs/identity-preferences-summary-v1-02-candidate/attempts/000003-build/stderr.json",
+      "sha256": "eb040d9a7c6448b2ae9b43dcd001cfb907034e72b33a408ac288cc890064b5f9"
+    },
+    {
+      "original": "runs/identity-preferences-summary-v1-02-candidate/attempts/000003-build/stdout",
+      "envelope": "runs/identity-preferences-summary-v1-02-candidate/attempts/000003-build/stdout.json",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "original": "runs/identity-preferences-summary-v1-02-candidate/attempts/000005-acceptance/stderr",
+      "envelope": "runs/identity-preferences-summary-v1-02-candidate/attempts/000005-acceptance/stderr.json",
+      "sha256": "1a458b5652d642b4e8aa0997e5106f83abf3e9443af1c5129e38b0929a420be9"
+    },
+    {
+      "original": "runs/identity-preferences-summary-v1-02-candidate/attempts/000005-acceptance/stdout",
+      "envelope": "runs/identity-preferences-summary-v1-02-candidate/attempts/000005-acceptance/stdout.json",
+      "sha256": "6a335f4f0c3c6be8fc2554fba0b9164144c3e91f4d90ee4f001233088d4b1b81"
+    },
+    {
+      "original": "runs/identity-preferences-summary-v1-02-candidate/attempts/000005-build/stderr",
+      "envelope": "runs/identity-preferences-summary-v1-02-candidate/attempts/000005-build/stderr.json",
+      "sha256": "7a18adf5d8eab8cb80b716eb091c1c1ed300045a47395742cbfaff6df4545094"
+    },
+    {
+      "original": "runs/identity-preferences-summary-v1-02-candidate/attempts/000005-build/stdout",
+      "envelope": "runs/identity-preferences-summary-v1-02-candidate/attempts/000005-build/stdout.json",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "original": "runs/identity-preferences-summary-v1-02-baseline/attempts/000003-acceptance/stderr",
+      "envelope": "runs/identity-preferences-summary-v1-02-baseline/attempts/000003-acceptance/stderr.json",
+      "sha256": "4d751948e6fe1c1ce61e6c7aa9893e83f96f7bef7b26cb15562f3913bf0247bd"
+    },
+    {
+      "original": "runs/identity-preferences-summary-v1-02-baseline/attempts/000003-acceptance/stdout",
+      "envelope": "runs/identity-preferences-summary-v1-02-baseline/attempts/000003-acceptance/stdout.json",
+      "sha256": "5f7ae8f9b7bf6149bbde263adcd8fd11704a0a47f7b3102f33b10637e7b117d3"
+    },
+    {
+      "original": "runs/identity-preferences-summary-v1-02-baseline/attempts/000003-build/stderr",
+      "envelope": "runs/identity-preferences-summary-v1-02-baseline/attempts/000003-build/stderr.json",
+      "sha256": "129d924bea6dceb61f3e97771a506ad4027ba5444a156257292e60ab95f16baf"
+    },
+    {
+      "original": "runs/identity-preferences-summary-v1-02-baseline/attempts/000003-build/stdout",
+      "envelope": "runs/identity-preferences-summary-v1-02-baseline/attempts/000003-build/stdout.json",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "original": "runs/identity-preferences-summary-v1-03-baseline/attempts/000003-acceptance/stderr",
+      "envelope": "runs/identity-preferences-summary-v1-03-baseline/attempts/000003-acceptance/stderr.json",
+      "sha256": "4d751948e6fe1c1ce61e6c7aa9893e83f96f7bef7b26cb15562f3913bf0247bd"
+    },
+    {
+      "original": "runs/identity-preferences-summary-v1-03-baseline/attempts/000003-acceptance/stdout",
+      "envelope": "runs/identity-preferences-summary-v1-03-baseline/attempts/000003-acceptance/stdout.json",
+      "sha256": "31f41437085046606d8e2ca38ec6ca4ba8e0c63cd59f26ed6293d35d850bb38e"
+    },
+    {
+      "original": "runs/identity-preferences-summary-v1-03-baseline/attempts/000003-build/stderr",
+      "envelope": "runs/identity-preferences-summary-v1-03-baseline/attempts/000003-build/stderr.json",
+      "sha256": "a1f7111d1fc8f0f5d131125b11e2d61a395e58f396e3c52640bcb676baaaefeb"
+    },
+    {
+      "original": "runs/identity-preferences-summary-v1-03-baseline/attempts/000003-build/stdout",
+      "envelope": "runs/identity-preferences-summary-v1-03-baseline/attempts/000003-build/stdout.json",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "original": "runs/identity-preferences-summary-v1-03-candidate/attempts/000003-acceptance/stderr",
+      "envelope": "runs/identity-preferences-summary-v1-03-candidate/attempts/000003-acceptance/stderr.json",
+      "sha256": "1a458b5652d642b4e8aa0997e5106f83abf3e9443af1c5129e38b0929a420be9"
+    },
+    {
+      "original": "runs/identity-preferences-summary-v1-03-candidate/attempts/000003-acceptance/stdout",
+      "envelope": "runs/identity-preferences-summary-v1-03-candidate/attempts/000003-acceptance/stdout.json",
+      "sha256": "d98ec6c9c79d9ab2dc1ff0a4fe4239eeb79997f762f3b072b52ac498a492d1d6"
+    },
+    {
+      "original": "runs/identity-preferences-summary-v1-03-candidate/attempts/000003-build/stderr",
+      "envelope": "runs/identity-preferences-summary-v1-03-candidate/attempts/000003-build/stderr.json",
+      "sha256": "128b846bbc7e5f3025064ed28e12c8c6ce6fa7bfe4a53cb6aa5c6a6753df3422"
+    },
+    {
+      "original": "runs/identity-preferences-summary-v1-03-candidate/attempts/000003-build/stdout",
+      "envelope": "runs/identity-preferences-summary-v1-03-candidate/attempts/000003-build/stdout.json",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "solutions": [
+    {
+      "run": "identity-preferences-summary-v1-01-baseline",
+      "patch": "runs/identity-preferences-summary-v1-01-baseline/solution.patch",
+      "patch_sha256": "a556d49010c5b74723a16204f17f127b8d34004d58bdd0bc1dc7e643822943e0",
+      "changed": [
+        {
+          "path": "examples/identity-workflow/axum-app/src/handlers.rs",
+          "before_sha256": "a9c01067b19bb1440f784742cf60adb6e3fe4f8be9419f1590864001ee340a3f",
+          "after_sha256": "2108a9a3694be7a1d14fc7d22107f017860cbb8fa02d14eda39df0f8e4f2afab"
+        },
+        {
+          "path": "examples/identity-workflow/axum-app/src/runtime.rs",
+          "before_sha256": "b2e4d93efe9ecee948f7f3503844dc77f6c42a7e61f8283d0ad2f02f7128a29a",
+          "after_sha256": "da32e542e2f672fb5882e793d9798b99c6e164a1f43829e04e2ade866e10b060"
+        }
+      ],
+      "patch_envelope": "runs/identity-preferences-summary-v1-01-baseline/solution.patch.json"
+    },
+    {
+      "run": "identity-preferences-summary-v1-01-candidate",
+      "patch": "runs/identity-preferences-summary-v1-01-candidate/solution.patch",
+      "patch_sha256": "0344727f16a3138b66b60a6cb1a21e084e7bcd39dcf0bdd5798a55854bbf4e34",
+      "changed": [
+        {
+          "path": "examples/identity-workflow/apikit-app/src/handlers.rs",
+          "before_sha256": "1aabbf63edae922c984e19823ce32c3bd3e0ab092ac10dd2cce9cf9e5bc63063",
+          "after_sha256": "e0ed5be018dca6e597a4fbc2a684f134cf20df257892eabcff03ffd368f19383"
+        },
+        {
+          "path": "examples/identity-workflow/apikit-app/src/lib.rs",
+          "before_sha256": "ff49fc3d467b37b4ffbf52d589570f129f644f41387d700d74d09bb60dcbd557",
+          "after_sha256": "f7a3898f59178c614c08d279589d39bcb1afd459f1b7c66d266c044ee638e899"
+        }
+      ],
+      "patch_envelope": "runs/identity-preferences-summary-v1-01-candidate/solution.patch.json"
+    },
+    {
+      "run": "identity-preferences-summary-v1-02-candidate",
+      "patch": "runs/identity-preferences-summary-v1-02-candidate/solution.patch",
+      "patch_sha256": "93742c9cffcd94e9b3bd30f77c04662a18450f362921267660ae93a1819919c4",
+      "changed": [
+        {
+          "path": "examples/identity-workflow/apikit-app/src/handlers.rs",
+          "before_sha256": "1aabbf63edae922c984e19823ce32c3bd3e0ab092ac10dd2cce9cf9e5bc63063",
+          "after_sha256": "08f9885c1989fe9760a56df9ea95a737131e9f224597552a6e815f5a7f43f3a9"
+        },
+        {
+          "path": "examples/identity-workflow/apikit-app/src/lib.rs",
+          "before_sha256": "ff49fc3d467b37b4ffbf52d589570f129f644f41387d700d74d09bb60dcbd557",
+          "after_sha256": "a4ccb3f5716b274a0cce261b2fd17c36a3a170ef07dae92189578f38c46af3bc"
+        }
+      ],
+      "patch_envelope": "runs/identity-preferences-summary-v1-02-candidate/solution.patch.json"
+    },
+    {
+      "run": "identity-preferences-summary-v1-02-baseline",
+      "patch": "runs/identity-preferences-summary-v1-02-baseline/solution.patch",
+      "patch_sha256": "a556d49010c5b74723a16204f17f127b8d34004d58bdd0bc1dc7e643822943e0",
+      "changed": [
+        {
+          "path": "examples/identity-workflow/axum-app/src/handlers.rs",
+          "before_sha256": "a9c01067b19bb1440f784742cf60adb6e3fe4f8be9419f1590864001ee340a3f",
+          "after_sha256": "2108a9a3694be7a1d14fc7d22107f017860cbb8fa02d14eda39df0f8e4f2afab"
+        },
+        {
+          "path": "examples/identity-workflow/axum-app/src/runtime.rs",
+          "before_sha256": "b2e4d93efe9ecee948f7f3503844dc77f6c42a7e61f8283d0ad2f02f7128a29a",
+          "after_sha256": "da32e542e2f672fb5882e793d9798b99c6e164a1f43829e04e2ade866e10b060"
+        }
+      ],
+      "patch_envelope": "runs/identity-preferences-summary-v1-02-baseline/solution.patch.json"
+    },
+    {
+      "run": "identity-preferences-summary-v1-03-baseline",
+      "patch": "runs/identity-preferences-summary-v1-03-baseline/solution.patch",
+      "patch_sha256": "e35bf10fda5d60527e9837d1b2d98cddaebb2442b9ef8167c125792b5e673465",
+      "changed": [
+        {
+          "path": "examples/identity-workflow/axum-app/src/handlers.rs",
+          "before_sha256": "a9c01067b19bb1440f784742cf60adb6e3fe4f8be9419f1590864001ee340a3f",
+          "after_sha256": "4b64f32cfd77828b97f4399c5ac12d18f4c51314c8cbdfbb7aa9832e6c6dd28e"
+        },
+        {
+          "path": "examples/identity-workflow/axum-app/src/runtime.rs",
+          "before_sha256": "b2e4d93efe9ecee948f7f3503844dc77f6c42a7e61f8283d0ad2f02f7128a29a",
+          "after_sha256": "da32e542e2f672fb5882e793d9798b99c6e164a1f43829e04e2ade866e10b060"
+        }
+      ],
+      "patch_envelope": "runs/identity-preferences-summary-v1-03-baseline/solution.patch.json"
+    },
+    {
+      "run": "identity-preferences-summary-v1-03-candidate",
+      "patch": "runs/identity-preferences-summary-v1-03-candidate/solution.patch",
+      "patch_sha256": "448ea911d0c5d4bcf71635124bed7a5d82da3604d0bbf2c637883fde67778b57",
+      "changed": [
+        {
+          "path": "examples/identity-workflow/apikit-app/src/handlers.rs",
+          "before_sha256": "1aabbf63edae922c984e19823ce32c3bd3e0ab092ac10dd2cce9cf9e5bc63063",
+          "after_sha256": "28436b9c3cf6bb7c15f26cb7b76d7c2ee6c26d2d43299739039580f986845be8"
+        },
+        {
+          "path": "examples/identity-workflow/apikit-app/src/lib.rs",
+          "before_sha256": "ff49fc3d467b37b4ffbf52d589570f129f644f41387d700d74d09bb60dcbd557",
+          "after_sha256": "a4ccb3f5716b274a0cce261b2fd17c36a3a170ef07dae92189578f38c46af3bc"
+        }
+      ],
+      "patch_envelope": "runs/identity-preferences-summary-v1-03-candidate/solution.patch.json"
+    }
+  ],
+  "excluded": "Build caches, application binaries, source worktrees and private service state are excluded. Reconstruct source from the retained exact base commit/tree and solution patches; public evaluator/controller source is identified by the frozen plan.",
+  "patch_storage": "solutions[].patch names the reconstructed UTF-8 patch; patch_envelope contains its exact bytes and original digest."
+}

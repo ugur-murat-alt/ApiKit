@@ -89,6 +89,12 @@ pub struct Endpoint {
 }
 
 impl Endpoint {
+    /// HTTP GET is eligible for read-only tooling only when it does not declare
+    /// a protocol state transition such as browser login or a callback.
+    pub fn read_only(&self) -> bool {
+        self.method.read_only() && !self.contract.protocol_transition
+    }
+
     pub fn new(method: HttpMethod, path: impl Into<String>, access: Access, success: u16) -> Self {
         Self {
             method,

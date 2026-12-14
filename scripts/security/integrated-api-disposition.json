@@ -1,0 +1,569 @@
+{
+  "schema": "apikit.integrated-public-api-disposition.v1",
+  "tool": "cargo-semver-checks 0.52.0",
+  "compiler": "1.100.1",
+  "baseline": "b95b3f4372f46bc644dabfaf5ce5ee7d75cf9163",
+  "authority": "The integration instruction preserves exactly the already-authorized unpublished E1 and E2 changes under ADR 0035. The list is a reviewed scope, not a native comparison result; every candidate must execute the native gate.",
+  "change_records": [
+    "docs/E1-API-CHANGES.md",
+    "docs/RELEASE-POLICY.md"
+  ],
+  "source_manifests": [
+    {
+      "path": "scripts/security/e1-api-dispositions.json",
+      "sha256": "252c42ecd3756f080d793179e905264c243d943fa0f8063bca80ff73ebb49fd3",
+      "head": "2b0192b7868f845affcc7d526ec6991998b5ee99"
+    },
+    {
+      "path": "scripts/security/e2-api-disposition.json",
+      "sha256": "cccea72c16caaa43ce20720f9357a6c472670b3c5309325d0c977c947126b245",
+      "head": "a32dcdc03161d1433c7f8d7c75d72b1b760351d6"
+    }
+  ],
+  "native_check_policy": {
+    "selected": 235,
+    "default_skipped": 44,
+    "selected_lints_sha256": "2806761feef9d1581ec1696a62e003db2e6cc2b675f493a07853db7f03500d2d"
+  },
+  "crates": {
+    "apikit": {
+      "versions": {
+        "current": "0.3.0",
+        "baseline": "0.3.0"
+      },
+      "counts": {
+        "checks": 235,
+        "pass": 233,
+        "fail": 2,
+        "warn": 0,
+        "skip": 44
+      },
+      "verdict": {
+        "required_bump": "major",
+        "major": 2,
+        "minor": 0
+      },
+      "failures": {
+        "constructible_struct_adds_field": [
+          {
+            "item": "field ConnectionContract.capacity",
+            "source": "crates/apikit/src/app.rs",
+            "occurrences": 1
+          },
+          {
+            "item": "field ConnectionContract.codec",
+            "source": "crates/apikit/src/app.rs",
+            "occurrences": 1
+          },
+          {
+            "item": "field ConnectionContract.framing",
+            "source": "crates/apikit/src/app.rs",
+            "occurrences": 1
+          },
+          {
+            "item": "field ConnectionContract.max_buffered_bytes",
+            "source": "crates/apikit/src/app.rs",
+            "occurrences": 1
+          },
+          {
+            "item": "field ConnectionContract.max_message_bytes",
+            "source": "crates/apikit/src/app.rs",
+            "occurrences": 1
+          },
+          {
+            "item": "field ConnectionPolicy.max_buffered_bytes",
+            "source": "crates/apikit/src/realtime/mod.rs",
+            "occurrences": 1
+          },
+          {
+            "item": "field Contract.csrf_header",
+            "source": "crates/apikit/src/contract.rs",
+            "occurrences": 2
+          },
+          {
+            "item": "field Contract.private_no_store",
+            "source": "crates/apikit/src/contract.rs",
+            "occurrences": 2
+          },
+          {
+            "item": "field Contract.protocol_transition",
+            "source": "crates/apikit/src/contract.rs",
+            "occurrences": 2
+          },
+          {
+            "item": "field Contract.redirect",
+            "source": "crates/apikit/src/contract.rs",
+            "occurrences": 2
+          },
+          {
+            "item": "field Contract.request_bytes",
+            "source": "crates/apikit/src/contract.rs",
+            "occurrences": 2
+          },
+          {
+            "item": "field Contract.requires_authenticated_context",
+            "source": "crates/apikit/src/contract.rs",
+            "occurrences": 2
+          },
+          {
+            "item": "field Contract.requires_verified_principal",
+            "source": "crates/apikit/src/contract.rs",
+            "occurrences": 2
+          },
+          {
+            "item": "field Contract.response_bytes",
+            "source": "crates/apikit/src/contract.rs",
+            "occurrences": 2
+          },
+          {
+            "item": "field Contract.response_headers",
+            "source": "crates/apikit/src/contract.rs",
+            "occurrences": 2
+          }
+        ],
+        "enum_variant_added": [
+          {
+            "item": "variant SecurityScheme:Cookie",
+            "source": "crates/apikit/src/contract.rs",
+            "occurrences": 2
+          }
+        ]
+      }
+    },
+    "apikit-cli": {
+      "versions": {
+        "current": "0.3.0",
+        "baseline": "0.3.0"
+      },
+      "counts": {
+        "checks": 235,
+        "pass": 233,
+        "fail": 2,
+        "warn": 0,
+        "skip": 44
+      },
+      "verdict": {
+        "required_bump": "major",
+        "major": 2,
+        "minor": 0
+      },
+      "failures": {
+        "constructible_struct_adds_field": [
+          {
+            "item": "field RequestSpec.byte_body",
+            "source": "crates/apikit-cli/src/inputs.rs",
+            "occurrences": 2
+          },
+          {
+            "item": "field ResponseChecks.byte_length",
+            "source": "crates/apikit-cli/src/validation.rs",
+            "occurrences": 2
+          },
+          {
+            "item": "field ResponseChecks.bytes",
+            "source": "crates/apikit-cli/src/validation.rs",
+            "occurrences": 2
+          },
+          {
+            "item": "field ResponseChecks.sha256",
+            "source": "crates/apikit-cli/src/validation.rs",
+            "occurrences": 2
+          }
+        ],
+        "enum_variant_added": [
+          {
+            "item": "variant RealtimeExchange:WebSocketBinary",
+            "source": "crates/apikit-cli/src/exchange.rs",
+            "occurrences": 1
+          }
+        ]
+      }
+    },
+    "apikit-core": {
+      "versions": {
+        "current": "0.3.0",
+        "baseline": "0.3.0"
+      },
+      "counts": {
+        "checks": 235,
+        "pass": 235,
+        "fail": 0,
+        "warn": 0,
+        "skip": 44
+      },
+      "verdict": {
+        "required_bump": null,
+        "major": 0,
+        "minor": 0
+      },
+      "failures": {}
+    }
+  },
+  "findings": [
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "ConnectionContract"
+      ],
+      "item": "ConnectionContract",
+      "member": "capacity",
+      "source": "crates/apikit/src/app.rs"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "ConnectionContract"
+      ],
+      "item": "ConnectionContract",
+      "member": "codec",
+      "source": "crates/apikit/src/app.rs"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "ConnectionContract"
+      ],
+      "item": "ConnectionContract",
+      "member": "framing",
+      "source": "crates/apikit/src/app.rs"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "ConnectionContract"
+      ],
+      "item": "ConnectionContract",
+      "member": "max_buffered_bytes",
+      "source": "crates/apikit/src/app.rs"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "ConnectionContract"
+      ],
+      "item": "ConnectionContract",
+      "member": "max_message_bytes",
+      "source": "crates/apikit/src/app.rs"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "Contract"
+      ],
+      "item": "Contract",
+      "member": "csrf_header",
+      "source": "crates/apikit/src/contract.rs"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "Contract"
+      ],
+      "item": "Contract",
+      "member": "private_no_store",
+      "source": "crates/apikit/src/contract.rs"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "Contract"
+      ],
+      "item": "Contract",
+      "member": "protocol_transition",
+      "source": "crates/apikit/src/contract.rs"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "Contract"
+      ],
+      "item": "Contract",
+      "member": "redirect",
+      "source": "crates/apikit/src/contract.rs"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "Contract"
+      ],
+      "item": "Contract",
+      "member": "request_bytes",
+      "source": "crates/apikit/src/contract.rs"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "Contract"
+      ],
+      "item": "Contract",
+      "member": "requires_authenticated_context",
+      "source": "crates/apikit/src/contract.rs"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "Contract"
+      ],
+      "item": "Contract",
+      "member": "requires_verified_principal",
+      "source": "crates/apikit/src/contract.rs"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "Contract"
+      ],
+      "item": "Contract",
+      "member": "response_bytes",
+      "source": "crates/apikit/src/contract.rs"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "Contract"
+      ],
+      "item": "Contract",
+      "member": "response_headers",
+      "source": "crates/apikit/src/contract.rs"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "prelude",
+        "Contract"
+      ],
+      "item": "Contract",
+      "member": "csrf_header",
+      "source": "crates/apikit/src/contract.rs"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "prelude",
+        "Contract"
+      ],
+      "item": "Contract",
+      "member": "private_no_store",
+      "source": "crates/apikit/src/contract.rs"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "prelude",
+        "Contract"
+      ],
+      "item": "Contract",
+      "member": "protocol_transition",
+      "source": "crates/apikit/src/contract.rs"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "prelude",
+        "Contract"
+      ],
+      "item": "Contract",
+      "member": "redirect",
+      "source": "crates/apikit/src/contract.rs"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "prelude",
+        "Contract"
+      ],
+      "item": "Contract",
+      "member": "request_bytes",
+      "source": "crates/apikit/src/contract.rs"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "prelude",
+        "Contract"
+      ],
+      "item": "Contract",
+      "member": "requires_authenticated_context",
+      "source": "crates/apikit/src/contract.rs"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "prelude",
+        "Contract"
+      ],
+      "item": "Contract",
+      "member": "requires_verified_principal",
+      "source": "crates/apikit/src/contract.rs"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "prelude",
+        "Contract"
+      ],
+      "item": "Contract",
+      "member": "response_bytes",
+      "source": "crates/apikit/src/contract.rs"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "prelude",
+        "Contract"
+      ],
+      "item": "Contract",
+      "member": "response_headers",
+      "source": "crates/apikit/src/contract.rs"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "realtime",
+        "ConnectionPolicy"
+      ],
+      "item": "ConnectionPolicy",
+      "member": "max_buffered_bytes",
+      "source": "crates/apikit/src/realtime/mod.rs"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit_cli",
+        "RequestSpec"
+      ],
+      "item": "RequestSpec",
+      "member": "byte_body",
+      "source": "crates/apikit-cli/src/inputs.rs"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit_cli",
+        "ResponseChecks"
+      ],
+      "item": "ResponseChecks",
+      "member": "byte_length",
+      "source": "crates/apikit-cli/src/validation.rs"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit_cli",
+        "ResponseChecks"
+      ],
+      "item": "ResponseChecks",
+      "member": "bytes",
+      "source": "crates/apikit-cli/src/validation.rs"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit_cli",
+        "ResponseChecks"
+      ],
+      "item": "ResponseChecks",
+      "member": "sha256",
+      "source": "crates/apikit-cli/src/validation.rs"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit_cli",
+        "inputs",
+        "RequestSpec"
+      ],
+      "item": "RequestSpec",
+      "member": "byte_body",
+      "source": "crates/apikit-cli/src/inputs.rs"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit_cli",
+        "validation",
+        "ResponseChecks"
+      ],
+      "item": "ResponseChecks",
+      "member": "byte_length",
+      "source": "crates/apikit-cli/src/validation.rs"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit_cli",
+        "validation",
+        "ResponseChecks"
+      ],
+      "item": "ResponseChecks",
+      "member": "bytes",
+      "source": "crates/apikit-cli/src/validation.rs"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit_cli",
+        "validation",
+        "ResponseChecks"
+      ],
+      "item": "ResponseChecks",
+      "member": "sha256",
+      "source": "crates/apikit-cli/src/validation.rs"
+    },
+    {
+      "lint": "enum_variant_added",
+      "path": [
+        "apikit",
+        "SecurityScheme"
+      ],
+      "item": "SecurityScheme",
+      "member": "Cookie",
+      "source": "crates/apikit/src/contract.rs"
+    },
+    {
+      "lint": "enum_variant_added",
+      "path": [
+        "apikit",
+        "prelude",
+        "SecurityScheme"
+      ],
+      "item": "SecurityScheme",
+      "member": "Cookie",
+      "source": "crates/apikit/src/contract.rs"
+    },
+    {
+      "lint": "enum_variant_added",
+      "path": [
+        "apikit_cli",
+        "RealtimeExchange"
+      ],
+      "item": "RealtimeExchange",
+      "member": "WebSocketBinary",
+      "source": "crates/apikit-cli/src/exchange.rs"
+    }
+  ]
+}

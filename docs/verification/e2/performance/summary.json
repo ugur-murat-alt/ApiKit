@@ -1,0 +1,474 @@
+{
+  "schema_version": 1,
+  "contract": "apikit-e2-byte-summary-v1",
+  "complete": true,
+  "started_at_utc": "2026-12-13T20:59:37.720460+00:00",
+  "finished_at_utc": "2026-12-13T21:00:51.131079+00:00",
+  "campaign": {
+    "trials": 3,
+    "requests_per_scenario": 512,
+    "concurrency": 4,
+    "allocation_count": 32,
+    "allocation_profiler": "/workspace/scratch/32ffbd4ecf61/toolchain/profiler/usr/bin/valgrind"
+  },
+  "environment": {
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "cpu_ticks_per_second": 100,
+    "server_cpu_affinity": [
+      0,
+      1
+    ],
+    "client_cpu_affinity": [
+      2,
+      3
+    ],
+    "websockets_version": "16.0",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5\n",
+    "git_head": "225f1c6c70c892e710e4d3bef80ecc4bd883c720"
+  },
+  "limitations": [
+    "Shared host loopback, not a dedicated deployment or product-threshold acceptance.",
+    "Active comparison uses one release executable with two explicit native/APIKit configurations; it cannot compare feature-disabled binary RSS.",
+    "Public deterministic payload/echo profile; authorized identity and failure acceptance is separate.",
+    "Payload throughput counts useful one-way payload bytes; WS echoes incur both inbound and outbound traffic, HTTP framing excluded.",
+    "WS first-message latency is complete native application message delivery; it is not first wire octet.",
+    "Server CPU ticks are finite-resolution; client process CPU is excluded. Instrumented DHAT times are not latency evidence.",
+    "RSS includes allocator/native/OS mappings; logical byte pools are not an RSS limit."
+  ],
+  "comparisons": [
+    {
+      "kind": "known",
+      "payload_bytes": 65536,
+      "medians": {
+        "native": {
+          "payload_mib_per_second": 221.71386005525466,
+          "server_cpu_ns_per_payload_byte": 0.8940696716308594,
+          "peak_sampled_rss_bytes": 4718592,
+          "p99_latency_ms": 4.6443,
+          "p99_first_byte_or_message_ms": 4.228366
+        },
+        "apikit": {
+          "payload_mib_per_second": 186.51832164993397,
+          "server_cpu_ns_per_payload_byte": 1.1920928955078125,
+          "peak_sampled_rss_bytes": 5206016,
+          "p99_latency_ms": 8.133623,
+          "p99_first_byte_or_message_ms": 7.689432
+        }
+      },
+      "apikit_change_percent": {
+        "payload_mib_per_second": -15.874306818955475,
+        "server_cpu_ns_per_payload_byte": 33.33333333333333,
+        "peak_sampled_rss_bytes": 10.329861111111116,
+        "p99_latency_ms": 75.13130073423335,
+        "p99_first_byte_or_message_ms": 81.8535103158052
+      }
+    },
+    {
+      "kind": "known",
+      "payload_bytes": 1048576,
+      "medians": {
+        "native": {
+          "payload_mib_per_second": 1303.7728607054735,
+          "server_cpu_ns_per_payload_byte": 1.080334186553955,
+          "peak_sampled_rss_bytes": 4837376,
+          "p99_latency_ms": 8.723802,
+          "p99_first_byte_or_message_ms": 5.479946
+        },
+        "apikit": {
+          "payload_mib_per_second": 793.5055513363795,
+          "server_cpu_ns_per_payload_byte": 1.564621925354004,
+          "peak_sampled_rss_bytes": 5390336,
+          "p99_latency_ms": 15.08005,
+          "p99_first_byte_or_message_ms": 9.78043
+        }
+      },
+      "apikit_change_percent": {
+        "payload_mib_per_second": -39.13774590253302,
+        "server_cpu_ns_per_payload_byte": 44.827586206896555,
+        "peak_sampled_rss_bytes": 11.430990685859443,
+        "p99_latency_ms": 72.86098423600171,
+        "p99_first_byte_or_message_ms": 78.47675871258586
+      }
+    },
+    {
+      "kind": "unknown",
+      "payload_bytes": 65536,
+      "medians": {
+        "native": {
+          "payload_mib_per_second": 190.58286129235867,
+          "server_cpu_ns_per_payload_byte": 1.1920928955078125,
+          "peak_sampled_rss_bytes": 4763648,
+          "p99_latency_ms": 6.713734,
+          "p99_first_byte_or_message_ms": 5.782278
+        },
+        "apikit": {
+          "payload_mib_per_second": 252.24812793865416,
+          "server_cpu_ns_per_payload_byte": 1.4901161193847656,
+          "peak_sampled_rss_bytes": 5169152,
+          "p99_latency_ms": 3.211195,
+          "p99_first_byte_or_message_ms": 2.943407
+        }
+      },
+      "apikit_change_percent": {
+        "payload_mib_per_second": 32.356144843318035,
+        "server_cpu_ns_per_payload_byte": 25.0,
+        "peak_sampled_rss_bytes": 8.512467755803964,
+        "p99_latency_ms": -52.169761268468484,
+        "p99_first_byte_or_message_ms": -49.09606559905975
+      }
+    },
+    {
+      "kind": "unknown",
+      "payload_bytes": 1048576,
+      "medians": {
+        "native": {
+          "payload_mib_per_second": 734.1108099226367,
+          "server_cpu_ns_per_payload_byte": 1.1548399925231934,
+          "peak_sampled_rss_bytes": 4947968,
+          "p99_latency_ms": 19.896152,
+          "p99_first_byte_or_message_ms": 9.795844
+        },
+        "apikit": {
+          "payload_mib_per_second": 188.73886516122,
+          "server_cpu_ns_per_payload_byte": 1.825392246246338,
+          "peak_sampled_rss_bytes": 5361664,
+          "p99_latency_ms": 59.122129,
+          "p99_first_byte_or_message_ms": 12.119048
+        }
+      },
+      "apikit_change_percent": {
+        "payload_mib_per_second": -74.29013949799894,
+        "server_cpu_ns_per_payload_byte": 58.06451612903225,
+        "peak_sampled_rss_bytes": 8.360927152317888,
+        "p99_latency_ms": 197.1535852761881,
+        "p99_first_byte_or_message_ms": 23.716220878976824
+      }
+    },
+    {
+      "kind": "upload",
+      "payload_bytes": 65536,
+      "medians": {
+        "native": {
+          "payload_mib_per_second": 183.53979868760607,
+          "server_cpu_ns_per_payload_byte": 2.682209014892578,
+          "peak_sampled_rss_bytes": 5275648,
+          "p99_latency_ms": 5.897958,
+          "p99_first_byte_or_message_ms": 5.894435
+        },
+        "apikit": {
+          "payload_mib_per_second": 186.168663166299,
+          "server_cpu_ns_per_payload_byte": 2.9802322387695312,
+          "peak_sampled_rss_bytes": 5947392,
+          "p99_latency_ms": 4.562738,
+          "p99_first_byte_or_message_ms": 4.555972
+        }
+      },
+      "apikit_change_percent": {
+        "payload_mib_per_second": 1.4323130446314947,
+        "server_cpu_ns_per_payload_byte": 11.111111111111116,
+        "peak_sampled_rss_bytes": 12.73291925465838,
+        "p99_latency_ms": -22.638682744095494,
+        "p99_first_byte_or_message_ms": -22.70723148189776
+      }
+    },
+    {
+      "kind": "upload",
+      "payload_bytes": 1048576,
+      "medians": {
+        "native": {
+          "payload_mib_per_second": 567.1699115816425,
+          "server_cpu_ns_per_payload_byte": 1.4901161193847656,
+          "peak_sampled_rss_bytes": 6758400,
+          "p99_latency_ms": 23.4893,
+          "p99_first_byte_or_message_ms": 23.480539
+        },
+        "apikit": {
+          "payload_mib_per_second": 298.740385960209,
+          "server_cpu_ns_per_payload_byte": 1.5459954738616943,
+          "peak_sampled_rss_bytes": 7106560,
+          "p99_latency_ms": 62.975957,
+          "p99_first_byte_or_message_ms": 62.966429
+        }
+      },
+      "apikit_change_percent": {
+        "payload_mib_per_second": -47.32788537263474,
+        "server_cpu_ns_per_payload_byte": 3.750000000000009,
+        "peak_sampled_rss_bytes": 5.151515151515151,
+        "p99_latency_ms": 168.10486902547117,
+        "p99_first_byte_or_message_ms": 168.16432535897067
+      }
+    },
+    {
+      "kind": "websocket",
+      "payload_bytes": 4096,
+      "medians": {
+        "native": {
+          "payload_mib_per_second": 29.421919595235625,
+          "server_cpu_ns_per_payload_byte": 9.5367431640625,
+          "peak_sampled_rss_bytes": 4440064,
+          "p99_latency_ms": 2.851951,
+          "p99_first_byte_or_message_ms": 2.851951
+        },
+        "apikit": {
+          "payload_mib_per_second": 29.44043406045248,
+          "server_cpu_ns_per_payload_byte": 9.5367431640625,
+          "peak_sampled_rss_bytes": 5009408,
+          "p99_latency_ms": 2.442754,
+          "p99_first_byte_or_message_ms": 2.442754
+        }
+      },
+      "apikit_change_percent": {
+        "payload_mib_per_second": 0.06292745501164099,
+        "server_cpu_ns_per_payload_byte": 0.0,
+        "peak_sampled_rss_bytes": 12.822878228782297,
+        "p99_latency_ms": -14.347967408977237,
+        "p99_first_byte_or_message_ms": -14.347967408977237
+      }
+    },
+    {
+      "kind": "websocket",
+      "payload_bytes": 65536,
+      "medians": {
+        "native": {
+          "payload_mib_per_second": 214.96247950810928,
+          "server_cpu_ns_per_payload_byte": 1.1920928955078125,
+          "peak_sampled_rss_bytes": 5218304,
+          "p99_latency_ms": 7.035896,
+          "p99_first_byte_or_message_ms": 7.035896
+        },
+        "apikit": {
+          "payload_mib_per_second": 253.383515200066,
+          "server_cpu_ns_per_payload_byte": 1.4901161193847656,
+          "peak_sampled_rss_bytes": 6029312,
+          "p99_latency_ms": 4.045835,
+          "p99_first_byte_or_message_ms": 4.045835
+        }
+      },
+      "apikit_change_percent": {
+        "payload_mib_per_second": 17.873368310541515,
+        "server_cpu_ns_per_payload_byte": 25.0,
+        "peak_sampled_rss_bytes": 15.541601255886972,
+        "p99_latency_ms": -42.49723134054284,
+        "p99_first_byte_or_message_ms": -42.49723134054284
+      }
+    }
+  ],
+  "allocations": [
+    {
+      "variant": "native",
+      "kind": "unknown",
+      "payload_bytes": 65536,
+      "warmup": 4,
+      "points": [
+        {
+          "completed": 32,
+          "count": 32,
+          "allocated_bytes": 4924137,
+          "allocation_blocks": 1219,
+          "peak_live_bytes": 230080,
+          "peak_live_blocks": 220,
+          "exit_live_bytes": 25836,
+          "exit_live_blocks": 73,
+          "dhat_sha256": "7bc947214f7a27f93870daa2709ffbe81335de669d9e9ee22f6841f0157eb770"
+        },
+        {
+          "completed": 64,
+          "count": 64,
+          "allocated_bytes": 9195369,
+          "allocation_blocks": 2051,
+          "peak_live_bytes": 230080,
+          "peak_live_blocks": 220,
+          "exit_live_bytes": 25836,
+          "exit_live_blocks": 73,
+          "dhat_sha256": "aacb913dba8ff0169f87782b6681ba9b35ba4106f454279f34fb9eb8f67024d1"
+        }
+      ],
+      "per_operation": {
+        "allocation_blocks": 26.0,
+        "allocated_bytes": 133476.0
+      }
+    },
+    {
+      "variant": "apikit",
+      "kind": "unknown",
+      "payload_bytes": 65536,
+      "warmup": 4,
+      "points": [
+        {
+          "completed": 32,
+          "count": 32,
+          "allocated_bytes": 5222939,
+          "allocation_blocks": 2366,
+          "peak_live_bytes": 242870,
+          "peak_live_blocks": 304,
+          "exit_live_bytes": 25900,
+          "exit_live_blocks": 75,
+          "dhat_sha256": "25268bf2eb447f944d3044a785afb371b8043f72a8d081ebba0f9546a0c331c6"
+        },
+        {
+          "completed": 64,
+          "count": 64,
+          "allocated_bytes": 9717931,
+          "allocation_blocks": 4001,
+          "peak_live_bytes": 243331,
+          "peak_live_blocks": 308,
+          "exit_live_bytes": 25900,
+          "exit_live_blocks": 75,
+          "dhat_sha256": "894855b62c078c2d5aa083501d8bfe4e640f72afe5950690b6311237e0ddf86d"
+        }
+      ],
+      "per_operation": {
+        "allocation_blocks": 51.09375,
+        "allocated_bytes": 140468.5
+      }
+    },
+    {
+      "variant": "native",
+      "kind": "upload",
+      "payload_bytes": 65536,
+      "warmup": 4,
+      "points": [
+        {
+          "completed": 32,
+          "count": 32,
+          "allocated_bytes": 2994729,
+          "allocation_blocks": 1337,
+          "peak_live_bytes": 378016,
+          "peak_live_blocks": 218,
+          "exit_live_bytes": 25836,
+          "exit_live_blocks": 73,
+          "dhat_sha256": "c524acac09f7d81172e1d4857a91a1b0dec405731871c47e43c5a0d12944112a"
+        },
+        {
+          "completed": 64,
+          "count": 64,
+          "allocated_bytes": 5201001,
+          "allocation_blocks": 2270,
+          "peak_live_bytes": 378016,
+          "peak_live_blocks": 218,
+          "exit_live_bytes": 25836,
+          "exit_live_blocks": 73,
+          "dhat_sha256": "7abc80d9f7bcbf4635b651dad50329f26e03b613fc050d24b659b36e7604a68b"
+        }
+      ],
+      "per_operation": {
+        "allocation_blocks": 29.15625,
+        "allocated_bytes": 68946.0
+      }
+    },
+    {
+      "variant": "apikit",
+      "kind": "upload",
+      "payload_bytes": 65536,
+      "warmup": 4,
+      "points": [
+        {
+          "completed": 32,
+          "count": 32,
+          "allocated_bytes": 3320395,
+          "allocation_blocks": 2604,
+          "peak_live_bytes": 396211,
+          "peak_live_blocks": 309,
+          "exit_live_bytes": 25900,
+          "exit_live_blocks": 75,
+          "dhat_sha256": "72bd0cc7b4d6b7d03bd4ededafab47a7eb5b17d4dbb7b2aec8103beb0df3274f"
+        },
+        {
+          "completed": 64,
+          "count": 64,
+          "allocated_bytes": 5773173,
+          "allocation_blocks": 4428,
+          "peak_live_bytes": 396211,
+          "peak_live_blocks": 309,
+          "exit_live_bytes": 25900,
+          "exit_live_blocks": 75,
+          "dhat_sha256": "98169b0058f0c581205be7806195318d2b4eb299bc7cf1dee7e5cc0104db7658"
+        }
+      ],
+      "per_operation": {
+        "allocation_blocks": 57.0,
+        "allocated_bytes": 76649.3125
+      }
+    },
+    {
+      "variant": "native",
+      "kind": "websocket",
+      "payload_bytes": 4096,
+      "warmup": 4,
+      "points": [
+        {
+          "completed": 32,
+          "count": 32,
+          "allocated_bytes": 442753,
+          "allocation_blocks": 455,
+          "peak_live_bytes": 103419,
+          "peak_live_blocks": 199,
+          "exit_live_bytes": 25836,
+          "exit_live_blocks": 73,
+          "dhat_sha256": "64f23e48f11e178020f9d0f3b79192c59090cd933af2dcafe9b8912d03ea4c1d"
+        },
+        {
+          "completed": 64,
+          "count": 64,
+          "allocated_bytes": 707969,
+          "allocation_blocks": 583,
+          "peak_live_bytes": 103419,
+          "peak_live_blocks": 199,
+          "exit_live_bytes": 25836,
+          "exit_live_blocks": 73,
+          "dhat_sha256": "83a0627eda53fb556f72f2b062f6eff924c6f0cc9e3a16a1e9555da65f1694a5"
+        }
+      ],
+      "per_operation": {
+        "allocation_blocks": 4.0,
+        "allocated_bytes": 8288.0
+      }
+    },
+    {
+      "variant": "apikit",
+      "kind": "websocket",
+      "payload_bytes": 4096,
+      "warmup": 4,
+      "points": [
+        {
+          "completed": 32,
+          "count": 32,
+          "allocated_bytes": 513547,
+          "allocation_blocks": 712,
+          "peak_live_bytes": 126704,
+          "peak_live_blocks": 278,
+          "exit_live_bytes": 25900,
+          "exit_live_blocks": 75,
+          "dhat_sha256": "9f41027236ddeb0b5259782ebb28d773d8e19ad77af9ff955ab87be22fbe9f5a"
+        },
+        {
+          "completed": 64,
+          "count": 64,
+          "allocated_bytes": 777227,
+          "allocation_blocks": 808,
+          "peak_live_bytes": 126704,
+          "peak_live_blocks": 278,
+          "exit_live_bytes": 25900,
+          "exit_live_blocks": 75,
+          "dhat_sha256": "a638cfe9290dd86c85e99509b4b861ad8547741f2d38295ed2496992e17afac7"
+        }
+      ],
+      "per_operation": {
+        "allocation_blocks": 3.0,
+        "allocated_bytes": 8240.0
+      }
+    }
+  ],
+  "raw_report": "results.json.gz",
+  "raw_report_sha256": "de9986eb863ab8cd63fbaaaf6ecd7398997e765095020e14338dbc501de4efa8",
+  "completed_operations": 24576,
+  "failures": 0,
+  "provenance": {
+    "binary_sha256": "ebc1754b4fb077cb5306b7589178d0bbd972bcc32fd3e87a3b297a6b9821f935",
+    "runner_sha256": "de49c01f114457b06c4f399d435c9a2ad2c59e4de8e652fdcea39f7132e850e1",
+    "example_sha256": "b11b281b7110ddf648c3d8fa22f6e483fd99e53eb6dd62bf3319e3bcbb24befc",
+    "product_source_sha256": "1f449f295c09e7910ce30b9c411e5a8474ba29bfdf782ed6a09d822cc8dcc652",
+    "product_worktree_dirty": true,
+    "source_identity": "working tree with per-file hashes"
+  }
+}

@@ -26,7 +26,7 @@ pub mod validation;
 pub use exchange::{RealtimeExchange, RealtimeSuite};
 #[cfg(feature = "grpc")]
 pub use grpc::{GrpcExchange, GrpcReport};
-pub use inputs::{HeaderSource, RequestSpec};
+pub use inputs::{ByteBody, HeaderSource, RequestSpec};
 pub use live::LiveTarget;
 pub use report::{
     CaseReport, CaseResult, DetailedTestReport, StepReport, TestReport, REPORT_VERSION,
@@ -112,11 +112,17 @@ enum Command {
 
 #[derive(Args, Debug, Default)]
 struct RequestArgs {
-    #[arg(long, conflicts_with = "raw_body")]
+    #[arg(long, conflicts_with_all = ["raw_body", "byte_body"])]
     body: Option<PathBuf>,
     /// Raw body file, including intentionally malformed JSON for negative tests.
-    #[arg(long, conflicts_with = "body")]
+    #[arg(long, conflicts_with_all = ["body", "byte_body"])]
     raw_body: Option<PathBuf>,
+    /// Opaque octet file (bounded to 2 MiB), sent in chunks of at most 64 KiB.
+    #[arg(long, conflicts_with_all = ["body", "raw_body"])]
+    byte_body: Option<PathBuf>,
+    /// Send the byte file without a declared length, using native HTTP framing.
+    #[arg(long, requires = "byte_body")]
+    unknown_byte_length: bool,
     #[arg(short = 'H', long = "header", value_name = "NAME=VALUE")]
     headers: Vec<String>,
     #[arg(long = "header-env", value_name = "NAME=ENV")]
@@ -586,6 +592,15 @@ async fn execute(
                     )
                 }
             };
+            if let Err(error) = runner::check_suite_credentials(&api.endpoints(), &suite) {
+                return fail_diagnostics(
+                    machine,
+                    "check",
+                    &error.message,
+                    error.exit_code,
+                    vec![fixture_diagnostic()],
+                );
+            }
             #[cfg(feature = "grpc")]
             if let Err(error) = grpc::validate_inventory(&api, &suite, &_services) {
                 return fail_diagnostics(
@@ -819,6 +834,12 @@ fn request_spec(method: String, path: String, args: RequestArgs) -> Result<Reque
                 .map_err(|_| "raw body must be UTF-8")?,
         );
     }
+    if let Some(path) = args.byte_body {
+        let bytes = inputs::read_bounded(&path)?;
+        let mut body = ByteBody::new(bytes.chunks(64 * 1024).map(<[u8]>::to_vec).collect());
+        body.known_length = !args.unknown_byte_length;
+        request.byte_body = Some(body);
+    }
     Ok(request)
 }
 
@@ -850,6 +871,20 @@ async fn call(api: Api, args: CallArgs, trace: bool, services: &RunnerServices) 
         Ok(request) => request,
         Err(error) => return fail(args.json, command, error, 2),
     };
+    let endpoints = api.endpoints();
+    if let Err(error) = runner::check_contract_credentials(&endpoints, &specification) {
+        return fail(args.json, command, error.message, error.exit_code);
+    }
+    if !runner::request_read_only(&endpoints, &specification)
+        && !(api.is_isolated_test() && args.allow_write)
+    {
+        return fail(
+            args.json,
+            command,
+            "mutations and protocol transitions require isolated resources and --allow-write",
+            2,
+        );
+    }
     #[cfg(feature = "grpc")]
     if api
         .grpc_contracts()
@@ -1023,6 +1058,7 @@ async fn test(
     let suite_mode = args.all || args.list || !args.cases.is_empty();
     let request_options = args.request.body.is_some()
         || args.request.raw_body.is_some()
+        || args.request.byte_body.is_some()
         || !args.request.headers.is_empty()
         || !args.request.header_env.is_empty()
         || args.request.bearer_env.is_some()
@@ -1075,6 +1111,8 @@ async fn test(
                 "path": runner::find_endpoint(&endpoints, &case.request.method, &case.request.path).map(|endpoint| endpoint.path.as_str()).unwrap_or("<unmatched>"),
                 "expected": case.expected, "disabled": case.skip.is_some(),
                 "negative": !(200..300).contains(&case.expected) && case.expected != 101,
+                "declared_success": runner::find_endpoint(&endpoints, &case.request.method, &case.request.path)
+                    .is_some_and(|endpoint| endpoint.success == case.expected),
                 });
                 #[cfg(feature = "grpc")]
                 let entry = {

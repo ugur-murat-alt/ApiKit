@@ -132,7 +132,7 @@ struct AppTaskState {
     supervisor: Option<TaskSupervisor>,
     report: TaskReport,
     #[cfg(any(feature = "jobs", feature = "outbox"))]
-    admission_closed: CancellationToken,
+    admission_closed: Option<CancellationToken>,
 }
 
 impl AppTasks {
@@ -142,7 +142,7 @@ impl AppTasks {
                 supervisor: Some(TaskSupervisor::with_owner("application", capacity)?),
                 report: TaskReport::default(),
                 #[cfg(any(feature = "jobs", feature = "outbox"))]
-                admission_closed: CancellationToken::new(),
+                admission_closed: None,
             })),
         })
     }
@@ -185,7 +185,9 @@ impl AppTasks {
     pub(crate) fn close_admission(&self) {
         let mut inner = self.inner.lock().unwrap_or_else(|error| error.into_inner());
         #[cfg(any(feature = "jobs", feature = "outbox"))]
-        inner.admission_closed.cancel();
+        if let Some(admission_closed) = &inner.admission_closed {
+            admission_closed.cancel();
+        }
         if let Some(supervisor) = &mut inner.supervisor {
             supervisor.close();
         }
@@ -193,10 +195,23 @@ impl AppTasks {
 
     #[cfg(any(feature = "jobs", feature = "outbox"))]
     pub(crate) fn admission_closed_token(&self) -> CancellationToken {
-        self.inner
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
+        let mut inner = self.inner.lock().unwrap_or_else(|error| error.into_inner());
+        // Compiled but unused jobs/outbox need no separate token. Creation and
+        // closure share the admission lock, including a first lookup after the
+        // supervisor has closed or transferred to its shutdown owner.
+        let closed = inner
+            .supervisor
+            .as_ref()
+            .is_none_or(TaskSupervisor::is_closed);
+        inner
             .admission_closed
+            .get_or_insert_with(|| {
+                let token = CancellationToken::new();
+                if closed {
+                    token.cancel();
+                }
+                token
+            })
             .clone()
     }
 
@@ -392,6 +407,8 @@ impl ConnectionTransport {
 struct ConnectionRegistration {
     transport: ConnectionTransport,
     policy: crate::realtime::ConnectionPolicy,
+    codec: &'static str,
+    framing: &'static str,
     incoming_type: Option<&'static str>,
     outgoing_type: &'static str,
 }
@@ -403,8 +420,20 @@ struct ConnectionRegistration {
 pub struct ConnectionContract {
     pub endpoint: Endpoint,
     pub transport: &'static str,
+    pub codec: &'static str,
+    pub framing: &'static str,
+    pub max_message_bytes: usize,
+    pub max_buffered_bytes: usize,
+    pub capacity: crate::realtime::RealtimeCapacity,
     pub incoming_type: Option<&'static str>,
     pub outgoing_type: &'static str,
+}
+
+// Keep the native CORS service entry point reachable only from explicit
+// registration, while preparing its validated layer before resource I/O.
+struct InstalledCors {
+    policy: CorsPolicy,
+    apply: fn(Router, tower_http::cors::CorsLayer) -> Router,
 }
 
 // Install the worker entry point only when the application selects polling.
@@ -439,19 +468,29 @@ struct InstalledEvents {
     ) -> Result<(), crate::events::EventError>,
 }
 
+struct AuthenticatorResource {
+    name: String,
+    scheme: crate::SecurityScheme,
+    check: fn(&ResourceGraph, &str) -> Result<(), AppError>,
+    bind: fn(&Registry, &str) -> Option<Arc<dyn Authenticator>>,
+}
+
 pub struct Api {
     name: String,
     version: String,
     path_versioning: bool,
     config: Config,
     lifecycle: LifecycleConfig,
+    #[cfg(any(feature = "websocket", feature = "sse"))]
+    realtime_capacity: crate::realtime::RealtimeCapacity,
     health_polling: Option<InstalledHealthPolling>,
     graph: ResourceGraph,
     routes: Vec<Registered>,
     header_registration_error: Option<&'static str>,
     authorizer: Option<Arc<dyn Authorizer>>,
     authenticator: Option<Arc<dyn Authenticator>>,
-    cors: Option<CorsPolicy>,
+    authenticator_resource: Option<AuthenticatorResource>,
+    cors: Option<InstalledCors>,
     isolated_test: bool,
     policies: Vec<(String, PolicyProfile)>,
     metrics: Option<Metrics>,
@@ -469,6 +508,8 @@ pub struct Api {
     webhooks: Vec<crate::webhooks::WebhookContract>,
     #[cfg(feature = "schema-validation")]
     schema_validation: Option<crate::schema_validation::InstalledValidation>,
+    #[cfg(feature = "byte-streams")]
+    byte_capacity: Option<crate::byte_streams::ByteCapacityPolicy>,
     #[cfg(feature = "traffic")]
     traffic: Option<crate::traffic::TrafficConfig>,
 }
@@ -481,12 +522,15 @@ impl Api {
             path_versioning: false,
             config: Config::default(),
             lifecycle: LifecycleConfig::default(),
+            #[cfg(any(feature = "websocket", feature = "sse"))]
+            realtime_capacity: crate::realtime::RealtimeCapacity::default(),
             health_polling: None,
             graph: ResourceGraph::default(),
             routes: Vec::new(),
             header_registration_error: None,
             authorizer: None,
             authenticator: None,
+            authenticator_resource: None,
             cors: None,
             isolated_test: false,
             policies: Vec::new(),
@@ -505,12 +549,28 @@ impl Api {
             webhooks: Vec::new(),
             #[cfg(feature = "schema-validation")]
             schema_validation: None,
+            #[cfg(feature = "byte-streams")]
+            byte_capacity: None,
             #[cfg(feature = "traffic")]
             traffic: None,
         }
     }
     pub fn config(mut self, config: Config) -> Self {
         self.config = config;
+        self
+    }
+    /// Install one finite HTTP byte pool shared by all byte routes. No worker,
+    /// timer or per-request work is installed on routes without a byte contract.
+    #[cfg(feature = "byte-streams")]
+    pub fn byte_capacity(mut self, policy: crate::byte_streams::ByteCapacityPolicy) -> Self {
+        self.byte_capacity = Some(policy);
+        self
+    }
+    /// Shared logical connection/buffer admission across all realtime routes.
+    /// Verified tenant quotas share this pool; HTTP byte routes use their own pool.
+    #[cfg(any(feature = "websocket", feature = "sse"))]
+    pub fn realtime_capacity(mut self, capacity: crate::realtime::RealtimeCapacity) -> Self {
+        self.realtime_capacity = capacity;
         self
     }
     pub fn lifecycle(mut self, config: LifecycleConfig) -> Self {
@@ -633,7 +693,7 @@ impl Api {
     ) -> bool {
         use crate::plugins::PluginCapability;
         match capability {
-            PluginCapability::Authentication => self.authenticator.is_some(),
+            PluginCapability::Authentication => self.has_verified_authentication(),
             PluginCapability::Authorization => self.authorizer.is_some(),
             PluginCapability::Observability => self.metrics.is_some(),
             #[cfg(feature = "jobs")]
@@ -672,11 +732,53 @@ impl Api {
     /// verifier or the route's declared permission requirements.
     pub fn authenticator(mut self, authenticator: impl Authenticator) -> Self {
         self.authenticator = Some(Arc::new(authenticator));
+        self.authenticator_resource = None;
         self
+    }
+    /// Bind the authenticator to one typed resource in the existing graph.
+    /// Offline check verifies its key/type and declared public scheme. After
+    /// startup, build binds the same Arc handle and verifies the actual adapter
+    /// before serving or starting background workers; failed binding awaits the
+    /// ordinary resource cleanup owner. No pool, cell or lifecycle is added.
+    pub fn authenticator_resource<T: Authenticator>(
+        mut self,
+        key: &apikit_core::ResourceKey<T>,
+        scheme: crate::SecurityScheme,
+    ) -> Self {
+        self.authenticator = None;
+        self.authenticator_resource = Some(AuthenticatorResource {
+            name: key.name().to_owned(),
+            scheme,
+            check: |graph, name| {
+                graph
+                    .check_key(&apikit_core::ResourceKey::<T>::named(name))
+                    .map_err(AppError::from)
+            },
+            bind: |registry, name| {
+                registry
+                    .get::<T>(name)
+                    .map(|handle| handle as Arc<dyn Authenticator>)
+            },
+        });
+        self
+    }
+
+    fn authenticator_scheme(&self) -> Option<crate::SecurityScheme> {
+        self.authenticator
+            .as_ref()
+            .map(|authenticator| authenticator.security_scheme())
+            .or_else(|| {
+                self.authenticator_resource
+                    .as_ref()
+                    .map(|binding| binding.scheme.clone())
+            })
     }
     /// Enable explicit CORS allowlists. No CORS headers are emitted by default.
     pub fn cors(mut self, policy: CorsPolicy) -> Self {
-        self.cors = Some(policy);
+        self.cors = Some(InstalledCors {
+            policy,
+            apply: |router, layer| router.layer(layer),
+        });
         self
     }
     /// Opt in to a bounded metrics registry. Routes are registered before resource
@@ -1064,6 +1166,8 @@ impl Api {
             connection: Some(ConnectionRegistration {
                 transport: ConnectionTransport::WebSocket,
                 policy,
+                codec: crate::realtime::WebSocketCodec::Json.name(),
+                framing: crate::realtime::WebSocketCodec::Json.framing(),
                 incoming_type: Some(std::any::type_name::<I>()),
                 outgoing_type: std::any::type_name::<O>(),
             }),
@@ -1134,6 +1238,109 @@ impl Api {
         api
     }
 
+    /// Register complete opaque binary WebSocket messages under the existing
+    /// connection/task owner. Text application messages are rejected explicitly.
+    #[cfg(all(feature = "websocket", feature = "byte-streams"))]
+    pub fn websocket_binary<F, Fut>(
+        mut self,
+        endpoint: Endpoint,
+        policy: crate::realtime::ConnectionPolicy,
+        callback: F,
+    ) -> Self
+    where
+        F: Fn(AppState, crate::realtime::BinaryWebSocketConnection) -> Fut
+            + Clone
+            + Send
+            + Sync
+            + 'static,
+        Fut: Future<Output = Result<(), crate::realtime::ConnectionError>> + Send + 'static,
+    {
+        let handler = move |axum::extract::State(state): axum::extract::State<AppState>,
+                            axum::Extension(admission): axum::Extension<
+            crate::realtime::ConnectionAdmission,
+        >,
+                            upgrade: axum::extract::ws::WebSocketUpgrade| {
+            let callback = callback.clone();
+            async move {
+                crate::realtime::websocket::upgrade_binary(upgrade, state, admission, callback)
+            }
+        };
+        self.routes.push(Registered {
+            headers: Vec::new(),
+            #[cfg(feature = "grpc")]
+            grpc: None,
+            router: on(endpoint.method.filter(), handler),
+            endpoint,
+            limits: RequestLimits::default(),
+            authorization: None,
+            connection: Some(ConnectionRegistration {
+                transport: ConnectionTransport::WebSocket,
+                policy,
+                codec: crate::realtime::WebSocketCodec::OpaqueBinary.name(),
+                framing: crate::realtime::WebSocketCodec::OpaqueBinary.framing(),
+                incoming_type: Some(std::any::type_name::<axum::body::Bytes>()),
+                outgoing_type: std::any::type_name::<axum::body::Bytes>(),
+            }),
+            #[cfg(feature = "traffic")]
+            traffic: crate::traffic::TrafficPolicy::default(),
+        });
+        self
+    }
+
+    #[cfg(all(feature = "websocket", feature = "byte-streams"))]
+    pub fn websocket_binary_authorized<F, Fut>(
+        self,
+        endpoint: Endpoint,
+        authorization: AuthorizationPolicy,
+        policy: crate::realtime::ConnectionPolicy,
+        callback: F,
+    ) -> Self
+    where
+        F: Fn(AppState, crate::realtime::BinaryWebSocketConnection) -> Fut
+            + Clone
+            + Send
+            + Sync
+            + 'static,
+        Fut: Future<Output = Result<(), crate::realtime::ConnectionError>> + Send + 'static,
+    {
+        let mut api = self.websocket_binary(endpoint, policy, callback);
+        api.routes
+            .last_mut()
+            .expect("connection route was registered")
+            .authorization = Some(authorization);
+        api
+    }
+
+    #[cfg(all(feature = "websocket", feature = "byte-streams"))]
+    pub fn websocket_binary_with_policy<F, Fut>(
+        self,
+        endpoint: Endpoint,
+        route_policy: &crate::RoutePolicy,
+        policy: crate::realtime::ConnectionPolicy,
+        callback: F,
+    ) -> Self
+    where
+        F: Fn(AppState, crate::realtime::BinaryWebSocketConnection) -> Fut
+            + Clone
+            + Send
+            + Sync
+            + 'static,
+        Fut: Future<Output = Result<(), crate::realtime::ConnectionError>> + Send + 'static,
+    {
+        let mut api = self.websocket_binary(endpoint, policy, callback);
+        let route = api
+            .routes
+            .last_mut()
+            .expect("connection route was registered");
+        route.limits = route_policy.limits;
+        route.authorization = route_policy.authorization.clone();
+        #[cfg(feature = "traffic")]
+        {
+            route.traffic = route_policy.traffic.clone();
+        }
+        api
+    }
+
     /// Register a typed JSON event stream. Each accepted connection has its own
     /// bounded queue, producer task, cancellation scope and connection policy.
     #[cfg(feature = "sse")]
@@ -1166,6 +1373,8 @@ impl Api {
             connection: Some(ConnectionRegistration {
                 transport: ConnectionTransport::Sse,
                 policy,
+                codec: "json",
+                framing: "text/event-stream",
                 incoming_type: None,
                 outgoing_type: std::any::type_name::<O>(),
             }),
@@ -1237,6 +1446,11 @@ impl Api {
                 Some(ConnectionContract {
                     endpoint,
                     transport: connection.transport.name(),
+                    codec: connection.codec,
+                    framing: connection.framing,
+                    max_message_bytes: connection.policy.max_message_bytes,
+                    max_buffered_bytes: connection.policy.max_buffered_bytes,
+                    capacity: self.realtime_capacity.clone(),
                     incoming_type: connection.incoming_type,
                     outgoing_type: connection.outgoing_type,
                 })
@@ -1354,8 +1568,7 @@ impl Api {
             .map(|route| {
                 let mut endpoint = route.endpoint.clone();
                 if endpoint.access != Access::Public {
-                    if let Some(authenticator) = &self.authenticator {
-                        let actual = authenticator.security_scheme();
+                    if let Some(actual) = self.authenticator_scheme() {
                         if endpoint
                             .contract
                             .security
@@ -1372,7 +1585,7 @@ impl Api {
     }
 
     pub(crate) fn has_verified_authentication(&self) -> bool {
-        self.authenticator.is_some()
+        self.authenticator.is_some() || self.authenticator_resource.is_some()
     }
 
     pub(crate) fn authorization_for(&self, endpoint: &Endpoint) -> Option<&AuthorizationPolicy> {
@@ -1432,7 +1645,7 @@ impl Api {
                     "endpoint": limits.endpoint_concurrency,
                     "admission": "all_applicable_scopes",
                 },
-                "verified_principal": self.authenticator.is_some() && endpoint.access != Access::Public,
+                "verified_principal": self.has_verified_authentication() && endpoint.access != Access::Public,
                 "authorization": operation.get("x-apikit-authorization"),
                 "security": operation.get("security"),
             }));
@@ -1466,6 +1679,18 @@ impl Api {
         let schema_validation = self.schema_validation.is_some();
         #[cfg(not(feature = "schema-validation"))]
         let schema_validation = false;
+        #[cfg(feature = "byte-streams")]
+        let http_byte_capacity = json!(self.byte_capacity);
+        #[cfg(not(feature = "byte-streams"))]
+        let http_byte_capacity = serde_json::Value::Null;
+        #[cfg(any(feature = "websocket", feature = "sse"))]
+        let realtime_capacity = self
+            .routes
+            .iter()
+            .any(|route| route.connection.is_some())
+            .then(|| json!(self.realtime_capacity));
+        #[cfg(not(any(feature = "websocket", feature = "sse")))]
+        let realtime_capacity: Option<serde_json::Value> = None;
         #[cfg(feature = "traffic")]
         let traffic = self
             .traffic
@@ -1527,9 +1752,11 @@ impl Api {
                     "max_body_bytes": self.config.max_body_bytes},
                 "profiles": profiles, "endpoints": policies,
                 "traffic": traffic,
+                "http_byte_capacity": http_byte_capacity,
+                "realtime_capacity": realtime_capacity,
             },
             "runtime_configuration": {
-                "authentication": self.authenticator.is_some(),
+                "authentication": self.has_verified_authentication(),
                 "legacy_authorizer": self.authorizer.is_some(),
                 "cors": self.cors.is_some(), "metrics": self.metrics.is_some(),
                 "health_polling": self.health_polling.is_some(),
@@ -1582,7 +1809,13 @@ impl Api {
             return Err(AppError::Invalid(format!("plugins: {}", error.code())));
         }
         self.config.check()?;
+        #[cfg(feature = "byte-streams")]
+        if let Some(capacity) = &self.byte_capacity {
+            capacity.check()?;
+        }
         self.lifecycle.check()?;
+        #[cfg(any(feature = "websocket", feature = "sse"))]
+        self.realtime_capacity.check()?;
         #[cfg(feature = "jobs")]
         if let Some(jobs) = &self.jobs {
             jobs.definitions
@@ -1683,8 +1916,16 @@ impl Api {
                 ));
             }
         }
+        if let Some(binding) = &self.authenticator_resource {
+            (binding.check)(&self.graph, &binding.name)?;
+            if !binding.scheme.valid() {
+                return Err(AppError::Invalid(
+                    "invalid authenticator security scheme".into(),
+                ));
+            }
+        }
         if let Some(cors) = &self.cors {
-            cors.check()?;
+            cors.policy.check()?;
         }
         let _resource_order = self.graph.order()?;
         #[cfg(feature = "traffic")]
@@ -1712,9 +1953,53 @@ impl Api {
         let mut shapes = BTreeMap::<String, String>::new();
         for route in &self.routes {
             let e = &route.endpoint;
+            #[cfg(feature = "byte-streams")]
+            if e.contract.has_byte_streams() {
+                let capacity = self.byte_capacity.as_ref().ok_or_else(|| AppError::Invalid(
+                    "byte contracts require Api::byte_capacity with explicit global and tenant bounds".into(),
+                ))?;
+                for limits in [e.contract.request_bytes, e.contract.response_bytes]
+                    .into_iter()
+                    .flatten()
+                {
+                    capacity.check_contract(limits)?;
+                }
+                let simultaneous = e
+                    .contract
+                    .request_bytes
+                    .map_or(0, |limits| limits.max_buffer_bytes)
+                    .saturating_add(
+                        e.contract
+                            .response_bytes
+                            .map_or(0, |limits| limits.max_buffer_bytes),
+                    );
+                if simultaneous > capacity.max_buffered_bytes_per_tenant {
+                    return Err(AppError::Invalid(
+                        "HTTP upload/download working windows exceed the tenant buffer capacity"
+                            .into(),
+                    ));
+                }
+                if e.access != Access::Public && !self.has_verified_authentication() {
+                    return Err(AppError::Invalid(
+                        "protected byte routes require a verified authenticator".into(),
+                    ));
+                }
+                #[cfg(any(feature = "websocket", feature = "sse"))]
+                if route.connection.is_some() {
+                    return Err(AppError::Invalid(
+                        "HTTP byte contracts cannot be applied to realtime handshakes".into(),
+                    ));
+                }
+                #[cfg(feature = "grpc")]
+                if route.grpc.is_some() {
+                    return Err(AppError::Invalid(
+                        "HTTP byte contracts cannot replace native gRPC framing".into(),
+                    ));
+                }
+            }
             #[cfg(feature = "grpc")]
             if route.grpc.is_some() {
-                if e.access != Access::Public && self.authenticator.is_none() {
+                if e.access != Access::Public && !self.has_verified_authentication() {
                     return Err(AppError::Invalid(
                         "protected gRPC endpoint requires a verified authenticator".into(),
                     ));
@@ -1738,6 +2023,7 @@ impl Api {
             #[cfg(any(feature = "websocket", feature = "sse"))]
             if let Some(connection) = &route.connection {
                 connection.policy.check()?;
+                self.realtime_capacity.check_policy(&connection.policy)?;
                 if e.method != crate::HttpMethod::Get || e.success != connection.transport.success()
                 {
                     return Err(AppError::Invalid(
@@ -1745,7 +2031,7 @@ impl Api {
                             .into(),
                     ));
                 }
-                if e.access != Access::Public && self.authenticator.is_none() {
+                if e.access != Access::Public && !self.has_verified_authentication() {
                     return Err(AppError::Invalid(
                         "protected realtime endpoint requires a verified authenticator".into(),
                     ));
@@ -1812,7 +2098,8 @@ impl Api {
                     e.path
                 )));
             }
-            let valid_success = (200..300).contains(&e.success);
+            let valid_success = (200..300).contains(&e.success)
+                || (e.contract.redirect && matches!(e.success, 302 | 303));
             #[cfg(any(feature = "websocket", feature = "sse"))]
             let valid_success = valid_success
                 || route
@@ -1821,21 +2108,63 @@ impl Api {
                     .is_some_and(|connection| e.success == connection.transport.success());
             if !valid_success {
                 return Err(AppError::Invalid(format!(
-                    "expected success must be 2xx: {}",
+                    "expected success must be 2xx or an explicit 302/303 redirect: {}",
                     e.path
                 )));
             }
             if e.access != Access::Public
                 && self.authorizer.is_none()
-                && self.authenticator.is_none()
+                && !self.has_verified_authentication()
             {
                 return Err(AppError::Invalid(format!(
                     "protected endpoint without authorizer: {}",
                     e.path
                 )));
             }
+            if (e.contract.requires_verified_principal || e.contract.requires_authenticated_context)
+                && (e.access == Access::Public || !self.has_verified_authentication())
+            {
+                return Err(AppError::Invalid(
+                    "handler context requires a protected route and verified authenticator".into(),
+                ));
+            }
+            if e.contract.requires_authenticated_context
+                && self
+                    .authenticator
+                    .as_ref()
+                    .is_some_and(|authenticator| !authenticator.provides_request_context())
+            {
+                return Err(AppError::Invalid(
+                    "handler context requires an authenticator with request context".into(),
+                ));
+            }
+            let cookie = matches!(
+                self.authenticator_scheme(),
+                Some(crate::SecurityScheme::Cookie { .. })
+            );
+            if e.contract.csrf_header.is_some()
+                && (e.access == Access::Public
+                    || !cookie
+                    || self
+                        .authenticator
+                        .as_ref()
+                        .is_some_and(|authenticator| !authenticator.supports_csrf()))
+            {
+                return Err(AppError::Invalid(
+                    "CSRF requires a protected cookie route and capable authenticator".into(),
+                ));
+            }
+            if cookie
+                && e.access != Access::Public
+                && !e.read_only()
+                && e.contract.csrf_header.is_none()
+            {
+                return Err(AppError::Invalid(
+                    "unsafe cookie route requires explicit CSRF verification".into(),
+                ));
+            }
             if route.authorization.is_some()
-                && (e.access == Access::Public || self.authenticator.is_none())
+                && (e.access == Access::Public || !self.has_verified_authentication())
             {
                 return Err(AppError::Invalid(
                     "principal policy requires a protected endpoint and authenticator".into(),
@@ -1851,9 +2180,9 @@ impl Api {
                 ));
             }
             if e.access != Access::Public {
-                if let Some(authenticator) = &self.authenticator {
+                if let Some(actual) = self.authenticator_scheme() {
                     if let Some(scheme) = &e.contract.security {
-                        if !scheme.matches_runtime(&authenticator.security_scheme()) {
+                        if !scheme.matches_runtime(&actual) {
                             return Err(AppError::Invalid(
                                 "endpoint security scheme does not match its authenticator".into(),
                             ));
@@ -1964,7 +2293,11 @@ impl Api {
         )?;
         #[cfg(feature = "schema-validation")]
         let mut prepared_validation = prepared_validation.into_iter();
-        let cors_layer = self.cors.as_ref().map(CorsPolicy::layer).transpose()?;
+        let cors_layer = self
+            .cors
+            .as_ref()
+            .map(|cors| cors.policy.layer().map(|layer| (layer, cors.apply)))
+            .transpose()?;
         let default_limits = resolve_limits(&self.config, None, RequestLimits::default())?;
         let control = RequestControl::new(self.config.max_concurrent_requests);
         let permits = control.permits.clone();
@@ -1986,9 +2319,16 @@ impl Api {
             // when the application has a verified authentication boundary.
             authenticator: self.authenticator.clone(),
             authorization: None,
+            csrf_header: None,
+            redirect_status: None,
+            protocol_transition: false,
+            private_no_store: false,
+            response_headers: None,
             metrics: None,
             deprecation: None,
             headers: None,
+            #[cfg(feature = "byte-streams")]
+            bytes: None,
             #[cfg(feature = "grpc")]
             grpc: None,
             #[cfg(any(feature = "websocket", feature = "sse"))]
@@ -2026,7 +2366,19 @@ impl Api {
         )?;
         // Resolve limits and register the entire finite metric catalog before I/O.
         // Typed resource binding below retains explicit awaited cleanup on error.
+        #[cfg(any(feature = "websocket", feature = "sse"))]
+        let realtime_capacity = self
+            .routes
+            .iter()
+            .any(|route| route.connection.is_some())
+            .then(|| crate::realtime::ConnectionCapacity::new(self.realtime_capacity).map(Arc::new))
+            .transpose()?;
         let mut prepared = Vec::with_capacity(self.routes.len());
+        #[cfg(feature = "byte-streams")]
+        let byte_capacity = self
+            .byte_capacity
+            .map(crate::byte_streams::ByteCapacity::new)
+            .map(Arc::new);
         for route in self.routes {
             let endpoint = &route.endpoint;
             let profile = endpoint.policy.as_ref().map(|name| &profiles[name]);
@@ -2047,6 +2399,24 @@ impl Api {
                 authorizer: self.authorizer.clone(),
                 authenticator: self.authenticator.clone(),
                 authorization: route.authorization.clone(),
+                csrf_header: endpoint.contract.csrf_header.as_deref().map(Arc::from),
+                redirect_status: endpoint.contract.redirect.then_some(endpoint.success),
+                protocol_transition: endpoint.contract.protocol_transition,
+                private_no_store: endpoint.contract.private_no_store,
+                response_headers: (!endpoint.contract.response_headers.is_empty())
+                    .then(|| Arc::new(endpoint.contract.response_headers.clone())),
+                #[cfg(feature = "byte-streams")]
+                bytes: endpoint.contract.has_byte_streams().then(|| {
+                    crate::byte_streams::ByteRouteRuntime {
+                        capacity: byte_capacity
+                            .as_ref()
+                            .expect("validated byte capacity")
+                            .clone(),
+                        request: endpoint.contract.request_bytes,
+                        response: endpoint.contract.response_bytes,
+                        success: endpoint.success,
+                    }
+                }),
                 #[cfg(feature = "grpc")]
                 grpc: route
                     .grpc
@@ -2068,11 +2438,15 @@ impl Api {
                     .connection
                     .as_ref()
                     .map(|connection| {
-                        crate::realtime::ConnectionRuntime::new(
+                        crate::realtime::ConnectionRuntime::with_capacity(
                             connection.policy.clone(),
                             control.connection_drain.clone(),
                             self.metrics.as_ref(),
                             &format!("{} {}", endpoint.method.as_str(), endpoint.path),
+                            realtime_capacity
+                                .as_ref()
+                                .expect("realtime route capacity")
+                                .clone(),
                         )
                         .map(Arc::new)
                     })
@@ -2103,15 +2477,14 @@ impl Api {
                 #[cfg(feature = "traffic")]
                 traffic: None,
             };
-            let label = format!("{} {}", endpoint.method.as_str(), endpoint.path);
-            let head_label = (endpoint.method == crate::HttpMethod::Get)
-                .then(|| format!("HEAD {}", endpoint.path));
-            let runtime = observed_runtime(
-                runtime,
-                self.metrics.as_ref(),
-                &label,
-                head_label.as_deref(),
-            )?;
+            let runtime = if let Some(metrics) = &self.metrics {
+                let label = format!("{} {}", endpoint.method.as_str(), endpoint.path);
+                let head_label = (endpoint.method == crate::HttpMethod::Get)
+                    .then(|| format!("HEAD {}", endpoint.path));
+                observed_runtime(runtime, Some(metrics), &label, head_label.as_deref())?
+            } else {
+                runtime
+            };
             prepared.push((route, runtime));
         }
         #[cfg(feature = "traffic")]
@@ -2137,6 +2510,50 @@ impl Api {
             control,
             self.lifecycle,
         );
+        // Resource authenticators bind the already-owned handle before workers
+        // or handlers can execute. Metadata and adapter capability must agree;
+        // failure uses the same awaited cleanup as every other post-start bind.
+        let bound_authenticator = if let Some(binding) = self.authenticator_resource {
+            let bind = || {
+                let authenticator = (binding.bind)(&resources.get().registry(), &binding.name)
+                    .ok_or_else(|| {
+                        AppError::Invalid("authenticator resource unavailable".into())
+                    })?;
+                authenticator.check()?;
+                if authenticator.security_scheme() != binding.scheme
+                    || prepared
+                        .iter()
+                        .any(|(_, runtime)| runtime.csrf_header.is_some())
+                        && !authenticator.supports_csrf()
+                    || prepared
+                        .iter()
+                        .any(|(route, _)| route.endpoint.contract.requires_authenticated_context)
+                        && !authenticator.provides_request_context()
+                {
+                    return Err(AppError::Invalid(
+                        "authenticator resource does not match its declared contract".into(),
+                    ));
+                }
+                Ok(authenticator)
+            };
+            match bind() {
+                Ok(authenticator) => Some(authenticator),
+                Err(error) => return Err(build_failure(resources, error).await),
+            }
+        } else {
+            self.authenticator
+        };
+        let attach_authenticator = |mut runtime: RequestRuntime| {
+            runtime.authenticator = bound_authenticator.clone();
+            runtime
+        };
+        let live_runtime = attach_authenticator(live_runtime);
+        let ready_runtime = attach_authenticator(ready_runtime);
+        let not_found_runtime = attach_authenticator(not_found_runtime);
+        let method_runtime = attach_authenticator(method_runtime);
+        for (_, runtime) in &mut prepared {
+            runtime.authenticator = bound_authenticator.clone();
+        }
         #[cfg(feature = "jobs")]
         let mut resources = resources;
         #[cfg(feature = "jobs")]
@@ -2309,10 +2726,10 @@ impl Api {
                 .layer(RequestBodyLimitLayer::new(self.config.max_body_bytes))
                 .layer(DefaultBodyLimit::max(self.config.max_body_bytes))));
         let mut router: Router = router.with_state(state);
-        if let Some(cors_layer) = cors_layer {
+        if let Some((cors_layer, apply)) = cors_layer {
             // Browser preflights carry no credentials. The CORS layer handles
             // them outside protected dispatch; actual requests still verify.
-            router = router.layer(cors_layer);
+            router = apply(router, cors_layer);
         }
         Ok(RunningApi {
             router,
@@ -2794,4 +3211,78 @@ pub(crate) async fn shutdown_signal() {
         }
     }
     let _ = tokio::signal::ctrl_c().await;
+}
+
+#[cfg(all(test, any(feature = "jobs", feature = "outbox")))]
+mod task_admission_tests {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn first_admission_token_after_close_is_cancelled() {
+        let tasks = AppTasks::new(1).unwrap();
+        tasks.clone().close_admission();
+        assert!(tasks.admission_closed_token().is_cancelled());
+        assert!(tasks.clone().admission_closed_token().is_cancelled());
+        assert!(matches!(
+            tasks.spawn_named("after-close", |_| async { Ok(()) }),
+            Err(SpawnError::Closed)
+        ));
+        let report = tasks
+            .shutdown(Duration::from_secs(1), Duration::from_secs(1))
+            .await;
+        assert_eq!(report.unfinished, 0);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn admission_close_wakes_existing_waiters_across_handles() {
+        let tasks = AppTasks::new(1).unwrap();
+        let first = tasks.admission_closed_token();
+        let second = tasks.clone().admission_closed_token();
+        assert!(!first.is_cancelled());
+        assert!(!second.is_cancelled());
+        let (registered, receiver) = tokio::sync::oneshot::channel();
+        let waiter = tokio::spawn(async move {
+            let cancelled = first.cancelled();
+            tokio::pin!(cancelled);
+            let mut registered = Some(registered);
+            std::future::poll_fn(|context| {
+                let result = cancelled.as_mut().poll(context);
+                if result.is_pending() {
+                    if let Some(registered) = registered.take() {
+                        registered.send(()).unwrap();
+                    }
+                }
+                result
+            })
+            .await;
+        });
+        tokio::time::timeout(Duration::from_secs(1), receiver)
+            .await
+            .unwrap()
+            .unwrap();
+        tasks.clone().close_admission();
+        assert!(second.is_cancelled());
+        tokio::time::timeout(Duration::from_secs(1), waiter)
+            .await
+            .unwrap()
+            .unwrap();
+        let report = tasks
+            .shutdown(Duration::from_secs(1), Duration::from_secs(1))
+            .await;
+        assert_eq!(report.unfinished, 0);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn first_admission_token_after_supervisor_transfer_is_cancelled() {
+        let tasks = AppTasks::new(1).unwrap();
+        let report = tasks
+            .shutdown(Duration::from_secs(1), Duration::from_secs(1))
+            .await;
+        assert_eq!(report.unfinished, 0);
+        assert!(tasks.admission_closed_token().is_cancelled());
+        assert!(matches!(
+            tasks.spawn_named("after-shutdown", |_| async { Ok(()) }),
+            Err(SpawnError::Closed)
+        ));
+    }
 }

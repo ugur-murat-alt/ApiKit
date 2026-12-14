@@ -10,17 +10,109 @@ use std::future::Future;
 use tokio::sync::oneshot;
 use tracing::Instrument;
 
+/// Declared application-message encoding. Native control frames remain native.
+/// No transform, codec guessing, payload encryption or extension is negotiated.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WebSocketCodec {
+    Json,
+    #[cfg(feature = "byte-streams")]
+    OpaqueBinary,
+}
+
+impl WebSocketCodec {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Json => "json",
+            #[cfg(feature = "byte-streams")]
+            Self::OpaqueBinary => "opaque-binary",
+        }
+    }
+
+    pub const fn framing(self) -> &'static str {
+        match self {
+            Self::Json => "text-message",
+            #[cfg(feature = "byte-streams")]
+            Self::OpaqueBinary => "binary-message",
+        }
+    }
+
+    fn accepts(self, message: &Message) -> bool {
+        match (self, message) {
+            (Self::Json, Message::Text(_)) => true,
+            #[cfg(feature = "byte-streams")]
+            (Self::OpaqueBinary, Message::Binary(_)) => true,
+            _ => false,
+        }
+    }
+}
+
+struct Incoming<T> {
+    value: T,
+    _reservation: Option<ByteReservation>,
+}
+
+struct Codec<I, O> {
+    kind: WebSocketCodec,
+    decode: fn(Message, ByteReservation) -> Result<Incoming<I>, ConnectionError>,
+    encode: fn(&O, usize) -> Result<WireData, ConnectionError>,
+    encoded_size: fn(&O) -> Option<usize>,
+}
+
+fn decode_json<I: DeserializeOwned>(
+    message: Message,
+    reservation: ByteReservation,
+) -> Result<Incoming<I>, ConnectionError> {
+    let Message::Text(text) = message else {
+        return Err(ConnectionError::InvalidMessage);
+    };
+    let value = serde_json::from_str(text.as_str()).map_err(|_| ConnectionError::InvalidMessage)?;
+    Ok(Incoming {
+        value,
+        _reservation: Some(reservation),
+    })
+}
+
+#[cfg(feature = "byte-streams")]
+fn decode_binary(
+    message: Message,
+    reservation: ByteReservation,
+) -> Result<Incoming<axum::body::Bytes>, ConnectionError> {
+    let Message::Binary(bytes) = message else {
+        return Err(ConnectionError::InvalidMessage);
+    };
+    Ok(Incoming {
+        value: capacity::retained_bytes(&bytes, reservation),
+        _reservation: None,
+    })
+}
+
+#[cfg(feature = "byte-streams")]
+fn encode_binary(bytes: &axum::body::Bytes, limit: usize) -> Result<WireData, ConnectionError> {
+    if bytes.len() > limit {
+        return Err(ConnectionError::MessageTooLarge);
+    }
+    // A copied, right-sized backing buffer avoids retaining an unaccounted
+    // allocation via a short application-provided Bytes slice.
+    Ok(WireData::Binary(axum::body::Bytes::copy_from_slice(bytes)))
+}
+
 /// Typed JSON messages over an owned native Axum WebSocket.
 ///
 /// Incoming application messages have a bounded queue. Control frames stay in
 /// the native transport; neither Ping nor Pong counts as application activity.
 pub struct WebSocketConnection<I, O> {
-    incoming: mpsc::Receiver<I>,
+    incoming: mpsc::Receiver<Incoming<I>>,
     sender: MessageSender<O>,
     context: ConnectionContext,
 }
 
-impl<I: Send, O: Serialize + Send> WebSocketConnection<I, O> {
+/// Complete binary messages; native WebSocket fragmentation is reassembled by
+/// Axum/Tungstenite within the same maximum message bound. Retained Bytes and
+/// their slices keep their byte/admission charge until the final clone drops.
+#[cfg(feature = "byte-streams")]
+pub type BinaryWebSocketConnection = WebSocketConnection<axum::body::Bytes, axum::body::Bytes>;
+
+impl<I: Send, O: Send> WebSocketConnection<I, O> {
     pub fn context(&self) -> &ConnectionContext {
         &self.context
     }
@@ -37,7 +129,7 @@ impl<I: Send, O: Serialize + Send> WebSocketConnection<I, O> {
             _ = tokio::time::sleep_until(self.context.deadline) => Err(ConnectionError::Expired),
             message = self.incoming.recv() => {
                 self.context.check()?;
-                Ok(message)
+                Ok(message.map(|message| message.value))
             }
         }
     }
@@ -60,6 +152,58 @@ pub(crate) fn upgrade<I, O, F, Fut>(
 where
     I: DeserializeOwned + Send + 'static,
     O: Serialize + Send + 'static,
+    F: Fn(AppState, WebSocketConnection<I, O>) -> Fut + Clone + Send + Sync + 'static,
+    Fut: Future<Output = Result<(), ConnectionError>> + Send + 'static,
+{
+    upgrade_codec(
+        upgrade,
+        state,
+        admission,
+        handler,
+        Codec {
+            kind: WebSocketCodec::Json,
+            decode: decode_json::<I>,
+            encode: encode_json::<O>,
+            encoded_size: |_| None,
+        },
+    )
+}
+
+#[cfg(feature = "byte-streams")]
+pub(crate) fn upgrade_binary<F, Fut>(
+    upgrade: WebSocketUpgrade,
+    state: AppState,
+    admission: ConnectionAdmission,
+    handler: F,
+) -> Response
+where
+    F: Fn(AppState, BinaryWebSocketConnection) -> Fut + Clone + Send + Sync + 'static,
+    Fut: Future<Output = Result<(), ConnectionError>> + Send + 'static,
+{
+    upgrade_codec(
+        upgrade,
+        state,
+        admission,
+        handler,
+        Codec {
+            kind: WebSocketCodec::OpaqueBinary,
+            decode: decode_binary,
+            encode: encode_binary,
+            encoded_size: |bytes| Some(bytes.len()),
+        },
+    )
+}
+
+fn upgrade_codec<I, O, F, Fut>(
+    upgrade: WebSocketUpgrade,
+    state: AppState,
+    admission: ConnectionAdmission,
+    handler: F,
+    codec: Codec<I, O>,
+) -> Response
+where
+    I: Send + 'static,
+    O: Send + 'static,
     F: Fn(AppState, WebSocketConnection<I, O>) -> Fut + Clone + Send + Sync + 'static,
     Fut: Future<Output = Result<(), ConnectionError>> + Send + 'static,
 {
@@ -94,7 +238,7 @@ where
                     socket = receiver => socket.map_err(|_| ConnectionError::Closed)?,
                     _ = tokio::time::sleep_until(upgrade_deadline) => return Err(ConnectionError::Expired),
                 };
-                run(socket, state, &admission, &task, handler).await
+                run(socket, state, &admission, &task, handler, codec).await
             }
             .await;
             admission.finish(&result);
@@ -134,10 +278,11 @@ async fn run<I, O, F, Fut>(
     admission: &ConnectionAdmission,
     task: &CancellationToken,
     handler: F,
+    codec: Codec<I, O>,
 ) -> Result<(), ConnectionError>
 where
-    I: DeserializeOwned + Send + 'static,
-    O: Serialize + Send + 'static,
+    I: Send + 'static,
+    O: Send + 'static,
     F: Fn(AppState, WebSocketConnection<I, O>) -> Fut,
     Fut: Future<Output = Result<(), ConnectionError>> + Send + 'static,
 {
@@ -152,7 +297,9 @@ where
             context: admission.context.clone(),
             policy: admission.policy.clone(),
             activity: activity.clone(),
-            marker: PhantomData,
+            window: Arc::downgrade(&admission.lease.window),
+            encode: codec.encode,
+            encoded_size: codec.encoded_size,
         },
         context: admission.context.clone(),
     };
@@ -213,7 +360,12 @@ where
                     let Some(outbound) = outbound else { return Ok(()); };
                     debug_assert!(outbound.event.is_none() && outbound.id.is_none());
                     let observation = admission.metrics.as_ref().map(|metrics| metrics.sent.start());
-                    let result = write(&mut socket, Message::Text(outbound.data.into()), admission, task).await;
+                    let message = match outbound.data {
+                        WireData::Text(text) => Message::Text(text.into()),
+                        #[cfg(feature = "byte-streams")]
+                        WireData::Binary(bytes) => Message::Binary(bytes),
+                    };
+                    let result = write(&mut socket, message, admission, task).await;
                     if let Some(observation) = observation {
                         observation.finish(result.map_or_else(ConnectionError::outcome, |_| OperationOutcome::Success));
                     }
@@ -223,13 +375,22 @@ where
                 SocketEvent::Incoming(message) => {
                     let Some(message) = message else { return Ok(()); };
                     match message.map_err(|_| ConnectionError::Protocol)? {
-                        Message::Text(text) if application.is_some() => {
+                        message @ (Message::Text(_) | Message::Binary(_)) => {
+                            if !codec.kind.accepts(&message) {
+                                return Err(ConnectionError::InvalidMessage);
+                            }
+                            if application.is_none() { continue; }
                             let observation = admission.metrics.as_ref().map(|metrics| metrics.received.start());
-                            let decoded = if text.len() > admission.policy.max_message_bytes {
+                            let bytes = match &message {
+                                Message::Text(text) => text.len(),
+                                Message::Binary(bytes) => bytes.len(),
+                                _ => unreachable!("application message"),
+                            };
+                            let decoded = if bytes > admission.policy.max_message_bytes {
                                 Err(ConnectionError::MessageTooLarge)
                             } else {
-                                serde_json::from_str::<I>(text.as_str())
-                                    .map_err(|_| ConnectionError::InvalidMessage)
+                                admission.lease.window.try_reserve(bytes)
+                                    .and_then(|reservation| (codec.decode)(message, reservation))
                             };
                             let accepted = decoded.and_then(|decoded| {
                                 incoming.try_send(decoded).map_err(|error| match error {
@@ -243,8 +404,6 @@ where
                             accepted?;
                             activity.touch();
                         }
-                        Message::Text(_) => {}
-                        Message::Binary(_) => return Err(ConnectionError::InvalidMessage),
                         Message::Pong(payload) => {
                             if pending_pong.is_some_and(|(nonce, _)| payload.as_ref() == nonce.to_be_bytes().as_slice()) {
                                 pending_pong = None;
@@ -275,6 +434,13 @@ where
         }
     }
     .await;
+    // A terminal decision invalidates escaped operations immediately, before
+    // waiting for the peer's bounded close acknowledgement.
+    if let Err(error) = result {
+        admission.context.fail(error);
+    } else {
+        admission.context.cancel();
+    }
     // Drop application futures before closing the wire; no handler remains able
     // to access resources after a terminal connection decision.
     drop(application);

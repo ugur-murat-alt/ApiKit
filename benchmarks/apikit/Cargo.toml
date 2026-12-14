@@ -17,6 +17,7 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 
 [features]
 default = []
+byte-streams = ["apikit/byte-streams"]
 object-storage = ["apikit/object-storage"]
 object-storage-s3 = ["apikit/object-storage-s3"]
 plugins = ["apikit/plugins"]

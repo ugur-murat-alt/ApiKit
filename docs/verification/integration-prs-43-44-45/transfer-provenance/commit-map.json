@@ -1,0 +1,105 @@
+{
+  "schema": "apikit.integration-git-transport.v1",
+  "repository": "https://github.com/ugur-murat-alt/ApiKit",
+  "branch": "integration/pr-43-44-45",
+  "method": "Authorized GitHub Git Data API; create_tree, create_commit, then create_branch after verification",
+  "reason": "Ordinary Git push could not obtain terminal credentials. The connected GitHub create_commit interface does not accept local author/committer timestamps, so new integration commit identities differ.",
+  "boundary": "Source PR commit identities and ordered merge ancestry are retained. Only the new integration commits are recreated. Tree identity is verified, not inferred. Raw local validation receipts are unchanged and are not claimed to have executed at the remote commit identities.",
+  "actual_base": "b95b3f4372f46bc644dabfaf5ce5ee7d75cf9163",
+  "immutable_source_heads": {
+    "E1": "2b0192b7868f845affcc7d526ec6991998b5ee99",
+    "Q1": "554a2c663d155253e0990a235818fbef0ff34472",
+    "E2": "a32dcdc03161d1433c7f8d7c75d72b1b760351d6"
+  },
+  "verification": "Each create_tree return equalled the local Git tree SHA. Each created remote commit was read back through the Git commits endpoint; its tree and ordered parents equalled the intended values.",
+  "commits": [
+    {
+      "step": 1,
+      "local_commit_sha": "8e66579fdd895f2c375a6839a9e7d07f46119af8",
+      "remote_commit_sha": "b530881208098eb313dcaa14135cd52b3551f99a",
+      "tree_sha": "db86d84f4039c1afc32c92181ec888fd632ed3cd",
+      "tree_identical": true,
+      "ordered_local_parent_shas": [
+        "b95b3f4372f46bc644dabfaf5ce5ee7d75cf9163",
+        "554a2c663d155253e0990a235818fbef0ff34472"
+      ],
+      "ordered_remote_parent_shas": [
+        "b95b3f4372f46bc644dabfaf5ce5ee7d75cf9163",
+        "554a2c663d155253e0990a235818fbef0ff34472"
+      ],
+      "message": "Merge PR #44 Q1 source history into integration candidate",
+      "remote_commit_url": "https://github.com/ugur-murat-alt/ApiKit/commit/b530881208098eb313dcaa14135cd52b3551f99a"
+    },
+    {
+      "step": 2,
+      "local_commit_sha": "5a9769fae3b6b42a5713e7f969a51860ed0c524e",
+      "remote_commit_sha": "8c3686b6788a2951e63a91849dd2675e4f7482c5",
+      "tree_sha": "8a415a2aad8d93ba7a21315b0eb8c2752c5de1d4",
+      "tree_identical": true,
+      "ordered_local_parent_shas": [
+        "8e66579fdd895f2c375a6839a9e7d07f46119af8",
+        "2b0192b7868f845affcc7d526ec6991998b5ee99"
+      ],
+      "ordered_remote_parent_shas": [
+        "b530881208098eb313dcaa14135cd52b3551f99a",
+        "2b0192b7868f845affcc7d526ec6991998b5ee99"
+      ],
+      "message": "Merge PR #43 identity history while preserving Q1 installed CORS",
+      "remote_commit_url": "https://github.com/ugur-murat-alt/ApiKit/commit/8c3686b6788a2951e63a91849dd2675e4f7482c5"
+    },
+    {
+      "step": 3,
+      "local_commit_sha": "77d7adffae4bce2a1b8dccda66ac0982c54301b4",
+      "remote_commit_sha": "a8a91d9430c63c0240a3cd4e84f6fd8d05b1bf79",
+      "tree_sha": "ef9cddfa38bdc9e799e5dcd351577452eb0a0d42",
+      "tree_identical": true,
+      "ordered_local_parent_shas": [
+        "5a9769fae3b6b42a5713e7f969a51860ed0c524e",
+        "a32dcdc03161d1433c7f8d7c75d72b1b760351d6"
+      ],
+      "ordered_remote_parent_shas": [
+        "8c3686b6788a2951e63a91849dd2675e4f7482c5",
+        "a32dcdc03161d1433c7f8d7c75d72b1b760351d6"
+      ],
+      "message": "Merge PR #45 and reconcile E1 Q1 E2 ownership and canonical gates",
+      "remote_commit_url": "https://github.com/ugur-murat-alt/ApiKit/commit/a8a91d9430c63c0240a3cd4e84f6fd8d05b1bf79"
+    },
+    {
+      "step": 4,
+      "local_commit_sha": "1c76a245b37912d538cbcff4cb826adc5f2c93b6",
+      "remote_commit_sha": "d0b0983ba46975b8160c5cf0d87c5f32e898ac36",
+      "tree_sha": "fa54b2794a9a1ef8793541975b34366d2875957c",
+      "tree_identical": true,
+      "ordered_local_parent_shas": [
+        "77d7adffae4bce2a1b8dccda66ac0982c54301b4"
+      ],
+      "ordered_remote_parent_shas": [
+        "a8a91d9430c63c0240a3cd4e84f6fd8d05b1bf79"
+      ],
+      "message": "Accept exact Cargo progress in integrated native API verification",
+      "remote_commit_url": "https://github.com/ugur-murat-alt/ApiKit/commit/d0b0983ba46975b8160c5cf0d87c5f32e898ac36"
+    },
+    {
+      "step": 5,
+      "local_commit_sha": "1a24eab89621045d97256f2739a10399808ad99d",
+      "remote_commit_sha": "1f4a9f1aa6940cb7138a002b1aa073768008ce21",
+      "tree_sha": "d7900ad1aaf92fd9d35107d1b10df80aa0816a7c",
+      "tree_identical": true,
+      "ordered_local_parent_shas": [
+        "1c76a245b37912d538cbcff4cb826adc5f2c93b6"
+      ],
+      "ordered_remote_parent_shas": [
+        "d0b0983ba46975b8160c5cf0d87c5f32e898ac36"
+      ],
+      "message": "Record integrated candidate validation and preserve failed attempts",
+      "remote_commit_url": "https://github.com/ugur-murat-alt/ApiKit/commit/1f4a9f1aa6940cb7138a002b1aa073768008ce21"
+    }
+  ],
+  "local_payloads": {
+    "file": "local-commit-payloads.json",
+    "sha256": "f2c1c94def2957818e5d040aa495374608a815311d4e56a4495d6a7a24b243ac",
+    "scope": "Exact raw payloads reconstruct the five local Git commit identities referred to by local receipts; their Git tree objects are identical to those reachable through the mapped remote commits."
+  },
+  "final_evidence_commit": "This record and the integration-document transport note are added in a subsequent documentation-only commit. Its final remote HEAD/tree is verified separately and recorded in the PR and hosted CI rather than recursively embedded here.",
+  "hosted_acceptance": "Final remote source must execute the existing six workflows. Local native exit 100 with an accepted disposition is retained; final hosted native output remains a separate receipt."
+}
