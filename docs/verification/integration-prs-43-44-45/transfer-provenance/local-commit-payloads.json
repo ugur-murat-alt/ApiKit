@@ -1,0 +1,75 @@
+{
+  "schema_version": 1,
+  "repository": "ugur-murat-alt/ApiKit",
+  "description": "Exact immutable local commit object payloads before GitHub API transport. GitHub create_commit cannot set author/committer/date here; remote commit hashes may differ while tree and mapped ordered parents must match.",
+  "commits": [
+    {
+      "step": 1,
+      "local_commit_sha": "8e66579fdd895f2c375a6839a9e7d07f46119af8",
+      "tree_sha": "db86d84f4039c1afc32c92181ec888fd632ed3cd",
+      "ordered_parent_shas": [
+        "b95b3f4372f46bc644dabfaf5ce5ee7d75cf9163",
+        "554a2c663d155253e0990a235818fbef0ff34472"
+      ],
+      "raw_commit_payload_encoding": "base64",
+      "raw_commit_payload": "dHJlZSBkYjg2ZDg0ZjQwMzljMWFmYzMyYzkyMTgxZWM4ODhmZDYzMmVkM2NkCnBhcmVudCBiOTViM2Y0MzcyZjQ2YmM2NDRkYWJmYWY1Y2U1ZWU3ZDc1Y2Y5MTYzCnBhcmVudCA1NTRhMmM2NjNkMTU1MjUzZTA5OTBhMjM1ODE4ZmJlZjBmZjM0NDcyCmF1dGhvciBDb2RleCA8Y29kZXhAb3BlbmFpLmNvbT4gMTc5NzIzNzA1MCArMDMwMApjb21taXR0ZXIgQ29kZXggPGNvZGV4QG9wZW5haS5jb20+IDE3OTcyMzcwNTAgKzAzMDAKCk1lcmdlIFBSICM0NCBRMSBzb3VyY2UgaGlzdG9yeSBpbnRvIGludGVncmF0aW9uIGNhbmRpZGF0ZQo=",
+      "raw_commit_payload_bytes": 302,
+      "raw_commit_payload_sha256": "cd01919cabed050e8cf1acab3b5d7780e7c18dd6d1f66b596e122aea24c3bf79",
+      "git_object_sha1_recomputed": "8e66579fdd895f2c375a6839a9e7d07f46119af8"
+    },
+    {
+      "step": 2,
+      "local_commit_sha": "5a9769fae3b6b42a5713e7f969a51860ed0c524e",
+      "tree_sha": "8a415a2aad8d93ba7a21315b0eb8c2752c5de1d4",
+      "ordered_parent_shas": [
+        "8e66579fdd895f2c375a6839a9e7d07f46119af8",
+        "2b0192b7868f845affcc7d526ec6991998b5ee99"
+      ],
+      "raw_commit_payload_encoding": "base64",
+      "raw_commit_payload": "dHJlZSA4YTQxNWEyYWFkOGQ5M2JhN2EyMTMxNWIwZWI4YzI3NTJjNWRlMWQ0CnBhcmVudCA4ZTY2NTc5ZmRkODk1ZjJjMzc1YTY4MzlhOWU3ZDA3ZjQ2MTE5YWY4CnBhcmVudCAyYjAxOTJiNzg2OGY4NDVhZmZjYzdkNTI2ZWM2OTkxOTk4YjVlZTk5CmF1dGhvciBDb2RleCA8Y29kZXhAb3BlbmFpLmNvbT4gMTc5NzIzNzA2MSArMDMwMApjb21taXR0ZXIgQ29kZXggPGNvZGV4QG9wZW5haS5jb20+IDE3OTcyMzcwNjEgKzAzMDAKCk1lcmdlIFBSICM0MyBpZGVudGl0eSBoaXN0b3J5IHdoaWxlIHByZXNlcnZpbmcgUTEgaW5zdGFsbGVkIENPUlMK",
+      "raw_commit_payload_bytes": 309,
+      "raw_commit_payload_sha256": "72cb55c4144b700a41ca0484e79990fe29ae5dc28543f800fd7dc7c126c099e3",
+      "git_object_sha1_recomputed": "5a9769fae3b6b42a5713e7f969a51860ed0c524e"
+    },
+    {
+      "step": 3,
+      "local_commit_sha": "77d7adffae4bce2a1b8dccda66ac0982c54301b4",
+      "tree_sha": "ef9cddfa38bdc9e799e5dcd351577452eb0a0d42",
+      "ordered_parent_shas": [
+        "5a9769fae3b6b42a5713e7f969a51860ed0c524e",
+        "a32dcdc03161d1433c7f8d7c75d72b1b760351d6"
+      ],
+      "raw_commit_payload_encoding": "base64",
+      "raw_commit_payload": "dHJlZSBlZjljZGRmYTM4YmRjOWU3OTllNWRjZDM1MTU3NzQ1MmViMGEwZDQyCnBhcmVudCA1YTk3NjlmYWUzYjZiNDJhNTcxM2U3Zjk2OWE1MTg2MGVkMGM1MjRlCnBhcmVudCBhMzJkY2RjMDMxNjFkMTQzM2M3ZjhkN2M3NWQ3MmIxYjc2MDM1MWQ2CmF1dGhvciBDb2RleCA8Y29kZXhAb3BlbmFpLmNvbT4gMTc5NzIzODI5NSArMDMwMApjb21taXR0ZXIgQ29kZXggPGNvZGV4QG9wZW5haS5jb20+IDE3OTcyMzgyOTUgKzAzMDAKCk1lcmdlIFBSICM0NSBhbmQgcmVjb25jaWxlIEUxIFExIEUyIG93bmVyc2hpcCBhbmQgY2Fub25pY2FsIGdhdGVzCg==",
+      "raw_commit_payload_bytes": 310,
+      "raw_commit_payload_sha256": "c349e617345f0c60a4dfcbfbdb6eb903096045c6e3bbed04cdd8e1b8609d951e",
+      "git_object_sha1_recomputed": "77d7adffae4bce2a1b8dccda66ac0982c54301b4"
+    },
+    {
+      "step": 4,
+      "local_commit_sha": "1c76a245b37912d538cbcff4cb826adc5f2c93b6",
+      "tree_sha": "fa54b2794a9a1ef8793541975b34366d2875957c",
+      "ordered_parent_shas": [
+        "77d7adffae4bce2a1b8dccda66ac0982c54301b4"
+      ],
+      "raw_commit_payload_encoding": "base64",
+      "raw_commit_payload": "dHJlZSBmYTU0YjI3OTRhOWExZWY4NzkzNTQxOTc1YjM0MzY2ZDI4NzU5NTdjCnBhcmVudCA3N2Q3YWRmZmFlNGJjZTJhMWI4ZGNjZGE2NmFjMDk4MmM1NDMwMWI0CmF1dGhvciBDb2RleCA8Y29kZXhAb3BlbmFpLmNvbT4gMTc5NzIzOTAzNyArMDMwMApjb21taXR0ZXIgQ29kZXggPGNvZGV4QG9wZW5haS5jb20+IDE3OTcyMzkwMzcgKzAzMDAKCkFjY2VwdCBleGFjdCBDYXJnbyBwcm9ncmVzcyBpbiBpbnRlZ3JhdGVkIG5hdGl2ZSBBUEkgdmVyaWZpY2F0aW9uCg==",
+      "raw_commit_payload_bytes": 262,
+      "raw_commit_payload_sha256": "7c5822080fe0e3b42cb50cbfa75fea52c65d5b643cd829c5e323c1651724c5a9",
+      "git_object_sha1_recomputed": "1c76a245b37912d538cbcff4cb826adc5f2c93b6"
+    },
+    {
+      "step": 5,
+      "local_commit_sha": "1a24eab89621045d97256f2739a10399808ad99d",
+      "tree_sha": "d7900ad1aaf92fd9d35107d1b10df80aa0816a7c",
+      "ordered_parent_shas": [
+        "1c76a245b37912d538cbcff4cb826adc5f2c93b6"
+      ],
+      "raw_commit_payload_encoding": "base64",
+      "raw_commit_payload": "dHJlZSBkNzkwMGFkMWFhZjkyZmQ5ZDM1MTA3ZDFiMTBkZjgwYWEwODE2YTdjCnBhcmVudCAxYzc2YTI0NWIzNzkxMmQ1MzhjYmNmZjRjYjgyNmFkYzVmMmM5M2I2CmF1dGhvciBDb2RleCA8Y29kZXhAb3BlbmFpLmNvbT4gMTc5NzIzOTU0NCArMDMwMApjb21taXR0ZXIgQ29kZXggPGNvZGV4QG9wZW5haS5jb20+IDE3OTcyMzk1NDQgKzAzMDAKClJlY29yZCBpbnRlZ3JhdGVkIGNhbmRpZGF0ZSB2YWxpZGF0aW9uIGFuZCBwcmVzZXJ2ZSBmYWlsZWQgYXR0ZW1wdHMK",
+      "raw_commit_payload_bytes": 264,
+      "raw_commit_payload_sha256": "f9489fdd08e923cd8081412c1fe44f1d452247adbdfbd01da6d228b7785819da",
+      "git_object_sha1_recomputed": "1a24eab89621045d97256f2739a10399808ad99d"
+    }
+  ]
+}

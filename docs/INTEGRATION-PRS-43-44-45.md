@@ -135,6 +135,21 @@ lints, and apikit-core has 235 passing/0 failing lints. The native major-change
 verdict is not described as patch compatibility. Historical receipts and
 parser-only rechecks are not substitutes for this second execution.
 
+### Git transport and evidence identities
+
+Ordinary Git push could not obtain terminal credentials. The authorized GitHub
+connection transferred the verified trees and recreated only the new integration
+commits, preserving the three source commit identities and ordered merge
+parents. Its commit interface supplies new author/committer metadata, so the
+local validation commit IDs and remote integration commit IDs differ. Every
+remote tree was required to equal its local tree; each remote commit was then
+read back to verify that tree and its ordered parents. The
+[commit mapping and exact local payloads](verification/integration-prs-43-44-45/transfer-provenance/commit-map.json)
+record this boundary without changing any original receipt or the sealed
+`local-candidate/SHA256SUMS` package. The mapping/documentation itself is an
+additional evidence-only commit whose remote tree is also verified. The final
+remote HEAD is recorded in the PR and tested by hosted CI.
+
 Hosted platform, browser and performance results must be linked to the final
 PR head and their actual checkout identities. The existing PR workflows expand
 to 100 expected jobs across six workflows; this is a coverage expectation,
