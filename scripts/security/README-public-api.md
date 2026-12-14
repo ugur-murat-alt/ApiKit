@@ -1,4 +1,50 @@
-# Exact-base public API comparison and E1 disposition
+# Exact-base public API comparison
+
+## Current integrated E1/E2 gate
+
+`check-integrated-api.py` is the one current CI entry point. It runs one fresh
+native `cargo-semver-checks 0.52.0 -vv` comparison with Rust 1.100.1, the actual
+PR base, all features and patch strictness for `apikit-core`, `apikit` and
+`apikit-cli`. The separate `integrated-api-disposition.json` enumerates the
+already-reviewed E1/E2 public paths and source multiplicities; its inventory
+is not a claim that a native comparison has run.
+
+```sh
+python3 -B scripts/security/test-public-api.py
+python3 -B scripts/security/test_api_disposition.py
+python3 -B scripts/security/test_integrated_api.py
+python3 -B scripts/security/test_rust_toolchain.py
+python3 -B scripts/security/check-integrated-api.py \
+  --baseline-rev "$BASE_SHA" \
+  --evidence-dir "target/security/public-api-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+```
+
+The current wrapper combines the original validators: each verbose public alias
+and complete selected-rule hash/count must agree with the full crate/version/
+verdict and exact source-path/multiplicity checks. Extra, missing, malformed,
+truncated or inconsistent evidence fails. The two original manifests are
+SHA-256-bound and are not rewritten to make a combined result fit. Current and
+base Cargo lint overrides stay forbidden. Native exit 100 remains incompatible
+even when the explicit unpublished-change disposition is accepted.
+
+New directories retain stdout, stderr, exit status, native process receipt,
+source HEAD/tree and dirty/diff identity, manifest/output hashes and gate.json.
+Timeout or output overflow stops the owned native process, preserves failure
+evidence and fails. Source changes during comparison fail. The current gate
+offers no recorded-evidence shortcut and never executes a second comparison
+through either historical wrapper.
+
+`check-rust-toolchain.py --expected <stable|exact-version>` verifies explicit
+`RUSTUP_TOOLCHAIN` selection, the active Rustup toolchain and actual compiler/
+Cargo releases. Installing a compiler is insufficient when a repository
+toolchain file overrides it. Identity matrix, facade and browser jobs assert
+their actual compiler before running their existing commands.
+
+## Historical E1 parser and native evidence
+
+The original E1/E2 parsers and manifests remain unchanged so their source-PR
+receipts and negative controls keep their meanings. The instructions below
+describe only the historical E1 scope. They do not accept the combined source.
 
 `check-public-api.py` runs the existing native `cargo-semver-checks 0.52.0`
 comparison with `--all-features --release-type patch` for `apikit-core`,

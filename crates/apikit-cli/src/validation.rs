@@ -4,6 +4,7 @@
 use apikit::axum::http::{header, HeaderMap, HeaderName, HeaderValue};
 use serde::Deserialize;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 
@@ -27,6 +28,11 @@ pub struct ResponseChecks {
     pub headers: BTreeMap<String, String>,
     pub schema: Option<Value>,
     pub max_ms: Option<u64>,
+    /// Exact opaque octets; never included in diagnostics or reports.
+    pub bytes: Option<Vec<u8>>,
+    pub byte_length: Option<u64>,
+    /// SHA-256 of the complete received body, as 64 hexadecimal digits.
+    pub sha256: Option<String>,
 }
 
 impl ResponseChecks {
@@ -60,6 +66,21 @@ impl ResponseChecks {
         self.max_ms = Some(maximum);
         self
     }
+
+    pub fn bytes(mut self, expected: Vec<u8>) -> Self {
+        self.bytes = Some(expected);
+        self
+    }
+
+    pub fn byte_length(mut self, expected: u64) -> Self {
+        self.byte_length = Some(expected);
+        self
+    }
+
+    pub fn sha256(mut self, expected: impl Into<String>) -> Self {
+        self.sha256 = Some(expected.into());
+        self
+    }
 }
 
 impl fmt::Debug for ResponseChecks {
@@ -69,6 +90,10 @@ impl fmt::Debug for ResponseChecks {
             .field("header_assertions", &self.headers.len())
             .field("schema", &self.schema.is_some())
             .field("max_ms", &self.max_ms)
+            .field(
+                "byte_assertions",
+                &(self.bytes.is_some() || self.byte_length.is_some() || self.sha256.is_some()),
+            )
             .finish()
     }
 }
@@ -84,6 +109,10 @@ pub struct PreparedChecks {
     redirect_success: Option<u16>,
     private_no_store: bool,
     response_headers: BTreeMap<u16, BTreeMap<String, jsonschema::Validator>>,
+    bytes: Option<Vec<u8>>,
+    byte_length: Option<u64>,
+    sha256: Option<[u8; 32]>,
+    registered_bytes: Option<apikit::ByteStreamContract>,
 }
 
 impl fmt::Debug for PreparedChecks {
@@ -99,6 +128,10 @@ impl fmt::Debug for PreparedChecks {
 }
 
 impl PreparedChecks {
+    pub(crate) fn byte_assertion_storage(&self) -> usize {
+        self.bytes.as_ref().map_or(0, Vec::len)
+    }
+
     #[cfg(feature = "grpc")]
     pub(crate) fn duration_failures(&self, duration_ms: f64) -> Vec<String> {
         if self.max_ms.is_some_and(|limit| duration_ms > limit as f64) {
@@ -115,6 +148,31 @@ impl PreparedChecks {
         if checks.json.len() + checks.headers.len() > MAX_CHECKS {
             return Err("too many response assertions".into());
         }
+        if checks
+            .bytes
+            .as_ref()
+            .is_some_and(|bytes| bytes.len() > MAX_DOCUMENT_BYTES)
+            || checks
+                .byte_length
+                .is_some_and(|length| length > MAX_DOCUMENT_BYTES as u64)
+        {
+            return Err("byte assertion exceeds CLI response limit".into());
+        }
+        let sha256 = checks
+            .sha256
+            .as_ref()
+            .map(|value| {
+                if value.len() != 64 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+                    return Err("SHA-256 assertion must be 64 hexadecimal digits".to_owned());
+                }
+                let mut bytes = [0u8; 32];
+                for (index, byte) in bytes.iter_mut().enumerate() {
+                    *byte = u8::from_str_radix(&value[index * 2..index * 2 + 2], 16)
+                        .map_err(|_| "invalid SHA-256 assertion".to_owned())?;
+                }
+                Ok(bytes)
+            })
+            .transpose()?;
         let mut json = Vec::with_capacity(checks.json.len());
         for (pointer, expected) in &checks.json {
             validate_pointer(pointer)?;
@@ -151,6 +209,10 @@ impl PreparedChecks {
             redirect_success: None,
             private_no_store: false,
             response_headers: BTreeMap::new(),
+            bytes: checks.bytes.clone(),
+            byte_length: checks.byte_length,
+            sha256,
+            registered_bytes: None,
         })
     }
 
@@ -161,26 +223,37 @@ impl PreparedChecks {
         endpoint: Option<&apikit::Endpoint>,
         expected: u16,
     ) -> Result<Self, String> {
-        if let Some(endpoint) = endpoint {
-            if expected == endpoint.success
-                && endpoint
-                    .contract
-                    .responses
-                    .iter()
-                    .all(|r| r.status != expected)
-            {
-                let mut prepared = Self::new(checks, endpoint.contract.response_schema.as_ref())?;
-                prepared.redirect_success = endpoint.contract.redirect.then_some(endpoint.success);
-                prepared.private_no_store = endpoint.contract.private_no_store;
-                prepared.prepare_headers(&endpoint.contract)?;
-                return Ok(prepared);
-            }
+        let Some(endpoint) = endpoint else {
+            return Self::new(checks, None);
+        };
+        let byte_success =
+            expected == endpoint.success && endpoint.contract.response_bytes.is_some();
+        if byte_success && (checks.schema.is_some() || !checks.json.is_empty()) {
+            return Err("opaque byte response requires byte assertions, not a JSON schema".into());
         }
-        let mut prepared = Self::new(checks, None)?;
-        if let Some(endpoint) = endpoint {
-            prepared.redirect_success = endpoint.contract.redirect.then_some(endpoint.success);
-            prepared.private_no_store = endpoint.contract.private_no_store;
-            prepared.prepare_headers(&endpoint.contract)?;
+        let legacy_success = !byte_success
+            && expected == endpoint.success
+            && endpoint
+                .contract
+                .responses
+                .iter()
+                .all(|response| response.status != expected);
+        let mut prepared = Self::new(
+            checks,
+            if legacy_success {
+                endpoint.contract.response_schema.as_ref()
+            } else {
+                None
+            },
+        )?;
+        // Header and privacy contracts apply to every representation, including
+        // opaque success bodies and the ordinary problem responses of a byte route.
+        prepared.redirect_success = endpoint.contract.redirect.then_some(endpoint.success);
+        prepared.private_no_store = endpoint.contract.private_no_store;
+        prepared.prepare_headers(&endpoint.contract)?;
+        if byte_success {
+            prepared.registered_bytes = endpoint.contract.response_bytes;
+        } else if !legacy_success {
             for (media, schema) in endpoint
                 .contract
                 .response_schemas(expected, endpoint.success)
@@ -258,6 +331,36 @@ impl PreparedChecks {
         for (index, (name, expected)) in self.headers.iter().enumerate() {
             if !headers.get_all(name).iter().any(|value| value == expected) {
                 failures.push(format!("response header assertion {} failed", index + 1));
+            }
+        }
+        if self
+            .bytes
+            .as_ref()
+            .is_some_and(|expected| expected.as_slice() != body)
+        {
+            failures.push("response byte assertion failed".into());
+        }
+        if self
+            .byte_length
+            .is_some_and(|expected| expected != body.len() as u64)
+        {
+            failures.push("response byte length assertion failed".into());
+        }
+        if self
+            .sha256
+            .is_some_and(|expected| <[u8; 32]>::from(Sha256::digest(body)) != expected)
+        {
+            failures.push("response SHA-256 assertion failed".into());
+        }
+        if let Some(limits) = self.registered_bytes {
+            if response_media(headers).as_deref() != Some("application/octet-stream")
+                || headers.contains_key(header::CONTENT_ENCODING)
+            {
+                failures
+                    .push("response does not use the declared opaque byte representation".into());
+            }
+            if body.len() as u64 > limits.max_bytes {
+                failures.push("response exceeds the declared byte limit".into());
             }
         }
         // A fixture schema overrides the registered body schema, but keeps its
@@ -705,6 +808,7 @@ mod tests {
             headers: BTreeMap::from([("x-result".into(), "ok".into())]),
             schema: Some(json!({"type":"object", "required":["id"]})),
             max_ms: Some(10),
+            ..Default::default()
         };
         let checks = PreparedChecks::new(&checks, None).unwrap();
         let failures = checks.failures(500, 200, &json_headers(), br#"{}"#, 11.0);
@@ -802,6 +906,94 @@ mod tests {
         assert!(!overridden
             .failures(200, 200, &problem, br#""explicit""#, 1.0)
             .is_empty());
+    }
+
+    #[test]
+    fn byte_responses_keep_identity_headers_and_problem_validation() {
+        let endpoint = apikit::Endpoint::new(
+            apikit::HttpMethod::Get,
+            "/private-bytes",
+            apikit::Access::Authenticated,
+            200,
+        )
+        .contract(
+            apikit::Contract::default()
+                .response_bytes(apikit::ByteStreamContract::new(64, 16, 32))
+                .private_no_store()
+                .response_header(200, "x-receipt", json!({"type":"string", "const":"ready"}))
+                .response_header(403, "x-denied", json!({"type":"string", "const":"denied"}))
+                .problem(403),
+        );
+        let body = [0, 255, 1];
+        let checks = PreparedChecks::for_endpoint(
+            &ResponseChecks::new().bytes(body.to_vec()),
+            Some(&endpoint),
+            200,
+        )
+        .unwrap();
+        let headers = HeaderMap::from_iter([
+            (
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("application/octet-stream"),
+            ),
+            (
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("private, no-store"),
+            ),
+            (
+                HeaderName::from_static("x-receipt"),
+                HeaderValue::from_static("ready"),
+            ),
+        ]);
+        assert!(checks.failures(200, 200, &headers, &body, 1.0).is_empty());
+        for name in ["cache-control", "x-receipt"] {
+            let mut missing = headers.clone();
+            missing.remove(name);
+            assert!(!checks.failures(200, 200, &missing, &body, 1.0).is_empty());
+        }
+        let mut wrong = headers.clone();
+        wrong.insert("x-receipt", HeaderValue::from_static("wrong"));
+        assert!(!checks.failures(200, 200, &wrong, &body, 1.0).is_empty());
+        let mut repeated = headers.clone();
+        repeated.append("x-receipt", HeaderValue::from_static("ready"));
+        assert!(!checks.failures(200, 200, &repeated, &body, 1.0).is_empty());
+
+        // A byte route's error still uses its ordinary JSON problem contract.
+        let negative =
+            PreparedChecks::for_endpoint(&ResponseChecks::default(), Some(&endpoint), 403).unwrap();
+        let mut problem_headers = HeaderMap::from_iter([
+            (
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("application/problem+json"),
+            ),
+            (
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("private, no-store"),
+            ),
+            (
+                HeaderName::from_static("x-denied"),
+                HeaderValue::from_static("denied"),
+            ),
+        ]);
+        let problem = br#"{"type":"about:blank","title":"Forbidden","status":403,"code":"forbidden","detail":"Denied"}"#;
+        assert!(negative
+            .failures(403, 403, &problem_headers, problem, 1.0)
+            .is_empty());
+        assert!(!negative
+            .failures(403, 403, &problem_headers, b"{}", 1.0)
+            .is_empty());
+        problem_headers.remove("x-denied");
+        assert!(!negative
+            .failures(403, 403, &problem_headers, problem, 1.0)
+            .is_empty());
+
+        let malformed = endpoint.map_contract(|contract| {
+            contract.response_header(200, "x-receipt", json!({"type":"string", "pattern":"["}))
+        });
+        assert!(
+            PreparedChecks::for_endpoint(&ResponseChecks::default(), Some(&malformed), 200)
+                .is_err()
+        );
     }
 
     #[test]

@@ -367,15 +367,65 @@ pub struct ResponseContract {
     pub schema: Value,
 }
 
+/// Bounds for an opaque HTTP representation under the existing request owner.
+/// Body frames are transport chunks, not application records. These bounds cover
+/// logical wire bytes and managed buffers; they are not a process RSS limit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct ByteStreamContract {
+    pub max_bytes: u64,
+    pub max_chunk_bytes: usize,
+    pub max_buffer_bytes: usize,
+}
+
+impl ByteStreamContract {
+    pub const fn new(max_bytes: u64, max_chunk_bytes: usize, max_buffer_bytes: usize) -> Self {
+        Self {
+            max_bytes,
+            max_chunk_bytes,
+            max_buffer_bytes,
+        }
+    }
+
+    pub(crate) fn check(&self) -> Result<(), AppError> {
+        if self.max_bytes == 0
+            || self.max_chunk_bytes == 0
+            || self.max_chunk_bytes as u64 > self.max_bytes
+            || self.max_buffer_bytes < self.max_chunk_bytes
+            || self.max_buffer_bytes > 64 * 1024 * 1024
+        {
+            return Err(AppError::Invalid(
+                "invalid byte stream contract limits".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    fn openapi(&self) -> Value {
+        json!({
+            "schema": {"type": "string", "format": "binary"},
+            "x-apikit-byte-stream": {
+                "version": 1, "limits": self, "length": "known_or_unknown",
+                "framing": "http_body_chunks", "content_encoding": "identity",
+                "encoded_bytes_equal_decoded_bytes": true,
+                "payload_semantics": "opaque", "generated_sdk_streaming": false
+            }
+        })
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Contract {
     pub operation_id: Option<String>,
     pub summary: Option<String>,
     pub request_schema: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub request_bytes: Option<ByteStreamContract>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub request_body_optional: bool,
     /// Backward-compatible JSON schema for Endpoint::success.
     pub response_schema: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub response_bytes: Option<ByteStreamContract>,
     pub path_parameters: BTreeMap<String, Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path_schema: Option<Value>,
@@ -475,6 +525,23 @@ impl Contract {
             return Err(AppError::Invalid("invalid declared response header".into()));
         }
         Ok(())
+    }
+
+    /// Declare the managed opaque request representation. Incompatible JSON,
+    /// schema buffering and traffic reuse policies are rejected during check/build.
+    pub fn request_bytes(mut self, limits: ByteStreamContract) -> Self {
+        self.request_bytes = Some(limits);
+        self
+    }
+
+    /// Declare an opaque response at the endpoint's success status.
+    pub fn response_bytes(mut self, limits: ByteStreamContract) -> Self {
+        self.response_bytes = Some(limits);
+        self
+    }
+
+    pub fn has_byte_streams(&self) -> bool {
+        self.request_bytes.is_some() || self.response_bytes.is_some()
     }
 
     pub fn operation(mut self, id: impl Into<String>, summary: impl Into<String>) -> Self {
@@ -1084,6 +1151,33 @@ pub(crate) fn check_contracts(
     let mut security_definitions = BTreeMap::new();
     for endpoint in endpoints {
         let contract = &endpoint.contract;
+        if contract.has_byte_streams() {
+            if !cfg!(feature = "byte-streams") {
+                return Err(AppError::Invalid(
+                    "byte stream contract requires byte-streams feature".into(),
+                ));
+            }
+            for limits in [contract.request_bytes, contract.response_bytes]
+                .into_iter()
+                .flatten()
+            {
+                limits.check()?;
+            }
+            if contract.request_bytes.is_some()
+                && (contract.request_schema.is_some() || contract.request_body_optional)
+                || contract.response_bytes.is_some()
+                    && (contract.response_schema.is_some()
+                        || matches!(endpoint.success, 204 | 205 | 304)
+                        || contract
+                            .responses
+                            .iter()
+                            .any(|response| response.status == endpoint.success))
+            {
+                return Err(AppError::Invalid(
+                    "invalid byte stream contract representation combination".into(),
+                ));
+            }
+        }
         let invalid =
             || AppError::Invalid(format!("invalid contract schema for {}", endpoint.path));
         if let Some(id) = &contract.operation_id {
@@ -1098,6 +1192,7 @@ pub(crate) fn check_contracts(
         if contract.redirect
             && (!matches!(endpoint.success, 302 | 303)
                 || contract.response_schema.is_some()
+                || contract.response_bytes.is_some()
                 || contract
                     .responses
                     .iter()
@@ -1276,6 +1371,17 @@ impl Api {
                     json!({"header":header, "verification":"session_bound_authenticator"}),
                 );
             }
+            if contract.has_byte_streams() {
+                operation.insert(
+                    "x-apikit-byte-stream".into(),
+                    json!({
+                        "version": 1, "request": contract.request_bytes,
+                        "response": contract.response_bytes, "representation": "opaque_bytes",
+                        "content_encoding": "identity", "credential_expiry": "immutable_principal",
+                        "online_revocation": false, "generated_sdk_streaming": false
+                    }),
+                );
+            }
             #[cfg(any(feature = "websocket", feature = "sse"))]
             if let Some(connection) = connections.iter().find(|connection| {
                 connection.endpoint.method == endpoint.method
@@ -1287,7 +1393,12 @@ impl Api {
                         "transport": connection.transport,
                         "incoming_rust_type": connection.incoming_type,
                         "outgoing_rust_type": connection.outgoing_type,
-                        "encoding": "json",
+                        "encoding": connection.codec,
+                        "framing": connection.framing,
+                        "max_message_bytes": connection.max_message_bytes,
+                        "max_buffered_bytes": connection.max_buffered_bytes,
+                        "capacity": connection.capacity,
+                        "online_revocation": false,
                         "http_deadline": "handshake_only",
                         "message_schemas": "not_exported",
                     }),
@@ -1415,6 +1526,14 @@ impl Api {
                     json!({"required":!contract.request_body_optional,"content":{"application/json":{"schema":schema}}}),
                 );
             }
+            if let Some(limits) = &contract.request_bytes {
+                operation.insert(
+                    "requestBody".into(),
+                    json!({
+                        "required": true, "content": {"application/octet-stream": limits.openapi()}
+                    }),
+                );
+            }
             let mut responses = Map::new();
             responses.insert(
                 endpoint.success.to_string(),
@@ -1448,6 +1567,11 @@ impl Api {
                         media.into(),
                         json!({"schema":embedded(schema, &prefix, &mut components)?}),
                     );
+                }
+                if status == endpoint.success {
+                    if let Some(limits) = &contract.response_bytes {
+                        content.insert("application/octet-stream".into(), limits.openapi());
+                    }
                 }
                 if !content.is_empty() {
                     response["content"] = Value::Object(content);

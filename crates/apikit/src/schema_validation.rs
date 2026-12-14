@@ -20,7 +20,8 @@ const MIN_PROBLEM_BODY_BYTES: usize = 4 * 1024;
 /// Error `application/problem+json` bodies get at least 4 KiB so a small payload
 /// ceiling can still carry a validated protocol error. Request and ordinary
 /// response limits are unchanged. Problem schemas and status checks still apply.
-/// Registered streaming/binary media are unsupported in this mode.
+/// Declared byte streams keep their byte contract and are never JSON-buffered;
+/// registered JSON/text responses and problem envelopes are still validated.
 #[derive(Clone, Copy, Debug)]
 pub struct SchemaValidation {
     max_body_bytes: usize,
@@ -87,6 +88,7 @@ impl InstalledValidation {
 pub(crate) struct PreparedValidation {
     max_body_bytes: usize,
     status_only_success: Option<u16>,
+    byte_success: Option<u16>,
     request: Option<jsonschema::Validator>,
     request_optional: bool,
     responses: BTreeMap<u16, BTreeMap<String, jsonschema::Validator>>,
@@ -151,7 +153,12 @@ impl PreparedValidation {
         };
         Ok(Self {
             max_body_bytes: policy.max_body_bytes,
-            status_only_success: (!responses.contains_key(&endpoint.success))
+            status_only_success: (contract.response_bytes.is_none()
+                && !responses.contains_key(&endpoint.success))
+            .then_some(endpoint.success),
+            byte_success: contract
+                .response_bytes
+                .is_some()
                 .then_some(endpoint.success),
             request,
             request_optional: contract.request_body_optional,
@@ -222,12 +229,20 @@ impl PreparedValidation {
         // Conditional GET/HEAD is a protocol result with no entity body.
         // A status-only success has no declared body schema. Its presence is
         // computed from the immutable response alternatives during preparation.
+        // Byte success still verifies its managed producer and media metadata.
         (status == StatusCode::NOT_MODIFIED && (method == Method::GET || method == Method::HEAD))
             || self.status_only_success == Some(status.as_u16())
     }
 
     pub(crate) async fn response(&self, method: &Method, response: Response) -> Response {
         let status = response.status();
+        if self.byte_success == Some(status.as_u16()) {
+            #[cfg(feature = "byte-streams")]
+            if crate::byte_streams::valid_response(&response) {
+                return response;
+            }
+            return response_error();
+        }
         if self.response_is_passthrough(method, status) {
             return response;
         }
@@ -413,6 +428,34 @@ mod tests {
                 method == Method::GET || method == Method::HEAD,
             );
         }
+    }
+
+    #[cfg(feature = "byte-streams")]
+    #[tokio::test]
+    async fn byte_success_retains_producer_validation_on_the_schema_fast_path() {
+        use crate::{byte_streams::ByteDownload, ByteStreamContract};
+        use axum::body::Bytes;
+
+        let validation =
+            prepared(Contract::default().response_bytes(ByteStreamContract::new(64, 8, 16)));
+        for method in [Method::GET, Method::HEAD, Method::POST] {
+            assert!(!validation.response_is_passthrough(&method, StatusCode::OK));
+            let plain = (
+                [(header::CONTENT_TYPE, "application/octet-stream")],
+                "bytes",
+            )
+                .into_response();
+            assert_rejected(validation.response(&method, plain).await).await;
+        }
+        let managed = ByteDownload::bytes(Bytes::from_static(b"bytes"), 8)
+            .unwrap()
+            .into_response();
+        let response = validation.response(&Method::GET, managed).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            to_bytes(response.into_body(), 64).await.unwrap().as_ref(),
+            b"bytes"
+        );
     }
 
     #[tokio::test]

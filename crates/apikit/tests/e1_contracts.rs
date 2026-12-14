@@ -228,6 +228,145 @@ async fn resource_authenticator_uses_the_same_owned_handle_and_stops_once() {
     assert_eq!(life.stops.load(Ordering::SeqCst), 1);
 }
 
+#[cfg(all(feature = "byte-streams", feature = "schema-validation"))]
+#[tokio::test]
+async fn resource_cookie_bytes_keep_csrf_headers_schema_and_capacity_ownership() {
+    use apikit::{
+        axum::{body::Bytes, response::IntoResponse},
+        byte_streams::{ByteCapacityPolicy, ByteDownload, ByteUpload},
+        ByteStreamContract, Config, SchemaValidation,
+    };
+
+    let life = Arc::new(Lifecycle::default());
+    let handlers = Arc::new(AtomicUsize::new(0));
+    let called = handlers.clone();
+    let running = Api::new("integrated cookie byte ownership")
+        .config(Config {
+            max_concurrent_requests: 4,
+            ..Config::default()
+        })
+        .resource(KEY.spec(ManagedVerifier {
+            life: life.clone(),
+            actual: scheme(),
+            csrf: true,
+            fail: false,
+        }))
+        .authenticator_resource(&KEY, scheme())
+        .byte_capacity(ByteCapacityPolicy {
+            max_transfers: 1,
+            max_transfers_per_tenant: 1,
+            max_buffered_bytes: 32,
+            max_buffered_bytes_per_tenant: 32,
+            max_tenants: 1,
+        })
+        .schema_validation(SchemaValidation::new(32))
+        .route(
+            protected(
+                HttpMethod::Post,
+                Contract::default()
+                    .requires_verified_principal()
+                    .csrf(CSRF)
+                    .private_no_store()
+                    .request_bytes(ByteStreamContract::new(16, 16, 16))
+                    .response_bytes(ByteStreamContract::new(16, 16, 16))
+                    .response_header(
+                        200,
+                        "x-transfer",
+                        json!({"type":"string", "const":"verified"}),
+                    ),
+            ),
+            move |_: AuthenticatedRequest, mut upload: ByteUpload<16>| {
+                let called = called.clone();
+                async move {
+                    called.fetch_add(1, Ordering::SeqCst);
+                    let mut payload = Vec::new();
+                    while let Some(chunk) = upload.next_chunk().await? {
+                        payload.extend_from_slice(&chunk);
+                    }
+                    let omit_header = payload == b"omit-header";
+                    let mut response =
+                        ByteDownload::bytes(Bytes::from(payload), 16)?.into_response();
+                    if !omit_header {
+                        response
+                            .headers_mut()
+                            .insert("x-transfer", HeaderValue::from_static("verified"));
+                    }
+                    Ok::<_, ApiError>(response)
+                }
+            },
+        )
+        .build()
+        .await
+        .unwrap();
+    let request = |cookie: bool, csrf: bool, body: &'static str| {
+        let mut request = Request::builder()
+            .method("POST")
+            .uri("/private")
+            .header(header::CONTENT_TYPE, "application/octet-stream");
+        if cookie {
+            request = request.header(header::COOKIE, "fixture-session=accepted");
+        }
+        if csrf {
+            request = request.header(CSRF, "fixture-synchronizer");
+        }
+        request.body(Body::from(body)).unwrap()
+    };
+    let retained = running
+        .router()
+        .oneshot(request(true, true, "bytes"))
+        .await
+        .unwrap();
+    assert_eq!(retained.status(), StatusCode::OK);
+    assert_eq!(
+        retained.headers()[header::CACHE_CONTROL],
+        "private, no-store"
+    );
+    assert_eq!(retained.headers()["x-transfer"], "verified");
+    // A retained byte body fills byte capacity, while authentication and CSRF
+    // still precede its admission and no rejected request reaches the handler.
+    for (cookie, csrf, expected) in [
+        (false, false, StatusCode::UNAUTHORIZED),
+        (true, false, StatusCode::FORBIDDEN),
+        (true, true, StatusCode::SERVICE_UNAVAILABLE),
+    ] {
+        let response = running
+            .router()
+            .oneshot(request(cookie, csrf, "bytes"))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), expected);
+        assert_eq!(
+            response.headers()[header::CACHE_CONTROL],
+            "private, no-store"
+        );
+        let _ = to_bytes(response.into_body(), 4096).await.unwrap();
+    }
+    assert_eq!(handlers.load(Ordering::SeqCst), 1);
+    let payload = to_bytes(retained.into_body(), 16).await.unwrap();
+    assert_eq!(payload.as_ref(), b"bytes");
+    drop(payload);
+    let rejected = running
+        .router()
+        .oneshot(request(true, true, "omit-header"))
+        .await
+        .unwrap();
+    assert_eq!(rejected.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    let _ = to_bytes(rejected.into_body(), 4096).await.unwrap();
+    let recovered = running
+        .router()
+        .oneshot(request(true, true, "again"))
+        .await
+        .unwrap();
+    assert_eq!(recovered.status(), StatusCode::OK);
+    assert_eq!(
+        to_bytes(recovered.into_body(), 16).await.unwrap().as_ref(),
+        b"again"
+    );
+    running.shutdown().await.unwrap();
+    assert_eq!(life.starts.load(Ordering::SeqCst), 1);
+    assert_eq!(life.stops.load(Ordering::SeqCst), 1);
+}
+
 #[tokio::test]
 async fn failed_post_start_authenticator_bind_awaits_existing_resource_cleanup() {
     for (actual, csrf, fail, contract) in [

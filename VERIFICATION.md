@@ -1,5 +1,8 @@
 # APIKit verification
 
+Current E1/Q1/E2 integration: [PRs #43–#45](docs/INTEGRATION-PRS-43-44-45.md).
+Its combined-source evidence is separate from the historical records below.
+
 ## PR #39–#41 integration and roadmap revision — 2026-12-13
 
 Base main: `88d72022b2ab9764522ee0535f8651936162c27e`. The
@@ -2680,3 +2683,19 @@ acceptance remains open; see docs/E1-IDENTITY-ACCEPTANCE.md.
 ### E1 context source accounting (partial, not E1 acceptance)
 
 The unchanged enterprise comparator has 1440 infrastructure lines; the APIKit application has 1120 (previously 1149), following the shared extractor change. The new source-only snapshots `code-volume-e1-context.json` and `consumer-cost-e1-context.json` retain the original classification. The changed file's SHA-256 and counts were recomputed against the exact source at `749478810ceeb53da807c7b614db50d153643bdc`; unchanged inventory entries are inherited, and CI must independently reproduce the full snapshots. Historical ADR 0033 reports are unchanged. The active source-integrity checks reference the new snapshots without changing thresholds or test conditions. These numbers are not a matched identity-workflow measurement; no Rust, provider, performance or independent agent execution was performed here.
+
+## E2 continuation: managed HTTP bytes and binary WebSocket
+
+PR #45 continues from `225f1c6c70c892e710e4d3bef80ecc4bd883c720` against actual
+base `b95b3f4372f46bc644dabfaf5ce5ee7d75cf9163`. This continuation has real
+Git/Cargo, stable 1.100.1 and MSRV1.95.0 execution; the earlier environment
+blocker is retained as historical context, not the state of this run.
+
+The dedicated [E2 verification record](docs/verification/e2/README.md) links
+native build/lock/feature tests, final HTTP/realtime lifecycle acceptance,
+real authorized HTTP/1.1/HTTP2/WS reference and CLI results, retained failed
+attempts, exact actual-base API incompatibility disposition, and matched
+performance/idle observations. Local Linux evidence and hosted Windows/final
+commit CI are distinguished. Online revocation, generated streaming SDKs,
+content transforms and deployment performance/reliability acceptance are not
+claimed. No merge, release or licensing decision follows from these results.

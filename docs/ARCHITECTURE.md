@@ -4,11 +4,12 @@ This document describes the integrated code. Verification of a particular revisi
 
 The owner-approved next direction is [ADR 0035](adr/0035-product-evolution-and-data-flows.md).
 It permits replacing inadequate unpublished APIs while retaining the existing
-resource/request/connection/task ownership guarantees. Its module/context,
-binary-stream, compression and payload-encryption concepts are planned work,
-not additional implemented layers in this architecture. In particular, managed
-WebSocket binary application messages are currently rejected; ordinary HTTP
-body frames, storage ByteStream and native gRPC are distinct existing contracts.
+resource/request/connection/task ownership guarantees. E1's scoped identity
+reference and E2's optional HTTP bytes/binary WebSocket codec use those owners;
+compression and payload encryption remain planned. Ordinary HTTP body frames,
+storage ByteStream, textual SSE and native gRPC retain distinct contracts.
+The [#43–#45 integration record](INTEGRATION-PRS-43-44-45.md) separates source
+acceptance from verification of their combined candidate.
 
 ## Layers and public boundaries
 
@@ -159,6 +160,10 @@ See [JOBS](JOBS.md) for actual guarantees, state/retention, CLI and resource usa
 All cleanup guarantees require a live Tokio runtime and cooperative async code. Runtime/process destruction, aborting panics, blocking work and non-yielding futures are outside them. Await explicit shutdown whenever its result matters; automatic cleanup cannot report a failure back to an abandoned caller. `Api::lifecycle` configures facade resource/server/task bounds, and `Api::health_polling` explicitly installs the monitor. These do not impose a total CLI suite-duration limit.
 
 ## Request path
+
+The [E2 HTTP byte candidate](E2-BYTE-STREAMS.md) uses the installed request
+operation and the existing response owner; it adds no stream scheduler.
+Its byte limits are logical payload limits, not process-memory guarantees.
 
 The same request coordinator owns admission, authorization, deadline/cancellation and response completion for each Axum method handler and the routing fallbacks. The selected policy/runtime is bound to the method router at construction; `MatchedPath` is used only for sanitized tracing. Axum remains responsible for path/method matching, HEAD, nesting and protocol routing behavior; APIKit does not implement a second router or resolve security policy from URL text. Built-in health routes and unmatched-path/method fallbacks use the application budget; only a matched endpoint adds its profile/endpoint budgets and access checks.
 
@@ -415,3 +420,23 @@ cleanup through an owned HTTP/2 loopback connection. Native gRPC status remains
 distinct from HTTP status in reports. `tonic-prost-build` generates Rust source;
 APIKit does not implement a protocol engine, separate lifecycle or SDK compiler.
 See [GRPC](GRPC.md) and [ADR 0023](adr/0023-grpc-transport.md).
+
+## Managed byte composition (E2)
+
+The optional HTTP byte path uses the canonical route Contract and the existing
+request coordinator. After verified auth/authz, one shared ByteCapacity admits
+the full declared request/response buffer windows and transfer slots against
+global and issuer-qualified tenant budgets. Directional native body wrappers
+reserve before polling and couple compact Bytes ownership to those windows.
+The installed OperationContext remains authoritative even for a native request
+Body that escapes its handler. ManagedBody alone owns response completion and
+the original lease; no detached stream worker or second runtime exists.
+
+Schema validation recognizes only declared managed byte success responses and
+still validates ordinary problem envelopes. Configuration rejects replay/cache
+policies and conflicting representation metadata. The existing realtime owner
+adds explicit JSON/opaque-binary codecs and a separate shared connection/byte
+pool. Native HTTP chunks, WebSocket messages, textual SSE and protobuf/gRPC
+remain distinct framing contracts. Logical quotas are not OS/native/allocator
+RSS bounds. [E2](E2-BYTE-STREAMS.md) specifies exact ownership, slow-peer limits,
+identity lifetime and future transform boundaries.

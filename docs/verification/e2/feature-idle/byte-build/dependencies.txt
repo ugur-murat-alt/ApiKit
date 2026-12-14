@@ -1,0 +1,204 @@
+apikit-bench-managed v0.0.0 (/workspace/scratch/32ffbd4ecf61/ApiKit/benchmarks/apikit)
+apikit v0.3.0 (/workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit)
+apikit-core v0.3.0 (/workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit-core)
+async-trait v0.1.92 (proc-macro)
+proc-macro2 v1.0.107
+unicode-ident v1.0.27
+quote v1.0.47
+proc-macro2 v1.0.107 (*)
+syn v3.0.10
+proc-macro2 v1.0.107 (*)
+quote v1.0.47 (*)
+unicode-ident v1.0.27
+futures-util v0.3.34
+futures-core v0.3.34
+futures-macro v0.3.34 (proc-macro)
+proc-macro2 v1.0.107 (*)
+quote v1.0.47 (*)
+syn v3.0.10 (*)
+futures-task v0.3.34
+pin-project-lite v0.2.19
+slab v0.4.12
+rand v0.8.8
+libc v0.2.191
+rand_chacha v0.3.1
+ppv-lite86 v0.2.21
+zerocopy v0.8.66
+rand_core v0.6.4
+getrandom v0.2.17
+cfg-if v1.0.5
+libc v0.2.191
+rand_core v0.6.4 (*)
+serde v1.0.230
+serde_core v1.0.230
+serde_derive v1.0.230 (proc-macro)
+proc-macro2 v1.0.107 (*)
+quote v1.0.47 (*)
+syn v3.0.10 (*)
+serde_json v1.0.157
+itoa v1.0.19
+memchr v2.8.4
+serde_core v1.0.230
+zmij v1.0.23
+sha2 v0.10.9
+cfg-if v1.0.5
+cpufeatures v0.2.17
+digest v0.10.7
+block-buffer v0.10.4
+generic-array v0.14.7
+typenum v1.20.1
+version_check v0.9.5
+crypto-common v0.1.7
+generic-array v0.14.7 (*)
+typenum v1.20.1
+thiserror v2.0.21
+thiserror-impl v2.0.21 (proc-macro)
+proc-macro2 v1.0.107 (*)
+quote v1.0.47 (*)
+syn v3.0.10 (*)
+tokio v1.54.1
+libc v0.2.191
+mio v1.2.5
+libc v0.2.191
+pin-project-lite v0.2.19
+signal-hook-registry v1.4.9
+errno v0.3.15
+libc v0.2.191
+libc v0.2.191
+socket2 v0.6.5
+libc v0.2.191
+tokio-macros v2.7.2 (proc-macro)
+proc-macro2 v1.0.107 (*)
+quote v1.0.47 (*)
+syn v3.0.10 (*)
+tokio-util v0.7.20
+bytes v1.12.2
+futures-core v0.3.34
+futures-sink v0.3.34
+futures-util v0.3.34 (*)
+pin-project-lite v0.2.19
+tokio v1.54.1 (*)
+zeroize v1.9.2
+async-trait v0.1.92 (proc-macro) (*)
+axum v0.8.9
+axum-core v0.5.6
+bytes v1.12.2
+futures-core v0.3.34
+http v1.6.0
+bytes v1.12.2
+itoa v1.0.19
+http-body v1.1.0
+bytes v1.12.2
+http v1.6.0 (*)
+http-body-util v0.1.5
+bytes v1.12.2
+futures-core v0.3.34
+http v1.6.0 (*)
+http-body v1.1.0 (*)
+pin-project-lite v0.2.19
+mime v0.3.18
+pin-project-lite v0.2.19
+sync_wrapper v1.0.3
+tower-layer v0.3.3
+tower-service v0.3.3
+tracing v0.1.44
+log v0.4.35
+pin-project-lite v0.2.19
+tracing-attributes v0.1.31 (proc-macro)
+proc-macro2 v1.0.107 (*)
+quote v1.0.47 (*)
+syn v2.0.119
+proc-macro2 v1.0.107 (*)
+quote v1.0.47 (*)
+unicode-ident v1.0.27
+tracing-core v0.1.36
+once_cell v1.21.4
+bytes v1.12.2
+form_urlencoded v1.2.3
+percent-encoding v2.3.2
+futures-util v0.3.34 (*)
+http v1.6.0 (*)
+http-body v1.1.0 (*)
+http-body-util v0.1.5 (*)
+hyper v1.13.1
+atomic-waker v1.1.2
+bytes v1.12.2
+futures-core v0.3.34
+http v1.6.0 (*)
+http-body v1.1.0 (*)
+httparse v1.10.1
+httpdate v1.0.3
+itoa v1.0.19
+pin-project-lite v0.2.19
+smallvec v1.16.6
+tokio v1.54.1 (*)
+hyper-util v0.1.21
+bytes v1.12.2
+http v1.6.0 (*)
+http-body v1.1.0 (*)
+hyper v1.13.1 (*)
+pin-project-lite v0.2.19
+tokio v1.54.1 (*)
+tower-service v0.3.3
+itoa v1.0.19
+matchit v0.8.4
+memchr v2.8.4
+mime v0.3.18
+percent-encoding v2.3.2
+pin-project-lite v0.2.19
+serde_core v1.0.230
+serde_json v1.0.157 (*)
+serde_path_to_error v0.1.20
+itoa v1.0.19
+serde_core v1.0.230
+serde_urlencoded v0.7.1
+form_urlencoded v1.2.3 (*)
+itoa v1.0.19
+ryu v1.0.23
+serde v1.0.230 (*)
+sync_wrapper v1.0.3
+tokio v1.54.1 (*)
+tower v0.5.3
+futures-core v0.3.34
+futures-util v0.3.34 (*)
+pin-project-lite v0.2.19
+sync_wrapper v1.0.3
+tokio v1.54.1 (*)
+tower-layer v0.3.3
+tower-service v0.3.3
+tracing v0.1.44 (*)
+tower-layer v0.3.3
+tower-service v0.3.3
+tracing v0.1.44 (*)
+base64 v0.22.1
+http-body v1.1.0 (*)
+http-body-util v0.1.5 (*)
+httpdate v1.0.3
+pin-project-lite v0.2.19
+serde v1.0.230 (*)
+serde_json v1.0.157 (*)
+sha2 v0.10.9 (*)
+thiserror v2.0.21 (*)
+tokio v1.54.1 (*)
+tokio-util v0.7.20 (*)
+tower v0.5.3 (*)
+tower-http v0.6.11
+bitflags v2.13.2
+bytes v1.12.2
+http v1.6.0 (*)
+http-body v1.1.0 (*)
+http-body-util v0.1.5 (*)
+pin-project-lite v0.2.19
+tower-layer v0.3.3
+tower-service v0.3.3
+tracing v0.1.44 (*)
+uuid v1.29.3
+getrandom v0.4.4
+cfg-if v1.0.5
+libc v0.2.191
+async-trait v0.1.92 (proc-macro) (*)
+axum v0.8.9 (*)
+futures-util v0.3.34 (*)
+serde v1.0.230 (*)
+serde_json v1.0.157 (*)
+tokio v1.54.1 (*)

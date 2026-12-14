@@ -23,10 +23,12 @@ and tests the new behavior and failures. Existing comparison jobs remain
 enabled against real bases. A future intentional breaking change needs a
 specific reviewed disposition and corresponding contract tests; blanket
 suppression, fabricated baselines or version bumps that hide diffs are invalid.
-The main integration changed no public Rust signature or wire format. E1's
-subsequent cookie/redirect/context contract additions have a specific
-[change record](E1-API-CHANGES.md); its actual-base result and disposition remain
-separate from that historical integration. Historical report fields keep their original meanings; new
+The initial ADR integration changed no public Rust signature or wire format.
+E1's subsequent cookie/redirect/context additions have a specific
+[change record](E1-API-CHANGES.md), and the E2 exception below identifies its
+byte/connection additions. Their original native comparisons remain separate
+from the combined candidate's actual-base gate described below.
+Historical report fields keep their original meanings; new
 incompatible machine formats require a distinct version. Unknown persistent
 business outcomes cannot be discarded as part of an API redesign.
 
@@ -95,6 +97,111 @@ prove behavioral, macro, wire, persistence, object-policy or security
 compatibility. Do not use a fabricated baseline, an empty check, or an automatic
 version bump to bypass a failure. Explain any intentional incompatible result
 in the PR and apply the release decision above.
+
+## Historical E2 unpublished API disposition
+
+The E2 change intentionally extends publicly constructible structs and one
+exhaustive enum to declare real byte ownership and native CLI acceptance.
+It uses the product owner's explicit authorization to redesign the current
+unpublished APIs under ADR 0035. This is a source incompatibility, not a claim
+of patch-level SemVer compatibility or permission to publish a package.
+
+The actual-base comparison uses native `cargo-semver-checks 0.52.0`, Rust
+`1.100.1`, all features and `--release-type patch` for `apikit-core`, `apikit`
+and `apikit-cli`. Against base
+`b95b3f4372f46bc644dabfaf5ce5ee7d75cf9163`, the native tool returns **100**:
+`apikit-core` passes all 235 selected checks; `apikit` fails one rule and the
+CLI fails two. Those rules report precisely these 19 public-path findings:
+
+| Public item | Added member(s) | Public-path finding count |
+|---|---|---:|
+| `apikit::Contract`, also exported through `prelude` | `request_bytes`, `response_bytes` | 4 |
+| `apikit::ConnectionContract` | `codec`, `framing`, `max_message_bytes`, `max_buffered_bytes`, `capacity` | 5 |
+| `apikit::realtime::ConnectionPolicy` | `max_buffered_bytes` | 1 |
+| `apikit_cli::RequestSpec`, also exported through `inputs` | `byte_body` | 2 |
+| `apikit_cli::ResponseChecks`, also exported through `validation` | `bytes`, `byte_length`, `sha256` | 6 |
+| `apikit_cli::RealtimeExchange` | `WebSocketBinary` variant | 1 |
+
+Construct struct values using the existing constructors or default-update
+syntax where available, or supply the new typed fields. Exhaustive exchange
+matches must handle the binary variant when both features are enabled.
+Repository-owned consumers and fixtures are updated. Byte contract tests,
+real API-key/tenant/expiry tests, CLI HTTP/WS tests and native reference-client
+acceptance verify the resulting behavior. CLI report v1 meanings and existing
+JSON WebSocket, textual SSE and native gRPC contracts remain unchanged.
+
+[`scripts/security/e2-api-disposition.json`](../scripts/security/e2-api-disposition.json)
+contains the exact lint, public path, item and member set from the real native
+run, including both exported aliases rather than deduplicating them away.
+In the E2 source PR,
+[`check-api-disposition.py`](../scripts/security/check-api-disposition.py)
+ran the unchanged actual-base, all-feature, patch-level comparison and applied
+that finite disposition. Its report keeps native status 100 and
+`native_semver_compatible: false` in the retained report. The CI job accepts
+only this explicit unpublished redesign at that source; it never relabels native
+incompatibility as a compatible result.
+
+The wrapper verifies all three crate comparisons completed, every selected
+lint's native outcome, and the pinned tool's exact selected-rule set. Native
+0.52.0 selects 235 rules and reports 44 default-unnecessary rules for this
+patch comparison; their counts and the selected-name SHA-256 are fixed in the
+manifest. No lint is newly disabled, warned or overridden. Current and base
+Cargo manifests cannot inject `cargo-semver-checks` metadata overrides. A new
+or missing finding, changed alias, changed selected-rule set, warning, missing
+crate, malformed output, timeout or tool/build/witness error fails the gate.
+On any different actual base, this exception does not apply and native
+incompatibility fails. Synthetic failure-oriented parser tests validate these
+rejections separately from the real native execution evidence.
+
+CI retains native stdout, stderr and exit status plus the disposition,
+base/head revisions, working-tree state and evidence hashes. A future change
+to this finite manifest requires its own reviewed API decision and contract
+tests. No blanket rule suppression, fake baseline, release-type relaxation,
+automatic version bump, release, merge or license change is introduced.
+
+## Integrated E1/E2 actual-base gate
+
+The combined source uses one current gate,
+[`check-integrated-api.py`](../scripts/security/check-integrated-api.py), and a
+separate [integrated disposition](../scripts/security/integrated-api-disposition.json).
+The source E1/E2 manifests, parsers, negative tests and native receipts remain
+unchanged. Their old results do not certify this candidate. CI runs both
+historical parser controls and the combined controls, then invokes the native
+tool exactly once for the current checkout and actual PR base.
+
+The reviewed combined scope is E1's 16 public-path additions plus E2's 19.
+This inventory is an allowed change set, not a newly measured native verdict.
+The manifest separately binds both original manifests by SHA-256. A real
+`cargo-semver-checks 0.52.0` run with Rust 1.100.1, `--all-features`,
+`--release-type patch` and all three library crates must match the complete
+combined scope. Native exit 100 stays incompatible and can only receive
+`accepted_intentional_unpublished_change`; a complete native zero is a distinct
+`native_compatible` outcome without disposition. The unchanged unpublished
+0.3.0 condition is still required for any intentional-change acceptance.
+
+Verbose native public paths are cross-checked with their human-readable item,
+source path and span. Both aliases remain separate. The gate then verifies the
+entire crate/version/build/parse/verdict sequence and source multiplicities,
+alongside all 235 selected lint names and outcomes, their pinned name hash and
+44 default-unnecessary rules. Missing or extra members, aliases, source paths,
+crate verdicts, selected rules, warning/error output, malformed/truncated
+records, changed base, tool/compiler mismatch and timeout remain failures.
+Current and actual-base Cargo manifests still cannot override the native lints.
+
+Every invocation creates a new evidence directory containing raw stdout,
+stderr, native exit, command/receipt, manifest and output hashes, exact Git
+HEAD/tree, dirty-state/diff receipts and the separate gate result. Evidence is
+not overwritten; process timeout/output limits retain incomplete outputs and
+fail. A source or disposition change during execution also fails. The current
+gate has no recorded-evidence mode: E1's old local-only, hash-pinned validation
+mode remains solely for its historical receipt and is still forbidden in CI.
+
+The identity matrix now explicitly selects `RUSTUP_TOOLCHAIN` for each platform
+and compiler. The facade/browser jobs explicitly select 1.95.0 as their labels
+already required. A common assertion checks the active Rustup toolchain and
+the actual Rust/Cargo versions before subsequent commands. Prior jobs that
+installed 1.95 but ran the repository's stable override remain historical
+stable evidence; correcting the selection does not retroactively certify MSRV.
 
 ## Intentional 0.3.0 native SQL dependency boundary
 

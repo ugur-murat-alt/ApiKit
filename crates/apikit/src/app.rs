@@ -407,6 +407,8 @@ impl ConnectionTransport {
 struct ConnectionRegistration {
     transport: ConnectionTransport,
     policy: crate::realtime::ConnectionPolicy,
+    codec: &'static str,
+    framing: &'static str,
     incoming_type: Option<&'static str>,
     outgoing_type: &'static str,
 }
@@ -418,6 +420,11 @@ struct ConnectionRegistration {
 pub struct ConnectionContract {
     pub endpoint: Endpoint,
     pub transport: &'static str,
+    pub codec: &'static str,
+    pub framing: &'static str,
+    pub max_message_bytes: usize,
+    pub max_buffered_bytes: usize,
+    pub capacity: crate::realtime::RealtimeCapacity,
     pub incoming_type: Option<&'static str>,
     pub outgoing_type: &'static str,
 }
@@ -474,6 +481,8 @@ pub struct Api {
     path_versioning: bool,
     config: Config,
     lifecycle: LifecycleConfig,
+    #[cfg(any(feature = "websocket", feature = "sse"))]
+    realtime_capacity: crate::realtime::RealtimeCapacity,
     health_polling: Option<InstalledHealthPolling>,
     graph: ResourceGraph,
     routes: Vec<Registered>,
@@ -499,6 +508,8 @@ pub struct Api {
     webhooks: Vec<crate::webhooks::WebhookContract>,
     #[cfg(feature = "schema-validation")]
     schema_validation: Option<crate::schema_validation::InstalledValidation>,
+    #[cfg(feature = "byte-streams")]
+    byte_capacity: Option<crate::byte_streams::ByteCapacityPolicy>,
     #[cfg(feature = "traffic")]
     traffic: Option<crate::traffic::TrafficConfig>,
 }
@@ -511,6 +522,8 @@ impl Api {
             path_versioning: false,
             config: Config::default(),
             lifecycle: LifecycleConfig::default(),
+            #[cfg(any(feature = "websocket", feature = "sse"))]
+            realtime_capacity: crate::realtime::RealtimeCapacity::default(),
             health_polling: None,
             graph: ResourceGraph::default(),
             routes: Vec::new(),
@@ -536,12 +549,28 @@ impl Api {
             webhooks: Vec::new(),
             #[cfg(feature = "schema-validation")]
             schema_validation: None,
+            #[cfg(feature = "byte-streams")]
+            byte_capacity: None,
             #[cfg(feature = "traffic")]
             traffic: None,
         }
     }
     pub fn config(mut self, config: Config) -> Self {
         self.config = config;
+        self
+    }
+    /// Install one finite HTTP byte pool shared by all byte routes. No worker,
+    /// timer or per-request work is installed on routes without a byte contract.
+    #[cfg(feature = "byte-streams")]
+    pub fn byte_capacity(mut self, policy: crate::byte_streams::ByteCapacityPolicy) -> Self {
+        self.byte_capacity = Some(policy);
+        self
+    }
+    /// Shared logical connection/buffer admission across all realtime routes.
+    /// Verified tenant quotas share this pool; HTTP byte routes use their own pool.
+    #[cfg(any(feature = "websocket", feature = "sse"))]
+    pub fn realtime_capacity(mut self, capacity: crate::realtime::RealtimeCapacity) -> Self {
+        self.realtime_capacity = capacity;
         self
     }
     pub fn lifecycle(mut self, config: LifecycleConfig) -> Self {
@@ -1137,6 +1166,8 @@ impl Api {
             connection: Some(ConnectionRegistration {
                 transport: ConnectionTransport::WebSocket,
                 policy,
+                codec: crate::realtime::WebSocketCodec::Json.name(),
+                framing: crate::realtime::WebSocketCodec::Json.framing(),
                 incoming_type: Some(std::any::type_name::<I>()),
                 outgoing_type: std::any::type_name::<O>(),
             }),
@@ -1207,6 +1238,109 @@ impl Api {
         api
     }
 
+    /// Register complete opaque binary WebSocket messages under the existing
+    /// connection/task owner. Text application messages are rejected explicitly.
+    #[cfg(all(feature = "websocket", feature = "byte-streams"))]
+    pub fn websocket_binary<F, Fut>(
+        mut self,
+        endpoint: Endpoint,
+        policy: crate::realtime::ConnectionPolicy,
+        callback: F,
+    ) -> Self
+    where
+        F: Fn(AppState, crate::realtime::BinaryWebSocketConnection) -> Fut
+            + Clone
+            + Send
+            + Sync
+            + 'static,
+        Fut: Future<Output = Result<(), crate::realtime::ConnectionError>> + Send + 'static,
+    {
+        let handler = move |axum::extract::State(state): axum::extract::State<AppState>,
+                            axum::Extension(admission): axum::Extension<
+            crate::realtime::ConnectionAdmission,
+        >,
+                            upgrade: axum::extract::ws::WebSocketUpgrade| {
+            let callback = callback.clone();
+            async move {
+                crate::realtime::websocket::upgrade_binary(upgrade, state, admission, callback)
+            }
+        };
+        self.routes.push(Registered {
+            headers: Vec::new(),
+            #[cfg(feature = "grpc")]
+            grpc: None,
+            router: on(endpoint.method.filter(), handler),
+            endpoint,
+            limits: RequestLimits::default(),
+            authorization: None,
+            connection: Some(ConnectionRegistration {
+                transport: ConnectionTransport::WebSocket,
+                policy,
+                codec: crate::realtime::WebSocketCodec::OpaqueBinary.name(),
+                framing: crate::realtime::WebSocketCodec::OpaqueBinary.framing(),
+                incoming_type: Some(std::any::type_name::<axum::body::Bytes>()),
+                outgoing_type: std::any::type_name::<axum::body::Bytes>(),
+            }),
+            #[cfg(feature = "traffic")]
+            traffic: crate::traffic::TrafficPolicy::default(),
+        });
+        self
+    }
+
+    #[cfg(all(feature = "websocket", feature = "byte-streams"))]
+    pub fn websocket_binary_authorized<F, Fut>(
+        self,
+        endpoint: Endpoint,
+        authorization: AuthorizationPolicy,
+        policy: crate::realtime::ConnectionPolicy,
+        callback: F,
+    ) -> Self
+    where
+        F: Fn(AppState, crate::realtime::BinaryWebSocketConnection) -> Fut
+            + Clone
+            + Send
+            + Sync
+            + 'static,
+        Fut: Future<Output = Result<(), crate::realtime::ConnectionError>> + Send + 'static,
+    {
+        let mut api = self.websocket_binary(endpoint, policy, callback);
+        api.routes
+            .last_mut()
+            .expect("connection route was registered")
+            .authorization = Some(authorization);
+        api
+    }
+
+    #[cfg(all(feature = "websocket", feature = "byte-streams"))]
+    pub fn websocket_binary_with_policy<F, Fut>(
+        self,
+        endpoint: Endpoint,
+        route_policy: &crate::RoutePolicy,
+        policy: crate::realtime::ConnectionPolicy,
+        callback: F,
+    ) -> Self
+    where
+        F: Fn(AppState, crate::realtime::BinaryWebSocketConnection) -> Fut
+            + Clone
+            + Send
+            + Sync
+            + 'static,
+        Fut: Future<Output = Result<(), crate::realtime::ConnectionError>> + Send + 'static,
+    {
+        let mut api = self.websocket_binary(endpoint, policy, callback);
+        let route = api
+            .routes
+            .last_mut()
+            .expect("connection route was registered");
+        route.limits = route_policy.limits;
+        route.authorization = route_policy.authorization.clone();
+        #[cfg(feature = "traffic")]
+        {
+            route.traffic = route_policy.traffic.clone();
+        }
+        api
+    }
+
     /// Register a typed JSON event stream. Each accepted connection has its own
     /// bounded queue, producer task, cancellation scope and connection policy.
     #[cfg(feature = "sse")]
@@ -1239,6 +1373,8 @@ impl Api {
             connection: Some(ConnectionRegistration {
                 transport: ConnectionTransport::Sse,
                 policy,
+                codec: "json",
+                framing: "text/event-stream",
                 incoming_type: None,
                 outgoing_type: std::any::type_name::<O>(),
             }),
@@ -1310,6 +1446,11 @@ impl Api {
                 Some(ConnectionContract {
                     endpoint,
                     transport: connection.transport.name(),
+                    codec: connection.codec,
+                    framing: connection.framing,
+                    max_message_bytes: connection.policy.max_message_bytes,
+                    max_buffered_bytes: connection.policy.max_buffered_bytes,
+                    capacity: self.realtime_capacity.clone(),
                     incoming_type: connection.incoming_type,
                     outgoing_type: connection.outgoing_type,
                 })
@@ -1538,6 +1679,18 @@ impl Api {
         let schema_validation = self.schema_validation.is_some();
         #[cfg(not(feature = "schema-validation"))]
         let schema_validation = false;
+        #[cfg(feature = "byte-streams")]
+        let http_byte_capacity = json!(self.byte_capacity);
+        #[cfg(not(feature = "byte-streams"))]
+        let http_byte_capacity = serde_json::Value::Null;
+        #[cfg(any(feature = "websocket", feature = "sse"))]
+        let realtime_capacity = self
+            .routes
+            .iter()
+            .any(|route| route.connection.is_some())
+            .then(|| json!(self.realtime_capacity));
+        #[cfg(not(any(feature = "websocket", feature = "sse")))]
+        let realtime_capacity: Option<serde_json::Value> = None;
         #[cfg(feature = "traffic")]
         let traffic = self
             .traffic
@@ -1599,6 +1752,8 @@ impl Api {
                     "max_body_bytes": self.config.max_body_bytes},
                 "profiles": profiles, "endpoints": policies,
                 "traffic": traffic,
+                "http_byte_capacity": http_byte_capacity,
+                "realtime_capacity": realtime_capacity,
             },
             "runtime_configuration": {
                 "authentication": self.has_verified_authentication(),
@@ -1654,7 +1809,13 @@ impl Api {
             return Err(AppError::Invalid(format!("plugins: {}", error.code())));
         }
         self.config.check()?;
+        #[cfg(feature = "byte-streams")]
+        if let Some(capacity) = &self.byte_capacity {
+            capacity.check()?;
+        }
         self.lifecycle.check()?;
+        #[cfg(any(feature = "websocket", feature = "sse"))]
+        self.realtime_capacity.check()?;
         #[cfg(feature = "jobs")]
         if let Some(jobs) = &self.jobs {
             jobs.definitions
@@ -1792,6 +1953,50 @@ impl Api {
         let mut shapes = BTreeMap::<String, String>::new();
         for route in &self.routes {
             let e = &route.endpoint;
+            #[cfg(feature = "byte-streams")]
+            if e.contract.has_byte_streams() {
+                let capacity = self.byte_capacity.as_ref().ok_or_else(|| AppError::Invalid(
+                    "byte contracts require Api::byte_capacity with explicit global and tenant bounds".into(),
+                ))?;
+                for limits in [e.contract.request_bytes, e.contract.response_bytes]
+                    .into_iter()
+                    .flatten()
+                {
+                    capacity.check_contract(limits)?;
+                }
+                let simultaneous = e
+                    .contract
+                    .request_bytes
+                    .map_or(0, |limits| limits.max_buffer_bytes)
+                    .saturating_add(
+                        e.contract
+                            .response_bytes
+                            .map_or(0, |limits| limits.max_buffer_bytes),
+                    );
+                if simultaneous > capacity.max_buffered_bytes_per_tenant {
+                    return Err(AppError::Invalid(
+                        "HTTP upload/download working windows exceed the tenant buffer capacity"
+                            .into(),
+                    ));
+                }
+                if e.access != Access::Public && !self.has_verified_authentication() {
+                    return Err(AppError::Invalid(
+                        "protected byte routes require a verified authenticator".into(),
+                    ));
+                }
+                #[cfg(any(feature = "websocket", feature = "sse"))]
+                if route.connection.is_some() {
+                    return Err(AppError::Invalid(
+                        "HTTP byte contracts cannot be applied to realtime handshakes".into(),
+                    ));
+                }
+                #[cfg(feature = "grpc")]
+                if route.grpc.is_some() {
+                    return Err(AppError::Invalid(
+                        "HTTP byte contracts cannot replace native gRPC framing".into(),
+                    ));
+                }
+            }
             #[cfg(feature = "grpc")]
             if route.grpc.is_some() {
                 if e.access != Access::Public && !self.has_verified_authentication() {
@@ -1818,6 +2023,7 @@ impl Api {
             #[cfg(any(feature = "websocket", feature = "sse"))]
             if let Some(connection) = &route.connection {
                 connection.policy.check()?;
+                self.realtime_capacity.check_policy(&connection.policy)?;
                 if e.method != crate::HttpMethod::Get || e.success != connection.transport.success()
                 {
                     return Err(AppError::Invalid(
@@ -2121,6 +2327,8 @@ impl Api {
             metrics: None,
             deprecation: None,
             headers: None,
+            #[cfg(feature = "byte-streams")]
+            bytes: None,
             #[cfg(feature = "grpc")]
             grpc: None,
             #[cfg(any(feature = "websocket", feature = "sse"))]
@@ -2158,7 +2366,19 @@ impl Api {
         )?;
         // Resolve limits and register the entire finite metric catalog before I/O.
         // Typed resource binding below retains explicit awaited cleanup on error.
+        #[cfg(any(feature = "websocket", feature = "sse"))]
+        let realtime_capacity = self
+            .routes
+            .iter()
+            .any(|route| route.connection.is_some())
+            .then(|| crate::realtime::ConnectionCapacity::new(self.realtime_capacity).map(Arc::new))
+            .transpose()?;
         let mut prepared = Vec::with_capacity(self.routes.len());
+        #[cfg(feature = "byte-streams")]
+        let byte_capacity = self
+            .byte_capacity
+            .map(crate::byte_streams::ByteCapacity::new)
+            .map(Arc::new);
         for route in self.routes {
             let endpoint = &route.endpoint;
             let profile = endpoint.policy.as_ref().map(|name| &profiles[name]);
@@ -2185,6 +2405,18 @@ impl Api {
                 private_no_store: endpoint.contract.private_no_store,
                 response_headers: (!endpoint.contract.response_headers.is_empty())
                     .then(|| Arc::new(endpoint.contract.response_headers.clone())),
+                #[cfg(feature = "byte-streams")]
+                bytes: endpoint.contract.has_byte_streams().then(|| {
+                    crate::byte_streams::ByteRouteRuntime {
+                        capacity: byte_capacity
+                            .as_ref()
+                            .expect("validated byte capacity")
+                            .clone(),
+                        request: endpoint.contract.request_bytes,
+                        response: endpoint.contract.response_bytes,
+                        success: endpoint.success,
+                    }
+                }),
                 #[cfg(feature = "grpc")]
                 grpc: route
                     .grpc
@@ -2206,11 +2438,15 @@ impl Api {
                     .connection
                     .as_ref()
                     .map(|connection| {
-                        crate::realtime::ConnectionRuntime::new(
+                        crate::realtime::ConnectionRuntime::with_capacity(
                             connection.policy.clone(),
                             control.connection_drain.clone(),
                             self.metrics.as_ref(),
                             &format!("{} {}", endpoint.method.as_str(), endpoint.path),
+                            realtime_capacity
+                                .as_ref()
+                                .expect("realtime route capacity")
+                                .clone(),
                         )
                         .map(Arc::new)
                     })

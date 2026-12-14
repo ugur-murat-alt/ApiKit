@@ -1,0 +1,19 @@
+test_absent_invalid_or_changed_rule_policy_is_rejected (__main__.ExactDisposition.test_absent_invalid_or_changed_rule_policy_is_rejected) ... ok
+test_duplicate_native_or_reviewed_findings_fail (__main__.ExactDisposition.test_duplicate_native_or_reviewed_findings_fail) ... ok
+test_every_crate_must_complete_once_with_the_exact_native_default_checks (__main__.ExactDisposition.test_every_crate_must_complete_once_with_the_exact_native_default_checks) ... ok
+test_exact_review_does_not_turn_native_breakage_into_semver_success (__main__.ExactDisposition.test_exact_review_does_not_turn_native_breakage_into_semver_success) ... ok
+test_failure_rows_must_match_the_actual_failed_crate_and_rule (__main__.ExactDisposition.test_failure_rows_must_match_the_actual_failed_crate_and_rule) ... ok
+test_manifest_cannot_disable_all_findings_or_change_tool_version (__main__.ExactDisposition.test_manifest_cannot_disable_all_findings_or_change_tool_version) ... ok
+test_native_status_and_findings_must_agree (__main__.ExactDisposition.test_native_status_and_findings_must_agree) ... ok
+test_new_or_missing_member_is_not_covered_by_the_same_lint (__main__.ExactDisposition.test_new_or_missing_member_is_not_covered_by_the_same_lint) ... ok
+test_new_public_alias_is_not_silently_deduplicated (__main__.ExactDisposition.test_new_public_alias_is_not_silently_deduplicated) ... ok
+test_no_exception_can_migrate_to_a_new_git_base (__main__.ExactDisposition.test_no_exception_can_migrate_to_a_new_git_base) ... ok
+test_no_repository_metadata_can_override_the_pinned_native_lint_policy (__main__.ExactDisposition.test_no_repository_metadata_can_override_the_pinned_native_lint_policy) ... ok
+test_oversized_native_logs_are_rejected_before_parsing (__main__.ExactDisposition.test_oversized_native_logs_are_rejected_before_parsing) ... ok
+test_tool_build_witness_error_cannot_be_dispositioned (__main__.ExactDisposition.test_tool_build_witness_error_cannot_be_dispositioned) ... ok
+test_unknown_rule_warning_or_incomplete_result_output_fails (__main__.ExactDisposition.test_unknown_rule_warning_or_incomplete_result_output_fails) ... ok
+
+----------------------------------------------------------------------
+Ran 14 tests in 0.028s
+
+OK

@@ -246,10 +246,14 @@ impl GrpcExchange {
             || case.expected != 200
             || case.request.body.is_some()
             || case.request.raw_body.is_some()
+            || case.request.byte_body.is_some()
             || case.request.path.contains('?')
             || !case.checks.json.is_empty()
             || !case.checks.headers.is_empty()
             || case.checks.schema.is_some()
+            || case.checks.bytes.is_some()
+            || case.checks.byte_length.is_some()
+            || case.checks.sha256.is_some()
         {
             return Err(RunnerError::usage(
                 "gRPC fixtures require bodyless POST, expected 200 for the HTTP envelope, and typed exchange assertions; use expect_code for native status",

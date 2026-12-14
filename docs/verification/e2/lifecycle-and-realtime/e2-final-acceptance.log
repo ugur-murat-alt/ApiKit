@@ -1,0 +1,104 @@
+    Blocking waiting for file lock on build directory
+   Compiling axum v0.8.9
+   Compiling apikit v0.3.0 (/workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit)
+    Finished `test` profile [unoptimized] target(s) in 6m 37s
+     Running tests/byte_contract.rs (target/debug/build/apikit/5fa2e6598206fb1c/out/byte_contract-5fa2e6598206fb1c)
+
+running 3 tests
+test buffered_cache_and_idempotency_are_rejected_at_configuration_for_either_direction ... ok
+test invalid_byte_bounds_and_ambiguous_representations_fail_during_check ... ok
+test discovery_and_openapi_export_the_same_opaque_contract ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/byte_identity.rs (target/debug/build/apikit/3b7fffd6af2901ce/out/byte_identity-3b7fffd6af2901ce)
+
+running 5 tests
+test transfer_capacity_is_global_cross_route_and_issuer_qualified_per_tenant ... ok
+test native_http_rejects_missing_or_wrong_credentials_before_domain_work ... ok
+test retained_window_denies_its_tenant_until_all_slices_drop_without_blocking_other_tenants ... ok
+test local_buffer_wait_wakes_at_credential_expiry_without_polling_next_frame ... ok
+test credential_expiry_wakes_pending_upload_and_download_before_request_deadline ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.01s
+
+     Running tests/byte_lifecycle.rs (target/debug/build/apikit/82827aa9a3520fb8/out/byte_lifecycle-82827aa9a3520fb8)
+
+running 8 tests
+test upload_chunk_failure_is_terminal_and_capacity_wait_obeys_original_deadline ... ok
+test known_unknown_and_head_keep_native_length_and_final_outcome ... ok
+test buffer_permits_survive_retained_slices_and_are_shared_across_routes ... ok
+test undeclared_or_unmanaged_byte_responses_fail_before_body_dispatch ... ok
+test native_request_body_keeps_bounds_and_cannot_escape_request_authority ... ok
+test constructor_chunk_mismatch_is_rejected_before_polling_or_copying ... ok
+test schema_validation_preserves_streaming_and_checks_problem_envelopes ... ok
+test deadline_cancellation_and_shutdown_drop_parked_producer_and_release_slots ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+
+     Running tests/byte_native_shutdown.rs (target/debug/build/apikit/a334f89361869f32/out/byte_native_shutdown-a334f89361869f32)
+
+running 1 test
+test stalled_native_writer_is_forced_closed_and_reports_incomplete_drain ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+
+     Running tests/byte_streams.rs (target/debug/build/apikit/d6d8ac27ecd59d5d/out/byte_streams-d6d8ac27ecd59d5d)
+
+running 5 tests
+test bad_media_partial_length_and_both_limits_fail_closed ... ok
+test empty_fragmented_and_unknown_length_uploads_preserve_digest ... ok
+test response_errors_release_original_request_capacity ... ok
+test loopback_http_chunked_upload_and_binary_download ... ok
+test native_slow_writer_deadline_and_mid_upload_disconnect_recover_capacity ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+
+     Running tests/realtime.rs (target/debug/build/apikit/9f94e7fa56e97168/out/realtime-9f94e7fa56e97168)
+
+running 10 tests
+test ordinary_routes_cannot_claim_a_websocket_handshake ... ok
+test sse::invalid_connection_limits_fail_before_resource_start ... ok
+test sse::head_does_not_launch_a_producer_and_origin_denial_does_not_consume_capacity ... ok
+test sse::idle_stream_and_graceful_shutdown_are_bounded ... ok
+test sse::verified_tenant_policy_is_reused_for_each_authoritative_resource ... ok
+test sse::stream_drop_cancels_the_producer_and_releases_connection_capacity ... ok
+test sse::silent_authenticated_stream_ends_when_credential_expires ... ok
+test websocket::invalid_json_terminates_session_without_domain_callback_receiving_it ... ok
+test sse::sse_outlives_http_deadline_and_releases_request_capacity ... ok
+test websocket::real_websocket_exchanges_after_http_deadline_and_closes_on_shutdown ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+
+     Running tests/realtime_binary.rs (target/debug/build/apikit/934de6fb9a08f8db/out/realtime_binary-934de6fb9a08f8db)
+
+running 10 tests
+test impossible_aggregate_window_and_missing_verified_auth_fail_at_configuration ... ok
+test escaped_binary_slice_keeps_its_window_but_sender_context_alone_does_not ... ok
+test global_admission_is_shared_across_routes_and_released_on_disconnect ... ok
+test codecs_do_not_guess_or_convert_the_other_wire_representation ... ok
+test authenticated::real_verifier_tenant_capacity_object_policy_and_empty_bucket_recovery ... ok
+test retained_binary_values_consume_connection_bytes_after_recv ... ok
+test native_fragment_limit_prevents_delivery_of_an_oversized_message ... ok
+test native_slow_reader_closes_with_backpressure_and_releases_capacity ... ok
+test native_binary_integrity_empty_fragmented_control_frames_and_shutdown ... ok
+test authenticated::real_verified_credential_expiry_closes_a_silent_binary_peer ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.61s
+
+     Running tests/realtime_fairness.rs (target/debug/build/apikit/34b8100de2b2b625/out/realtime_fairness-34b8100de2b2b625)
+
+running 1 test
+test busy_outbound_queue_preserves_inbound_messages_and_heartbeat_progress ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/realtime_resources.rs (target/debug/build/apikit/a227ffde5140879f/out/realtime_resources-a227ffde5140879f)
+
+running 3 tests
+test producer_panic_cancels_escaped_handles_even_when_the_body_is_unpolled ... ok
+test shutdown_drops_pending_sse_producer_before_stopping_its_resource ... ok
+test task_capacity_rejection_releases_the_connection_slot_without_running_callback ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+

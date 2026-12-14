@@ -578,7 +578,7 @@ pub(crate) async fn run_with_api_services_detailed(
         tokio::time::Instant::now() + Duration::from_millis(options.timeout_ms),
         apikit::core::CancellationToken::new(),
     );
-    let mut prepared_bytes = 0;
+    let mut prepared_bytes = 0usize;
     // Preflight every selected input before resource startup. Missing secrets,
     // malformed schemas and typoed fixtures cannot leave an earlier write done.
     for fixture in suite
@@ -647,6 +647,10 @@ pub(crate) async fn run_with_api_services_detailed(
             PreparedChecks::for_endpoint(&checks, endpoint, fixture.expected)
         }
         .map_err(RunnerError::usage)?;
+        prepared_bytes = prepared_bytes.saturating_add(checks.byte_assertion_storage());
+        if prepared_bytes > MAX_PREPARED_BYTES {
+            return Err(RunnerError::usage("prepared fixture byte assertions exceed the 16 MiB suite limit; narrow the selected cases"));
+        }
         let has_steps = !fixture.setup.is_empty() || !fixture.teardown.is_empty();
         if has_steps && (services.live.is_some() || factory.is_none()) {
             return Err(RunnerError::usage("fixture setup/teardown requires a local per-case factory; live and shared modes cannot execute steps"));
@@ -1143,6 +1147,7 @@ async fn prepare_steps(
             .filter(|_| step.request.method != "HEAD");
         let checks = PreparedChecks::for_endpoint(&step.checks, endpoint, step.expected)
             .map_err(RunnerError::usage)?;
+        *total = total.saturating_add(checks.byte_assertion_storage());
         let request = step
             .request
             .prepare_with_provider(true, true, services.secret_provider.as_ref(), context)

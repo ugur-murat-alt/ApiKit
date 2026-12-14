@@ -1,4 +1,4 @@
-# Typed WebSocket and Server-Sent Events
+# Typed/binary WebSocket and Server-Sent Events
 
 The independently optional `websocket` and `sse` features attach bounded sessions
 to the existing Api, authentication, route registry, resource lifecycle and task
@@ -53,8 +53,12 @@ AuthorizationPolicy, ConnectionPolicy, callback. A callback receives the same
 AppState (including resources/tasks) and a typed connection, returning
 `Result<(), ConnectionError>`.
 
-WS `recv()` decodes JSON text as its incoming type; binary application messages
-are outside this initial contract. `send(value)` and cloneable `sender()`
+WS `recv()` on `.websocket` decodes JSON text as its incoming type. With both
+`websocket` and `byte-streams`, `.websocket_binary` registers complete opaque
+binary messages using `BinaryWebSocketConnection` (`Bytes` in both directions).
+The explicit `WebSocketCodec::{Json, OpaqueBinary}` contract rejects the other
+wire representation; the server never guesses a codec or converts binary into
+JSON. `send(value)` and cloneable `sender()`
 accept output into a bounded queue. SSE `send_event(SseEvent::new(value)
 .event("update")?.id("42")?)` adds validated event metadata.
 Event IDs and `context().last_event_id()` are not a replay store; the latter
@@ -64,6 +68,46 @@ Successful send means queued, not remotely delivered. Successful callback
 completion drains accepted output within remaining limits. Once headers are
 sent, categorical errors terminate the connection; they cannot produce a new
 HTTP problem response. No automatic retry or delivery guarantee is added.
+
+## Opaque binary messages
+
+```rust
+use apikit::{Access, Api, Endpoint, HttpMethod};
+use apikit::realtime::ConnectionPolicy;
+
+let api = Api::new("binary-echo").websocket_binary(
+    Endpoint::new(HttpMethod::Get, "/binary", Access::Public, 101),
+    ConnectionPolicy::default(),
+    |_, mut connection| async move {
+        while let Some(bytes) = connection.recv().await? {
+            connection.send(bytes).await?;
+        }
+        Ok(())
+    },
+);
+```
+
+This public echo contains no protected application data. Use
+`websocket_binary_authorized` or `websocket_binary_with_policy` with a real
+Authenticator and the same tenant/object checks as JSON connections for
+protected data. The authorized reference and CLI/native acceptance are in
+[E2-BYTE-STREAMS](E2-BYTE-STREAMS.md).
+
+Native Tungstenite reassembles fragmented frames within `max_message_bytes`.
+A frame is not an application record; one binary message is one opaque record.
+Empty messages are valid. Ping/Pong/Close remain native control frames and
+never reach the application's binary receiver. Text sent to the binary route,
+or binary sent to the JSON route, terminates with `InvalidMessage`.
+
+Incoming binary data is compacted into a right-sized owned allocation before
+delivery. Its byte reservation survives `Bytes::clone` and `Bytes::slice`,
+including an application retaining a short slice after the socket closes.
+Outbound binary data is similarly compacted after capacity is reserved, so a
+short slice cannot silently retain a much larger application backing buffer in
+the framework queue. This deliberately incurs a copy; no zero-copy claim is
+made. No arbitrary user codec, compression, payload encryption or WebSocket
+extension is negotiated. Future transforms must declare their representation,
+encoded/decoded and working-byte bounds under this owner before being supported.
 
 ## Independent budgets and ownership
 
@@ -98,13 +142,44 @@ cancels the producer. Cooperative workers finish before managed resources stop.
 | send_timeout | 5 seconds | Queue/native-write/slow-consumer wait |
 | queue_capacity | 32 | Messages per bounded queue |
 | max_message_bytes | 65,536 | Encoded/native message limit |
+| max_buffered_bytes | 4 MiB | Both directions' queued bytes and retained binary payloads |
 | allowed_origins | Empty | Exact allowlist for supplied Origin headers |
 
 Zero/excessive bounds and malformed allowlists fail before resource startup.
 Queue capacity times maximum message bytes cannot exceed 64 MiB per configured
-queue. Producers reserve a slot before bounded JSON serialization. Native WS
+queue. Producers reserve a slot and byte allowance before bounded JSON
+serialization or binary copying. JSON reserves the maximum encoding work unit
+then returns unused allowance; binary reserves its known length. Native WS
 frame, message and write buffers are bounded too. Full queues do not silently
 drop output; slow consumers encounter an explicit bounded error/closure.
+
+`Api::realtime_capacity(RealtimeCapacity { .. })` configures one shared pool
+for **all registered WS and SSE routes in that application**. It is distinct
+from the HTTP-byte pool and native server connection/task limits:
+
+| Shared setting | Default | Scope |
+|---|---:|---|
+| max_connections | 1,024 | Admitted realtime windows across routes |
+| max_connections_per_tenant | 128 | One verified issuer/tenant scope |
+| max_buffered_bytes | 512 MiB | Sum of complete admitted windows |
+| max_buffered_bytes_per_tenant | 128 MiB | Sum for one verified issuer/tenant scope |
+| max_active_tenants | 1,024 | Bounded live scope registry |
+
+Admission reserves `max_buffered_bytes + 2 * max_message_bytes + 17 KiB` for
+the connection queue and native working buffers before upgrade/codec work.
+An individually impossible window fails `check`/`build` before resource startup;
+aggregate exhaustion returns HTTP 503 before upgrade. Actual admission is the
+intersection of every configured connection, byte, task and native socket
+limit. Routes cannot each consume the full global budget independently.
+
+The scope comes only from verified `IssuerId` and `TenantId`; no request header
+can substitute it. Connections without a verified tenant share one unscoped
+bucket. The registry removes entries when their final window drops. Retained
+binary payloads intentionally retain their window (including its aggregate
+connection charge) until the final clone/slice drops. Escaped sender/context
+handles alone do not keep a closed connection's capacity reserved and cannot
+send after cancellation. These limits are process-local; there is no distributed
+quota, separate connection runtime or background registry cleanup task.
 
 Queue and native WebSocket write timeouts retain `Backpressure` in escaped
 connection contexts after worker cleanup. A tighter absolute connection
@@ -118,8 +193,10 @@ channel. Global LifecycleConfig connection/task capacity remains applicable;
 a route policy does not bypass a full application supervisor.
 
 These are cooperative logical limits. Custom serialization/deserialization,
-application values, blocking work, OS buffers and process RSS are not bounded
-by an async queue.
+application JSON values after `recv`, blocking work, allocator overhead, OS
+buffers and process RSS are not bounded by an async queue. Encoded/decoded byte
+lengths coincide for the supported opaque binary codec; this does not imply a
+decoded-memory bound for arbitrary Serde implementations.
 
 ## Verified identity and message authorization
 
@@ -169,7 +246,9 @@ JSON message shape; domain validation remains application code.
 `Api::connection_contracts()`, CLI routes output and OpenAPI's
 `x-apikit-realtime` describe the same route registrations. Rust type names are
 diagnostic identities, not exported JSON schemas. Existing OpenAPI generators
-are not claimed to generate realtime client SDKs.
+are not claimed to generate realtime client SDKs. Codec/framing, per-message,
+per-connection and aggregate limits are exported from the actual registration.
+These metadata do not assert online revocation or transform support.
 
 The existing finite Metrics catalog records connection activity/outcome/duration
 and sent/received messages separately from handshake observations. Names derive
@@ -239,3 +318,11 @@ Production TLS/proxy acceptance, browser credentials, online revocation,
 HTTP/2 WS, live realtime testing, automatic message schemas/SDKs, replay,
 cross-process messaging and production-duration load/soak remain open.
 Compile-time feature gating is not a measured runtime/binary-size improvement.
+
+`crates/apikit/tests/realtime_binary.rs` uses native loopback clients for binary
+integrity/empty/fragmented messages, control frames, codec mismatch, native
+message limits, retained-byte/slice accounting, shared cross-route admission,
+slow-reader pressure, abrupt disconnect and shutdown. Its `auth-api-key` cases
+use the real API-key verifier plus an isolated secret provider, verified tenant
+scope/object checks, credential expiry and bounded scope-registry recovery.
+Those fixtures are not provider-backed login or online revocation acceptance.

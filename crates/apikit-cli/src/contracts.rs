@@ -655,6 +655,20 @@ async fn sdk(
     {
         return Err(Failure::input("sdk_requires_named_operations"));
     }
+    if operations.iter().any(|operation| {
+        operation.get("x-apikit-byte-stream").is_some()
+            || operation
+                .pointer("/x-apikit-realtime/encoding")
+                .and_then(Value::as_str)
+                == Some("opaque-binary")
+    }) {
+        // The pinned generators do not preserve APIKit's bounded stream
+        // ownership/codec contract. Do not generate an apparently accepted
+        // buffering client or discard stream operations from its document.
+        return Err(Failure::input(
+            "sdk_streaming_unsupported_use_native_client",
+        ));
+    }
     let temporary = Temporary::new(parent(output))?;
     let specification = temporary.path.join("openapi.json");
     let generated = temporary.path.join("sdk");
@@ -914,6 +928,29 @@ mod tests {
         }
         value["components"] = json!({"schemas":{"Item":{"type":"object"}, "Other":{"$ref":"#/components/schemas/Item"}}});
         assert!(validate_local_document(&value).is_ok());
+    }
+
+    #[tokio::test]
+    async fn sdk_reports_streaming_unsupported_before_running_the_generator() {
+        let directory = Temporary::new(&std::env::temp_dir()).unwrap();
+        for language in [Language::Rust, Language::Typescript] {
+            for extension in [
+                json!({"x-apikit-byte-stream":{"version":1}}),
+                json!({"x-apikit-realtime":{"encoding":"opaque-binary"}}),
+            ] {
+                let mut document = spec();
+                document["paths"]["/items"]["get"]
+                    .as_object_mut()
+                    .unwrap()
+                    .extend(extension.as_object().unwrap().clone());
+                let output = directory.path.join("stream-sdk");
+                let failure = sdk(&document, language, &output, Path::new("absent-tool"), 100)
+                    .await
+                    .unwrap_err();
+                assert_eq!(failure.kind, "sdk_streaming_unsupported_use_native_client");
+                assert!(!output.exists());
+            }
+        }
     }
 
     #[tokio::test]

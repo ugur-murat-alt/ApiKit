@@ -1,0 +1,251 @@
+{
+  "report_version": 1,
+  "tool_version": "0.52.0",
+  "base_sha": "b95b3f4372f46bc644dabfaf5ce5ee7d75cf9163",
+  "native_exit_code": 100,
+  "native_semver_compatible": false,
+  "disposition": "accepted_unpublished_e2_redesign",
+  "crates": [
+    "apikit-core",
+    "apikit",
+    "apikit-cli"
+  ],
+  "checks_per_crate": [
+    {
+      "crate": "apikit-core",
+      "selected": 235,
+      "passed": 235,
+      "failed": 0,
+      "default_skipped": 44,
+      "selected_lints_sha256": "2806761feef9d1581ec1696a62e003db2e6cc2b675f493a07853db7f03500d2d",
+      "failed_lints": []
+    },
+    {
+      "crate": "apikit",
+      "selected": 235,
+      "passed": 234,
+      "failed": 1,
+      "default_skipped": 44,
+      "selected_lints_sha256": "2806761feef9d1581ec1696a62e003db2e6cc2b675f493a07853db7f03500d2d",
+      "failed_lints": [
+        "constructible_struct_adds_field"
+      ]
+    },
+    {
+      "crate": "apikit-cli",
+      "selected": 235,
+      "passed": 233,
+      "failed": 2,
+      "default_skipped": 44,
+      "selected_lints_sha256": "2806761feef9d1581ec1696a62e003db2e6cc2b675f493a07853db7f03500d2d",
+      "failed_lints": [
+        "constructible_struct_adds_field",
+        "enum_variant_added"
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "ConnectionContract"
+      ],
+      "item": "ConnectionContract",
+      "member": "capacity"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "ConnectionContract"
+      ],
+      "item": "ConnectionContract",
+      "member": "codec"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "ConnectionContract"
+      ],
+      "item": "ConnectionContract",
+      "member": "framing"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "ConnectionContract"
+      ],
+      "item": "ConnectionContract",
+      "member": "max_buffered_bytes"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "ConnectionContract"
+      ],
+      "item": "ConnectionContract",
+      "member": "max_message_bytes"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "Contract"
+      ],
+      "item": "Contract",
+      "member": "request_bytes"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "Contract"
+      ],
+      "item": "Contract",
+      "member": "response_bytes"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "prelude",
+        "Contract"
+      ],
+      "item": "Contract",
+      "member": "request_bytes"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "prelude",
+        "Contract"
+      ],
+      "item": "Contract",
+      "member": "response_bytes"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit",
+        "realtime",
+        "ConnectionPolicy"
+      ],
+      "item": "ConnectionPolicy",
+      "member": "max_buffered_bytes"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit_cli",
+        "RequestSpec"
+      ],
+      "item": "RequestSpec",
+      "member": "byte_body"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit_cli",
+        "ResponseChecks"
+      ],
+      "item": "ResponseChecks",
+      "member": "byte_length"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit_cli",
+        "ResponseChecks"
+      ],
+      "item": "ResponseChecks",
+      "member": "bytes"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit_cli",
+        "ResponseChecks"
+      ],
+      "item": "ResponseChecks",
+      "member": "sha256"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit_cli",
+        "inputs",
+        "RequestSpec"
+      ],
+      "item": "RequestSpec",
+      "member": "byte_body"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit_cli",
+        "validation",
+        "ResponseChecks"
+      ],
+      "item": "ResponseChecks",
+      "member": "byte_length"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit_cli",
+        "validation",
+        "ResponseChecks"
+      ],
+      "item": "ResponseChecks",
+      "member": "bytes"
+    },
+    {
+      "lint": "constructible_struct_adds_field",
+      "path": [
+        "apikit_cli",
+        "validation",
+        "ResponseChecks"
+      ],
+      "item": "ResponseChecks",
+      "member": "sha256"
+    },
+    {
+      "lint": "enum_variant_added",
+      "path": [
+        "apikit_cli",
+        "RealtimeExchange"
+      ],
+      "item": "RealtimeExchange",
+      "member": "WebSocketBinary"
+    }
+  ],
+  "command": [
+    "cargo",
+    "semver-checks",
+    "--baseline-rev",
+    "b95b3f4372f46bc644dabfaf5ce5ee7d75cf9163",
+    "--all-features",
+    "--release-type",
+    "patch",
+    "--color",
+    "never",
+    "-vv",
+    "-p",
+    "apikit-core",
+    "-p",
+    "apikit",
+    "-p",
+    "apikit-cli"
+  ],
+  "head_sha": "225f1c6c70c892e710e4d3bef80ecc4bd883c720",
+  "dirty_worktree": true,
+  "evidence_sha256": {
+    "native.stdout.log": "954e6c170cb83b0401c789821937ffb9fa728289cca6633dfe37a9f00be70105",
+    "native.stderr.log": "bb808ed97b37b54c060453f3bd6ede429bf2e6e2d37f30ef7e7ae428dc0d0c41"
+  }
+}

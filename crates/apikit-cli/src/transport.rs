@@ -4,8 +4,11 @@ use apikit::axum::{
     http::{HeaderMap, Request},
     Router,
 };
+use hyper::body::Body as _;
 use hyper_util::{rt::TokioIo, service::TowerToHyperService};
 use std::{
+    future::poll_fn,
+    pin::Pin,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -45,10 +48,7 @@ pub(crate) async fn dispatch(
             .map_err(|_| "router service failure")?;
         let status = response.status().as_u16();
         let headers = response.headers().clone();
-        let body = to_bytes(response.into_body(), MAX_RESPONSE)
-            .await
-            .map_err(|_| "response exceeds CLI limit or body read failed")?
-            .to_vec();
+        let body = copy_response(response.into_body()).await?;
         trace.record("response_body", "read");
         Ok(ResponseData {
             status,
@@ -62,6 +62,23 @@ pub(crate) async fn dispatch(
     })
     .await;
     result.map_err(|_| "request and response body deadline exceeded".to_string())?
+}
+
+async fn copy_response(mut body: Body) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::new();
+    while let Some(frame) = poll_fn(|cx| Pin::new(&mut body).poll_frame(cx)).await {
+        let frame = frame.map_err(|_| "response exceeds CLI limit or body read failed")?;
+        if let Ok(chunk) = frame.into_data() {
+            if chunk.len() > MAX_RESPONSE.saturating_sub(bytes.len()) {
+                return Err("response exceeds CLI limit or body read failed".into());
+            }
+            // Release the managed frame's byte permits before polling again.
+            // BodyExt::collect/to_bytes would retain all frame owners until EOF
+            // and can exhaust a stream's much smaller working-buffer budget.
+            bytes.extend_from_slice(&chunk);
+        }
+    }
+    Ok(bytes)
 }
 
 /// A local connection retains the app until its handler/body future has ended.
@@ -100,9 +117,22 @@ pub(crate) async fn dispatch_local(
     listener: Arc<tokio::net::TcpListener>,
 ) -> Result<ResponseData, String> {
     let (parts, body) = request.into_parts();
-    let body = to_bytes(body, MAX_INPUT)
-        .await
-        .map_err(|_| "request exceeds local test limit")?;
+    let body = if parts
+        .extensions
+        .get::<crate::inputs::ByteBodyMarker>()
+        .is_some()
+    {
+        // The fixture validated every chunk and its cumulative bound before
+        // startup. Keep the producer under this native request/deadline instead
+        // of collecting it and silently turning a chunked case into one body.
+        reqwest::Body::wrap_stream(body.into_data_stream())
+    } else {
+        reqwest::Body::from(
+            to_bytes(body, MAX_INPUT)
+                .await
+                .map_err(|_| "request exceeds local test limit")?,
+        )
+    };
     let client = reqwest::Client::builder()
         .no_proxy()
         .http1_only()
