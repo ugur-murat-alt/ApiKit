@@ -141,10 +141,27 @@ impl Session {
             .as_mut()
             .ok_or_else(|| error("native connection already closed"))?
         {
-            Sender::Http1(sender) => sender.send_request(request).await,
-            Sender::Http2(sender) => sender.send_request(request).await,
-        }
-        .map_err(|_| error("native HTTP request failed"))?;
+            Sender::Http1(sender) => {
+                sender
+                    .ready()
+                    .await
+                    .map_err(|_| error("native HTTP/1.1 readiness failed"))?;
+                sender
+                    .send_request(request)
+                    .await
+                    .map_err(|_| error("native HTTP/1.1 send failed"))
+            }
+            Sender::Http2(sender) => {
+                sender
+                    .ready()
+                    .await
+                    .map_err(|_| error("native HTTP/2 readiness failed"))?;
+                sender
+                    .send_request(request)
+                    .await
+                    .map_err(|_| error("native HTTP/2 send failed"))
+            }
+        }?;
         require(
             response.version() == version,
             "native response used the wrong HTTP version",
