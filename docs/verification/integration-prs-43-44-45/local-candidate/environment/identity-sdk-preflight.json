@@ -1,0 +1,52 @@
+{
+  "scope": "E1 generated SDK tooling preparation only",
+  "openapi_generator": {
+    "url": "https://repo.maven.apache.org/maven2/org/openapitools/openapi-generator-cli/7.20.0/openapi-generator-cli-7.20.0.jar",
+    "sha256": "871e0155287a87b579ff31096b2d45b1f95a115edfe631411ec6cff4848d0f03",
+    "pinned_sha256": "871e0155287a87b579ff31096b2d45b1f95a115edfe631411ec6cff4848d0f03",
+    "sha256_verified": true,
+    "version": "7.20.0",
+    "version_exit": 0,
+    "path": "/workspace/scratch/1553654ecf39/environment/downloads/openapi-generator-cli-7.20.0.jar"
+  },
+  "npm_install": {
+    "command": [
+      "npm",
+      "ci",
+      "--prefix",
+      "examples/identity-workflow/sdk/typescript",
+      "--ignore-scripts",
+      "--no-audit",
+      "--no-fund"
+    ],
+    "exit_code": 0,
+    "input_sha256": {
+      "package.json": "437ea965711f5135649a1b559e1ac60f81f82c25ddcb679f6f0e7f8d766b1ef9",
+      "package-lock.json": "f891b58648f8de26f14a7794b9339029d3c19b6625fe1269e7bc12fbd29e6d93"
+    },
+    "output_sha256": {
+      "package.json": "437ea965711f5135649a1b559e1ac60f81f82c25ddcb679f6f0e7f8d766b1ef9",
+      "package-lock.json": "f891b58648f8de26f14a7794b9339029d3c19b6625fe1269e7bc12fbd29e6d93"
+    },
+    "source_inputs_unchanged": true,
+    "typescript": "Version 5.9.3",
+    "typescript_version_exit": 0
+  },
+  "tools": {
+    "node": {
+      "exit_code": 0,
+      "version": "v24.24.0"
+    },
+    "npm": {
+      "exit_code": 0,
+      "version": "11.21.3"
+    },
+    "java": {
+      "exit_code": 0,
+      "version": "openjdk 21.0.13.1 2026-11-17\nOpenJDK Runtime Environment (build 21.0.13.1+2-1-deb13u1-Debian)\nOpenJDK 64-Bit Server VM (build 21.0.13.1+2-1-deb13u1-Debian, mixed mode, sharing)"
+    }
+  },
+  "sdk_generation_executed": false,
+  "cargo_build_or_test_executed": false,
+  "tracked_inputs_modified": false
+}

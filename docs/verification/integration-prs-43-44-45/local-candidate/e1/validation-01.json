@@ -1,0 +1,343 @@
+{
+  "schema": "apikit.integration.e1.validation.v1",
+  "status": "protocol_and_sdk_passed_browser_unverified",
+  "requested_toolchain": "1.95.0",
+  "browser_verified": false,
+  "full_e1_acceptance": false,
+  "steps": [
+    {
+      "name": "01-rustc-version",
+      "command": [
+        "rustc",
+        "--version"
+      ],
+      "started_unix": 1797238242.2287738,
+      "log": "01-rustc-version.log",
+      "exit_code": 0,
+      "finished_unix": 1797238242.4941287,
+      "log_sha256": "f4d034f5660bb49f22bfcba3f3445be67e25b704c193ff421b53863b4faee148"
+    },
+    {
+      "name": "02-cargo-version",
+      "command": [
+        "cargo",
+        "--version"
+      ],
+      "started_unix": 1797238242.495416,
+      "log": "02-cargo-version.log",
+      "exit_code": 0,
+      "finished_unix": 1797238242.5599308,
+      "log_sha256": "c10ec31b8c6e6e2693cf65fc1971b41edbc3da1ae7db6f9f3f36c4823f8dcab5"
+    },
+    {
+      "name": "03-workspace-tests",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--manifest-path",
+        "examples/identity-workflow/Cargo.toml",
+        "--workspace",
+        "--all-targets",
+        "--all-features"
+      ],
+      "started_unix": 1797238242.5604534,
+      "log": "03-workspace-tests.log",
+      "exit_code": 0,
+      "finished_unix": 1797238407.1806595,
+      "log_sha256": "621e42d64b5bca217148192a0841fe547374f80ae52e8b23a5f59912917955a2",
+      "test_totals": {
+        "passed": 11,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered_out": 0
+      },
+      "test_suites": 6
+    },
+    {
+      "name": "04-workspace-bins",
+      "command": [
+        "cargo",
+        "build",
+        "--locked",
+        "--manifest-path",
+        "examples/identity-workflow/Cargo.toml",
+        "--workspace",
+        "--bins",
+        "--all-features"
+      ],
+      "started_unix": 1797238407.1820326,
+      "log": "04-workspace-bins.log",
+      "exit_code": 0,
+      "finished_unix": 1797238500.8172383,
+      "log_sha256": "4795ddda83cb1217115790704c4e7239d7ce48cd1fcf54265293684358631c9c"
+    },
+    {
+      "name": "05-frozen-openapi",
+      "command": [
+        "/workspace/scratch/1553654ecf39/build-target/debug/identity-apikit",
+        "contract",
+        "snapshot",
+        "--output",
+        "examples/identity-workflow/contracts/identity.openapi.json",
+        "--check",
+        "--json"
+      ],
+      "started_unix": 1797238500.900089,
+      "log": "05-frozen-openapi.log",
+      "exit_code": 0,
+      "finished_unix": 1797238501.0152931,
+      "log_sha256": "8f981b0e7d74bf994727ae9c37549190937f0cfc1838f526cb18f367f3353a7c"
+    },
+    {
+      "name": "06-generate-rust-sdk",
+      "command": [
+        "/workspace/scratch/1553654ecf39/build-target/debug/identity-apikit",
+        "contract",
+        "sdk",
+        "--language",
+        "rust",
+        "--output",
+        "target/identity-reference/sdk/rust",
+        "--tool",
+        "scripts/contract-tools/openapi-generator-cli",
+        "--json"
+      ],
+      "started_unix": 1797238501.0161293,
+      "log": "06-generate-rust-sdk.log",
+      "exit_code": 0,
+      "finished_unix": 1797238504.1074808,
+      "log_sha256": "72940b6cdd757614363e63adcd3ac2462369488e97579b6682eb334cf6d704ac"
+    },
+    {
+      "name": "07-generate-typescript-sdk",
+      "command": [
+        "/workspace/scratch/1553654ecf39/build-target/debug/identity-apikit",
+        "contract",
+        "sdk",
+        "--language",
+        "typescript",
+        "--output",
+        "target/identity-reference/sdk/typescript",
+        "--tool",
+        "scripts/contract-tools/openapi-generator-cli",
+        "--json"
+      ],
+      "started_unix": 1797238504.1084635,
+      "log": "07-generate-typescript-sdk.log",
+      "exit_code": 0,
+      "finished_unix": 1797238507.214499,
+      "log_sha256": "294807b099e7146cb1e0f05084606f7ca166946ef9778a6133a3c6d188570eb3"
+    },
+    {
+      "name": "08-rust-sdk-consumer",
+      "command": [
+        "cargo",
+        "build",
+        "--locked",
+        "--manifest-path",
+        "examples/identity-workflow/sdk/rust/Cargo.toml"
+      ],
+      "started_unix": 1797238507.228183,
+      "log": "08-rust-sdk-consumer.log",
+      "exit_code": 0,
+      "finished_unix": 1797238557.906392,
+      "log_sha256": "db67faf888ed93c0906cf4def8d3345a952b7ea86d6a5a1ae0bd02da2a9808bc"
+    },
+    {
+      "name": "09-typescript-sdk-consumer",
+      "command": [
+        "/workspace/scratch/1553654ecf39/preflight-checkout/examples/identity-workflow/sdk/typescript/node_modules/.bin/tsc",
+        "--project",
+        "examples/identity-workflow/sdk/typescript/tsconfig.json"
+      ],
+      "started_unix": 1797238557.9073224,
+      "log": "09-typescript-sdk-consumer.log",
+      "exit_code": 0,
+      "finished_unix": 1797238559.3440433,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "10-protocol-sdk-acceptance",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "examples/identity-workflow/scripts/run_acceptance.py",
+        "--allow-write",
+        "--client",
+        "protocol",
+        "--apikit-bin",
+        "/workspace/scratch/1553654ecf39/build-target/debug/identity-apikit",
+        "--axum-bin",
+        "/workspace/scratch/1553654ecf39/build-target/debug/identity-axum",
+        "--fixture-bin",
+        "/workspace/scratch/1553654ecf39/build-target/debug/identity-fixture",
+        "--sdk-rust-bin",
+        "/workspace/scratch/1553654ecf39/build-target/debug/identity-sdk-acceptance",
+        "--sdk-ts-script",
+        "/workspace/scratch/1553654ecf39/preflight-checkout/target/identity-reference/sdk/compiled-typescript/examples/identity-workflow/sdk/typescript/acceptance.js",
+        "--postgres-bin",
+        "/workspace/scratch/1553654ecf39/environment/native/usr/lib/postgresql/17/bin",
+        "--postgres-share",
+        "/workspace/scratch/1553654ecf39/environment/native/usr/share/postgresql/17",
+        "--keycloak-archive",
+        "/workspace/scratch/1553654ecf39/environment/downloads/keycloak-26.8.2.tar.gz",
+        "--work-dir",
+        "/workspace/scratch/1553654ecf39/environment/e1-private-runtime",
+        "--report",
+        "/workspace/scratch/1553654ecf39/integration-evidence/e1/protocol-sdk-01.json"
+      ],
+      "started_unix": 1797238559.369353,
+      "log": "10-protocol-sdk-acceptance.log",
+      "exit_code": 2,
+      "finished_unix": 1797238717.3108876,
+      "log_sha256": "7ca20f1e71852130ebca64d8b57335ac0dbd8b91bf26f1c987c3087478569fac"
+    }
+  ],
+  "started_unix": 1797238242.024322,
+  "environment": {
+    "CARGO_TARGET_DIR": "/workspace/scratch/1553654ecf39/build-target",
+    "CARGO_BUILD_JOBS": "2",
+    "CARGO_PROFILE_DEV_DEBUG": "0",
+    "CARGO_INCREMENTAL": "0",
+    "RUSTUP_TOOLCHAIN": "1.95.0"
+  },
+  "source_before": {
+    "head": "5a9769fae3b6b42a5713e7f969a51860ed0c524e",
+    "head_tree": "8a415a2aad8d93ba7a21315b0eb8c2752c5de1d4",
+    "tracked_worktree_dirty": true,
+    "head_diff_sha256": "19662719997e8e45aaa254eba36d822984782409f7db750f7b4f3ac15a922eec",
+    "inputs_manifest_sha256": "99ba25f349c1290b3fa18a1cbb354c9885ef10770ede359a924d4a8f41c7ada1"
+  },
+  "actual_rustc": "rustc 1.95.0 (59807616e 2026-04-14)",
+  "actual_cargo": "cargo 1.95.0 (f2d3ce0bd 2026-03-21)",
+  "application_binary_sha256": {
+    "/workspace/scratch/1553654ecf39/build-target/debug/identity-apikit": "c686bcdefdf2f31eb03c00d5d760208360c672ac69e4a9ea01e9f9a5df457d55",
+    "/workspace/scratch/1553654ecf39/build-target/debug/identity-axum": "314074f67f525aea68986a3b528aaf1e4537dfc333a4c84a243e7590f626262e",
+    "/workspace/scratch/1553654ecf39/build-target/debug/identity-fixture": "2adca15ec56377cb9c62e6faede9b770114a8b20955e7fb9569282db0954fef1"
+  },
+  "generated_sdk_files_untouched": true,
+  "sdk_artifact_sha256": {
+    "rust_binary": "d83f6605f88ad5854001fa39bec2af7ef8f3cefea4d3b48981c173029c1c1b16",
+    "typescript_entrypoint": "bdcb4a3052955f2adbc58d139a63f771d1392ab07d3ef13fafc5290c36e8f37d"
+  },
+  "protocol_acceptance": {
+    "status": "incomplete",
+    "client_mode": "protocol",
+    "browser_verified": false,
+    "full_e1_acceptance": false,
+    "passed_cases": 44,
+    "total_cases": 44,
+    "matched_functional_acceptance": true,
+    "cleanup": {
+      "status": "passed",
+      "errors": [],
+      "processes": [
+        {
+          "process": "apikit",
+          "exit": 0,
+          "forced": false
+        },
+        {
+          "process": "keycloak",
+          "exit": 143,
+          "forced": false
+        },
+        {
+          "process": "apikit",
+          "exit": -9,
+          "forced": true
+        },
+        {
+          "process": "apikit",
+          "exit": -9,
+          "forced": true
+        },
+        {
+          "process": "apikit",
+          "exit": 0,
+          "forced": false
+        },
+        {
+          "process": "axum",
+          "exit": 0,
+          "forced": false
+        },
+        {
+          "process": "keycloak",
+          "exit": 143,
+          "forced": false
+        },
+        {
+          "process": "axum",
+          "exit": -9,
+          "forced": true
+        },
+        {
+          "process": "axum",
+          "exit": -9,
+          "forced": true
+        },
+        {
+          "process": "axum",
+          "exit": 0,
+          "forced": false
+        },
+        {
+          "process": "keycloak",
+          "exit": 143,
+          "forced": false
+        },
+        {
+          "process": "postgres",
+          "exit": 0,
+          "forced": false
+        }
+      ],
+      "app_tls_relay": {
+        "accepted": 373,
+        "verified_tls_sessions": 0,
+        "forwarded_bytes": 308199,
+        "workers_remaining": 0,
+        "sockets_remaining": 0
+      },
+      "provider_tls_relay": {
+        "accepted": 284,
+        "verified_tls_sessions": 127,
+        "forwarded_bytes": 1075600,
+        "workers_remaining": 0,
+        "sockets_remaining": 0
+      }
+    },
+    "unverified_lanes": [
+      "matched_runtime",
+      "independent_productivity_trials",
+      "browser_cookie_and_redirect_enforcement"
+    ]
+  },
+  "source_after": {
+    "head": "77d7adffae4bce2a1b8dccda66ac0982c54301b4",
+    "head_tree": "ef9cddfa38bdc9e799e5dcd351577452eb0a0d42",
+    "tracked_worktree_dirty": false,
+    "head_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "inputs_manifest_sha256": "99ba25f349c1290b3fa18a1cbb354c9885ef10770ede359a924d4a8f41c7ada1"
+  },
+  "compiled_and_acceptance_inputs_unchanged": true,
+  "changed_input_paths": [],
+  "finished_unix": 1797238717.3681018,
+  "source_commit_transition": {
+    "initial_observation_preserved": true,
+    "from_head": "5a9769fae3b6b42a5713e7f969a51860ed0c524e",
+    "from_head_tree": "8a415a2aad8d93ba7a21315b0eb8c2752c5de1d4",
+    "from_tracked_worktree_dirty": true,
+    "to_head": "77d7adffae4bce2a1b8dccda66ac0982c54301b4",
+    "to_head_tree": "ef9cddfa38bdc9e799e5dcd351577452eb0a0d42",
+    "to_tracked_worktree_dirty": false,
+    "compiled_and_acceptance_input_hashes_identical": true,
+    "explanation": "Root committed the already-staged integration during compilation; before/after per-file hashes establish that compiled and acceptance inputs did not change. The initial HEAD/dirty record is retained.",
+    "root_rust_input_manifest_sha256": "b1a978a9fd7ca5a5c2416ec6b17db66fda2bf9a5c476e2ac81347dae8c54982c",
+    "root_rust_source_files_sha256": "e05077b4a2e506c935fd325e374e18419a3aecb8124d622c8862f1fbe792fa81",
+    "root_rust_input_file_count": 325,
+    "root_rust_input_mismatches": []
+  }
+}

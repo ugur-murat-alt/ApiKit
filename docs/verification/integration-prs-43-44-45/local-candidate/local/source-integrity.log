@@ -1,0 +1,15 @@
+test_existing_different_evidence_is_not_overwritten (test_prepare_source.SourceCandidateTests.test_existing_different_evidence_is_not_overwritten) ... ok
+test_export_ignore_and_export_substitution_are_rejected (test_prepare_source.SourceCandidateTests.test_export_ignore_and_export_substitution_are_rejected) ... ok
+test_full_current_revision_is_required (test_prepare_source.SourceCandidateTests.test_full_current_revision_is_required) ... ok
+test_gitlinks_are_rejected (test_prepare_source.SourceCandidateTests.test_gitlinks_are_rejected) ... ok
+test_missing_license_is_rejected (test_prepare_source.SourceCandidateTests.test_missing_license_is_rejected) ... ok
+test_relative_symlink_is_preserved_and_escaping_symlink_is_rejected (test_prepare_source.SourceCandidateTests.test_relative_symlink_is_preserved_and_escaping_symlink_is_rejected) ... ok
+test_repeatable_archive_checksums_modes_and_committed_scope (test_prepare_source.SourceCandidateTests.test_repeatable_archive_checksums_modes_and_committed_scope) ... ok
+test_root_or_member_publication_enablement_is_rejected (test_prepare_source.SourceCandidateTests.test_root_or_member_publication_enablement_is_rejected) ... ok
+test_tracked_worktree_and_index_changes_are_rejected (test_prepare_source.SourceCandidateTests.test_tracked_worktree_and_index_changes_are_rejected) ... ok
+test_untracked_file_is_not_silently_omitted (test_prepare_source.SourceCandidateTests.test_untracked_file_is_not_silently_omitted) ... ok
+
+----------------------------------------------------------------------
+Ran 10 tests in 0.789s
+
+OK

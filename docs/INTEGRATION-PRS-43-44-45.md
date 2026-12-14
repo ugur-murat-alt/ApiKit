@@ -98,12 +98,51 @@ evidence lanes.
 | Benchmark and measurement tools | 95 tests passed |
 | E1 acceptance-driver unit tests | 15 passed |
 | Source-release integrity harness | 10 passed |
-| Historical E1/E2, integrated disposition and compiler-selection controls | 11 + 14 + 13 + 4 = 42 passed |
+| Historical E1/E2, integrated disposition and compiler-selection controls | 11 + 14 + 14 + 4 = 43 passed, including the observed cold-build output regression |
 | Existing E1 and developer source accounting | Unchanged snapshots passed their original check commands |
+| Independent E1 workspace on actual Rust/Cargo 1.95.0 | 11 passed, 0 failed, 0 ignored; normal application and fixture binaries built |
+| E1 canonical OpenAPI and generated SDKs | Frozen snapshot unchanged; generated Rust and TypeScript files untouched; both consumers compiled and exercised against both applications |
+| E1 real PostgreSQL/Keycloak protocol and SDK acceptance | APIKit 22/22 and Axum 22/22 passed; cleanup passed; driver exit 2 and `full_e1_acceptance=false` retained because browser enforcement is unverified locally |
+| E2 real native acceptance | In-process, loopback, HTTP/1.1, HTTP/2 and binary WebSocket steps passed; online revocation and TLS deployment acceptance remain explicitly false |
+| Fresh integrated native API comparison against actual main | Second native run accepted the exact 35 reviewed public-path findings; native exit 100 and `native_semver_compatible=false` retained |
 
-These checks used actual stable Rust/Cargo 1.100.1. Native actual-base API output,
-independent identity MSRV/service/SDK execution and hosted platform/performance
-results retain their own receipts; a row above does not stand in for them.
+The root workspace and E2 checks used actual stable Rust/Cargo 1.100.1;
+the independent identity application, service fixture and generated Rust SDK
+used actual Rust/Cargo 1.95.0. PostgreSQL 17.12 and Keycloak 26.8.2 ran through
+the existing native isolated fixture, including TLS/SCRAM/OIDC/PKCE. The local
+browser installation was blocked by an explicit download access denial; no
+access or sandbox workaround was used. The existing hosted browser-services
+job remains mandatory before claiming browser acceptance.
+
+The [local candidate evidence](verification/integration-prs-43-44-45/local-candidate/README.md)
+retains commands, failed attempts, raw output and source/binary hashes. The
+initial test worktree was committed as `77d7adffae4bce2a1b8dccda66ac0982c54301b4`;
+all 325 tracked Rust/manifest/lock inputs match that commit (file-set SHA256
+`e05077b4a2e506c935fd325e374e18419a3aecb8124d622c8862f1fbe792fa81`).
+The E1 before/after record retains its initially dirty HEAD observation and
+proves the compilation/acceptance inputs did not change when that commit was
+created. It does not retrospectively relabel the initial tree as clean.
+
+The first real native comparison compiled the current clean source and returned
+100, but the wrapper correctly failed closed on previously unhandled Cargo
+`Checking <crate> v<version>` build-progress lines. Its failed receipt and raw
+output remain intact. A narrow parser correction plus positive/negative
+regressions was committed as `1c76a245b37912d538cbcff4cb826adc5f2c93b6`. A second
+fresh native run on that unchanged clean HEAD/tree accepted the combined
+disposition: 235 selected checks per crate, 44 default tool skips, exactly 35
+public-path findings; apikit and apikit-cli each have 233 passing/2 failing
+lints, and apikit-core has 235 passing/0 failing lints. The native major-change
+verdict is not described as patch compatibility. Historical receipts and
+parser-only rechecks are not substitutes for this second execution.
+
+Hosted platform, browser and performance results must be linked to the final
+PR head and their actual checkout identities. The existing PR workflows expand
+to 100 expected jobs across six workflows; this is a coverage expectation,
+not a claim that those jobs have already executed. Candidate performance
+artifacts are separate from all source campaigns. The normal hosted workflow
+does not run the large-transfer byte benchmark, so its success cannot close
+E2's throughput/allocation target.
+
 The [source input record](verification/integration-prs-43-44-45/source-inputs.json)
 contains the exact shared paths and Git-blob preservation results. Its test-name
 comparison is explicitly static and is not a substitute for execution.

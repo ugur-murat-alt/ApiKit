@@ -1,0 +1,38 @@
+{
+  "schema": "apikit.integration-source-integrity.v1",
+  "recorded_at_utc": "2026-12-14T09:08:05.072705+00:00",
+  "observed_parent_head": "1c76a245b37912d538cbcff4cb826adc5f2c93b6",
+  "scope": "Recheck immutable source measurement/acceptance blobs and preserved ancestry before adding only documentation and local-candidate evidence. This is not a runtime rerun.",
+  "historical_checks": [
+    {
+      "label": "main_historical_measurements",
+      "source_commit": "b95b3f4372f46bc644dabfaf5ce5ee7d75cf9163",
+      "files": 9,
+      "mismatches": []
+    },
+    {
+      "label": "E1_historical_measurements_and_acceptance",
+      "source_commit": "2b0192b7868f845affcc7d526ec6991998b5ee99",
+      "files": 398,
+      "mismatches": []
+    },
+    {
+      "label": "Q1_historical_evidence",
+      "source_commit": "554a2c663d155253e0990a235818fbef0ff34472",
+      "files": 47,
+      "mismatches": []
+    },
+    {
+      "label": "E2_historical_evidence",
+      "source_commit": "a32dcdc03161d1433c7f8d7c75d72b1b760351d6",
+      "files": 107,
+      "mismatches": []
+    }
+  ],
+  "source_ancestors": {
+    "b95b3f4372f46bc644dabfaf5ce5ee7d75cf9163": true,
+    "2b0192b7868f845affcc7d526ec6991998b5ee99": true,
+    "554a2c663d155253e0990a235818fbef0ff34472": true,
+    "a32dcdc03161d1433c7f8d7c75d72b1b760351d6": true
+  }
+}

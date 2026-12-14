@@ -1,0 +1,904 @@
+{
+  "bytes": 962242,
+  "copy_policy": "byte-for-byte originals; no compression or redaction",
+  "file_count": 112,
+  "files": [
+    {
+      "bytes": 36,
+      "original_path": "integration-evidence/e1/01-rustc-version.log",
+      "original_sha256": "f4d034f5660bb49f22bfcba3f3445be67e25b704c193ff421b53863b4faee148",
+      "package_path": "e1/01-rustc-version.log",
+      "package_sha256": "f4d034f5660bb49f22bfcba3f3445be67e25b704c193ff421b53863b4faee148",
+      "transformation": "none"
+    },
+    {
+      "bytes": 36,
+      "original_path": "integration-evidence/e1/02-cargo-version.log",
+      "original_sha256": "c10ec31b8c6e6e2693cf65fc1971b41edbc3da1ae7db6f9f3f36c4823f8dcab5",
+      "package_path": "e1/02-cargo-version.log",
+      "package_sha256": "c10ec31b8c6e6e2693cf65fc1971b41edbc3da1ae7db6f9f3f36c4823f8dcab5",
+      "transformation": "none"
+    },
+    {
+      "bytes": 13490,
+      "original_path": "integration-evidence/e1/03-workspace-tests.log",
+      "original_sha256": "621e42d64b5bca217148192a0841fe547374f80ae52e8b23a5f59912917955a2",
+      "package_path": "e1/03-workspace-tests.log",
+      "package_sha256": "621e42d64b5bca217148192a0841fe547374f80ae52e8b23a5f59912917955a2",
+      "transformation": "none"
+    },
+    {
+      "bytes": 368,
+      "original_path": "integration-evidence/e1/04-workspace-bins.log",
+      "original_sha256": "4795ddda83cb1217115790704c4e7239d7ce48cd1fcf54265293684358631c9c",
+      "package_path": "e1/04-workspace-bins.log",
+      "package_sha256": "4795ddda83cb1217115790704c4e7239d7ce48cd1fcf54265293684358631c9c",
+      "transformation": "none"
+    },
+    {
+      "bytes": 122,
+      "original_path": "integration-evidence/e1/05-frozen-openapi.log",
+      "original_sha256": "8f981b0e7d74bf994727ae9c37549190937f0cfc1838f526cb18f367f3353a7c",
+      "package_path": "e1/05-frozen-openapi.log",
+      "package_sha256": "8f981b0e7d74bf994727ae9c37549190937f0cfc1838f526cb18f367f3353a7c",
+      "transformation": "none"
+    },
+    {
+      "bytes": 372,
+      "original_path": "integration-evidence/e1/06-generate-rust-sdk.log",
+      "original_sha256": "72940b6cdd757614363e63adcd3ac2462369488e97579b6682eb334cf6d704ac",
+      "package_path": "e1/06-generate-rust-sdk.log",
+      "package_sha256": "72940b6cdd757614363e63adcd3ac2462369488e97579b6682eb334cf6d704ac",
+      "transformation": "none"
+    },
+    {
+      "bytes": 385,
+      "original_path": "integration-evidence/e1/07-generate-typescript-sdk.log",
+      "original_sha256": "294807b099e7146cb1e0f05084606f7ca166946ef9778a6133a3c6d188570eb3",
+      "package_path": "e1/07-generate-typescript-sdk.log",
+      "package_sha256": "294807b099e7146cb1e0f05084606f7ca166946ef9778a6133a3c6d188570eb3",
+      "transformation": "none"
+    },
+    {
+      "bytes": 1956,
+      "original_path": "integration-evidence/e1/08-rust-sdk-consumer.log",
+      "original_sha256": "db67faf888ed93c0906cf4def8d3345a952b7ea86d6a5a1ae0bd02da2a9808bc",
+      "package_path": "e1/08-rust-sdk-consumer.log",
+      "package_sha256": "db67faf888ed93c0906cf4def8d3345a952b7ea86d6a5a1ae0bd02da2a9808bc",
+      "transformation": "none"
+    },
+    {
+      "bytes": 0,
+      "original_path": "integration-evidence/e1/09-typescript-sdk-consumer.log",
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "package_path": "e1/09-typescript-sdk-consumer.log",
+      "package_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "transformation": "none"
+    },
+    {
+      "bytes": 3552,
+      "original_path": "integration-evidence/e1/10-protocol-sdk-acceptance.log",
+      "original_sha256": "7ca20f1e71852130ebca64d8b57335ac0dbd8b91bf26f1c987c3087478569fac",
+      "package_path": "e1/10-protocol-sdk-acceptance.log",
+      "package_sha256": "7ca20f1e71852130ebca64d8b57335ac0dbd8b91bf26f1c987c3087478569fac",
+      "transformation": "none"
+    },
+    {
+      "bytes": 15916,
+      "original_path": "integration-evidence/e1/generated-sdk-inputs-01.json",
+      "original_sha256": "0171960c317491b68532c6d207b385ab0165622fe47a6a42d082691abc099b44",
+      "package_path": "e1/generated-sdk-inputs-01.json",
+      "package_sha256": "0171960c317491b68532c6d207b385ab0165622fe47a6a42d082691abc099b44",
+      "transformation": "none"
+    },
+    {
+      "bytes": 49955,
+      "original_path": "integration-evidence/e1/protocol-sdk-01.json",
+      "original_sha256": "10c95e0fc3e405da40b4d831a6da10d4a5abf67eda489d6c0240409697db83cb",
+      "package_path": "e1/protocol-sdk-01.json",
+      "package_sha256": "10c95e0fc3e405da40b4d831a6da10d4a5abf67eda489d6c0240409697db83cb",
+      "transformation": "none"
+    },
+    {
+      "bytes": 1129,
+      "original_path": "integration-evidence/e1/protocol-sdk-01_inputs/examples/identity-workflow/fixtures/keycloak.json",
+      "original_sha256": "9829a61acc3430f182158662b1482a5dacffae2c1b0050f2819cd3534dc4bb29",
+      "package_path": "e1/protocol-sdk-01_inputs/examples/identity-workflow/fixtures/keycloak.json",
+      "package_sha256": "9829a61acc3430f182158662b1482a5dacffae2c1b0050f2819cd3534dc4bb29",
+      "transformation": "none"
+    },
+    {
+      "bytes": 1003,
+      "original_path": "integration-evidence/e1/protocol-sdk-01_inputs/examples/identity-workflow/fixtures/users.json",
+      "original_sha256": "2c534766005b54ce68f6201b36d445c4004fb0154a3de1246c9e1d2382ce01b0",
+      "package_path": "e1/protocol-sdk-01_inputs/examples/identity-workflow/fixtures/users.json",
+      "package_sha256": "2c534766005b54ce68f6201b36d445c4004fb0154a3de1246c9e1d2382ce01b0",
+      "transformation": "none"
+    },
+    {
+      "bytes": 28698,
+      "original_path": "integration-evidence/e1/protocol-sdk-01_inputs/examples/identity-workflow/scripts/acceptance.py",
+      "original_sha256": "962a2e34c63e6b1ac06567aece8798f35e76b58db4514647bcf5d53155ae785b",
+      "package_path": "e1/protocol-sdk-01_inputs/examples/identity-workflow/scripts/acceptance.py",
+      "package_sha256": "962a2e34c63e6b1ac06567aece8798f35e76b58db4514647bcf5d53155ae785b",
+      "transformation": "none"
+    },
+    {
+      "bytes": 17192,
+      "original_path": "integration-evidence/e1/protocol-sdk-01_inputs/examples/identity-workflow/scripts/clients.py",
+      "original_sha256": "39310638b8541ade04705684f0171fbf78f6d2de37054e4fb9447a3a410bb310",
+      "package_path": "e1/protocol-sdk-01_inputs/examples/identity-workflow/scripts/clients.py",
+      "package_sha256": "39310638b8541ade04705684f0171fbf78f6d2de37054e4fb9447a3a410bb310",
+      "transformation": "none"
+    },
+    {
+      "bytes": 20384,
+      "original_path": "integration-evidence/e1/protocol-sdk-01_inputs/examples/identity-workflow/scripts/fixture_support.py",
+      "original_sha256": "901710208836450215ea3ddae650cad00cc2241a93e18a84af122ad18eecea84",
+      "package_path": "e1/protocol-sdk-01_inputs/examples/identity-workflow/scripts/fixture_support.py",
+      "package_sha256": "901710208836450215ea3ddae650cad00cc2241a93e18a84af122ad18eecea84",
+      "transformation": "none"
+    },
+    {
+      "bytes": 3807,
+      "original_path": "integration-evidence/e1/protocol-sdk-01_inputs/examples/identity-workflow/scripts/response_gate.py",
+      "original_sha256": "45fa3e037341216536b2198f813ce200c445abc1cc8e08b9cb652092cb646b82",
+      "package_path": "e1/protocol-sdk-01_inputs/examples/identity-workflow/scripts/response_gate.py",
+      "package_sha256": "45fa3e037341216536b2198f813ce200c445abc1cc8e08b9cb652092cb646b82",
+      "transformation": "none"
+    },
+    {
+      "bytes": 19478,
+      "original_path": "integration-evidence/e1/protocol-sdk-01_inputs/examples/identity-workflow/scripts/run_acceptance.py",
+      "original_sha256": "b26345fc42e66023f58c2b9e91c19b0876498ffd4586717c6cf7045b23e118db",
+      "package_path": "e1/protocol-sdk-01_inputs/examples/identity-workflow/scripts/run_acceptance.py",
+      "package_sha256": "b26345fc42e66023f58c2b9e91c19b0876498ffd4586717c6cf7045b23e118db",
+      "transformation": "none"
+    },
+    {
+      "bytes": 8517,
+      "original_path": "integration-evidence/e1/protocol-sdk-01_inputs/examples/identity-workflow/sdk/rust/src/main.rs",
+      "original_sha256": "77a3241dee730dd06f352d0b54aaba442fb1654cb3346469e7873735f1a44f63",
+      "package_path": "e1/protocol-sdk-01_inputs/examples/identity-workflow/sdk/rust/src/main.rs",
+      "package_sha256": "77a3241dee730dd06f352d0b54aaba442fb1654cb3346469e7873735f1a44f63",
+      "transformation": "none"
+    },
+    {
+      "bytes": 3808,
+      "original_path": "integration-evidence/e1/protocol-sdk-01_inputs/examples/identity-workflow/sdk/typescript/acceptance.ts",
+      "original_sha256": "d6d1afda90c3aad193cbda5c88ddb220e3f9463b7ab85a4072bb53bfb0b1e627",
+      "package_path": "e1/protocol-sdk-01_inputs/examples/identity-workflow/sdk/typescript/acceptance.ts",
+      "package_sha256": "d6d1afda90c3aad193cbda5c88ddb220e3f9463b7ab85a4072bb53bfb0b1e627",
+      "transformation": "none"
+    },
+    {
+      "bytes": 1325,
+      "original_path": "integration-evidence/e1/protocol-sdk-01_inputs/manifest.json",
+      "original_sha256": "0c0aceda550d64688418313838052b9bb0f2771718fe1763dd4fe77146b4f424",
+      "package_path": "e1/protocol-sdk-01_inputs/manifest.json",
+      "package_sha256": "0c0aceda550d64688418313838052b9bb0f2771718fe1763dd4fe77146b4f424",
+      "transformation": "none"
+    },
+    {
+      "bytes": 26093,
+      "original_path": "integration-evidence/e1/protocol-sdk-01_inputs/scripts/run-transport-tests.py",
+      "original_sha256": "ca42821dcefb03699ca8ed3a9c11f29f0b769753e48d8c84d976ad33839f3a7a",
+      "package_path": "e1/protocol-sdk-01_inputs/scripts/run-transport-tests.py",
+      "package_sha256": "ca42821dcefb03699ca8ed3a9c11f29f0b769753e48d8c84d976ad33839f3a7a",
+      "transformation": "none"
+    },
+    {
+      "bytes": 12434,
+      "original_path": "integration-evidence/e1/protocol-sdk-01_inputs/scripts/transport_tls_fixture.py",
+      "original_sha256": "d9c7a548db979d50059423c87da76f709699908e949e4658d3028e702d43edac",
+      "package_path": "e1/protocol-sdk-01_inputs/scripts/transport_tls_fixture.py",
+      "package_sha256": "d9c7a548db979d50059423c87da76f709699908e949e4658d3028e702d43edac",
+      "transformation": "none"
+    },
+    {
+      "bytes": 36457,
+      "original_path": "integration-evidence/e1/source-after-01.json",
+      "original_sha256": "5f473829fd66750aee86297b2f21e50b272d0461b133a0a5a8c837e1843660b1",
+      "package_path": "e1/source-after-01.json",
+      "package_sha256": "5f473829fd66750aee86297b2f21e50b272d0461b133a0a5a8c837e1843660b1",
+      "transformation": "none"
+    },
+    {
+      "bytes": 36456,
+      "original_path": "integration-evidence/e1/source-before-01.json",
+      "original_sha256": "fa98047cd67e71f12955a3d95796d0a7cc310d9d8f4f1f5f0cdd79687b7ec846",
+      "package_path": "e1/source-before-01.json",
+      "package_sha256": "fa98047cd67e71f12955a3d95796d0a7cc310d9d8f4f1f5f0cdd79687b7ec846",
+      "transformation": "none"
+    },
+    {
+      "bytes": 922,
+      "original_path": "integration-evidence/e1/source-transition-01.json",
+      "original_sha256": "0eabf77cac1646e19844390c651e6fa6fdeef2f9ea2df9ad721a6c6639a088f8",
+      "package_path": "e1/source-transition-01.json",
+      "package_sha256": "0eabf77cac1646e19844390c651e6fa6fdeef2f9ea2df9ad721a6c6639a088f8",
+      "transformation": "none"
+    },
+    {
+      "bytes": 3906,
+      "original_path": "integration-evidence/e1/summary-01.json",
+      "original_sha256": "19d1e9a20cae3083c1e308d4b0bbff315168f34efac105eea45dff6f661fa9d4",
+      "package_path": "e1/summary-01.json",
+      "package_sha256": "19d1e9a20cae3083c1e308d4b0bbff315168f34efac105eea45dff6f661fa9d4",
+      "transformation": "none"
+    },
+    {
+      "bytes": 11608,
+      "original_path": "integration-evidence/e1/validation-01.json",
+      "original_sha256": "58933899dd23a4f2af790be5733eae862d3191b7c6d0f31407f152d7837f74c0",
+      "package_path": "e1/validation-01.json",
+      "package_sha256": "58933899dd23a4f2af790be5733eae862d3191b7c6d0f31407f152d7837f74c0",
+      "transformation": "none"
+    },
+    {
+      "bytes": 1949,
+      "original_path": "integration-evidence/e2/build.log",
+      "original_sha256": "96291fa50e82f3e0f60b45e1eaca0ca868c679fd373b7ce0187fffc2cf4ed811",
+      "package_path": "e2/build.log",
+      "package_sha256": "96291fa50e82f3e0f60b45e1eaca0ca868c679fd373b7ce0187fffc2cf4ed811",
+      "transformation": "none"
+    },
+    {
+      "bytes": 115,
+      "original_path": "integration-evidence/e2/native-acceptance.log",
+      "original_sha256": "24303453399f2afaa548d48ed0f36a23ff86758d3f84759c2e6dad4d8ca9c65a",
+      "package_path": "e2/native-acceptance.log",
+      "package_sha256": "24303453399f2afaa548d48ed0f36a23ff86758d3f84759c2e6dad4d8ca9c65a",
+      "transformation": "none"
+    },
+    {
+      "bytes": 1406,
+      "original_path": "integration-evidence/e2/reference-01/acceptance.json",
+      "original_sha256": "0c4bd4c65a9232d49dd83a432975e884c3aca517872ad6585fb82f0d381c5fd2",
+      "package_path": "e2/reference-01/acceptance.json",
+      "package_sha256": "0c4bd4c65a9232d49dd83a432975e884c3aca517872ad6585fb82f0d381c5fd2",
+      "transformation": "none"
+    },
+    {
+      "bytes": 0,
+      "original_path": "integration-evidence/e2/reference-01/check.stderr.log",
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "package_path": "e2/reference-01/check.stderr.log",
+      "package_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "transformation": "none"
+    },
+    {
+      "bytes": 1609,
+      "original_path": "integration-evidence/e2/reference-01/check.stdout.json",
+      "original_sha256": "0ab6a72388c17c884b06ee85972c05f55b91d40dbdc0b728c400b8bc67b8fe65",
+      "package_path": "e2/reference-01/check.stdout.json",
+      "package_sha256": "0ab6a72388c17c884b06ee85972c05f55b91d40dbdc0b728c400b8bc67b8fe65",
+      "transformation": "none"
+    },
+    {
+      "bytes": 0,
+      "original_path": "integration-evidence/e2/reference-01/discover.stderr.log",
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "package_path": "e2/reference-01/discover.stderr.log",
+      "package_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "transformation": "none"
+    },
+    {
+      "bytes": 27597,
+      "original_path": "integration-evidence/e2/reference-01/discover.stdout.json",
+      "original_sha256": "7d6565b9d18d4f6afbd7695a3fc21b17fcac50588d91e43d8a0752b634c944b1",
+      "package_path": "e2/reference-01/discover.stdout.json",
+      "package_sha256": "7d6565b9d18d4f6afbd7695a3fc21b17fcac50588d91e43d8a0752b634c944b1",
+      "transformation": "none"
+    },
+    {
+      "bytes": 0,
+      "original_path": "integration-evidence/e2/reference-01/in-process.stderr.log",
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "package_path": "e2/reference-01/in-process.stderr.log",
+      "package_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "transformation": "none"
+    },
+    {
+      "bytes": 5809,
+      "original_path": "integration-evidence/e2/reference-01/in-process.stdout.json",
+      "original_sha256": "dc8b768eb77ccce3e3521435845f66f9c6a645c30120b881984aac8cad6e0efd",
+      "package_path": "e2/reference-01/in-process.stdout.json",
+      "package_sha256": "dc8b768eb77ccce3e3521435845f66f9c6a645c30120b881984aac8cad6e0efd",
+      "transformation": "none"
+    },
+    {
+      "bytes": 0,
+      "original_path": "integration-evidence/e2/reference-01/loopback.stderr.log",
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "package_path": "e2/reference-01/loopback.stderr.log",
+      "package_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "transformation": "none"
+    },
+    {
+      "bytes": 2657,
+      "original_path": "integration-evidence/e2/reference-01/loopback.stdout.json",
+      "original_sha256": "9ef0408c11ef9952c7d4c4a9edc2178f09aaf835755ff977f46aa13e2930177b",
+      "package_path": "e2/reference-01/loopback.stdout.json",
+      "package_sha256": "9ef0408c11ef9952c7d4c4a9edc2178f09aaf835755ff977f46aa13e2930177b",
+      "transformation": "none"
+    },
+    {
+      "bytes": 0,
+      "original_path": "integration-evidence/e2/reference-01/native-client.stderr.log",
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "package_path": "e2/reference-01/native-client.stderr.log",
+      "package_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "transformation": "none"
+    },
+    {
+      "bytes": 191,
+      "original_path": "integration-evidence/e2/reference-01/native-client.stdout.json",
+      "original_sha256": "90443ffd1db3c8d1b94eb01aa12d4d26dc2e7b9edf808bcdb726359de06f7083",
+      "package_path": "e2/reference-01/native-client.stdout.json",
+      "package_sha256": "90443ffd1db3c8d1b94eb01aa12d4d26dc2e7b9edf808bcdb726359de06f7083",
+      "transformation": "none"
+    },
+    {
+      "bytes": 919,
+      "original_path": "integration-evidence/e2/validation-01.json",
+      "original_sha256": "2af48d32f1fc1c6d442e11098223593905f2196a887a6f5342c61f6d2c2e8bfb",
+      "package_path": "e2/validation-01.json",
+      "package_sha256": "2af48d32f1fc1c6d442e11098223593905f2196a887a6f5342c61f6d2c2e8bfb",
+      "transformation": "none"
+    },
+    {
+      "bytes": 555,
+      "original_path": "environment/cargo-semver-checks-0.52.0-install.json",
+      "original_sha256": "95a2420836d6939713ff0a7a0b0ec6db22a44d427d62d34145f6abb46d7e0fea",
+      "package_path": "environment/cargo-semver-checks-0.52.0-install.json",
+      "package_sha256": "95a2420836d6939713ff0a7a0b0ec6db22a44d427d62d34145f6abb46d7e0fea",
+      "transformation": "none"
+    },
+    {
+      "bytes": 4068,
+      "original_path": "environment/e1-service-preflight-1.json",
+      "original_sha256": "3c82ad1703da482cc66ad7a88e607cd82e8e50a3ba9213e1af1600724e0723b8",
+      "package_path": "environment/e1-service-preflight-1.json",
+      "package_sha256": "3c82ad1703da482cc66ad7a88e607cd82e8e50a3ba9213e1af1600724e0723b8",
+      "transformation": "none"
+    },
+    {
+      "bytes": 1129,
+      "original_path": "environment/e1-service-preflight-1_inputs/examples/identity-workflow/fixtures/keycloak.json",
+      "original_sha256": "9829a61acc3430f182158662b1482a5dacffae2c1b0050f2819cd3534dc4bb29",
+      "package_path": "environment/e1-service-preflight-1_inputs/examples/identity-workflow/fixtures/keycloak.json",
+      "package_sha256": "9829a61acc3430f182158662b1482a5dacffae2c1b0050f2819cd3534dc4bb29",
+      "transformation": "none"
+    },
+    {
+      "bytes": 1003,
+      "original_path": "environment/e1-service-preflight-1_inputs/examples/identity-workflow/fixtures/users.json",
+      "original_sha256": "2c534766005b54ce68f6201b36d445c4004fb0154a3de1246c9e1d2382ce01b0",
+      "package_path": "environment/e1-service-preflight-1_inputs/examples/identity-workflow/fixtures/users.json",
+      "package_sha256": "2c534766005b54ce68f6201b36d445c4004fb0154a3de1246c9e1d2382ce01b0",
+      "transformation": "none"
+    },
+    {
+      "bytes": 28698,
+      "original_path": "environment/e1-service-preflight-1_inputs/examples/identity-workflow/scripts/acceptance.py",
+      "original_sha256": "962a2e34c63e6b1ac06567aece8798f35e76b58db4514647bcf5d53155ae785b",
+      "package_path": "environment/e1-service-preflight-1_inputs/examples/identity-workflow/scripts/acceptance.py",
+      "package_sha256": "962a2e34c63e6b1ac06567aece8798f35e76b58db4514647bcf5d53155ae785b",
+      "transformation": "none"
+    },
+    {
+      "bytes": 17192,
+      "original_path": "environment/e1-service-preflight-1_inputs/examples/identity-workflow/scripts/clients.py",
+      "original_sha256": "39310638b8541ade04705684f0171fbf78f6d2de37054e4fb9447a3a410bb310",
+      "package_path": "environment/e1-service-preflight-1_inputs/examples/identity-workflow/scripts/clients.py",
+      "package_sha256": "39310638b8541ade04705684f0171fbf78f6d2de37054e4fb9447a3a410bb310",
+      "transformation": "none"
+    },
+    {
+      "bytes": 20384,
+      "original_path": "environment/e1-service-preflight-1_inputs/examples/identity-workflow/scripts/fixture_support.py",
+      "original_sha256": "901710208836450215ea3ddae650cad00cc2241a93e18a84af122ad18eecea84",
+      "package_path": "environment/e1-service-preflight-1_inputs/examples/identity-workflow/scripts/fixture_support.py",
+      "package_sha256": "901710208836450215ea3ddae650cad00cc2241a93e18a84af122ad18eecea84",
+      "transformation": "none"
+    },
+    {
+      "bytes": 3807,
+      "original_path": "environment/e1-service-preflight-1_inputs/examples/identity-workflow/scripts/response_gate.py",
+      "original_sha256": "45fa3e037341216536b2198f813ce200c445abc1cc8e08b9cb652092cb646b82",
+      "package_path": "environment/e1-service-preflight-1_inputs/examples/identity-workflow/scripts/response_gate.py",
+      "package_sha256": "45fa3e037341216536b2198f813ce200c445abc1cc8e08b9cb652092cb646b82",
+      "transformation": "none"
+    },
+    {
+      "bytes": 19478,
+      "original_path": "environment/e1-service-preflight-1_inputs/examples/identity-workflow/scripts/run_acceptance.py",
+      "original_sha256": "b26345fc42e66023f58c2b9e91c19b0876498ffd4586717c6cf7045b23e118db",
+      "package_path": "environment/e1-service-preflight-1_inputs/examples/identity-workflow/scripts/run_acceptance.py",
+      "package_sha256": "b26345fc42e66023f58c2b9e91c19b0876498ffd4586717c6cf7045b23e118db",
+      "transformation": "none"
+    },
+    {
+      "bytes": 1075,
+      "original_path": "environment/e1-service-preflight-1_inputs/manifest.json",
+      "original_sha256": "78ca848ed1aeed49e35aaaf692ab6b594083bddf445fc1e2ebcfaca7b58cf7c9",
+      "package_path": "environment/e1-service-preflight-1_inputs/manifest.json",
+      "package_sha256": "78ca848ed1aeed49e35aaaf692ab6b594083bddf445fc1e2ebcfaca7b58cf7c9",
+      "transformation": "none"
+    },
+    {
+      "bytes": 26093,
+      "original_path": "environment/e1-service-preflight-1_inputs/scripts/run-transport-tests.py",
+      "original_sha256": "ca42821dcefb03699ca8ed3a9c11f29f0b769753e48d8c84d976ad33839f3a7a",
+      "package_path": "environment/e1-service-preflight-1_inputs/scripts/run-transport-tests.py",
+      "package_sha256": "ca42821dcefb03699ca8ed3a9c11f29f0b769753e48d8c84d976ad33839f3a7a",
+      "transformation": "none"
+    },
+    {
+      "bytes": 12434,
+      "original_path": "environment/e1-service-preflight-1_inputs/scripts/transport_tls_fixture.py",
+      "original_sha256": "d9c7a548db979d50059423c87da76f709699908e949e4658d3028e702d43edac",
+      "package_path": "environment/e1-service-preflight-1_inputs/scripts/transport_tls_fixture.py",
+      "package_sha256": "d9c7a548db979d50059423c87da76f709699908e949e4658d3028e702d43edac",
+      "transformation": "none"
+    },
+    {
+      "bytes": 696,
+      "original_path": "environment/identity-sdk-npm-preflight.json",
+      "original_sha256": "d1726c302bb8e9192de037c45d9a96e28220071d7232f543b1864b2402934050",
+      "package_path": "environment/identity-sdk-npm-preflight.json",
+      "package_sha256": "d1726c302bb8e9192de037c45d9a96e28220071d7232f543b1864b2402934050",
+      "transformation": "none"
+    },
+    {
+      "bytes": 1837,
+      "original_path": "environment/identity-sdk-preflight.json",
+      "original_sha256": "584edbae466ae1acd295316e4b2e55e1badf76711da5f698bb8cd4f055664c3f",
+      "package_path": "environment/identity-sdk-preflight.json",
+      "package_sha256": "584edbae466ae1acd295316e4b2e55e1badf76711da5f698bb8cd4f055664c3f",
+      "transformation": "none"
+    },
+    {
+      "bytes": 403,
+      "original_path": "environment/keycloak-distribution.json",
+      "original_sha256": "4b5665f30450be74c702c1a05ae02ffe01dad4b8a9f9428d2f0f27de7c44e2be",
+      "package_path": "environment/keycloak-distribution.json",
+      "package_sha256": "4b5665f30450be74c702c1a05ae02ffe01dad4b8a9f9428d2f0f27de7c44e2be",
+      "transformation": "none"
+    },
+    {
+      "bytes": 36,
+      "original_path": "environment/logs/1.95.0-cargo-version.log",
+      "original_sha256": "c10ec31b8c6e6e2693cf65fc1971b41edbc3da1ae7db6f9f3f36c4823f8dcab5",
+      "package_path": "environment/logs/1.95.0-cargo-version.log",
+      "package_sha256": "c10ec31b8c6e6e2693cf65fc1971b41edbc3da1ae7db6f9f3f36c4823f8dcab5",
+      "transformation": "none"
+    },
+    {
+      "bytes": 36,
+      "original_path": "environment/logs/1.95.0-rustc-version.log",
+      "original_sha256": "f4d034f5660bb49f22bfcba3f3445be67e25b704c193ff421b53863b4faee148",
+      "package_path": "environment/logs/1.95.0-rustc-version.log",
+      "package_sha256": "f4d034f5660bb49f22bfcba3f3445be67e25b704c193ff421b53863b4faee148",
+      "transformation": "none"
+    },
+    {
+      "bytes": 51,
+      "original_path": "environment/logs/initdb-version.log",
+      "original_sha256": "39b798f593a77c5013146eaaa59d7c6a40fc3256a975048541aa2c64d4c3d094",
+      "package_path": "environment/logs/initdb-version.log",
+      "package_sha256": "39b798f593a77c5013146eaaa59d7c6a40fc3256a975048541aa2c64d4c3d094",
+      "transformation": "none"
+    },
+    {
+      "bytes": 7,
+      "original_path": "environment/logs/openapi-generator-version.log",
+      "original_sha256": "931c02c7dc5f810ee1e8f3c871e11e6b332edaaaa4a8b9d465ee8b3e375255f7",
+      "package_path": "environment/logs/openapi-generator-version.log",
+      "package_sha256": "931c02c7dc5f810ee1e8f3c871e11e6b332edaaaa4a8b9d465ee8b3e375255f7",
+      "transformation": "none"
+    },
+    {
+      "bytes": 51,
+      "original_path": "environment/logs/pg_ctl-version.log",
+      "original_sha256": "c1d4ec06056c248535eb3d465decfa9701ae6e237f2d55169af27bdf5052d6b0",
+      "package_path": "environment/logs/pg_ctl-version.log",
+      "package_sha256": "c1d4ec06056c248535eb3d465decfa9701ae6e237f2d55169af27bdf5052d6b0",
+      "transformation": "none"
+    },
+    {
+      "bytes": 7388,
+      "original_path": "environment/logs/playwright-install.log",
+      "original_sha256": "c877b9b031a01d1e5a5981de3ef9907db148fa28cd45ba1c4dfee90203ef33e6",
+      "package_path": "environment/logs/playwright-install.log",
+      "package_sha256": "c877b9b031a01d1e5a5981de3ef9907db148fa28cd45ba1c4dfee90203ef33e6",
+      "transformation": "none"
+    },
+    {
+      "bytes": 53,
+      "original_path": "environment/logs/postgres-version.log",
+      "original_sha256": "db870bfa889d035767a512bbbc6a02039855c90a77fbceba48a43515636731a6",
+      "package_path": "environment/logs/postgres-version.log",
+      "package_sha256": "db870bfa889d035767a512bbbc6a02039855c90a77fbceba48a43515636731a6",
+      "transformation": "none"
+    },
+    {
+      "bytes": 49,
+      "original_path": "environment/logs/psql-version.log",
+      "original_sha256": "1c3bbe438cca0212071195fc6a22891828278cf6eb468a3e3e96341eb4dfb8f7",
+      "package_path": "environment/logs/psql-version.log",
+      "package_sha256": "1c3bbe438cca0212071195fc6a22891828278cf6eb468a3e3e96341eb4dfb8f7",
+      "transformation": "none"
+    },
+    {
+      "bytes": 37,
+      "original_path": "environment/logs/stable-cargo-version.log",
+      "original_sha256": "ebd7bb0145f6e359952d668b58f92ead8ac3544ae7f40bb44a417c951f6c4889",
+      "package_path": "environment/logs/stable-cargo-version.log",
+      "package_sha256": "ebd7bb0145f6e359952d668b58f92ead8ac3544ae7f40bb44a417c951f6c4889",
+      "transformation": "none"
+    },
+    {
+      "bytes": 37,
+      "original_path": "environment/logs/stable-rustc-version.log",
+      "original_sha256": "4df38f0787bb5f9394510b32099dc8eb20b95c34ba517335aca0a1e9afd65eaf",
+      "package_path": "environment/logs/stable-rustc-version.log",
+      "package_sha256": "4df38f0787bb5f9394510b32099dc8eb20b95c34ba517335aca0a1e9afd65eaf",
+      "transformation": "none"
+    },
+    {
+      "bytes": 469,
+      "original_path": "environment/openapi-generator-preflight.json",
+      "original_sha256": "d4fff901d2f254cc05b2d5c217a6dd6b409c7c65dcab602b030bcba13d350196",
+      "package_path": "environment/openapi-generator-preflight.json",
+      "package_sha256": "d4fff901d2f254cc05b2d5c217a6dd6b409c7c65dcab602b030bcba13d350196",
+      "transformation": "none"
+    },
+    {
+      "bytes": 456,
+      "original_path": "environment/postgres-preflight-attempt-1.json",
+      "original_sha256": "502b5bbd4730659cab0cec96883def4c139dec45b3a9727da3bfc7569bc37d70",
+      "package_path": "environment/postgres-preflight-attempt-1.json",
+      "package_sha256": "502b5bbd4730659cab0cec96883def4c139dec45b3a9727da3bfc7569bc37d70",
+      "transformation": "none"
+    },
+    {
+      "bytes": 770,
+      "original_path": "environment/postgres-preflight-attempt-2.json",
+      "original_sha256": "e7dc0b568ccbfe6da89af204607f138b75d1ebd68ee069fa8298ee89c1332151",
+      "package_path": "environment/postgres-preflight-attempt-2.json",
+      "package_sha256": "e7dc0b568ccbfe6da89af204607f138b75d1ebd68ee069fa8298ee89c1332151",
+      "transformation": "none"
+    },
+    {
+      "bytes": 770,
+      "original_path": "environment/postgres-preflight.json",
+      "original_sha256": "e7dc0b568ccbfe6da89af204607f138b75d1ebd68ee069fa8298ee89c1332151",
+      "package_path": "environment/postgres-preflight.json",
+      "package_sha256": "e7dc0b568ccbfe6da89af204607f138b75d1ebd68ee069fa8298ee89c1332151",
+      "transformation": "none"
+    },
+    {
+      "bytes": 3944,
+      "original_path": "environment/preflight-summary.json",
+      "original_sha256": "52483b16a3b15e8d9edb9bc36ca13491a8308002673cb22e9b1ff7542bbfea86",
+      "package_path": "environment/preflight-summary.json",
+      "package_sha256": "52483b16a3b15e8d9edb9bc36ca13491a8308002673cb22e9b1ff7542bbfea86",
+      "transformation": "none"
+    },
+    {
+      "bytes": 2247,
+      "original_path": "environment/service-installation.json",
+      "original_sha256": "1d7d2d96ca4239d348febee53bb73fcf671bf9e1139ce71362b47cd5a74f2557",
+      "package_path": "environment/service-installation.json",
+      "package_sha256": "1d7d2d96ca4239d348febee53bb73fcf671bf9e1139ce71362b47cd5a74f2557",
+      "transformation": "none"
+    },
+    {
+      "bytes": 827,
+      "original_path": "integration-evidence/local/benchmark-harness.log",
+      "original_sha256": "22654de253cc36fea704df78c6495a431fdca89a3e2f95673b3c51cea9aa8333",
+      "package_path": "local/benchmark-harness.log",
+      "package_sha256": "22654de253cc36fea704df78c6495a431fdca89a3e2f95673b3c51cea9aa8333",
+      "transformation": "none"
+    },
+    {
+      "bytes": 203,
+      "original_path": "integration-evidence/local/clippy-all-features.json",
+      "original_sha256": "9ecfdedcd09ebe5a5be468c2e5c66576b2705d79013153cf094e95365f5a195f",
+      "package_path": "local/clippy-all-features.json",
+      "package_sha256": "9ecfdedcd09ebe5a5be468c2e5c66576b2705d79013153cf094e95365f5a195f",
+      "transformation": "none"
+    },
+    {
+      "bytes": 10551,
+      "original_path": "integration-evidence/local/clippy-all-features.log",
+      "original_sha256": "4738786338fc02c76c377dce2d2b87af1ad97e67d443f97b44ce110a04e4fc21",
+      "package_path": "local/clippy-all-features.log",
+      "package_sha256": "4738786338fc02c76c377dce2d2b87af1ad97e67d443f97b44ce110a04e4fc21",
+      "transformation": "none"
+    },
+    {
+      "bytes": 355,
+      "original_path": "integration-evidence/local/committed-rust-inputs.json",
+      "original_sha256": "f58fb882b256c7783bd8d258603c96cbdc538ea1410a9a112c1d2a457eb860b2",
+      "package_path": "local/committed-rust-inputs.json",
+      "package_sha256": "f58fb882b256c7783bd8d258603c96cbdc538ea1410a9a112c1d2a457eb860b2",
+      "transformation": "none"
+    },
+    {
+      "bytes": 84,
+      "original_path": "integration-evidence/local/developer-accounting.log",
+      "original_sha256": "8f18430774f2258adeeaf313647084aacf8e91c4267d127ddcd6dcaddddc20bc",
+      "package_path": "local/developer-accounting.log",
+      "package_sha256": "8f18430774f2258adeeaf313647084aacf8e91c4267d127ddcd6dcaddddc20bc",
+      "transformation": "none"
+    },
+    {
+      "bytes": 2739,
+      "original_path": "integration-evidence/local/e1-harness.log",
+      "original_sha256": "697df572b979454e2d9e1c038a733683e9e1965946deddba62123c4d113909db",
+      "package_path": "local/e1-harness.log",
+      "package_sha256": "697df572b979454e2d9e1c038a733683e9e1965946deddba62123c4d113909db",
+      "transformation": "none"
+    },
+    {
+      "bytes": 44,
+      "original_path": "integration-evidence/local/e1-source-accounting.log",
+      "original_sha256": "40f46917097cae79be275fb421ef7c70f074adfa0b64a8d9bbcec6d493a90be9",
+      "package_path": "local/e1-source-accounting.log",
+      "package_sha256": "40f46917097cae79be275fb421ef7c70f074adfa0b64a8d9bbcec6d493a90be9",
+      "transformation": "none"
+    },
+    {
+      "bytes": 2224,
+      "original_path": "integration-evidence/local/feature-isolation.log",
+      "original_sha256": "2fc86ef4a5afef37c6ac75d917e4835418899411aca401a7b143cf646b4dac61",
+      "package_path": "local/feature-isolation.log",
+      "package_sha256": "2fc86ef4a5afef37c6ac75d917e4835418899411aca401a7b143cf646b4dac61",
+      "transformation": "none"
+    },
+    {
+      "bytes": 12875,
+      "original_path": "integration-evidence/local/fetch-identity.log",
+      "original_sha256": "bd5a4218e20e3a05158ee24badf3734794f07b2a6b5c3beb177caac22ec61125",
+      "package_path": "local/fetch-identity.log",
+      "package_sha256": "bd5a4218e20e3a05158ee24badf3734794f07b2a6b5c3beb177caac22ec61125",
+      "transformation": "none"
+    },
+    {
+      "bytes": 154,
+      "original_path": "integration-evidence/local/lock-Cargo.log",
+      "original_sha256": "d8c8bf4f02953fa9ceb6579dd070937a3726c2623c6b4076700c9a95d4325e5d",
+      "package_path": "local/lock-Cargo.log",
+      "package_sha256": "d8c8bf4f02953fa9ceb6579dd070937a3726c2623c6b4076700c9a95d4325e5d",
+      "transformation": "none"
+    },
+    {
+      "bytes": 125,
+      "original_path": "integration-evidence/local/lock-benchmarks_Cargo.log",
+      "original_sha256": "41118929ef3024b7cdc2968ed67b2680e28c64d84e990ecebf4c6ce0a6efa0c6",
+      "package_path": "local/lock-benchmarks_Cargo.log",
+      "package_sha256": "41118929ef3024b7cdc2968ed67b2680e28c64d84e990ecebf4c6ce0a6efa0c6",
+      "transformation": "none"
+    },
+    {
+      "bytes": 125,
+      "original_path": "integration-evidence/local/lock-examples_developer-productivity_Cargo.log",
+      "original_sha256": "024e6ef302d79cf95aa21f6784e47429bb434cfffb82dee8e8676dbc04bc186a",
+      "package_path": "local/lock-examples_developer-productivity_Cargo.log",
+      "package_sha256": "024e6ef302d79cf95aa21f6784e47429bb434cfffb82dee8e8676dbc04bc186a",
+      "transformation": "none"
+    },
+    {
+      "bytes": 436,
+      "original_path": "integration-evidence/local/lock-examples_identity-workflow_Cargo.log",
+      "original_sha256": "70aa6a3cb9ed7c6af52b06197107e8d461e0bd3c3d1a5fe7d2610c8e18b62780",
+      "package_path": "local/lock-examples_identity-workflow_Cargo.log",
+      "package_sha256": "70aa6a3cb9ed7c6af52b06197107e8d461e0bd3c3d1a5fe7d2610c8e18b62780",
+      "transformation": "none"
+    },
+    {
+      "bytes": 154,
+      "original_path": "integration-evidence/local/lock-examples_orders-inventory_Cargo.log",
+      "original_sha256": "5f76d98632cdfe4936b116885395d0b365c822010f98675dd4a71c34cf4f0fe7",
+      "package_path": "local/lock-examples_orders-inventory_Cargo.log",
+      "package_sha256": "5f76d98632cdfe4936b116885395d0b365c822010f98675dd4a71c34cf4f0fe7",
+      "transformation": "none"
+    },
+    {
+      "bytes": 1287,
+      "original_path": "integration-evidence/local/locks.json",
+      "original_sha256": "531285369b19268a55e107344bf3cb455f114a61c4967727bd9b50bf770925ba",
+      "package_path": "local/locks.json",
+      "package_sha256": "531285369b19268a55e107344bf3cb455f114a61c4967727bd9b50bf770925ba",
+      "transformation": "none"
+    },
+    {
+      "bytes": 50630,
+      "original_path": "integration-evidence/local/rust-inputs.json",
+      "original_sha256": "b1a978a9fd7ca5a5c2416ec6b17db66fda2bf9a5c476e2ac81347dae8c54982c",
+      "package_path": "local/rust-inputs.json",
+      "package_sha256": "b1a978a9fd7ca5a5c2416ec6b17db66fda2bf9a5c476e2ac81347dae8c54982c",
+      "transformation": "none"
+    },
+    {
+      "bytes": 1482,
+      "original_path": "integration-evidence/local/source-gates.json",
+      "original_sha256": "0b24e76d98257186a8f42c7640e70014274986879899a356569e4b8116aa61f5",
+      "package_path": "local/source-gates.json",
+      "package_sha256": "0b24e76d98257186a8f42c7640e70014274986879899a356569e4b8116aa61f5",
+      "transformation": "none"
+    },
+    {
+      "bytes": 1573,
+      "original_path": "integration-evidence/local/source-integrity.log",
+      "original_sha256": "201faa26d6d5dcc8741d20ea258414e422bcf8d97b144f2c3c547913f17fbf1d",
+      "package_path": "local/source-integrity.log",
+      "package_sha256": "201faa26d6d5dcc8741d20ea258414e422bcf8d97b144f2c3c547913f17fbf1d",
+      "transformation": "none"
+    },
+    {
+      "bytes": 162,
+      "original_path": "integration-evidence/local/workspace-all-features-summary.json",
+      "original_sha256": "55f197a8811a6209f7a9cb09160c8edb4a230d75381e5adc35f74487c84c5ac1",
+      "package_path": "local/workspace-all-features-summary.json",
+      "package_sha256": "55f197a8811a6209f7a9cb09160c8edb4a230d75381e5adc35f74487c84c5ac1",
+      "transformation": "none"
+    },
+    {
+      "bytes": 237,
+      "original_path": "integration-evidence/local/workspace-all-features.json",
+      "original_sha256": "4862238169de2944f76dea7912fd45fef70634f299e92affb591970222b3a816",
+      "package_path": "local/workspace-all-features.json",
+      "package_sha256": "4862238169de2944f76dea7912fd45fef70634f299e92affb591970222b3a816",
+      "transformation": "none"
+    },
+    {
+      "bytes": 141444,
+      "original_path": "integration-evidence/local/workspace-all-features.log",
+      "original_sha256": "10df9b16507008d73990d96e652118c7d3f66e1879c23fb3456836450a736f1c",
+      "package_path": "local/workspace-all-features.log",
+      "package_sha256": "10df9b16507008d73990d96e652118c7d3f66e1879c23fb3456836450a736f1c",
+      "transformation": "none"
+    },
+    {
+      "bytes": 1607,
+      "original_path": "integration-evidence/native-api-01/gate.json",
+      "original_sha256": "0587b7acd3229175b73195cf216f21211396d89d1d0dd5b9deeab38d766b040e",
+      "package_path": "native-api-01/gate.json",
+      "package_sha256": "0587b7acd3229175b73195cf216f21211396d89d1d0dd5b9deeab38d766b040e",
+      "transformation": "none"
+    },
+    {
+      "bytes": 956,
+      "original_path": "integration-evidence/native-api-01/native-receipt.json",
+      "original_sha256": "be528ec886a3e1c1ba3dff66ba7c37bcd1486f66491e44dd3ef3d54e978f87a8",
+      "package_path": "native-api-01/native-receipt.json",
+      "package_sha256": "be528ec886a3e1c1ba3dff66ba7c37bcd1486f66491e44dd3ef3d54e978f87a8",
+      "transformation": "none"
+    },
+    {
+      "bytes": 4,
+      "original_path": "integration-evidence/native-api-01/native.exit-code",
+      "original_sha256": "eea8254c7500ba3de996aa8ad6af399183f04e17d4a8102fde539dbc93a90012",
+      "package_path": "native-api-01/native.exit-code",
+      "package_sha256": "eea8254c7500ba3de996aa8ad6af399183f04e17d4a8102fde539dbc93a90012",
+      "transformation": "none"
+    },
+    {
+      "bytes": 72594,
+      "original_path": "integration-evidence/native-api-01/native.stderr.log",
+      "original_sha256": "c0dd1279dbb2b8570cdd6f377b5f160b6d99a1c0a11dafacc5f426b7974c1c0a",
+      "package_path": "native-api-01/native.stderr.log",
+      "package_sha256": "c0dd1279dbb2b8570cdd6f377b5f160b6d99a1c0a11dafacc5f426b7974c1c0a",
+      "transformation": "none"
+    },
+    {
+      "bytes": 20212,
+      "original_path": "integration-evidence/native-api-01/native.stdout.log",
+      "original_sha256": "e4e07e8d2aff6fd36096bcc2a2842c05a1b9de2be779c4a975b75b066914b722",
+      "package_path": "native-api-01/native.stdout.log",
+      "package_sha256": "e4e07e8d2aff6fd36096bcc2a2842c05a1b9de2be779c4a975b75b066914b722",
+      "transformation": "none"
+    },
+    {
+      "bytes": 17226,
+      "original_path": "integration-evidence/native-api-02/gate.json",
+      "original_sha256": "dd23a694113510707437126a8b10176d9249bed999f09cba41fdc140f5c6eac9",
+      "package_path": "native-api-02/gate.json",
+      "package_sha256": "dd23a694113510707437126a8b10176d9249bed999f09cba41fdc140f5c6eac9",
+      "transformation": "none"
+    },
+    {
+      "bytes": 956,
+      "original_path": "integration-evidence/native-api-02/native-receipt.json",
+      "original_sha256": "ffdcbd376ddd562c422987d386f97d3e999605a844790e163e2d68d83f00cae9",
+      "package_path": "native-api-02/native-receipt.json",
+      "package_sha256": "ffdcbd376ddd562c422987d386f97d3e999605a844790e163e2d68d83f00cae9",
+      "transformation": "none"
+    },
+    {
+      "bytes": 4,
+      "original_path": "integration-evidence/native-api-02/native.exit-code",
+      "original_sha256": "eea8254c7500ba3de996aa8ad6af399183f04e17d4a8102fde539dbc93a90012",
+      "package_path": "native-api-02/native.exit-code",
+      "package_sha256": "eea8254c7500ba3de996aa8ad6af399183f04e17d4a8102fde539dbc93a90012",
+      "transformation": "none"
+    },
+    {
+      "bytes": 57706,
+      "original_path": "integration-evidence/native-api-02/native.stderr.log",
+      "original_sha256": "7e0c0380ad0ce98405df6320592f6e206c35b904dff41672c9d1bb6618eea732",
+      "package_path": "native-api-02/native.stderr.log",
+      "package_sha256": "7e0c0380ad0ce98405df6320592f6e206c35b904dff41672c9d1bb6618eea732",
+      "transformation": "none"
+    },
+    {
+      "bytes": 20212,
+      "original_path": "integration-evidence/native-api-02/native.stdout.log",
+      "original_sha256": "e4e07e8d2aff6fd36096bcc2a2842c05a1b9de2be779c4a975b75b066914b722",
+      "package_path": "native-api-02/native.stdout.log",
+      "package_sha256": "e4e07e8d2aff6fd36096bcc2a2842c05a1b9de2be779c4a975b75b066914b722",
+      "transformation": "none"
+    },
+    {
+      "bytes": 1318,
+      "original_path": "integration-evidence/final-source-integrity.json",
+      "original_sha256": "2060b8762e9d970ffdcd3ded323600f74cbf45324895409ae122e22f64518732",
+      "package_path": "run-records/final-source-integrity.json",
+      "package_sha256": "2060b8762e9d970ffdcd3ded323600f74cbf45324895409ae122e22f64518732",
+      "transformation": "none"
+    },
+    {
+      "bytes": 1895,
+      "original_path": "integration-evidence/native-api-01-parser-analysis.json",
+      "original_sha256": "167ec3d851a007d77474bb2a391e860681763a5e206e873014c15b240efe1607",
+      "package_path": "run-records/native-api-01-parser-analysis.json",
+      "package_sha256": "167ec3d851a007d77474bb2a391e860681763a5e206e873014c15b240efe1607",
+      "transformation": "none"
+    },
+    {
+      "bytes": 1997,
+      "original_path": "integration-evidence/native-api-01-parser-recheck.json",
+      "original_sha256": "48d74e152a2740087a8b834c7926da8432d40cf51ea34658b5f1e1afc00e4ac3",
+      "package_path": "run-records/native-api-01-parser-recheck.json",
+      "package_sha256": "48d74e152a2740087a8b834c7926da8432d40cf51ea34658b5f1e1afc00e4ac3",
+      "transformation": "none"
+    },
+    {
+      "bytes": 914,
+      "original_path": "integration-evidence/native-api-01-runner.json",
+      "original_sha256": "64642f99aef31bd50a2d6c12a37832e548ee1e6e4b28c1e568c26ee72436d522",
+      "package_path": "run-records/native-api-01-runner.json",
+      "package_sha256": "64642f99aef31bd50a2d6c12a37832e548ee1e6e4b28c1e568c26ee72436d522",
+      "transformation": "none"
+    },
+    {
+      "bytes": 1607,
+      "original_path": "integration-evidence/native-api-01-runner.log",
+      "original_sha256": "0587b7acd3229175b73195cf216f21211396d89d1d0dd5b9deeab38d766b040e",
+      "package_path": "run-records/native-api-01-runner.log",
+      "package_sha256": "0587b7acd3229175b73195cf216f21211396d89d1d0dd5b9deeab38d766b040e",
+      "transformation": "none"
+    },
+    {
+      "bytes": 1187,
+      "original_path": "integration-evidence/native-api-02-runner.json",
+      "original_sha256": "18925d4c66718af868a623e86e7847dc6034dabaee85edc53096f6906095c7a2",
+      "package_path": "run-records/native-api-02-runner.json",
+      "package_sha256": "18925d4c66718af868a623e86e7847dc6034dabaee85edc53096f6906095c7a2",
+      "transformation": "none"
+    },
+    {
+      "bytes": 17226,
+      "original_path": "integration-evidence/native-api-02-runner.log",
+      "original_sha256": "dd23a694113510707437126a8b10176d9249bed999f09cba41fdc140f5c6eac9",
+      "package_path": "run-records/native-api-02-runner.log",
+      "package_sha256": "dd23a694113510707437126a8b10176d9249bed999f09cba41fdc140f5c6eac9",
+      "transformation": "none"
+    }
+  ],
+  "schema": "apikit.integration.evidence.original-files.v1"
+}

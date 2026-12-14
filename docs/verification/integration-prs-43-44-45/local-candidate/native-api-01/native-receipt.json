@@ -1,0 +1,32 @@
+{
+  "command": [
+    "cargo",
+    "semver-checks",
+    "--baseline-rev",
+    "b95b3f4372f46bc644dabfaf5ce5ee7d75cf9163",
+    "--all-features",
+    "--release-type",
+    "patch",
+    "--color",
+    "never",
+    "-vv",
+    "-p",
+    "apikit-core",
+    "-p",
+    "apikit",
+    "-p",
+    "apikit-cli"
+  ],
+  "status": 100,
+  "failure": null,
+  "duration_seconds": 342.4392739089999,
+  "source_head": "77d7adffae4bce2a1b8dccda66ac0982c54301b4",
+  "source_tree": "ef9cddfa38bdc9e799e5dcd351577452eb0a0d42",
+  "working_tree_dirty": false,
+  "source_status_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "source_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "compiler": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "tool": "cargo-semver-checks 0.52.0",
+  "base": "b95b3f4372f46bc644dabfaf5ce5ee7d75cf9163",
+  "manifest_sha256": "cf9e507f3edb643b880938e75d993282df9701de9c597596d265577861fa0b53"
+}

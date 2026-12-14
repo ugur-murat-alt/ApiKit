@@ -1,0 +1,54 @@
+{
+  "schema": "apikit.integrated-api-parser-recheck.v1",
+  "status": "original_raw_format_and_exact_scope_validated",
+  "native_rerun": false,
+  "compiled_current_head": false,
+  "fresh_native_gate_accepted": false,
+  "original_gate_status": "failed",
+  "original_gate_source_head": "77d7adffae4bce2a1b8dccda66ac0982c54301b4",
+  "original_native_exit_code": 100,
+  "findings": 35,
+  "checks_per_crate": [
+    {
+      "crate": "apikit-core",
+      "selected": 235,
+      "passed": 235,
+      "failed": 0,
+      "default_skipped": 44,
+      "selected_lints_sha256": "2806761feef9d1581ec1696a62e003db2e6cc2b675f493a07853db7f03500d2d",
+      "failed_lints": []
+    },
+    {
+      "crate": "apikit",
+      "selected": 235,
+      "passed": 233,
+      "failed": 2,
+      "default_skipped": 44,
+      "selected_lints_sha256": "2806761feef9d1581ec1696a62e003db2e6cc2b675f493a07853db7f03500d2d",
+      "failed_lints": [
+        "constructible_struct_adds_field",
+        "enum_variant_added"
+      ]
+    },
+    {
+      "crate": "apikit-cli",
+      "selected": 235,
+      "passed": 233,
+      "failed": 2,
+      "default_skipped": 44,
+      "selected_lints_sha256": "2806761feef9d1581ec1696a62e003db2e6cc2b675f493a07853db7f03500d2d",
+      "failed_lints": [
+        "constructible_struct_adds_field",
+        "enum_variant_added"
+      ]
+    }
+  ],
+  "parser_sha256": "bb6c98323f60cd25bdc0e0a8504e2d5a95ca492304011a9b3e86f913b4de4d8d",
+  "original_evidence_sha256": {
+    "native-receipt.json": "be528ec886a3e1c1ba3dff66ba7c37bcd1486f66491e44dd3ef3d54e978f87a8",
+    "native.exit-code": "eea8254c7500ba3de996aa8ad6af399183f04e17d4a8102fde539dbc93a90012",
+    "native.stderr.log": "c0dd1279dbb2b8570cdd6f377b5f160b6d99a1c0a11dafacc5f426b7974c1c0a",
+    "native.stdout.log": "e4e07e8d2aff6fd36096bcc2a2842c05a1b9de2be779c4a975b75b066914b722"
+  },
+  "meaning": "Only the corrected parser was applied to unmodified raw output from the retained failed attempt. A fresh exact-head native gate remains required."
+}

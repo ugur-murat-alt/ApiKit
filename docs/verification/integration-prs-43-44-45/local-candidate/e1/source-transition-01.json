@@ -1,0 +1,15 @@
+{
+  "initial_observation_preserved": true,
+  "from_head": "5a9769fae3b6b42a5713e7f969a51860ed0c524e",
+  "from_head_tree": "8a415a2aad8d93ba7a21315b0eb8c2752c5de1d4",
+  "from_tracked_worktree_dirty": true,
+  "to_head": "77d7adffae4bce2a1b8dccda66ac0982c54301b4",
+  "to_head_tree": "ef9cddfa38bdc9e799e5dcd351577452eb0a0d42",
+  "to_tracked_worktree_dirty": false,
+  "compiled_and_acceptance_input_hashes_identical": true,
+  "explanation": "Root committed the already-staged integration during compilation; before/after per-file hashes establish that compiled and acceptance inputs did not change. The initial HEAD/dirty record is retained.",
+  "root_rust_input_manifest_sha256": "b1a978a9fd7ca5a5c2416ec6b17db66fda2bf9a5c476e2ac81347dae8c54982c",
+  "root_rust_source_files_sha256": "e05077b4a2e506c935fd325e374e18419a3aecb8124d622c8862f1fbe792fa81",
+  "root_rust_input_file_count": 325,
+  "root_rust_input_mismatches": []
+}

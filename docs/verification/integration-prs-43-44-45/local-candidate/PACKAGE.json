@@ -1,0 +1,21 @@
+{
+  "checksums": "SHA256SUMS",
+  "compression": "none",
+  "copied_original_bytes": 962242,
+  "copied_original_files": 112,
+  "copied_sections": [
+    "local",
+    "e1",
+    "e2",
+    "native-api-01",
+    "native-api-02",
+    "run-records",
+    "environment"
+  ],
+  "credential_review": "CREDENTIAL_REVIEW.json",
+  "intended_repository_root": "docs/verification/integration-prs-43-44-45/local-candidate/",
+  "original_manifest": "ORIGINAL_FILES.json",
+  "redactions": 0,
+  "schema": "apikit.integration.evidence.package.v1",
+  "source_bindings": "SOURCE_BINDINGS.json"
+}
