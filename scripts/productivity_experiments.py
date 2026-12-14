@@ -27,6 +27,18 @@ ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "examples/developer-productivity/experiments"
 HEX = re.compile(r"[0-9a-f]{64}")
 MAX_LOG = 16 * 1024 * 1024
+IDENTITY_TASK = "identity-preferences-summary-v1"
+SHARED_INPUTS = {
+    "sqlite_crud": ["examples/developer-productivity/domain", "examples/developer-productivity/acceptance.rs"],
+    "enterprise": ["examples/orders-inventory/domain", "examples/orders-inventory/migrations",
+                   "examples/orders-inventory/scripts/acceptance.py", "examples/orders-inventory/scripts/harness.py"],
+    "identity": ["examples/identity-workflow/domain", "examples/identity-workflow/session",
+                 "examples/identity-workflow/support", "examples/identity-workflow/fixtures",
+                 "examples/identity-workflow/scripts/acceptance.py",
+                 "examples/identity-workflow/scripts/fixture_support.py",
+                 "examples/identity-workflow/scripts/clients.py",
+                 "examples/identity-workflow/scripts/response_gate.py", "scripts/transport_tls_fixture.py"],
+}
 
 
 def canonical(value):
@@ -160,7 +172,7 @@ def active(run):
 
 
 def validate_actor(actor):
-    require(actor.get("kind") in ("human", "agent", "harness_control"), "unknown actor kind")
+    require(actor.get("kind") in ("human", "agent", "observational_agent", "harness_control"), "unknown actor kind")
     for key in ("environment", "hardware", "permissions", "tool_budget", "documentation_policy",
                 "initial_context_sha256", "task_timeout_seconds"):
         require(actor.get(key) is not None, f"actor descriptor requires {key}")
@@ -170,12 +182,81 @@ def validate_actor(actor):
     if actor["kind"] == "agent":
         for key in ("model", "model_version", "effort", "collector"):
             require(isinstance(actor.get(key), str) and actor[key].strip(), f"agent requires {key}")
+    if actor["kind"] == "observational_agent":
+        require(isinstance(actor.get("model"), str) and actor["model"].strip(),
+                "observational agent requires an observed model label")
+        unavailable = actor.get("unavailable_reasons")
+        require(isinstance(unavailable, dict) and unavailable,
+                "observational agent requires explicit unavailable reasons")
+        for key in ("model_version", "effort", "collector"):
+            require(key in actor, f"observational agent requires explicit {key}, using null when unavailable")
+            value = actor[key]
+            require(isinstance(value, str) and value.strip() or value is None
+                    and isinstance(unavailable.get(key), str) and unavailable[key].strip(),
+                    f"unavailable {key} requires null and its reason")
+        require(set(unavailable) == {key for key in ("model_version", "effort", "collector") if actor[key] is None},
+                "unavailable reasons must describe exactly the unknown actor fields")
     if actor["kind"] == "human":
         require(bool(actor.get("participant_protocol")), "human participant allocation protocol is required")
 
 
+def identity_fixture_snapshot(descriptor, repo, references):
+    """Freeze public local fixture artifacts, never credentials or service URLs."""
+    required = {"source_revision", "fixture_binary", "postgres_bin", "keycloak_archive"}
+    require(isinstance(descriptor, dict) and required <= descriptor.keys()
+            and not descriptor.keys() - required - {"postgres_share"}, "invalid identity fixture descriptor fields")
+    revision = descriptor["source_revision"]
+    require(isinstance(revision, str) and re.fullmatch(r"[0-9a-f]{40}", revision) is not None
+            and revision in references.values(), "identity fixture source must name an exact planned revision")
+
+    def artifact(value, executable=False):
+        require(isinstance(value, dict) and set(value) == {"path", "sha256"}
+                and isinstance(value["path"], str) and HEX.fullmatch(value.get("sha256", "")) is not None,
+                "identity artifact requires a path and its actual SHA-256")
+        path = Path(value["path"])
+        require(path.is_absolute() and path.is_file(), "identity fixture artifact is missing or not absolute")
+        require(not executable or os.access(path, os.X_OK), "identity fixture binary is not executable")
+        require(file_hash(path) == value["sha256"], "identity fixture artifact checksum differs")
+        return {"path": str(path.resolve()), "sha256": value["sha256"]}
+
+    pg_bin = Path(descriptor["postgres_bin"])
+    require(pg_bin.is_absolute() and pg_bin.is_dir(), "identity PostgreSQL binary directory is missing or not absolute")
+    binaries = {}
+    for name in ("initdb", "pg_ctl", "postgres", "psql"):
+        path = pg_bin / name
+        require(path.is_file() and os.access(path, os.X_OK), "required identity PostgreSQL binary is missing")
+        binaries[name] = file_hash(path)
+    share = descriptor.get("postgres_share")
+    if share is not None:
+        share = Path(share)
+        require(share.is_absolute() and share.is_dir(), "identity PostgreSQL share directory is missing or not absolute")
+    return {"schema": "apikit.identity.experiment-fixtures.v1", "source_revision": revision,
+            "source_tree": git(repo, "rev-parse", revision + "^{tree}"),
+            "fixture_binary": artifact(descriptor["fixture_binary"], executable=True),
+            "keycloak_archive": artifact(descriptor["keycloak_archive"]),
+            "postgres_bin": str(pg_bin.resolve()), "postgres_binaries": binaries,
+            "postgres_share": str(share.resolve()) if share else None,
+            "postgres_share_sha256": digest(files(share)) if share else None}
+
+
+def check_identity_fixtures(frozen):
+    for name in ("fixture_binary", "keycloak_archive"):
+        artifact = frozen[name]
+        path = Path(artifact["path"])
+        require(path.is_file() and file_hash(path) == artifact["sha256"], "frozen identity artifact changed or missing")
+        require(name != "fixture_binary" or os.access(path, os.X_OK), "frozen identity fixture is not executable")
+    for name, checksum in frozen["postgres_binaries"].items():
+        path = Path(frozen["postgres_bin"]) / name
+        require(path.is_file() and os.access(path, os.X_OK) and file_hash(path) == checksum,
+                "frozen identity PostgreSQL binary changed or missing")
+    if frozen["postgres_share"] is not None:
+        share = Path(frozen["postgres_share"])
+        require(share.is_dir() and digest(files(share)) == frozen["postgres_share_sha256"],
+                "frozen identity PostgreSQL share changed or missing")
+
+
 def create_plan(repo, baseline, candidate, output, actor, trials, condition,
-                baseline_implementation="axum", candidate_implementation="apikit"):
+                baseline_implementation="axum", candidate_implementation="apikit", task_ids=None, identity_fixtures=None):
     validate_actor(actor)
     require(3 <= trials <= 30, "predeclare between 3 and 30 matched trials per task")
     require(condition in ("cold", "warm"), "cache condition must be cold or warm")
@@ -184,23 +265,29 @@ def create_plan(repo, baseline, candidate, output, actor, trials, condition,
     references = {"baseline": git(repo, "rev-parse", "--verify", baseline + "^{commit}"),
                   "candidate": git(repo, "rev-parse", "--verify", candidate + "^{commit}")}
     scope = read_json(ASSETS / "tasks.json")
+    available = scope["tasks"]
+    selected = [name for name, task in available.items() if not task.get("opt_in", False)] if task_ids is None else task_ids
+    require(selected and len(selected) == len(set(selected)) and all(name in available for name in selected),
+            "task selection must name distinct existing tasks")
+    tasks = {name: available[name] for name in selected}
+    identity = any(task["profile"] == "identity" for task in tasks.values())
+    require(identity == (identity_fixtures is not None), "identity task requires its fixture descriptor; other tasks do not accept one")
+    frozen_identity = identity_fixture_snapshot(identity_fixtures, repo, references) if identity else None
     # Business inputs and the pre-existing common evaluator must be equal before
     # randomization. Different framework versions remain an explicit dimension.
-    for path in ["examples/developer-productivity/domain", "examples/developer-productivity/acceptance.rs",
-                 "examples/orders-inventory/domain", "examples/orders-inventory/migrations",
-                 "examples/orders-inventory/scripts/acceptance.py", "examples/orders-inventory/scripts/harness.py"]:
+    for path in dict.fromkeys(path for task in tasks.values() for path in SHARED_INPUTS[task["profile"]]):
         require(git(repo, "rev-parse", references["baseline"] + ":" + path)
                 == git(repo, "rev-parse", references["candidate"] + ":" + path),
                 "task/domain inputs differ between revisions: " + path)
     output.mkdir(parents=True, exist_ok=False)
     (output / "assets").mkdir()
     asset_names = {"tasks.json"}
-    for task in scope["tasks"].values():
+    for task in tasks.values():
         asset_names.update((task["brief"], task["acceptance"]))
     for name in sorted(asset_names):
         shutil.copyfile(ASSETS / name, output / "assets" / name)
     runs = []
-    for task_index, task_id in enumerate(scope["tasks"]):
+    for task_index, task_id in enumerate(tasks):
         for trial in range(1, trials + 1):
             # Counterbalance order without learning from prior outcomes.
             order = ["baseline", "candidate"] if (task_index + trial) % 2 else ["candidate", "baseline"]
@@ -211,11 +298,16 @@ def create_plan(repo, baseline, candidate, output, actor, trials, condition,
     plan = {"protocol_version": 1, "repository": str(repo), "revisions": references,
             "trees": {arm: git(repo, "rev-parse", sha + "^{tree}") for arm, sha in references.items()},
             "actor": actor, "condition": condition, "trials_per_task": trials, "runs": runs,
-            "tasks": scope["tasks"], "created": clock(), "controller_sha256": file_hash(__file__),
+            "tasks": tasks, "created": clock(), "controller_sha256": file_hash(__file__),
             "assets": {name: file_hash(output / "assets" / name) for name in sorted(asset_names)},
             "comparison_lane": "direct_axum_consumer" if baseline_implementation == "axum"
             and candidate_implementation == "apikit" else "named_implementation_revision_comparison",
             "measured_productivity": False}
+    if actor["kind"] == "observational_agent":
+        plan["evidence_qualification"] = "observational_nonqualifying"
+        plan["qualifying_productivity_evidence"] = False
+    if frozen_identity is not None:
+        plan["identity_fixtures"] = frozen_identity
     plan["sha256"] = digest(plan)
     write_new(output / "plan.json", plan)
     return plan
@@ -250,12 +342,14 @@ def project_workspace(source, task, implementation, assets):
     peer = "axum" if implementation == "apikit" else "apikit"
     # Preserve manifests/lock graphs while removing peer solutions. Placeholder
     # libraries are never used by the frozen single-consumer evaluator.
-    for workspace in ("examples/developer-productivity", "examples/orders-inventory"):
+    for workspace in ("examples/developer-productivity", "examples/orders-inventory", "examples/identity-workflow"):
         package = source / workspace / (peer + "-app") / "src"
+        if not package.exists():
+            continue
         shutil.rmtree(package)
         package.mkdir()
         (package / "lib.rs").write_text("// Opposite-arm implementation intentionally absent.\n")
-        if workspace.endswith("orders-inventory"):
+        if not workspace.endswith("developer-productivity"):
             (package / "main.rs").write_text("fn main() {}\n")
         measurements = source / workspace / "measurements"
         if measurements.exists():
@@ -285,14 +379,21 @@ def prepare(plan_path, run_id):
     for directory in ("events", "source", "attempts", "cache", "evaluator"):
         (run / directory).mkdir()
     task = plan["tasks"][spec["task"]]
+    if task["profile"] == "identity":
+        check_identity_fixtures(plan["identity_fixtures"])
     extract(plan["repository"], spec["revision"], run / "source")
     project_workspace(run / "source", task, spec["implementation"], plan_path.parent / "assets")
     for name in (task["brief"], task["acceptance"]):
         shutil.copyfile(plan_path.parent / "assets" / name, run / "evaluator" / name)
+    if task["profile"] == "identity":
+        write_new(run / "evaluator/identity-fixtures.json", plan["identity_fixtures"])
     snapshot = files(run / "source")
     prefix = task["workspace"] + "/"
     editable = [prefix + spec["implementation"] + "-app/src/", prefix + "domain/src/"]
     protected = {path: sha for path, sha in snapshot.items() if not any(path.startswith(p) for p in editable)}
+    for path in task.get("frozen_source_paths", []):
+        if path in snapshot:
+            protected[path] = snapshot[path]
     metadata = {**spec, "plan": str(plan_path), "plan_sha256": plan["sha256"],
                 "initial_source_sha256": digest(snapshot), "protected": protected,
                 "editable_prefixes": editable, "evaluator": files(run / "evaluator"),
@@ -382,7 +483,7 @@ def execute(command, run, metadata, label, timeout):
                     # Enterprise SIGTERM unwinds the existing server/schema
                     # owners. The separate bounded cleanup allowance is not
                     # additional task-development time or successful acceptance.
-                    grace = 60 if metadata["task"] == "enterprise-availability-v1" and label.endswith("acceptance") else 3
+                    grace = 60 if metadata["task"] in ("enterprise-availability-v1", IDENTITY_TASK) and label.endswith("acceptance") else 3
                     until = time.monotonic() + grace
                     while process.poll() is None and time.monotonic() < until:
                         owned.update(descendants(process.pid))
@@ -431,6 +532,9 @@ def build_command(metadata, task):
     command = ["cargo", "build", "--locked", "--manifest-path", task["workspace"] + "/Cargo.toml"]
     if task["profile"] == "sqlite_crud":
         return command + ["--bin", "productivity-acceptance"]
+    if task["profile"] == "identity":
+        name = "identity-" + metadata["implementation"]
+        return command + ["-p", name, "--bin", name]
     return command + ["-p", "orders-" + metadata["implementation"]]
 
 
@@ -439,6 +543,8 @@ def prime(run):
     require(plan["condition"] == "warm" and not any(event["kind"] == "started" for event in ledger),
             "only a not-started warm trial can prime caches")
     source_state(run, metadata)
+    if plan["tasks"][metadata["task"]]["profile"] == "identity":
+        check_identity_fixtures(plan["identity_fixtures"])
     result = execute(build_command(metadata, plan["tasks"][metadata["task"]]), run, metadata,
                      f"{len(ledger):06}-prime", plan["tasks"][metadata["task"]]["timeout_seconds"])
     append(run, "cache_primed", result)
@@ -526,6 +632,9 @@ def valid_acceptance(report, task_id, task):
     if task["profile"] == "sqlite_crud":
         return all(type(check.get("accepted_cases")) is int and check["accepted_cases"] == count
                    and check.get("cleanup") is True for check, count in zip(checks, task["required_case_counts"]))
+    if task["profile"] == "identity":
+        return (report.get("client_mode") == "real_https_protocol" and report.get("browser_verified") is False
+                and report.get("full_e1_acceptance") is False and report.get("cleanup") == "confirmed")
     return True
 
 
@@ -540,6 +649,8 @@ def check(run, allow_write):
     before = after = failure = None
     try:
         before = source_state(run, metadata)
+        if task["profile"] == "identity":
+            check_identity_fixtures(plan["identity_fixtures"])
         remaining = plan["actor"]["task_timeout_seconds"] - (begin["monotonic_ns"] - started["clock"]["monotonic_ns"]) / 1e9
         require(remaining > 0, "task time budget exhausted")
         results.append(execute(build_command(metadata, task), run, metadata,
@@ -549,10 +660,13 @@ def check(run, allow_write):
             if task["profile"] == "sqlite_crud":
                 command = [str(binary / "productivity-acceptance"), "--allow-write"]
             else:
+                prefix = "identity-" if task["profile"] == "identity" else "orders-"
                 command = [sys.executable, "-B", str(run / "evaluator" / task["acceptance"]),
                            "--workspace", str(run / "source" / task["workspace"]), "--kind", metadata["implementation"],
-                           "--binary", str(binary / ("orders-" + metadata["implementation"])),
+                           "--binary", str(binary / (prefix + metadata["implementation"])),
                            "--reports", str(run / "attempts" / f"{sequence:06}-service-reports"), "--allow-write"]
+                if task["profile"] == "identity":
+                    command += ["--fixture-manifest", str(run / "evaluator/identity-fixtures.json")]
             remaining = plan["actor"]["task_timeout_seconds"] - (time.monotonic_ns() - started["clock"]["monotonic_ns"]) / 1e9
             result = execute(command, run, metadata, f"{sequence:06}-acceptance", max(0, min(remaining, task["timeout_seconds"])))
             results.append(result)
@@ -561,6 +675,8 @@ def check(run, allow_write):
                     report = read_json(run / "attempts" / result["label"] / "stdout")
                 except (ValueError, OSError):
                     pass
+        if task["profile"] == "identity":
+            check_identity_fixtures(plan["identity_fixtures"])
         after = source_state(run, metadata)
     except Exception as error:
         failure = type(error).__name__
@@ -703,12 +819,16 @@ def report(plan_path):
                               "median_reduction_percent": statistics.median(reductions) if reductions else None,
                               "target_verdict": "unverified", "reason": "descriptive observations only; independent statistical and comparability review required"}
         groups[task] = {"arms": arms, "paired_descriptive": paired}
-    return {"protocol_version": 1, "plan_sha256": plan["sha256"], "condition": plan["condition"],
+    result = {"protocol_version": 1, "plan_sha256": plan["sha256"], "condition": plan["condition"],
             "evidence_kind": plan["actor"]["kind"], "comparison_lane": plan["comparison_lane"],
             "planned_attempts": len(results), "accepted_attempts": sum(result["accepted"] for result in results),
             "complete": all(result["outcome"] not in ("unfinished", "not_prepared") for result in results),
             "all_accepted": all(result["accepted"] for result in results),
             "results": results, "profiles": groups, "productivity_target_verdict": "unverified"}
+    if plan["actor"]["kind"] == "observational_agent":
+        result.update(evidence_qualification="observational_nonqualifying", qualifying_productivity_evidence=False,
+                      actor_unavailable_reasons=plan["actor"]["unavailable_reasons"])
+    return result
 
 
 def main():
@@ -724,6 +844,8 @@ def main():
     p.add_argument("--condition", choices=("cold", "warm"), required=True)
     p.add_argument("--baseline-implementation", choices=("axum", "apikit"), default="axum")
     p.add_argument("--candidate-implementation", choices=("axum", "apikit"), default="apikit")
+    p.add_argument("--task", action="append", help="select frozen task IDs; defaults remain the original two tasks")
+    p.add_argument("--identity-fixtures", type=Path, help="public artifact descriptor required only for the opt-in identity task")
     p = sub.add_parser("prepare")
     p.add_argument("--plan", type=Path, required=True)
     p.add_argument("--id", required=True)
@@ -745,7 +867,8 @@ def main():
     try:
         if args.command == "plan":
             value = create_plan(args.repo, args.baseline, args.candidate, args.output.resolve(), read_json(args.actor),
-                                args.trials, args.condition, args.baseline_implementation, args.candidate_implementation)
+                                args.trials, args.condition, args.baseline_implementation, args.candidate_implementation,
+                                args.task, read_json(args.identity_fixtures) if args.identity_fixtures else None)
             print(json.dumps({"plan": str(args.output.resolve() / "plan.json"), "planned_runs": len(value["runs"])}))
         elif args.command == "prepare":
             print(json.dumps({"run": str(prepare(args.plan, args.id))}))

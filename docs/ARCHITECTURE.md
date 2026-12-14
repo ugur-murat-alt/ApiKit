@@ -263,6 +263,26 @@ Core owns typed settings, safe secret references and the dependency-operation ma
 Core identity types carry exact issuer/subject, validated tenant, bounded role/permission claims and credential lifetime without HTTP or credential-verifier dependencies. Facade Authenticator verifies credentials under the same OperationContext; runtime discards earlier principal extensions, enforces declared Access and typed policies, calls the backward-compatible Authorizer hook if configured, and checks completion before handler dispatch. Public/legacy-only paths do not synthesize principals. API-key secrets use the existing provider contract; optional JWT uses jsonwebtoken/RustCrypto, and optional OIDC adds bounded request-owned managed HTTP discovery/key refresh with hard TTL/cooldown and no background worker. Object policies require authoritative application-loaded ResourceContext; route registration rejects object rules that cannot be evaluated before domain lookup.
 
 OpenAPI resolves the actual registered verifier and rejects incompatible credential declarations; a generic bearer declaration can resolve to the actual OIDC metadata. Fixed tenant identities stay private. Tower CORS is enabled only by explicit bounded allowlists and stays outside preflight dispatch; actual requests still follow the verified lifecycle. The same verified principal now supplies canonical traffic scope and redacted audit actor identity; cache/replay/304 stay behind authorization and delayed lifetime checks. See [AUTHENTICATION](AUTHENTICATION.md) and [ADR 0011](adr/0011-authentication-authorization.md) for consumer contracts, compatibility and limits.
+
+The E1 reference binds a session verifier through `Api::authenticator_resource`:
+offline checks validate its existing typed resource key, while startup binds that
+same managed Arc and checks scheme/CSRF/context capability before serving. A
+failure takes the ordinary awaited cleanup path. There is no second pool, global
+cell or lifecycle. An opt-in combined verification returns a principal and one
+sealed optional typed request payload; policy checks precede attachment.
+`AuthenticatedContext<T>` and `AuthenticatedRequest` read existing extensions
+without I/O, renewing no deadline and replacing no managed extension. Ordinary
+authenticators retain their existing path without that payload allocation.
+
+The same registry describes cookie security, required CSRF/header contracts,
+bodyless redirects and protocol transitions. A transition GET is excluded from
+generic read-only tools; a real isolated browser/provider driver owns its flow.
+Private/no-store finalization also covers failures and deadlines. The concrete
+14-operation [reference](../examples/identity-workflow/README.md) persists local
+session/membership authority in PostgreSQL, retains uncertain refresh outcomes
+and stages profile events in the existing outbox transaction. Its separate
+[acceptance record](E1-IDENTITY-EXECUTION.md) does not extend REST revocation claims
+to already-open streams or turn a startup JWKS snapshot into live key rotation.
 ## Observability, audit and outbound ownership (ADR 0013)
 
 Core owns typed metrics/trace/audit contracts without an HTTP dependency. The facade binds request metric handles during router construction, before resource I/O; request guards account exactly once through rejection, timeout or future drop. SQL helpers, CacheAside/HttpCache and ResilienceManager explicitly bind those observation handles; traffic uses static route/policy bindings and no identity labels. Prometheus is a read-only renderer; OpenTelemetry accepts application-owned native API meters/tracers. No exporter, background sampler or public diagnostics endpoint is installed.

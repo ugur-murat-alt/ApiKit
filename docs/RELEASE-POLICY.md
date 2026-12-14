@@ -23,8 +23,10 @@ and tests the new behavior and failures. Existing comparison jobs remain
 enabled against real bases. A future intentional breaking change needs a
 specific reviewed disposition and corresponding contract tests; blanket
 suppression, fabricated baselines or version bumps that hide diffs are invalid.
-This integration changes no public Rust signature or wire format and needs no
-such exception. Historical report fields keep their original meanings; new
+The main integration changed no public Rust signature or wire format. E1's
+subsequent cookie/redirect/context contract additions have a specific
+[change record](E1-API-CHANGES.md); its actual-base result and disposition remain
+separate from that historical integration. Historical report fields keep their original meanings; new
 incompatible machine formats require a distinct version. Unknown persistent
 business outcomes cannot be discarded as part of an API redesign.
 

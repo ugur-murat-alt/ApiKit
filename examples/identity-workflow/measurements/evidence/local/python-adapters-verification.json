@@ -1,0 +1,55 @@
+{
+  "schema": "apikit.identity.local-checks.v1",
+  "scope": "Python acceptance driver and existing/new benchmark adapters; not live browser or runtime acceptance",
+  "commands": [
+    {
+      "command": "python3 -m unittest discover -s examples/identity-workflow/scripts -p test_*.py -v",
+      "exit_code": 0,
+      "tests": 15,
+      "elapsed_seconds": 0.922
+    },
+    {
+      "command": "python3 -m unittest discover -s benchmarks -p test_*.py -q",
+      "exit_code": 0,
+      "tests": 95,
+      "elapsed_seconds": 3.033
+    },
+    {
+      "command": "git diff --check",
+      "exit_code": 0
+    }
+  ],
+  "source_hash_scope": "Post-command hashes; driver ownership handoff hash independently matched before recording. No full repository snapshot claim.",
+  "source_sha256": {
+    "benchmarks/build.py": "1290274e683b4cf16a21164ba77a53c3457c7390fa4e62effe8698fbdd8dfd7d",
+    "benchmarks/build_probe.py": "f1053c22831ad58801333b541ee631d575647913f55c369317eb4001e6cbc1cd",
+    "benchmarks/check_disabled_modules.py": "c2a0b01b183997afa0d36d59efb180a49a7711f3579eedf50f668904cc8c5edb",
+    "benchmarks/identity_build.py": "9f340cdcc412107a590180c85f780bf6689ad77c584ce99ac1848061c7053d75",
+    "benchmarks/identity_profile.py": "0b9f88f1a512ce31fee6df440ec5e68522cca108d0459827b50343a199bd7270",
+    "benchmarks/prepare_baseline.py": "3d17df944acca37ba3ef032208229391c047236da08ffd4a801337f4bf06fa3e",
+    "benchmarks/product_targets.py": "4e3d1452a940e1bf9296e6c4b250bd2740b99bd285e1269f46e241a759788068",
+    "benchmarks/profile_feature_idle.py": "ba90117c678acc2234cfbff599cc932405146bb696b8071abbce0746dacd3d3b",
+    "benchmarks/profile_http_allocations.py": "6400b26a26d2298535037dc6b7e6d245a47078de453d6e04b21a249e645bf6aa",
+    "benchmarks/profile_storage_allocations.py": "e9d589bc3a1ae57fe311ec073440cb48f5d9174676a21b35e11c9b17370149a6",
+    "benchmarks/run.py": "915f61a9f4c19688bd351de636215d13c6fed50c67ecb17db07312e56fbd5a85",
+    "benchmarks/run_module_probes.py": "8fb8e01b3a3f196cffd2cb3192fee9ca119beb0de583b3d20a4287e496c4efa0",
+    "benchmarks/run_outbox_probe.py": "486d8f5639d56876388368311df7ffbb98f5632a378a2ee9abc1e1eae3fbc0b7",
+    "benchmarks/test_failed_measurements.py": "95ce73bb80e7cf8a6fd076490ddd01a180c2d586a57c00af96a610f0629b5a5b",
+    "benchmarks/test_feature_evidence.py": "887fedd1f0a278ef176d9bf3dd4a029fdb1a5bff95ece136945a388a4d1b57ea",
+    "benchmarks/test_http_allocations.py": "3e00f57eb0d4328bdf54a1724f8f5da8843f408ea03a075f0ab2530be1ff081c",
+    "benchmarks/test_http_build.py": "c61d1389109dce469ffc6e8207025dfc4a5c481cfb5e734dd1a694ac54b1b783",
+    "benchmarks/test_identity_profile.py": "3558c1370a51e9c3cabc75d6b81484f8fbe3339eeabd102393f7d919f9b23ac6",
+    "benchmarks/test_measurements.py": "58e737e69062b4d0c554000505f0af2ae3f7b02294b3119445f2c5df099b1530",
+    "benchmarks/test_module_probes.py": "375eda0399e69f453cd1241d8065173308aacb34b17f5ff2c3fbbdb1ea4c8dac",
+    "benchmarks/test_outbox_probe.py": "3bad60cadc154bfc8f825c1653fcd88c66b9a87c24508280150f71209fd311e9",
+    "benchmarks/test_product_targets.py": "7023bf06578175b4649b03647da00fb7a74b46ed54663533c6770e655b676f55",
+    "examples/identity-workflow/scripts/acceptance.py": "962a2e34c63e6b1ac06567aece8798f35e76b58db4514647bcf5d53155ae785b",
+    "examples/identity-workflow/scripts/clients.py": "39310638b8541ade04705684f0171fbf78f6d2de37054e4fb9447a3a410bb310",
+    "examples/identity-workflow/scripts/fixture_support.py": "901710208836450215ea3ddae650cad00cc2241a93e18a84af122ad18eecea84",
+    "examples/identity-workflow/scripts/measure_code.py": "90690be8ae21419da424b48a4fdc55dd16c886e4be95093784450ca652e1b2f6",
+    "examples/identity-workflow/scripts/response_gate.py": "45fa3e037341216536b2198f813ce200c445abc1cc8e08b9cb652092cb646b82",
+    "examples/identity-workflow/scripts/run_acceptance.py": "b26345fc42e66023f58c2b9e91c19b0876498ffd4586717c6cf7045b23e118db",
+    "examples/identity-workflow/scripts/test_clients.py": "cef98974bf058524f9fab5b3ef410cc3db92b51a3ceb04d7e445084b02419ab2",
+    "examples/identity-workflow/scripts/test_response_gate.py": "72963380790f6c2ddd3938e019730aeb792781dcd9b323b18cb4315219846fb4"
+  }
+}

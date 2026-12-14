@@ -1,0 +1,69 @@
+{
+  "schema": "apikit.identity.source-scope.v1",
+  "applicable": true,
+  "primary_target_percent": 20,
+  "advanced_target_percent": 40,
+  "metric": "nonblank_noncomment_physical_source_lines",
+  "categories": {
+    "apikit_infrastructure": [
+      "apikit-app/src/*.rs"
+    ],
+    "axum_infrastructure": [
+      "axum-app/src/*.rs"
+    ],
+    "shared_infrastructure_counted_on_both_sides": [
+      "session/src/*.rs",
+      "session/migrations/*.sql",
+      "support/*.rs"
+    ],
+    "shared_business": [
+      "domain/src/*.rs",
+      "domain/migrations/*.sql"
+    ],
+    "apikit_configuration": [
+      "apikit-app/Cargo.toml"
+    ],
+    "axum_configuration": [
+      "axum-app/Cargo.toml"
+    ],
+    "shared_configuration_counted_on_both_sides": [
+      "Cargo.toml",
+      "session/Cargo.toml",
+      "domain/Cargo.toml"
+    ],
+    "verification_and_fixtures": [
+      "apikit-app/src/bin/*.rs",
+      "scripts/*.py",
+      "fixtures/*.json",
+      "sdk/rust/src/*.rs",
+      "sdk/typescript/*.ts"
+    ],
+    "sdk_verification_configuration": [
+      "sdk/rust/Cargo.toml",
+      "sdk/typescript/package.json",
+      "sdk/typescript/tsconfig.json"
+    ]
+  },
+  "counting_rules": [
+    "Reuse the repository's physical-source counter; compare equally rustfmt-formatted Rust.",
+    "Every authored session/provider/configuration bridge is counted on BOTH sides; it is not domain SQL.",
+    "A trailing cfg(test) module is separately reported as verification, not recurring runtime infrastructure.",
+    "Generated contracts and SDKs are separately verified and excluded from authored-source totals.",
+    "Framework, native libraries and generated dependency lockfiles are excluded symmetrically.",
+    "No productivity or acceptance claim follows from source arithmetic alone."
+  ],
+  "common_profile": [
+    "Fourteen HTTP identity operations with the same real provider and local authoritative memberships",
+    "RS256 OIDC code exchange with S256 PKCE and browser-bound one-time nonce/state",
+    "Protected server-side rotating session credentials, Secure HttpOnly host-only cookies and synchronizer CSRF",
+    "Durable refresh fencing, local revocation, tenant/object checks and bounded retention",
+    "A PostgreSQL profile/outbox transaction and fenced at-least-once idempotent receipt",
+    "16KiB request body, 64 in-flight operations, 128 connections and ten-second request deadline",
+    "Trusted TLS termination, bounded background tasks and resource shutdown"
+  ],
+  "additional_apikit_capabilities": [
+    "Canonical contract discovery, schema validation, CLI and generated SDK tools",
+    "Generic managed resource graph, operation budget and supervisor APIs"
+  ],
+  "acceptance": "reported_separately_in_docs/E1-IDENTITY-EXECUTION.md"
+}

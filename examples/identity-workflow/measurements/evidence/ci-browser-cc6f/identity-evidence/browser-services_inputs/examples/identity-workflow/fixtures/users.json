@@ -1,0 +1,32 @@
+[
+  {
+    "name": "a_admin",
+    "username": "tenant-a-admin",
+    "provider_id": "00000000-0000-4000-8000-000000000001",
+    "user_id": "10000000-0000-4000-8000-000000000001",
+    "tenant_id": "tenant-a",
+    "display_name": "Tenant A Administrator",
+    "email": "tenant-a-admin@example.invalid",
+    "permissions": ["directory:read"]
+  },
+  {
+    "name": "a_reader",
+    "username": "tenant-a-reader",
+    "provider_id": "00000000-0000-4000-8000-000000000002",
+    "user_id": "10000000-0000-4000-8000-000000000002",
+    "tenant_id": "tenant-a",
+    "display_name": "Tenant A Reader",
+    "email": "tenant-a-reader@example.invalid",
+    "permissions": []
+  },
+  {
+    "name": "b_admin",
+    "username": "tenant-b-admin",
+    "provider_id": "00000000-0000-4000-8000-000000000003",
+    "user_id": "10000000-0000-4000-8000-000000000003",
+    "tenant_id": "tenant-b",
+    "display_name": "Tenant B Administrator",
+    "email": "tenant-b-admin@example.invalid",
+    "permissions": ["directory:read"]
+  }
+]

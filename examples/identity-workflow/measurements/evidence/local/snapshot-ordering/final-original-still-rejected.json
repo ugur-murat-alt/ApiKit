@@ -1,0 +1,25 @@
+{
+  "name": "final-original-still-rejected",
+  "argv": [
+    "/workspace/scratch/e1880d153b71/target-identity/debug/identity-apikit",
+    "contract",
+    "snapshot",
+    "--output",
+    "/workspace/scratch/e1880d153b71/analysis/identity-snapshot-9de8/committed-original.json",
+    "--check",
+    "--json"
+  ],
+  "started_at_utc": "2026-12-13T22:28:30.587048+00:00",
+  "finished_at_utc": "2026-12-13T22:28:30.694905+00:00",
+  "exit_code": 1,
+  "stdout": {
+    "bytes": 315082,
+    "command": "contract.snapshot",
+    "exit_code": 1,
+    "mode": "check",
+    "ok": false,
+    "report_version": 1,
+    "unchanged": false
+  },
+  "stderr": ""
+}

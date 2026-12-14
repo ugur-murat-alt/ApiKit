@@ -1,0 +1,23 @@
+[package]
+name = "identity-apikit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+default-run = "identity-apikit"
+
+[dependencies]
+identity-domain.workspace = true
+identity-session.workspace = true
+apikit = { path = "../../../crates/apikit", features = ["macros", "schema-validation", "postgres", "outbox-postgres", "events", "jobs"] }
+apikit-cli = { path = "../../../crates/apikit-cli", features = ["outbox-postgres"] }
+async-trait = "0.1"
+axum.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+schemars.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+uuid.workspace = true
+tokio-util.workspace = true

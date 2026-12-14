@@ -13,7 +13,7 @@ use apikit::{
     },
     core::{CancellationToken, OperationContext, OperationError},
     secrets::{SecretError, SecretProvider, SecretRef, SecretValue},
-    Access, Api, Endpoint, HttpMethod,
+    Access, Api, AuthenticatedRequest, Endpoint, HttpMethod, TraceContext,
 };
 use async_trait::async_trait;
 use std::{
@@ -99,11 +99,17 @@ async fn real_runtime_installs_only_server_assigned_identity_and_denies_bad_keys
                 Access::Permission("records:read".into()),
                 200,
             ),
-            |Extension(principal): Extension<PrincipalContext>| async move {
+            |request: AuthenticatedRequest,
+             Extension(operation): Extension<OperationContext>,
+             Extension(trace): Extension<TraceContext>| async move {
+                assert_eq!(request.operation.deadline(), operation.deadline());
+                assert_eq!(request.operation.trace_context(), Some(&trace));
+                assert_eq!(request.trace, trace);
+                assert!(request.operation.check().is_ok());
                 format!(
                     "{}:{}",
-                    principal.subject().as_str(),
-                    principal.tenant().unwrap().as_str()
+                    request.principal.subject().as_str(),
+                    request.principal.tenant().unwrap().as_str()
                 )
             },
         )
@@ -159,6 +165,92 @@ async fn real_runtime_installs_only_server_assigned_identity_and_denies_bad_keys
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     drop(response);
     running.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn managed_context_on_public_route_fails_closed() {
+    let provider = Arc::new(Provider::default());
+    provider.put("SERVICE", OLD_KEY);
+    let verifier = ApiKeyAuthenticator::new(
+        "x-api-key",
+        provider,
+        vec![record("test:SERVICE", principal(None))],
+    )
+    .unwrap();
+    let running = Api::new("public context")
+        .authenticator(verifier)
+        .route(
+            Endpoint::new(HttpMethod::Get, "/public", Access::Public, 200),
+            |_: AuthenticatedRequest| async { "unexpected context" },
+        )
+        .build()
+        .await
+        .unwrap();
+    let mut input = Request::builder()
+        .uri("/public")
+        .header("x-api-key", OLD_KEY)
+        .body(Body::empty())
+        .unwrap();
+    input.extensions_mut().insert(principal(None));
+    let response = running.router().oneshot(input).await.unwrap();
+    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    drop(response);
+    running.shutdown().await.unwrap();
+}
+
+#[cfg(feature = "macros")]
+#[apikit::endpoint(method = GET, path = "/context", access = authenticated, api_key = "x-api-key",
+    status = 200, operation_id = "managedContext", summary = "Read verified identity", errors(401, 403))]
+async fn macro_context(request: AuthenticatedRequest) -> String {
+    request.principal.subject().as_str().to_owned()
+}
+
+#[cfg(feature = "macros")]
+#[tokio::test]
+async fn context_macro_and_builder_use_the_same_contract_and_real_verifier() {
+    use apikit::{auth::AuthorizationPolicy, RoutePolicy};
+
+    let app = || {
+        let provider = Arc::new(Provider::default());
+        provider.put("SERVICE", OLD_KEY);
+        let verifier = ApiKeyAuthenticator::new(
+            "x-api-key",
+            provider,
+            vec![record("test:SERVICE", principal(None))],
+        )
+        .unwrap();
+        Api::new("context contract").authenticator(verifier)
+    };
+    let policy =
+        RoutePolicy::new().authorization(AuthorizationPolicy::authenticated().require_tenant());
+    let builder = app().route_with_policy(macro_context::metadata(), &policy, macro_context);
+    let generated = macro_context::register_with_policy(app(), &policy);
+    assert_eq!(builder.openapi().unwrap(), generated.openapi().unwrap());
+    for api in [builder, generated] {
+        let running = api.build().await.unwrap();
+        for (credential, status) in [
+            (OLD_KEY, StatusCode::OK),
+            (NEW_KEY, StatusCode::UNAUTHORIZED),
+        ] {
+            let response = running
+                .router()
+                .oneshot(
+                    Request::builder()
+                        .uri("/context")
+                        .header("x-api-key", credential)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), status);
+            let body = to_bytes(response.into_body(), 4096).await.unwrap();
+            if status == StatusCode::OK {
+                assert_eq!(body.as_ref(), b"service-a");
+            }
+        }
+        running.shutdown().await.unwrap();
+    }
 }
 
 #[tokio::test]

@@ -1,0 +1,1087 @@
+{
+  "schema_version": 1,
+  "kind": "public-e1-identity-runtime-evidence",
+  "complete": true,
+  "created_at_utc": "2026-12-13T22:56:11.895549+00:00",
+  "measurement_contract": "e1-owned-https-pg-identity-v1",
+  "build_revision": "85ed6909705422286b8a18424e2763ec79aa316f",
+  "final_observed_git_head": "cc6f7e686b942433a16b107690a99e020052b9e3",
+  "source_input_drift": false,
+  "timed_successes": 57038,
+  "timed_failures": 0,
+  "raw_warmup_and_timed_phase_count": 24,
+  "lossless_gzip_envelopes": 24,
+  "binary_sha256": {
+    "apikit": "6b312be93ad3e6b5b695cf5da7aa0da735f886337302f93cc627abb43ba98c01",
+    "axum": "aac724c00df422325d3ed4266956b32b6ba9651b2139d56c5093e6d4a43a7964",
+    "fixture": "16ad651f4d43be48975c6fb132e330453b6f1c88c9859c66cec2415b8e40a2dd"
+  },
+  "full_e1_acceptance": false,
+  "browser_verified": false,
+  "unmeasured": {
+    "allocation_counts": null,
+    "whole_service_cpu_rss": null
+  },
+  "secrets_scan": {
+    "machine_evidence_files_checked": 116,
+    "credential_field_or_JWT_or_private_key_match": false,
+    "scope": "Known credential field names and token/private-key shapes in machine evidence; public source snapshots are declared repository inputs."
+  },
+  "excluded": [
+    "preserved executable binaries",
+    "Cargo caches and build trees",
+    "private provider/database/configuration/certificate-key trees"
+  ],
+  "entries": [
+    {
+      "path": "build/build.json",
+      "original_sha256": "3c0a71006e2bd2e5ec32d84c2312ec89afd3451ea7b16ac04db56077df044f1b",
+      "sha256": "3c0a71006e2bd2e5ec32d84c2312ec89afd3451ea7b16ac04db56077df044f1b",
+      "bytes": 76718,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "build/build-attempt.json",
+      "original_sha256": "3c0a71006e2bd2e5ec32d84c2312ec89afd3451ea7b16ac04db56077df044f1b",
+      "sha256": "3c0a71006e2bd2e5ec32d84c2312ec89afd3451ea7b16ac04db56077df044f1b",
+      "bytes": 76718,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "build/build.log",
+      "original_sha256": "5fecbea0cabfddc81f7618cee6e4f673c46c57263e4752514591e8537fbf7d0a",
+      "sha256": "5fecbea0cabfddc81f7618cee6e4f673c46c57263e4752514591e8537fbf7d0a",
+      "bytes": 11297,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "build/cargo-artifacts.jsonl",
+      "original_sha256": "5554d6d2aa5ee03175b82c1a24df38057fbdd5090d035d6fc3e1b155b3b8b100",
+      "sha256": "5554d6d2aa5ee03175b82c1a24df38057fbdd5090d035d6fc3e1b155b3b8b100",
+      "bytes": 515871,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "build/cargo-metadata.json",
+      "original_sha256": "ffc9c61313992d8754844587a4f5399b41648600f97ae559aecf39db354fd6de",
+      "sha256": "ffc9c61313992d8754844587a4f5399b41648600f97ae559aecf39db354fd6de",
+      "bytes": 29959,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "build/Cargo.lock",
+      "original_sha256": "69f4bad2dd5337aba89dfe7d859768698d61890dcb5036226886719bc25b0316",
+      "sha256": "69f4bad2dd5337aba89dfe7d859768698d61890dcb5036226886719bc25b0316",
+      "bytes": 104477,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "build/cargo-timing.html",
+      "original_sha256": "8c7241d95ccffe220af835e8e56d253445469252e3ec0b5457c7f65b01733920",
+      "sha256": "8c7241d95ccffe220af835e8e56d253445469252e3ec0b5457c7f65b01733920",
+      "bytes": 513722,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "build/apikit-dependencies.txt",
+      "original_sha256": "87c946127a8b6ee71a5ae090cfe4174dd530a426a86340879143c556ad34d9db",
+      "sha256": "87c946127a8b6ee71a5ae090cfe4174dd530a426a86340879143c556ad34d9db",
+      "bytes": 57859,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "build/apikit-features.txt",
+      "original_sha256": "bdaca420bb1e5b2f4520da16f23943feb49f3f5b8dec00496a740e16277333dd",
+      "sha256": "bdaca420bb1e5b2f4520da16f23943feb49f3f5b8dec00496a740e16277333dd",
+      "bytes": 227175,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "build/axum-dependencies.txt",
+      "original_sha256": "cc790e5387d58a909beb0e5f883d83e73c857d352e6d3966d23a02a0752631d6",
+      "sha256": "cc790e5387d58a909beb0e5f883d83e73c857d352e6d3966d23a02a0752631d6",
+      "bytes": 48801,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "build/axum-features.txt",
+      "original_sha256": "ac1710535864f1cfe7aa51652f3a5c5ecb83ee8c838b1919cf1f300cafbc22a6",
+      "sha256": "ac1710535864f1cfe7aa51652f3a5c5ecb83ee8c838b1919cf1f300cafbc22a6",
+      "bytes": 183371,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "build/offline-contract.json",
+      "original_sha256": "ef7e84431b4fe178c0fa480d541bca9e12e9b0f5e9831b554ec1a15ab49f6613",
+      "sha256": "ef7e84431b4fe178c0fa480d541bca9e12e9b0f5e9831b554ec1a15ab49f6613",
+      "bytes": 1113,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "build/offline-contract.stdout.json",
+      "original_sha256": "8f981b0e7d74bf994727ae9c37549190937f0cfc1838f526cb18f367f3353a7c",
+      "sha256": "8f981b0e7d74bf994727ae9c37549190937f0cfc1838f526cb18f367f3353a7c",
+      "bytes": 122,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "build/offline-contract.stderr.log",
+      "original_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "build/cache-cleanup.json",
+      "original_sha256": "3787801a59fa727aeea23aa2547816bd993d59ecb82219a3cf7b616c0578509d",
+      "sha256": "3787801a59fa727aeea23aa2547816bd993d59ecb82219a3cf7b616c0578509d",
+      "bytes": 1128,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/apikit_t0/timed/attempt.json",
+      "original_sha256": "86c2f61f4d53c82853ceb3c60dde17e5b7209c300b6e8cebdb839c1dce6f1708",
+      "sha256": "86c2f61f4d53c82853ceb3c60dde17e5b7209c300b6e8cebdb839c1dce6f1708",
+      "bytes": 4105,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/apikit_t0/timed/latencies-ns.json.gz.base64.json",
+      "original_sha256": "4282002f91520d0cbb5b370c985b586b58521a96f9b9b4d24e46e2bc9f305380",
+      "sha256": "d015fcac462da780c07ba149d64bdfa4bd570aa89a31d764d02f5bd4e2281e0f",
+      "bytes": 23049,
+      "redactions": [],
+      "encoding": "lossless-base64-envelope"
+    },
+    {
+      "path": "runtime/apikit_t0/timed/process-samples.json",
+      "original_sha256": "e43ecfdc12316dcf132ceca0e83489ad521fe4d22fb1a39f72aeca0776a4a1f7",
+      "sha256": "e43ecfdc12316dcf132ceca0e83489ad521fe4d22fb1a39f72aeca0776a4a1f7",
+      "bytes": 12157,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/apikit_t0/timed/result.json",
+      "original_sha256": "22c808f9ff7ee30b012d24c3b4b81df200e27273745d724bbd0de1355c710633",
+      "sha256": "22c808f9ff7ee30b012d24c3b4b81df200e27273745d724bbd0de1355c710633",
+      "bytes": 3877,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/apikit_t0/warmup/attempt.json",
+      "original_sha256": "ab231499b569f603c03d953f8fae095c92b903c4dd59cdc07692114cf19dbf61",
+      "sha256": "ab231499b569f603c03d953f8fae095c92b903c4dd59cdc07692114cf19dbf61",
+      "bytes": 4116,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/apikit_t0/warmup/latencies-ns.json.gz.base64.json",
+      "original_sha256": "a4ec3181cc5598e514ce9ba876b6c3136f252c3346a6d45f50f69aec677603e8",
+      "sha256": "d074a27931d0b4300ae93f2ce3dec37232e1cb3f5ee69937c97504d9cdfd38b6",
+      "bytes": 8305,
+      "redactions": [],
+      "encoding": "lossless-base64-envelope"
+    },
+    {
+      "path": "runtime/apikit_t0/warmup/process-samples.json",
+      "original_sha256": "9e4610cabe8320c5efdd9a995ec9148754c0266b49ca29da6bff31ed247ff9a7",
+      "sha256": "9e4610cabe8320c5efdd9a995ec9148754c0266b49ca29da6bff31ed247ff9a7",
+      "bytes": 4203,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/apikit_t0/warmup/result.json",
+      "original_sha256": "638ee111bee31516b907782ecb7c5d46ed3eb4425d9cbdb46dca8be27a5915b5",
+      "sha256": "638ee111bee31516b907782ecb7c5d46ed3eb4425d9cbdb46dca8be27a5915b5",
+      "bytes": 3881,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/apikit_t1/timed/attempt.json",
+      "original_sha256": "20830dd77d7ed0832acc162483c40d7d31a7100e2bfcf763ae2d2f2ff2a52753",
+      "sha256": "20830dd77d7ed0832acc162483c40d7d31a7100e2bfcf763ae2d2f2ff2a52753",
+      "bytes": 4105,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/apikit_t1/timed/latencies-ns.json.gz.base64.json",
+      "original_sha256": "62846b020c6109beb26196183a81fbba789e9372e16bc9167d6c76b7ac27aba2",
+      "sha256": "b329c8a532cee128702cf3a2fe300151500e68211973aa6def3eb14d9f90e5f2",
+      "bytes": 24225,
+      "redactions": [],
+      "encoding": "lossless-base64-envelope"
+    },
+    {
+      "path": "runtime/apikit_t1/timed/process-samples.json",
+      "original_sha256": "18ff5801bcf686f78d69333887622aed4889a3d4cb205476f344fd891fe24d99",
+      "sha256": "18ff5801bcf686f78d69333887622aed4889a3d4cb205476f344fd891fe24d99",
+      "bytes": 11958,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/apikit_t1/timed/result.json",
+      "original_sha256": "0387fea2e9d6178989257153edc7a1d4381b21e4e4a1d933fd5c80ef595496cb",
+      "sha256": "0387fea2e9d6178989257153edc7a1d4381b21e4e4a1d933fd5c80ef595496cb",
+      "bytes": 3892,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/apikit_t1/warmup/attempt.json",
+      "original_sha256": "7a839d6646c24b7672365b929a8b32ebaa51e5c6c8041f011e9999d34cff1cab",
+      "sha256": "7a839d6646c24b7672365b929a8b32ebaa51e5c6c8041f011e9999d34cff1cab",
+      "bytes": 4107,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/apikit_t1/warmup/latencies-ns.json.gz.base64.json",
+      "original_sha256": "9856999c80c27f630ce670b65db1e133883a08fd5a7470712d1f29af94fe0465",
+      "sha256": "f1e5c5be9aa6fd7bdb0a122e696636c6db66931c28ed49c6379dc4d2fb993189",
+      "bytes": 8697,
+      "redactions": [],
+      "encoding": "lossless-base64-envelope"
+    },
+    {
+      "path": "runtime/apikit_t1/warmup/process-samples.json",
+      "original_sha256": "7676080388de3c2e1138449f71652efd924e4f1eb6c8c648f9d02cae483d0441",
+      "sha256": "7676080388de3c2e1138449f71652efd924e4f1eb6c8c648f9d02cae483d0441",
+      "bytes": 4207,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/apikit_t1/warmup/result.json",
+      "original_sha256": "49a0007d8f8bc423a0ff7cbe97ddb9572cedd35bc5e4c4e90e49ba544d4f1e60",
+      "sha256": "49a0007d8f8bc423a0ff7cbe97ddb9572cedd35bc5e4c4e90e49ba544d4f1e60",
+      "bytes": 3886,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/apikit_t2/timed/attempt.json",
+      "original_sha256": "9cb3ea28ae4cfb4c2394e89907399720dd6d5b991a64d5d31e949f1ca82d3de2",
+      "sha256": "9cb3ea28ae4cfb4c2394e89907399720dd6d5b991a64d5d31e949f1ca82d3de2",
+      "bytes": 4111,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/apikit_t2/timed/latencies-ns.json.gz.base64.json",
+      "original_sha256": "f0c47750612838f986a6cde3f2a43303e73aed30947ec54ad2d174a8c631217a",
+      "sha256": "8c164003fe2b9b409b6d8251e262bbdc112f3efd8aad33e297794fa15330c644",
+      "bytes": 23897,
+      "redactions": [],
+      "encoding": "lossless-base64-envelope"
+    },
+    {
+      "path": "runtime/apikit_t2/timed/process-samples.json",
+      "original_sha256": "6008793566074b981467e6791d611ef8e82a342eadddd04f981fcb3f5ce323aa",
+      "sha256": "6008793566074b981467e6791d611ef8e82a342eadddd04f981fcb3f5ce323aa",
+      "bytes": 12153,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/apikit_t2/timed/result.json",
+      "original_sha256": "bdb028783a0498a7fe30d89ca1900f1b082bcb9383986c9f22a4a72851aca4bd",
+      "sha256": "bdb028783a0498a7fe30d89ca1900f1b082bcb9383986c9f22a4a72851aca4bd",
+      "bytes": 3897,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/apikit_t2/warmup/attempt.json",
+      "original_sha256": "041593420ae78124ce648cd8bb465f293c52c0631bda23fd9a0d9a1efc5d6557",
+      "sha256": "041593420ae78124ce648cd8bb465f293c52c0631bda23fd9a0d9a1efc5d6557",
+      "bytes": 4103,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/apikit_t2/warmup/latencies-ns.json.gz.base64.json",
+      "original_sha256": "8cbb88d3d31459b9b4f5efb99155d135df2f8e7e7fe252e3ac982ff495aad092",
+      "sha256": "98ce993fd395e1c9a174c9b37bca1f76eae7e434249b60ddcc427f389c19ca80",
+      "bytes": 7989,
+      "redactions": [],
+      "encoding": "lossless-base64-envelope"
+    },
+    {
+      "path": "runtime/apikit_t2/warmup/process-samples.json",
+      "original_sha256": "485046ac160d904154af3e96e4d1af60874f3211315c18a533cf54b98d3f3dce",
+      "sha256": "485046ac160d904154af3e96e4d1af60874f3211315c18a533cf54b98d3f3dce",
+      "bytes": 4206,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/apikit_t2/warmup/result.json",
+      "original_sha256": "90403a49b641e27da7142fa524b38fa1061ab40d02d847d59ff003211b16f9e9",
+      "sha256": "90403a49b641e27da7142fa524b38fa1061ab40d02d847d59ff003211b16f9e9",
+      "bytes": 3880,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/apikit_t3/timed/attempt.json",
+      "original_sha256": "e85cc2cc5a8b940f3e6a5bfb2065c2f07dbaeccfbb83f5142e7cdc825ad446b6",
+      "sha256": "e85cc2cc5a8b940f3e6a5bfb2065c2f07dbaeccfbb83f5142e7cdc825ad446b6",
+      "bytes": 4100,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/apikit_t3/timed/latencies-ns.json.gz.base64.json",
+      "original_sha256": "0d3de05bf167c4d40aee13e48437109aaceccf00feaf073b58eee080a78538ad",
+      "sha256": "e8da48e227aa4a3e36aaa377fd4fc7c45e363f548426b9a3bd5952017c17ffa6",
+      "bytes": 23605,
+      "redactions": [],
+      "encoding": "lossless-base64-envelope"
+    },
+    {
+      "path": "runtime/apikit_t3/timed/process-samples.json",
+      "original_sha256": "c3bcf8c617d641120ae67d689252e69d6c395fb109e6252f4784989672caf885",
+      "sha256": "c3bcf8c617d641120ae67d689252e69d6c395fb109e6252f4784989672caf885",
+      "bytes": 12252,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/apikit_t3/timed/result.json",
+      "original_sha256": "bd189435f8dfb5723a600a471e6522e0f4fe968e5f148a5fc7b045d370317974",
+      "sha256": "bd189435f8dfb5723a600a471e6522e0f4fe968e5f148a5fc7b045d370317974",
+      "bytes": 3892,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/apikit_t3/warmup/attempt.json",
+      "original_sha256": "e15e540a555306596a1f219bd250951d82f87d4a950f30a9d6ee548410fc5a93",
+      "sha256": "e15e540a555306596a1f219bd250951d82f87d4a950f30a9d6ee548410fc5a93",
+      "bytes": 4105,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/apikit_t3/warmup/latencies-ns.json.gz.base64.json",
+      "original_sha256": "d2fc87cb4f445dec9c96d40959b5a6c71fb77df10059d35b13af37a322fa19fb",
+      "sha256": "ea5cfb9aaee7485e045f461b0424da5b87f4681744e74902e9b5a50dfc3b358e",
+      "bytes": 9045,
+      "redactions": [],
+      "encoding": "lossless-base64-envelope"
+    },
+    {
+      "path": "runtime/apikit_t3/warmup/process-samples.json",
+      "original_sha256": "18944e372e60dbdeec814cfe848b80a36b09034c17671203ab1026c4ae867c68",
+      "sha256": "18944e372e60dbdeec814cfe848b80a36b09034c17671203ab1026c4ae867c68",
+      "bytes": 4212,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/apikit_t3/warmup/result.json",
+      "original_sha256": "c45067cfc4b7134b21bef50466375438044fe85911754694e2c574cc953eee95",
+      "sha256": "c45067cfc4b7134b21bef50466375438044fe85911754694e2c574cc953eee95",
+      "bytes": 3874,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/apikit_t4/timed/attempt.json",
+      "original_sha256": "13443e99a9fec6513581cb1eb625f3c7e7799968e31534fbf39cd35afbf1d640",
+      "sha256": "13443e99a9fec6513581cb1eb625f3c7e7799968e31534fbf39cd35afbf1d640",
+      "bytes": 4104,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/apikit_t4/timed/latencies-ns.json.gz.base64.json",
+      "original_sha256": "a144bf2b3002e73b782ba7bc2ce0c1ae92852afab067093046e034890f6c85c8",
+      "sha256": "caa81afc8a3de4a296661409a5d10c09119ed0eb7e604aad95a99d12d4dc0cf3",
+      "bytes": 24833,
+      "redactions": [],
+      "encoding": "lossless-base64-envelope"
+    },
+    {
+      "path": "runtime/apikit_t4/timed/process-samples.json",
+      "original_sha256": "521bca31d42ab1b63cab6841dc312f9ed1c8ef29b840921e4b5ecbad235da46a",
+      "sha256": "521bca31d42ab1b63cab6841dc312f9ed1c8ef29b840921e4b5ecbad235da46a",
+      "bytes": 12155,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/apikit_t4/timed/result.json",
+      "original_sha256": "0e854f33f6aa586bee2d7efbadf4d62a91b2e56a334948ce60085ce135b4e123",
+      "sha256": "0e854f33f6aa586bee2d7efbadf4d62a91b2e56a334948ce60085ce135b4e123",
+      "bytes": 3889,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/apikit_t4/warmup/attempt.json",
+      "original_sha256": "f668d7a5e18ae0015bcb088f985868f1e67526b69d8286be2e49ab412776e143",
+      "sha256": "f668d7a5e18ae0015bcb088f985868f1e67526b69d8286be2e49ab412776e143",
+      "bytes": 4097,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/apikit_t4/warmup/latencies-ns.json.gz.base64.json",
+      "original_sha256": "e8a74ff46d633272ee8cc4e1818cdad48cc12f2552870149bc168a7bbb27a9d1",
+      "sha256": "e503b93572672ae141e8d5de0ca8c2fda16eb0a14defe17ee73aab00dede7f08",
+      "bytes": 8845,
+      "redactions": [],
+      "encoding": "lossless-base64-envelope"
+    },
+    {
+      "path": "runtime/apikit_t4/warmup/process-samples.json",
+      "original_sha256": "44921f93f36f826c4ad93aaa886291a0fc0b95ab8446fb33b581c431f49c5446",
+      "sha256": "44921f93f36f826c4ad93aaa886291a0fc0b95ab8446fb33b581c431f49c5446",
+      "bytes": 4206,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/apikit_t4/warmup/result.json",
+      "original_sha256": "09659928577caf9d388f065286e6d02b61ec860e9c04c6bcb58ef98eb1f49f07",
+      "sha256": "09659928577caf9d388f065286e6d02b61ec860e9c04c6bcb58ef98eb1f49f07",
+      "bytes": 3874,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/apikit_t5/timed/attempt.json",
+      "original_sha256": "3df5a2362f249aa002e36c604d679c3538239cf4a884b182e80e3141eeb50ae5",
+      "sha256": "3df5a2362f249aa002e36c604d679c3538239cf4a884b182e80e3141eeb50ae5",
+      "bytes": 4101,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/apikit_t5/timed/latencies-ns.json.gz.base64.json",
+      "original_sha256": "fd91d56fdec6b1d7169b49c069650ed5861411143e6e22b1553c98ee2df4d081",
+      "sha256": "afee88e703e7c65f7082776e36bb47b498bfdb95fea0b9ff765df51e40977dd7",
+      "bytes": 26737,
+      "redactions": [],
+      "encoding": "lossless-base64-envelope"
+    },
+    {
+      "path": "runtime/apikit_t5/timed/process-samples.json",
+      "original_sha256": "1aca3940f917e7e717d33d9d56c538374323050f2c0c0c8c42a1243fbf0f5891",
+      "sha256": "1aca3940f917e7e717d33d9d56c538374323050f2c0c0c8c42a1243fbf0f5891",
+      "bytes": 12360,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/apikit_t5/timed/result.json",
+      "original_sha256": "e4810b68ef7752a9c1e0e46f6bb0ba3fa948e53182809c2f27b822b24a053830",
+      "sha256": "e4810b68ef7752a9c1e0e46f6bb0ba3fa948e53182809c2f27b822b24a053830",
+      "bytes": 3875,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/apikit_t5/warmup/attempt.json",
+      "original_sha256": "ca4a85f4d33b3c05feeca8f44cf23b3ef4ac22c602aea500277b4eebd9124dc6",
+      "sha256": "ca4a85f4d33b3c05feeca8f44cf23b3ef4ac22c602aea500277b4eebd9124dc6",
+      "bytes": 4115,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/apikit_t5/warmup/latencies-ns.json.gz.base64.json",
+      "original_sha256": "f93379c4198cd010b9f1141ab0cd8006a6c440e688e2bc431e9c615b8ceebe66",
+      "sha256": "7aaf2a8d4dc0ed54a8ddd4ca384fbbe051302fec2da0d2dfd63a1bd792642d8c",
+      "bytes": 7965,
+      "redactions": [],
+      "encoding": "lossless-base64-envelope"
+    },
+    {
+      "path": "runtime/apikit_t5/warmup/process-samples.json",
+      "original_sha256": "f12c483c5b94fc6aa87416b7fc0d5bbf4dfb65abba3d4c02e4df197eb7b6a9ff",
+      "sha256": "f12c483c5b94fc6aa87416b7fc0d5bbf4dfb65abba3d4c02e4df197eb7b6a9ff",
+      "bytes": 3997,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/apikit_t5/warmup/result.json",
+      "original_sha256": "2fc2b9d65a8846b3c43c8353adeec8fca19bc7680201f512f54a9c48683a2501",
+      "sha256": "2fc2b9d65a8846b3c43c8353adeec8fca19bc7680201f512f54a9c48683a2501",
+      "bytes": 3883,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/artifact-integrity.json",
+      "original_sha256": "8e26e163a80fa32769b2cd0fcb033f8e2980a0416ebaa5cfb4b234c7c0fa7e64",
+      "sha256": "8e26e163a80fa32769b2cd0fcb033f8e2980a0416ebaa5cfb4b234c7c0fa7e64",
+      "bytes": 20759,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/axum_t0/timed/attempt.json",
+      "original_sha256": "d782d9d8306001540d1893a947ca4767026ade3da5b4a5ac324307f1e8ad935e",
+      "sha256": "d782d9d8306001540d1893a947ca4767026ade3da5b4a5ac324307f1e8ad935e",
+      "bytes": 4092,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/axum_t0/timed/latencies-ns.json.gz.base64.json",
+      "original_sha256": "323791aceca90a3ed40c6fef313fdc862d9cb69c9e77d9cf6e18f68316173932",
+      "sha256": "b3d453adf47d2f3fffd5b30988c7a64eecde60ea006d16eabecc0d990523ccab",
+      "bytes": 27063,
+      "redactions": [],
+      "encoding": "lossless-base64-envelope"
+    },
+    {
+      "path": "runtime/axum_t0/timed/process-samples.json",
+      "original_sha256": "2a47dff042b41b72cae876c75e4e565bdac71c2643f799c7a34053b861d48dd4",
+      "sha256": "2a47dff042b41b72cae876c75e4e565bdac71c2643f799c7a34053b861d48dd4",
+      "bytes": 12259,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/axum_t0/timed/result.json",
+      "original_sha256": "88c1892bf1346d3ee18c982c5ebcc10b97fcf20d843f80b3e5d133f86740ed39",
+      "sha256": "88c1892bf1346d3ee18c982c5ebcc10b97fcf20d843f80b3e5d133f86740ed39",
+      "bytes": 3860,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/axum_t0/warmup/attempt.json",
+      "original_sha256": "e5922065bd40f04b8ac283fd5881b2f0a673d869e60d9a33928a51bcdd5d9a39",
+      "sha256": "e5922065bd40f04b8ac283fd5881b2f0a673d869e60d9a33928a51bcdd5d9a39",
+      "bytes": 4080,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/axum_t0/warmup/latencies-ns.json.gz.base64.json",
+      "original_sha256": "2425de3bc0d51be35a489ee5b26b3c7db68d7084e3e699ef2eaf03f3cea07613",
+      "sha256": "860af006a50f01a1980b256390c6217af81a90c56bb810b4781ec077d0091822",
+      "bytes": 8111,
+      "redactions": [],
+      "encoding": "lossless-base64-envelope"
+    },
+    {
+      "path": "runtime/axum_t0/warmup/process-samples.json",
+      "original_sha256": "4671f1fbc63b097ea138b0e19f1b9228dc9efccf370caa9ef5569119ecec1930",
+      "sha256": "4671f1fbc63b097ea138b0e19f1b9228dc9efccf370caa9ef5569119ecec1930",
+      "bytes": 4095,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/axum_t0/warmup/result.json",
+      "original_sha256": "6608c510e2cea8da0c4fb8c193dd96f368d7c61ba70cdf907b7a54ac992e911c",
+      "sha256": "6608c510e2cea8da0c4fb8c193dd96f368d7c61ba70cdf907b7a54ac992e911c",
+      "bytes": 3856,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/axum_t1/timed/attempt.json",
+      "original_sha256": "2fcfd956ae6d08aa9faec519893646c0ccb167a77ae44dcd2ad3865349ce05e6",
+      "sha256": "2fcfd956ae6d08aa9faec519893646c0ccb167a77ae44dcd2ad3865349ce05e6",
+      "bytes": 4086,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/axum_t1/timed/latencies-ns.json.gz.base64.json",
+      "original_sha256": "93efe71e39d967b9191a2a264197ddcaf7572c7e6420a778e8875d1265c4499f",
+      "sha256": "9aaed8b4f39f29348eaa8f0128eaaac2a43821116e4cf03c5a97eefe096cbea3",
+      "bytes": 25687,
+      "redactions": [],
+      "encoding": "lossless-base64-envelope"
+    },
+    {
+      "path": "runtime/axum_t1/timed/process-samples.json",
+      "original_sha256": "aaf6c5936423671e3044b7b6c457a17a78c1a9c7674b409e7717dbef27d92b60",
+      "sha256": "aaf6c5936423671e3044b7b6c457a17a78c1a9c7674b409e7717dbef27d92b60",
+      "bytes": 12253,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/axum_t1/timed/result.json",
+      "original_sha256": "8790e396a012854ab4b89640db2b97c7b84c8e08696c3b18975d7040315bfd5a",
+      "sha256": "8790e396a012854ab4b89640db2b97c7b84c8e08696c3b18975d7040315bfd5a",
+      "bytes": 3875,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/axum_t1/warmup/attempt.json",
+      "original_sha256": "b8361ee406fae563b7776065621a3a4058337e0ccd9c73c92fcf6e181c53470b",
+      "sha256": "b8361ee406fae563b7776065621a3a4058337e0ccd9c73c92fcf6e181c53470b",
+      "bytes": 4086,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/axum_t1/warmup/latencies-ns.json.gz.base64.json",
+      "original_sha256": "975d1604c0055803c21a772db9af1dab902c8cddb883a4a50aa824116401ef69",
+      "sha256": "fde253e3ec8dae64a115bdba17612187311fdb8adbed78ffd1ff27e19bd30f7d",
+      "bytes": 8171,
+      "redactions": [],
+      "encoding": "lossless-base64-envelope"
+    },
+    {
+      "path": "runtime/axum_t1/warmup/process-samples.json",
+      "original_sha256": "464a85a4c8c7a5409c688c3e50f4ee0a4082c2741e47c726de24c4a63b197a4d",
+      "sha256": "464a85a4c8c7a5409c688c3e50f4ee0a4082c2741e47c726de24c4a63b197a4d",
+      "bytes": 4208,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/axum_t1/warmup/result.json",
+      "original_sha256": "d1cc45d70ebc7e3083cbba371a07e0f47bbb0692794fb6efb7c268b5ba9192c7",
+      "sha256": "d1cc45d70ebc7e3083cbba371a07e0f47bbb0692794fb6efb7c268b5ba9192c7",
+      "bytes": 3864,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/axum_t2/timed/attempt.json",
+      "original_sha256": "7a0eea92baed8971e784f5b7cb0c9e001c7b3c1fd7196ebc407a606caf2625fa",
+      "sha256": "7a0eea92baed8971e784f5b7cb0c9e001c7b3c1fd7196ebc407a606caf2625fa",
+      "bytes": 4086,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/axum_t2/timed/latencies-ns.json.gz.base64.json",
+      "original_sha256": "489e3153061d1198da818cd3ce49ea121c7540c6803de0a84b3fa3c3468aa2fc",
+      "sha256": "af67b6ec08f0df97e3bd55784ddc4401737e691cb61e430096555c0f3a276dd1",
+      "bytes": 26483,
+      "redactions": [],
+      "encoding": "lossless-base64-envelope"
+    },
+    {
+      "path": "runtime/axum_t2/timed/process-samples.json",
+      "original_sha256": "6619e44c44e97ad3969fc343014bea4d06d35f2385f077162fc5b8c07155833f",
+      "sha256": "6619e44c44e97ad3969fc343014bea4d06d35f2385f077162fc5b8c07155833f",
+      "bytes": 12361,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/axum_t2/timed/result.json",
+      "original_sha256": "a4ad2added274bf19246004702ffa798cbac70ce5363fc60ccc1ca6b6365b9ea",
+      "sha256": "a4ad2added274bf19246004702ffa798cbac70ce5363fc60ccc1ca6b6365b9ea",
+      "bytes": 3875,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/axum_t2/warmup/attempt.json",
+      "original_sha256": "7cdd351cdb392bdddc0c97acea343b94daa4049166120c250f52de9554699d59",
+      "sha256": "7cdd351cdb392bdddc0c97acea343b94daa4049166120c250f52de9554699d59",
+      "bytes": 4095,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/axum_t2/warmup/latencies-ns.json.gz.base64.json",
+      "original_sha256": "41ea1d90f8f00e8267a20f44a883d4642b4583c596b116325976624fd8fe86de",
+      "sha256": "d197c8408c0a0409f2da2fedab8748d976032997043b29e3a9e06a671811159b",
+      "bytes": 7883,
+      "redactions": [],
+      "encoding": "lossless-base64-envelope"
+    },
+    {
+      "path": "runtime/axum_t2/warmup/process-samples.json",
+      "original_sha256": "4f8f1f7fd8d85070422c1881731fe795f130477bae7c82fe2e13937b13d386a9",
+      "sha256": "4f8f1f7fd8d85070422c1881731fe795f130477bae7c82fe2e13937b13d386a9",
+      "bytes": 4317,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/axum_t2/warmup/result.json",
+      "original_sha256": "055b3d13b87578abab6da6fd13d43e9bee99d953a5d552af8430182ceaa9c08d",
+      "sha256": "055b3d13b87578abab6da6fd13d43e9bee99d953a5d552af8430182ceaa9c08d",
+      "bytes": 3858,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/axum_t3/timed/attempt.json",
+      "original_sha256": "ed70483fffe3ab8be1b7981a2b62f23ca7871e2290f0e4ced276868fb6f0f10f",
+      "sha256": "ed70483fffe3ab8be1b7981a2b62f23ca7871e2290f0e4ced276868fb6f0f10f",
+      "bytes": 4094,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/axum_t3/timed/latencies-ns.json.gz.base64.json",
+      "original_sha256": "b1f04b3f9c330a9e367e22ec8de0ad81e033097f6503d847a94528429cdbc097",
+      "sha256": "c0ab9d3a9608f037e98641dd5b119aa2387690d6db48516607eb86975f933e25",
+      "bytes": 26671,
+      "redactions": [],
+      "encoding": "lossless-base64-envelope"
+    },
+    {
+      "path": "runtime/axum_t3/timed/process-samples.json",
+      "original_sha256": "3565c040f46c7d44b20882c48834413726eee198a84ea5a011cb54536ee92763",
+      "sha256": "3565c040f46c7d44b20882c48834413726eee198a84ea5a011cb54536ee92763",
+      "bytes": 12371,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/axum_t3/timed/result.json",
+      "original_sha256": "d181795cd3bff7656a747486b60cd018ab532a2a4896b7eb401dee378c7fb36f",
+      "sha256": "d181795cd3bff7656a747486b60cd018ab532a2a4896b7eb401dee378c7fb36f",
+      "bytes": 3858,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/axum_t3/warmup/attempt.json",
+      "original_sha256": "705ecacfd8e1a94e707c3783e662c0df7be47692c681f45bb02ec7e2c452760e",
+      "sha256": "705ecacfd8e1a94e707c3783e662c0df7be47692c681f45bb02ec7e2c452760e",
+      "bytes": 4096,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/axum_t3/warmup/latencies-ns.json.gz.base64.json",
+      "original_sha256": "f967a5b9f7db1b4247ce5e3e7b77dd644e1d169703ce07819cba41635c735f62",
+      "sha256": "e41a8444421a7ac27874c92e89204771e5b13014eb1e4778f600cdda6263e443",
+      "bytes": 8807,
+      "redactions": [],
+      "encoding": "lossless-base64-envelope"
+    },
+    {
+      "path": "runtime/axum_t3/warmup/process-samples.json",
+      "original_sha256": "069f95f9cce9435efc9ccdccf93907708f08af2bb5ca8d6068f373cfd5195ab9",
+      "sha256": "069f95f9cce9435efc9ccdccf93907708f08af2bb5ca8d6068f373cfd5195ab9",
+      "bytes": 4214,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/axum_t3/warmup/result.json",
+      "original_sha256": "b594f18b9b675ff783c76053a31dda74cb8a452ecf5af13e827bc83c064d781f",
+      "sha256": "b594f18b9b675ff783c76053a31dda74cb8a452ecf5af13e827bc83c064d781f",
+      "bytes": 3854,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/axum_t4/timed/attempt.json",
+      "original_sha256": "a8442f456e2563efb6bfccba7233e4390b94118bfe7940434ef4d6034d7fb342",
+      "sha256": "a8442f456e2563efb6bfccba7233e4390b94118bfe7940434ef4d6034d7fb342",
+      "bytes": 4094,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/axum_t4/timed/latencies-ns.json.gz.base64.json",
+      "original_sha256": "db055e3847afd8a010f8895aab7f17e799791809dd68523bbbab9c90118b48f0",
+      "sha256": "7bef4e5bb7db108bbd39d07b1d459b7b0ab88f6b40f79ee42de93e3d81b908cf",
+      "bytes": 26567,
+      "redactions": [],
+      "encoding": "lossless-base64-envelope"
+    },
+    {
+      "path": "runtime/axum_t4/timed/process-samples.json",
+      "original_sha256": "e0e2c4760f29b96f12ba04ef6c70d63f21d361ed37099c49bfd3b6360f9fde01",
+      "sha256": "e0e2c4760f29b96f12ba04ef6c70d63f21d361ed37099c49bfd3b6360f9fde01",
+      "bytes": 12041,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/axum_t4/timed/result.json",
+      "original_sha256": "a154ed790dbc420dfe0dac6573b8d2676412a715ad6cb7f61d4a5678f356cac1",
+      "sha256": "a154ed790dbc420dfe0dac6573b8d2676412a715ad6cb7f61d4a5678f356cac1",
+      "bytes": 3866,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/axum_t4/warmup/attempt.json",
+      "original_sha256": "054c9c7a1b145cac72c8b782fcc6c5aecd6997fa640749d026819313f9eec9d6",
+      "sha256": "054c9c7a1b145cac72c8b782fcc6c5aecd6997fa640749d026819313f9eec9d6",
+      "bytes": 4096,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/axum_t4/warmup/latencies-ns.json.gz.base64.json",
+      "original_sha256": "074a8f33b4fa9d4985e856569e55bf15a7b3221895f66fba2d91af9502d43259",
+      "sha256": "ab6e46ba1cfb10e11a9a9adb6863e6f9315b7cc9ef119b9fe1461d8dfee07500",
+      "bytes": 8871,
+      "redactions": [],
+      "encoding": "lossless-base64-envelope"
+    },
+    {
+      "path": "runtime/axum_t4/warmup/process-samples.json",
+      "original_sha256": "fbb152f3a9d75491344fce17af9a009a46e3d2f49be0569906ca780a0a4a8f86",
+      "sha256": "fbb152f3a9d75491344fce17af9a009a46e3d2f49be0569906ca780a0a4a8f86",
+      "bytes": 4207,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/axum_t4/warmup/result.json",
+      "original_sha256": "9e302bf2be3571304396706e8d479aa8d44e54b00997591de3beb112a4867948",
+      "sha256": "9e302bf2be3571304396706e8d479aa8d44e54b00997591de3beb112a4867948",
+      "bytes": 3852,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/axum_t5/timed/attempt.json",
+      "original_sha256": "c567c8b8f7af7e37863a1ab166ce3dec2d6941d146333094ebec53debb14f8f1",
+      "sha256": "c567c8b8f7af7e37863a1ab166ce3dec2d6941d146333094ebec53debb14f8f1",
+      "bytes": 4094,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/axum_t5/timed/latencies-ns.json.gz.base64.json",
+      "original_sha256": "efc90b9a8f53edbe5c7b3d68acec0e8093ed11868e692db8137d04fa3e8d8006",
+      "sha256": "5666e6f27885d4abcca0e36b9489c4515fe50a3b57c1e9c4345e01d6a30d4102",
+      "bytes": 25571,
+      "redactions": [],
+      "encoding": "lossless-base64-envelope"
+    },
+    {
+      "path": "runtime/axum_t5/timed/process-samples.json",
+      "original_sha256": "d86c65e5f59e9448ab79ac571c7707eb727ae87ee63c8e1433dcd589e5990d16",
+      "sha256": "d86c65e5f59e9448ab79ac571c7707eb727ae87ee63c8e1433dcd589e5990d16",
+      "bytes": 12257,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/axum_t5/timed/result.json",
+      "original_sha256": "cbfb5ec1b2b5210dbe56b1d1f1f42139e5fa73ded02309a838a1626024ff404d",
+      "sha256": "cbfb5ec1b2b5210dbe56b1d1f1f42139e5fa73ded02309a838a1626024ff404d",
+      "bytes": 3876,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/axum_t5/warmup/attempt.json",
+      "original_sha256": "df8cc9cab4b223f3f858c70bdeb9ebeaee255122a333d9e0a6d32a09c5201b26",
+      "sha256": "df8cc9cab4b223f3f858c70bdeb9ebeaee255122a333d9e0a6d32a09c5201b26",
+      "bytes": 4096,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/axum_t5/warmup/latencies-ns.json.gz.base64.json",
+      "original_sha256": "4961ec530771005060be447bf9b00a26f5257162ec5a92c369650fbab38ce127",
+      "sha256": "fb22d055a20c81273888db07799827d000f8dbb61d78e70d96c120c984068f63",
+      "bytes": 9271,
+      "redactions": [],
+      "encoding": "lossless-base64-envelope"
+    },
+    {
+      "path": "runtime/axum_t5/warmup/process-samples.json",
+      "original_sha256": "8da033e4160949a41d59b46aad719361af68015ed4f32de5ec54c6786861e79c",
+      "sha256": "8da033e4160949a41d59b46aad719361af68015ed4f32de5ec54c6786861e79c",
+      "bytes": 4102,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/axum_t5/warmup/result.json",
+      "original_sha256": "3c358545c8e71632f277f4b92e587981f58f8f9abfd746ccb14061030d75a5b8",
+      "sha256": "3c358545c8e71632f277f4b92e587981f58f8f9abfd746ccb14061030d75a5b8",
+      "bytes": 3866,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/build.json",
+      "original_sha256": "3c0a71006e2bd2e5ec32d84c2312ec89afd3451ea7b16ac04db56077df044f1b",
+      "sha256": "3c0a71006e2bd2e5ec32d84c2312ec89afd3451ea7b16ac04db56077df044f1b",
+      "bytes": 76718,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/inputs/benchmarks/build.py",
+      "original_sha256": "1290274e683b4cf16a21164ba77a53c3457c7390fa4e62effe8698fbdd8dfd7d",
+      "sha256": "1290274e683b4cf16a21164ba77a53c3457c7390fa4e62effe8698fbdd8dfd7d",
+      "bytes": 17209,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/inputs/benchmarks/identity_build.py",
+      "original_sha256": "9f340cdcc412107a590180c85f780bf6689ad77c584ce99ac1848061c7053d75",
+      "sha256": "9f340cdcc412107a590180c85f780bf6689ad77c584ce99ac1848061c7053d75",
+      "bytes": 11486,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/inputs/benchmarks/identity_profile.py",
+      "original_sha256": "0b9f88f1a512ce31fee6df440ec5e68522cca108d0459827b50343a199bd7270",
+      "sha256": "0b9f88f1a512ce31fee6df440ec5e68522cca108d0459827b50343a199bd7270",
+      "bytes": 19843,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/inputs/benchmarks/product_targets.py",
+      "original_sha256": "4e3d1452a940e1bf9296e6c4b250bd2740b99bd285e1269f46e241a759788068",
+      "sha256": "4e3d1452a940e1bf9296e6c4b250bd2740b99bd285e1269f46e241a759788068",
+      "bytes": 21319,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/inputs/benchmarks/run.py",
+      "original_sha256": "915f61a9f4c19688bd351de636215d13c6fed50c67ecb17db07312e56fbd5a85",
+      "sha256": "915f61a9f4c19688bd351de636215d13c6fed50c67ecb17db07312e56fbd5a85",
+      "bytes": 58026,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/inputs/benchmarks/run_module_probes.py",
+      "original_sha256": "8fb8e01b3a3f196cffd2cb3192fee9ca119beb0de583b3d20a4287e496c4efa0",
+      "sha256": "8fb8e01b3a3f196cffd2cb3192fee9ca119beb0de583b3d20a4287e496c4efa0",
+      "bytes": 20930,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/inputs/examples/identity-workflow/fixtures/keycloak.json",
+      "original_sha256": "9829a61acc3430f182158662b1482a5dacffae2c1b0050f2819cd3534dc4bb29",
+      "sha256": "9829a61acc3430f182158662b1482a5dacffae2c1b0050f2819cd3534dc4bb29",
+      "bytes": 1129,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/inputs/examples/identity-workflow/fixtures/users.json",
+      "original_sha256": "2c534766005b54ce68f6201b36d445c4004fb0154a3de1246c9e1d2382ce01b0",
+      "sha256": "2c534766005b54ce68f6201b36d445c4004fb0154a3de1246c9e1d2382ce01b0",
+      "bytes": 1003,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/inputs/examples/identity-workflow/scripts/clients.py",
+      "original_sha256": "39310638b8541ade04705684f0171fbf78f6d2de37054e4fb9447a3a410bb310",
+      "sha256": "39310638b8541ade04705684f0171fbf78f6d2de37054e4fb9447a3a410bb310",
+      "bytes": 17192,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/inputs/examples/identity-workflow/scripts/fixture_support.py",
+      "original_sha256": "901710208836450215ea3ddae650cad00cc2241a93e18a84af122ad18eecea84",
+      "sha256": "901710208836450215ea3ddae650cad00cc2241a93e18a84af122ad18eecea84",
+      "bytes": 20384,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/inputs/examples/identity-workflow/scripts/response_gate.py",
+      "original_sha256": "45fa3e037341216536b2198f813ce200c445abc1cc8e08b9cb652092cb646b82",
+      "sha256": "45fa3e037341216536b2198f813ce200c445abc1cc8e08b9cb652092cb646b82",
+      "bytes": 3807,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/inputs/scripts/run-transport-tests.py",
+      "original_sha256": "ca42821dcefb03699ca8ed3a9c11f29f0b769753e48d8c84d976ad33839f3a7a",
+      "sha256": "ca42821dcefb03699ca8ed3a9c11f29f0b769753e48d8c84d976ad33839f3a7a",
+      "bytes": 26093,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/inputs/scripts/transport_tls_fixture.py",
+      "original_sha256": "d9c7a548db979d50059423c87da76f709699908e949e4658d3028e702d43edac",
+      "sha256": "d9c7a548db979d50059423c87da76f709699908e949e4658d3028e702d43edac",
+      "bytes": 12434,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/memory-breakdown.json",
+      "original_sha256": "b0a280f3ee49ea5deb43603fc7a832d738a447fe287dbb3f2cf274df460856bd",
+      "sha256": "b0a280f3ee49ea5deb43603fc7a832d738a447fe287dbb3f2cf274df460856bd",
+      "bytes": 18276,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/private-cleanup.json",
+      "original_sha256": "11ae214d2d689e19774f84abce040bea5c7682f0c0f33a2c24845a6e81099caa",
+      "sha256": "f550c542b8161a60cea520bc05b0a922d7db633e61bd4adcd7968f1d9808d9ee",
+      "bytes": 1029,
+      "redactions": [
+        "private_path"
+      ],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/report.json",
+      "original_sha256": "58aebbc9cdad071e6b5afb401e91801b9aa72a38fb8351202edfcbfb8c4c5fef",
+      "sha256": "58aebbc9cdad071e6b5afb401e91801b9aa72a38fb8351202edfcbfb8c4c5fef",
+      "bytes": 171196,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "runtime/source-binding.json",
+      "original_sha256": "7e827473f70d3cb75a30b054f77c3b1ada539f51375c772d729fe8a23a5c8037",
+      "sha256": "7e827473f70d3cb75a30b054f77c3b1ada539f51375c772d729fe8a23a5c8037",
+      "bytes": 36752,
+      "redactions": [],
+      "encoding": "original-utf8"
+    },
+    {
+      "path": "SUMMARY.md",
+      "original_sha256": null,
+      "sha256": "009848ae9b0343a21fec57b54104c8ecf5c862bb4bc44469cbb199e585679d6e",
+      "bytes": 4428,
+      "redactions": [],
+      "encoding": "derived-utf8-summary"
+    }
+  ]
+}

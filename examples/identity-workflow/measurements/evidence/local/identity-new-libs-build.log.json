@@ -1,0 +1,7 @@
+{
+  "schema": "apikit.raw-log-envelope.v1",
+  "encoding": "utf-8",
+  "raw_sha256": "35fcc599cc4a31659ed1d8699f86580ad52246db43a86dd7ccd65c55cc4cd7fc",
+  "raw_bytes": 286,
+  "content": "   Compiling identity-axum v0.1.0 (/workspace/scratch/e1880d153b71/ApiKit/examples/identity-workflow/axum-app)\n   Compiling identity-apikit v0.1.0 (/workspace/scratch/e1880d153b71/ApiKit/examples/identity-workflow/apikit-app)\n    Finished `dev` profile [unoptimized] target(s) in 5.99s\n"
+}

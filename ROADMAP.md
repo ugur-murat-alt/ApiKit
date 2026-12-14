@@ -39,6 +39,25 @@ These results retain the source/cohort limits in their original records. They
 are not fresh measurements of a later merged head. P0–P3 parent gates remain
 open; the full phase criteria below are retained.
 
+## E1 reference candidate status
+
+The [frozen E1 acceptance contract](docs/E1-IDENTITY-ACCEPTANCE.md) defines the
+14 provider-backed operations and matched native/agent experiment scope.
+Both APIKit and direct Axum now implement the 14 operations with real Keycloak,
+PostgreSQL, protected server-side sessions and transactional outbox delivery.
+Canonical redirect/cookie/CSRF contracts, typed verified request context and
+resource-backed authenticator binding remove concrete consumer duplication.
+The [execution ledger](docs/E1-IDENTITY-EXECUTION.md) separates real protocol
+acceptance from browser/SDK, source cost, task experiments and runtime gates.
+The maintained candidate passed 44/44 real sandboxed-browser/service/SDK cases.
+All six independent observational maintenance sessions were accepted, but their
+paired median time reduction was -27.79% and required provider telemetry was
+unavailable. The matched release `/me` measurement completed twelve trials with
+57,038 successful requests and zero failures; RSS overhead was 71.16%, above
+the 20% primary limit. The source comparison remains 2,678/2,584 (-3.64%).
+E1 remains open until all applicable gates pass; implemented source and passing
+functional cases alone do not establish the 20% source or productivity target.
+
 ## Next work and dependencies
 
 Each row is a usable, verified increment, not a promise that helper syntax or a
@@ -108,7 +127,7 @@ Adapter increment: see [ADR 0009](docs/adr/0009-data-cache-adapters.md) and [dat
 
 - [ ] Resilience policy (`partial`): source includes explicit repeatability, bounded attempts, exponential equal jitter, absolute deadline/cancellation, per-dependency circuit breakers, fail-fast bulkheads, static dependency policies and resource-owned close/drain (ADR 0008). Adapters can explicitly reuse the same operation context. Automatic driver adoption/outbound propagation, degraded-mode policies, cross-process retry budgets and production stress/soak remain open.
 - [ ] SQLx adapter: native PostgreSQL/SQLite/MySQL pools, bounded helpers and explicit programmatic migrations implemented (exact revision evidence in VERIFICATION); multiple named typed pools, acquisition and statement/transaction deadlines, lifecycle hooks, health, explicit migration CLI, transaction helpers, connection budgets. Use driver-native types; no generic query language or ORM.
-- [ ] Authentication adapters (`partial`): ADR 0011 implements verified immutable PrincipalContext/tenant types, API key via SecretProvider, asymmetric JWT and pinned OIDC discovery/JWKS with explicit issuer/audience/expiry/algorithm/key-use validation and bounded rotation. All-of role/permission/tenant route policy and authoritative resource/owner checks, legacy Authorizer compatibility, exact allowlist CORS and runtime-derived OpenAPI are implemented. Provider rotation is observed per API-key resolution; OIDC key rotation obeys TTL/cooldown. Owned HTTPS rotation/revocation fixtures exist (ADR 0034); production issuer/TLS acceptance, online open-stream revocation/entitlement refresh, multiple issuers, opaque tokens, sessions/login/PKCE, audits and operational stress remain open. E1/E4 extend mature provider/session adapters; no custom cryptography or identity server.
+- [ ] Authentication adapters (`partial`): ADR 0011 implements verified immutable PrincipalContext/tenant types, API key via SecretProvider, asymmetric JWT and pinned OIDC discovery/JWKS with explicit issuer/audience/expiry/algorithm/key-use validation and bounded rotation. All-of role/permission/tenant route policy and authoritative resource/owner checks, legacy Authorizer compatibility, exact allowlist CORS and runtime-derived OpenAPI are implemented. Provider rotation is observed per API-key resolution; OIDC key rotation obeys TTL/cooldown. Owned HTTPS rotation/revocation fixtures exist (ADR 0034); the E1 reference now implements provider-backed login/PKCE and local sessions with its separate acceptance ledger. Production issuer/TLS acceptance, online open-stream revocation/entitlement refresh, multiple issuers, generic opaque-token adapters, audits and operational stress remain open. E1/E4 extend mature provider/session adapters; no custom cryptography or identity server.
 - [ ] HTTP client adapter (`partial`): native reqwest/rustls compatibility adapter retained; additive managed named destinations, validated DNS/pinned private services, independent request and HTTP/1 exchange capacities, bounded body/headers, explicit same-origin redirects, W3C propagation, shared deadline/cancellation and opt-in existing resilience are implemented (ADR 0013). Managed mode disables idle pooling/native retries; production network/TLS evidence, HTTP2 and reusable pools with auditable live-socket limits remain open. Inbound access and outbound egress are separate policies.
 - [ ] Observability (`partial`): existing spans/stage traces now share typed bounded W3C context; finite operation catalogs provide count, active, outcomes, errors and latency histograms with cumulative P50/P95/P99 bucket estimates. SQL pool/cache/resilience/lifecycle observation contracts with explicit SQL/CacheAside/Resilience bindings, finite traffic outcomes, optional Prometheus exposition and native OpenTelemetry API instruments/context/span helpers are implemented (ADR 0013). Interval RPS/windowed quantiles use exported counters/buckets. No automatic exporter/provider/server, arbitrary identity labels or queues; automatic raw-driver instrumentation, CPU/RAM, SDK transport acceptance and measured overhead remain open.
 - [ ] Cache modules (`partial`): Moka, scoped Redis/Valkey, optional L1/L2 and CacheAside remain the data foundation. ADR 0012 adds opt-in origin HTTP caching: bounded full-200 GET/HEAD, explicit public/tenant/principal scope, configured Vary, ETag/304, Date/Age freshness and exact invalidation. Unknown-length/no-cache/no-store/unsupported responses conservatively bypass; conditional handling on bypass paths remains application-owned. Proxy completeness, stale-while-revalidate, cross-process invalidation/coherence and production stress remain open.

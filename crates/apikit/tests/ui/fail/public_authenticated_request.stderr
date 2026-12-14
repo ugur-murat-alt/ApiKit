@@ -1,0 +1,5 @@
+error: AuthenticatedRequest requires protected access
+ --> tests/ui/fail/public_authenticated_request.rs:4:20
+  |
+4 | async fn public(_: AuthenticatedRequest) {}
+  |                    ^^^^^^^^^^^^^^^^^^^^

@@ -37,11 +37,14 @@ BUFFER_BYTES = 16 * 1024
 class Relay:
     """A finite owned socket relay; all protocol parsing stays with native clients."""
 
-    def __init__(self, backend_port, server_tls=None, client_tls=None, protocol="http/1.1"):
+    def __init__(self, backend_port, server_tls=None, client_tls=None, protocol="http/1.1", transfer_hook=None):
         self.backend_port = backend_port
         self.server_tls = server_tls
         self.client_tls = client_tls
         self.protocol = protocol
+        # Optional bounded fault-injection seam for owned service acceptance.
+        # Production transports never use this fixture or inspect its chunks.
+        self.transfer_hook = transfer_hook
         self.stop = threading.Event()
         self.lock = threading.Lock()
         self.sockets = set()
@@ -146,6 +149,8 @@ class Relay:
                         # EOF; a lost final frame must not be hidden by a relay.
                         read_closed.add(item)
                         continue
+                    if self.transfer_hook is not None:
+                        self.transfer_hook(item is upstream, chunk)
                     pending[destination].extend(chunk)
                     last_progress = time.monotonic()
                 for item in ready_write:

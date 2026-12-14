@@ -176,6 +176,83 @@ fn path_and_query_parameters_do_not_reference_nested_schema_locations() {
 }
 
 #[test]
+fn parameter_order_ignores_schema_property_order_without_reordering_schema_arrays() {
+    fn query_schema(order: [&str; 2]) -> Value {
+        let mut properties = serde_json::Map::new();
+        for name in order {
+            let schema = match name {
+                "alpha" => json!({"type":"string", "maxLength":32}),
+                "zeta" => json!({"type":"string", "enum":["zeta", "alpha"]}),
+                _ => unreachable!(),
+            };
+            properties.insert(name.to_owned(), schema);
+        }
+        json!({"type":"object", "required":["zeta"], "properties":properties})
+    }
+
+    let response = json!({
+        "type":"array", "prefixItems":[{"type":"string"},{"type":"integer"}],
+        "minItems":2, "maxItems":2
+    });
+    let export = |order| {
+        let query = query_schema(order);
+        let mut path = query.clone();
+        path["required"] = json!(["zeta", "alpha"]);
+        let api = Api::new("parameter order").route(
+            Endpoint::new(
+                HttpMethod::Get,
+                "/items/{zeta}/{alpha}",
+                Access::Public,
+                200,
+            )
+            .contract(
+                Contract::default()
+                    .path_model(path)
+                    .query(query.clone())
+                    .response_json(response.clone()),
+            ),
+            || async {},
+        );
+        let document = api.openapi().unwrap();
+        assert_eq!(api.endpoints()[0].contract.query_schema, Some(query));
+        document
+    };
+    // This exercises genuinely different map insertion orders when
+    // serde_json/preserve_order is enabled, including by another dependency.
+    let first = export(["zeta", "alpha"]);
+    let second = export(["alpha", "zeta"]);
+    assert_eq!(first, second);
+    let parameters = first["paths"]["/items/{zeta}/{alpha}"]["get"]["parameters"]
+        .as_array()
+        .unwrap();
+    let names: Vec<_> = parameters
+        .iter()
+        .map(|parameter| {
+            (
+                parameter["in"].as_str().unwrap(),
+                parameter["name"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("path", "zeta"),
+            ("path", "alpha"),
+            ("query", "alpha"),
+            ("query", "zeta")
+        ]
+    );
+    assert_eq!(parameters[2]["required"], false);
+    assert_eq!(parameters[3]["required"], true);
+    assert_eq!(parameters[3]["schema"]["enum"], json!(["zeta", "alpha"]));
+    assert_eq!(
+        body(&first, "/items/{zeta}/{alpha}", "get", "200")["prefixItems"],
+        response["prefixItems"]
+    );
+}
+
+#[test]
 fn optional_referenced_query_scalars_and_enums_export_as_bounded_wire_values() {
     let query = json!({
         "type":"object", "properties":{

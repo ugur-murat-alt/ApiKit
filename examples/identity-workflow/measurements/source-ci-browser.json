@@ -1,0 +1,377 @@
+{
+  "schema": "apikit.identity.source-measurement.v1",
+  "applicable": true,
+  "scope_sha256": "34f8a6569654ea0a5f9fc05f35e867188dcb662a59df2001c073353da02a787a",
+  "categories": {
+    "apikit_infrastructure": {
+      "runtime_code_lines": 929,
+      "test_code_lines": 25,
+      "files": [
+        {
+          "path": "examples/identity-workflow/apikit-app/src/handlers.rs",
+          "sha256": "1aabbf63edae922c984e19823ce32c3bd3e0ab092ac10dd2cce9cf9e5bc63063",
+          "physical_lines": 333,
+          "code_lines": 312,
+          "runtime_code_lines": 312,
+          "test_code_lines": 0
+        },
+        {
+          "path": "examples/identity-workflow/apikit-app/src/lib.rs",
+          "sha256": "ff49fc3d467b37b4ffbf52d589570f129f644f41387d700d74d09bb60dcbd557",
+          "physical_lines": 408,
+          "code_lines": 392,
+          "runtime_code_lines": 367,
+          "test_code_lines": 25
+        },
+        {
+          "path": "examples/identity-workflow/apikit-app/src/main.rs",
+          "sha256": "e0399cbde80f9e82f39203a10c3892f0140cf41b3f2044566530b63adb6dcf02",
+          "physical_lines": 63,
+          "code_lines": 62,
+          "runtime_code_lines": 62,
+          "test_code_lines": 0
+        },
+        {
+          "path": "examples/identity-workflow/apikit-app/src/resources.rs",
+          "sha256": "b207a7dc6d8a111d4299a348c2e39600e97501b13bc2ff0e9c1759e745e53a9e",
+          "physical_lines": 211,
+          "code_lines": 188,
+          "runtime_code_lines": 188,
+          "test_code_lines": 0
+        }
+      ]
+    },
+    "axum_infrastructure": {
+      "runtime_code_lines": 835,
+      "test_code_lines": 0,
+      "files": [
+        {
+          "path": "examples/identity-workflow/axum-app/src/handlers.rs",
+          "sha256": "a9c01067b19bb1440f784742cf60adb6e3fe4f8be9419f1590864001ee340a3f",
+          "physical_lines": 182,
+          "code_lines": 181,
+          "runtime_code_lines": 181,
+          "test_code_lines": 0
+        },
+        {
+          "path": "examples/identity-workflow/axum-app/src/http.rs",
+          "sha256": "f2fcc7c52a4af0cb62c7f8088960a9b308f461c7e0c46737a3e01a80e62a85e7",
+          "physical_lines": 207,
+          "code_lines": 193,
+          "runtime_code_lines": 193,
+          "test_code_lines": 0
+        },
+        {
+          "path": "examples/identity-workflow/axum-app/src/main.rs",
+          "sha256": "0f946d325f1b97b50fb08dba34a555f32db3553b7716215fce5c96599b6ecd11",
+          "physical_lines": 21,
+          "code_lines": 18,
+          "runtime_code_lines": 18,
+          "test_code_lines": 0
+        },
+        {
+          "path": "examples/identity-workflow/axum-app/src/outbox.rs",
+          "sha256": "7e7d061883f5d81e3a0f3665b6d34860da0ab79b21f5392e04033c6d9d5174e9",
+          "physical_lines": 240,
+          "code_lines": 218,
+          "runtime_code_lines": 218,
+          "test_code_lines": 0
+        },
+        {
+          "path": "examples/identity-workflow/axum-app/src/runtime.rs",
+          "sha256": "b2e4d93efe9ecee948f7f3503844dc77f6c42a7e61f8283d0ad2f02f7128a29a",
+          "physical_lines": 229,
+          "code_lines": 225,
+          "runtime_code_lines": 225,
+          "test_code_lines": 0
+        }
+      ]
+    },
+    "shared_infrastructure_counted_on_both_sides": {
+      "runtime_code_lines": 1546,
+      "test_code_lines": 103,
+      "files": [
+        {
+          "path": "examples/identity-workflow/session/migrations/0001_sessions.sql",
+          "sha256": "934f106106254fe799fdd2433567c6c379d781acf398da32afef1d73ff258a80",
+          "physical_lines": 33,
+          "code_lines": 33,
+          "runtime_code_lines": 33,
+          "test_code_lines": 0
+        },
+        {
+          "path": "examples/identity-workflow/session/src/config.rs",
+          "sha256": "f194225f9b01ce3fbdedab18287e615a4e82819c3ab998a5148934669312c1c0",
+          "physical_lines": 131,
+          "code_lines": 118,
+          "runtime_code_lines": 92,
+          "test_code_lines": 26
+        },
+        {
+          "path": "examples/identity-workflow/session/src/lib.rs",
+          "sha256": "c826e79cb5c29d440d71055f8550aab33493d1c106f0bfb258b20a7a05243584",
+          "physical_lines": 237,
+          "code_lines": 206,
+          "runtime_code_lines": 180,
+          "test_code_lines": 26
+        },
+        {
+          "path": "examples/identity-workflow/session/src/provider.rs",
+          "sha256": "2025be870ced4c57956f4d74b5a52d8c29f3b6f1b2818b5e31efe4c8dbc86cbc",
+          "physical_lines": 564,
+          "code_lines": 515,
+          "runtime_code_lines": 464,
+          "test_code_lines": 51
+        },
+        {
+          "path": "examples/identity-workflow/session/src/service.rs",
+          "sha256": "301cfc08d36e22240d23ab76f53e9a69046980ceb131d4167dc59cadb2701daf",
+          "physical_lines": 702,
+          "code_lines": 646,
+          "runtime_code_lines": 646,
+          "test_code_lines": 0
+        },
+        {
+          "path": "examples/identity-workflow/support/settings.rs",
+          "sha256": "37bd59723b5dc95c0d7337287786cb4131a529a182d33765213af9a603d8923f",
+          "physical_lines": 149,
+          "code_lines": 131,
+          "runtime_code_lines": 131,
+          "test_code_lines": 0
+        }
+      ]
+    },
+    "shared_business": {
+      "runtime_code_lines": 296,
+      "test_code_lines": 39,
+      "files": [
+        {
+          "path": "examples/identity-workflow/domain/migrations/0001_identity.sql",
+          "sha256": "701678da8a12b45d04a4fa4a077c9f8ad7c9a967dfc59630f622dd8d7bbc6519",
+          "physical_lines": 29,
+          "code_lines": 29,
+          "runtime_code_lines": 29,
+          "test_code_lines": 0
+        },
+        {
+          "path": "examples/identity-workflow/domain/src/lib.rs",
+          "sha256": "ae4edbc398f0f9d356ff02e5695c31b6fce4ca657436fa77849e5a6483d77be7",
+          "physical_lines": 339,
+          "code_lines": 306,
+          "runtime_code_lines": 267,
+          "test_code_lines": 39
+        }
+      ]
+    },
+    "apikit_configuration": {
+      "runtime_code_lines": 22,
+      "test_code_lines": 0,
+      "files": [
+        {
+          "path": "examples/identity-workflow/apikit-app/Cargo.toml",
+          "sha256": "8fda72523d57891c609848c820094342967d352c6b7071eff20f57bd5d73b416",
+          "physical_lines": 23,
+          "code_lines": 22,
+          "runtime_code_lines": 22,
+          "test_code_lines": 0
+        }
+      ]
+    },
+    "axum_configuration": {
+      "runtime_code_lines": 23,
+      "test_code_lines": 0,
+      "files": [
+        {
+          "path": "examples/identity-workflow/axum-app/Cargo.toml",
+          "sha256": "495b26d2492fb19f39b1b9dc355e7ec43132aeb0a9e8fec0445f6dd1a50af0d9",
+          "physical_lines": 24,
+          "code_lines": 23,
+          "runtime_code_lines": 23,
+          "test_code_lines": 0
+        }
+      ]
+    },
+    "shared_configuration_counted_on_both_sides": {
+      "runtime_code_lines": 64,
+      "test_code_lines": 0,
+      "files": [
+        {
+          "path": "examples/identity-workflow/Cargo.toml",
+          "sha256": "683b90b9f113f10447636c2f943e83648978e8f0520ea5ced818f7655fb13d44",
+          "physical_lines": 22,
+          "code_lines": 20,
+          "runtime_code_lines": 20,
+          "test_code_lines": 0
+        },
+        {
+          "path": "examples/identity-workflow/domain/Cargo.toml",
+          "sha256": "0cbae9a4771afa48ab4cde535fe69e93dbf148bb452d9e2ae6fa7687e351f9ba",
+          "physical_lines": 14,
+          "code_lines": 13,
+          "runtime_code_lines": 13,
+          "test_code_lines": 0
+        },
+        {
+          "path": "examples/identity-workflow/session/Cargo.toml",
+          "sha256": "8b23d9107584512a9ffe538d66ad522d0af8e10b650f3df7ddfa071bc5ad0778",
+          "physical_lines": 32,
+          "code_lines": 31,
+          "runtime_code_lines": 31,
+          "test_code_lines": 0
+        }
+      ]
+    },
+    "verification_and_fixtures": {
+      "runtime_code_lines": 2091,
+      "test_code_lines": 0,
+      "files": [
+        {
+          "path": "examples/identity-workflow/apikit-app/src/bin/identity-fixture.rs",
+          "sha256": "6ec10211c3cfd4e0b22c23acba56ef78e18d4494d146574c3e8f93d846a05ff2",
+          "physical_lines": 51,
+          "code_lines": 48,
+          "runtime_code_lines": 48,
+          "test_code_lines": 0
+        },
+        {
+          "path": "examples/identity-workflow/fixtures/keycloak.json",
+          "sha256": "9829a61acc3430f182158662b1482a5dacffae2c1b0050f2819cd3534dc4bb29",
+          "physical_lines": 36,
+          "code_lines": 36,
+          "runtime_code_lines": 36,
+          "test_code_lines": 0
+        },
+        {
+          "path": "examples/identity-workflow/fixtures/users.json",
+          "sha256": "2c534766005b54ce68f6201b36d445c4004fb0154a3de1246c9e1d2382ce01b0",
+          "physical_lines": 32,
+          "code_lines": 32,
+          "runtime_code_lines": 32,
+          "test_code_lines": 0
+        },
+        {
+          "path": "examples/identity-workflow/scripts/acceptance.py",
+          "sha256": "962a2e34c63e6b1ac06567aece8798f35e76b58db4514647bcf5d53155ae785b",
+          "physical_lines": 486,
+          "code_lines": 447,
+          "runtime_code_lines": 447,
+          "test_code_lines": 0
+        },
+        {
+          "path": "examples/identity-workflow/scripts/clients.py",
+          "sha256": "b52276d745631d06f301fd4fcb6842dd173eb024136bb421a5a34d4b705c2945",
+          "physical_lines": 263,
+          "code_lines": 223,
+          "runtime_code_lines": 223,
+          "test_code_lines": 0
+        },
+        {
+          "path": "examples/identity-workflow/scripts/fixture_support.py",
+          "sha256": "901710208836450215ea3ddae650cad00cc2241a93e18a84af122ad18eecea84",
+          "physical_lines": 444,
+          "code_lines": 398,
+          "runtime_code_lines": 398,
+          "test_code_lines": 0
+        },
+        {
+          "path": "examples/identity-workflow/scripts/measure_code.py",
+          "sha256": "90690be8ae21419da424b48a4fdc55dd16c886e4be95093784450ca652e1b2f6",
+          "physical_lines": 102,
+          "code_lines": 89,
+          "runtime_code_lines": 89,
+          "test_code_lines": 0
+        },
+        {
+          "path": "examples/identity-workflow/scripts/response_gate.py",
+          "sha256": "45fa3e037341216536b2198f813ce200c445abc1cc8e08b9cb652092cb646b82",
+          "physical_lines": 98,
+          "code_lines": 88,
+          "runtime_code_lines": 88,
+          "test_code_lines": 0
+        },
+        {
+          "path": "examples/identity-workflow/scripts/run_acceptance.py",
+          "sha256": "b26345fc42e66023f58c2b9e91c19b0876498ffd4586717c6cf7045b23e118db",
+          "physical_lines": 357,
+          "code_lines": 334,
+          "runtime_code_lines": 334,
+          "test_code_lines": 0
+        },
+        {
+          "path": "examples/identity-workflow/scripts/test_clients.py",
+          "sha256": "6557ec3e3e329aed48a7411428e2742fd2bac79ab01b72ad5ad6b13953488eaa",
+          "physical_lines": 32,
+          "code_lines": 27,
+          "runtime_code_lines": 27,
+          "test_code_lines": 0
+        },
+        {
+          "path": "examples/identity-workflow/scripts/test_response_gate.py",
+          "sha256": "72963380790f6c2ddd3938e019730aeb792781dcd9b323b18cb4315219846fb4",
+          "physical_lines": 95,
+          "code_lines": 84,
+          "runtime_code_lines": 84,
+          "test_code_lines": 0
+        },
+        {
+          "path": "examples/identity-workflow/sdk/rust/src/main.rs",
+          "sha256": "77a3241dee730dd06f352d0b54aaba442fb1654cb3346469e7873735f1a44f63",
+          "physical_lines": 228,
+          "code_lines": 214,
+          "runtime_code_lines": 214,
+          "test_code_lines": 0
+        },
+        {
+          "path": "examples/identity-workflow/sdk/typescript/acceptance.ts",
+          "sha256": "d6d1afda90c3aad193cbda5c88ddb220e3f9463b7ab85a4072bb53bfb0b1e627",
+          "physical_lines": 75,
+          "code_lines": 71,
+          "runtime_code_lines": 71,
+          "test_code_lines": 0
+        }
+      ]
+    },
+    "sdk_verification_configuration": {
+      "runtime_code_lines": 37,
+      "test_code_lines": 0,
+      "files": [
+        {
+          "path": "examples/identity-workflow/sdk/rust/Cargo.toml",
+          "sha256": "f500fa7ec1bbc3143b247840c6be71afa10ab1d4d08331e4d03a5b1a7713808d",
+          "physical_lines": 16,
+          "code_lines": 14,
+          "runtime_code_lines": 14,
+          "test_code_lines": 0
+        },
+        {
+          "path": "examples/identity-workflow/sdk/typescript/package.json",
+          "sha256": "437ea965711f5135649a1b559e1ac60f81f82c25ddcb679f6f0e7f8d766b1ef9",
+          "physical_lines": 7,
+          "code_lines": 7,
+          "runtime_code_lines": 7,
+          "test_code_lines": 0
+        },
+        {
+          "path": "examples/identity-workflow/sdk/typescript/tsconfig.json",
+          "sha256": "4e067817d5ae81a02d307eac20394df1873df7b44f6db53ca00786bcfef1db1c",
+          "physical_lines": 16,
+          "code_lines": 16,
+          "runtime_code_lines": 16,
+          "test_code_lines": 0
+        }
+      ]
+    }
+  },
+  "arithmetic": {
+    "apikit_infrastructure_lines": 2475,
+    "axum_infrastructure_lines": 2381,
+    "reduction_percent": -3.95,
+    "primary_20_percent": "missed",
+    "advanced_40_percent": "missed",
+    "apikit_combined_authored_lines": 2561,
+    "axum_combined_authored_lines": 2468,
+    "combined_reduction_percent": -3.77
+  },
+  "functional_acceptance": "reported_separately",
+  "agent_productivity": null
+}

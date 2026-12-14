@@ -6,6 +6,8 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, UNIX_EPOCH};
 
+pub(crate) type ResponseHeaderMap = BTreeMap<u16, BTreeMap<String, Value>>;
+
 /// A URL major version, independent of the OpenAPI document's release version.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(transparent)]
@@ -153,8 +155,17 @@ fn is_false(value: &bool) -> bool {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SecurityScheme {
     Bearer,
-    ApiKeyHeader { name: String },
-    OpenIdConnect { discovery_url: String },
+    ApiKeyHeader {
+        name: String,
+    },
+    /// One exact, case-sensitive cookie name. Issuance and session verification
+    /// remain the responsibility of the configured authenticator/application.
+    Cookie {
+        name: String,
+    },
+    OpenIdConnect {
+        discovery_url: String,
+    },
 }
 
 impl SecurityScheme {
@@ -162,6 +173,7 @@ impl SecurityScheme {
         match self {
             Self::Bearer => "bearerAuth".into(),
             Self::ApiKeyHeader { name } => format!("apiKey_{}", name.to_ascii_lowercase()),
+            Self::Cookie { name } => format!("cookie_{name}"),
             Self::OpenIdConnect { .. } => "oidcAuth".into(),
         }
     }
@@ -171,6 +183,7 @@ impl SecurityScheme {
             Self::ApiKeyHeader { name } => {
                 json!({"type":"apiKey", "in":"header", "name":name.to_ascii_lowercase()})
             }
+            Self::Cookie { name } => json!({"type":"apiKey", "in":"cookie", "name":name}),
             Self::OpenIdConnect { discovery_url } => {
                 json!({"type":"openIdConnect", "openIdConnectUrl":discovery_url})
             }
@@ -179,6 +192,13 @@ impl SecurityScheme {
     pub(crate) fn valid(&self) -> bool {
         match self {
             Self::Bearer => true,
+            Self::Cookie { name } => {
+                !name.is_empty()
+                    && name.len() <= 128
+                    && name
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+            }
             Self::ApiKeyHeader { name } => {
                 !name.is_empty()
                     && name
@@ -245,6 +265,101 @@ fn valid_discovery_authority(raw: &str) -> bool {
     })
 }
 
+pub(crate) fn valid_csrf_header(name: &str) -> bool {
+    name.len() <= 128
+        && axum::http::HeaderName::from_bytes(name.as_bytes()).is_ok_and(|name| {
+            !matches!(
+                name.as_str(),
+                "authorization"
+                    | "proxy-authorization"
+                    | "cookie"
+                    | "set-cookie"
+                    | "host"
+                    | "origin"
+                    | "referer"
+                    | "content-type"
+                    | "content-length"
+                    | "transfer-encoding"
+                    | "connection"
+                    | "upgrade"
+            )
+        })
+}
+
+fn valid_response_header_name(name: &str) -> bool {
+    name == name.to_ascii_lowercase()
+        && name.len() <= 128
+        && axum::http::HeaderName::from_bytes(name.as_bytes()).is_ok()
+        && !matches!(
+            name,
+            "content-type"
+                | "content-length"
+                | "transfer-encoding"
+                | "connection"
+                | "upgrade"
+                | "trailer"
+                | "te"
+                | "set-cookie"
+                | "location"
+                | "www-authenticate"
+                | "cache-control"
+                | "deprecation"
+                | "sunset"
+                | "link"
+                | "x-request-id"
+                | "traceparent"
+        )
+}
+
+pub(crate) fn valid_response_headers(
+    declared: &ResponseHeaderMap,
+    status: u16,
+    headers: &axum::http::HeaderMap,
+) -> bool {
+    declared.get(&status).is_none_or(|declared| {
+        declared.iter().all(|(name, schema)| {
+            let mut values = headers.get_all(name).iter();
+            values.next().is_some_and(|value| {
+                let length = value.as_bytes().len() as u64;
+                value.to_str().is_ok()
+                    && length >= schema.get("minLength").and_then(Value::as_u64).unwrap_or(0)
+                    && length
+                        <= schema
+                            .get("maxLength")
+                            .and_then(Value::as_u64)
+                            .unwrap_or(8192)
+            }) && values.next().is_none()
+        })
+    })
+}
+
+pub(crate) fn valid_redirect_location(headers: &axum::http::HeaderMap) -> bool {
+    let mut values = headers.get_all(axum::http::header::LOCATION).iter();
+    let Some(value) = values.next() else {
+        return false;
+    };
+    if values.next().is_some() || value.as_bytes().len() > 8192 {
+        return false;
+    }
+    let Ok(value) = value.to_str() else {
+        return false;
+    };
+    if value.is_empty() || value.contains('#') || value.contains('\\') {
+        return false;
+    }
+    if value.starts_with('/') {
+        return crate::origin_uri(value).is_some();
+    }
+    let Ok(uri) = value.parse::<axum::http::Uri>() else {
+        return false;
+    };
+    uri.scheme_str() == Some("https")
+        && uri.host().is_some_and(|host| !host.is_empty())
+        && uri
+            .authority()
+            .is_some_and(|authority| valid_discovery_authority(authority.as_str()))
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct ResponseContract {
     pub status: u16,
@@ -275,8 +390,93 @@ pub struct Contract {
     pub responses: Vec<ResponseContract>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub security: Option<SecurityScheme>,
+    /// A native bodyless 302/303 response with a bounded HTTPS or origin-form
+    /// Location. Destination authorization remains application-owned.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub redirect: bool,
+    /// A protocol operation that changes state even when its method is GET.
+    /// Generic live tests and automatic smoke requests must not execute it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub protocol_transition: bool,
+    /// Prevent storage of every response on this operation, including errors
+    /// produced before its handler runs.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub private_no_store: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub requires_verified_principal: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub requires_authenticated_context: bool,
+    /// Session-bound verification is performed by the authenticator, not by
+    /// merely documenting or parsing this header.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub csrf_header: Option<String>,
+    /// Required single-value response headers by status. Presence and bounded
+    /// string length are checked at dispatch; schemas also drive offline CLI
+    /// checks and OpenAPI. Values and examples are never synthesized.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub response_headers: BTreeMap<u16, BTreeMap<String, Value>>,
 }
 impl Contract {
+    pub fn redirect(mut self) -> Self {
+        self.redirect = true;
+        self
+    }
+
+    pub fn protocol_transition(mut self) -> Self {
+        self.protocol_transition = true;
+        self
+    }
+
+    pub fn private_no_store(mut self) -> Self {
+        self.private_no_store = true;
+        self
+    }
+
+    pub fn requires_verified_principal(mut self) -> Self {
+        self.requires_verified_principal = true;
+        self
+    }
+
+    pub fn requires_authenticated_context(mut self) -> Self {
+        self.requires_authenticated_context = true;
+        self.requires_verified_principal = true;
+        self
+    }
+
+    pub fn csrf(mut self, header: impl Into<String>) -> Self {
+        self.csrf_header = Some(header.into().to_ascii_lowercase());
+        self.requires_verified_principal = true;
+        self
+    }
+
+    pub fn response_header(mut self, status: u16, name: impl Into<String>, schema: Value) -> Self {
+        self.response_headers
+            .entry(status)
+            .or_default()
+            .insert(name.into().to_ascii_lowercase(), schema);
+        self
+    }
+
+    /// Validate required single-value response headers and their bounded string
+    /// lengths without consuming the body. A redirect also needs a syntactically
+    /// safe Location; this does not authorize the destination or follow it.
+    pub fn check_response_headers(
+        &self,
+        status: u16,
+        success: u16,
+        headers: &axum::http::HeaderMap,
+    ) -> Result<(), AppError> {
+        if self.redirect && status == success && !valid_redirect_location(headers) {
+            return Err(AppError::Invalid(
+                "invalid declared redirect response".into(),
+            ));
+        }
+        if !valid_response_headers(&self.response_headers, status, headers) {
+            return Err(AppError::Invalid("invalid declared response header".into()));
+        }
+        Ok(())
+    }
+
     pub fn operation(mut self, id: impl Into<String>, summary: impl Into<String>) -> Self {
         self.operation_id = Some(id.into());
         self.summary = Some(summary.into());
@@ -895,6 +1095,55 @@ pub(crate) fn check_contracts(
         if contract.request_body_optional && contract.request_schema.is_none() {
             return Err(invalid());
         }
+        if contract.redirect
+            && (!matches!(endpoint.success, 302 | 303)
+                || contract.response_schema.is_some()
+                || contract
+                    .responses
+                    .iter()
+                    .any(|response| response.status == endpoint.success))
+        {
+            return Err(AppError::Invalid(
+                "redirect requires a bodyless 302 or 303 contract".into(),
+            ));
+        }
+        if contract
+            .csrf_header
+            .as_ref()
+            .is_some_and(|name| !valid_csrf_header(name))
+        {
+            return Err(AppError::Invalid("invalid CSRF header declaration".into()));
+        }
+        if contract
+            .response_headers
+            .values()
+            .map(BTreeMap::len)
+            .sum::<usize>()
+            > 64
+            || contract.response_headers.iter().any(|(status, headers)| {
+                !(200..600).contains(status)
+                    || headers.iter().any(|(name, schema)| {
+                        !valid_response_header_name(name)
+                            || !document_within_budget(schema, 16 * 1024)
+                            || !schema_shape(schema)
+                            || schema.get("type").and_then(Value::as_str) != Some("string")
+                            || ["minLength", "maxLength"].iter().any(|key| {
+                                schema
+                                    .get(key)
+                                    .is_some_and(|value| value.as_u64().is_none_or(|n| n > 8192))
+                            })
+                            || schema.get("minLength").and_then(Value::as_u64).unwrap_or(0)
+                                > schema
+                                    .get("maxLength")
+                                    .and_then(Value::as_u64)
+                                    .unwrap_or(8192)
+                    })
+            })
+        {
+            return Err(AppError::Invalid(
+                "invalid response header declaration".into(),
+            ));
+        }
         if contract
             .api_version
             .is_some_and(|v| !v.matches(&endpoint.path))
@@ -1006,6 +1255,27 @@ impl Api {
                 operation.insert("x-apikit-deprecation".into(), json!(policy));
             }
             operation.insert("x-apikit-access".into(), json!(endpoint.access));
+            if contract.protocol_transition {
+                operation.insert("x-apikit-protocol-transition".into(), json!(true));
+            }
+            if contract.private_no_store {
+                operation.insert("x-apikit-private-no-store".into(), json!(true));
+            }
+            if contract.requires_verified_principal {
+                operation.insert("x-apikit-requires-verified-principal".into(), json!(true));
+            }
+            if contract.requires_authenticated_context {
+                operation.insert(
+                    "x-apikit-requires-authenticated-context".into(),
+                    json!(true),
+                );
+            }
+            if let Some(header) = &contract.csrf_header {
+                operation.insert(
+                    "x-apikit-csrf".into(),
+                    json!({"header":header, "verification":"session_bound_authenticator"}),
+                );
+            }
             #[cfg(any(feature = "websocket", feature = "sse"))]
             if let Some(connection) = connections.iter().find(|connection| {
                 connection.endpoint.method == endpoint.method
@@ -1061,6 +1331,8 @@ impl Api {
             }
             let path_parameters = contract.resolved_path_parameters(&endpoint.path)?;
             let mut params = Vec::new();
+            // Path schema properties resolve into a BTreeMap. Emit captures in
+            // URI order, independently of the input schema object's ordering.
             for (i, name) in captures(&endpoint.path).enumerate() {
                 let schema = match path_parameters.get(name) {
                     Some(schema) => embedded(
@@ -1084,6 +1356,10 @@ impl Api {
                 )?;
                 let required = query.get("required").and_then(Value::as_array);
                 if let Some(properties) = query.get("properties").and_then(Value::as_object) {
+                    // serde_json/preserve_order can be enabled transitively.
+                    // Object insertion order must not change a parameter array.
+                    let mut properties: Vec<_> = properties.iter().collect();
+                    properties.sort_unstable_by_key(|(name, _)| *name);
                     for (key, schema) in properties {
                         let mandatory = required.is_some_and(|items| {
                             items.iter().any(|v| v.as_str() == Some(key.as_str()))
@@ -1114,6 +1390,17 @@ impl Api {
                     "x-apikit-single-value":true}),
                 );
             }
+            if let Some(header) = &contract.csrf_header {
+                if let Some(parameter) = params.iter_mut().find(|parameter| {
+                    parameter["in"] == "header" && parameter["name"] == header.as_str()
+                }) {
+                    parameter["required"] = json!(true);
+                } else {
+                    params.push(json!({"name":header, "in":"header", "required":true,
+                        "schema":{"type":"string", "minLength":1, "maxLength":8192},
+                        "x-apikit-single-value":true}));
+                }
+            }
             if !params.is_empty() {
                 operation.insert("parameters".into(), json!(params));
             }
@@ -1133,10 +1420,17 @@ impl Api {
                 endpoint.success.to_string(),
                 json!({"description":"Declared success response"}),
             );
+            if contract.redirect {
+                responses
+                    .get_mut(&endpoint.success.to_string())
+                    .expect("success inserted")["headers"] = json!({"Location":{"description":"Configured redirect destination", "required":true,
+                        "schema":{"type":"string", "minLength":1, "maxLength":8192}}});
+            }
             let statuses: BTreeSet<_> = contract
                 .responses
                 .iter()
                 .map(|r| r.status)
+                .chain(contract.response_headers.keys().copied())
                 .chain([endpoint.success])
                 .collect();
             for status in statuses {
@@ -1158,18 +1452,65 @@ impl Api {
                 if !content.is_empty() {
                     response["content"] = Value::Object(content);
                 }
+                if let Some(headers) = contract.response_headers.get(&status) {
+                    let existing = response
+                        .as_object_mut()
+                        .expect("response object")
+                        .entry("headers")
+                        .or_insert_with(|| json!({}));
+                    for (name, schema) in headers {
+                        let mut schema = schema.clone();
+                        schema["maxLength"] = json!(schema
+                            .get("maxLength")
+                            .and_then(Value::as_u64)
+                            .unwrap_or(8192));
+                        let prefix = format!(
+                            "{base}/responses/{code}/headers/{}/schema",
+                            pointer_token(name)
+                        );
+                        existing[name] = json!({"required":true, "schema":embedded(&schema, &prefix, &mut components)?, "x-apikit-single-value":true});
+                    }
+                }
             }
-            responses.insert(
-                "default".into(),
-                json!({
-                    "description":"Other responses; managed errors use application/problem+json",
-                    "content":{"application/problem+json":{"schema":problem_schema()}}
-                }),
-            );
+            let generic_problem = json!({
+                "description":"Other responses; managed errors use application/problem+json",
+                "content":{"application/problem+json":{"schema":problem_schema()}}
+            });
+            if contract.redirect {
+                // A generic default also covers successful redirects. Pinned
+                // SDK generators otherwise infer a Problem success body for
+                // a bodyless303. Error ranges preserve complete error metadata
+                // without inventing a JSON body or a successful200 operation.
+                responses.insert("4XX".into(), generic_problem.clone());
+                responses.insert("5XX".into(), generic_problem);
+            } else {
+                responses.insert("default".into(), generic_problem);
+            }
+            if contract.private_no_store {
+                for response in responses.values_mut() {
+                    let headers = response
+                        .as_object_mut()
+                        .expect("response object")
+                        .entry("headers")
+                        .or_insert_with(|| json!({}));
+                    headers["Cache-Control"] = json!({"required":true,
+                        "schema":{"type":"string", "const":"private, no-store"}});
+                }
+            }
             if let Some(policy) = &contract.deprecation {
                 let headers = policy.headers()?.openapi();
                 for response in responses.values_mut() {
-                    response["headers"] = headers.clone();
+                    let existing = response
+                        .as_object_mut()
+                        .expect("response object")
+                        .entry("headers")
+                        .or_insert_with(|| json!({}));
+                    existing.as_object_mut().expect("header object").extend(
+                        headers
+                            .as_object()
+                            .expect("deprecation header object")
+                            .clone(),
+                    );
                 }
             }
             operation.insert("responses".into(), Value::Object(responses));

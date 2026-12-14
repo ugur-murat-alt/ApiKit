@@ -1,0 +1,166 @@
+{
+  "actor": {
+    "collector": null,
+    "documentation_policy": "Own archived source, AGENTS.md, frozen task brief and declared public repository docs only; no peer/run/evaluator access.",
+    "effort": null,
+    "environment": {
+      "cache_condition": "cold per-run Cargo home and target only; shared Rust toolchain/provider archive/OS page cache are not claimed cold",
+      "cargo": "1.100.1",
+      "jvm": "21.0.13.1",
+      "keycloak": "26.8.2",
+      "note": "No browser result is claimed by the protocol evaluator.",
+      "owned_cpu_work": "coordinator avoids concurrent owned compilation or benchmark load during timed task checks; other host users are uncontrolled",
+      "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+      "postgres": "17.12",
+      "process_namespace": "one command supervisor per required check",
+      "python": "3.12.16",
+      "rust": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+      "rustup_home": "/workspace/scratch/e1880d153b71/toolchain/rustup",
+      "shared_host": true
+    },
+    "hardware": {
+      "dedicated_host": false,
+      "logical_cpus_visible": 9,
+      "model_hardware": null
+    },
+    "initial_context_scope": "Digest covers retained common worker seed; each run-specific path/command message is retained separately; hidden system context is unavailable.",
+    "initial_context_sha256": "064d36615bb20fc5b79e45de063def5ae15d4409f57a21c72de58304b1a4f09e",
+    "kind": "observational_agent",
+    "model": "GPT-6 Astra Pro",
+    "model_version": null,
+    "permissions": "Separate source/caches and fresh fork_none model session; shared filesystem is not a security sandbox. Only selected consumer/domain sources editable; no external accounts.",
+    "task_timeout_seconds": 1800,
+    "tool_budget": "1800-second monotonic task budget; all required attempts recorded; no event collector or guessed tool count.",
+    "unavailable_reasons": {
+      "collector": "No provider token/cost or agent-tool event collector is exposed to this coordinator.",
+      "effort": "No verified per-run inference-effort setting is exposed to this coordinator.",
+      "model_version": "The platform exposes a model-family label, not an exact immutable backend revision."
+    }
+  },
+  "assets": {
+    "identity-preferences-summary.md": "a786ac1c5845f34ec5c10b01107173b35af4349be5935a5d47d03eb1b5249707",
+    "identity-preferences-summary.py": "b29458d291f4e63bf0a36e3a6fd865c643a3e886f8e0d2dbed42e26b87c8f418",
+    "tasks.json": "43c473837621a2a2cf0d1cff1db95cec8837ad45836334c15c6dbdb3c0391e72"
+  },
+  "comparison_lane": "direct_axum_consumer",
+  "condition": "cold",
+  "controller_sha256": "31cda90cc673b0ca54ee40fc52855e5f6249616d0897a700c3195492bbf185b2",
+  "created": {
+    "boot": "aa5e85fd-da3c-4d23-8ebb-1c430f3fb88f",
+    "host": "e6cf1f701a52",
+    "monotonic_ns": 11063434351883,
+    "wall_time_ns": 1797196928631389712
+  },
+  "evidence_qualification": "observational_nonqualifying",
+  "identity_fixtures": {
+    "fixture_binary": {
+      "path": "/workspace/scratch/e1880d153b71/analysis/e1-trial-fixtures/identity-fixture",
+      "sha256": "1d9cb4b3f2d72f16cf4256ac6e925218dc34c005017c509ec8016fe77b7ab81a"
+    },
+    "keycloak_archive": {
+      "path": "/workspace/scratch/e1880d153b71/services/downloads/keycloak-26.8.2.tar.gz",
+      "sha256": "dd124787283918bc597628887168333465ee2a811a389e0003569e52be7e487f"
+    },
+    "postgres_bin": "/workspace/scratch/e1880d153b71/services/packages/usr/lib/postgresql/17/bin",
+    "postgres_binaries": {
+      "initdb": "4d3244364a5767e9dfea44907c9ffa796d522688721804b39522a7fcdc177bc8",
+      "pg_ctl": "c1e0e48b8bdba6bcfb9d7ec69968b760eae6ec96805340bc3428416e523d48c0",
+      "postgres": "d017c9d01498f3dcb99a9d8c277cdd727764237ccaf2e1cdb5ee7dca51a2c67f",
+      "psql": "4bfe28d58501807a3363442a4986890c9b450620cfb99307f1afb1a230996232"
+    },
+    "postgres_share": "/workspace/scratch/e1880d153b71/services/packages/usr/share/postgresql/17",
+    "postgres_share_sha256": "6e06028d6818668b09e752e86993b1d4e78f7e903e54b2d2dc36f2c86a5dbd64",
+    "schema": "apikit.identity.experiment-fixtures.v1",
+    "source_revision": "0809dbd3fa5282002c9d3a6785e056c91f1da1da",
+    "source_tree": "e19dc7476abb5412adcbf3405d17baa064d13793"
+  },
+  "measured_productivity": false,
+  "protocol_version": 1,
+  "qualifying_productivity_evidence": false,
+  "repository": "/workspace/scratch/e1880d153b71/ApiKit",
+  "revisions": {
+    "baseline": "0809dbd3fa5282002c9d3a6785e056c91f1da1da",
+    "candidate": "0809dbd3fa5282002c9d3a6785e056c91f1da1da"
+  },
+  "runs": [
+    {
+      "arm": "baseline",
+      "id": "identity-preferences-summary-v1-01-baseline",
+      "implementation": "axum",
+      "revision": "0809dbd3fa5282002c9d3a6785e056c91f1da1da",
+      "task": "identity-preferences-summary-v1",
+      "trial": 1
+    },
+    {
+      "arm": "candidate",
+      "id": "identity-preferences-summary-v1-01-candidate",
+      "implementation": "apikit",
+      "revision": "0809dbd3fa5282002c9d3a6785e056c91f1da1da",
+      "task": "identity-preferences-summary-v1",
+      "trial": 1
+    },
+    {
+      "arm": "candidate",
+      "id": "identity-preferences-summary-v1-02-candidate",
+      "implementation": "apikit",
+      "revision": "0809dbd3fa5282002c9d3a6785e056c91f1da1da",
+      "task": "identity-preferences-summary-v1",
+      "trial": 2
+    },
+    {
+      "arm": "baseline",
+      "id": "identity-preferences-summary-v1-02-baseline",
+      "implementation": "axum",
+      "revision": "0809dbd3fa5282002c9d3a6785e056c91f1da1da",
+      "task": "identity-preferences-summary-v1",
+      "trial": 2
+    },
+    {
+      "arm": "baseline",
+      "id": "identity-preferences-summary-v1-03-baseline",
+      "implementation": "axum",
+      "revision": "0809dbd3fa5282002c9d3a6785e056c91f1da1da",
+      "task": "identity-preferences-summary-v1",
+      "trial": 3
+    },
+    {
+      "arm": "candidate",
+      "id": "identity-preferences-summary-v1-03-candidate",
+      "implementation": "apikit",
+      "revision": "0809dbd3fa5282002c9d3a6785e056c91f1da1da",
+      "task": "identity-preferences-summary-v1",
+      "trial": 3
+    }
+  ],
+  "sha256": "3f95966f61c07d5475f708e98f8a8cfe9d075eb48cca2bca650bc2441719e6b9",
+  "tasks": {
+    "identity-preferences-summary-v1": {
+      "acceptance": "identity-preferences-summary.py",
+      "brief": "identity-preferences-summary.md",
+      "frozen_source_paths": [
+        "examples/identity-workflow/apikit-app/src/bin/identity-fixture.rs"
+      ],
+      "opt_in": true,
+      "profile": "identity",
+      "required_checks": [
+        "existing_identity_authentication",
+        "existing_identity_csrf",
+        "existing_identity_tenant_scope",
+        "summary_authenticated_contract",
+        "summary_user_tenant_isolation",
+        "summary_persistence_restart",
+        "summary_revoked_access",
+        "summary_read_only",
+        "owned_cleanup"
+      ],
+      "solution_marker": "/me/preferences/summary",
+      "timeout_seconds": 1200,
+      "workspace": "examples/identity-workflow"
+    }
+  },
+  "trees": {
+    "baseline": "e19dc7476abb5412adcbf3405d17baa064d13793",
+    "candidate": "e19dc7476abb5412adcbf3405d17baa064d13793"
+  },
+  "trials_per_task": 3
+}

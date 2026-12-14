@@ -49,7 +49,7 @@ jobs:
         run: |
           mkdir -p target/security
           status=0
-          for manifest in Cargo.toml examples/orders-inventory/Cargo.toml examples/developer-productivity/Cargo.toml; do
+          for manifest in Cargo.toml examples/orders-inventory/Cargo.toml examples/developer-productivity/Cargo.toml examples/identity-workflow/Cargo.toml; do
             report="${manifest//\//-}"
             cargo deny --manifest-path "$manifest" --config deny.toml --locked --all-features check advisories licenses bans sources 2>&1 | tee "target/security/deny-${report}.log" || status=1
           done
@@ -60,7 +60,7 @@ jobs:
         run: |
           mkdir -p target/security
           status=0
-          for manifest in Cargo.toml examples/orders-inventory/Cargo.toml examples/developer-productivity/Cargo.toml; do
+          for manifest in Cargo.toml examples/orders-inventory/Cargo.toml examples/developer-productivity/Cargo.toml examples/identity-workflow/Cargo.toml; do
             report="${manifest//\//-}"
             cargo metadata --manifest-path "$manifest" --locked --format-version 1 --all-features > "target/security/dependencies-${report}.json" || status=1
             cargo deny --manifest-path "$manifest" --config deny.toml --locked --all-features list --format json --layout crate > "target/security/licenses-${report}.json" || status=1
@@ -132,8 +132,20 @@ jobs:
         with:
           tool: cargo-semver-checks@0.52.0
           fallback: none
-      - name: Check library API compatibility against the actual PR base
+      - name: Verify exact public API disposition and its negative controls
+        run: python3 -B scripts/security/test-public-api.py
+      - name: Compare native library APIs against the actual PR base
         shell: bash
         run: |
           git cat-file -e "${BASE_SHA}^{commit}"
-          cargo semver-checks --baseline-rev "$BASE_SHA" --all-features --release-type patch -p apikit-core -p apikit -p apikit-cli
+          python3 -B scripts/security/check-public-api.py \
+            --baseline-rev "$BASE_SHA" \
+            --evidence-dir "target/security/public-api-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+      - name: Preserve the native verdict and explicit disposition including failures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: public-api-${{ github.sha }}
+          path: target/security/public-api-${{ github.run_id }}-${{ github.run_attempt }}/
+          if-no-files-found: error
+          retention-days: 14

@@ -60,6 +60,34 @@ default feature, dependency, storage format or automatic cleanup/retry behavior.
 the [production matrix](PRODUCTION-READINESS.md) and [verification ledger](../VERIFICATION.md)
 keep fixture evidence, deployment acceptance and release authority separate.
 
+## E1 identity reference and composition
+
+`AuthenticatedRequest` reads the verified principal, operation context and trace.
+`AuthenticatedContext<T>` reads one sealed, typed payload supplied by the same
+successful verifier; extracting either performs no database I/O. Endpoint
+macros reject public authenticated extractors and mark their requirements in the
+canonical contract. Raw builders can declare those requirements explicitly for
+offline checks; an undeclared invalid handler still fails closed at runtime.
+`Api::authenticator_resource` binds the existing typed resource handle after
+startup and validates scheme/capabilities before serving, using ordinary cleanup
+on failure. It adds no pool, dependency container or lifecycle owner.
+
+Contracts now support explicit bodyless 302/303 redirects, cookie security,
+CSRF verification capability, protocol-transition exclusion from generic live
+scanning, required bounded response headers and private/no-store finalization.
+The ordinary bearer path retains its verifier call without allocating an
+application-context payload. The v1 CLI HTTP result still treats non-2xx as a
+nonzero result; declared redirect success is additional metadata, not a changed
+meaning of an old report.
+
+The [14-operation reference](../examples/identity-workflow/README.md) and direct
+Axum comparator use mature OAuth/OIDC and server-session libraries, actual
+Keycloak, PostgreSQL, local session/membership revocation and atomic profile/
+outbox writes. Browser/SDK acceptance, measured costs and independent trials
+have distinct results in [E1 execution](E1-IDENTITY-EXECUTION.md). This bounded
+reference is not a general identity server, multi-issuer adapter or proof of
+online revocation for existing realtime streams. Full E1 remains open.
+
 ## Consumer cost and independent task experiments (ADR 0033)
 
 `Endpoint::map_contract` extends the existing canonical contract without
@@ -276,7 +304,7 @@ The measured 7.43% infrastructure-code reduction at that checkpoint did not meet
 | Request lifecycle | Partial | Request ID, one absolute deadline/cancellation and permits through response-body EOF/error/drop; ordered capacity/global quota/verification/authorization/scoped traffic/extraction/response and operation trace inheritance | Complete wire-disconnect detection, detached/blocking-work ownership; post-header failures terminate the body |
 | Error handling | Partial | Correlated RFC 9457 `ApiError`; normalized 404/405/413/raw extractor errors; semantic headers preserved; readiness and explicit app problems retained | App-owned problem validation/redaction and failures after response headers remain outside normalization |
 | Validation | Partial | `Validate`, `ValidatedJson/Query/Path`, explicit model validator adapter; CLI offline Draft 2020-12 response schemas, JSON-pointer/header/content-type assertions and registered JSON/text decoding; opt-in bounded runtime request/response checks under the same lease, including cache/replay and pre-304/HEAD representations | Stream/binary/query and external/dynamic references remain unsupported |
-| Auth / authorization | Partial | Verified immutable PrincipalContext and tenant types; optional SecretProvider API key, asymmetric JWT, pinned HTTPS OIDC/JWKS; bounded rotation/deadline/cancellation; typed role/permission/resource/tenant/owner checks, PrincipalContext to TrustedScope linkage, issuer-qualified audit identity, legacy Authorizer compatibility and method/HEAD enforcement (ADR 0011) | Real issuer/TLS integration, online revocation/entitlement freshness, multi-issuer dispatch, sessions/PKCE/opaque tokens, production security acceptance and stress |
+| Auth / authorization | Partial; E1 reference implemented | Verified immutable principal/tenant, native API-key/JWT/OIDC adapters and typed policy; canonical cookie/redirect/CSRF contracts, resource-backed verifier and sealed request context; 14-operation real Keycloak/PostgreSQL session reference with local membership/session revocation and fenced refresh | Full E1 evidence is tracked separately; deployment issuer/TLS, online open-stream revocation, multi-issuer/opaque-token adapters, transparent session-provider JWKS rotation and production stress remain open |
 | CORS | Implemented bounded slice | Disabled by default; explicit exact HTTPS/loopback origins, concrete methods/headers, credential opt-in, bounded preflight lifetime via Tower | Application CSRF/cookie/session policy and deployment validation |
 | Policy profiles / endpoint limits | Partial | Shared named-profile capacity/deadline/access; typed application → profile → endpoint tightening with widening rejection; route version/deprecation metadata | Resolved-policy inventory is implemented (ADR 0021); richer policy tiers and route versioning remain |
 | Configuration / secrets | Partial | Typed JSON settings and explicit dev/test/prod selection; defaults → base → selected profile → allowlisted env; secret references, deadline-bound provider contract, env provider, non-serializable zeroizing values and explicit literal redaction (ADR 0008) | Rotation, additional providers, application-specific schemas; CLI explicitly consumes the shared provider (ADR 0014); no hot reload |

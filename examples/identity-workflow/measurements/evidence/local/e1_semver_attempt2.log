@@ -1,0 +1,72 @@
+     Cloning b95b3f4372f46bc644dabfaf5ce5ee7d75cf9163
+    Building apikit v0.3.0 (current)
+       Built [ 143.188s] (current)
+     Parsing apikit v0.3.0 (current)
+      Parsed [   0.297s] (current)
+    Building apikit v0.3.0 (baseline)
+       Built [ 139.772s] (baseline)
+     Parsing apikit v0.3.0 (baseline)
+      Parsed [   0.319s] (baseline)
+    Checking apikit v0.3.0 -> v0.3.0 (assume patch change)
+     Checked [   0.299s] 235 checks: 233 pass, 2 fail, 0 warn, 44 skip
+
+--- failure constructible_struct_adds_field: struct exhaustively constructible through public API adds field ---
+
+Description:
+A pub struct that could be exhaustively constructed with a literal using only public API has a new pub field, breaking existing exhaustive literals.
+        ref: https://doc.rust-lang.org/reference/expressions/struct-expr.html
+       impl: https://github.com/obi1kenobi/cargo-semver-checks/tree/v0.52.0/src/lints/constructible_struct_adds_field.ron
+
+Failed in:
+  field Contract.redirect in /workspace/scratch/e1880d153b71/ApiKit/crates/apikit/src/contract.rs:396
+  field Contract.protocol_transition in /workspace/scratch/e1880d153b71/ApiKit/crates/apikit/src/contract.rs:400
+  field Contract.private_no_store in /workspace/scratch/e1880d153b71/ApiKit/crates/apikit/src/contract.rs:404
+  field Contract.requires_verified_principal in /workspace/scratch/e1880d153b71/ApiKit/crates/apikit/src/contract.rs:406
+  field Contract.requires_authenticated_context in /workspace/scratch/e1880d153b71/ApiKit/crates/apikit/src/contract.rs:408
+  field Contract.csrf_header in /workspace/scratch/e1880d153b71/ApiKit/crates/apikit/src/contract.rs:412
+  field Contract.response_headers in /workspace/scratch/e1880d153b71/ApiKit/crates/apikit/src/contract.rs:417
+  field Contract.redirect in /workspace/scratch/e1880d153b71/ApiKit/crates/apikit/src/contract.rs:396
+  field Contract.protocol_transition in /workspace/scratch/e1880d153b71/ApiKit/crates/apikit/src/contract.rs:400
+  field Contract.private_no_store in /workspace/scratch/e1880d153b71/ApiKit/crates/apikit/src/contract.rs:404
+  field Contract.requires_verified_principal in /workspace/scratch/e1880d153b71/ApiKit/crates/apikit/src/contract.rs:406
+  field Contract.requires_authenticated_context in /workspace/scratch/e1880d153b71/ApiKit/crates/apikit/src/contract.rs:408
+  field Contract.csrf_header in /workspace/scratch/e1880d153b71/ApiKit/crates/apikit/src/contract.rs:412
+  field Contract.response_headers in /workspace/scratch/e1880d153b71/ApiKit/crates/apikit/src/contract.rs:417
+
+--- failure enum_variant_added: enum variant added on exhaustive enum ---
+
+Description:
+A publicly-visible enum without #[non_exhaustive] has a new variant.
+        ref: https://doc.rust-lang.org/cargo/reference/semver.html#enum-variant-new
+       impl: https://github.com/obi1kenobi/cargo-semver-checks/tree/v0.52.0/src/lints/enum_variant_added.ron
+
+Failed in:
+  variant SecurityScheme:Cookie in /workspace/scratch/e1880d153b71/ApiKit/crates/apikit/src/contract.rs:163
+  variant SecurityScheme:Cookie in /workspace/scratch/e1880d153b71/ApiKit/crates/apikit/src/contract.rs:163
+
+     Summary semver requires new major version: 2 major and 0 minor checks failed
+    Finished [ 304.947s] apikit
+    Building apikit-cli v0.3.0 (current)
+       Built [ 110.249s] (current)
+     Parsing apikit-cli v0.3.0 (current)
+      Parsed [   0.141s] (current)
+    Building apikit-cli v0.3.0 (baseline)
+       Built [ 112.457s] (baseline)
+     Parsing apikit-cli v0.3.0 (baseline)
+      Parsed [   0.203s] (baseline)
+    Checking apikit-cli v0.3.0 -> v0.3.0 (assume patch change)
+     Checked [   0.036s] 235 checks: 235 pass, 44 skip
+     Summary no semver update required
+    Finished [ 236.660s] apikit-cli
+    Building apikit-core v0.3.0 (current)
+       Built [  23.045s] (current)
+     Parsing apikit-core v0.3.0 (current)
+      Parsed [   0.162s] (current)
+    Building apikit-core v0.3.0 (baseline)
+       Built [  23.413s] (baseline)
+     Parsing apikit-core v0.3.0 (baseline)
+      Parsed [   0.265s] (baseline)
+    Checking apikit-core v0.3.0 -> v0.3.0 (assume patch change)
+     Checked [   0.228s] 235 checks: 235 pass, 44 skip
+     Summary no semver update required
+    Finished [  60.595s] apikit-core

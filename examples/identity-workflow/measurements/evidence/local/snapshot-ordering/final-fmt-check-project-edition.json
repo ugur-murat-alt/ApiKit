@@ -1,0 +1,16 @@
+{
+  "name": "final-fmt-check-project-edition",
+  "argv": [
+    "rustfmt",
+    "--edition",
+    "2021",
+    "--check",
+    "crates/apikit/src/contract.rs",
+    "crates/apikit/tests/contract_references.rs"
+  ],
+  "started_at_utc": "2026-12-13T22:28:57.606488+00:00",
+  "finished_at_utc": "2026-12-13T22:28:57.811668+00:00",
+  "exit_code": 0,
+  "stdout": "",
+  "stderr": ""
+}

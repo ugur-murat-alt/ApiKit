@@ -1,0 +1,5 @@
+error: 302/303 requires a native Redirect response
+ --> tests/ui/fail/redirect_json.rs:4:10
+  |
+4 | async fn redirect() -> Json<u64> { Json(1) }
+  |          ^^^^^^^^

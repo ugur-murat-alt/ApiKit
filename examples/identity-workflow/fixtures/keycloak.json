@@ -1,0 +1,36 @@
+{
+  "provider": "Keycloak",
+  "version": "26.8.2",
+  "archive_url": "https://github.com/keycloak/keycloak/releases/download/26.8.2/keycloak-26.8.2.tar.gz",
+  "archive_sha256": "dd124787283918bc597628887168333465ee2a811a389e0003569e52be7e487f",
+  "realm": {
+    "enabled": true,
+    "sslRequired": "all",
+    "registrationAllowed": false,
+    "resetPasswordAllowed": false,
+    "rememberMe": false,
+    "verifyEmail": false,
+    "loginWithEmailAllowed": false,
+    "revokeRefreshToken": true,
+    "refreshTokenMaxReuse": 0,
+    "accessTokenLifespan": 120,
+    "ssoSessionIdleTimeout": 600,
+    "ssoSessionMaxLifespan": 1800
+  },
+  "client": {
+    "clientId": "identity-reference",
+    "enabled": true,
+    "protocol": "openid-connect",
+    "publicClient": false,
+    "standardFlowEnabled": true,
+    "implicitFlowEnabled": false,
+    "directAccessGrantsEnabled": false,
+    "serviceAccountsEnabled": false,
+    "consentRequired": false,
+    "attributes": {
+      "pkce.code.challenge.method": "S256",
+      "oauth2.device.authorization.grant.enabled": "false"
+    },
+    "defaultClientScopes": ["profile", "email", "roles"]
+  }
+}

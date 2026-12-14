@@ -1,0 +1,7 @@
+{
+  "encoding": "utf-8",
+  "original_name": "identity-build-final.log",
+  "raw_bytes": 348,
+  "raw_sha256": "d1fd0c484c1b364155adcbdde439da0d326e9a71f7c8dfdb4dfd34d94e4c78fc",
+  "content": "   Compiling apikit v0.3.0 (/workspace/scratch/e1880d153b71/ApiKit/crates/apikit)\n   Compiling apikit-cli v0.3.0 (/workspace/scratch/e1880d153b71/ApiKit/crates/apikit-cli)\n   Compiling identity-apikit v0.1.0 (/workspace/scratch/e1880d153b71/ApiKit/examples/identity-workflow/apikit-app)\n    Finished `dev` profile [unoptimized] target(s) in 18.41s\n"
+}

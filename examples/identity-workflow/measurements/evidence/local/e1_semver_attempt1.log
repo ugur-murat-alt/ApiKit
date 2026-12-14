@@ -1,0 +1,14 @@
+warning: failed to determine the current rustc version: error from command -- stderr:
+
+info: syncing channel updates for 1.100.1-x86_64-unknown-linux-gnu
+info: latest update on 2026-11-27 for version 1.100.1 (20ddd0171 2026-11-25)
+info: downloading 6 components
+info: rolling back changes
+error: failed to extract package: No space left on device (os error 28)
+
+
+stderr:
+
+
+
+HELP: to avoid errors please ensure rustc >=1.93.0 is used

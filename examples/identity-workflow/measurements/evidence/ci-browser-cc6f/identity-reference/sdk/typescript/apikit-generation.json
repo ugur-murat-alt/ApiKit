@@ -1,0 +1,10 @@
+{
+  "artifact_version": 1,
+  "compiled": false,
+  "generator": "openapi-generator",
+  "generator_version": "7.20.0",
+  "language": "typescript-fetch",
+  "operations": 14,
+  "properties": "npmName=apikit-client,npmVersion=0.0.0,supportsES6=true,hideGenerationTimestamp=true,disallowAdditionalPropertiesIfNotPresent=false",
+  "runtime_tested": false
+}

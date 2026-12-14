@@ -1,0 +1,17 @@
+{
+  "clock": {
+    "boot": "aa5e85fd-da3c-4d23-8ebb-1c430f3fb88f",
+    "host": "e6cf1f701a52",
+    "monotonic_ns": 12736564685404,
+    "wall_time_ns": 1797198601761723356
+  },
+  "data": {
+    "accepted": true,
+    "outcome": "accepted",
+    "source_sha256": "b531eca671d477608ca516e65a6aca6c7a2f24020d4f754b3010a59dde173827"
+  },
+  "kind": "finished",
+  "previous": "7a34b44a2dbf6cd5926e118375f84178447ade14925d4f07ccb863f7e78cbc7b",
+  "sequence": 7,
+  "sha256": "881b35bda6de7e7f7aa4d3bc782792578ed5e4e1d5990a0b5e59eb482b7e4ba7"
+}

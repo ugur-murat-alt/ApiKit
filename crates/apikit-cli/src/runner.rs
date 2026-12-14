@@ -371,10 +371,11 @@ pub(crate) fn inventory(
     include_smoke: bool,
 ) -> Result<TestSuite, RunnerError> {
     suite.validate()?;
+    let endpoints = api.endpoints();
+    check_suite_credentials(&endpoints, &suite)?;
     if !include_smoke {
         return Ok(suite);
     }
-    let endpoints = api.endpoints();
     for (index, endpoint) in endpoints.iter().enumerate() {
         // A negative-only fixture does not silently satisfy positive coverage.
         let covered = suite.cases.iter().any(|case| {
@@ -398,11 +399,14 @@ pub(crate) fn inventory(
                 case.request.path.clone_from(&smoke.path);
                 case.request.body.clone_from(&smoke.body);
             }
-            None if endpoint.method.read_only() && !endpoint.path.contains('{') => {}
+            None if endpoint.read_only() && !endpoint.path.contains('{') => {}
             None => case.skip = Some("no concrete positive fixture".into()),
         }
         if endpoint.access != Access::Public {
             case.skip = Some("no registered positive authenticated fixture".into());
+        }
+        if endpoint.contract.protocol_transition {
+            case.skip = Some("protocol transition requires an explicit isolated fixture".into());
         }
         suite.cases.push(case);
         // Generated cases do not have a proven dependency map.
@@ -410,6 +414,47 @@ pub(crate) fn inventory(
     }
     suite.validate()?;
     Ok(suite)
+}
+
+pub(crate) fn request_read_only(endpoints: &[Endpoint], request: &RequestSpec) -> bool {
+    request.read_only()
+        && find_endpoint(endpoints, &request.method, &request.path)
+            .is_none_or(|endpoint| !endpoint.contract.protocol_transition)
+}
+
+/// Contract-selected CSRF headers are credentials even when an application
+/// chooses an unusual name that the generic redaction heuristics do not know.
+pub(crate) fn check_contract_credentials(
+    endpoints: &[Endpoint],
+    request: &RequestSpec,
+) -> Result<(), RunnerError> {
+    if let Some(header) = find_endpoint(endpoints, &request.method, &request.path)
+        .and_then(|endpoint| endpoint.contract.csrf_header.as_ref())
+    {
+        if request.headers.iter().any(|(name, source)| {
+            name.eq_ignore_ascii_case(header) && matches!(source, inputs::HeaderSource::Literal(_))
+        }) {
+            return Err(RunnerError::usage(
+                "CSRF credentials require an environment or secret reference",
+            ));
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn check_suite_credentials(
+    endpoints: &[Endpoint],
+    suite: &TestSuite,
+) -> Result<(), RunnerError> {
+    for case in &suite.cases {
+        for request in std::iter::once(&case.request)
+            .chain(case.setup.iter().map(|step| &step.request))
+            .chain(case.teardown.iter().map(|step| &step.request))
+        {
+            check_contract_credentials(endpoints, request)?;
+        }
+    }
+    Ok(())
 }
 
 struct Plan {
@@ -560,6 +605,8 @@ pub(crate) async fn run_with_api_services_detailed(
             ));
         }
         let endpoint = find_endpoint(&endpoints, &fixture.request.method, &fixture.request.path);
+        let protocol_transition =
+            endpoint.is_some_and(|endpoint| endpoint.contract.protocol_transition);
         #[cfg(any(feature = "websocket", feature = "sse"))]
         let successful_realtime = endpoint.is_some_and(|endpoint| {
             fixture.expected == endpoint.success
@@ -615,7 +662,7 @@ pub(crate) async fn run_with_api_services_detailed(
             .is_some_and(crate::RealtimeExchange::requires_write);
         #[cfg(not(any(feature = "websocket", feature = "sse")))]
         let sends = false;
-        let read_only = fixture.request.read_only() && !has_steps && !sends;
+        let read_only = fixture.request.read_only() && !protocol_transition && !has_steps && !sends;
         case.reason = fixture.skip;
         #[cfg(feature = "grpc")]
         if case.reason.is_none()
@@ -637,8 +684,13 @@ pub(crate) async fn run_with_api_services_detailed(
                 "Add a RealtimeExchange for this fixture and run with --local; WebSocket also requires isolated resources and --allow-write.",
             );
         }
-        if case.reason.is_none() && services.live.is_some() && !fixture.request.read_only() {
-            case.reason = Some("live tests are read-only; mutating methods are blocked".into());
+        if case.reason.is_none()
+            && services.live.is_some()
+            && (!fixture.request.read_only() || protocol_transition)
+        {
+            case.reason = Some(
+                "live tests are read-only; mutations and protocol transitions are blocked".into(),
+            );
             case.error_code = Some("live_write_blocked");
             case.hint = Some("Use an isolated local fixture with --allow-write for mutations.");
         }

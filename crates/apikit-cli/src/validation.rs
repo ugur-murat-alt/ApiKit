@@ -81,6 +81,9 @@ pub struct PreparedChecks {
     schema: Option<jsonschema::Validator>,
     registered: BTreeMap<String, jsonschema::Validator>,
     max_ms: Option<u64>,
+    redirect_success: Option<u16>,
+    private_no_store: bool,
+    response_headers: BTreeMap<u16, BTreeMap<String, jsonschema::Validator>>,
 }
 
 impl fmt::Debug for PreparedChecks {
@@ -145,6 +148,9 @@ impl PreparedChecks {
             schema,
             registered: BTreeMap::new(),
             max_ms: checks.max_ms,
+            redirect_success: None,
+            private_no_store: false,
+            response_headers: BTreeMap::new(),
         })
     }
 
@@ -163,11 +169,18 @@ impl PreparedChecks {
                     .iter()
                     .all(|r| r.status != expected)
             {
-                return Self::new(checks, endpoint.contract.response_schema.as_ref());
+                let mut prepared = Self::new(checks, endpoint.contract.response_schema.as_ref())?;
+                prepared.redirect_success = endpoint.contract.redirect.then_some(endpoint.success);
+                prepared.private_no_store = endpoint.contract.private_no_store;
+                prepared.prepare_headers(&endpoint.contract)?;
+                return Ok(prepared);
             }
         }
         let mut prepared = Self::new(checks, None)?;
         if let Some(endpoint) = endpoint {
+            prepared.redirect_success = endpoint.contract.redirect.then_some(endpoint.success);
+            prepared.private_no_store = endpoint.contract.private_no_store;
+            prepared.prepare_headers(&endpoint.contract)?;
             for (media, schema) in endpoint
                 .contract
                 .response_schemas(expected, endpoint.success)
@@ -178,6 +191,18 @@ impl PreparedChecks {
             }
         }
         Ok(prepared)
+    }
+
+    fn prepare_headers(&mut self, contract: &apikit::Contract) -> Result<(), String> {
+        for (status, headers) in &contract.response_headers {
+            for (name, schema) in headers {
+                self.response_headers
+                    .entry(*status)
+                    .or_default()
+                    .insert(name.clone(), compile_schema(schema)?);
+            }
+        }
+        Ok(())
     }
 
     /// Evaluate every independent check, including when the status is wrong.
@@ -191,6 +216,37 @@ impl PreparedChecks {
         duration_ms: f64,
     ) -> Vec<String> {
         let mut failures = Vec::new();
+        if self.private_no_store
+            && headers.get(apikit::axum::http::header::CACHE_CONTROL)
+                != Some(&HeaderValue::from_static("private, no-store"))
+        {
+            failures.push("declared private no-store response header is missing or invalid".into());
+        }
+        if let Some(declared) = self.response_headers.get(&status) {
+            for (name, schema) in declared {
+                let mut values = headers.get_all(name).iter();
+                let valid = values.next().is_some_and(|value| {
+                    value.as_bytes().len() <= 8192
+                        && value
+                            .to_str()
+                            .is_ok_and(|value| schema.is_valid(&Value::String(value.into())))
+                }) && values.next().is_none();
+                if !valid {
+                    failures.push("declared response header is missing or invalid".into());
+                }
+            }
+        }
+        if let Some(success) = self.redirect_success {
+            if apikit::Contract::default()
+                .redirect()
+                .check_response_headers(status, success, headers)
+                .is_err()
+                || status == success && !body.is_empty()
+            {
+                failures
+                    .push("declared redirect requires one valid Location and an empty body".into());
+            }
+        }
         if status != expected {
             failures.push("unexpected HTTP status".into());
         }
@@ -289,6 +345,12 @@ pub(crate) fn check_endpoint_schemas(endpoint: &apikit::Endpoint) -> Result<(), 
         .chain(contract.path_schema.iter())
         .chain(contract.path_parameters.values())
         .chain(contract.responses.iter().map(|r| &r.schema))
+        .chain(
+            contract
+                .response_headers
+                .values()
+                .flat_map(|headers| headers.values()),
+        )
     {
         compile_schema(schema)?;
     }

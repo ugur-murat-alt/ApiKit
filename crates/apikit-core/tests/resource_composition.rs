@@ -27,6 +27,27 @@ impl Resource for Number {
 
 struct Reader(ResourceKey<usize>);
 
+#[test]
+fn typed_resource_binding_checks_never_start_resources() {
+    let starts = Arc::new(AtomicUsize::new(0));
+    let mut graph = ResourceGraph::default();
+    graph.add(ResourceSpec::new("number", Number(starts.clone())));
+    assert!(graph
+        .check_key(&ResourceKey::<usize>::new("number"))
+        .is_ok());
+    assert!(graph
+        .check_key(&ResourceKey::<String>::new("number"))
+        .is_err());
+    assert!(graph
+        .check_key(&ResourceKey::<usize>::new("missing"))
+        .is_err());
+    graph.add(ResourceSpec::new("number", Number(starts.clone())));
+    assert!(graph
+        .check_key(&ResourceKey::<usize>::new("number"))
+        .is_err());
+    assert_eq!(starts.load(Ordering::SeqCst), 0);
+}
+
 #[async_trait]
 impl Resource for Reader {
     type Handle = String;

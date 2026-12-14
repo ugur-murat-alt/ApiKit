@@ -92,6 +92,164 @@ class ExperimentControls(unittest.TestCase):
                 "wait_complete": True, **kwargs}
         M.record(run, data)
 
+    def identity_inputs(self):
+        """Only controller integrity fixtures; these are never native-service evidence."""
+        files = {
+            "domain/src/lib.rs": "// frozen identity domain\n",
+            "session/src/lib.rs": "// frozen session service\n",
+            "support/settings.rs": "// frozen configuration\n",
+            "fixtures/keycloak.json": "{}\n",
+            "scripts/acceptance.py": "# frozen shared assertions\n",
+            "scripts/fixture_support.py": "# frozen native owners\n",
+            "scripts/clients.py": "# frozen protocol client\n",
+            "scripts/response_gate.py": "# frozen response observation\n",
+            "apikit-app/src/bin/identity-fixture.rs": "// frozen migration utility\n",
+        }
+        for implementation in ("apikit", "axum"):
+            files[implementation + "-app/src/lib.rs"] = "// peer identity solution must not leak\n"
+            files[implementation + "-app/src/main.rs"] = "fn main() {}\n"
+        for name, content in files.items():
+            path = self.repo / "examples/identity-workflow" / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content)
+        relay = self.repo / "scripts/transport_tls_fixture.py"
+        relay.parent.mkdir(parents=True, exist_ok=True)
+        relay.write_text("# frozen existing TLS owner\n")
+        subprocess.run(["git", "-C", str(self.repo), "add", "."], check=True)
+        subprocess.run(["git", "-C", str(self.repo), "-c", "user.name=Controller Test",
+                        "-c", "user.email=test@example.invalid", "commit", "-qm", "identity integrity fixture"], check=True)
+        artifacts = self.root / "public-artifacts"
+        artifacts.mkdir()
+        pg_bin = artifacts / "postgres-bin"
+        pg_bin.mkdir()
+        for name in ("postgres", "initdb", "pg_ctl", "psql"):
+            path = pg_bin / name
+            path.write_text("unit-test bytes, not an executable service\n")
+            path.chmod(0o700)
+        share = artifacts / "postgres-share"
+        share.mkdir()
+        (share / "fixture.txt").write_text("public share fixture\n")
+        utility = artifacts / "identity-fixture"
+        utility.write_text("unit-test bytes, not an executable migration utility\n")
+        utility.chmod(0o700)
+        archive = artifacts / "provider.tar.gz"
+        archive.write_text("unit-test bytes, not a provider archive\n")
+        return {"source_revision": M.git(self.repo, "rev-parse", "HEAD"),
+                "fixture_binary": {"path": str(utility), "sha256": M.file_hash(utility)},
+                "postgres_bin": str(pg_bin), "postgres_share": str(share),
+                "keycloak_archive": {"path": str(archive), "sha256": M.file_hash(archive)}}
+
+    def identity_plan(self, descriptor, participant=None):
+        directory = self.root / "identity-plan"
+        plan = M.create_plan(self.repo, "HEAD", "HEAD", directory, participant or actor(), 3, "cold",
+                             task_ids=[M.IDENTITY_TASK], identity_fixtures=descriptor)
+        return directory / "plan.json", plan
+
+    def test_task_selection_keeps_historical_defaults_and_rejects_invalid_ids(self):
+        self.assertEqual(list(self.plan["tasks"]), ["sqlite-rename-v1", "enterprise-availability-v1"])
+        for selected in ([], ["unknown-task"], ["sqlite-rename-v1", "sqlite-rename-v1"]):
+            with self.assertRaisesRegex(ValueError, "task selection"):
+                M.create_plan(self.repo, "HEAD", "HEAD", self.root / "invalid-selection", actor(), 3, "cold", task_ids=selected)
+        with self.assertRaisesRegex(ValueError, "fixture descriptor"):
+            M.create_plan(self.repo, "HEAD", "HEAD", self.root / "missing-identity-fixture", actor(), 3, "cold",
+                          task_ids=[M.IDENTITY_TASK])
+
+    def test_identity_projection_freezes_session_utility_and_artifacts_without_peer_solution(self):
+        descriptor = self.identity_inputs()
+        plan_path, plan = self.identity_plan(descriptor)
+        self.assertEqual(len(plan["runs"]), 6)
+        self.assertEqual(plan["identity_fixtures"]["source_revision"], descriptor["source_revision"])
+        baseline = M.prepare(plan_path, M.IDENTITY_TASK + "-01-baseline")
+        candidate = M.prepare(plan_path, M.IDENTITY_TASK + "-01-candidate")
+        peer = baseline / "source/examples/identity-workflow/apikit-app/src/lib.rs"
+        self.assertNotIn("peer identity solution", peer.read_text())
+        self.assertFalse((baseline / "source/examples/identity-workflow/apikit-app/src/bin/identity-fixture.rs").exists())
+        metadata, _, _ = M.run_data(candidate)
+        utility = "examples/identity-workflow/apikit-app/src/bin/identity-fixture.rs"
+        self.assertIn(utility, metadata["protected"])
+        self.assertIn("examples/identity-workflow/session/src/lib.rs", metadata["protected"])
+        self.assertEqual(M.build_command(metadata, plan["tasks"][M.IDENTITY_TASK])[-4:],
+                         ["-p", "identity-apikit", "--bin", "identity-apikit"])
+        self.assertEqual(M.read_json(candidate / "evaluator/identity-fixtures.json"), plan["identity_fixtures"])
+        (candidate / "source" / utility).write_text("// attempted migration replacement\n")
+        with self.assertRaisesRegex(ValueError, "protected"):
+            M.source_state(candidate, metadata)
+
+    def test_identity_fixture_source_digest_and_changed_services_fail_before_execution(self):
+        descriptor = self.identity_inputs()
+        invalid = {**descriptor, "source_revision": "f" * 40}
+        with self.assertRaisesRegex(ValueError, "exact planned revision"):
+            self.identity_plan(invalid)
+        invalid = {**descriptor, "fixture_binary": {**descriptor["fixture_binary"], "sha256": "0" * 64}}
+        with self.assertRaisesRegex(ValueError, "checksum"):
+            self.identity_plan(invalid)
+        plan_path, plan = self.identity_plan(descriptor)
+        run = M.prepare(plan_path, M.IDENTITY_TASK + "-01-baseline")
+        M.start(run, "identity-integrity-fixture")
+        (Path(descriptor["postgres_bin"]) / "postgres").write_text("changed service bytes\n")
+        with patch.object(M, "execute") as execute:
+            self.assertFalse(M.check(run, True))
+            execute.assert_not_called()
+        self.assertEqual(M.events(run)[-1]["data"]["controller_failure"], "ValueError")
+        accepted = {"protocol_version": 1, "task": M.IDENTITY_TASK, "passed": True,
+                    "client_mode": "real_https_protocol", "browser_verified": False, "full_e1_acceptance": False,
+                    "cleanup": "confirmed", "checks": [{"name": name, "passed": True}
+                    for name in plan["tasks"][M.IDENTITY_TASK]["required_checks"]]}
+        with patch.object(M, "check_identity_fixtures", side_effect=[None, ValueError("artifact changed during check")]):
+            self.assertFalse(self.fake_check(run, accepted))
+        self.assertEqual(M.events(run)[-1]["data"]["controller_failure"], "ValueError")
+
+    def test_observational_actor_requires_explicit_unknowns_without_weakening_other_kinds(self):
+        participant = {**actor(), "kind": "observational_agent", "model": "synthetic controller test label",
+                       "model_version": None, "effort": None, "collector": None,
+                       "unavailable_reasons": {key: "unit-test unavailable fixture" for key in ("model_version", "effort", "collector")}}
+        M.validate_actor(participant)
+        with self.assertRaisesRegex(ValueError, "agent requires model_version"):
+            M.validate_actor({**participant, "kind": "agent"})
+        with self.assertRaisesRegex(ValueError, "participant allocation"):
+            M.validate_actor({**actor(), "kind": "human"})
+        with self.assertRaisesRegex(ValueError, "unavailable"):
+            M.validate_actor({**participant, "unavailable_reasons": {}})
+        missing = dict(participant)
+        missing.pop("effort")
+        with self.assertRaisesRegex(ValueError, "explicit effort"):
+            M.validate_actor(missing)
+        descriptor = self.identity_inputs()
+        plan_path, plan = self.identity_plan(descriptor, participant)
+        run = M.prepare(plan_path, M.IDENTITY_TASK + "-01-baseline")
+        M.start(run, "observational-controller-control")
+        accepted = {"protocol_version": 1, "task": M.IDENTITY_TASK, "passed": True,
+                    "client_mode": "real_https_protocol", "browser_verified": False, "full_e1_acceptance": False,
+                    "cleanup": "confirmed", "checks": [{"name": name, "passed": True}
+                    for name in plan["tasks"][M.IDENTITY_TASK]["required_checks"]]}
+        self.assertTrue(self.fake_check(run, accepted))
+        self.assertTrue(M.finish(run, "accepted"))
+        report = M.report(plan_path)
+        self.assertEqual(report["evidence_qualification"], "observational_nonqualifying")
+        self.assertFalse(report["qualifying_productivity_evidence"])
+        self.assertEqual(report["productivity_target_verdict"], "unverified")
+        result = next(value for value in report["results"] if value["id"] == M.IDENTITY_TASK + "-01-baseline")
+        for name in ("total_tokens", "tool_calls", "configuration_operations", "correction_cycles"):
+            self.assertIsNone(result["metrics"][name])
+        for field, value in (("cleanup", "unknown"), ("browser_verified", True), ("full_e1_acceptance", True)):
+            self.assertFalse(M.valid_acceptance({**accepted, field: value}, M.IDENTITY_TASK, plan["tasks"][M.IDENTITY_TASK]))
+
+    def test_identity_evaluator_missing_fixture_fails_without_service_or_successful_skip(self):
+        binary = self.root / "unexecuted-application"
+        binary.write_text("not executed by this negative control\n")
+        result = subprocess.run([sys.executable, "-B", str(M.ASSETS / "identity-preferences-summary.py"),
+                                 "--workspace", str(self.repo), "--binary", str(binary), "--kind", "axum",
+                                 "--reports", str(self.root / "missing-service-reports"),
+                                 "--fixture-manifest", str(self.root / "missing-fixtures.json"), "--allow-write"],
+                                capture_output=True, text=True, timeout=20, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        observed = json.loads(result.stdout)
+        self.assertFalse(observed["passed"])
+        self.assertEqual(observed["error_type"], "AssertionError")
+        self.assertEqual(observed["assertion"], "frozen identity fixture manifest is missing")
+        self.assertFalse(observed["checks"][-1]["passed"])
+        self.assertFalse(observed.get("skipped", False))
+
     def test_plan_predeclares_all_attempts_and_counterbalances_order(self):
         self.assertEqual(len(self.plan["runs"]), 12)
         self.assertEqual([run["arm"] for run in self.plan["runs"][:4]], ["baseline", "candidate", "candidate", "baseline"])

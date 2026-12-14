@@ -1,0 +1,40 @@
+{
+  "checked_out_revision": "15315ae748319f5291f8a901ecf484c149890466",
+  "change": "Explicit StatusCode-returning panic helpers preserve denial assertions; new source-only report preserves historical evidence and updates the existing CI reference.",
+  "consumer_infrastructure_and_configuration_unchanged": true,
+  "enterprise_current_source_unchanged": true,
+  "historical_report_unchanged": true,
+  "verification_measurement_code_lines": {
+    "previous": 2320,
+    "current": 2703
+  },
+  "checks": [
+    {
+      "command": "cargo +stable fmt --all --check",
+      "exit_code": 0
+    },
+    {
+      "command": "python3 scripts/measure-developer-productivity.py --check examples/developer-productivity/measurements/consumer-cost-e1-controller.json",
+      "exit_code": 0
+    },
+    {
+      "command": "python3 scripts/test_developer_productivity_measurement.py",
+      "exit_code": 0,
+      "passed": 5,
+      "failed": 0
+    },
+    {
+      "command": "git diff --check",
+      "exit_code": 0
+    }
+  ],
+  "msrv_build": {
+    "status": "not_run_locally",
+    "reason": "Parent reserved host for matched cohort measurement and explicitly prohibited opening a heavy MSRV build cache. Real Rust 1.95 Linux and Windows CI remain required."
+  },
+  "file_sha256": {
+    ".github/workflows/ci.yml": "05fae4fbd4e1ff6dd39e5cf9b6759ddbd601d5e79a06f1bbd5ac282d34a4e297",
+    "crates/apikit/tests/e1_contracts.rs": "689e3479d327a487d773538a6361cc7a982c45693c1c5f058f710647e42bed72",
+    "examples/developer-productivity/measurements/consumer-cost-e1-controller.json": "9af03a3c6d014d7b9f8b29f148a44db7151447fcd81d82d9e9d80288f90ae07a"
+  }
+}

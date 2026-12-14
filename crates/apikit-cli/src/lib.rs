@@ -586,6 +586,15 @@ async fn execute(
                     )
                 }
             };
+            if let Err(error) = runner::check_suite_credentials(&api.endpoints(), &suite) {
+                return fail_diagnostics(
+                    machine,
+                    "check",
+                    &error.message,
+                    error.exit_code,
+                    vec![fixture_diagnostic()],
+                );
+            }
             #[cfg(feature = "grpc")]
             if let Err(error) = grpc::validate_inventory(&api, &suite, &_services) {
                 return fail_diagnostics(
@@ -850,6 +859,20 @@ async fn call(api: Api, args: CallArgs, trace: bool, services: &RunnerServices) 
         Ok(request) => request,
         Err(error) => return fail(args.json, command, error, 2),
     };
+    let endpoints = api.endpoints();
+    if let Err(error) = runner::check_contract_credentials(&endpoints, &specification) {
+        return fail(args.json, command, error.message, error.exit_code);
+    }
+    if !runner::request_read_only(&endpoints, &specification)
+        && !(api.is_isolated_test() && args.allow_write)
+    {
+        return fail(
+            args.json,
+            command,
+            "mutations and protocol transitions require isolated resources and --allow-write",
+            2,
+        );
+    }
     #[cfg(feature = "grpc")]
     if api
         .grpc_contracts()
@@ -1075,6 +1098,8 @@ async fn test(
                 "path": runner::find_endpoint(&endpoints, &case.request.method, &case.request.path).map(|endpoint| endpoint.path.as_str()).unwrap_or("<unmatched>"),
                 "expected": case.expected, "disabled": case.skip.is_some(),
                 "negative": !(200..300).contains(&case.expected) && case.expected != 101,
+                "declared_success": runner::find_endpoint(&endpoints, &case.request.method, &case.request.path)
+                    .is_some_and(|endpoint| endpoint.success == case.expected),
                 });
                 #[cfg(feature = "grpc")]
                 let entry = {

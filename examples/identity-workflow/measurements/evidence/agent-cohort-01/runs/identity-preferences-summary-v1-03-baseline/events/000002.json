@@ -1,0 +1,16 @@
+{
+  "clock": {
+    "boot": "aa5e85fd-da3c-4d23-8ebb-1c430f3fb88f",
+    "host": "e6cf1f701a52",
+    "monotonic_ns": 13843359480941,
+    "wall_time_ns": 1797199708556518646
+  },
+  "data": {
+    "session": "e1-fresh-observational-03-axum",
+    "source_sha256": "2d4d55e72d3775bd16f0d624f4a78a7d546ac417c0051ed2768f49820675fbec"
+  },
+  "kind": "started",
+  "previous": "074b80525c79056874eca9d5e70c10fd824e72385b748c3186f9e5240e181525",
+  "sequence": 2,
+  "sha256": "72acbb17956504d5f12689fa91cfd053e84d21b83718b86393278f0186a52c70"
+}

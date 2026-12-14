@@ -144,7 +144,10 @@ def resolved_features(package, selection):
     return sorted(result)
 
 
-def select_artifact(path, workspace, fixture, package, features, target_dir, build_dir):
+def select_artifact(path, workspace, fixture, package, features, target_dir, build_dir,
+                    *, target_name=None, source_path=None):
+    target_name = target_name or package["name"]
+    source_path = source_path or workspace / fixture / "src/main.rs"
     matches, finished = [], False
     with path.open() as records:
         for line in records:
@@ -154,11 +157,11 @@ def select_artifact(path, workspace, fixture, package, features, target_dir, bui
             if event.get("reason") == "build-finished":
                 finished = event.get("success") is True
             if (event.get("reason") != "compiler-artifact" or event.get("package_id") != package["id"]
-                    or event.get("target", {}).get("name") != package["name"]):
+                    or event.get("target", {}).get("name") != target_name):
                 continue
             if (Path(event["manifest_path"]).resolve() != Path(package["manifest_path"]).resolve()
                     or event["target"].get("kind") != ["bin"]
-                    or Path(event["target"]["src_path"]).resolve() != workspace / fixture / "src/main.rs"
+                    or Path(event["target"]["src_path"]).resolve() != source_path.resolve()
                     or sorted(event.get("features", [])) != features):
                 raise RuntimeError("HTTP artifact manifest, source, target or features differ from the request")
             profile = event.get("profile", {})

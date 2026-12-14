@@ -1,0 +1,19 @@
+{
+  "name": "final-diff-check",
+  "argv": [
+    "git",
+    "diff",
+    "--check",
+    "--",
+    "crates/apikit/src/contract.rs",
+    "crates/apikit/tests/contract_references.rs",
+    ".github/workflows/ci.yml",
+    ".github/workflows/identity-reference.yml",
+    "examples/identity-workflow/contracts/identity.openapi.json"
+  ],
+  "started_at_utc": "2026-12-13T22:28:30.695708+00:00",
+  "finished_at_utc": "2026-12-13T22:28:30.711761+00:00",
+  "exit_code": 0,
+  "stdout": "",
+  "stderr": ""
+}

@@ -461,6 +461,13 @@ struct InstalledEvents {
     ) -> Result<(), crate::events::EventError>,
 }
 
+struct AuthenticatorResource {
+    name: String,
+    scheme: crate::SecurityScheme,
+    check: fn(&ResourceGraph, &str) -> Result<(), AppError>,
+    bind: fn(&Registry, &str) -> Option<Arc<dyn Authenticator>>,
+}
+
 pub struct Api {
     name: String,
     version: String,
@@ -473,6 +480,7 @@ pub struct Api {
     header_registration_error: Option<&'static str>,
     authorizer: Option<Arc<dyn Authorizer>>,
     authenticator: Option<Arc<dyn Authenticator>>,
+    authenticator_resource: Option<AuthenticatorResource>,
     cors: Option<InstalledCors>,
     isolated_test: bool,
     policies: Vec<(String, PolicyProfile)>,
@@ -509,6 +517,7 @@ impl Api {
             header_registration_error: None,
             authorizer: None,
             authenticator: None,
+            authenticator_resource: None,
             cors: None,
             isolated_test: false,
             policies: Vec::new(),
@@ -655,7 +664,7 @@ impl Api {
     ) -> bool {
         use crate::plugins::PluginCapability;
         match capability {
-            PluginCapability::Authentication => self.authenticator.is_some(),
+            PluginCapability::Authentication => self.has_verified_authentication(),
             PluginCapability::Authorization => self.authorizer.is_some(),
             PluginCapability::Observability => self.metrics.is_some(),
             #[cfg(feature = "jobs")]
@@ -694,7 +703,46 @@ impl Api {
     /// verifier or the route's declared permission requirements.
     pub fn authenticator(mut self, authenticator: impl Authenticator) -> Self {
         self.authenticator = Some(Arc::new(authenticator));
+        self.authenticator_resource = None;
         self
+    }
+    /// Bind the authenticator to one typed resource in the existing graph.
+    /// Offline check verifies its key/type and declared public scheme. After
+    /// startup, build binds the same Arc handle and verifies the actual adapter
+    /// before serving or starting background workers; failed binding awaits the
+    /// ordinary resource cleanup owner. No pool, cell or lifecycle is added.
+    pub fn authenticator_resource<T: Authenticator>(
+        mut self,
+        key: &apikit_core::ResourceKey<T>,
+        scheme: crate::SecurityScheme,
+    ) -> Self {
+        self.authenticator = None;
+        self.authenticator_resource = Some(AuthenticatorResource {
+            name: key.name().to_owned(),
+            scheme,
+            check: |graph, name| {
+                graph
+                    .check_key(&apikit_core::ResourceKey::<T>::named(name))
+                    .map_err(AppError::from)
+            },
+            bind: |registry, name| {
+                registry
+                    .get::<T>(name)
+                    .map(|handle| handle as Arc<dyn Authenticator>)
+            },
+        });
+        self
+    }
+
+    fn authenticator_scheme(&self) -> Option<crate::SecurityScheme> {
+        self.authenticator
+            .as_ref()
+            .map(|authenticator| authenticator.security_scheme())
+            .or_else(|| {
+                self.authenticator_resource
+                    .as_ref()
+                    .map(|binding| binding.scheme.clone())
+            })
     }
     /// Enable explicit CORS allowlists. No CORS headers are emitted by default.
     pub fn cors(mut self, policy: CorsPolicy) -> Self {
@@ -1379,8 +1427,7 @@ impl Api {
             .map(|route| {
                 let mut endpoint = route.endpoint.clone();
                 if endpoint.access != Access::Public {
-                    if let Some(authenticator) = &self.authenticator {
-                        let actual = authenticator.security_scheme();
+                    if let Some(actual) = self.authenticator_scheme() {
                         if endpoint
                             .contract
                             .security
@@ -1397,7 +1444,7 @@ impl Api {
     }
 
     pub(crate) fn has_verified_authentication(&self) -> bool {
-        self.authenticator.is_some()
+        self.authenticator.is_some() || self.authenticator_resource.is_some()
     }
 
     pub(crate) fn authorization_for(&self, endpoint: &Endpoint) -> Option<&AuthorizationPolicy> {
@@ -1457,7 +1504,7 @@ impl Api {
                     "endpoint": limits.endpoint_concurrency,
                     "admission": "all_applicable_scopes",
                 },
-                "verified_principal": self.authenticator.is_some() && endpoint.access != Access::Public,
+                "verified_principal": self.has_verified_authentication() && endpoint.access != Access::Public,
                 "authorization": operation.get("x-apikit-authorization"),
                 "security": operation.get("security"),
             }));
@@ -1554,7 +1601,7 @@ impl Api {
                 "traffic": traffic,
             },
             "runtime_configuration": {
-                "authentication": self.authenticator.is_some(),
+                "authentication": self.has_verified_authentication(),
                 "legacy_authorizer": self.authorizer.is_some(),
                 "cors": self.cors.is_some(), "metrics": self.metrics.is_some(),
                 "health_polling": self.health_polling.is_some(),
@@ -1708,6 +1755,14 @@ impl Api {
                 ));
             }
         }
+        if let Some(binding) = &self.authenticator_resource {
+            (binding.check)(&self.graph, &binding.name)?;
+            if !binding.scheme.valid() {
+                return Err(AppError::Invalid(
+                    "invalid authenticator security scheme".into(),
+                ));
+            }
+        }
         if let Some(cors) = &self.cors {
             cors.policy.check()?;
         }
@@ -1739,7 +1794,7 @@ impl Api {
             let e = &route.endpoint;
             #[cfg(feature = "grpc")]
             if route.grpc.is_some() {
-                if e.access != Access::Public && self.authenticator.is_none() {
+                if e.access != Access::Public && !self.has_verified_authentication() {
                     return Err(AppError::Invalid(
                         "protected gRPC endpoint requires a verified authenticator".into(),
                     ));
@@ -1770,7 +1825,7 @@ impl Api {
                             .into(),
                     ));
                 }
-                if e.access != Access::Public && self.authenticator.is_none() {
+                if e.access != Access::Public && !self.has_verified_authentication() {
                     return Err(AppError::Invalid(
                         "protected realtime endpoint requires a verified authenticator".into(),
                     ));
@@ -1837,7 +1892,8 @@ impl Api {
                     e.path
                 )));
             }
-            let valid_success = (200..300).contains(&e.success);
+            let valid_success = (200..300).contains(&e.success)
+                || (e.contract.redirect && matches!(e.success, 302 | 303));
             #[cfg(any(feature = "websocket", feature = "sse"))]
             let valid_success = valid_success
                 || route
@@ -1846,21 +1902,63 @@ impl Api {
                     .is_some_and(|connection| e.success == connection.transport.success());
             if !valid_success {
                 return Err(AppError::Invalid(format!(
-                    "expected success must be 2xx: {}",
+                    "expected success must be 2xx or an explicit 302/303 redirect: {}",
                     e.path
                 )));
             }
             if e.access != Access::Public
                 && self.authorizer.is_none()
-                && self.authenticator.is_none()
+                && !self.has_verified_authentication()
             {
                 return Err(AppError::Invalid(format!(
                     "protected endpoint without authorizer: {}",
                     e.path
                 )));
             }
+            if (e.contract.requires_verified_principal || e.contract.requires_authenticated_context)
+                && (e.access == Access::Public || !self.has_verified_authentication())
+            {
+                return Err(AppError::Invalid(
+                    "handler context requires a protected route and verified authenticator".into(),
+                ));
+            }
+            if e.contract.requires_authenticated_context
+                && self
+                    .authenticator
+                    .as_ref()
+                    .is_some_and(|authenticator| !authenticator.provides_request_context())
+            {
+                return Err(AppError::Invalid(
+                    "handler context requires an authenticator with request context".into(),
+                ));
+            }
+            let cookie = matches!(
+                self.authenticator_scheme(),
+                Some(crate::SecurityScheme::Cookie { .. })
+            );
+            if e.contract.csrf_header.is_some()
+                && (e.access == Access::Public
+                    || !cookie
+                    || self
+                        .authenticator
+                        .as_ref()
+                        .is_some_and(|authenticator| !authenticator.supports_csrf()))
+            {
+                return Err(AppError::Invalid(
+                    "CSRF requires a protected cookie route and capable authenticator".into(),
+                ));
+            }
+            if cookie
+                && e.access != Access::Public
+                && !e.read_only()
+                && e.contract.csrf_header.is_none()
+            {
+                return Err(AppError::Invalid(
+                    "unsafe cookie route requires explicit CSRF verification".into(),
+                ));
+            }
             if route.authorization.is_some()
-                && (e.access == Access::Public || self.authenticator.is_none())
+                && (e.access == Access::Public || !self.has_verified_authentication())
             {
                 return Err(AppError::Invalid(
                     "principal policy requires a protected endpoint and authenticator".into(),
@@ -1876,9 +1974,9 @@ impl Api {
                 ));
             }
             if e.access != Access::Public {
-                if let Some(authenticator) = &self.authenticator {
+                if let Some(actual) = self.authenticator_scheme() {
                     if let Some(scheme) = &e.contract.security {
-                        if !scheme.matches_runtime(&authenticator.security_scheme()) {
+                        if !scheme.matches_runtime(&actual) {
                             return Err(AppError::Invalid(
                                 "endpoint security scheme does not match its authenticator".into(),
                             ));
@@ -2015,6 +2113,11 @@ impl Api {
             // when the application has a verified authentication boundary.
             authenticator: self.authenticator.clone(),
             authorization: None,
+            csrf_header: None,
+            redirect_status: None,
+            protocol_transition: false,
+            private_no_store: false,
+            response_headers: None,
             metrics: None,
             deprecation: None,
             headers: None,
@@ -2076,6 +2179,12 @@ impl Api {
                 authorizer: self.authorizer.clone(),
                 authenticator: self.authenticator.clone(),
                 authorization: route.authorization.clone(),
+                csrf_header: endpoint.contract.csrf_header.as_deref().map(Arc::from),
+                redirect_status: endpoint.contract.redirect.then_some(endpoint.success),
+                protocol_transition: endpoint.contract.protocol_transition,
+                private_no_store: endpoint.contract.private_no_store,
+                response_headers: (!endpoint.contract.response_headers.is_empty())
+                    .then(|| Arc::new(endpoint.contract.response_headers.clone())),
                 #[cfg(feature = "grpc")]
                 grpc: route
                     .grpc
@@ -2165,6 +2274,50 @@ impl Api {
             control,
             self.lifecycle,
         );
+        // Resource authenticators bind the already-owned handle before workers
+        // or handlers can execute. Metadata and adapter capability must agree;
+        // failure uses the same awaited cleanup as every other post-start bind.
+        let bound_authenticator = if let Some(binding) = self.authenticator_resource {
+            let bind = || {
+                let authenticator = (binding.bind)(&resources.get().registry(), &binding.name)
+                    .ok_or_else(|| {
+                        AppError::Invalid("authenticator resource unavailable".into())
+                    })?;
+                authenticator.check()?;
+                if authenticator.security_scheme() != binding.scheme
+                    || prepared
+                        .iter()
+                        .any(|(_, runtime)| runtime.csrf_header.is_some())
+                        && !authenticator.supports_csrf()
+                    || prepared
+                        .iter()
+                        .any(|(route, _)| route.endpoint.contract.requires_authenticated_context)
+                        && !authenticator.provides_request_context()
+                {
+                    return Err(AppError::Invalid(
+                        "authenticator resource does not match its declared contract".into(),
+                    ));
+                }
+                Ok(authenticator)
+            };
+            match bind() {
+                Ok(authenticator) => Some(authenticator),
+                Err(error) => return Err(build_failure(resources, error).await),
+            }
+        } else {
+            self.authenticator
+        };
+        let attach_authenticator = |mut runtime: RequestRuntime| {
+            runtime.authenticator = bound_authenticator.clone();
+            runtime
+        };
+        let live_runtime = attach_authenticator(live_runtime);
+        let ready_runtime = attach_authenticator(ready_runtime);
+        let not_found_runtime = attach_authenticator(not_found_runtime);
+        let method_runtime = attach_authenticator(method_runtime);
+        for (_, runtime) in &mut prepared {
+            runtime.authenticator = bound_authenticator.clone();
+        }
         #[cfg(feature = "jobs")]
         let mut resources = resources;
         #[cfg(feature = "jobs")]

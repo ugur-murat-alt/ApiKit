@@ -11,7 +11,10 @@ use async_trait::async_trait;
 use axum::{
     body::{Body, Bytes, HttpBody},
     extract::{MatchedPath, Request},
-    http::{header::HeaderName, HeaderMap, HeaderValue, StatusCode},
+    http::{
+        header::{self, HeaderName},
+        HeaderMap, HeaderValue, StatusCode,
+    },
     response::{IntoResponse, Response},
 };
 use pin_project_lite::pin_project;
@@ -108,6 +111,11 @@ pub(crate) struct RequestRuntime {
     pub authorizer: Option<Arc<dyn Authorizer>>,
     pub authenticator: Option<Arc<dyn Authenticator>>,
     pub authorization: Option<AuthorizationPolicy>,
+    pub csrf_header: Option<Arc<str>>,
+    pub redirect_status: Option<u16>,
+    pub protocol_transition: bool,
+    pub private_no_store: bool,
+    pub response_headers: Option<Arc<crate::contract::ResponseHeaderMap>>,
     pub metrics: Option<RequestMetricHandles>,
     pub deprecation: Option<crate::contract::DeprecationHeaders>,
     pub headers: Option<Arc<[crate::headers::HeaderValidator]>>,
@@ -212,6 +220,9 @@ async fn manage(
     // HTTP headers cannot populate this extension either. Public and legacy
     // routes deliberately execute without a PrincipalContext.
     request.extensions_mut().remove::<PrincipalContext>();
+    request
+        .extensions_mut()
+        .remove::<crate::auth::VerifiedContext>();
     #[cfg(any(feature = "websocket", feature = "sse"))]
     request
         .extensions_mut()
@@ -348,6 +359,16 @@ async fn manage(
             #[cfg(feature = "schema-validation")]
             let method = request.method().clone();
             let response = async {
+                // Axum automatically routes HEAD to GET. Browser protocol
+                // transitions must not create or consume state through HEAD.
+                if runtime.protocol_transition && is_head {
+                    let mut response = ApiError::new(
+                        StatusCode::METHOD_NOT_ALLOWED, "protocol_method_not_allowed",
+                        "This protocol operation requires its declared method.",
+                    ).into_response();
+                    response.headers_mut().insert(axum::http::header::ALLOW, HeaderValue::from_static("GET"));
+                    return response;
+                }
                 #[cfg(feature = "traffic")]
                 if let Some(traffic) = &runtime.traffic {
                     if let Some(response) = Box::pin(traffic.admit_global(&budget)).await {
@@ -500,6 +521,16 @@ async fn manage(
                 response
             }
             .await;
+            let response = if runtime.redirect_status.is_some_and(|success| {
+                (response.status().is_success() || response.status().is_redirection())
+                    && (success != response.status().as_u16()
+                        || !crate::contract::valid_redirect_location(response.headers())
+                        || response.body().size_hint().exact() != Some(0))
+            })
+                || runtime.response_headers.as_ref().is_some_and(|declared| !crate::contract::valid_response_headers(declared, response.status().as_u16(), response.headers()))
+            {
+                ApiError::internal().into_response()
+            } else { response };
             #[cfg(feature = "schema-validation")]
             let response = if let Some(validation) = &runtime.schema_validation {
                 #[cfg(any(feature = "websocket", feature = "sse"))]
@@ -568,6 +599,12 @@ async fn manage(
     #[cfg(not(feature = "grpc"))]
     let response = normalize_response(response, id);
     let mut response = response;
+    if runtime.private_no_store {
+        response.headers_mut().insert(
+            axum::http::header::CACHE_CONTROL,
+            HeaderValue::from_static("private, no-store"),
+        );
+    }
     #[cfg(feature = "grpc")]
     if runtime.grpc.is_some() {
         lifecycle.grpc_code = crate::grpc::code(response.headers());
@@ -697,17 +734,69 @@ async fn authorize_request(
     if let Some(authenticator) = &runtime.authenticator {
         // Enforce the caller's context even for a custom verifier that forgets
         // to use it internally. Neither verification nor authorization renews it.
-        let principal = context
-            .run(authenticator.authenticate(request.headers(), context))
-            .await
-            .map_err(|error| operation_response(error, deadline_scope))?
-            .map_err(|error| authentication_response(error, authenticator.security_scheme()))?;
+        let (principal, verified_context) = if authenticator.provides_request_context() {
+            context
+                .run(authenticator.authenticate_request(
+                    request.headers(),
+                    runtime.csrf_header.as_deref(),
+                    context,
+                ))
+                .await
+                .map_err(|error| operation_response(error, deadline_scope))?
+                .map_err(|error| {
+                    capability_authentication_response(
+                        error.into_response(),
+                        &authenticator.security_scheme(),
+                    )
+                })?
+                .into_parts()
+        } else if let Some(header) = &runtime.csrf_header {
+            (
+                context
+                    .run(authenticator.authenticate_with_csrf(request.headers(), header, context))
+                    .await
+                    .map_err(|error| operation_response(error, deadline_scope))?
+                    .map_err(|error| {
+                        capability_authentication_response(
+                            error.into_response(),
+                            &authenticator.security_scheme(),
+                        )
+                    })?,
+                None,
+            )
+        } else {
+            (
+                context
+                    .run(authenticator.authenticate(request.headers(), context))
+                    .await
+                    .map_err(|error| operation_response(error, deadline_scope))?
+                    .map_err(|error| {
+                        authentication_response(error, authenticator.security_scheme())
+                    })?,
+                None,
+            )
+        };
         principal.check_validity().map_err(|_| {
             authentication_response(
                 AuthenticationError::InvalidCredentials,
                 authenticator.security_scheme(),
             )
         })?;
+        // Authentication failures retain their 401 priority. The single adapter
+        // call verifies the session and its CSRF binding; the runtime still
+        // enforces the declared shape before authorization or handler dispatch,
+        // including when a custom adapter claims capability but omits this check.
+        if let Some(header) = &runtime.csrf_header {
+            let mut values = request.headers().get_all(header.as_ref()).iter();
+            let valid = values.next().is_some_and(|value| {
+                !value.as_bytes().is_empty()
+                    && value.as_bytes().len() <= 8192
+                    && value.to_str().is_ok()
+            }) && values.next().is_none();
+            if !valid {
+                return Err(forbidden_response());
+            }
+        }
         if matches!(&runtime.access, Access::Permission(permission) if !principal.has_permission(permission))
         {
             return Err(forbidden_response());
@@ -741,6 +830,9 @@ async fn authorize_request(
             request.extensions_mut().insert(scope);
         }
         request.extensions_mut().insert(principal);
+        if let Some(verified_context) = verified_context {
+            request.extensions_mut().insert(verified_context);
+        }
         Ok(())
     } else if let Some(authorizer) = &runtime.authorizer {
         // Compatibility path: an existing authorizer retains its decision
@@ -770,6 +862,21 @@ fn operation_response(error: crate::core::OperationError, scope: BudgetScope) ->
 
 fn authentication_response(error: AuthenticationError, scheme: crate::SecurityScheme) -> Response {
     error.into_response(&scheme)
+}
+
+fn capability_authentication_response(
+    mut response: Response,
+    scheme: &crate::SecurityScheme,
+) -> Response {
+    if response.status() == StatusCode::UNAUTHORIZED
+        && !response.headers().contains_key(header::WWW_AUTHENTICATE)
+    {
+        response.headers_mut().insert(
+            header::WWW_AUTHENTICATE,
+            crate::auth::authentication_challenge(scheme),
+        );
+    }
+    response
 }
 
 fn forbidden_response() -> Response {
@@ -1162,6 +1269,52 @@ mod service_tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tower::ServiceExt;
 
+    #[test]
+    fn capability_challenges_preserve_headers_and_other_error_statuses() {
+        let scheme = crate::SecurityScheme::Cookie {
+            name: "__Host-fixture".into(),
+        };
+        let mut response = StatusCode::UNAUTHORIZED.into_response();
+        response.headers_mut().insert(
+            header::WWW_AUTHENTICATE,
+            HeaderValue::from_static("Session realm=fixture"),
+        );
+        let response = capability_authentication_response(response, &scheme);
+        assert_eq!(
+            response.headers()[header::WWW_AUTHENTICATE],
+            "Session realm=fixture"
+        );
+        assert_eq!(
+            response
+                .headers()
+                .get_all(header::WWW_AUTHENTICATE)
+                .iter()
+                .count(),
+            1
+        );
+        for (scheme, expected) in [
+            (scheme, "Session"),
+            (crate::SecurityScheme::Bearer, "Bearer"),
+            (
+                crate::SecurityScheme::ApiKeyHeader {
+                    name: "x-fixture-key".into(),
+                },
+                "ApiKey",
+            ),
+        ] {
+            let response = capability_authentication_response(
+                StatusCode::UNAUTHORIZED.into_response(),
+                &scheme,
+            );
+            assert_eq!(response.headers()[header::WWW_AUTHENTICATE], expected);
+            for status in [StatusCode::FORBIDDEN, StatusCode::SERVICE_UNAVAILABLE] {
+                let response = capability_authentication_response(status.into_response(), &scheme);
+                assert_eq!(response.status(), status);
+                assert!(!response.headers().contains_key(header::WWW_AUTHENTICATE));
+            }
+        }
+    }
+
     // Readiness belongs to an instance, not its clones. Real Tower services
     // may reserve capacity in poll_ready, so calling a fresh clone is invalid.
     struct ReadyRequired {
@@ -1321,6 +1474,11 @@ mod service_tests {
             authorizer: None,
             authenticator: None,
             authorization: None,
+            csrf_header: None,
+            redirect_status: None,
+            protocol_transition: false,
+            private_no_store: false,
+            response_headers: None,
             metrics: None,
             deprecation: None,
             headers: None,
