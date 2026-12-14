@@ -125,7 +125,7 @@ def project_verdict(stderr, groups):
     cargo_progress = re.compile(
         r"(?:Updating (?:crates\.io index|git repository .+)|Locking [0-9]+ packages to .+|"
         r"(?:Adding|Updating|Downgrading|Removing|Compiling|Documenting|Fresh|Downloaded) [A-Za-z0-9_-]+ v\S+(?: .*)?|"
-        r"Checking [A-Za-z0-9_-]+ v\S+ \([^\n]+\)|Downloading crates \.\.\.|"
+        r"Checking [A-Za-z0-9_-]+ v\S+(?: \([^\n]+\))?|Downloading crates \.\.\.|"
         r"Finished `[A-Za-z0-9_-]+` profile \[[^]]+\] target\(s\) in [0-9a-z. ]+|"
         r"Blocking waiting for file lock on .+)")
     output, used, current, in_checks, completed = [], set(), None, False, 0

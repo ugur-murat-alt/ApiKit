@@ -87,6 +87,28 @@ class IntegratedDisposition(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.evaluate(stdout_raw=self.recorded_stdout, stderr_raw=self.recorded_stderr)
 
+    def test_actual_cold_build_progress_does_not_hide_native_checking_or_unexpected_output(self):
+        fixture = gate.E1.read_json(Path(__file__).with_name("fixtures") / "native-cargo-progress-77d7adf.json")
+        self.assertEqual(fixture["source_head"], "77d7adffae4bce2a1b8dccda66ac0982c54301b4")
+        self.assertEqual(fixture["native_stderr_sha256"], "c0dd1279dbb2b8570cdd6f377b5f160b6d99a1c0a11dafacc5f426b7974c1c0a")
+        progress = "".join(item["text"] for item in fixture["lines"]).encode()
+        before = b"    Building apikit v0.3.0 (current)\n"
+        result = self.evaluate(stderr_raw=self.stderr.replace(before, before + progress, 1))
+        self.assertEqual(len(result["findings"]), 35)
+        self.assertEqual(len(result["checks_per_crate"]), 3)
+        for extra in (
+            b"    Checking apikit v0.3.0 -> v0.3.0 (assume major change)\n",
+            b"    Checking malformed progress\n",
+            b"    Checking cfg-if v1.0.5 unexpected suffix\n",
+        ):
+            with self.subTest(extra=extra), self.assertRaises(ValueError):
+                self.evaluate(stderr_raw=self.stderr.replace(before, before + extra, 1))
+        inside = b"    Starting 235 checks, 44 unnecessary on "
+        with self.assertRaises(ValueError):
+            self.evaluate(stderr_raw=self.stderr.replace(inside, progress + inside, 1))
+        with self.assertRaises(ValueError):
+            self.evaluate(stderr_raw=self.stderr + progress)
+
     def test_missing_or_extra_e1_e2_findings_and_aliases_fail(self):
         for member in ("csrf_header", "Cookie", "byte_body", "WebSocketBinary"):
             selected = [finding for finding in self.manifest["findings"] if finding["member"] != member]
