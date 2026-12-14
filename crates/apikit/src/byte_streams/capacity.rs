@@ -3,7 +3,7 @@ use crate::{ApiError, AppError, ByteStreamContract, PrincipalContext};
 use axum::body::Bytes;
 use std::{
     collections::BTreeMap,
-    sync::{Arc, Mutex, Weak},
+    sync::{Arc, Mutex},
 };
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
@@ -78,7 +78,7 @@ pub(crate) struct ByteCapacity {
     policy: ByteCapacityPolicy,
     slots: Arc<Semaphore>,
     bytes: Arc<Semaphore>,
-    tenants: Mutex<BTreeMap<TenantKey, Weak<TenantCapacity>>>,
+    tenants: Mutex<BTreeMap<TenantKey, Arc<TenantCapacity>>>,
 }
 
 struct TenantCapacity {
@@ -115,12 +115,13 @@ impl ByteCapacity {
                 .tenants
                 .lock()
                 .unwrap_or_else(|error| error.into_inner());
-            if let Some(tenant) = tenants.get(&key).and_then(Weak::upgrade) {
-                tenant
+            if let Some(tenant) = tenants.get(&key) {
+                tenant.clone()
             } else {
-                // Inactive keys are swept on every new scope admission. The map
-                // is finite even when no subsequent request arrives to sweep it.
-                tenants.retain(|_, tenant| tenant.strong_count() != 0);
+                // Reuse idle scopes without rebuilding their semaphores. A new
+                // scope may evict only map-owned entries: retained payloads keep
+                // their BufferWindow and tenant alive even after request EOF.
+                tenants.retain(|_, tenant| Arc::strong_count(tenant) > 1);
                 if tenants.len() >= self.policy.max_tenants {
                     return Err(capacity_error());
                 }
@@ -128,7 +129,7 @@ impl ByteCapacity {
                     slots: Arc::new(Semaphore::new(self.policy.max_transfers_per_tenant)),
                     bytes: Arc::new(Semaphore::new(self.policy.max_buffered_bytes_per_tenant)),
                 });
-                tenants.insert(key, Arc::downgrade(&tenant));
+                tenants.insert(key, tenant.clone());
                 tenant
             }
         };
@@ -152,10 +153,10 @@ impl ByteCapacity {
             .try_acquire_many_owned(bytes)
             .map_err(|_| capacity_error())?;
         Ok(ByteAdmission {
-            _slots: Arc::new(TransferSlots {
+            _slots: TransferSlots {
                 _global: global_slot,
                 _tenant: tenant_slot,
-            }),
+            },
             window: Arc::new(BufferWindow {
                 _global: global_bytes,
                 _tenant: tenant_bytes,
@@ -170,9 +171,8 @@ struct TransferSlots {
     _tenant: OwnedSemaphorePermit,
 }
 
-#[derive(Clone)]
 pub(crate) struct ByteAdmission {
-    _slots: Arc<TransferSlots>,
+    _slots: TransferSlots,
     window: Arc<BufferWindow>,
 }
 
@@ -229,10 +229,11 @@ impl BytePermit {
         }
         let unused = self.permit.num_permits() - bytes.len();
         drop(self.permit.split(unused));
-        // A short slice may retain a huge producer allocation. Copy into a sized
-        // owned payload before retaining it; slices/clones keep these permits.
+        // The native conversion reuses unique buffers and copies shared/owner
+        // views as needed. Boxing removes spare capacity, including the prefix
+        // of a consumed slice; returned clones/slices keep the full reservation.
         Bytes::from_owner(Payload {
-            bytes: bytes.as_ref().into(),
+            bytes: Vec::<u8>::from(bytes).into_boxed_slice(),
             _permit: self,
         })
     }
@@ -245,5 +246,139 @@ struct Payload {
 impl AsRef<[u8]> for Payload {
     fn as_ref(&self) -> &[u8] {
         &self.bytes
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::auth::{AuthenticationMethod, IssuerId, PrincipalId, SubjectId, TenantId};
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    fn capacity() -> ByteCapacity {
+        ByteCapacity::new(ByteCapacityPolicy {
+            max_transfers: 2,
+            max_transfers_per_tenant: 1,
+            max_buffered_bytes: 12,
+            max_buffered_bytes_per_tenant: 8,
+            max_tenants: 1,
+        })
+    }
+
+    fn principal(tenant: &str) -> PrincipalContext {
+        PrincipalContext::from_verified(
+            PrincipalId::new(
+                IssuerId::new("fixture").unwrap(),
+                SubjectId::new("service").unwrap(),
+            ),
+            Some(TenantId::new(tenant).unwrap()),
+            [],
+            [],
+            AuthenticationMethod::ApiKey,
+            None,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn repeated_scopes_preserve_limits_and_retained_slices_prevent_eviction() {
+        let capacity = capacity();
+        let first = principal("first");
+        let second = principal("second");
+        for _ in 0..3 {
+            let admission = capacity.admit(Some(&first), 4).unwrap();
+            assert!(capacity.admit(Some(&first), 4).is_err());
+            drop(admission);
+        }
+        let admission = capacity.admit(Some(&first), 4).unwrap();
+        let buffer = admission.buffer(ByteStreamContract::new(4, 4, 4));
+        let bytes = buffer
+            .try_reserve(4)
+            .unwrap()
+            .compact(Bytes::from_static(b"abcd"));
+        let retained = bytes.slice(..1);
+        drop(bytes);
+        drop(buffer);
+        drop(admission);
+
+        // Payloads retain their byte window, but not their transfer slot.
+        let next = capacity.admit(Some(&first), 4).unwrap();
+        // Global slots and bytes still have room; the sole tenant scope is live.
+        assert!(capacity.admit(Some(&second), 4).is_err());
+        drop(next);
+        drop(retained);
+
+        let other = capacity.admit(Some(&second), 4).unwrap();
+        assert!(capacity.admit(Some(&first), 4).is_err());
+        drop(other);
+        drop(capacity.admit(Some(&first), 4).unwrap());
+        // The unscoped public bucket has the same finite admission semantics.
+        let public = capacity.admit(None, 4).unwrap();
+        assert!(capacity.admit(Some(&first), 4).is_err());
+        drop(public);
+        assert!(capacity.admit(Some(&first), 4).is_ok());
+    }
+
+    #[test]
+    fn compact_reuses_unique_buffer_and_charges_retained_slices() {
+        let capacity = capacity();
+        let admission = capacity.admit(None, 4).unwrap();
+        let buffer = admission.buffer(ByteStreamContract::new(4, 4, 4));
+        let bytes = Bytes::from(Vec::from(&b"abcd"[..]).into_boxed_slice());
+        let original = bytes.as_ptr();
+        let bytes = buffer.try_reserve(4).unwrap().compact(bytes);
+        assert_eq!(bytes.as_ptr(), original, "reuse an exact unique allocation");
+        assert_eq!(bytes.as_ref(), b"abcd");
+        let retained = bytes.clone().slice(..1);
+        drop(bytes);
+        assert!(buffer.try_reserve(1).is_none());
+        drop(retained);
+        assert!(buffer.try_reserve(4).is_some());
+    }
+
+    #[test]
+    fn compact_detaches_short_view_from_oversized_owner() {
+        struct Observed {
+            bytes: Vec<u8>,
+            dropped: Arc<AtomicBool>,
+        }
+        impl AsRef<[u8]> for Observed {
+            fn as_ref(&self) -> &[u8] {
+                &self.bytes
+            }
+        }
+        impl Drop for Observed {
+            fn drop(&mut self) {
+                self.dropped.store(true, Ordering::SeqCst);
+            }
+        }
+        let capacity = capacity();
+        let admission = capacity.admit(None, 4).unwrap();
+        let buffer = admission.buffer(ByteStreamContract::new(4, 4, 4));
+        let dropped = Arc::new(AtomicBool::new(false));
+        let source = Bytes::from_owner(Observed {
+            bytes: vec![0x5a; 64 * 1024],
+            dropped: dropped.clone(),
+        });
+        let view = source.slice(60 * 1024..60 * 1024 + 4);
+        drop(source);
+        assert!(!dropped.load(Ordering::SeqCst));
+        let bytes = buffer.try_reserve(4).unwrap().compact(view);
+        assert!(dropped.load(Ordering::SeqCst));
+        assert_eq!(bytes.as_ref(), b"ZZZZ");
+        assert!(buffer.try_reserve(1).is_none());
+        drop(bytes);
+        assert!(buffer.try_reserve(4).is_some());
+
+        // Unlike from_owner, a unique offset view can reclaim its original
+        // Vec. Exercise the native prefix move and spare-capacity compaction.
+        let source = Bytes::from(vec![0x5a; 64 * 1024]);
+        let view = source.slice(60 * 1024..60 * 1024 + 4);
+        drop(source);
+        let bytes = buffer.try_reserve(4).unwrap().compact(view);
+        assert_eq!(bytes.as_ref(), b"ZZZZ");
+        assert!(buffer.try_reserve(1).is_none());
+        drop(bytes);
+        assert!(buffer.try_reserve(4).is_some());
     }
 }

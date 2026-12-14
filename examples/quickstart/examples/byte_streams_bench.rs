@@ -11,6 +11,7 @@ use axum::{
     http::{header, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
+    serve::ListenerExt,
     Router,
 };
 use http_body_util::BodyExt;
@@ -280,7 +281,7 @@ struct Permits {
     _window: Arc<HttpWindow>,
 }
 impl Permits {
-    fn compact(mut self, data: &[u8]) -> Bytes {
+    fn compact(mut self, data: Bytes) -> Bytes {
         if data.is_empty() {
             return Bytes::new();
         }
@@ -295,7 +296,9 @@ impl Permits {
             }
         }
         Bytes::from_owner(Owned {
-            data: data.into(),
+            // Use the same native ownership conversion available to the
+            // managed path. Shared/sliced input still becomes a sized payload.
+            data: Vec::<u8>::from(data).into_boxed_slice(),
             _permits: self,
         })
     }
@@ -392,7 +395,7 @@ impl HttpBody for NativeBody {
         if source.len() > CHUNK || source.len() != count {
             return self.terminate();
         }
-        let bytes = permit.compact(&source);
+        let bytes = permit.compact(source);
         if Instant::now() >= self.transfer.deadline || *self.transfer.stop.borrow() {
             return self.terminate();
         }
@@ -421,11 +424,12 @@ fn native_response(
     let mut response = Body::new(NativeBody::new(transfer, size, known, digest)).into_response();
     response.headers_mut().insert(
         header::CONTENT_TYPE,
-        "application/octet-stream".parse().unwrap(),
+        axum::http::HeaderValue::from_static("application/octet-stream"),
     );
-    response
-        .headers_mut()
-        .insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("no-store"),
+    );
     if known {
         response
             .headers_mut()
@@ -522,7 +526,7 @@ async fn native_upload(
             if expected.is_some_and(|expected| received > expected) {
                 return Err(StatusCode::BAD_REQUEST);
             }
-            let owned = permit.compact(&bytes);
+            let owned = permit.compact(bytes);
             digest.update(&owned);
         }
         if expected.is_some_and(|expected| expected != received) {
@@ -700,6 +704,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .route("/echo", get(native_ws))
             .with_state(state.clone());
         println!("LISTEN {address}");
+        // Match the managed listener's native low-latency socket policy.
+        let listener = listener.tap_io(|stream| {
+            stream.set_nodelay(true).expect("native TCP_NODELAY");
+        });
         axum::serve(listener, router)
             .with_graceful_shutdown(async move {
                 let _ = tokio::signal::ctrl_c().await;

@@ -51,14 +51,16 @@ concurrent duplex transfers from each holding one direction while waiting for
 the other's global capacity. Exhausted global/tenant capacity fails promptly
 with 503. Capacity is shared across routes. Tenant buckets use the verified
 `(IssuerId, TenantId)` pair; public or unscoped requests use a bounded common
-bucket. The number of active tenant entries is finite and inactive weak entries
-are reclaimed. HTTP and realtime have separate explicit pools, so a long-lived
+bucket. A bounded cache reuses idle HTTP tenant capacity; new scopes evict only
+entries with no live transfer or retained payload. HTTP and realtime have
+separate explicit pools, so a long-lived
 connection does not silently consume a short-request pool.
 
 Each directional body reserves local space **before polling the native source**.
 A frame larger than the declared chunk or cumulative total fails terminally.
-At the framework boundary a sized backing allocation is created for the actual
-payload, and `Bytes::from_owner` couples it to its reservation. A clone or slice
+At the HTTP framework boundary native `Bytes` ownership is converted into a
+sized boxed payload, reusing unique buffers when possible and compacting shared
+or oversized views. `Bytes::from_owner` couples it to its reservation. A clone or slice
 keeps the original allocation and reservation until its final owner drops.
 Even a one-byte slice therefore keeps its charged allocation; it does not gain
 an unaccounted large native backing buffer.
@@ -130,6 +132,11 @@ this is **not an independent per-request socket watchdog**. Existing server
 forced drain supplies bounded shutdown cleanup. E2 does not add a second socket
 or stream owner to claim stronger semantics. A deployed proxy/client timeout
 policy and dedicated TLS/long-soak acceptance remain separate work.
+
+APIKit's owned TCP listener enables native `TCP_NODELAY` so small stream/control
+writes do not wait for Nagle batching. Applications serving `running.router()`
+through their own listener control their own socket options. This changes no
+framing, buffer limit or producer-EOF requirement.
 
 ## Authorized reference and native acceptance
 
