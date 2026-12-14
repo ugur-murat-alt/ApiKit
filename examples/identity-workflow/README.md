@@ -404,3 +404,37 @@ dependency/framework source are reported or excluded symmetrically according to
 the manifest. A failed source target stays a failed target. A smaller source
 count alone establishes neither correctness nor developer productivity; those
 claims need their separately recorded acceptance and experiment evidence.
+
+## Consumer-efficiency build modes
+
+The current APIKit reference consumes the optional reusable
+`auth-oidc-client` provider adapter. The native reference keeps its independent
+Huskarl integration; both still use the same authoritative local-session/domain
+service, durable refresh fences and transactional outbox behavior. All authored
+APIKit bridge code and the neutral provider interface count in the v2 source
+comparison. Historical v1 source and runtime records remain unchanged.
+
+```sh
+# Development commands: discover/check/contract/doctor and serving.
+cargo build --locked --manifest-path examples/identity-workflow/Cargo.toml -p identity-apikit
+# Same serving application, without embedding the development CLI.
+cargo build --locked --manifest-path examples/identity-workflow/Cargo.toml -p identity-apikit --no-default-features
+```
+
+Preserve the first binary separately before the second build when both are
+needed. The existing acceptance driver accepts `--apikit-tooling-bin` for that
+development binary; live operations and restarts still use `--apikit-bin`.
+`benchmarks/identity_build.py --mode embedded|deployment` captures each mode's
+actual feature graph, binaries and source identity. Timing reports for the two
+modes stay separate. No compiler/strip/LTO override or safety policy change is
+part of the deployment mode.
+
+The default `cli` feature also retains the runtime schema compiler feature.
+Deployment omits that unused compiler: this application has never installed a
+runtime `schema_validation` policy. Native typed deserialization, domain
+validation, static contract checks and response-header enforcement remain active
+in both modes. The actual compiled feature inventories are reported separately.
+
+The v2 source report is `measurements/source-consumer-efficiency.json`. It shows
+both the current native comparison and the historical fixed native denominator;
+source arithmetic alone does not establish task-time or browser acceptance.

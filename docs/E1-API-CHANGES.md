@@ -5,6 +5,30 @@ reasoned changes to inadequate unpublished APIs. Versions, licenses and
 `publish = false` remain unchanged. The public API job still compares against
 the **actual PR base**, at patch strictness; this record is not a blanket waiver.
 
+## Consumer-efficiency follow-up from main `048c72e`
+
+`ResponseContract.schema` changes from `serde_json::Value` to
+`Arc<serde_json::Value>`. This is an intentional unpublished Rust API break:
+direct field construction/assignment uses `value.into()`, and mutation uses
+`Arc::make_mut(&mut response.schema)`. `Contract::response(..., Value)`,
+`problem_schema() -> Value`, and the borrowed `response_schemas()` API retain
+their signatures and wire schema contents.
+
+The E1 reference previously allocated 168 complete standard error-schema trees
+for only 12 distinct status-specific schemas. `Contract::problem` now shares
+immutable standard schemas through 200 bounded lazy slots (400 through 599).
+Custom response schemas remain independently supplied; copy-on-write changes
+cannot affect another contract or a subsequent standard declaration. This
+changes metadata ownership, not response validation or status constraints.
+The two repository-owned direct CLI consumers are updated together.
+
+The owner's current productivity/refactor instruction and ADR 0035 authorize
+this specific change. The pinned native checker does not cover field-type
+changes; a clean native result is not a claim that this known change is SemVer
+compatible. Its existing actual-base, all-feature, three-crate comparison and
+unexpected-finding failures remain required. See the
+[checker coverage note](../scripts/security/README-public-api.md).
+
 ## Why the contract changes
 
 A browser login cannot be represented as a JSON 200 bearer operation. The

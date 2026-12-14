@@ -27,6 +27,18 @@ SHA-256-bound and are not rewritten to make a combined result fit. Current and
 base Cargo lint overrides stay forbidden. Native exit 100 remains incompatible
 even when the explicit unpublished-change disposition is accepted.
 
+The pinned [0.52.0 tool documentation](https://github.com/obi1kenobi/cargo-semver-checks/blob/v0.52.0/README.md#will-cargo-semver-checks-catch-every-semver-violation)
+explicitly excludes field and function-parameter type changes from its coverage.
+The consumer-efficiency follow-up's `ResponseContract.schema` change from
+`Value` to `Arc<Value>` is an intentional breaking Rust API change
+requiring the separate [E1 change record](../../docs/E1-API-CHANGES.md) and
+[ADR 0035](../../docs/adr/0035-product-evolution-and-data-flows.md) decision.
+A native zero result, including the existing `native_compatible` and
+`native_semver_compatible` report fields, describes the selected native checks;
+it does not make this known field-type change source compatible. No hypothetical
+lint, finding or disposition is added. The actual-base, all-features, patch-level
+comparison of all three crates remains required.
+
 New directories retain stdout, stderr, exit status, native process receipt,
 source HEAD/tree and dirty/diff identity, manifest/output hashes and gate.json.
 Timeout or output overflow stops the owned native process, preserves failure

@@ -105,6 +105,100 @@ class IdentityProfileTests(unittest.TestCase):
                 identity_build.fixed_environment(values)
         self.assertEqual(identity_build.fixed_environment({})["CARGO_PROFILE_RELEASE_DEBUG"], "1")
 
+    def test_deployment_requires_a_real_optional_cli_and_keeps_distinct_caches(self):
+        package = {"name": "identity-apikit", "features": {"default": ["cli"], "cli": ["dep:apikit-cli"]},
+                   "dependencies": [{"name": "apikit-cli", "optional": True}]}
+        self.assertEqual(identity_build.mode_features(package, "embedded"), ["cli", "default"])
+        self.assertEqual(identity_build.mode_features(package, "deployment"), [])
+        self.assertEqual(identity_build.mode_arguments("embedded"), [])
+        self.assertEqual(identity_build.mode_arguments("deployment"), ["--no-default-features"])
+        with self.assertRaises(ValueError):
+            identity_build.mode_arguments("unmeasured")
+        mandatory = copy.deepcopy(package)
+        mandatory["dependencies"][0]["optional"] = False
+        with self.assertRaisesRegex(ValueError, "optional cli"):
+            identity_build.mode_features(mandatory, "deployment")
+        package["features"]["default"] = []
+        with self.assertRaisesRegex(ValueError, "requested build mode"):
+            identity_build.mode_features(package, "embedded")
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            scopes = {identity_build.cache_scope(root / source, root / "cache", mode)
+                      for source in ("before", "after") for mode in ("embedded", "deployment")}
+            self.assertEqual(len(scopes), 4)
+
+    def test_mode_validation_rejects_changed_graphs_flags_and_compiler_features(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            out = root / "build"
+            out.mkdir()
+            workspace = root / "examples/identity-workflow"
+            inputs = {"frozen": "source digest"}
+            packages = [
+                {"name": "identity-apikit", "id": "actual-apikit", "manifest_path": str(workspace / "apikit-app/Cargo.toml"),
+                 "features": {"default": ["cli"], "cli": ["dep:apikit-cli"]},
+                 "dependencies": [{"name": "apikit-cli", "optional": True}]},
+                {"name": "identity-axum", "id": "actual-axum", "manifest_path": str(workspace / "axum-app/Cargo.toml"),
+                 "features": {}, "dependencies": []},
+            ]
+            record = {"schema_version": 2, "build_complete": True, "measurement_contract": identity_build.CONTRACT,
+                      "mode": "deployment", "feature_arguments": ["--no-default-features"],
+                      "command": ["cargo", "build", "--no-default-features"],
+                      "inputs_before": inputs, "inputs_after": inputs, "artifacts": {}}
+            events = []
+            for arm in ("apikit", "axum", "fixture"):
+                package = packages[1 if arm == "axum" else 0]
+                target = "identity-" + arm
+                binary = out / target
+                binary.write_bytes(target.encode())
+                event = {"reason": "compiler-artifact", "package_id": package["id"], "features": [],
+                         "target": {"name": target}}
+                events.append(event)
+                record["artifacts"][arm] = {"path": target, "target": target,
+                    "package": package["name"], "features": [], "cargo_artifact": event,
+                    "sha256": identity_build.sha256(binary)}
+            events.append({"reason": "build-finished", "success": True})
+            for name in identity_build.PROVENANCE_FILES:
+                (out / name).write_text("preserved provenance\n")
+            (out / "cargo-metadata.json").write_text(json.dumps({"workspace_root": str(workspace), "packages": packages}))
+            (out / "cargo-artifacts.jsonl").write_text("".join(json.dumps(event) + "\n" for event in events))
+            record["provenance_sha256"] = {name: identity_build.sha256(out / name) for name in identity_build.PROVENANCE_FILES}
+            manifest = out / "build.json"
+            with mock.patch.object(identity_build, "source_inputs", return_value=inputs):
+                manifest.write_text(json.dumps(record))
+                self.assertEqual(len(identity_profile.validate_build(manifest, root)[1]), 3)
+                for name in ("cargo-metadata.json", "apikit-dependencies.txt", "apikit-features.txt", "cargo-artifacts.jsonl"):
+                    original = (out / name).read_bytes()
+                    (out / name).write_bytes(original + b"changed")
+                    with self.assertRaisesRegex(ValueError, "checksum"):
+                        identity_profile.validate_build(manifest, root)
+                    (out / name).write_bytes(original)
+                changed = copy.deepcopy(record)
+                changed["command"].remove("--no-default-features")
+                manifest.write_text(json.dumps(changed))
+                with self.assertRaisesRegex(ValueError, "declared mode"):
+                    identity_profile.validate_build(manifest, root)
+                changed = copy.deepcopy(record)
+                del changed["mode"]
+                manifest.write_text(json.dumps(changed))
+                with self.assertRaisesRegex(ValueError, "build mode"):
+                    identity_profile.validate_build(manifest, root)
+                changed = copy.deepcopy(record)
+                del changed["provenance_sha256"]
+                manifest.write_text(json.dumps(changed))
+                with self.assertRaisesRegex(ValueError, "incomplete"):
+                    identity_profile.validate_build(manifest, root)
+                changed = copy.deepcopy(record)
+                changed["artifacts"]["apikit"]["features"] = ["cli", "default"]
+                manifest.write_text(json.dumps(changed))
+                with self.assertRaisesRegex(ValueError, "features"):
+                    identity_profile.validate_build(manifest, root)
+                changed = copy.deepcopy(record)
+                changed["artifacts"]["apikit"]["cargo_artifact"]["target"]["name"] = "unmatched-compiler-event"
+                manifest.write_text(json.dumps(changed))
+                with self.assertRaisesRegex(ValueError, "features"):
+                    identity_profile.validate_build(manifest, root)
+
     def test_runtime_rejects_source_drift_and_replaced_preserved_executables(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

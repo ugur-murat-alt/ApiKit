@@ -165,13 +165,18 @@ dependencies = [
  "futures-util",
  "http-body",
  "httpdate",
+ "huskarl",
+ "huskarl-crypto-native",
  "jsonschema",
  "pin-project-lite",
+ "reqwest 0.13.5",
+ "rustls",
  "schemars",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "sqlx",
+ "subtle",
  "thiserror",
  "tokio",
  "tokio-util",
@@ -179,6 +184,8 @@ dependencies = [
  "tower-http",
  "tracing",
  "uuid",
+ "webpki-roots",
+ "zeroize",
 ]
 
 [[package]]
@@ -1696,6 +1703,7 @@ dependencies = [
 name = "identity-session"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "base64 0.22.1",
  "bytes",
  "cookie",

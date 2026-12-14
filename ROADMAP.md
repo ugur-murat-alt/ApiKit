@@ -40,7 +40,7 @@ These results retain the source/cohort limits in their original records. They
 are not fresh measurements of a later merged head. P0–P3 parent gates remain
 open; the full phase criteria below are retained.
 
-The E1 source reduction **-3.64%** and active RSS **+71.16%**, Q1 public RSS
+The integration baseline recorded E1 source reduction **-3.64%** and active RSS **+71.16%**, Q1 public RSS
 **+30.37–35.93%**, and E2 large-transfer throughput/CPU and allocation gaps
 remain open. These are source-PR measurements, not new integrated-candidate
 results. Source evidence is retained unchanged; combined observations have a
@@ -56,14 +56,25 @@ Canonical redirect/cookie/CSRF contracts, typed verified request context and
 resource-backed authenticator binding remove concrete consumer duplication.
 The [execution ledger](docs/E1-IDENTITY-EXECUTION.md) separates real protocol
 acceptance from browser/SDK, source cost, task experiments and runtime gates.
-The maintained candidate passed 44/44 real sandboxed-browser/service/SDK cases.
+The historical maintained candidate passed 44/44 real sandboxed-browser/service/SDK cases.
 All six independent observational maintenance sessions were accepted, but their
 paired median time reduction was -27.79% and required provider telemetry was
 unavailable. The matched release `/me` measurement completed twelve trials with
 57,038 successful requests and zero failures; RSS overhead was 71.16%, above
-the 20% primary limit. The source comparison remains 2,678/2,584 (-3.64%).
-E1 remains open until all applicable gates pass; implemented source and passing
-functional cases alone do not establish the 20% source or productivity target.
+the 20% primary limit. Its source comparison was 2,678/2,584 (-3.64%).
+
+The consumer-efficiency follow-up moves reusable native OIDC glue into an
+optional adapter, uses typed context/endpoint composition and shares standard
+error schemas. Current consumer infrastructure is 2,026/2,659 (**23.81% less**);
+including authored configuration it is 2,122/2,753 (**22.92% less**). Fixed old
+native denominators still yield **21.59% / 20.73%**, passing the 20% source
+arithmetic target without relying on comparison-glue growth. The 40% target is
+missed. The measured deployment build's RSS overhead is **23.93%** (95% interval
+22.16–25.13%), so the 20% RSS target remains missed. CPU/request meets its 15%
+primary limit in that campaign; latency/throughput remain inconclusive. The
+default CLI build is a separate cost scope. E1 stays open for the remaining
+runtime and qualifying task/agent-productivity evidence and current-head CI;
+source reduction does not establish the 30% task-time target.
 
 ## Next work and dependencies
 

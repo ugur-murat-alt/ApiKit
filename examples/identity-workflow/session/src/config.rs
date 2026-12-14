@@ -80,6 +80,16 @@ impl Config {
         self.issuer.as_str()
     }
 
+    pub fn client_id(&self) -> &str {
+        &self.client_id
+    }
+    pub fn redirect_uri(&self) -> &str {
+        self.redirect_uri.as_str()
+    }
+    pub fn root_certificate_pem(&self) -> Option<&[u8]> {
+        self.root_certificate_pem.as_deref()
+    }
+
     pub fn app_origin(&self) -> &str {
         &self.app_origin
     }

@@ -7,11 +7,15 @@ license.workspace = true
 publish.workspace = true
 default-run = "identity-apikit"
 
+[features]
+default = ["cli"]
+cli = ["dep:apikit-cli", "apikit/schema-validation"]
+
 [dependencies]
 identity-domain.workspace = true
 identity-session.workspace = true
-apikit = { path = "../../../crates/apikit", features = ["macros", "schema-validation", "postgres", "outbox-postgres", "events", "jobs"] }
-apikit-cli = { path = "../../../crates/apikit-cli", features = ["outbox-postgres"] }
+apikit = { path = "../../../crates/apikit", features = ["macros", "postgres", "outbox-postgres", "events", "jobs", "auth-oidc-client"] }
+apikit-cli = { path = "../../../crates/apikit-cli", features = ["outbox-postgres"], optional = true }
 async-trait = "0.1"
 axum.workspace = true
 serde.workspace = true

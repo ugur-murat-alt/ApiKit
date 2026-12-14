@@ -12,6 +12,7 @@ async fn main() -> ExitCode {
         }
     };
     let args: Vec<String> = std::env::args().collect();
+    #[cfg(feature = "cli")]
     if args.get(1).map(String::as_str) != Some("serve")
         || args.iter().any(|arg| arg == "--help" || arg == "-h")
     {
@@ -24,14 +25,16 @@ async fn main() -> ExitCode {
         );
     }
     let address: SocketAddr = match args.as_slice() {
-        [_, _] => "127.0.0.1:8080".parse().expect("static loopback"),
-        [_, _, flag, value] if flag == "--addr" => match value.parse() {
-            Ok(address) => address,
-            Err(_) => {
-                eprintln!("Invalid listen address");
-                return ExitCode::from(2);
+        [_, command] if command == "serve" => "127.0.0.1:8080".parse().expect("static loopback"),
+        [_, command, flag, value] if command == "serve" && flag == "--addr" => {
+            match value.parse() {
+                Ok(address) => address,
+                Err(_) => {
+                    eprintln!("Invalid listen address");
+                    return ExitCode::from(2);
+                }
             }
-        },
+        }
         _ => {
             eprintln!("Usage: identity-apikit serve --addr ADDRESS");
             return ExitCode::from(2);

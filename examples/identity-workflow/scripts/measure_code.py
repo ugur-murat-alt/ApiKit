@@ -65,11 +65,27 @@ def measure():
     common = groups["shared_infrastructure_counted_on_both_sides"]["runtime_code_lines"]
     shared_config = groups["shared_configuration_counted_on_both_sides"]["runtime_code_lines"]
     apikit = groups["apikit_infrastructure"]["runtime_code_lines"] + common
-    axum = groups["axum_infrastructure"]["runtime_code_lines"] + common
+    axum = (groups["axum_infrastructure"]["runtime_code_lines"] + common
+            + groups["axum_provider_infrastructure"]["runtime_code_lines"])
     apikit_combined = apikit + groups["apikit_configuration"]["runtime_code_lines"] + shared_config
     axum_combined = axum + groups["axum_configuration"]["runtime_code_lines"] + shared_config
     reduction = round(100 * (axum - apikit) / axum, 2) if axum else None
-    return {"schema": "apikit.identity.source-measurement.v1", "applicable": scope["applicable"],
+    reference = scope["historical_native_reference"]
+    historical_path = PROFILE / reference["path"]
+    if hashlib.sha256(historical_path.read_bytes()).hexdigest() != reference["sha256"]:
+        raise ValueError("Historical source evidence changed")
+    historical = json.loads(historical_path.read_text())["arithmetic"]
+    native = historical["axum_infrastructure_lines"]
+    native_combined = historical["axum_combined_authored_lines"]
+    conservative = {"reference": reference,
+                    "axum_infrastructure_lines": native,
+                    "reduction_percent": round(100 * (native - apikit) / native, 2),
+                    "primary_20_percent": "met" if 100 * (native - apikit) >= 20 * native else "missed",
+                    "axum_combined_authored_lines": native_combined,
+                    "combined_reduction_percent": round(100 * (native_combined - apikit_combined) / native_combined, 2),
+                    "combined_primary_20_percent": "met" if 100 * (native_combined - apikit_combined) >= 20 * native_combined else "missed"}
+    return {"schema": "apikit.identity.source-measurement.v2", "applicable": scope["applicable"],
+            "conservative_historical_reference": conservative,
             "scope_sha256": hashlib.sha256(scope_path.read_bytes()).hexdigest(),
             "categories": groups,
             "arithmetic": {"apikit_infrastructure_lines": apikit, "axum_infrastructure_lines": axum,

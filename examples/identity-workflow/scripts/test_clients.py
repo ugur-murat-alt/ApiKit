@@ -1,12 +1,17 @@
 """Cookie and browser-driver regressions; no provider/browser acceptance claim."""
 import copy
+import hashlib
 import http.cookiejar
+import json
+from pathlib import Path
+import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import urllib.parse
 
 from clients import BrowserActor, ProtocolActor, Response, clone_cookies
+import run_acceptance
 
 
 class CookieWitnessTest(unittest.TestCase):
@@ -30,6 +35,91 @@ class CookieWitnessTest(unittest.TestCase):
         self.assertEqual(next(iter(source)).get_nonstandard_attr("SameSite"), "Lax")
         source.clear()
         self.assertEqual(len(witness), 1)
+
+
+class AcceptanceBinaryRolesTest(unittest.TestCase):
+    """Exercise executable selection only; synthetic services are not E1 evidence."""
+
+    def run_roles(self, tooling="separate", corrupt=False):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            binaries = {name: root / name for name in ("apikit", "axum", "fixture", "tooling")}
+            for name, path in binaries.items():
+                if name != "tooling" or tooling != "missing":
+                    path.write_bytes(name.encode())
+            report = root / "report.json"
+            arguments = ["run_acceptance.py", "--allow-write", "--client", "protocol",
+                         "--apikit-bin", str(binaries["apikit"]), "--axum-bin", str(binaries["axum"]),
+                         "--fixture-bin", str(binaries["fixture"]), "--postgres-bin", "/unused",
+                         "--keycloak-archive", "/unused", "--work-dir", str(root), "--report", str(report)]
+            if tooling != "default":
+                arguments += ["--apikit-tooling-bin", str(binaries["tooling"])]
+            observed = []
+
+            def owner_run(label, command, **_options):
+                observed.append((label, Path(command[0]).read_bytes()))
+                return b"{}"
+
+            def offline(_environment, binary):
+                observed.append(("offline", Path(binary).read_bytes()))
+                return {"status": "passed"}
+
+            def start(arm, binary, _environment):
+                observed.append(("serve:" + arm, Path(binary).read_bytes()))
+
+            def acceptance(_environment, arm, binary, *_args):
+                observed.append(("suite:" + arm, Path(binary).read_bytes()))
+                return SimpleNamespace(run=lambda: [{"id": "synthetic-role-check", "status": "passed"}])
+
+            environment = SimpleNamespace(
+                owner=SimpleNamespace(run=owner_run, stop=Mock(), stops=[], observations=[]),
+                setup_tls=Mock(), setup_postgres=Mock(), setup_provider=Mock(), pg_version="synthetic",
+                config=lambda arm: ({"schema": "e1_unit_" + arm}, {}), seed=Mock(), start_app=start, close=Mock(),
+            )
+            original_copy = run_acceptance.shutil.copyfile
+
+            def copy_binary(source, destination):
+                result = original_copy(source, destination)
+                if corrupt and Path(source) == binaries["tooling"]:
+                    Path(destination).write_bytes(b"changed-tooling-copy")
+                return result
+
+            with patch("sys.argv", arguments), patch("builtins.print"), \
+                    patch.object(run_acceptance, "snapshot_test_inputs", return_value={}), \
+                    patch.object(run_acceptance, "Environment", return_value=environment) as setup, \
+                    patch.object(run_acceptance, "offline_contracts", side_effect=offline), \
+                    patch.object(run_acceptance, "Acceptance", side_effect=acceptance), \
+                    patch.object(run_acceptance.shutil, "copyfile", side_effect=copy_binary):
+                code = run_acceptance.main()
+                return code, json.loads(report.read_text()), observed, setup.called
+
+    def test_tooling_and_serving_binaries_keep_distinct_roles_and_hashes(self):
+        for selection, expected_tooling in (("separate", b"tooling"), ("default", b"apikit")):
+            with self.subTest(selection=selection):
+                code, report, observed, setup = self.run_roles(selection)
+                self.assertTrue(setup)
+                self.assertEqual(code, 2)
+                self.assertEqual(report["status"], "incomplete")
+                self.assertFalse(report["browser_verified"])
+                self.assertFalse(report["full_e1_acceptance"])
+                self.assertIn(("offline", expected_tooling), observed)
+                self.assertIn(("real resource doctor", expected_tooling), observed)
+                self.assertIn(("serve:apikit", b"apikit"), observed)
+                self.assertIn(("suite:apikit", b"apikit"), observed)
+                self.assertIn(("serve:axum", b"axum"), observed)
+                expected = hashlib.sha256(expected_tooling).hexdigest()
+                self.assertEqual(report["binary_sha256"]["apikit_tooling_bin"], expected)
+                self.assertEqual(report["canonical_cli"]["binary_sha256"], expected)
+
+    def test_missing_or_changed_tooling_fails_before_service_setup(self):
+        for selection, corrupt in (("missing", False), ("separate", True)):
+            with self.subTest(selection=selection):
+                code, report, observed, setup = self.run_roles(selection, corrupt)
+                self.assertEqual(code, 2)
+                self.assertEqual(report["status"], "blocked")
+                self.assertFalse(setup)
+                self.assertEqual(observed, [])
+                self.assertFalse(report["full_e1_acceptance"])
 
 
 class BrowserDriver:

@@ -467,6 +467,100 @@ fn cookie_csrf_and_verified_handler_contracts_fail_closed_during_check() {
         .is_err());
 }
 
+#[test]
+fn borrowed_contract_check_keeps_effective_security_and_original_schema_constraints() {
+    for (actual, declared) in [
+        (
+            SecurityScheme::OpenIdConnect {
+                discovery_url: "https://issuer.example.test/.well-known/openid-configuration"
+                    .into(),
+            },
+            SecurityScheme::Bearer,
+        ),
+        (
+            SecurityScheme::ApiKeyHeader {
+                name: "x-api-key".into(),
+            },
+            SecurityScheme::ApiKeyHeader {
+                name: "X-API-Key".into(),
+            },
+        ),
+        (scheme(), scheme()),
+    ] {
+        let response = json!({"type":"object", "required":["value"],
+            "properties":{"value":{"type":"integer", "minimum":7}},
+            "additionalProperties":false});
+        let api = Api::new("borrowed contracts")
+            .authenticator(FixtureVerifier {
+                scheme: actual.clone(),
+                ..FixtureVerifier::cookie(true)
+            })
+            .route(
+                protected(
+                    HttpMethod::Get,
+                    Contract::default()
+                        .security(declared)
+                        .response_json(response.clone())
+                        .problem(403),
+                ),
+                || async {},
+            )
+            .route(
+                Endpoint::new(HttpMethod::Get, "/inherited", Access::Authenticated, 200),
+                || async {},
+            )
+            .route(
+                Endpoint::new(HttpMethod::Get, "/public", Access::Public, 200),
+                || async {},
+            );
+        assert!(api.check().is_ok());
+        let before = api.openapi().unwrap();
+        assert!(api.check().is_ok());
+        assert_eq!(api.openapi().unwrap(), before);
+        let endpoints = api.endpoints();
+        assert_eq!(endpoints[0].contract.security.as_ref(), Some(&actual));
+        assert_eq!(endpoints[1].contract.security.as_ref(), Some(&actual));
+        assert!(endpoints[2].contract.security.is_none());
+        assert_eq!(endpoints[0].contract.response_schema, Some(response));
+        assert_eq!(
+            endpoints[0].contract.responses[0].schema["properties"]["status"]["const"],
+            403
+        );
+        assert_eq!(
+            before["paths"]["/private"]["get"]["security"],
+            before["paths"]["/inherited"]["get"]["security"]
+        );
+    }
+}
+
+#[tokio::test]
+async fn borrowed_contract_failures_still_precede_resource_startup() {
+    for contract in [
+        Contract::default().security(SecurityScheme::Bearer),
+        Contract::default().response_json(json!({"$ref":"#/$defs/missing"})),
+        Contract::default().response(
+            403,
+            "application/problem+json",
+            json!({"$ref":"https://schema.example.test/error"}),
+        ),
+    ] {
+        let life = Arc::new(Lifecycle::default());
+        let api = Api::new("invalid borrowed contract")
+            .resource(KEY.spec(ManagedVerifier {
+                life: life.clone(),
+                actual: scheme(),
+                csrf: true,
+                fail: false,
+            }))
+            .authenticator_resource(&KEY, scheme())
+            .route(protected(HttpMethod::Get, contract), || async {});
+        assert!(api.check().is_err());
+        assert!(api.build().await.is_err());
+        assert_eq!(life.starts.load(Ordering::SeqCst), 0);
+        assert_eq!(life.stops.load(Ordering::SeqCst), 0);
+    }
+}
+
 #[tokio::test]
 async fn csrf_uses_only_the_combined_hook_and_denied_responses_are_not_stored() {
     let life = Arc::new(Lifecycle::default());

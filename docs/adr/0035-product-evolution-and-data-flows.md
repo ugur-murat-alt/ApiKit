@@ -197,3 +197,37 @@ they do not reuse request metrics as if the units were identical.
 
 These sources constrain protocol behavior. The chosen APIKit abstractions,
 priorities and performance hypotheses are product design decisions to validate.
+
+## E1 consumer-efficiency application of this decision
+
+The E1 comparison exposed 599 recurring lines of application-owned OIDC
+provider glue and repeated authenticator/context/contract declarations. The
+optional `auth-oidc-client` adapter moves the reusable, already reviewed native
+library integration into the facade. Local session SQL, membership policy,
+refresh fences and protected-state formats stay with the application. The
+independent native provider remains in the comparison; a small neutral provider
+interface and every APIKit bridge/configuration line remain counted.
+
+Context authenticators now implement the combined verifier once. The existing
+endpoint macro explicitly supports custom verified request-parts contexts via
+`#[api_context]`; typed handler inputs/returns replace duplicate manual schema
+and endpoint registration in E1. Public access and body/wire misuse are rejected. Contract
+validation borrows registered schemas instead of duplicating the exported
+inventory at startup. The example's CLI is an explicit default feature so the
+serving executable can be built without embedding development commands; both
+variants retain the same HTTP/domain/resource behavior and have separate cost
+observations. These changes add no second lifecycle, native crypto algorithm,
+implicit retry, persisted-data migration or publication permission.
+
+Repeated standard error schemas also use shared `Arc<Value>` storage, with a
+bounded lazy slot per error status. This intentionally changes the unpublished
+`ResponseContract.schema` field type; ordinary Value-taking builders and JSON
+exports remain unchanged. Direct mutation uses `Arc::make_mut` to preserve
+contract isolation. The exact migration and native checker's field-type
+coverage limit are recorded in [E1 API changes](../E1-API-CHANGES.md).
+
+The new source scope/report is v2; historical v1 reports retain their original
+bytes and meaning. The current native comparator and the earlier 2,584-line
+native denominator are both reported so growth of comparison glue cannot hide
+a missed source target. Functional, browser, source, task-productivity and
+runtime verdicts remain separate in [E1 execution](../E1-IDENTITY-EXECUTION.md).

@@ -1563,22 +1563,16 @@ impl Api {
     }
 
     pub fn endpoints(&self) -> Vec<Endpoint> {
+        let actual = self.authenticator_scheme();
         self.routes
             .iter()
             .map(|route| {
                 let mut endpoint = route.endpoint.clone();
-                if endpoint.access != Access::Public {
-                    if let Some(actual) = self.authenticator_scheme() {
-                        if endpoint
-                            .contract
-                            .security
-                            .as_ref()
-                            .is_none_or(|declared| declared.matches_runtime(&actual))
-                        {
-                            endpoint.contract.security = Some(actual);
-                        }
-                    }
-                }
+                endpoint.contract.security = route
+                    .endpoint
+                    .contract
+                    .effective_security(&route.endpoint.access, actual.as_ref())
+                    .cloned();
                 endpoint
             })
             .collect()
@@ -2224,13 +2218,14 @@ impl Api {
                 }
             }
         }
-        let http_endpoints = self.endpoints();
+        // Validation only reads the registered contracts. Cloning the complete
+        // exported inventory here would duplicate every authored schema during
+        // startup, even when no inventory is requested or retained at runtime.
+        let http_routes = self.routes.iter();
         #[cfg(feature = "grpc")]
-        let http_endpoints = http_endpoints
-            .into_iter()
-            .filter(|endpoint| !self.is_grpc(endpoint))
-            .collect::<Vec<_>>();
-        crate::contract::check_contracts(http_endpoints)?;
+        let http_routes = http_routes.filter(|route| route.grpc.is_none());
+        let http_endpoints = http_routes.map(|route| &route.endpoint);
+        crate::contract::check_contracts(http_endpoints, self.authenticator_scheme().as_ref())?;
         if self.path_versioning
             && self.routes.iter().any(|route| {
                 #[cfg(feature = "grpc")]

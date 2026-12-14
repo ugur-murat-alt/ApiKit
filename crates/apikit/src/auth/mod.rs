@@ -23,6 +23,8 @@ pub mod api_key;
 pub mod jwt;
 #[cfg(feature = "auth-oidc")]
 pub mod oidc;
+#[cfg(feature = "auth-oidc-client")]
+pub mod oidc_client;
 
 /// Managed protected-handler inputs from the current HTTP dispatch.
 ///
@@ -198,6 +200,23 @@ impl From<AuthorizationError> for ApiError {
 }
 
 impl AuthenticationError {
+    // The principal-only trait entry point has categorical errors. Keep this
+    // private: arbitrary HTTP/domain errors are not authentication evidence.
+    fn from_request_error(error: ApiError) -> Self {
+        match (error.status(), error.code()) {
+            (StatusCode::SERVICE_UNAVAILABLE, "request_cancelled") => {
+                Self::Operation(OperationError::Cancelled)
+            }
+            (StatusCode::SERVICE_UNAVAILABLE, "request_deadline_exceeded")
+            | (StatusCode::GATEWAY_TIMEOUT, "authentication_deadline_exceeded") => {
+                Self::Operation(OperationError::Deadline)
+            }
+            (StatusCode::BAD_REQUEST | StatusCode::UNAUTHORIZED, _) => Self::InvalidCredentials,
+            (StatusCode::INTERNAL_SERVER_ERROR, _) => Self::InvalidConfiguration,
+            _ => Self::Unavailable,
+        }
+    }
+
     /// Add a static HTTP authentication challenge without echoing credential data.
     pub fn into_response(self, scheme: &SecurityScheme) -> Response {
         let mut response = ApiError::from(self).into_response();
@@ -228,11 +247,26 @@ pub(crate) fn authentication_challenge(scheme: &SecurityScheme) -> HeaderValue {
 /// implementation, not a cryptographic property supplied by the Rust type.
 #[async_trait]
 pub trait Authenticator: Send + Sync + 'static {
+    /// Verify credentials through the ordinary principal-only entry point.
+    /// Context-producing adapters may implement only `authenticate_request`:
+    /// this default forwards the original inputs once and keeps safe error
+    /// categories. Without that explicit capability/override it fails closed.
+    /// HTTP 400/401 become invalid credentials, 500 becomes invalid configuration;
+    /// the managed cancellation/deadline codes retain their operation category.
+    /// Other failures become unavailable. The combined HTTP hook is unchanged.
     async fn authenticate(
         &self,
         headers: &HeaderMap,
         context: &OperationContext,
-    ) -> Result<PrincipalContext, AuthenticationError>;
+    ) -> Result<PrincipalContext, AuthenticationError> {
+        if !self.provides_request_context() {
+            return Err(AuthenticationError::InvalidConfiguration);
+        }
+        self.authenticate_request(headers, None, context)
+            .await
+            .map(|verified| verified.principal)
+            .map_err(AuthenticationError::from_request_error)
+    }
 
     /// Opt in to one combined verification that also supplies request-only
     /// application context. Ordinary adapters retain their existing call path.
@@ -267,13 +301,20 @@ pub trait Authenticator: Send + Sync + 'static {
     /// Implementations verify credentials first, then the token's session
     /// binding and trusted browser origin before returning
     /// a principal. This path is never used for ordinary bearer/API-key routes.
+    /// The default forwards to the combined hook only when both context and
+    /// CSRF capabilities are explicit; it retains the hook's exact API error.
     async fn authenticate_with_csrf(
         &self,
-        _headers: &HeaderMap,
-        _csrf_header: &str,
-        _context: &OperationContext,
+        headers: &HeaderMap,
+        csrf_header: &str,
+        context: &OperationContext,
     ) -> crate::ApiResult<PrincipalContext> {
-        Err(ApiError::internal())
+        if !self.provides_request_context() || !self.supports_csrf() {
+            return Err(ApiError::internal());
+        }
+        self.authenticate_request(headers, Some(csrf_header), context)
+            .await
+            .map(|verified| verified.principal)
     }
 
     /// Must describe the actual credential transport this verifier accepts.
@@ -325,6 +366,310 @@ pub(crate) fn single_header<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{
+        sync::atomic::{AtomicUsize, Ordering},
+        time::Duration,
+    };
+    use tokio::time::Instant;
+    use tokio_util::sync::CancellationToken;
+
+    fn operation() -> OperationContext {
+        OperationContext::new(
+            Instant::now() + Duration::from_secs(60),
+            CancellationToken::new(),
+        )
+    }
+
+    struct MissingHook(bool);
+
+    #[async_trait]
+    impl Authenticator for MissingHook {
+        fn provides_request_context(&self) -> bool {
+            self.0
+        }
+        fn supports_csrf(&self) -> bool {
+            true
+        }
+        fn security_scheme(&self) -> SecurityScheme {
+            SecurityScheme::Bearer
+        }
+    }
+
+    #[tokio::test]
+    async fn missing_combined_hook_never_authenticates_or_recurses() {
+        for context_enabled in [false, true] {
+            let verifier = MissingHook(context_enabled);
+            let context = operation();
+            assert_eq!(
+                verifier
+                    .authenticate(&HeaderMap::new(), &context)
+                    .await
+                    .unwrap_err(),
+                AuthenticationError::InvalidConfiguration,
+            );
+            let error = verifier
+                .authenticate_with_csrf(&HeaderMap::new(), "x-csrf", &context)
+                .await
+                .unwrap_err();
+            assert_eq!(error.status(), StatusCode::INTERNAL_SERVER_ERROR);
+            assert_eq!(error.code(), "internal_error");
+        }
+    }
+
+    struct ContextOnly {
+        enabled: bool,
+        csrf: bool,
+        context: OperationContext,
+        calls: AtomicUsize,
+        failure: Option<(StatusCode, &'static str)>,
+    }
+
+    impl ContextOnly {
+        fn new() -> Self {
+            Self {
+                enabled: true,
+                csrf: true,
+                context: operation(),
+                calls: AtomicUsize::new(0),
+                failure: None,
+            }
+        }
+    }
+
+    #[async_trait]
+    impl Authenticator for ContextOnly {
+        fn provides_request_context(&self) -> bool {
+            self.enabled
+        }
+        fn supports_csrf(&self) -> bool {
+            self.csrf
+        }
+        fn security_scheme(&self) -> SecurityScheme {
+            SecurityScheme::Cookie {
+                name: "__Host-test".into(),
+            }
+        }
+        async fn authenticate_request(
+            &self,
+            headers: &HeaderMap,
+            csrf: Option<&str>,
+            context: &OperationContext,
+        ) -> crate::ApiResult<VerifiedAuthentication> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            // Default forwarding must not clone/replace the caller's operation
+            // or restart its clock, even when invoked directly outside HTTP.
+            assert!(std::ptr::eq(context, &self.context));
+            context
+                .run(async {
+                    if let Some((status, code)) = self.failure {
+                        return Err(ApiError::new(status, code, "Controlled fixture failure."));
+                    }
+                    if headers.get(header::COOKIE)
+                        != Some(&HeaderValue::from_static("fixture=accepted"))
+                    {
+                        return Err(AuthenticationError::InvalidCredentials.into());
+                    }
+                    if csrf.is_some_and(|name| {
+                        name != "x-csrf"
+                            || headers.get(name) != Some(&HeaderValue::from_static("proof"))
+                    }) {
+                        return Err(ApiError::new(
+                            StatusCode::FORBIDDEN,
+                            "csrf_rejected",
+                            "Fixture CSRF rejected.",
+                        ));
+                    }
+                    let principal = PrincipalContext::from_verified(
+                        PrincipalId::new(
+                            IssuerId::new("https://issuer.test").unwrap(),
+                            SubjectId::new("fixture").unwrap(),
+                        ),
+                        None,
+                        [],
+                        [],
+                        AuthenticationMethod::Custom,
+                        None,
+                    )
+                    .unwrap();
+                    Ok(VerifiedAuthentication::new(principal).with_context("request-only"))
+                })
+                .await?
+        }
+    }
+
+    #[tokio::test]
+    async fn context_defaults_forward_once_and_keep_csrf_capability_and_errors() {
+        let mut verifier = ContextOnly::new();
+        let headers = HeaderMap::from_iter([
+            (header::COOKIE, HeaderValue::from_static("fixture=accepted")),
+            (
+                HeaderName::from_static("x-csrf"),
+                HeaderValue::from_static("proof"),
+            ),
+        ]);
+        assert_eq!(
+            verifier
+                .authenticate(&headers, &verifier.context)
+                .await
+                .unwrap()
+                .subject()
+                .as_str(),
+            "fixture"
+        );
+        assert_eq!(
+            verifier
+                .authenticate_with_csrf(&headers, "x-csrf", &verifier.context)
+                .await
+                .unwrap()
+                .subject()
+                .as_str(),
+            "fixture"
+        );
+        assert_eq!(verifier.calls.load(Ordering::SeqCst), 2);
+        assert_eq!(
+            verifier
+                .authenticate(&HeaderMap::new(), &verifier.context)
+                .await
+                .unwrap_err(),
+            AuthenticationError::InvalidCredentials
+        );
+        let response = verifier
+            .authenticate_with_csrf(&headers, "x-wrong", &verifier.context)
+            .await
+            .unwrap_err()
+            .into_response();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        let body = axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .unwrap();
+        let problem: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(problem["code"], "csrf_rejected");
+        assert_eq!(problem["detail"], "Fixture CSRF rejected.");
+        assert_eq!(verifier.calls.load(Ordering::SeqCst), 4);
+
+        verifier.csrf = false;
+        assert_eq!(
+            verifier
+                .authenticate_with_csrf(&headers, "x-csrf", &verifier.context)
+                .await
+                .unwrap_err()
+                .status(),
+            StatusCode::INTERNAL_SERVER_ERROR
+        );
+        verifier.enabled = false;
+        verifier.csrf = true;
+        assert_eq!(
+            verifier
+                .authenticate(&headers, &verifier.context)
+                .await
+                .unwrap_err(),
+            AuthenticationError::InvalidConfiguration
+        );
+        assert_eq!(
+            verifier
+                .authenticate_with_csrf(&headers, "x-csrf", &verifier.context)
+                .await
+                .unwrap_err()
+                .status(),
+            StatusCode::INTERNAL_SERVER_ERROR
+        );
+        assert_eq!(
+            verifier.calls.load(Ordering::SeqCst),
+            4,
+            "disabled capabilities must never invoke the combined verifier"
+        );
+    }
+
+    #[tokio::test]
+    async fn principal_default_keeps_safe_error_categories_and_original_budget() {
+        for (status, code, expected) in [
+            (
+                StatusCode::BAD_REQUEST,
+                "identity_rejected",
+                AuthenticationError::InvalidCredentials,
+            ),
+            (
+                StatusCode::UNAUTHORIZED,
+                "identity_rejected",
+                AuthenticationError::InvalidCredentials,
+            ),
+            (
+                StatusCode::FORBIDDEN,
+                "identity_rejected",
+                AuthenticationError::Unavailable,
+            ),
+            (
+                StatusCode::NOT_FOUND,
+                "identity_rejected",
+                AuthenticationError::Unavailable,
+            ),
+            (
+                StatusCode::CONFLICT,
+                "identity_rejected",
+                AuthenticationError::Unavailable,
+            ),
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "identity_rejected",
+                AuthenticationError::InvalidConfiguration,
+            ),
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "outcome_unknown",
+                AuthenticationError::Unavailable,
+            ),
+            (
+                StatusCode::GATEWAY_TIMEOUT,
+                "authentication_deadline_exceeded",
+                AuthenticationError::Operation(OperationError::Deadline),
+            ),
+            (
+                StatusCode::BAD_REQUEST,
+                "request_cancelled",
+                AuthenticationError::InvalidCredentials,
+            ),
+        ] {
+            let mut verifier = ContextOnly::new();
+            verifier.failure = Some((status, code));
+            assert_eq!(
+                verifier
+                    .authenticate(&HeaderMap::new(), &verifier.context)
+                    .await
+                    .unwrap_err(),
+                expected
+            );
+        }
+        let cancelled = CancellationToken::new();
+        cancelled.cancel();
+        for (context, expected, code) in [
+            (
+                OperationContext::new(Instant::now() + Duration::from_secs(60), cancelled),
+                OperationError::Cancelled,
+                "request_cancelled",
+            ),
+            (
+                OperationContext::new(Instant::now(), CancellationToken::new()),
+                OperationError::Deadline,
+                "request_deadline_exceeded",
+            ),
+        ] {
+            let mut verifier = ContextOnly::new();
+            verifier.context = context;
+            assert_eq!(
+                verifier
+                    .authenticate(&HeaderMap::new(), &verifier.context)
+                    .await
+                    .unwrap_err(),
+                AuthenticationError::Operation(expected)
+            );
+            let error = verifier
+                .authenticate_with_csrf(&HeaderMap::new(), "x-csrf", &verifier.context)
+                .await
+                .unwrap_err();
+            assert_eq!(error.status(), StatusCode::SERVICE_UNAVAILABLE);
+            assert_eq!(error.code(), code);
+        }
+    }
 
     #[test]
     fn bearer_credentials_are_unambiguous_and_bounded() {

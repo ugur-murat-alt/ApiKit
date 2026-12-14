@@ -29,8 +29,7 @@ pub struct Services {
     pool: PgPool,
     config: Config,
     store: Arc<PostgresStore>,
-    client: provider::Client,
-    http: provider::Http,
+    provider: Arc<dyn crate::provider_contract::Provider>,
     vault: Arc<Vault>,
     active_refresh: Arc<Mutex<HashSet<String>>>,
 }
@@ -44,7 +43,7 @@ impl fmt::Debug for Services {
 #[derive(Serialize, Deserialize)]
 struct ChallengeSecrets {
     browser_id: String,
-    pending: provider::PendingState,
+    pending: crate::provider_contract::PendingState,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -124,17 +123,28 @@ impl Services {
         client_secret: String,
         encryption_key: String,
     ) -> Result<Self, Error> {
+        let provider = provider::NativeProvider::start(config.clone(), client_secret);
+        Self::start_with_provider(pool, config, provider, encryption_key).await
+    }
+
+    /// The same local authority and persistence use an explicit real provider.
+    /// Validate storage/key configuration before polling provider startup; the
+    /// enclosing operation owns every future and its cancellation/deadline.
+    pub async fn start_with_provider<P: crate::provider_contract::Provider + 'static>(
+        pool: PgPool,
+        config: Config,
+        provider: impl std::future::Future<Output = Result<P, Error>>,
+        encryption_key: String,
+    ) -> Result<Self, Error> {
         let encryption_key = Zeroizing::new(encryption_key);
         let vault = Vault::new(&encryption_key)?;
         let store = Arc::new(Self::native_store(&pool, &config)?);
-        let http = provider::Http::new(&config)?;
-        let client = provider::discover(&config, client_secret, &http).await?;
+        let provider = Arc::new(provider.await?);
         let services = Self {
             pool,
             config,
             store,
-            client,
-            http,
+            provider,
             vault: Arc::new(vault),
             active_refresh: Arc::new(Mutex::new(HashSet::new())),
         };
@@ -176,7 +186,7 @@ impl Services {
             .execute(&mut *tx)
             .await?;
         tx.rollback().await?;
-        provider::check(&self.config, &self.http).await?;
+        self.provider.check().await?;
         Ok(())
     }
 
@@ -254,7 +264,7 @@ impl Services {
 
     pub async fn login(&self, _headers: &HeaderMap) -> Result<BrowserResponse, Error> {
         let current = now()?;
-        let login = self.client.login(&self.http).await?;
+        let login = self.provider.login().await?;
         let browser = self.browser_session(None, current + LOGIN_TTL)?;
         browser
             .insert("purpose", "login")
@@ -349,14 +359,8 @@ impl Services {
             .clone()
             .ok_or(Error::Unauthenticated)?;
         let token = self
-            .client
-            .exchange_code(
-                &self.http,
-                code,
-                state,
-                query.iss.as_deref(),
-                &challenge.pending,
-            )
+            .provider
+            .exchange_code(code, state, query.iss.as_deref(), &challenge.pending)
             .await?;
         let claims = token.identity.ok_or(Error::Unauthenticated)?;
         let issuer = claims.issuer;
@@ -508,9 +512,8 @@ impl Services {
             .open(Purpose::Credentials, row.try_get("credentials")?)?;
         tx.commit().await.map_err(|_| Error::OutcomeUnknown)?;
         let response = self
-            .client
+            .provider
             .exchange_refresh(
-                &self.http,
                 credentials.refresh_token.clone(),
                 &credentials.original_nonce,
             )
@@ -518,7 +521,7 @@ impl Services {
         let token = match response {
             Ok(token) => token,
             Err(error) => {
-                let rejected = matches!(error, provider::RefreshFailure::Rejected);
+                let rejected = matches!(error, crate::provider_contract::RefreshFailure::Rejected);
                 self.fail_refresh(&identity.session_id, &attempt, generation, rejected)
                     .await?;
                 return Err(if rejected {
@@ -699,5 +702,57 @@ impl Services {
             sessions,
             browser_sessions,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use base64::engine::general_purpose::URL_SAFE;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[tokio::test]
+    async fn invalid_session_key_does_not_poll_provider_startup() {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .min_connections(0)
+            .max_connections(1)
+            .connect_lazy("postgres://unused@127.0.0.1:1/unused")
+            .unwrap();
+        let config = Config::new(
+            "https://issuer.example/realm",
+            "test-client",
+            "https://app.example/auth/callback",
+            "https://app.example",
+        )
+        .unwrap();
+        let polls = AtomicUsize::new(0);
+        let provider = || async {
+            polls.fetch_add(1, Ordering::SeqCst);
+            Err::<provider::NativeProvider, _>(Error::Unavailable)
+        };
+
+        let invalid = Services::start_with_provider(
+            pool.clone(),
+            config.clone(),
+            provider(),
+            "invalid-key".into(),
+        )
+        .await;
+        assert!(matches!(invalid, Err(Error::InvalidConfiguration)));
+        assert_eq!(polls.load(Ordering::SeqCst), 0);
+
+        // A valid local configuration reaches the provider exactly once. Its
+        // categorical failure prevents any PostgreSQL operation in this test.
+        let valid = Services::start_with_provider(
+            pool.clone(),
+            config,
+            provider(),
+            base64::Engine::encode(&URL_SAFE, [7u8; 32]),
+        )
+        .await;
+        assert!(matches!(valid, Err(Error::Unavailable)));
+        assert_eq!(polls.load(Ordering::SeqCst), 1);
+        assert_eq!(pool.size(), 0);
+        pool.close().await;
     }
 }

@@ -54,8 +54,41 @@ def validate_build(path, root):
     value = json.loads(path.read_text())
     if value.get("build_complete") is not True or value.get("measurement_contract") != identity_build.CONTRACT:
         raise ValueError("identity release build provenance is incomplete or has a different contract")
+    version = value.get("schema_version", 1)
+    if version not in (1, 2) or version == 1 and "mode" in value:
+        raise ValueError("unsupported identity build provenance version")
     if value.get("inputs_before") != value.get("inputs_after") or value.get("inputs_after") != identity_build.source_inputs(root):
         raise ValueError("current product or measurement bytes differ from the preserved identity release build")
+    if version == 2:
+        feature_args = identity_build.mode_arguments(value.get("mode"))
+        if (value.get("feature_arguments") != feature_args
+                or ("--no-default-features" in value.get("command", [])) != bool(feature_args)):
+            raise ValueError("identity build command differs from its declared mode")
+        fingerprints = value.get("provenance_sha256", {})
+        if set(fingerprints) != set(identity_build.PROVENANCE_FILES):
+            raise ValueError("identity mode build provenance is incomplete")
+        for name, expected in fingerprints.items():
+            source = (path.parent / name).resolve(strict=True)
+            if not source.is_relative_to(path.parent) or identity_build.sha256(source) != expected:
+                raise ValueError("preserved identity build provenance checksum differs: " + name)
+        metadata = json.loads((path.parent / "cargo-metadata.json").read_text())
+        with (path.parent / "cargo-artifacts.jsonl").open() as records:
+            events = [json.loads(line) for line in records if line.startswith("{")]
+        if not any(event.get("reason") == "build-finished" and event.get("success") is True for event in events):
+            raise ValueError("identity mode build has no successful Cargo completion")
+        workspace = root / "examples/identity-workflow"
+        if Path(metadata["workspace_root"]).resolve() != workspace.resolve():
+            raise ValueError("identity build metadata belongs to a different workspace")
+        for arm, fixture in (("apikit", "apikit-app"), ("axum", "axum-app"), ("fixture", "apikit-app")):
+            artifact = value["artifacts"][arm]
+            packages = [row for row in metadata["packages"] if row["name"] == artifact["package"]
+                        and Path(row["manifest_path"]).resolve() == workspace / fixture / "Cargo.toml"]
+            if (len(packages) != 1
+                    or artifact["features"] != identity_build.mode_features(packages[0], value["mode"])
+                    or sorted(artifact["cargo_artifact"]["features"]) != artifact["features"]
+                    or artifact["cargo_artifact"]["package_id"] != packages[0]["id"]
+                    or artifact["cargo_artifact"] not in events):
+                raise ValueError("identity artifact package or features differ from the declared mode")
     binaries = {}
     for arm, target in (("apikit", "identity-apikit"), ("axum", "identity-axum"), ("fixture", "identity-fixture")):
         artifact = value["artifacts"][arm]
@@ -239,6 +272,7 @@ def main():
         build_record, binaries = validate_build(manifest, REPO)
         report["build_manifest_sha256"] = identity_build.sha256(manifest)
         report["revision"] = build_record["revision"]
+        report["build_mode"] = build_record.get("mode", "legacy-default-workspace")
         report["source_inputs"] = build_record["inputs_after"]
         report["binary_sha256"] = {arm: row["sha256"] for arm, row in build_record["artifacts"].items()}
         shutil.copy2(manifest, out / "build.json")

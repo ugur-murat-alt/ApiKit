@@ -28,7 +28,8 @@ def is_grpc_dependency(name):
 
 
 def require_graph(
-    package, features, required=(), *, grpc=False, webhooks=False, sql=False, object_storage_s3=False
+    package, features, required=(), *, grpc=False, webhooks=False, sql=False,
+    object_storage_s3=False, oidc_client=False
 ):
     packages = active_packages(package, features)
     unexpected = sorted(
@@ -38,7 +39,8 @@ def require_graph(
         or (name.startswith("sqlx") and not sql)
         or name == "object_store"
         or (name.startswith(("opendal-", "reqsign-")) and not object_storage_s3)
-        or (name == "reqwest" and not object_storage_s3
+        or (name.startswith("huskarl") and not oidc_client)
+        or (name == "reqwest" and not (object_storage_s3 or oidc_client)
             and any(version.startswith("v0.13.") for version in versions))
         or name.startswith("protoc-")
         or name in {"tonic-build", "tonic-prost-build", "prost-build"}
@@ -49,10 +51,10 @@ def require_graph(
     missing = sorted(set(required) - set(packages))
     if missing:
         raise SystemExit(f"{package} {label} graph lacks native dependencies: {missing}")
-    if object_storage_s3 and not any(
+    if (object_storage_s3 or oidc_client) and not any(
         version.startswith("v0.13.") for version in packages.get("reqwest", ())
     ):
-        raise SystemExit(f"{package} {label} graph lacks the native S3 reqwest 0.13 transport")
+        raise SystemExit(f"{package} {label} graph lacks the native reqwest 0.13 transport")
     print(f"{package}: {label} normal/build graph preserves optional dependency isolation")
     return packages
 
@@ -86,6 +88,16 @@ def main():
         "apikit", "object-storage-s3",
         {"opendal-core", "opendal-service-s3", "opendal-http-transport-reqwest", "reqwest"},
         object_storage_s3=True,
+    )
+    require_graph(
+        "apikit", "auth-oidc-client",
+        {"huskarl", "huskarl-crypto-native", "reqwest", "rustls"},
+        oidc_client=True,
+    )
+    require_graph(
+        "apikit", "auth-oidc-client,auth-oidc,object-storage-s3",
+        {"huskarl", "huskarl-crypto-native", "reqwest", "rustls", "opendal-service-s3"},
+        oidc_client=True, object_storage_s3=True,
     )
     require_graph("apikit", "webhooks", {"standardwebhooks"}, webhooks=True)
     require_graph(
