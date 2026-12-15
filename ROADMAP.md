@@ -128,6 +128,30 @@ A separate 12-pair recheck (3 s measurement, same CPU placement) versus
 CPU/request −4.65% [−8.37, +3.34] and RSS −5.09% [−6.18, −4.71].
 Keep both cohorts separate. The recheck has no direct Axum comparison.
 
+### HTTP dispatch after PR #51
+
+Starting at `1e8b206`, the follow-up applies request limits and the coordinator
+to a shared HTTP handler before method routing boxes the service. The public
+route API and the separate Tonic message limits are unchanged.
+
+Linux x86-64, Rust 1.95.0 release, Valgrind 3.24 DHAT, 64 KiB HTTP transfers,
+six balanced trials, one connection, four warmups and 64/128 completed
+operations per slope. Native and candidate run in separate modes of the
+same binary. The prior APIKit binary uses the same fixture on main.
+Values are marginal allocation count medians and paired changes with 95%
+bootstrap intervals. These are diagnostic runs, separate from timing.
+
+| Operation | Native | Main | Candidate | vs main | vs native |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Unknown-length download | 23.95 | 41.95 | 37.95 | −9.53% [−9.75, −9.46] | +58.45% [+58.08, +58.63] |
+| Upload | 26.19 | 45.17 | 41.18 | −8.69% [−9.22, −8.27] | +57.40% [+56.63, +58.05] |
+
+Median allocated bytes increased by about eight per operation versus main.
+The 15% count limit remains open. Further work must preserve the request
+extensions used by extractors, transfer ownership through retained slices,
+origin validation before persistence, and cancellation on drop. The release
+decision remains deferred pending outstanding targets and acceptance checks.
+
 ## E1 reference candidate status
 
 The [frozen E1 acceptance contract](docs/E1-IDENTITY-ACCEPTANCE.md) defines the

@@ -365,7 +365,7 @@ struct Registered {
     grpc: Option<crate::grpc::Registration>,
     limits: RequestLimits,
     authorization: Option<AuthorizationPolicy>,
-    router: MethodRouter<AppState>,
+    router: RegisteredRoute,
     #[cfg(any(feature = "websocket", feature = "sse"))]
     connection: Option<ConnectionRegistration>,
     #[cfg(feature = "traffic")]
@@ -870,7 +870,7 @@ impl Api {
             headers: Vec::new(),
             #[cfg(feature = "grpc")]
             grpc: None,
-            router: on(endpoint.method.filter(), handler),
+            router: RegisteredRoute::http(endpoint.method, handler),
             #[cfg(any(feature = "websocket", feature = "sse"))]
             connection: None,
             endpoint,
@@ -899,7 +899,7 @@ impl Api {
             grpc: None,
             #[cfg(any(feature = "websocket", feature = "sse"))]
             connection: None,
-            router: on(endpoint.method.filter(), handler),
+            router: RegisteredRoute::http(endpoint.method, handler),
             endpoint,
             limits: policy.limits,
             authorization: policy.authorization.clone(),
@@ -924,7 +924,7 @@ impl Api {
             headers: Vec::new(),
             #[cfg(feature = "grpc")]
             grpc: None,
-            router: on(endpoint.method.filter(), handler),
+            router: RegisteredRoute::http(endpoint.method, handler),
             #[cfg(any(feature = "websocket", feature = "sse"))]
             connection: None,
             endpoint,
@@ -965,7 +965,7 @@ impl Api {
             headers: Vec::new(),
             #[cfg(feature = "grpc")]
             grpc: None,
-            router: on(endpoint.method.filter(), handler),
+            router: RegisteredRoute::http(endpoint.method, handler),
             #[cfg(any(feature = "websocket", feature = "sse"))]
             connection: None,
             endpoint,
@@ -1012,7 +1012,7 @@ impl Api {
             headers: Vec::new(),
             #[cfg(feature = "grpc")]
             grpc: None,
-            router: on(endpoint.method.filter(), handler),
+            router: RegisteredRoute::http(endpoint.method, handler),
             #[cfg(any(feature = "websocket", feature = "sse"))]
             connection: None,
             endpoint,
@@ -1064,7 +1064,7 @@ impl Api {
             headers: Vec::new(),
             #[cfg(feature = "grpc")]
             grpc: None,
-            router: on(endpoint.method.filter(), handler),
+            router: RegisteredRoute::http(endpoint.method, handler),
             #[cfg(any(feature = "websocket", feature = "sse"))]
             connection: None,
             endpoint,
@@ -1177,7 +1177,7 @@ impl Api {
             headers: Vec::new(),
             #[cfg(feature = "grpc")]
             grpc: None,
-            router: on(endpoint.method.filter(), handler),
+            router: RegisteredRoute::http(endpoint.method, handler),
             endpoint,
             limits: RequestLimits::default(),
             authorization: None,
@@ -1287,7 +1287,7 @@ impl Api {
             headers: Vec::new(),
             #[cfg(feature = "grpc")]
             grpc: None,
-            router: on(endpoint.method.filter(), handler),
+            router: RegisteredRoute::http(endpoint.method, handler),
             endpoint,
             limits: RequestLimits::default(),
             authorization: None,
@@ -1384,7 +1384,7 @@ impl Api {
             headers: Vec::new(),
             #[cfg(feature = "grpc")]
             grpc: None,
-            router: on(endpoint.method.filter(), handler),
+            router: RegisteredRoute::http(endpoint.method, handler),
             endpoint,
             limits: RequestLimits::default(),
             authorization: None,
@@ -1531,7 +1531,7 @@ impl Api {
                 headers: Vec::new(),
                 limits: policy.limits,
                 authorization: policy.authorization,
-                router: service.router.clone(),
+                router: RegisteredRoute::Grpc(Box::new(service.router.clone())),
                 grpc: Some(crate::grpc::Registration {
                     contract,
                     descriptor: service.descriptor.clone(),
@@ -2734,8 +2734,8 @@ impl Api {
             }),
         };
         router = router
-            .route("/health/live", managed_route(axum::routing::get(|| async { Json(json!({"status": "alive"})) }), live_runtime))
-            .route("/health/ready", managed_route(axum::routing::get(move || {
+            .route("/health/live", managed_route(RegisteredRoute::http(crate::HttpMethod::Get, || async { Json(json!({"status": "alive"})) }), live_runtime))
+            .route("/health/ready", managed_route(RegisteredRoute::http(crate::HttpMethod::Get, move || {
                 let health = health.clone();
                 async move {
                     let mut response = if let Some(reports) = health.probe().await {
@@ -2795,16 +2795,56 @@ fn observed_runtime(
     Ok(runtime)
 }
 
-fn managed_route(
-    router: MethodRouter<AppState>,
-    runtime: RequestRuntime,
-) -> MethodRouter<AppState> {
-    #[cfg(feature = "grpc")]
-    if runtime.grpc.is_some() {
-        // Native Tonic bounds each decoded/encoded message. An HTTP aggregate
-        // body limit would incorrectly truncate client/bidirectional streams.
-        return router.route_layer(request::RequestLayer::new(runtime));
+type ResponseFuture = std::pin::Pin<Box<dyn Future<Output = axum::response::Response> + Send>>;
+
+// Erase the handler once at registration so every HTTP method can share
+// one coordinator without wrapping an already boxed Axum Route service.
+#[derive(Clone)]
+struct SharedHandler(Arc<dyn Fn(axum::extract::Request, AppState) -> ResponseFuture + Send + Sync>);
+
+impl SharedHandler {
+    fn new<H: Handler<T, AppState>, T: 'static>(handler: H) -> Self {
+        Self(Arc::new(move |request, state| {
+            let future = handler.clone().call(request, state);
+            // Axum function handlers already return ResponseFuture. Reuse
+            // their box; custom concrete futures need one erasure here.
+            let mut slot = Some(future);
+            match (&mut slot as &mut dyn std::any::Any).downcast_mut::<Option<ResponseFuture>>() {
+                Some(boxed) => boxed.take().expect("handler returned a future"),
+                None => Box::pin(slot.expect("handler returned a future")),
+            }
+        }))
     }
+}
+
+impl Handler<(), AppState> for SharedHandler {
+    type Future = ResponseFuture;
+    fn call(self, request: axum::extract::Request, state: AppState) -> Self::Future {
+        (self.0)(request, state)
+    }
+}
+
+enum RegisteredRoute {
+    Http(crate::HttpMethod, SharedHandler),
+    #[cfg(feature = "grpc")]
+    Grpc(Box<MethodRouter<AppState>>),
+}
+
+impl RegisteredRoute {
+    fn http<H: Handler<T, AppState>, T: 'static>(method: crate::HttpMethod, handler: H) -> Self {
+        Self::Http(method, SharedHandler::new(handler))
+    }
+}
+
+fn managed_route(router: RegisteredRoute, runtime: RequestRuntime) -> MethodRouter<AppState> {
+    let (method, handler) = match router {
+        RegisteredRoute::Http(method, handler) => (method.filter(), handler),
+        #[cfg(feature = "grpc")]
+        RegisteredRoute::Grpc(router) => {
+            // Tonic limits individual messages, not the aggregate stream.
+            return router.route_layer(request::RequestLayer::new(runtime));
+        }
+    };
     // Ordinary responses are checked once by the outer coordinator. Only
     // traffic that can persist an origin needs a pre-persistence check as well.
     #[cfg(feature = "schema-validation")]
@@ -2822,32 +2862,32 @@ fn managed_route(
         }
     };
     #[cfg(feature = "schema-validation")]
-    let router = if let Some(validation) = runtime
+    let origin = runtime
         .schema_validation
         .as_ref()
         .filter(|_| validate_origin)
-    {
-        router.route_layer(middleware::from_fn_with_state(
-            validation.clone(),
-            crate::schema_validation::origin_response,
-        ))
-    } else {
-        router
-    };
-    let max_body_bytes = runtime.limits.max_body_bytes;
-    // The coordinator limits the native body before dispatch. Keep Axum's
-    // extractor policy for consumers using RequestExt or buffered extractors.
-    router.route_layer(
-        ServiceBuilder::new()
-            .layer(request::RequestLayer::new(runtime))
-            .layer(DefaultBodyLimit::max(max_body_bytes)),
-    )
+        .cloned();
+    let max = runtime.limits.max_body_bytes;
+    let layers = ServiceBuilder::new()
+        .layer(request::RequestLayer::new(runtime))
+        .layer(DefaultBodyLimit::max(max));
+
+    #[cfg(feature = "schema-validation")]
+    if let Some(validation) = origin {
+        return on(method, handler)
+            .route_layer(middleware::from_fn_with_state(
+                validation,
+                crate::schema_validation::origin_response,
+            ))
+            .route_layer(layers);
+    }
+    on(method, handler.layer(layers))
 }
 
 // Both fallbacks have the same concrete handler type, so the complete managed
 // request coordinator and native body-limit layers are instantiated once.
-fn error_fallback(error: fn() -> ApiError) -> impl Handler<((),), AppState> {
-    move || async move { error() }
+fn error_fallback(error: fn() -> ApiError) -> SharedHandler {
+    SharedHandler::new(move || async move { error() })
 }
 
 fn not_found() -> ApiError {

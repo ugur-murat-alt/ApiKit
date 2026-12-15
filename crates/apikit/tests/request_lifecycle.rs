@@ -623,3 +623,49 @@ async fn native_body_limit_checks_empty_declarations_and_fragmented_input_only()
     drop(router);
     running.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn concrete_handler_future_observes_managed_dispatch_and_method_selection() {
+    #[derive(Clone)]
+    struct Immediate(Arc<AtomicUsize>);
+    impl apikit::axum::handler::Handler<(), apikit::AppState> for Immediate {
+        type Future = std::future::Ready<Response>;
+
+        fn call(self, request: Request<Body>, _: apikit::AppState) -> Self::Future {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            let context = request.extensions().get::<RequestContext>().unwrap();
+            std::future::ready(context.id.clone().into_response())
+        }
+    }
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let running = Api::new("concrete-future")
+        .route(
+            Endpoint::new(HttpMethod::Get, "/custom", Access::Public, 200),
+            Immediate(calls.clone()),
+        )
+        .build()
+        .await
+        .unwrap();
+    let router = running.router();
+    let rejected = send(&router, request("POST", "/custom")).await;
+    assert_problem(
+        rejected,
+        StatusCode::METHOD_NOT_ALLOWED,
+        "method_not_allowed",
+    )
+    .await;
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    let mut previous = None;
+    for _ in 0..2 {
+        let response = send(&router, request("GET", "/custom")).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let id = response.headers()["x-request-id"].clone();
+        let body = to_bytes(response.into_body(), 64).await.unwrap();
+        assert_eq!(body.as_ref(), id.as_bytes());
+        assert_ne!(previous.as_ref(), Some(&id));
+        previous = Some(id);
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    running.shutdown().await.unwrap();
+}

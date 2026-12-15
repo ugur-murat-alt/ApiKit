@@ -2,6 +2,12 @@
 
 ## Current integration and planned evolution
 
+HTTP methods, health checks and fallbacks share the same private handler
+adapter. The [request path](ARCHITECTURE.md#request-path) retains extractor
+limits, policy checks, per-request cancellation and managed byte ownership.
+The [E2 follow-up](../ROADMAP.md#http-dispatch-after-pr-51) tracks the remaining
+transfer allocation gap.
+
 The [Q1 follow-up](../ROADMAP.md#q1-and-e2-after-pr-50) shares application
 cleanup across shutdown and drop. Validated empty resource graphs skip the
 startup worker. Linux benchmark snapshots split executable RSS by server

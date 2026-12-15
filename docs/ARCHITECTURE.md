@@ -214,6 +214,12 @@ after scoped waits, request validation and outgoing response validation.
 [ADR 0029](adr/0029-runtime-cost-followup.md) composes that coordinator through a
 native Tower `RequestLayer` and one `ServiceBuilder` application per method or
 fallback. Readiness belongs to the same inner service passed into dispatch.
+HTTP registrations retain one shared handler. Applying those layers to
+the handler before Axum constructs its method route avoids cloning a nested
+boxed service during dispatch. Function handlers reuse their native boxed
+response future. Custom handlers with concrete futures are boxed at the same
+boundary. Traffic that needs origin validation before persistence keeps the
+inner validation layer, and gRPC retains its native service router.
 The coordinator checks declared lengths at native dispatch, before extraction.
 For nonempty or pending HTTP bodies, `http_body_util::Limited` bounds the
 cumulative frame bytes by the smaller of the route and declared lengths.
