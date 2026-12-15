@@ -94,6 +94,40 @@ gave −8.56% [−18.72,+13.79] against main and +5.70% [−14.97,+23.23]
 against Axum. Both 95% intervals cross the primary loss threshold. Keep
 throughput acceptance open and retain the two cohorts separately.
 
+### Q1 startup and executable residency follow-up
+
+The next cohort compares direct Axum, the incoming-body change at `8b13fa0`
+and the shared startup/cleanup implementation. Linux x86-64, Rust 1.95.0,
+release, separate CPU sets (server 0–1, client 2–3), 350 ms warmup, 1.5 s
+measurement, six balanced trials per variant. All 90 runs completed with
+8,006,285 successful requests and zero request failures. Values are medians
+of paired changes in sampled peak process RSS with 95% intervals.
+
+| Path | vs 8b13fa0 | vs Axum |
+| --- | ---: | ---: |
+| /plaintext | −5.97% [−7.88, −3.23] | +23.21% [+20.36, +24.10] |
+| /json | −6.60% [−8.13, −2.37] | +21.34% [+18.47, +24.73] |
+| /echo | −4.45% [−6.35, −0.92] | +24.74% [+21.19, +29.31] |
+| /resources, 0 | −5.28% [−6.32, −3.93] | +23.65% [+22.62, +26.15] |
+| /resources, 32 | −4.00% [−5.22, −1.56] | +24.44% [+23.46, +27.43] |
+
+Post-load medians across 30 runs per variant show executable server pages
+falling from 1,860 to 1,688 KiB (Axum 1,076), other executable files stable
+at 560 KiB (Axum 556), named stack 68 to 36 KiB, allocator heap unchanged
+at 180 KiB. These are snapshots, not a decomposition of sampled peaks.
+Stripped size fell from 2,734,168 to 2,503,168 bytes. A single no-request
+DHAT process run per configuration showed cumulative bytes allocated
+increasing from 110,885 to 116,800 without resources and 266,350 to 273,609
+with 32 resources. The startup box is allocated once per build.
+
+All five RSS medians still exceed 20% over Axum. Timing intervals remain
+too wide for general acceptance. With zero resources, /resources P99 rose
+16.55% [+1.27, +54.85] versus 8b13fa0 and 10.32% [−14.90, +22.93] versus Axum.
+A separate 12-pair recheck (3 s measurement, same CPU placement) versus
+8b13fa0 gave P99 +4.97% [−9.02, +11.83], throughput +0.62% [−1.61, +6.11],
+CPU/request −4.65% [−8.37, +3.34] and RSS −5.09% [−6.18, −4.71].
+Keep both cohorts separate. The recheck has no direct Axum comparison.
+
 ## E1 reference candidate status
 
 The [frozen E1 acceptance contract](docs/E1-IDENTITY-ACCEPTANCE.md) defines the

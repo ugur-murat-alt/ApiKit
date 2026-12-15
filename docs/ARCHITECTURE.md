@@ -108,6 +108,18 @@ controls actual contributions. See [PLUGINS](PLUGINS.md) and
 
 ## Resource graph, health and task lifecycle
 
+The public async `Api::build` keeps its setup state machine behind one
+boxed future per build. This limits duplication in downstream executors.
+The caller still owns cancellation. Policy and route shape maps are private
+lookup tables, and contract ordering remains independent of hash iteration.
+An empty graph validates budgets, cancellation and the deadline before
+returning directly. A graph with resources retains the startup coordinator
+for rollback and ownership transfer.
+
+Explicit shutdown and drop take the resource owner once and close admission
+before spawning the same cleanup worker. Only explicit shutdown waits for
+its result. Dropping that waiter leaves the worker responsible for cleanup.
+
 ADR 0020 adds build-time `Infrastructure` composition over the existing Api and
 graph, sharing an explicitly supplied SecretProvider and optional Metrics.
 ResourceKey binds names to native handle types; typed dependency mismatches fail

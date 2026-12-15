@@ -2,6 +2,11 @@
 
 ## Current integration and planned evolution
 
+The [Q1 follow-up](../ROADMAP.md#q1-and-e2-after-pr-50) shares application
+cleanup across shutdown and drop. Validated empty resource graphs skip the
+startup worker. Linux benchmark snapshots split executable RSS by server
+image and other files when the process executable path is available.
+
 The [#47–#49 integration](INTEGRATION-PRS-47-48-49.md) combines the E1 consumer,
 E2 transfer and Q1 allocation changes below. Its source reduction, shared-runtime
 experiment and combined verification are distinct from the original PR results.

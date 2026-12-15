@@ -133,6 +133,20 @@ Rss: 8 kB
         self.assertEqual(result["classes_bytes"]["anonymous"]["Rss"], 4 * 1024)
         self.assertEqual(result["classes_bytes"]["named_stack"]["Rss"], 8 * 1024)
 
+    def test_executable_breakdown_is_a_subset_of_mapping_totals(self):
+        maps = """1000-2000 r-xp 00000000 00:00 1 /owned/my server
+Rss: 4 kB
+2000-4000 r-xp 00000000 00:00 2 /lib/my server
+Rss: 8 kB
+4000-5000 r--p 00000000 00:00 1 /owned/my server
+Rss: 4 kB
+"""
+        result = run.memory_map_summary(maps, "/owned/my server")
+        self.assertEqual(result.pop("executable_rss_bytes"), {"image": 4096, "other_files": 8192})
+        self.assertEqual(result, run.memory_map_summary(maps))
+        self.assertEqual(result["classes_bytes"]["file_executable"]["Rss"], 12288)
+        self.assertEqual(result["totals_bytes"]["Rss"], 16384)
+
     def test_instrumented_profile_cannot_cross_fixture_scope(self):
         self.assertEqual(run.profile_scenarios(SimpleNamespace(active=True, profile_path="/auth")), [("/auth", 0)])
         with self.assertRaises(ValueError):

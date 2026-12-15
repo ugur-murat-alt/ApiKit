@@ -931,6 +931,23 @@ impl ResourceGraph {
         let deadline = Instant::now()
             .checked_add(self.startup_timeout)
             .ok_or_else(|| LifecycleError::InvalidGraph("invalid global timeout".into()))?;
+        // No handles can require rollback or coordinated delivery on an empty graph.
+        if self.specs.is_empty() {
+            if cancellation.is_cancelled() {
+                return Err(LifecycleError::StartupCancelled {
+                    rollback: Vec::new(),
+                });
+            }
+            if Instant::now() >= deadline {
+                return Err(LifecycleError::StartupDeadline {
+                    rollback: Vec::new(),
+                });
+            }
+            return Ok(RunningResources {
+                shutdown_timeout: self.shutdown_timeout,
+                ..RunningResources::default()
+            });
+        }
         let cancellation = cancellation.child_token();
         let _guard = CancelOnDrop(cancellation.clone());
         let (sender, receiver) = oneshot::channel();
@@ -1694,6 +1711,31 @@ impl Drop for RecoveryGuard {
 mod tests {
     use super::*;
     use std::sync::Mutex;
+
+    #[tokio::test]
+    async fn empty_graph_preserves_validation_cancellation_and_shutdown_budget() {
+        let mut invalid = ResourceGraph::default();
+        invalid.set_startup_timeout(Duration::ZERO);
+        assert!(matches!(
+            invalid.start().await,
+            Err(LifecycleError::InvalidGraph(_))
+        ));
+
+        let token = CancellationToken::new();
+        token.cancel();
+        assert!(
+            matches!(ResourceGraph::default().start_with_cancellation(token).await,
+            Err(LifecycleError::StartupCancelled { rollback }) if rollback.is_empty())
+        );
+
+        let mut graph = ResourceGraph::default();
+        graph.set_shutdown_timeout(Duration::from_secs(7));
+        let token = CancellationToken::new();
+        let running = graph.start_with_cancellation(token.clone()).await.unwrap();
+        assert_eq!(running.shutdown_timeout, Duration::from_secs(7));
+        assert!(running.shutdown().await.is_empty());
+        assert!(!token.is_cancelled());
+    }
 
     struct Fake {
         name: &'static str,
