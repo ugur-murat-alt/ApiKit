@@ -87,6 +87,12 @@ impl Listener for BoundedListener {
             .expect("connection admission semaphore is never closed");
         // Retain Axum's native accept-error logging/backoff behavior.
         let (stream, addr) = <TcpListener as Listener>::accept(&mut self.listener).await;
+        // Streaming bodies may discover EOF only after a payload has been
+        // written. Do not delay their final chunk, SSE event or WS control
+        // frame behind Nagle's acknowledgement-dependent small-write batching.
+        if let Err(error) = stream.set_nodelay(true) {
+            tracing::trace!(%error, "failed to enable TCP_NODELAY");
+        }
         (
             OwnedConnection {
                 stream,
@@ -178,5 +184,40 @@ impl AsyncWrite for OwnedConnection {
             return Poll::Ready(Err(error));
         }
         Pin::new(&mut this.stream).poll_write_vectored(cx, buffers)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::AsyncWriteExt;
+
+    #[tokio::test]
+    async fn accepted_connection_keeps_native_latency_option_and_drain_ownership() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let connections = Arc::new(Semaphore::new(1));
+        let forced = CancellationToken::new();
+        let mut listener = BoundedListener {
+            listener,
+            connections: connections.clone(),
+            forced: forced.clone(),
+        };
+        let ((mut connection, _), client) =
+            tokio::join!(listener.accept(), TcpStream::connect(address));
+        let _client = client.unwrap();
+        assert!(connection.stream.nodelay().unwrap());
+        assert_eq!(connections.available_permits(), 0);
+        forced.cancel();
+        assert_eq!(
+            connection
+                .write_all(b"late frame")
+                .await
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::ConnectionAborted
+        );
+        drop(connection);
+        assert_eq!(connections.available_permits(), 1);
     }
 }

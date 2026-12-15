@@ -102,6 +102,7 @@ def main():
     parser.add_argument("--allow-write", action="store_true", help="acknowledge disposable provider/database mutations")
     parser.add_argument("--client", choices=("protocol", "browser"), default="browser")
     parser.add_argument("--apikit-bin")
+    parser.add_argument("--apikit-tooling-bin", help="CLI executable for discovery/check/OpenAPI/doctor; defaults to --apikit-bin")
     parser.add_argument("--axum-bin")
     parser.add_argument("--fixture-bin")
     parser.add_argument("--sdk-rust-bin")
@@ -146,14 +147,15 @@ def main():
         if shutil.which("openssl") is None:
             raise Blocked("native OpenSSL is required")
         if not args.preflight:
-            for field in ("apikit_bin", "axum_bin", "fixture_bin"):
+            args.apikit_tooling_bin = args.apikit_tooling_bin or args.apikit_bin
+            for field in ("apikit_bin", "apikit_tooling_bin", "axum_bin", "fixture_bin"):
                 value = getattr(args, field)
                 if not value or not Path(value).is_file():
                     raise Blocked("required built binary missing: " + field)
                 setattr(args, field, str(Path(value).resolve()))
             report["binary_sha256"] = {
                 field: binary_sha256(getattr(args, field))
-                for field in ("apikit_bin", "axum_bin", "fixture_bin")
+                for field in ("apikit_bin", "apikit_tooling_bin", "axum_bin", "fixture_bin")
             }
             if bool(args.sdk_rust_bin) != bool(args.sdk_ts_script):
                 raise Blocked("both generated SDK consumer arguments are required together")
@@ -180,7 +182,7 @@ def main():
             if not args.preflight:
                 binaries = Path(temporary) / "binaries"
                 binaries.mkdir(mode=0o700)
-                for field in ("apikit_bin", "axum_bin", "fixture_bin"):
+                for field in ("apikit_bin", "apikit_tooling_bin", "axum_bin", "fixture_bin"):
                     snapshot = binaries / field
                     shutil.copyfile(getattr(args, field), snapshot)
                     snapshot.chmod(0o700)
@@ -200,7 +202,8 @@ def main():
                 environment.setup_tls()
                 if not args.preflight:
                     report["phase"] = "offline_canonical_contracts"
-                    report["canonical_cli"] = offline_contracts(environment, args.apikit_bin)
+                    report["canonical_cli"] = offline_contracts(environment, args.apikit_tooling_bin)
+                    report["canonical_cli"]["binary_sha256"] = report["binary_sha256"]["apikit_tooling_bin"]
                 if args.client == "browser":
                     report["phase"] = "browser_preflight"
                     try:
@@ -254,7 +257,7 @@ def main():
                         environment.owner.run("isolated migration", [args.fixture_bin, "--allow-write"], env=app_env, timeout=60)
                         environment.seed(config["schema"])
                         if arm == "apikit":
-                            environment.owner.run("real resource doctor", [binary, "doctor", "--json"], env=app_env, timeout=45)
+                            environment.owner.run("real resource doctor", [args.apikit_tooling_bin, "doctor", "--json"], env=app_env, timeout=45)
                             report["canonical_cli"]["real_doctor"] = True
                         environment.start_app(arm, binary, app_env)
                         suite = Acceptance(environment, arm, binary, app_env, config["schema"], browser)

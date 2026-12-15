@@ -1,5 +1,133 @@
 # E1 identity reference: execution and remaining acceptance
 
+## Consumer-efficiency follow-up — 2026-12-14
+
+Base: main `048c72eb772340e30ffacb13a93f8cd639ad15c4`.
+The optional native OIDC client now owns reusable provider protocol glue;
+session SQL, local authority and refresh fencing remain application-owned.
+The reference uses one combined authenticator, a verified request-parts context
+and typed endpoint metadata. Startup contract checking borrows schemas, and
+standard status-specific problem schemas share copy-on-write storage. The
+intentional `ResponseContract.schema` field-type change and its migration are
+recorded in [E1 API changes](E1-API-CHANGES.md).
+
+### Consumer source
+
+The [v2 source report](../examples/identity-workflow/measurements/source-consumer-efficiency.json)
+counts the complete application bridge, shared session/authority infrastructure
+and authored configuration. Historical v1 reports are unchanged.
+
+| Scope | Integration baseline: APIKit / native | Current: APIKit / native | Current reduction |
+| --- | ---: | ---: | ---: |
+| Recurring infrastructure | 2,678 / 2,584 (-3.64%) | 2,026 / 2,659 | 23.81% |
+| Including authored configuration | 2,770 / 2,677 (-3.47%) | 2,123 / 2,754 | 22.91% |
+| Fixed historical native denominator, infrastructure | 2,584 native | 2,026 / 2,584 | **21.59%** |
+| Fixed historical native denominator, combined | 2,677 native | 2,123 / 2,677 | **20.69%** |
+
+The 20% source arithmetic target passes even without credit for the native
+comparison interface's added lines. The 40% target is missed. This is 652 fewer
+APIKit consumer infrastructure lines, not a claim about framework line count or
+task duration. The existing SQLite/enterprise portfolio source-report check
+also passes unchanged; its original comparability limits remain in force.
+
+### Active deployment runtime
+
+The existing `identity_build.py` and `identity_profile.py` run real
+provider-created sessions, verified HTTPS and PostgreSQL for `GET /me`.
+Each complete campaign has six paired trials, one-second warmups, three-second
+timed windows, four connections, two client workers and two Tokio workers per
+application. All use Rust/Cargo 1.100.1, release opt-level 3, debug level 1,
+16 codegen units and no LTO/incremental override. No owned build ran alongside
+timed requests. Intervals are the existing 10,000-resample paired-trial median
+bootstrap; distinct revision campaigns are not a paired revision experiment.
+
+| Campaign | Native / APIKit peak RSS medians (MiB) | Paired RSS overhead | 95% interval | Successful requests / failures |
+| --- | ---: | ---: | ---: | ---: |
+| Fresh integration-main baseline | 10.6465 / 18.1875 | 70.78% | 70.01–73.58% | 28,414 / 0 |
+| Deployment before standard-schema sharing | 10.9180 / 14.4063 | 32.13% | 31.22–34.09% | 55,619 / 0 |
+| Deployment with shared schemas | 10.9492 / 13.5469 | **23.93%** | **22.16–25.13%** | **60,789 / 0** |
+| Default embedded CLI at `1e360d9` | 11.1094 / 16.3789 | **47.65%** | **46.08–48.51%** | **66,963 / 0** |
+
+The **20% RSS limit remains missed**. Sampled peak RSS includes executable
+mappings. After-load paired median mapping differences are about +2.111 MiB
+executable files, +0.113 MiB other files, +0.012 MiB explicit heap, +0.477 MiB
+other anonymous mappings and -0.102 MiB named stacks. Sharing removed almost
+all of the earlier +1.059 MiB heap difference. These boundary snapshots do not
+identify individual live Rust objects and cannot be summed as peak-RSS medians.
+
+The final deployment's CPU/request increase is 7.95% (95% interval -1.98–14.82%),
+meeting the 15% primary limit in this campaign. Throughput loss is 5.90%
+(-1.52–14.42%), P50 change -3.72% (-6.72–15.01%) and P99 change 26.27%
+(4.09–89.78%): those target verdicts remain inconclusive. Allocation counts,
+whole-service cost and longer/independent-host load are unmeasured.
+
+Deployment explicitly uses `--no-default-features`: actual compiler artifacts
+and dependency trees omit CLI and `schema-validation`, while retaining macro,
+OIDC-client, PostgreSQL, jobs, events and outbox support. E1 did not install a
+runtime schema-validation policy before this split. Typed/domain validation,
+static contract checks and response-header enforcement remain active. The
+default embedded-CLI variant is a separate build/cost scope and also misses
+the 20% RSS target. Its CPU/request increase is 5.54% (1.20–12.62%), meeting
+the 15% limit in this campaign. Throughput loss is 0.21% (-8.15–10.48%) and
+P99 increase 12.33% (-0.28–35.68%); those verdicts remain inconclusive. No
+deployment result is assigned to the embedded variant.
+
+All complete campaigns passed cleanup without forced application termination.
+The first shared-schema attempt stopped before any trial because binary-copy
+space was exhausted; its failed record is retained. Only completed compiler
+caches were removed before retrying the same preserved binaries. Historical
+runtime +71.16% and the earlier +32.13% result are not rewritten or discarded.
+The new measurements bind an uncommitted candidate by per-file source hashes;
+their recorded base HEAD must not be relabeled as the eventual PR commit.
+The initial PR tree exactly matched these measurement inputs. Subsequent CI
+repairs centralize existing `zeroize`/`async-trait` declarations and correct a
+YAML command scalar; the original measurements are not relabeled as fresh runs
+of those manifest changes. Configuration counts include the new shared entry.
+All four deployment dependency/feature trees and both lockfiles remain
+byte-identical after that inheritance change. The embedded campaign binds the
+clean `1e360d9` source. Later test-only repairs start byte-identity fixtures'
+unchanged 500 ms credential lifetime after application build and explicitly
+cross the chosen HTTP deadline under a controlled clock in the SSE handoff
+test. Production source and policies are unchanged; producer poll/drop,
+capacity and outcome assertions remain in place.
+
+Compact report SHA-256 receipts (full raw bundles are not added to Git):
+
+- Main: `bab3962b7dd6c8887b57b9e0c08018f3afd86756b5f4a42339f37b1c380f641c`.
+- First deployment: `77c90db42696507dec61463beb8a2a6d4ea219b102dd2e53221822af2bdb7261`.
+- Shared-schema deployment: `8203f8af8c19efe3568d8a492152c9684fd4480dc23c87fbcf5bc42059c497d4`.
+- Embedded CLI: `7d3af92fb9e81e23cea25be3f67501e06c310f8c32bef430164737125b34e89b`.
+- Protocol acceptance: `15bcfa914296a91a110a7c38b2578705737b5e45b64ae31060053977df22ecd7`.
+
+### Validation and remaining goals
+
+Focused local authentication, context/CSRF/lifecycle, macro/compile-fail,
+schema-sharing/isolation and contract-reference tests pass. The typed-route
+conversion and final embedded binary preserve the existing 315,082-byte
+canonical OpenAPI snapshot. Local protocol acceptance passes 42/42 cases,
+21 per arm, including provider failure, application death, refresh fencing and
+outbox recovery. Canonical CLI checks cover all 14 operations and real doctor;
+cleanup passes. The protocol report correctly remains `incomplete` (exit 2),
+because it does not establish browser cookie/redirect enforcement or SDK use.
+Python acceptance/provenance tests, all five workspace lock checks and the
+29 dependency-isolation graphs pass. Current-head CI service/browser/SDK/platform
+results are tracked in [PR #47](https://github.com/ugur-murat-alt/ApiKit/pull/47);
+earlier PR #43 results do not certify this revision. The local Chromium launch
+is blocked by the host's
+process/socket sandbox; browser acceptance must use the existing hosted lane.
+
+The 30% task-time goal, 25% token/tool goals and 30% correction/configuration
+goals remain **unverified**: there is no new qualifying independent task cohort
+or complete model/effort/provider/tool telemetry. Source size, build duration
+and functional-test duration do not substitute for those measurements. The
+40% source goal and 20% active deployment RSS goal remain open, so this work
+does not close E1 or claim production/release acceptance.
+
+## Historical E1 implementation and integration evidence
+
+The following PR #43 record retains its original scope, dates, measurements and
+remaining-gate statements. Current follow-up results are separated above.
+
 Workstream: existing PR #43, `feat/e1-identity-workflow`.
 Starting head: `c947fa4094b58e4ee1238bb7c8a4d44fad4207ce`.
 Actual main base: `b95b3f4372f46bc644dabfaf5ce5ee7d75cf9163`.

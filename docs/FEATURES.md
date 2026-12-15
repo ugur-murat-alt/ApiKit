@@ -29,6 +29,20 @@ are explicitly unsupported. [E2 guide](E2-BYTE-STREAMS.md) and
 [executed evidence](verification/e2/README.md) distinguish implementation,
 acceptance, shared-host cost observations and remaining deployment work.
 
+The [post-integration transfer cost report](performance/e2-transfer-costs/README.md)
+records bounded buffer reuse, listener and WebSocket waiter changes, matched
+before/after measurements and the throughput/CPU/allocation targets still open.
+
+## Core runtime cost follow-up
+
+The [measured follow-up](performance/core-runtime-costs/README.md) reduces
+operation-future storage, makes outbox binding reachable through explicit registration,
+and removes repeated decoding at durable outbox boundaries. No feature or
+new runtime owner is added. Core directly uses the already locked
+`pin-project-lite` version for safe projection; optional feature selections
+and public `.run(...).await` usage remain unchanged. Numerical acceptance and
+unmet targets are recorded independently of these implementation facts.
+
 ## Q1 after PR #42 (partial candidate)
 
 The request coordinator avoids allocating schema futures for the validator's
@@ -73,6 +87,31 @@ the [production matrix](PRODUCTION-READINESS.md) and [verification ledger](../VE
 keep fixture evidence, deployment acceptance and release authority separate.
 
 ## E1 identity reference and composition
+
+The optional `auth-oidc-client` feature exposes
+`auth::oidc_client::{Config, OidcClient}` for confidential authorization-code
+and refresh exchanges. Huskarl and its native verifier retain OAuth/OIDC,
+RS256 and S256 responsibilities; the adapter supplies bounded HTTPS discovery
+and exchanges, fixed issuer/origin/redirect configuration and redacted errors.
+It installs no session store, local membership authority, task, automatic
+refresh retry or key-rotation worker. Call futures under the existing resource/
+request operation owner. This client is distinct from the `auth-oidc` bearer
+verifier and remains absent from default and unrelated feature graphs.
+
+The endpoint macro accepts an explicit `#[api_context]` parameter for a custom
+protected `FromRequestParts<AppState>` context. It declares verified context
+requirements in the canonical contract and rejects built-in wire extractors,
+optional contexts and body-only types;
+the marker adds no verifier, I/O or permission inference. Custom extraction
+must consume verified state; wire inputs remain explicit handler parameters.
+
+Context-providing authenticators may implement `authenticate_request` once;
+the ordinary and CSRF entry points delegate only when the corresponding
+capabilities are explicitly declared. Missing implementations fail closed.
+The E1 application has an optional default `cli` feature. Building its serving
+binary with `--no-default-features` retains the same routes, policies and
+workers; a separate default-feature binary supplies development tooling.
+Both build modes have distinct measured provenance, not interchangeable results.
 
 `AuthenticatedRequest` reads the verified principal, operation context and trace.
 `AuthenticatedContext<T>` reads one sealed, typed payload supplied by the same

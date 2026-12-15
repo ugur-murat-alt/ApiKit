@@ -1,0 +1,5 @@
+error: api_context requires protected access
+ --> tests/ui/fail/api_context_public.rs:6:35
+  |
+6 | async fn public(#[api_context] _: Context) {}
+  |                                   ^^^^^^^

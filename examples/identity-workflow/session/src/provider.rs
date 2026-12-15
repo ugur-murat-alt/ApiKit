@@ -4,6 +4,9 @@
 //! Its native verifier owns RSA PKCS#1 SHA-256 verification (2048..8192-bit
 //! public keys). Only its grant/validator APIs are used: no token cache,
 //! automatic JWKS refresh, background owner or unbounded HTTP helper.
+use crate::provider_contract::{
+    Login, PendingState, Provider, RefreshFailure, Tokens, VerifiedIdentity,
+};
 use crate::{now, Config, Error};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use bytes::Bytes;
@@ -49,8 +52,6 @@ use tokio::sync::Semaphore;
 use url::Url;
 use zeroize::Zeroizing;
 
-pub(crate) use huskarl::grant::authorization_code::PendingState;
-
 #[derive(Clone)]
 pub(crate) struct Client {
     client_id: String,
@@ -62,28 +63,6 @@ pub(crate) struct Client {
     response_issuer_required: bool,
     verifier: Arc<dyn JwsVerifier>,
     key_ids: HashSet<String>,
-}
-
-pub(crate) struct Login {
-    pub location: String,
-    pub state: String,
-    pub pending: PendingState,
-}
-
-pub(crate) struct VerifiedIdentity {
-    pub issuer: String,
-    pub subject: String,
-    pub auth_time: Option<i64>,
-}
-
-pub(crate) struct Tokens {
-    pub refresh_token: String,
-    pub identity: Option<VerifiedIdentity>,
-}
-
-pub(crate) enum RefreshFailure {
-    Rejected,
-    Unknown,
 }
 
 fn classify_refresh_failure(error: ProviderError) -> RefreshFailure {
@@ -652,6 +631,55 @@ pub(crate) async fn discover(
         verifier: discovery.verifier,
         key_ids: discovery.key_ids,
     })
+}
+
+/// The independent direct-library implementation for the native comparator.
+pub(crate) struct NativeProvider {
+    config: Config,
+    client: Client,
+    http: Http,
+}
+
+impl NativeProvider {
+    pub async fn start(config: Config, secret: String) -> Result<Self, Error> {
+        let http = Http::new(&config)?;
+        let client = discover(&config, secret, &http).await?;
+        Ok(Self {
+            config,
+            client,
+            http,
+        })
+    }
+}
+
+#[async_trait::async_trait]
+impl Provider for NativeProvider {
+    async fn check(&self) -> Result<(), Error> {
+        check(&self.config, &self.http).await
+    }
+    async fn login(&self) -> Result<Login, Error> {
+        self.client.login(&self.http).await
+    }
+    async fn exchange_code(
+        &self,
+        code: &str,
+        state: &str,
+        issuer: Option<&str>,
+        pending: &PendingState,
+    ) -> Result<Tokens, Error> {
+        self.client
+            .exchange_code(&self.http, code, state, issuer, pending)
+            .await
+    }
+    async fn exchange_refresh(
+        &self,
+        refresh: String,
+        nonce: &str,
+    ) -> Result<Tokens, RefreshFailure> {
+        self.client
+            .exchange_refresh(&self.http, refresh, nonce)
+            .await
+    }
 }
 
 #[cfg(test)]

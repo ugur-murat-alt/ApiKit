@@ -447,7 +447,7 @@ pub(crate) fn check_endpoint_schemas(endpoint: &apikit::Endpoint) -> Result<(), 
         .chain(contract.query_schema.iter())
         .chain(contract.path_schema.iter())
         .chain(contract.path_parameters.values())
-        .chain(contract.responses.iter().map(|r| &r.schema))
+        .chain(contract.responses.iter().map(|r| r.schema.as_ref()))
         .chain(
             contract
                 .response_headers
@@ -1068,7 +1068,7 @@ mod tests {
 
         // Overriding an assertion never excuses an invalid registered schema.
         let mut invalid = endpoint;
-        invalid.contract.responses[0].schema = json!({"type":"unknown"});
+        invalid.contract.responses[0].schema = json!({"type":"unknown"}).into();
         assert!(PreparedChecks::for_endpoint(&checks, Some(&invalid), 200).is_err());
     }
 

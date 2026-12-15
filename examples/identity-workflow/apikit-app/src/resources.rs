@@ -87,26 +87,6 @@ fn principal(identity: &Identity) -> Result<PrincipalContext, AuthenticationErro
 
 #[async_trait]
 impl Authenticator for SessionVerifier {
-    async fn authenticate(
-        &self,
-        headers: &HeaderMap,
-        context: &OperationContext,
-    ) -> Result<PrincipalContext, AuthenticationError> {
-        let identity = context
-            .run(self.service.authenticate(headers, false))
-            .await?
-            .map_err(|error| match error {
-                identity_session::Error::Unauthenticated | identity_session::Error::Invalid => {
-                    AuthenticationError::InvalidCredentials
-                }
-                identity_session::Error::InvalidConfiguration => {
-                    AuthenticationError::InvalidConfiguration
-                }
-                _ => AuthenticationError::Unavailable,
-            })?;
-        principal(&identity)
-    }
-
     fn security_scheme(&self) -> SecurityScheme {
         SecurityScheme::Cookie {
             name: COOKIE_NAME.into(),
@@ -115,22 +95,6 @@ impl Authenticator for SessionVerifier {
 
     fn supports_csrf(&self) -> bool {
         true
-    }
-
-    async fn authenticate_with_csrf(
-        &self,
-        headers: &HeaderMap,
-        csrf_header: &str,
-        context: &OperationContext,
-    ) -> ApiResult<PrincipalContext> {
-        if !csrf_header.eq_ignore_ascii_case(CSRF_HEADER) {
-            return Err(apikit::ApiError::internal());
-        }
-        let identity = context
-            .run(self.service.authenticate(headers, true))
-            .await?
-            .map_err(session_error)?;
-        principal(&identity).map_err(Into::into)
     }
 
     fn provides_request_context(&self) -> bool {
@@ -186,7 +150,7 @@ impl Resource for SessionResource {
             .map_err(|_| ResourceError)?;
         let config = self.settings.session_config().map_err(|_| ResourceError)?;
         let service = context
-            .run(Services::start(
+            .run(crate::oidc_provider::start(
                 pool.as_ref().clone(),
                 config,
                 client.expose().to_owned(),

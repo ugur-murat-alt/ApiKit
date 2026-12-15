@@ -47,6 +47,14 @@ struct ManagedProblem {
 pub(crate) struct PreserveErrorResponse;
 
 impl ApiError {
+    pub(crate) fn status(&self) -> StatusCode {
+        self.status
+    }
+
+    pub(crate) fn code(&self) -> &'static str {
+        self.code
+    }
+
     pub fn new(status: StatusCode, code: &'static str, detail: impl Into<String>) -> Self {
         let status = if status.is_client_error() || status.is_server_error() {
             status

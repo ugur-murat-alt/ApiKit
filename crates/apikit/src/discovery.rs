@@ -302,6 +302,7 @@ pub fn features() -> Vec<Value> {
         "auth-api-key",
         "auth-jwt",
         "auth-oidc",
+        "auth-oidc-client",
         "byte-streams",
         "cache",
         "cache-layered",

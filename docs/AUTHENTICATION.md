@@ -182,3 +182,33 @@ and tenant/permission policy explicitly in the builder or endpoint macro;
 authoritative domain/resource authorization is still the handler's duty.
 This does not implement provider login, cookies, refresh or revocation.
 See the [E1 contract](E1-IDENTITY-ACCEPTANCE.md).
+
+## Confidential browser OIDC client (`auth-oidc-client`)
+
+Use `apikit::auth::oidc_client::Config::new(issuer, client_id, redirect_uri)`
+with operator-selected HTTPS URLs, then explicitly await
+`OidcClient::discover(config, secret)` inside the resource startup
+`OperationContext::run`. `login`, `exchange_code`, `exchange_refresh` and
+read-only `check` use the same caller-owned future model. All returned state,
+nonce, PKCE and refresh credentials remain server-side secrets.
+
+The adapter pins RS256, S256 and `client_secret_basic`, the exact issuer and
+same-origin provider endpoints. It rejects credential-bearing/fragment URLs,
+redirect following, unbounded bodies and repeat exchange sends. It uses the
+mature Huskarl/native verifier APIs and an immutable discovered key snapshot;
+explicitly recreating the resource is required for new signing keys. There is
+no automatic key-rotation or online-session-revocation claim.
+
+The application must atomically consume its browser-bound expiring challenge,
+keep authoritative user/tenant/session checks, protect stored credentials and
+durably fence refresh before polling the provider future. `RefreshFailure::Unknown`
+is not rollback and never authorizes replay of a rotating credential. The
+[identity example](../examples/identity-workflow/README.md) demonstrates those
+responsibilities using the same PostgreSQL authority as its independent native
+provider comparator. This client alone does not log in a local application user.
+
+A verifier that declares `provides_request_context` can implement only
+`authenticate_request`. Default principal and CSRF methods forward the original
+operation context; CSRF forwarding additionally requires `supports_csrf`.
+Absent capabilities/implementation remain errors. A successful result must still
+come from the real verifier; no endpoint obtains a principal from request headers.

@@ -399,3 +399,15 @@ list by hand. No default feature, MSRV increase, advisory exception, license or
 publication decision changes as part of this work. See
 [E2 acceptance](E2-BYTE-STREAMS.md) for the tested capabilities and remaining
 deployment and measurement limits.
+
+## Optional OIDC code-flow client extraction
+
+`auth-oidc-client` reuses the E1 reference's Huskarl 0.11.11 and
+huskarl-crypto-native 0.11.4 dependency line in the facade with default features
+disabled. Its bounded native transport reuses the existing private reqwest 0.13,
+Rustls/ring, root certificates and constant-time/zeroization dependencies. No
+new cryptographic primitive or provider family is introduced. The root and
+independent workspace locks are resolved by Cargo; existing advisory/license,
+MSRV and actual-base public-API gates remain unchanged. Default/unrelated graphs
+must exclude Huskarl; the independent feature row executes the provider's
+negative and exchange-retry unit tests.

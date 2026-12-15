@@ -430,11 +430,10 @@ fn decode_lease(row: &PgRow) -> Result<OutboxLease, OutboxError> {
             .map_err(|_| OutboxError::Invalid)?,
     )?;
     let envelope: String = row.try_get("envelope").map_err(|_| OutboxError::Invalid)?;
-    let message = EventMessage::from_json(envelope.as_bytes(), MAX_RECORD_BYTES)?;
-    let record = OutboxRecord::from_message(
+    let record = OutboxRecord::from_bytes(
         row.try_get::<String, _>("destination")
             .map_err(|_| OutboxError::Invalid)?,
-        message,
+        envelope.as_bytes(),
         retry,
     )?;
     if record.key().event_id()
