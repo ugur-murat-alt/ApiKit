@@ -8,6 +8,11 @@ limits, policy checks, per-request cancellation and managed byte ownership.
 The [E2 follow-up](../ROADMAP.md#http-dispatch-after-pr-51) tracks the remaining
 transfer allocation gap.
 
+Byte uploads combine the frame limiter and byte window in one native body.
+Downloads keep the quota adapter inside the existing response owner.
+WebSocket reads register their own wake signal so unrelated queue activity
+can leave a pending socket read asleep. See [E2 ownership](E2-BYTE-STREAMS.md).
+
 The [Q1 follow-up](../ROADMAP.md#q1-and-e2-after-pr-50) shares application
 cleanup across shutdown and drop. Validated empty resource graphs skip the
 startup worker. Linux benchmark snapshots split executable RSS by server
@@ -226,7 +231,7 @@ dependency pins and CLI report v1 are unchanged. Execution is recorded in
 
 ## Runtime cost follow-up after PR #34 (ADR 0029)
 
-The Tower request coordinator limits inbound HTTP frames at dispatch, including
+The Tower request coordinator limits inbound HTTP frames before extraction, including
 native consumers that bypass buffered extractors. The optional `byte-streams`
 API shares the same `http-body-util` dependency already used by Axum.
 Private immutable application state and verified principals share their payload;

@@ -144,7 +144,7 @@ pub(crate) fn route_shape(path: &str) -> Option<std::borrow::Cow<'_, str>> {
     let mut shape = path
         .contains('{')
         .then(|| String::with_capacity(path.len()));
-    let mut captures = std::collections::BTreeSet::new();
+    let mut captures = std::collections::HashSet::new();
     for segment in path[1..].split('/') {
         if let Some(shape) = &mut shape {
             shape.push('/');

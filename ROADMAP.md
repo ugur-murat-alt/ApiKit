@@ -152,6 +152,31 @@ extensions used by extractors, transfer ownership through retained slices,
 origin validation before persistence, and cancellation on drop. The release
 decision remains deferred pending outstanding targets and acceptance checks.
 
+### Byte ownership and resource startup follow-up
+
+The next iteration combines the native upload limit and byte window, stores
+the download adapter directly in the response owner and reuses one private
+marker map per thread. A pending WebSocket read now waits for its socket
+waker. Resource snapshots use a single sorted vector and private lookup
+tables preserve lexical wave selection and reverse cleanup.
+
+On Linux x86-64 with Rust 1.95.0 release and Valgrind 3.24 DHAT, six balanced
+64/128-operation pairs per case used one connection, four warmups and 64 KiB
+payloads. Native and candidate use the same executable. The reference is the
+preceding PR commit `a5d6c66`. Values are medians of marginal allocations.
+Intervals are paired 95% bootstrap estimates.
+
+| Transfer | Native | a5d6c66 | Candidate | vs a5d6c66 | vs native |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Unknown download | 23.95 | 37.95 | 33.90 | −10.63% [−10.85, −10.48] | +41.52% [+41.18, +41.81] |
+| Upload | 26.24 | 41.37 | 36.19 | −12.79% [−13.08, −12.00] | +37.91% [+36.77, +39.72] |
+
+Allocated bytes per transfer fell 0.27% and 0.31% respectively. The count
+target remains open. These instrumented trials provide no latency or CPU
+acceptance. The stripped public fixture fell from 2,451,944 to 2,398,704
+bytes. [PR #52](https://github.com/ugur-murat-alt/ApiKit/pull/52) records
+the separate public RSS and active transfer measurements.
+
 ## E1 reference candidate status
 
 The [frozen E1 acceptance contract](docs/E1-IDENTITY-ACCEPTANCE.md) defines the

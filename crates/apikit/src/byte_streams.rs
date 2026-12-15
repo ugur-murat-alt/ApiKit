@@ -99,7 +99,11 @@ pub(crate) struct ByteRouteRuntime {
 }
 
 impl ByteRouteRuntime {
-    pub(crate) fn admit(&self, request: &mut Request) -> ApiResult<ByteAdmission> {
+    pub(crate) fn admit(
+        &self,
+        request: &mut Request,
+        max_body_bytes: usize,
+    ) -> ApiResult<ByteAdmission> {
         let admission = self.capacity.admit(
             request.extensions().get::<PrincipalContext>(),
             self.request.map_or(0, |limits| limits.max_buffer_bytes),
@@ -107,6 +111,9 @@ impl ByteRouteRuntime {
         )?;
         if let Some(limits) = self.request {
             let expected_length = validate_upload_headers(request, limits.max_bytes)?;
+            if expected_length.is_some_and(|length| length > max_body_bytes as u64) {
+                return Err(ApiError::payload_too_large());
+            }
             let operation = request
                 .extensions()
                 .get::<OperationContext>()
@@ -118,7 +125,7 @@ impl ByteRouteRuntime {
                 .and_then(PrincipalContext::expires_at);
             let body = std::mem::replace(request.body_mut(), Body::empty());
             let done = body.is_end_stream() && expected_length.is_none_or(|length| length == 0);
-            *request.body_mut() = Body::new(BudgetedBody {
+            let upload = BudgetedBody {
                 body,
                 budget: (!done).then(|| admission.upload()),
                 limits,
@@ -129,7 +136,11 @@ impl ByteRouteRuntime {
                 expected_length,
                 allow_trailers: true,
                 authority: Some(BodyAuthority::new(operation, expiry)),
-            });
+            };
+            // Keep the native cumulative frame limit, including for raw Body
+            // consumers. Erase the two adapters together instead of separately.
+            let limit = expected_length.map_or(max_body_bytes, |n| n as usize);
+            *request.body_mut() = Body::new(http_body_util::Limited::new(upload, limit));
             request
                 .extensions_mut()
                 .insert(UploadRegistration { limits });
@@ -137,7 +148,7 @@ impl ByteRouteRuntime {
         Ok(admission)
     }
 
-    pub(crate) fn bind_response(&self, response: Response, admission: &ByteAdmission) -> Response {
+    pub(crate) fn validate_response(&self, response: Response) -> Response {
         if response.status().as_u16() != self.success {
             return if response.extensions().get::<ManagedByteResponse>().is_some() {
                 contract_error().into_response()
@@ -170,21 +181,7 @@ impl ByteRouteRuntime {
                 return contract_error().into_response();
             }
         }
-        response.map(|body| {
-            let done = body.is_end_stream();
-            Body::new(BudgetedBody {
-                body,
-                budget: (!done).then(|| admission.download()),
-                limits,
-                received: 0,
-                permit: None,
-                waiting: None,
-                done,
-                expected_length: None,
-                allow_trailers: false,
-                authority: None,
-            })
-        })
+        response
     }
 }
 
@@ -411,6 +408,42 @@ pub(crate) struct ManagedByteResponse {
     max_chunk_bytes: usize,
 }
 
+// Keep at most one marker-only extension map per worker. Never cache the
+// response, its headers/body, or an extension supplied by the application.
+// A cache miss (including thread teardown) follows the ordinary HTTP path.
+std::thread_local! {
+    static MARKER: std::cell::Cell<Option<axum::http::Extensions>> = const { std::cell::Cell::new(None) };
+}
+
+impl ManagedByteResponse {
+    fn install(self, response: &mut Response) {
+        let extensions = response.extensions_mut();
+        if extensions.is_empty() {
+            if let Ok(Some(mut spare)) = MARKER.try_with(std::cell::Cell::take) {
+                if let Some(marker) = spare.get_mut::<Self>() {
+                    *marker = self;
+                    *extensions = spare;
+                    return;
+                }
+            }
+        }
+        extensions.insert(self);
+    }
+
+    pub(crate) fn detach(response: &mut Response) -> bool {
+        let extensions = response.extensions_mut();
+        if extensions.len() == 1
+            && extensions.get::<Self>().is_some()
+            && MARKER
+                .try_with(|slot| slot.set(Some(std::mem::take(extensions))))
+                .is_ok()
+        {
+            return true;
+        }
+        extensions.remove::<Self>().is_some()
+    }
+}
+
 impl ByteDownload {
     /// A finite, already-owned buffer; this does not read or collect a file.
     pub fn bytes(bytes: Bytes, max_bytes: u64) -> ApiResult<Self> {
@@ -484,9 +517,10 @@ impl IntoResponse for ByteDownload {
         response
             .headers_mut()
             .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-        response.extensions_mut().insert(ManagedByteResponse {
+        ManagedByteResponse {
             max_chunk_bytes: self.max_chunk_bytes,
-        });
+        }
+        .install(&mut response);
         response
     }
 }
@@ -608,7 +642,7 @@ type PermitFuture = Pin<Box<dyn Future<Output = Result<BytePermit, ()>> + Send>>
 
 /// The native body retains buffers/permits; ManagedBody remains the only
 /// request finalizer and owns all deadline, cancellation and shutdown signals.
-struct BudgetedBody {
+pub(crate) struct BudgetedBody {
     body: Body,
     budget: Option<BufferBudget>,
     limits: ByteStreamContract,
@@ -684,6 +718,27 @@ impl std::fmt::Display for ByteBodyLimitError {
 impl Error for ByteBodyLimitError {}
 
 impl BudgetedBody {
+    // Called only for a validated, nonempty response. The outer managed
+    // body owns interruption and completion; no second boxed body is needed.
+    pub(crate) fn download(
+        body: Body,
+        limits: ByteStreamContract,
+        admission: &ByteAdmission,
+    ) -> Self {
+        Self {
+            body,
+            budget: Some(admission.download()),
+            limits,
+            received: 0,
+            permit: None,
+            waiting: None,
+            done: false,
+            expected_length: None,
+            allow_trailers: false,
+            authority: None,
+        }
+    }
+
     fn finish(&mut self) {
         self.done = true;
         self.body = Body::empty();
@@ -847,5 +902,44 @@ impl HttpBody for BudgetedBody {
         } else {
             self.body.size_hint()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn marker_reuse_refreshes_limits_and_leaves_foreign_extensions_alone() {
+        let response = |n| {
+            ByteDownload::bytes(Bytes::from(vec![1; n]), 64)
+                .unwrap()
+                .into_response()
+        };
+        let mut first = response(1);
+        let mut overlapping = response(3);
+        assert!(ManagedByteResponse::detach(&mut first));
+        assert!(!ManagedByteResponse::detach(&mut first));
+        let mut next = response(7);
+        assert_eq!(
+            next.extensions()
+                .get::<ManagedByteResponse>()
+                .unwrap()
+                .max_chunk_bytes,
+            7
+        );
+        assert_eq!(
+            overlapping
+                .extensions()
+                .get::<ManagedByteResponse>()
+                .unwrap()
+                .max_chunk_bytes,
+            3
+        );
+        overlapping.extensions_mut().insert(String::from("keep"));
+        assert!(ManagedByteResponse::detach(&mut overlapping));
+        assert_eq!(overlapping.extensions().get::<String>().unwrap(), "keep");
+        assert!(ManagedByteResponse::detach(&mut next));
+        assert!(response(2).extensions().get::<String>().is_none());
     }
 }

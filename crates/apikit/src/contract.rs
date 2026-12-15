@@ -1190,7 +1190,7 @@ pub(crate) fn check_contracts<'a>(
     endpoints: impl IntoIterator<Item = &'a Endpoint>,
     authenticated_security: Option<&SecurityScheme>,
 ) -> Result<(), AppError> {
-    let mut ids = BTreeSet::new();
+    let mut ids = std::collections::HashSet::new();
     // The bearer definition is constant. Cookie and API key names are
     // encoded in their keys, including header case folding. Only the shared
     // oidcAuth key can represent two different definitions.
@@ -1349,7 +1349,7 @@ pub(crate) fn check_contracts<'a>(
                 ));
             }
         }
-        let mut pairs = BTreeSet::new();
+        let mut pairs = std::collections::HashSet::new();
         if contract.response_schema.is_some() {
             pairs.insert((endpoint.success, "application/json"));
             if matches!(endpoint.success, 204 | 205) {

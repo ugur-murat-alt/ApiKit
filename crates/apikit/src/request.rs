@@ -191,6 +191,15 @@ where
         // Tonic owns per-message limits for streaming RPCs.
         #[cfg(feature = "grpc")]
         let limit = limit.filter(|_| runtime.grpc.is_none());
+        // Registered uploads already install Limited around their byte
+        // budget before extraction. Download-only routes still need it here.
+        #[cfg(feature = "byte-streams")]
+        let limit = limit.filter(|_| {
+            runtime
+                .bytes
+                .as_ref()
+                .is_none_or(|route| route.request.is_none())
+        });
         Box::pin(manage(runtime, request, NativeDispatch { ready, limit }))
     }
 }
@@ -469,7 +478,7 @@ async fn manage(
                 }
                 #[cfg(feature = "byte-streams")]
                 if let Some(bytes) = &runtime.bytes {
-                    lifecycle.byte_admission = match bytes.admit(&mut request) {
+                    lifecycle.byte_admission = match bytes.admit(&mut request, runtime.limits.max_body_bytes) {
                         Ok(admission) => Some(admission),
                         Err(error) => return error.into_response(),
                     };
@@ -568,7 +577,7 @@ async fn manage(
                 let response = execute.await;
                 #[cfg(feature = "byte-streams")]
                 let response = if let Some(bytes) = &runtime.bytes {
-                    bytes.bind_response(response, lifecycle.byte_admission.as_ref().expect("admitted byte route"))
+                    bytes.validate_response(response)
                 } else if response.extensions().get::<crate::byte_streams::ManagedByteResponse>().is_some() {
                     crate::byte_streams::contract_error().into_response()
                 } else { response };
@@ -727,6 +736,12 @@ async fn manage(
     // Successful declared byte-route responses retain the credential timer,
     // including a native request Body returned by an upload-only handler.
     // Existing native gRPC and ordinary HTTP response semantics remain distinct.
+    #[cfg(feature = "byte-streams")]
+    let download = if crate::byte_streams::ManagedByteResponse::detach(&mut response) {
+        runtime.bytes.as_ref().and_then(|route| route.response)
+    } else {
+        None
+    };
     #[cfg(any(feature = "grpc", feature = "byte-streams"))]
     let body_expiry = {
         let mut credential_bound = false;
@@ -736,9 +751,6 @@ async fn manage(
         }
         #[cfg(feature = "byte-streams")]
         {
-            response
-                .extensions_mut()
-                .remove::<crate::byte_streams::ManagedByteResponse>();
             credential_bound |= runtime.bytes.is_some() && status.is_success();
         }
         if credential_bound {
@@ -758,37 +770,55 @@ async fn manage(
         response
     } else {
         response.map(|body| {
-            Body::new(ManagedBody {
+            let protocol = {
+                #[cfg(any(feature = "grpc", feature = "byte-streams"))]
+                {
+                    BodyProtocol {
+                        #[cfg(feature = "grpc")]
+                        grpc: runtime.grpc.is_some(),
+                        credential_expiry: body_expiry.map(|expiry| {
+                            Box::pin(tokio::time::sleep(
+                                expiry
+                                    .duration_since(std::time::SystemTime::now())
+                                    .unwrap_or_default(),
+                            ))
+                        }),
+                    }
+                }
+                #[cfg(not(any(feature = "grpc", feature = "byte-streams")))]
+                {
+                    BodyProtocol
+                }
+            };
+            #[cfg(feature = "byte-streams")]
+            if let Some(limits) = download {
+                let body = crate::byte_streams::BudgetedBody::download(
+                    body,
+                    limits,
+                    lifecycle
+                        .byte_admission
+                        .as_ref()
+                        .expect("validated byte admission"),
+                );
+                return ManagedBody::wrap(
+                    body,
+                    lifecycle,
+                    status,
+                    deadline,
+                    &runtime.control.forced,
+                    is_head,
+                    protocol,
+                );
+            }
+            ManagedBody::wrap(
                 body,
-                deadline: tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)),
-                cancelled: cancellation.token.clone().cancelled_owned(),
-                forced: runtime.control.forced.clone().cancelled_owned(),
-                forced_token: runtime.control.forced.clone(),
                 lifecycle,
                 status,
-                done: false,
-                finish_on_drop: is_head,
-                protocol: {
-                    #[cfg(any(feature = "grpc", feature = "byte-streams"))]
-                    {
-                        BodyProtocol {
-                            #[cfg(feature = "grpc")]
-                            grpc: runtime.grpc.is_some(),
-                            credential_expiry: body_expiry.map(|expiry| {
-                                Box::pin(tokio::time::sleep(
-                                    expiry
-                                        .duration_since(std::time::SystemTime::now())
-                                        .unwrap_or_default(),
-                                ))
-                            }),
-                        }
-                    }
-                    #[cfg(not(any(feature = "grpc", feature = "byte-streams")))]
-                    {
-                        BodyProtocol
-                    }
-                },
-            })
+                deadline,
+                &runtime.control.forced,
+                is_head,
+                protocol,
+            )
         })
     })
 }
@@ -1155,8 +1185,8 @@ pin_project! {
     /// Preserve every frame, size hint and backpressure without a queue or
     /// eager buffering. The native timer and cancellation waiters share the
     /// body's existing allocation instead of three separate future boxes.
-    struct ManagedBody {
-        body: Body,
+    struct ManagedBody<B> {
+        body: Option<B>,
         #[pin]
         deadline: tokio::time::Sleep,
         #[pin]
@@ -1171,7 +1201,7 @@ pin_project! {
         protocol: BodyProtocol,
     }
 
-    impl PinnedDrop for ManagedBody {
+    impl<B> PinnedDrop for ManagedBody<B> {
         fn drop(this: Pin<&mut Self>) {
             if this.finish_on_drop && !this.done {
                 // Axum removes HEAD bodies without polling; preserve its
@@ -1182,7 +1212,33 @@ pin_project! {
     }
 }
 
-impl ManagedBody {
+impl<B> ManagedBody<B> {
+    fn wrap(
+        body: B,
+        lifecycle: RequestGuard,
+        status: StatusCode,
+        deadline: Instant,
+        forced: &CancellationToken,
+        finish_on_drop: bool,
+        protocol: BodyProtocol,
+    ) -> Body
+    where
+        B: HttpBody<Data = Bytes, Error = axum::Error> + Unpin + Send + 'static,
+    {
+        Body::new(Self {
+            body: Some(body),
+            deadline: tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)),
+            cancelled: lifecycle.cancellation.token.clone().cancelled_owned(),
+            forced: forced.clone().cancelled_owned(),
+            forced_token: forced.clone(),
+            lifecycle,
+            status,
+            done: false,
+            finish_on_drop,
+            protocol,
+        })
+    }
+
     fn interruption(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
@@ -1244,12 +1300,15 @@ impl ManagedBody {
         let this = self.project();
         *this.done = true;
         // Drop the producer before releasing the resource admission lease.
-        *this.body = Body::empty();
+        *this.body = None;
         this.lifecycle.finish(*this.status, outcome);
     }
 }
 
-impl HttpBody for ManagedBody {
+impl<B> HttpBody for ManagedBody<B>
+where
+    B: HttpBody<Data = Bytes, Error = axum::Error> + Unpin,
+{
     type Data = Bytes;
     type Error = axum::Error;
 
@@ -1263,7 +1322,14 @@ impl HttpBody for ManagedBody {
         if let Some((outcome, kind)) = self.as_mut().interruption(cx, false) {
             return self.fail(outcome, kind);
         }
-        let frame = Pin::new(self.as_mut().project().body).poll_frame(cx);
+        let frame = Pin::new(
+            self.as_mut()
+                .project()
+                .body
+                .as_mut()
+                .expect("live producer"),
+        )
+        .poll_frame(cx);
         // A ready producer may cancel its token or spend the remaining budget
         // during its poll. Ready output never wins over those terminal signals.
         if frame.is_ready() {
@@ -1300,7 +1366,7 @@ impl HttpBody for ManagedBody {
                         return Poll::Ready(Some(Ok(frame)));
                     }
                 }
-                if self.body.is_end_stream() {
+                if self.body.as_ref().expect("live producer").is_end_stream() {
                     #[cfg(feature = "grpc")]
                     if self.protocol.grpc && self.lifecycle.grpc_code.is_none() {
                         return self.fail("body_error", std::io::ErrorKind::Other);
@@ -1330,7 +1396,7 @@ impl HttpBody for ManagedBody {
         if self.done {
             http_body::SizeHint::with_exact(0)
         } else {
-            self.body.size_hint()
+            self.body.as_ref().expect("live producer").size_hint()
         }
     }
 }

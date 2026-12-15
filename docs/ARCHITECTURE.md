@@ -116,6 +116,12 @@ An empty graph validates budgets, cancellation and the deadline before
 returning directly. A graph with resources retains the startup coordinator
 for rollback and ownership transfer.
 
+Graph validation borrows names. Inspection chooses the first eligible name
+in lexical order. Startup takes a complete bounded wave from the reverse-sorted
+spec list before processing its results. Dependency lookups and probe results
+use private hash tables. Snapshots stay in a fixed name-sorted vector, and
+shutdown still visits successful starts in reverse order.
+
 Explicit shutdown and drop take the resource owner once and close admission
 before spawning the same cleanup worker. Only explicit shutdown waits for
 its result. Dropping that waiter leaves the worker responsible for cleanup.
@@ -220,7 +226,9 @@ boxed service during dispatch. Function handlers reuse their native boxed
 response future. Custom handlers with concrete futures are boxed at the same
 boundary. Traffic that needs origin validation before persistence keeps the
 inner validation layer, and gRPC retains its native service router.
-The coordinator checks declared lengths at native dispatch, before extraction.
+The coordinator checks declared lengths before extraction. Registered uploads
+install the limiter during byte admission, before erasing the body type.
+Ordinary routes and download-only endpoints install it at native dispatch.
 For nonempty or pending HTTP bodies, `http_body_util::Limited` bounds the
 cumulative frame bytes by the smaller of the route and declared lengths.
 Axum's extractor limit remains in place. No inbound limit wrapper is carried

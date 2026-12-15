@@ -4,9 +4,17 @@ use axum::{
     extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade},
     response::{IntoResponse, Response},
 };
-use futures_util::SinkExt;
+use futures_util::{
+    task::{waker_ref, ArcWake, AtomicWaker},
+    SinkExt, Stream,
+};
 use serde::de::DeserializeOwned;
 use std::future::Future;
+use std::{
+    pin::Pin,
+    sync::atomic::{AtomicBool, Ordering},
+    task::{Context, Poll},
+};
 use tokio::sync::oneshot;
 use tracing::Instrument;
 
@@ -272,6 +280,42 @@ where
     response
 }
 
+// A pending socket read needs another poll only when its own waker fires.
+// Queue and timer activity otherwise re-enters the native frame decoder
+// and clears a read buffer even when no new network input has arrived.
+#[derive(Default)]
+struct ReadInterest {
+    waiting: AtomicBool,
+    parent: AtomicWaker,
+}
+
+impl ArcWake for ReadInterest {
+    fn wake_by_ref(this: &Arc<Self>) {
+        this.waiting.store(false, Ordering::Release);
+        this.parent.wake();
+    }
+}
+
+impl ReadInterest {
+    fn poll<S: Stream + Unpin>(
+        self: &Arc<Self>,
+        stream: &mut S,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<S::Item>> {
+        self.parent.register(cx.waker());
+        if self.waiting.swap(true, Ordering::AcqRel) {
+            return Poll::Pending;
+        }
+        let waker = waker_ref(self);
+        let result = Pin::new(stream).poll_next(&mut Context::from_waker(&waker));
+        if result.is_ready() {
+            // The next frame might already be buffered in the codec.
+            self.waiting.store(false, Ordering::Release);
+        }
+        result
+    }
+}
+
 async fn run<I, O, F, Fut>(
     mut socket: WebSocket,
     state: AppState,
@@ -313,6 +357,7 @@ where
     let mut sequence = 0_u64;
     let mut pending_pong: Option<(u64, Instant)> = None;
     let mut peer_closed = false;
+    let read = Arc::new(ReadInterest::default());
     enum SocketEvent {
         Application(Result<(), ConnectionError>),
         Outbound(Option<Outbound>),
@@ -351,7 +396,7 @@ where
                     tokio::select! {
                         result = async { application.as_mut().expect("enabled application").as_mut().await }, if application.is_some() => SocketEvent::Application(result),
                         outbound = outgoing.recv() => SocketEvent::Outbound(outbound),
-                        incoming = socket.recv() => SocketEvent::Incoming(incoming),
+                        incoming = std::future::poll_fn(|cx| read.poll(&mut socket, cx)) => SocketEvent::Incoming(incoming),
                         _ = heartbeat.tick(), if pending_pong.is_none() => SocketEvent::Heartbeat,
                     }
                 } => event,
@@ -482,6 +527,16 @@ async fn io_budget(
         .context
         .deadline
         .min(Instant::now() + admission.policy.send_timeout);
+    if task.is_cancelled() {
+        return Err(ConnectionError::Cancelled);
+    }
+    tokio::pin!(operation);
+    // A ready write never parks. Register cancellation and timeouts only
+    // for a pending operation, using the original absolute deadline.
+    if let Poll::Ready(result) = futures_util::poll!(operation.as_mut()) {
+        result.map_err(|_| ConnectionError::Closed)?;
+        return admission.context.check();
+    }
     tokio::select! {
         biased;
         _ = admission.context.cancellation.cancelled() => Err(admission.context.cancellation_error()),
@@ -573,6 +628,64 @@ mod tests {
             Instant::now() + Duration::from_secs(1),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn pending_read_sleeps_through_unrelated_wakes_and_drains_buffered_frames() {
+        use std::cell::Cell;
+        use std::task::Waker;
+
+        let calls = Cell::new(0);
+        let wake = Cell::new(None);
+        let mut source = futures_util::stream::poll_fn(|cx| {
+            calls.set(calls.get() + 1);
+            match calls.get() {
+                1 => {
+                    wake.set(Some(cx.waker().clone()));
+                    Poll::Pending
+                }
+                2 | 3 => Poll::Ready(Some(calls.get())),
+                _ => Poll::Ready(None),
+            }
+        });
+        let read = Arc::new(ReadInterest::default());
+        let mut cx = Context::from_waker(Waker::noop());
+        assert!(read.poll(&mut source, &mut cx).is_pending());
+        assert!(read.poll(&mut source, &mut cx).is_pending());
+        assert_eq!(calls.get(), 1);
+        wake.take().unwrap().wake();
+        assert_eq!(read.poll(&mut source, &mut cx), Poll::Ready(Some(2)));
+        assert_eq!(read.poll(&mut source, &mut cx), Poll::Ready(Some(3)));
+        assert_eq!(read.poll(&mut source, &mut cx), Poll::Ready(None));
+    }
+
+    #[test]
+    fn read_waking_inside_pending_poll_is_not_lost() {
+        let mut first = true;
+        let mut source = futures_util::stream::poll_fn(|cx| {
+            if std::mem::take(&mut first) {
+                cx.waker().wake_by_ref();
+                Poll::Pending
+            } else {
+                Poll::Ready(Some(7))
+            }
+        });
+        let read = Arc::new(ReadInterest::default());
+        let mut cx = Context::from_waker(std::task::Waker::noop());
+        assert!(read.poll(&mut source, &mut cx).is_pending());
+        assert_eq!(read.poll(&mut source, &mut cx), Poll::Ready(Some(7)));
+    }
+
+    #[tokio::test]
+    async fn cancelled_task_does_not_poll_ready_wire_write() {
+        let admission = admission(Duration::from_secs(1), Duration::from_secs(2));
+        let task = CancellationToken::new();
+        task.cancel();
+        let write = async { panic!("a cancelled task must not start a write") };
+        assert_eq!(
+            io_budget(write, &admission, &task).await,
+            Err(ConnectionError::Cancelled)
+        );
     }
 
     #[tokio::test(start_paused = true)]

@@ -60,6 +60,13 @@ entries with no live transfer or retained payload. HTTP and realtime have
 separate explicit pools, so a long-lived
 connection does not silently consume a short-request pool.
 
+The upload body stores the native HTTP limit and byte budget together.
+Response validation checks the producer before the coordinator places the
+download budget inside the managed body. A thread can reuse one HTTP
+extension map containing only the private producer marker. Each reuse
+overwrites its chunk limit. No application extensions, credentials, headers,
+payloads or capacity leases enter this slot.
+
 Each directional body reserves local space **before polling the native source**.
 A frame larger than the declared chunk or cumulative total fails terminally.
 At the HTTP framework boundary native `Bytes` ownership is converted into a
