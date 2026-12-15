@@ -48,7 +48,7 @@ Do not promote common-profile acceptance into whole-product equivalence.
 ## Current post-PR-38 source results (ADR 0033)
 
 Baseline main is `88d72022b2ab9764522ee0535f8651936162c27e`. The new
-[portfolio report](../examples/developer-productivity/measurements/consumer-cost-adr0033.json)
+[portfolio report](https://github.com/ugur-murat-alt/ApiKit/blob/048c72eb772340e30ffacb13a93f8cd639ad15c4/examples/developer-productivity/measurements/consumer-cost-adr0033.json)
 and [enterprise report](../examples/orders-inventory/measurements/code-volume-adr0033.json)
 use the existing runtime classifications and unchanged direct-Axum/domain/config
 sources. Each row remains an independent applicable profile.
@@ -108,7 +108,7 @@ invocation can support feedback latency; neither is task-to-success time.
 
 ### Historical recorded source results: 2026-12-12
 
-The [portfolio measurement](../examples/developer-productivity/measurements/ergonomics-2026-12-12.json)
+The [portfolio measurement](https://github.com/ugur-murat-alt/ApiKit/blob/048c72eb772340e30ffacb13a93f8cd639ad15c4/examples/developer-productivity/measurements/ergonomics-2026-12-12.json)
 records the minimal and SQLite profiles and the current enterprise source
 accounting. The enterprise's own unchanged counter also publishes a separate
 [current report](../examples/orders-inventory/measurements/code-volume-ergonomics.json).
@@ -209,7 +209,7 @@ below one second; the claim is limited to that warm, service-free fixture.
 
 The final CLI binary was built with Rust 1.100.1, while the unchanged paired
 acceptance binary was built with Rust 1.95.0. Their SHA-256 identities are retained
-in the report. The [initial observation](../examples/developer-productivity/measurements/ergonomics-2026-12-12-initial.json)
+in the report. The [initial observation](https://github.com/ugur-murat-alt/ApiKit/blob/048c72eb772340e30ffacb13a93f8cd639ad15c4/examples/developer-productivity/measurements/ergonomics-2026-12-12-initial.json)
 is also retained; it used a Rust 1.95.0 CLI before the final static fixture-check
 correction. It is not evidence for that correction or a matched speed baseline.
 Compiler/build provenance and other executed gates are in

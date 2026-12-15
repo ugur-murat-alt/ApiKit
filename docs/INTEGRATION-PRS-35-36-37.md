@@ -347,7 +347,7 @@ functional service tests.
 | Error-correction cycles | Reduction >=30% | >=50% | Unverified | Failed required check followed by correction, all attempts and success rates retained |
 | Infrastructure configuration operations | Reduction >=30% | >=60% | Unverified | Distinct manual operations across matched accepted tasks; moving work into configuration is not removal |
 
-The separate [combined candidate productivity report](../examples/developer-productivity/measurements/integration-pr-35-36-37.json)
+The separate [combined candidate productivity report](https://github.com/ugur-murat-alt/ApiKit/blob/048c72eb772340e30ffacb13a93f8cd639ad15c4/examples/developer-productivity/measurements/integration-pr-35-36-37.json)
 retains all 26 successful command invocations. Both variants passed four minimal
 and 161 SQLite acceptance cases; these are scoped behavior checks. The
 [enterprise source report](../examples/orders-inventory/measurements/code-volume-pr-35-36-37.json)

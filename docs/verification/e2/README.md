@@ -24,7 +24,7 @@ erase failed local attempts.
 
 ## Build, feature and reference evidence
 
-[build-and-tests](build-and-tests/) contains actual Cargo resolution and lock
+[build-and-tests](https://github.com/ugur-murat-alt/ApiKit/tree/048c72eb772340e30ffacb13a93f8cd639ad15c4/docs/verification/e2/build-and-tests) contains actual Cargo resolution and lock
 verification, initial rustfmt/developer-lock results, default/all-feature,
 Clippy, MSRV, isolated-feature and benchmark-tool checks. Four workspace graphs
 (root, orders-inventory, developer-productivity and benchmarks) were resolved
@@ -33,7 +33,7 @@ or manually substituted. The benchmark facade already forwarded `byte-streams`
 at the continuation head; isolation/CI now covers standalone bytes and composed
 binary WebSocket explicitly.
 
-[reference-client](reference-client/) retains the actual authorized reference
+[reference-client](https://github.com/ugur-murat-alt/ApiKit/tree/048c72eb772340e30ffacb13a93f8cd639ad15c4/docs/verification/e2/reference-client) retains the actual authorized reference
 results and earlier failed attempts. Acceptance uses per-run random environment
 credentials through the real authenticator, then runs six in-process HTTP
 fixtures, eight native-loopback HTTP/WS fixtures, six native HTTP/1.1 cases,

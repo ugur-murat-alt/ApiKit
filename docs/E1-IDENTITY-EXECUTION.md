@@ -203,7 +203,7 @@ native Axum 22/22, in **130.980 s**. Actual sandboxed Chrome 158.0.8127.88,
 PostgreSQL 18.7 and Keycloak 26.8.2 ran both generated SDK consumers and all
 callback-negative/replay cases. Cleanup passed with zero remaining relay
 workers/sockets and no test-input drift. The
-[complete downloaded artifact and provenance](../examples/identity-workflow/measurements/evidence/ci-browser-cc6f/)
+[complete downloaded artifact and provenance](https://github.com/ugur-murat-alt/ApiKit/tree/048c72eb772340e30ffacb13a93f8cd639ad15c4/examples/identity-workflow/measurements/evidence/ci-browser-cc6f)
 retain the original report, eleven public input snapshots, strict contract check
 and SDK generation manifests. GitHub tested synthetic PR checkout
 `3a1fbdb5935c825a805a111a25aacebbcd6dd114`; its complete Git tree was verified
@@ -220,7 +220,7 @@ hashes, original public test inputs and an empty end-of-run drift list. Its
 observed `/proc` CPU/RSS/startup data is not a matched runtime benchmark.
 The fourth build records framework and identity source hashes before/after the
 real Cargo build, unchanged inputs and exact binary hashes in the
-[local evidence directory](../examples/identity-workflow/measurements/evidence/local/).
+[local evidence directory](https://github.com/ugur-murat-alt/ApiKit/tree/048c72eb772340e30ffacb13a93f8cd639ad15c4/examples/identity-workflow/measurements/evidence/local).
 Before the baseline commit, the staged whitespace check removed only redundant
 final blank lines in four new manifests and the new session migration. The
 before/after hashes are retained in `eof_normalization.json`; dependency and
@@ -282,7 +282,7 @@ results must be recorded before declaring those gates passed. All four identity
 compile/test/clippy combinations and the real browser/SDK job passed on
 `cc6f7e6`; that identity workflow still failed its separate facade artifact
 upload. The failed upload log and exact failing step remain in
-[the retained CI attempt](../examples/identity-workflow/measurements/evidence/local/ci-facade-cc6f-attempt5.json).
+[the retained CI attempt](https://github.com/ugur-murat-alt/ApiKit/blob/048c72eb772340e30ffacb13a93f8cd639ad15c4/examples/identity-workflow/measurements/evidence/local/ci-facade-cc6f-attempt5.json).
 Later candidates need their own complete workflow results; this record does not
 transfer a previous head's green status.
 
@@ -351,7 +351,7 @@ retained. No human trial or current-dependency build-cost result is inferred.
 
 The existing benchmark owners now run the complete reference's authenticated
 `GET /me` with a real provider-created opaque session, PostgreSQL and HTTPS.
-[Runtime attempt 01](../examples/identity-workflow/measurements/evidence/active-runtime-01/)
+[Runtime attempt 01](https://github.com/ugur-murat-alt/ApiKit/tree/048c72eb772340e30ffacb13a93f8cd639ad15c4/examples/identity-workflow/measurements/evidence/active-runtime-01)
 retains the release build, all twelve trial results, all 24 warmup/timed raw
 latency and process sample sets, source/binary hashes and cleanup evidence.
 The locked release build completed in **638.020 s** with Rust/Cargo 1.100.1,

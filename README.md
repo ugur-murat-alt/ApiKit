@@ -10,6 +10,13 @@ E1/Q1/E2 birleşik adayının kapsamı, kaynak başları ve ayrı doğrulama kay
 [#43–#45 entegrasyonu](docs/INTEGRATION-PRS-43-44-45.md). E1 kaynak tasarrufu/RSS,
 Q1 public RSS ve E2 büyük aktarım/allocation hedefleri açık kalır.
 
+Yeni [#47–#49 entegrasyonu](docs/INTEGRATION-PRS-47-48-49.md), E1'in sabit
+paydayla %21,59 altyapı ve yapılandırma dahil %20,69 kaynak tasarrufunu korur;
+E2 aktarım ve Q1 allocation değişikliklerini ortak operation yaşam döngüsünde
+değerlendirir. Birleşik ölçümler ve açık hedefler bu ayrı kayıtta izlenir.
+[Tarihsel kanıtlara erişim](docs/evidence/README.md), kaynak ağacından ayrılan
+ham dosyaların sabit commit bağlantılarını ve doğrulanmış geri alma yolunu sunar.
+
 ## Geliştirici ve ajan keşfi
 
 Güncel [yol haritası](ROADMAP.md), #39–#41 bütünleştirmesini ve açık performans/

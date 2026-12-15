@@ -1,7 +1,0 @@
-{
-  "encoding": "utf-8",
-  "original_name": "json-features-default.txt",
-  "raw_bytes": 135,
-  "raw_sha256": "a17ead2e00c0bf2e95a3b6211ea8d446c894e460a11ca8c4fd00194564800eeb",
-  "content": "serde_json v1.0.157\n\u251c\u2500\u2500 serde_json feature \"default\"\n\u251c\u2500\u2500 serde_json feature \"raw_value\"\n\u2514\u2500\u2500 serde_json feature \"std\"\n"
-}

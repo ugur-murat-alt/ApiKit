@@ -13,6 +13,14 @@ acceptance from verification of their combined candidate.
 
 ## Layers and public boundaries
 
+The [#47–#49 integration](INTEGRATION-PRS-47-48-49.md) keeps one pinned producer
+slot in `OperationContext::run`. A private pinned waiter value contains the same
+native cancellation and timer futures; its pending polling and terminal cleanup
+are shared independently of producer type. This adds no allocation or lifecycle
+owner. Ready work still avoids waiter registration, while pending work keeps
+cancellation/deadline priority, cooperative polling and producer drop before a
+terminal result. Static code size and measured runtime effects remain separate.
+
 ADR 0032 keeps these owners while reducing measured cost. Immediately ready
 operations complete before waiters are registered; pending operations keep the
 same pinned future and absolute budget. Optional request-state boxes exist only

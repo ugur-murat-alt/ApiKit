@@ -1,11 +1,17 @@
 # E2 native/APIKit byte cost observations
 
+> Evidence location after the #47–#49 integration: raw files and large detail
+> exports referenced here are retained at their original commit and in the
+> [historical archive](../../../evidence/README.md). The restore helper returns the 605 archived
+> members. Restore the complete original package, including its original
+> Markdown/metadata, before running any historical `SHA256SUMS` command.
+
 **Measurement complete; product performance acceptance remains open.** All 48
 fresh-server scenarios completed, checking **24,576 operations with zero failures**.
 Twelve separate DHAT runs form six N/2N allocation pairs. The raw report is
-[results.json.gz](results.json.gz) (original JSON bytes, gzip); the
+[results.json.gz](https://github.com/ugur-murat-alt/ApiKit/blob/048c72eb772340e30ffacb13a93f8cd639ad15c4/docs/verification/e2/performance/results.json.gz) (original JSON bytes, gzip); the
 [compact summary](summary.json) exposes the comparisons without duplicating raw
-latency arrays. [raw-evidence.tar.gz](raw-evidence.tar.gz) preserves
+latency arrays. [raw-evidence.tar.gz](https://github.com/ugur-murat-alt/ApiKit/blob/048c72eb772340e30ffacb13a93f8cd639ad15c4/docs/verification/e2/performance/raw-evidence.tar.gz) preserves
 every command, server output, verified thread mask, DHAT JSON and accounting file.
 Extract it and check [raw-SHA256SUMS](raw-SHA256SUMS) to verify every byte. No
 executable or build cache is included.

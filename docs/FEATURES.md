@@ -2,6 +2,11 @@
 
 ## Current integration and planned evolution
 
+The [#47–#49 integration](INTEGRATION-PRS-47-48-49.md) combines the E1 consumer,
+E2 transfer and Q1 allocation changes below. Its source reduction, shared-runtime
+experiment and combined verification are distinct from the original PR results.
+Historical raw evidence has [immutable access and external restoration](evidence/README.md).
+
 [PRs #39–#41](INTEGRATION-PRS-39-40-41.md) combine the implemented changes below.
 Integration also checks the original CLI deadline during SDK manifest/spec
 finalization and publication; a late successful rename reports

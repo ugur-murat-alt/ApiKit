@@ -1,5 +1,11 @@
 # Runtime cost evidence after PR #34 — 2026-12-12
 
+> Evidence location after the #47–#49 integration: raw files and large detail
+> exports referenced here are retained at their original commit and in the
+> [historical archive](../../evidence/README.md). The restore helper returns the 605 archived
+> members. Restore the complete original package, including its original
+> Markdown/metadata, before running any historical `SHA256SUMS` command.
+
 This record measures the ADR 0029 candidate against main after PR #34 and separately against the existing behavior-equivalent direct Axum fixtures. All percentages are observations of the declared workloads. Whole-product, production and developer/agent productivity acceptance remain open.
 
 **Observed improvements:** previous-APIKit CPU/request decreases are clear in the zero-resource and schema scenarios; the other seven CPU intervals span zero. Allocation calls fall in all six profiled paths, but public byte savings are only 1.44%. **Open costs:** public RSS still misses both direct-Axum limits, enabled-unused all-features costs remain substantial, and auth/cache/SQL show small RSS increases versus the previous version. No general RAM or CPU win is claimed.
@@ -301,11 +307,11 @@ source-conversation identifier is redacted; measurement values are unchanged.
 
 Archive SHA-256: `90f25a3264ef2601819682e62e6f44dba27ddcb47382afa40972b12b84944b76`. ZIP CRC validation passed.
 
-- [Per-trial and profiler calculation inputs](measurements.json) retain unrounded
+- [Per-trial and profiler calculation inputs](https://github.com/ugur-murat-alt/ApiKit/blob/048c72eb772340e30ffacb13a93f8cd639ad15c4/docs/performance/runtime-cost-2026-12-12/measurements.json) retain unrounded
   scalar observations, operation boundaries and paired comparisons.
-- [Product/build provenance and artifact source audits](provenance.json) identify
+- [Product/build provenance and artifact source audits](https://github.com/ugur-murat-alt/ApiKit/blob/048c72eb772340e30ffacb13a93f8cd639ad15c4/docs/performance/runtime-cost-2026-12-12/provenance.json) identify
   each valid binary and the product files used to compile it.
-- [Raw file SHA-256 manifest](raw-evidence-manifest.json) records each archived
+- [Raw file SHA-256 manifest](https://github.com/ugur-murat-alt/ApiKit/blob/048c72eb772340e30ffacb13a93f8cd639ad15c4/docs/performance/runtime-cost-2026-12-12/raw-evidence-manifest.json) records each archived
   evidence path, byte count and digest, plus explicit excluded groups.
 - [Machine-readable assessment summary](summary.json) retains all target verdicts.
 

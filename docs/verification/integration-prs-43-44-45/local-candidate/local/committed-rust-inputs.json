@@ -1,8 +1,0 @@
-{
-  "source_head": "77d7adffae4bce2a1b8dccda66ac0982c54301b4",
-  "source_tree": "ef9cddfa38bdc9e799e5dcd351577452eb0a0d42",
-  "source_files_sha256": "e05077b4a2e506c935fd325e374e18419a3aecb8124d622c8862f1fbe792fa81",
-  "matched_files": 325,
-  "mismatches": [],
-  "scope": "tracked Rust sources and Cargo manifests/locks under crates/examples plus root"
-}

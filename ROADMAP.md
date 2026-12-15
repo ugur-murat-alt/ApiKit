@@ -23,6 +23,13 @@ The former chronological entries are retained in
 
 ## Current baseline and unresolved evidence
 
+The [#47–#49 integration candidate](docs/INTEGRATION-PRS-47-48-49.md) preserves
+E1's >=20% infrastructure reduction, combines E2's bounded transfer optimizations
+with Q1's one-slot operation storage, and measures the shared runtime separately.
+Its historical evidence [index and restoration](docs/evidence/README.md) keep
+raw runs accessible outside the current source tree. This candidate does not
+close Q1, full E1/E2, production acceptance or publication gates by association.
+
 The [#43–#45 integration record](docs/INTEGRATION-PRS-43-44-45.md) binds the E1,
 Q1 and E2 source heads, integration findings and combined checks, on top of the
 [#39–#41 baseline](docs/INTEGRATION-PRS-39-40-41.md). Source-PR CI success is not

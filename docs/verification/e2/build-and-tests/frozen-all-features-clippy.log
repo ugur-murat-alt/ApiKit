@@ -1,6 +1,0 @@
-    Checking apikit v0.3.0 (/workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit)
-    Checking apikit-cli v0.3.0 (/workspace/scratch/32ffbd4ecf61/ApiKit/crates/apikit-cli)
-    Checking quickstart v0.3.0 (/workspace/scratch/32ffbd4ecf61/ApiKit/examples/quickstart)
-    Checking apikit-external-plugins v0.3.0 (/workspace/scratch/32ffbd4ecf61/ApiKit/examples/external-plugins)
-    Checking renamed-macro-fixture v0.3.0 (/workspace/scratch/32ffbd4ecf61/ApiKit/examples/renamed-macros)
-    Finished `dev` profile [unoptimized] target(s) in 1m 18s

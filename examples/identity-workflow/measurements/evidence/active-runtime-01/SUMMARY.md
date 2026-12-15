@@ -1,5 +1,11 @@
 # E1 real identity runtime — attempt 1
 
+> Evidence location after the #47–#49 integration: raw files and large detail
+> exports referenced here are retained at their original commit and in the
+> [historical archive](../../../../../docs/evidence/README.md). The restore helper returns the 605 archived
+> members. Restore the complete original package, including its original
+> Markdown/metadata, before running any historical `SHA256SUMS` command.
+
 Completed measurement; full E1 acceptance remains false. No automatic retry, source modification, new profiler or threshold change followed these observations.
 
 Build revision `85ed6909705422286b8a18424e2763ec79aa316f`; final captured revision `cc6f7e686b942433a16b107690a99e020052b9e3`. Declared product/measurement/Cargo-configuration source hashes are identical. Build: 638.020 s (uncontrolled cache state). Runtime supervisor: 112.897 s.

@@ -1,5 +1,11 @@
 # E2 disabled and enabled-unused feature observations
 
+> Evidence location after the #47–#49 integration: raw files and large detail
+> exports referenced here are retained at their original commit and in the
+> [historical archive](../../../evidence/README.md). The restore helper returns the 605 archived
+> members. Restore the complete original package, including its original
+> Markdown/metadata, before running any historical `SHA256SUMS` command.
+
 Two real release binaries were built from the same product source, then
 observed in three paired trials each with no request load during a three-second
 idle interval. All six observations completed, validated a full `/json`
@@ -7,7 +13,7 @@ response after the idle interval and shut down their owned server. This is
 descriptive feature-cost evidence, not a throughput benchmark or proof of
 literal zero runtime cost.
 
-The raw [idle.json](idle.json) contains every process sample, mapping RSS/PSS
+The raw [idle.json](https://github.com/ugur-murat-alt/ApiKit/blob/048c72eb772340e30ffacb13a93f8cd639ad15c4/docs/verification/e2/feature-idle/idle.json) contains every process sample, mapping RSS/PSS
 breakdown, thread/fd observation, attempt status, executable hash, original
 build provenance and paired result. [summary.json](summary.json) preserves the
 raw trial values together with the medians below.
@@ -58,8 +64,8 @@ Each build used a fresh feature-scoped intermediate directory. The builder
 checked the Cargo JSON artifact's package, features and profile, then
 preserved the identified executable and its hash. The original metadata,
 dependency trees, feature trees, locked graph and build output are retained
-under [disabled-build](disabled-build/build.json) and
-[byte-build](byte-build/build.json).
+under [disabled-build](https://github.com/ugur-murat-alt/ApiKit/blob/048c72eb772340e30ffacb13a93f8cd639ad15c4/docs/verification/e2/feature-idle/disabled-build/build.json) and
+[byte-build](https://github.com/ugur-murat-alt/ApiKit/blob/048c72eb772340e30ffacb13a93f8cd639ad15c4/docs/verification/e2/feature-idle/byte-build/build.json).
 
 The fixture had two Tokio workers, no registered resources, no active native
 adapter and metrics disabled. Sampling was every 0.25 seconds. The runner

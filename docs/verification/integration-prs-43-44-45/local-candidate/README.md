@@ -1,5 +1,11 @@
 # APIKit PRs #43–#45: local candidate evidence
 
+> Evidence location after the #47–#49 integration: raw files and large detail
+> exports referenced here are retained at their original commit and in the
+> [historical archive](../../../evidence/README.md). The restore helper returns the 605 archived
+> members. Restore the complete original package, including its original
+> Markdown/metadata, before running any historical `SHA256SUMS` command.
+
 Executed integration evidence against main `b95b3f4372f46bc644dabfaf5ce5ee7d75cf9163`. Raw receipts, failed attempts and input snapshots are preserved. `ORIGINAL_FILES.json` binds every copied file to its original SHA-256; all copies are byte-for-byte, without compression or redaction. Run `sha256sum -c SHA256SUMS` from this directory to verify the package.
 
 ## Results and limits

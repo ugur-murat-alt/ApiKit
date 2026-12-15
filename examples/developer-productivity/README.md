@@ -120,7 +120,7 @@ are not measured tool-call savings; acceptance duration is not development time.
 The current consumer uses the existing operation-error HTTP bridge and the same
 global request limits without repeating an identical endpoint body cap.
 Domain SQL, validation, cleanup and the direct-Axum comparator are unchanged.
-The new [source report](measurements/consumer-cost-adr0033.json) retains the
+The new [source report](https://github.com/ugur-murat-alt/ApiKit/blob/048c72eb772340e30ffacb13a93f8cd639ad15c4/examples/developer-productivity/measurements/consumer-cost-adr0033.json) retains the
 original classification and reports authored configuration alongside runtime
 source. Previous measurement files are historical and are not overwritten.
 

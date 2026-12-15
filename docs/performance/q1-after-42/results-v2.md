@@ -563,7 +563,7 @@ Whole-process DHAT peak and exit-live medians from processes that completed 1,00
 
 DHAT describes requested allocator blocks under instrumentation. Native arena reserve, allocator metadata and fragmentation are not isolated by this table. These finite workloads do not establish long-duration leak or production acceptance.
 
-The machine-readable [results-v2.json](results-v2.json) retains all selected effects, unchanged primary/advanced verdicts, trial values and SHA-256 identities of the underlying raw reports.
+The machine-readable [results-v2.json](https://github.com/ugur-murat-alt/ApiKit/blob/048c72eb772340e30ffacb13a93f8cd639ad15c4/docs/performance/q1-after-42/results-v2.json) retains all selected effects, unchanged primary/advanced verdicts, trial values and SHA-256 identities of the underlying raw reports.
 
 
 ## Hosted evidence interpretation and provenance
@@ -576,7 +576,7 @@ runs, 16 explicit-metrics runs and 16 all-unused runs. Each cohort has zero
 failed measured responses and retains its own host/compiler/settings. Public
 and active use nine paired trials; metrics and all-unused use eight. These are
 standing CI experiments, not reruns requested after seeing the local outcomes.
-[The CI summary](ci-results-v2.json) retains all selected results, per-trial
+[The CI summary](https://github.com/ugur-murat-alt/ApiKit/blob/048c72eb772340e30ffacb13a93f8cd639ad15c4/docs/performance/q1-after-42/ci-results-v2.json) retains all selected results, per-trial
 values, source/binary identities and unchanged target decisions.
 
 The artifact filename suffix `32b37d67...` is the workflow merge identity.

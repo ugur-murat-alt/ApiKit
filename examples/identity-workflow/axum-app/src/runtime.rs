@@ -164,6 +164,9 @@ async fn serve(
                     Ok(accepted) => accepted,
                     Err(_) => { outcome = Err("Listener failed"); stop.cancel(); break; }
                 };
+                // Match APIKit's socket policy; an unsupported option is
+                // nonfatal and does not release the connection's admission.
+                let _ = socket.set_nodelay(true);
                 let service = TowerToHyperService::new(router.clone());
                 let cancellation = stop.clone();
                 connections.spawn(async move {

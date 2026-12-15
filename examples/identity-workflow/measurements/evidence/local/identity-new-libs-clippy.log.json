@@ -1,7 +1,0 @@
-{
-  "schema": "apikit.raw-log-envelope.v1",
-  "encoding": "utf-8",
-  "raw_sha256": "75136ae7c99612ce26474949e8039cd65c296e865c9df882a95732f3b12daefa",
-  "raw_bytes": 510,
-  "content": "    Checking identity-domain v0.1.0 (/workspace/scratch/e1880d153b71/ApiKit/examples/identity-workflow/domain)\n    Checking identity-session v0.1.0 (/workspace/scratch/e1880d153b71/ApiKit/examples/identity-workflow/session)\n    Checking identity-apikit v0.1.0 (/workspace/scratch/e1880d153b71/ApiKit/examples/identity-workflow/apikit-app)\n    Checking identity-axum v0.1.0 (/workspace/scratch/e1880d153b71/ApiKit/examples/identity-workflow/axum-app)\n    Finished `dev` profile [unoptimized] target(s) in 6.50s\n"
-}

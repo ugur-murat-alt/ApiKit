@@ -1,7 +1,0 @@
-{
-  "encoding": "utf-8",
-  "original_name": "clippy-final.log",
-  "raw_bytes": 142,
-  "raw_sha256": "2947a19cd04253385c1f3af8cf29fe732aafc5ee2963082d15704cdce97b3d58",
-  "content": "    Checking apikit v0.3.0 (/workspace/scratch/e1880d153b71/ApiKit/crates/apikit)\n    Finished `dev` profile [unoptimized] target(s) in 2.29s\n"
-}

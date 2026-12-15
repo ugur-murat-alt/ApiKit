@@ -1,5 +1,11 @@
 # Combined PR #35 / #36 / #37 runtime evidence
 
+> Evidence location after the #47–#49 integration: raw files and large detail
+> exports referenced here are retained at their original commit and in the
+> [historical archive](../../evidence/README.md). The restore helper returns the 605 archived
+> members. Restore the complete original package, including its original
+> Markdown/metadata, before running any historical `SHA256SUMS` command.
+
 Baseline: `ee4dee40d00299459775b8f365f397d57842059f`. These are new local Linux observations of the integration candidate. Historical PR evidence is unchanged.
 
 Ordinary HTTP runs: **371/371**, complete validated measured responses: **160,950,058**, recorded measured response failures: **0**.

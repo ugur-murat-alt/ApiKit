@@ -113,4 +113,4 @@ itself.
 Audit receipts are [`historical-archive-verification.json`](historical-archive-verification.json),
 `integration-archive-verification.json` and `historical-outbox-audit.json`.
 Selected unchanged original Outbox JSON is in
-[`recovered-historical-outbox/`](recovered-historical-outbox/report.json). Lock audits and the full recovery receipts are retained in the baseline evidence checkpoint. No missing PR #39 data was synthesized.
+[`recovered-historical-outbox/`](https://github.com/ugur-murat-alt/ApiKit/blob/048c72eb772340e30ffacb13a93f8cd639ad15c4/docs/performance/q1-after-42/recovered-historical-outbox/report.json). Lock audits and the full recovery receipts are retained in the baseline evidence checkpoint. No missing PR #39 data was synthesized.
