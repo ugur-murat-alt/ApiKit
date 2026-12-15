@@ -2,6 +2,11 @@
 
 ## Current integration and planned evolution
 
+The [#47–#49 integration](INTEGRATION-PRS-47-48-49.md) combines the E1 consumer,
+E2 transfer and Q1 allocation changes below. Its source reduction, shared-runtime
+experiment and combined verification are distinct from the original PR results.
+Historical raw evidence has [immutable access and external restoration](evidence/README.md).
+
 [PRs #39–#41](INTEGRATION-PRS-39-40-41.md) combine the implemented changes below.
 Integration also checks the original CLI deadline during SDK manifest/spec
 finalization and publication; a late successful rename reports
@@ -19,7 +24,9 @@ textual SSE and native gRPC retain their representations.
 
 The default-disabled `byte-streams` feature exposes `ByteUpload` / `ByteDownload`,
 known/unknown length, directional total/chunk/buffer limits and shared
-issuer-qualified tenant/global admission. With `websocket` it adds explicit
+issuer-qualified tenant/global admission. Upload and download retain independent
+semaphores in a single shared window. A retained slice holds byte capacity
+until the last view drops, independently of the request slot. With `websocket` it adds explicit
 opaque binary messages and connection/global/tenant byte limits. Discovery,
 OpenAPI binary metadata, bounded CLI fixtures and the real authorized Rust
 HTTP/1.1, HTTP/2 and WS reference client are implemented. Configuration rejects
@@ -28,6 +35,20 @@ streams. Generated streaming SDKs, online revocation and content transforms
 are explicitly unsupported. [E2 guide](E2-BYTE-STREAMS.md) and
 [executed evidence](verification/e2/README.md) distinguish implementation,
 acceptance, shared-host cost observations and remaining deployment work.
+
+The [post-integration transfer cost report](performance/e2-transfer-costs/README.md)
+records bounded buffer reuse, listener and WebSocket waiter changes, matched
+before/after measurements and the throughput/CPU/allocation targets still open.
+
+## Core runtime cost follow-up
+
+The [measured follow-up](performance/core-runtime-costs/README.md) reduces
+operation-future storage, makes outbox binding reachable through explicit registration,
+and removes repeated decoding at durable outbox boundaries. No feature or
+new runtime owner is added. Core directly uses the already locked
+`pin-project-lite` version for safe projection; optional feature selections
+and public `.run(...).await` usage remain unchanged. Numerical acceptance and
+unmet targets are recorded independently of these implementation facts.
 
 ## Q1 after PR #42 (partial candidate)
 
@@ -73,6 +94,31 @@ the [production matrix](PRODUCTION-READINESS.md) and [verification ledger](../VE
 keep fixture evidence, deployment acceptance and release authority separate.
 
 ## E1 identity reference and composition
+
+The optional `auth-oidc-client` feature exposes
+`auth::oidc_client::{Config, OidcClient}` for confidential authorization-code
+and refresh exchanges. Huskarl and its native verifier retain OAuth/OIDC,
+RS256 and S256 responsibilities; the adapter supplies bounded HTTPS discovery
+and exchanges, fixed issuer/origin/redirect configuration and redacted errors.
+It installs no session store, local membership authority, task, automatic
+refresh retry or key-rotation worker. Call futures under the existing resource/
+request operation owner. This client is distinct from the `auth-oidc` bearer
+verifier and remains absent from default and unrelated feature graphs.
+
+The endpoint macro accepts an explicit `#[api_context]` parameter for a custom
+protected `FromRequestParts<AppState>` context. It declares verified context
+requirements in the canonical contract and rejects built-in wire extractors,
+optional contexts and body-only types;
+the marker adds no verifier, I/O or permission inference. Custom extraction
+must consume verified state; wire inputs remain explicit handler parameters.
+
+Context-providing authenticators may implement `authenticate_request` once;
+the ordinary and CSRF entry points delegate only when the corresponding
+capabilities are explicitly declared. Missing implementations fail closed.
+The E1 application has an optional default `cli` feature. Building its serving
+binary with `--no-default-features` retains the same routes, policies and
+workers; a separate default-feature binary supplies development tooling.
+Both build modes have distinct measured provenance, not interchangeable results.
 
 `AuthenticatedRequest` reads the verified principal, operation context and trace.
 `AuthenticatedContext<T>` reads one sealed, typed payload supplied by the same

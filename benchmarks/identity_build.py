@@ -2,8 +2,9 @@
 """Preserve matched release binaries for the real E1 identity workload.
 
 Uses the existing compiler-artifact validator and provenance inventory. Both
-applications are built together from the frozen example workspace; this is an
-active application comparison, not disabled/unused feature isolation.
+applications are built together from the frozen example workspace. Embedded
+mode retains the default CLI; deployment explicitly disables workspace default
+features. This is an active application comparison, not unused-feature isolation.
 """
 import argparse
 import hashlib
@@ -21,6 +22,10 @@ from run_module_probes import stop_process
 
 
 CONTRACT = "e1-owned-https-pg-identity-v1"
+PROVENANCE_FILES = (
+    "cargo-artifacts.jsonl", "cargo-metadata.json", "Cargo.lock",
+    "apikit-dependencies.txt", "apikit-features.txt", "axum-dependencies.txt", "axum-features.txt",
+)
 PRODUCT_PATHS = ("Cargo.toml", "Cargo.lock", "apikit-app", "axum-app", "domain", "session", "support")
 MEASUREMENT_PATHS = (
     "benchmarks/identity_build.py", "benchmarks/identity_profile.py",
@@ -94,6 +99,32 @@ def fixed_environment(environment):
     return result
 
 
+def mode_arguments(mode):
+    if mode not in ("embedded", "deployment"):
+        raise ValueError("unknown identity build mode")
+    return ["--no-default-features"] if mode == "deployment" else []
+
+
+def mode_features(package, mode):
+    mode_arguments(mode)
+    features = build.resolved_features(
+        package, ["default"] if mode == "embedded" and "default" in package["features"] else [],
+    )
+    if package["name"] == "identity-apikit":
+        if mode == "deployment" and ("cli" not in package["features"] or not any(
+                row["name"] == "apikit-cli" and row["optional"] for row in package["dependencies"])):
+            raise ValueError("deployment mode requires the identity application's optional cli feature")
+        if "cli" in package["features"] and ("cli" in features) != (mode == "embedded"):
+            raise ValueError("identity CLI features differ from the requested build mode")
+    return features
+
+
+def cache_scope(workspace, cache_root, mode):
+    mode_arguments(mode)
+    identity = hashlib.sha256(str(workspace.resolve()).encode()).hexdigest()[:20]
+    return cache_root.resolve() / ("identity-release-" + identity + "-" + mode)
+
+
 def bounded_build(command, workspace, environment, stdout, stderr, timeout):
     """Use the existing owned-process stop path on timeout or cancellation."""
     process = subprocess.Popen(command, cwd=workspace, env=environment, stdout=stdout,
@@ -114,6 +145,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--cache-root", type=Path, required=True)
+    parser.add_argument("--mode", choices=("embedded", "deployment"), default="embedded")
     parser.add_argument("--build-timeout", type=int, default=1200)
     args = parser.parse_args()
     if not 60 <= args.build_timeout <= 3600:
@@ -121,8 +153,8 @@ def main():
     root, out = Path(__file__).resolve().parent.parent, args.out.resolve()
     workspace = root / "examples/identity-workflow"
     environment = fixed_environment(os.environ)
-    identity = hashlib.sha256(str(workspace).encode()).hexdigest()[:20]
-    scope = args.cache_root.resolve() / ("identity-release-" + identity)
+    feature_args = mode_arguments(args.mode)
+    scope = cache_scope(workspace, args.cache_root, args.mode)
     target, intermediates = scope / "target", scope / "build"
     environment.update(CARGO_TARGET_DIR=str(target), CARGO_BUILD_BUILD_DIR=str(intermediates))
     # A new directory is the ownership token. Existing completed/partial output
@@ -131,12 +163,13 @@ def main():
     command = ["cargo", "build", "--locked", "--release", "--workspace", "--bins", "--timings",
                "--manifest-path", str(workspace / "Cargo.toml"), "--target-dir", str(target),
                "--config", "build.build-dir=" + json.dumps(str(intermediates)),
-               "--message-format=json-render-diagnostics"]
-    report = {"schema_version": 1, "measurement_contract": CONTRACT, "build_complete": False,
+               "--message-format=json-render-diagnostics", *feature_args]
+    report = {"schema_version": 2, "measurement_contract": CONTRACT, "build_complete": False,
+              "mode": args.mode, "feature_arguments": feature_args,
               "command": command, "revision": build.capture(["git", "rev-parse", "HEAD"], cwd=root),
               "source_identity": "Per-file content hashes bind product and measurement bytes, including uncommitted files; HEAD alone is not the source identity.",
               "profile": "release; opt-level=3; debug=1; codegen-units=16; no LTO; no incremental; native target",
-              "cache_scope": "one absolute identity workspace and fixed release preset; both arms share dependency compilation and Cargo feature unification",
+              "cache_scope": "one absolute identity workspace, mode and fixed release preset; both arms share dependency compilation and Cargo feature unification; registry downloads may be shared between modes",
               "cache_state": "uncontrolled; observed build duration is not a cold build comparison",
               "build_timeout_seconds": args.build_timeout,
               "build_environment": {key: environment.get(key) for key in (*BUILD_ENVIRONMENT_KEYS, "CARGO_INCREMENTAL")},
@@ -147,17 +180,25 @@ def main():
         report["inputs_before"] = source_inputs(root)
         report["toolchain"] = build.toolchain(workspace, environment)
         checkpoint(out / "build-attempt.json", report)
-        started = time.monotonic()
-        with (out / "cargo-artifacts.jsonl").open("x") as stdout, (out / "build.log").open("x") as stderr:
-            bounded_build(command, workspace, environment, stdout, stderr, args.build_timeout)
-        report["build_seconds"] = time.monotonic() - started
         metadata = json.loads(build.capture([
             "cargo", "metadata", "--locked", "--format-version", "1", "--no-deps",
-            "--manifest-path", str(workspace / "Cargo.toml"),
+            "--manifest-path", str(workspace / "Cargo.toml"), *feature_args,
         ], cwd=workspace, env=environment))
         checkpoint(out / "cargo-metadata.json", metadata)
         if Path(metadata["workspace_root"]).resolve() != workspace:
             raise RuntimeError("Cargo resolved a different identity workspace")
+        packages = {}
+        for package_name, fixture in (("identity-apikit", "apikit-app"), ("identity-axum", "axum-app")):
+            candidates = [row for row in metadata["packages"] if row["name"] == package_name
+                          and Path(row["manifest_path"]).resolve() == workspace / fixture / "Cargo.toml"]
+            if len(candidates) != 1:
+                raise RuntimeError("identity Cargo package is missing or ambiguous")
+            package = candidates[0]
+            packages[package_name] = (package, mode_features(package, args.mode))
+        started = time.monotonic()
+        with (out / "cargo-artifacts.jsonl").open("x") as stdout, (out / "build.log").open("x") as stderr:
+            bounded_build(command, workspace, environment, stdout, stderr, args.build_timeout)
+        report["build_seconds"] = time.monotonic() - started
         binaries = out / "binaries"
         binaries.mkdir()
         for arm, package_name, fixture, target_name, source in (
@@ -165,12 +206,7 @@ def main():
             ("axum", "identity-axum", "axum-app", "identity-axum", "src/main.rs"),
             ("fixture", "identity-apikit", "apikit-app", "identity-fixture", "src/bin/identity-fixture.rs"),
         ):
-            candidates = [row for row in metadata["packages"] if row["name"] == package_name
-                          and Path(row["manifest_path"]).resolve() == workspace / fixture / "Cargo.toml"]
-            if len(candidates) != 1:
-                raise RuntimeError("identity Cargo package is missing or ambiguous")
-            package = candidates[0]
-            features = build.resolved_features(package, ["default"] if "default" in package["features"] else [])
+            package, features = packages[package_name]
             executable, artifact = build.select_artifact(
                 out / "cargo-artifacts.jsonl", workspace, fixture, package, features, target, intermediates,
                 target_name=target_name, source_path=workspace / fixture / source,
@@ -188,7 +224,7 @@ def main():
             if arm != "fixture":
                 for edges, suffix in (("normal,build", "dependencies"), ("features", "features")):
                     tree = build.capture(["cargo", "tree", "--locked", "--manifest-path", str(workspace / "Cargo.toml"),
-                                          "-p", package_name, "--edges", edges], cwd=workspace, env=environment)
+                                          "-p", package_name, "--edges", edges, *feature_args], cwd=workspace, env=environment)
                     (out / (arm + "-" + suffix + ".txt")).write_text(tree + "\n")
         shutil.copy2(workspace / "Cargo.lock", out / "Cargo.lock")
         for timing in (target / "cargo-timings/cargo-timing.html", intermediates / "cargo-timings/cargo-timing.html"):
@@ -200,6 +236,7 @@ def main():
             raise RuntimeError("identity source, measurement inputs or compiler changed during build")
         report["build_complete"] = True
         report["cargo_artifacts_sha256"] = sha256(out / "cargo-artifacts.jsonl")
+        report["provenance_sha256"] = {name: sha256(out / name) for name in PROVENANCE_FILES}
         checkpoint(out / "build.json", report)
     except BaseException as error:
         report["failure"] = type(error).__name__ + ": " + str(error)

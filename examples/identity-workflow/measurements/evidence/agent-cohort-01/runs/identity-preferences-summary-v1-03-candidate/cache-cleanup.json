@@ -1,7 +1,0 @@
-{
-  "run": "identity-preferences-summary-v1-03-candidate",
-  "finished_event_sha256": "90ac4563e85a2c9a0c2e354389b5f053cd1c8be9e7ea5c84faadeda9b40ed9a7",
-  "removed_path": "/workspace/scratch/e1880d153b71/analysis/e1-cohort/runs/identity-preferences-summary-v1-03-candidate/cache",
-  "bytes": 1300393714,
-  "only_reproducible_cache": true
-}

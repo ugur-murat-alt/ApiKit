@@ -1,0 +1,5 @@
+error: api_context requires a custom non-optional parts extractor; keep wire extractors explicit
+ --> tests/ui/fail/api_context_wire.rs:4:33
+  |
+4 | async fn wire(#[api_context] _: Json<String>) {}
+  |                                 ^^^^^^^^^^^^

@@ -13,6 +13,14 @@ acceptance from verification of their combined candidate.
 
 ## Layers and public boundaries
 
+The [#47–#49 integration](INTEGRATION-PRS-47-48-49.md) keeps one pinned producer
+slot in `OperationContext::run`. A private pinned waiter value contains the same
+native cancellation and timer futures; its pending polling and terminal cleanup
+are shared independently of producer type. This adds no allocation or lifecycle
+owner. Ready work still avoids waiter registration, while pending work keeps
+cancellation/deadline priority, cooperative polling and producer drop before a
+terminal result. Static code size and measured runtime effects remain separate.
+
 ADR 0032 keeps these owners while reducing measured cost. Immediately ready
 operations complete before waiters are registered; pending operations keep the
 same pinned future and absolute budget. Optional request-state boxes exist only
@@ -23,6 +31,18 @@ waiter. PostgreSQL outbox insert/quota work shares one statement after the
 existing namespace lock and fresh duplicate lookup. See
 [the decision](adr/0032-verified-performance-gaps.md) for tradeoffs and preserved
 security, ownership and uncertain-outcome semantics.
+
+The [core runtime cost follow-up](performance/core-runtime-costs/README.md)
+keeps each operation in one projected pinned slot, rather than reserving space
+for both the captured input and a second pinned slot in an async wrapper. Native Tokio
+cancellation/deadline waiters are still lazy; terminal completion drops the
+producer before publishing its result. Original HTTP route/fallback dispatch,
+HEAD/Allow behavior and response-body ownership are retained. The outbox setter now
+retains its typed bind entry point, following health/jobs/events registration;
+this changes link reachability, not worker activation or resource ownership.
+Outbox durable boundaries validate and strip process-local authority once.
+SQL locking, snapshots, transactions, quotas, fencing and unknown outcomes are
+unchanged. The report separates allocated bytes, code size and observed RSS.
 
 ADR 0026 adds optional transactional outbox contracts and a native PostgreSQL
 adapter over the existing SQLx pool. Business SQL and typed event staging share

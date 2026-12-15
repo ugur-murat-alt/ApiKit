@@ -1,5 +1,0 @@
-    Updating crates.io index
-     Locking 0 packages to highest compatible versions
-note: pass `--verbose` to see 6 unchanged dependencies behind latest
-error: cannot update the lock file /workspace/scratch/1553654ecf39/preflight-checkout/examples/identity-workflow/Cargo.lock because --locked was passed to prevent this
-help: to generate the lock file without accessing the network, remove the --locked flag and use --offline instead.

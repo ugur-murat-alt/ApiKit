@@ -10,12 +10,13 @@ use apikit::{
         CancellationToken, OperationContext, Registry, Resource, ResourceError, ResourceKey,
     },
     events::{
-        Event, EventBusPolicy, EventEnvelope, EventError, EventHandlerPolicy, LocalEventBusBuilder,
+        Event, EventBusPolicy, EventEnvelope, EventError, EventHandlerPolicy, EventMessage,
+        LocalEventBusBuilder,
     },
     outbox::{
         Acknowledgement, ClaimRequest, DeliveryOutcome, LocalEventDelivery, Outbox, OutboxDelivery,
         OutboxError, OutboxKey, OutboxLease, OutboxPolicy, OutboxRecord, OutboxRetry, OutboxStatus,
-        OutboxStore, Settlement,
+        OutboxStore, Settlement, MAX_RECORD_BYTES,
     },
     Api, LifecycleConfig,
 };
@@ -570,6 +571,18 @@ async fn serialized_attribution_is_not_reauthenticated_by_local_delivery() {
         .unwrap();
     let record = OutboxRecord::new("sink", &event, OutboxRetry::once()).unwrap();
     assert!(record.event().principal().is_none());
+    let local = event.into_message(MAX_RECORD_BYTES).unwrap();
+    assert!(local.principal().is_some());
+    let decoded = OutboxRecord::from_message("sink", local, OutboxRetry::once()).unwrap();
+    assert_eq!(decoded.event().as_bytes(), record.event().as_bytes());
+    assert_eq!(decoded.key(), record.key());
+    assert!(decoded.event().principal().is_none());
+    assert!(decoded
+        .event()
+        .decode::<Notice>()
+        .unwrap()
+        .principal()
+        .is_none());
     let bus = LocalEventBusBuilder::new(EventBusPolicy::default())
         .subscribe::<Notice, _, _>("system", EventHandlerPolicy::default(), |_, _| async {
             panic!("must not promote persisted attribution")
@@ -581,6 +594,32 @@ async fn serialized_attribution_is_not_reauthenticated_by_local_delivery() {
     assert_eq!(
         sink.deliver(&operation(), &record).await,
         DeliveryOutcome::Rejected
+    );
+    assert_eq!(
+        sink.deliver(&operation(), &decoded).await,
+        DeliveryOutcome::Rejected
+    );
+}
+
+#[test]
+fn durable_records_preserve_wire_bytes_and_enforce_the_outbox_byte_limit() {
+    let envelope = EventEnvelope::new("outbox-tests", Notice).unwrap();
+    let pretty = serde_json::to_vec_pretty(&envelope).unwrap();
+    let message = EventMessage::from_json(&pretty, MAX_RECORD_BYTES).unwrap();
+    let record = OutboxRecord::from_message("sink", message, OutboxRetry::once()).unwrap();
+    assert_eq!(record.event().as_bytes(), pretty);
+    assert_eq!(record.key().event_id(), envelope.id());
+
+    // A valid general event can exceed the narrower durable-record boundary.
+    // This path must still validate that boundary even when it already has a
+    // validated EventMessage from another adapter.
+    let mut large = serde_json::to_value(&envelope).unwrap();
+    large["data"] = serde_json::json!("x".repeat(MAX_RECORD_BYTES));
+    let bytes = serde_json::to_vec(&large).unwrap();
+    let message = EventMessage::from_json(&bytes, 2 * MAX_RECORD_BYTES).unwrap();
+    assert_eq!(
+        OutboxRecord::from_message("sink", message, OutboxRetry::once()).unwrap_err(),
+        OutboxError::Event(EventError::TooLarge)
     );
 }
 

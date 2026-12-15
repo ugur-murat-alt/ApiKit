@@ -1,5 +1,11 @@
 # Final HTTP/realtime ownership acceptance
 
+> Evidence location after the #47–#49 integration: raw files and large detail
+> exports referenced here are retained at their original commit and in the
+> [historical archive](../../../evidence/README.md). The restore helper returns the 605 archived
+> members. Restore the complete original package, including its original
+> Markdown/metadata, before running any historical `SHA256SUMS` command.
+
 The combined final-source command in `acceptance.json` passed **46 tests in nine
 integration binaries**, with zero failures and zero ignored. It includes the
 last initially-empty/terminal native-body reservation fix, request-authority

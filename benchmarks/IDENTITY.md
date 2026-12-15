@@ -122,7 +122,7 @@ two Cargo build jobs and a 45-minute job limit. It runs these distinct controls:
    remains unchanged. This proves exclusion of the listed module files from
    that executable, not exclusion of every conditional item in shared modules.
 2. `build.py` builds the same candidate's facade with
-   `macros,schema-validation,postgres,outbox-postgres,events,jobs`, the feature
+   `macros,schema-validation,postgres,outbox-postgres,events,jobs,auth-oidc-client`, the feature
    subset selected by the identity example. Its transitive selection includes
    `outbox` and `sql-migrate`. The source, compiler, dependency and feature
    evidence and executable hashes remain attached to the build reports.
@@ -143,9 +143,10 @@ Execution, provenance, response and shutdown failures remain failures. Existing
 measurement contracts and performance thresholds are unchanged; a completed
 hosted-runner observation is not a new timing threshold or a full E1 pass.
 
-This facade subset does not include the example-owned Huskarl OIDC, cookie
-`PrivateJar` encryption or tower-sessions services in `identity-session`. The
-example does not select APIKit's `auth-oidc` feature. Nor do these controls
+This facade subset includes the optional maintained OIDC authorization-code
+client. It excludes the example-owned cookie `PrivateJar` encryption and
+tower-sessions services in `identity-session`. The example does not select
+APIKit's separate `auth-oidc` verifier feature. Nor do these controls
 isolate E1's changes in unconditional framework code, such as request/policy
 handling, the canonical contract or core resource composition: both candidate
 variants include those changes. A matched earlier-revision comparison is a

@@ -1,8 +1,0 @@
-{
-  "url": "https://github.com/keycloak/keycloak/releases/download/26.8.2/keycloak-26.8.2.tar.gz",
-  "sha256": "dd124787283918bc597628887168333465ee2a811a389e0003569e52be7e487f",
-  "expected_sha256": "dd124787283918bc597628887168333465ee2a811a389e0003569e52be7e487f",
-  "matches": true,
-  "bytes": 173550645,
-  "archive": "/workspace/scratch/1553654ecf39/environment/downloads/keycloak-26.8.2.tar.gz"
-}

@@ -1,7 +1,0 @@
-{
-  "encoding": "utf-8",
-  "original_name": "byte-diff.patch",
-  "raw_bytes": 1058,
-  "raw_sha256": "b8e5325356886775c7543d2ae308d04cbb7947231086cca3bbaea52041d5f7cb",
-  "content": "--- committed\n+++ generated\n@@ -76,10 +76,10 @@\n           },\n           {\n             \"in\": \"query\",\n-            \"name\": \"state\",\n+            \"name\": \"error\",\n             \"required\": false,\n             \"schema\": {\n-              \"maxLength\": 256,\n+              \"maxLength\": 128,\n               \"type\": [\n                 \"string\",\n                 \"null\"\n@@ -88,10 +88,10 @@\n           },\n           {\n             \"in\": \"query\",\n-            \"name\": \"error\",\n+            \"name\": \"error_description\",\n             \"required\": false,\n             \"schema\": {\n-              \"maxLength\": 128,\n+              \"maxLength\": 1024,\n               \"type\": [\n                 \"string\",\n                 \"null\"\n@@ -124,10 +124,10 @@\n           },\n           {\n             \"in\": \"query\",\n-            \"name\": \"error_description\",\n+            \"name\": \"state\",\n             \"required\": false,\n             \"schema\": {\n-              \"maxLength\": 1024,\n+              \"maxLength\": 256,\n               \"type\": [\n                 \"string\",\n                 \"null\"\n"
-}

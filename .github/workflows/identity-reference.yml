@@ -32,7 +32,7 @@ jobs:
         run: |
           python3 -m py_compile examples/identity-workflow/scripts/*.py
           python3 -m unittest discover -s examples/identity-workflow/scripts -p 'test_*.py' -v
-          python3 examples/identity-workflow/scripts/measure_code.py --check examples/identity-workflow/measurements/source-maintained-oidc.json
+          python3 examples/identity-workflow/scripts/measure_code.py --check examples/identity-workflow/measurements/source-integration-47-48-49.json
   compile:
     needs: source
     runs-on: ${{ matrix.os }}
@@ -60,6 +60,8 @@ jobs:
           workspaces: examples/identity-workflow -> target
       - name: Check all composed targets on the declared compiler and platform
         run: cargo check --locked --manifest-path examples/identity-workflow/Cargo.toml --workspace --all-targets --all-features
+      - name: Check the deployed application without embedded tooling
+        run: cargo check --locked --manifest-path examples/identity-workflow/Cargo.toml -p identity-apikit --all-targets --no-default-features
       - name: Test and lint both real reference implementations
         run: |
           cargo test --locked --manifest-path examples/identity-workflow/Cargo.toml --workspace --all-targets
@@ -97,7 +99,7 @@ jobs:
         run: |
           python3 benchmarks/build.py \
             --workspace "$GITHUB_WORKSPACE/benchmarks" \
-            --features macros,schema-validation,postgres,outbox-postgres,events,jobs \
+            --features macros,schema-validation,postgres,outbox-postgres,events,jobs,auth-oidc-client \
             --out "$E1_FACADE_EVIDENCE/enabled-unused"
       - name: Observe six paired startup and idle trials without active adapters
         run: |
@@ -211,12 +213,17 @@ jobs:
           cargo build --locked --manifest-path examples/identity-workflow/sdk/rust/Cargo.toml
           npm ci --prefix examples/identity-workflow/sdk/typescript --ignore-scripts --no-audit --no-fund
           examples/identity-workflow/sdk/typescript/node_modules/.bin/tsc --project examples/identity-workflow/sdk/typescript/tsconfig.json
+      - name: Preserve development tooling and build the same deployed application without CLI
+        run: |
+          cp target/identity/debug/identity-apikit target/identity/debug/identity-apikit-tooling
+          cargo build --locked --manifest-path examples/identity-workflow/Cargo.toml --workspace --bins --no-default-features
       - name: Verify common browser, OIDC, session, PostgreSQL and recovery acceptance
         run: |
           "$RUNNER_TEMP/e1-tools/bin/python" examples/identity-workflow/scripts/run_acceptance.py \
             --allow-write --client browser \
             --chromium-executable /opt/google/chrome/chrome \
             --apikit-bin target/identity/debug/identity-apikit \
+            --apikit-tooling-bin target/identity/debug/identity-apikit-tooling \
             --axum-bin target/identity/debug/identity-axum \
             --fixture-bin target/identity/debug/identity-fixture \
             --sdk-rust-bin target/identity/debug/identity-sdk-acceptance \

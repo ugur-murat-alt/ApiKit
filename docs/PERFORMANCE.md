@@ -1,5 +1,16 @@
 # Performance baseline and measurement contract
 
+## Core runtime costs after the E1/Q1/E2 integration
+
+The [core runtime follow-up](performance/core-runtime-costs/README.md) starts
+from main `048c72e` and records the final candidate's smaller operation-future
+storage, explicit outbox bind registration and single durable-envelope decode.
+It separates allocation counts/bytes, ordinary paired timings, total RSS,
+compiled-unused costs and static code size. Rejected fallback experiments and
+failed or incomplete attempts remain in external evidence, outside the source
+tree. Historical cohorts and primary/advanced thresholds are unchanged;
+Q1 closure requires the applicable numerical gates, not only passing CI.
+
 ## Q1 after PR #42 — independent v2 campaign
 
 The [v2 measurement record](performance/q1-after-42/results-v2.md) retains

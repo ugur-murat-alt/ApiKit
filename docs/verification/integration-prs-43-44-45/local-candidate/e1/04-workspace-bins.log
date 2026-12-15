@@ -1,4 +1,0 @@
-    Blocking waiting for file lock on artifact directory
-   Compiling identity-axum v0.1.0 (/workspace/scratch/1553654ecf39/preflight-checkout/examples/identity-workflow/axum-app)
-   Compiling identity-apikit v0.1.0 (/workspace/scratch/1553654ecf39/preflight-checkout/examples/identity-workflow/apikit-app)
-    Finished `dev` profile [unoptimized] target(s) in 1m 33s

@@ -1,1 +1,0 @@
-{"command":"test","error":"realtime exchanges require --local and a per-case app factory; live targets are not supported","error_code":"invalid_or_incomplete_input","exit_code":2,"hint":"Check command options, fixture coverage and credential references; use --help.","ok":false,"report_version":1}

@@ -1,12 +1,18 @@
 # Independent identity maintenance task: observational cohort 01
 
+> Evidence location after the #47–#49 integration: raw files and large detail
+> exports referenced here are retained at their original commit and in the
+> [historical archive](../../../../../docs/evidence/README.md). The restore helper returns the 605 archived
+> members. Restore the complete original package, including its original
+> Markdown/metadata, before running any historical `SHA256SUMS` command.
+
 All six predeclared attempts finished with the frozen nine-check real-service
 acceptance. This is **observational, nonqualifying evidence**, not acceptance of
 the product productivity target or of the complete E1 workflow.
 
-The unchanged ADR 0033 controller produced [report.json](report.json) from the
+The unchanged ADR 0033 controller produced [report.json](https://github.com/ugur-murat-alt/ApiKit/blob/048c72eb772340e30ffacb13a93f8cd639ad15c4/examples/identity-workflow/measurements/evidence/agent-cohort-01/report.json) from the
 sealed ledgers and verified their retained process output hashes and accepted
-source hashes. [plan.json](plan.json) records the task, paired order, actor,
+source hashes. [plan.json](https://github.com/ugur-murat-alt/ApiKit/blob/048c72eb772340e30ffacb13a93f8cd639ad15c4/examples/identity-workflow/measurements/evidence/agent-cohort-01/plan.json) records the task, paired order, actor,
 toolchain, cold-cache condition, fixture hashes and unavailable telemetry before
 execution. Each participant started in a fresh `fork_turns=none` session with
 its own archived source and Cargo home/target. Prompts are retained. The shared
@@ -67,7 +73,7 @@ mapping are retained in `../local/github_transfer.json`. This baseline predates
 the maintained Huskarl/PrivateJar dependency transition. These task times must
 not be presented as current-graph build/runtime costs.
 
-[manifest.json](manifest.json) identifies every copied evidence file, source
+[manifest.json](https://github.com/ugur-murat-alt/ApiKit/blob/048c72eb772340e30ffacb13a93f8cd639ad15c4/examples/identity-workflow/measurements/evidence/agent-cohort-01/manifest.json) identifies every copied evidence file, source
 patch and original process log. Metadata, ledgers, process records and acceptance
 JSON are copied without changing their contents. Raw stdout/stderr and unified
 source patches are wrapped in UTF-8 JSON envelopes so whitespace is preserved

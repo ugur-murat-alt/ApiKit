@@ -15,6 +15,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import time
+import tomllib
 
 import build
 from product_targets import BUILD_ENVIRONMENT_KEYS
@@ -23,12 +24,30 @@ MODULE_FEATURES = "jobs,events,plugins,object-storage,webhooks,outbox-postgres"
 PROFILE = "release; opt-level=3; debug=1; no LTO or target-cpu override"
 
 
-def digest_paths(source, paths):
+def digest_paths(source, paths, *, module_features=None):
     """The original evidence helper's exact path/NUL/bytes/NUL contract."""
     value = hashlib.sha256()
     for path in sorted(paths):
-        value.update(str(path.relative_to(source)).encode() + b"\0" + path.read_bytes() + b"\0")
+        data = path.read_bytes()
+        if module_features is not None and path == source / "benchmarks/apikit/Cargo.toml":
+            data = selected_manifest(data, module_features)
+        value.update(str(path.relative_to(source)).encode() + b"\0" + data + b"\0")
     return value.hexdigest()
+
+
+def selected_manifest(data, selected):
+    """Ignore only unselected, one-to-one forwarding lines. Keep all other bytes."""
+    manifest = tomllib.loads(data.decode())
+    features = manifest["features"]
+    for name, values in list(features.items()):
+        if name not in selected and values == [f"apikit/{name}"]:
+            line = f'{name} = ["apikit/{name}"]'.encode()
+            if data.splitlines().count(line) == 1:
+                data = b"".join(row for row in data.splitlines(True) if row.rstrip(b"\r\n") != line)
+                del features[name]
+    if tomllib.loads(data.decode()) != manifest:
+        raise ValueError("forwarding comparison changed other manifest inputs")
+    return data
 
 
 def probe_paths(source, kind):
@@ -77,6 +96,9 @@ def snapshot(source, kind):
     return {
         **build.product_provenance(source / "benchmarks"),
         "probe_source_sha256": digest_paths(source, probe_paths(source, kind)),
+        "selected_module_sha256": digest_paths(source, probe_paths(source, kind),
+                                               module_features=MODULE_FEATURES.split(","))
+        if kind == "module" else None,
         "lock_sha256": hashlib.sha256(lock.read_bytes()).hexdigest(),
         "guarded_inputs_sha256": {name: hashlib.sha256((source / name).read_bytes()).hexdigest()
                                  if (source / name).is_file() else None for name in guarded},
@@ -205,6 +227,7 @@ def main():
         if shutil.which("strip", path=environment.get("PATH")) is None:
             raise RuntimeError("native strip tool is required to retain the stripped binary size")
         inputs = snapshot(source, args.kind)
+        validate_workspace(source, args.kind)
         versions = toolchain(source, child_environment)
         revision = build.capture(["git", "rev-parse", "HEAD"], cwd=source)
         package = selected_package(source, args.kind, child_environment, out)
@@ -237,6 +260,7 @@ def main():
                                                    "product_worktree_dirty", "source_identity")}
         metadata = {"schema_version": 1, "kind": args.kind, **provenance,
                     "probe_source_sha256": inputs["probe_source_sha256"], "revision": revision,
+                    "selected_module_sha256": inputs["selected_module_sha256"],
                     "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
                     "binary_bytes": binary.stat().st_size, "stripped_binary_bytes": stripped.stat().st_size,
                     **versions, "features": features, "profile": PROFILE,

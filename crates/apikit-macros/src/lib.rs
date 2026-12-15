@@ -284,7 +284,72 @@ fn response_steps(
     }
 }
 
-fn expand_endpoint(options: Options, func: ItemFn) -> syn::Result<Tokens> {
+fn take_api_context(arg: &mut syn::PatType, access: &str) -> syn::Result<bool> {
+    let mut markers = arg
+        .attrs
+        .iter()
+        .filter(|attr| attr.path().is_ident("api_context"));
+    let Some(marker) = markers.next() else {
+        return Ok(false);
+    };
+    if let Some(duplicate) = markers.next() {
+        return Err(Error::new_spanned(
+            duplicate,
+            "duplicate api_context marker",
+        ));
+    }
+    if !matches!(marker.meta, syn::Meta::Path(_)) {
+        return Err(Error::new_spanned(
+            marker,
+            "api_context does not accept arguments",
+        ));
+    }
+    if access == "public" {
+        return Err(Error::new_spanned(
+            &arg.ty,
+            "api_context requires protected access",
+        ));
+    }
+    if !matches!(arg.ty.as_ref(), Type::Path(path) if path.qself.is_none())
+        || matches!(
+            type_name(&arg.ty).as_deref(),
+            Some(
+                "Option"
+                    | "Json"
+                    | "ValidatedJson"
+                    | "Path"
+                    | "ValidatedPath"
+                    | "Query"
+                    | "ValidatedQuery"
+                    | "RequestHeader"
+                    | "OptionalRequestHeader"
+                    | "HeaderMap"
+                    | "Method"
+                    | "Uri"
+                    | "Request"
+                    | "Body"
+                    | "Bytes"
+                    | "String"
+                    | "RawQuery"
+                    | "RawPathParams"
+                    | "Form"
+                    | "RawForm"
+                    | "Multipart"
+                    | "State"
+                    | "Extension"
+                    | "AuthenticatedRequest"
+                    | "AuthenticatedContext"
+            )
+        )
+    {
+        return Err(Error::new_spanned(&arg.ty, "api_context requires a custom non-optional parts extractor; keep wire extractors explicit"));
+    }
+    arg.attrs
+        .retain(|attr| !attr.path().is_ident("api_context"));
+    Ok(true)
+}
+
+fn expand_endpoint(options: Options, mut func: ItemFn) -> syn::Result<Tokens> {
     let facade = facade_path()?;
     let name = &func.sig.ident;
     let missing = |key: &str| Error::new_spanned(name, format!("missing endpoint metadata: {key}"));
@@ -395,12 +460,19 @@ fn expand_endpoint(options: Options, func: ItemFn) -> syn::Result<Tokens> {
     let mut query = None;
     let mut path_type = None;
     let mut headers = Vec::new();
+    let mut contexts = Vec::new();
     let mut requires_verified_principal = false;
     let mut requires_authenticated_context = false;
-    for (index, arg) in func.sig.inputs.iter().enumerate() {
+    let input_count = func.sig.inputs.len();
+    for (index, arg) in func.sig.inputs.iter_mut().enumerate() {
         let FnArg::Typed(arg) = arg else {
             return Err(Error::new_spanned(arg, "endpoint must be a free function"));
         };
+        if take_api_context(arg, &access_name)? {
+            contexts.push(arg.ty.clone());
+            requires_authenticated_context = true;
+            continue;
+        }
         let original = arg.ty.as_ref();
         let optional = type_name(original).as_deref() == Some("Option");
         let ty = if optional {
@@ -416,7 +488,7 @@ fn expand_endpoint(options: Options, func: ItemFn) -> syn::Result<Tokens> {
         }
         match type_name(ty).as_deref() {
             Some("Json" | "ValidatedJson") => {
-                if request.is_some() || index + 1 != func.sig.inputs.len() {
+                if request.is_some() || index + 1 != input_count {
                     return Err(Error::new_spanned(
                         ty,
                         "JSON body extractor must be unique and last",
@@ -572,6 +644,10 @@ fn expand_endpoint(options: Options, func: ItemFn) -> syn::Result<Tokens> {
         .smoke
         .map(|smoke| quote!(let metadata = metadata.smoke(#smoke);));
     let visibility = &func.vis;
+    let context_bounds = (!contexts.is_empty()).then(|| quote! {
+        fn __apikit_context_parts<T: #facade::axum::extract::FromRequestParts<#facade::AppState>>() {}
+        #(__apikit_context_parts::<#contexts>();)*
+    });
     let header_registrations: Vec<_> = headers.iter().map(|(header, optional)| {
         let registration = if *optional {
             quote!(optional_request_header)
@@ -595,6 +671,7 @@ fn expand_endpoint(options: Options, func: ItemFn) -> syn::Result<Tokens> {
             #[allow(unused_imports)]
             use super::*;
             pub fn metadata() -> #facade::Endpoint {
+                #context_bounds
                 let contract = #facade::Contract::default().operation(#operation, #summary);
                 #security
                 #csrf
@@ -768,6 +845,39 @@ pub fn api_model(input: TokenStream) -> TokenStream {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn custom_context_marker_is_explicit_protected_and_never_hides_wire_inputs() {
+        fn parameter(tokens: Tokens) -> syn::PatType {
+            let function: ItemFn = syn::parse2(quote!(fn handler(#tokens) {})).unwrap();
+            match function.sig.inputs.into_iter().next().unwrap() {
+                FnArg::Typed(argument) => argument,
+                FnArg::Receiver(_) => unreachable!(),
+            }
+        }
+        for argument in [
+            quote!(#[api_context] #[api_context] context: SessionContext),
+            quote!(#[api_context()] context: SessionContext),
+            quote!(#[api_context = "ignored"] context: SessionContext),
+            quote!(#[api_context] context: Option<SessionContext>),
+            quote!(#[api_context] body: Json<String>),
+            quote!(#[api_context] path: Path<String>),
+            quote!(#[api_context] query: Query<String>),
+            quote!(#[api_context] header: RequestHeader<Header>),
+            quote!(#[api_context] body: axum::extract::Request),
+        ] {
+            let mut argument = parameter(argument);
+            assert!(take_api_context(&mut argument, "authenticated").is_err());
+        }
+        let mut public = parameter(quote!(#[api_context] context: SessionContext));
+        assert!(take_api_context(&mut public, "public").is_err());
+        let mut marked =
+            parameter(quote!(#[allow(unused_variables)] #[api_context] context: SessionContext));
+        assert!(take_api_context(&mut marked, "authenticated").unwrap());
+        assert_eq!(marked.attrs.len(), 1);
+        assert!(marked.attrs[0].path().is_ident("allow"));
+        assert!(!take_api_context(&mut marked, "authenticated").unwrap());
+    }
 
     #[test]
     fn policy_routes_reject_empty_and_duplicate_endpoint_lists() {

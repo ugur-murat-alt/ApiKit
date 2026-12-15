@@ -182,6 +182,36 @@ def save_report(out, report):
     temporary.replace(out / "report.json")
 
 
+def check_probe_sources(result, kind):
+    if len({item["probe_source_sha256"] for item in result}) == 1:
+        return
+    # Only the module builder validates the complete one-to-one forwarding
+    # table and verifies actual selected features in Cargo's artifact event.
+    if kind not in ("module", "outbox"):
+        raise ValueError("paired variants do not use the identical probe source")
+    builds = [item["build"] for item in result]
+    for metadata in builds:
+        features = metadata.get("features")
+        artifact = metadata.get("cargo_artifact", {})
+        if (metadata.get("kind") != "module" or not isinstance(features, str) or not features
+                or not isinstance(artifact, dict) or sorted(artifact.get("features", [])) != sorted(features.split(","))
+                or not isinstance(metadata.get("guarded_inputs_sha256"), dict)
+                or not metadata["guarded_inputs_sha256"].get("benchmarks/Cargo.toml")
+                or not all(isinstance(metadata.get(key), str) and re.fullmatch(r"[0-9a-f]{64}", metadata[key])
+                           for key in ("builder_sha256", "selected_module_sha256", "probe_source_sha256"))):
+            raise ValueError("missing matched module build identity")
+    # The product workspace Cargo.toml can differ between revisions. The
+    # benchmark workspace and Cargo configuration must still match.
+    guards = [{k: v for k, v in item["guarded_inputs_sha256"].items() if k != "Cargo.toml"} for item in builds]
+    if any(value != guards[0] for value in guards[1:]):
+        raise ValueError("paired module build configuration differs")
+    for key in ("builder_sha256", "selected_module_sha256"):
+        if not builds[0].get(key) or any(item.get(key) != builds[0][key] for item in builds[1:]):
+            raise ValueError(f"paired module variants differ in {key}")
+    for item in result:
+        item["source_comparison"] = "identical except unselected feature forwarding"
+
+
 def preserve_variants(values, kind, out):
     result = []
     for value in values:
@@ -209,8 +239,7 @@ def preserve_variants(values, kind, out):
                        "build": metadata, "original_binary": str(binary)})
     if not 2 <= len(result) <= 3 or len({item["label"] for item in result}) != len(result):
         raise ValueError("each probe kind requires two or three unique paired variants")
-    if len({item["probe_source_sha256"] for item in result}) != 1:
-        raise ValueError("paired variants do not use the identical probe source")
+    check_probe_sources(result, kind)
     for key in ("rustc", "cargo", "profile", "features", "build_environment"):
         items = [item["build"].get(key) for item in result]
         if any(item is None for item in items) or any(item != items[0] for item in items[1:]):

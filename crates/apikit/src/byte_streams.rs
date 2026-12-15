@@ -6,7 +6,7 @@ use crate::{core::OperationContext, ApiError, ApiResult, ByteStreamContract, Pri
 use axum::{
     body::{Body, Bytes, HttpBody},
     extract::{FromRequest, Request},
-    http::{header, StatusCode},
+    http::{header, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
 };
 use http_body::{Frame, SizeHint};
@@ -100,11 +100,11 @@ pub(crate) struct ByteRouteRuntime {
 
 impl ByteRouteRuntime {
     pub(crate) fn admit(&self, request: &mut Request) -> ApiResult<ByteAdmission> {
-        let window = self.request.map_or(0, |limits| limits.max_buffer_bytes)
-            + self.response.map_or(0, |limits| limits.max_buffer_bytes);
-        let admission = self
-            .capacity
-            .admit(request.extensions().get::<PrincipalContext>(), window)?;
+        let admission = self.capacity.admit(
+            request.extensions().get::<PrincipalContext>(),
+            self.request.map_or(0, |limits| limits.max_buffer_bytes),
+            self.response.map_or(0, |limits| limits.max_buffer_bytes),
+        )?;
         if let Some(limits) = self.request {
             let expected_length = validate_upload_headers(request, limits.max_bytes)?;
             let operation = request
@@ -120,7 +120,7 @@ impl ByteRouteRuntime {
             let done = body.is_end_stream() && expected_length.is_none_or(|length| length == 0);
             *request.body_mut() = Body::new(BudgetedBody {
                 body,
-                budget: (!done).then(|| admission.buffer(limits)),
+                budget: (!done).then(|| admission.upload()),
                 limits,
                 received: 0,
                 permit: None,
@@ -174,7 +174,7 @@ impl ByteRouteRuntime {
             let done = body.is_end_stream();
             Body::new(BudgetedBody {
                 body,
-                budget: (!done).then(|| admission.buffer(limits)),
+                budget: (!done).then(|| admission.download()),
                 limits,
                 received: 0,
                 permit: None,
@@ -419,12 +419,9 @@ impl ByteDownload {
         }
         let length = bytes.len();
         Ok(Self {
-            body: Body::new(BoundedDownload::new(
-                Body::from(bytes),
-                max_bytes,
-                length.max(1),
-                Some(length as u64),
-            )),
+            // A finite native buffer has no late producer outcome to withhold.
+            // The route still binds its byte budget before the body is polled.
+            body: Body::from(bytes),
             max_chunk_bytes: length.max(1),
         })
     }
@@ -474,16 +471,19 @@ impl ByteDownload {
 
 impl IntoResponse for ByteDownload {
     fn into_response(self) -> Response {
-        let mut response = ([(header::CONTENT_TYPE, OCTETS)], self.body).into_response();
+        let mut response = (
+            [(header::CONTENT_TYPE, HeaderValue::from_static(OCTETS))],
+            self.body,
+        )
+            .into_response();
         if let Some(length) = response.body().size_hint().exact() {
             response
                 .headers_mut()
                 .insert(header::CONTENT_LENGTH, length.into());
         }
-        response.headers_mut().insert(
-            header::CACHE_CONTROL,
-            "no-store".parse().expect("static header"),
-        );
+        response
+            .headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
         response.extensions_mut().insert(ManagedByteResponse {
             max_chunk_bytes: self.max_chunk_bytes,
         });
@@ -571,9 +571,12 @@ impl HttpBody for BoundedDownload {
                     self.produced += length;
                     if self.expected == Some(self.produced) {
                         if length > 0 {
-                            // Retaining a small slice must not retain its producer's
-                            // arbitrarily large backing allocation during EOF wait.
-                            self.final_frame = Some(Frame::data(Bytes::copy_from_slice(data)));
+                            // Native ownership conversion reuses a unique buffer;
+                            // boxing removes spare capacity, including a sliced
+                            // producer's prefix, before retaining it for real EOF.
+                            self.final_frame = Some(frame.map_data(|bytes| {
+                                Bytes::from(Vec::<u8>::from(bytes).into_boxed_slice())
+                            }));
                         }
                         continue;
                     }
@@ -624,26 +627,14 @@ struct BudgetedBody {
 struct BodyAuthority {
     operation: OperationContext,
     expiry: Option<SystemTime>,
-    wake: Pin<Box<dyn Future<Output = ()> + Send>>,
+    wake: Option<Pin<Box<dyn Future<Output = ()> + Send>>>,
 }
 impl BodyAuthority {
     fn new(operation: OperationContext, expiry: Option<SystemTime>) -> Self {
-        let owned = operation.clone();
-        let wake = Box::pin(async move {
-            let wait = owned.run(std::future::pending::<()>());
-            if let Some(expiry) = expiry {
-                tokio::select! {
-                    _ = wait => {},
-                    _ = tokio::time::sleep(expiry.duration_since(SystemTime::now()).unwrap_or_default()) => {},
-                }
-            } else {
-                let _ = wait.await;
-            }
-        });
         Self {
             operation,
             expiry,
-            wake,
+            wake: None,
         }
     }
     fn interrupted(&mut self, cx: &mut Context<'_>, register: bool) -> Option<axum::Error> {
@@ -653,8 +644,29 @@ impl BodyAuthority {
             Ok(()) if check_expiry(self.expiry).is_err() => {
                 Some(std::io::ErrorKind::PermissionDenied)
             }
-            Ok(()) if register && self.wake.as_mut().poll(cx).is_ready() => {
-                Some(std::io::ErrorKind::TimedOut)
+            Ok(()) if register => {
+                // Ready input needs only the checks above. Allocate and keep
+                // the original wake sources on the first actual pending poll.
+                let operation = &self.operation;
+                let expiry = self.expiry;
+                let wake = self.wake.get_or_insert_with(|| {
+                    let owned = operation.clone();
+                    Box::pin(async move {
+                        let wait = owned.run(std::future::pending::<()>());
+                        if let Some(expiry) = expiry {
+                            tokio::select! {
+                                _ = wait => {},
+                                _ = tokio::time::sleep(expiry.duration_since(SystemTime::now()).unwrap_or_default()) => {},
+                            }
+                        } else {
+                            let _ = wait.await;
+                        }
+                    })
+                });
+                wake.as_mut()
+                    .poll(cx)
+                    .is_ready()
+                    .then_some(std::io::ErrorKind::TimedOut)
             }
             Ok(()) => None,
         };

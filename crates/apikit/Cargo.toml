@@ -12,12 +12,12 @@ async-trait.workspace = true
 axum.workspace = true
 http-body = "1"
 http-body-util = { workspace = true, optional = true }
-pin-project-lite = "0.2"
+pin-project-lite.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 tower.workspace = true
 tower-http.workspace = true
-serde.workspace = true
+serde = { workspace = true, features = ["rc"] }
 serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
@@ -58,6 +58,7 @@ http-client = ["dep:reqwest"]
 auth-api-key = ["dep:subtle"]
 auth-jwt = ["dep:jsonwebtoken", "dep:ed25519-dalek", "dep:p256", "dep:p384"]
 auth-oidc = ["auth-jwt", "http-client"]
+auth-oidc-client = ["dep:huskarl", "dep:huskarl-crypto-native", "dep:reqwest013", "dep:rustls", "rustls/tls12", "dep:webpki-roots", "dep:futures-util", "dep:subtle", "dep:zeroize"]
 prometheus = []
 opentelemetry = ["dep:opentelemetry"]
 
@@ -211,4 +212,18 @@ optional = true
 version = "0.14"
 default-features = false
 features = ["ecdsa"]
+optional = true
+
+[dependencies.huskarl]
+version = "0.11.11"
+default-features = false
+optional = true
+
+[dependencies.huskarl-crypto-native]
+version = "0.11.4"
+default-features = false
+optional = true
+
+[dependencies.zeroize]
+workspace = true
 optional = true

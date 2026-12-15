@@ -406,3 +406,22 @@ Use `private_no_store()` for session/private responses including failures.
 See the [runnable identity reference](../examples/identity-workflow/README.md),
 [frozen acceptance contract](E1-IDENTITY-ACCEPTANCE.md) and
 [execution results](E1-IDENTITY-EXECUTION.md).
+
+### Composed verified context and browser OIDC
+
+With `macros`, an endpoint parameter such as
+`#[api_context] session: SessionRequest` explicitly declares an application
+request-parts context. The custom type must implement
+`FromRequestParts<AppState>`; protected access and a verifier-supplied context
+are required. Keep body, path, query and header extractors explicit. The marker
+performs no authentication/I/O and infers no object permission. Existing typed
+JSON/native response tuples still generate their canonical schemas. See the
+[identity handlers](../examples/identity-workflow/apikit-app/src/handlers.rs)
+for a complete consumer.
+
+Use `auth-oidc-client` for confidential code/refresh provider exchanges and
+`auth-oidc` for the existing bearer-verification adapter. Local membership,
+session persistence, browser-bound one-time challenges and refresh fencing
+remain explicit application responsibilities. The reference's default `cli`
+feature supplies discovery/check/SDK commands; `--no-default-features` builds
+the same serving application without embedding those development commands.

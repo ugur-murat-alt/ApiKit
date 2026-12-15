@@ -1,4 +1,20 @@
 use apikit::{axum::{http::HeaderMap, response::Redirect}, prelude::*};
+use apikit::axum::{extract::FromRequestParts, http::request::Parts};
+
+struct SessionContext(AuthenticatedContext<String>);
+impl FromRequestParts<AppState> for SessionContext {
+    type Rejection = ApiError;
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> ApiResult<Self> {
+        AuthenticatedContext::from_request_parts(parts, state).await.map(Self)
+    }
+}
+
+#[endpoint(method = PUT, path = "/context", access = authenticated, status = 200,
+    operation_id = "context", summary = "Use custom verified context", cookie = "__Host-session",
+    csrf = "X-CSRF-Token", private_no_store)]
+async fn custom_context(#[api_context] context: SessionContext, Json(input): Json<String>) -> Json<String> {
+    Json(format!("{}:{input}", context.0.0))
+}
 
 #[endpoint(method = GET, path = "/login", access = public, status = 303,
     operation_id = "login", summary = "Login", protocol_transition, private_no_store)]
@@ -18,6 +34,11 @@ async fn found() -> (StatusCode, Redirect) {
 async fn logout(_: AuthenticatedRequest, _: AuthenticatedContext<String>) -> StatusCode { StatusCode::NO_CONTENT }
 
 fn main() {
+    let context = custom_context::metadata();
+    assert!(context.contract.requires_verified_principal);
+    assert!(context.contract.requires_authenticated_context);
+    assert!(context.contract.request_schema.is_some());
+    assert!(custom_context::register(Api::new("context without verifier")).check().is_err());
     let redirect = login::metadata();
     assert!(redirect.contract.redirect);
     assert!(!redirect.read_only());

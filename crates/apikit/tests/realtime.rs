@@ -154,18 +154,33 @@ mod sse {
 
     #[tokio::test]
     async fn sse_outlives_http_deadline_and_releases_request_capacity() {
+        let entered = Arc::new(tokio::sync::Notify::new());
+        let release = Arc::new(tokio::sync::Notify::new());
         let running = Api::new("sse-handoff")
             .config(Config {
-                request_timeout: Duration::from_millis(20),
+                request_timeout: Duration::from_secs(5),
                 max_concurrent_requests: 1,
                 ..Config::default()
             })
             .sse::<Value, _, _>(
                 endpoint("/events", 200),
-                policy(),
-                |_, connection| async move {
-                    tokio::time::sleep(Duration::from_millis(65)).await;
-                    connection.send(json!({"sequence": 1})).await
+                ConnectionPolicy {
+                    idle_timeout: Duration::from_secs(10),
+                    max_lifetime: Duration::from_secs(20),
+                    ..policy()
+                },
+                {
+                    let entered = entered.clone();
+                    let release = release.clone();
+                    move |_, connection| {
+                        let entered = entered.clone();
+                        let release = release.clone();
+                        async move {
+                            entered.notify_one();
+                            release.notified().await;
+                            connection.send(json!({"sequence": 1})).await
+                        }
+                    }
                 },
             )
             .route(endpoint("/ordinary", 200), || async { "available" })
@@ -173,11 +188,20 @@ mod sse {
             .await
             .unwrap();
         let router = running.router();
-        let response = router
-            .clone()
-            .oneshot(request("GET", "/events"))
-            .await
-            .unwrap();
+        // RequestContext uses the unpaused standard monotonic clock. Pause only
+        // after build, then give
+        // the request a known earlier parent deadline so the effective HTTP
+        // deadline can be crossed explicitly after the handoff is established.
+        tokio::time::pause();
+        let http_deadline = std::time::Instant::now() + Duration::from_secs(1);
+        let mut event_request = request("GET", "/events");
+        event_request
+            .extensions_mut()
+            .insert(apikit::RequestContext {
+                id: "sse-handoff-fixture".into(),
+                deadline: http_deadline,
+            });
+        let response = router.clone().oneshot(event_request).await.unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         assert!(response.headers()["content-type"]
             .to_str()
@@ -189,6 +213,17 @@ mod sse {
             to_bytes(ordinary.into_body(), 32).await.unwrap().as_ref(),
             b"available"
         );
+        tokio::time::timeout(Duration::from_secs(1), entered.notified())
+            .await
+            .expect("the committed connection must start its producer");
+        let http_deadline = tokio::time::Instant::from_std(http_deadline);
+        tokio::time::advance(
+            http_deadline.saturating_duration_since(tokio::time::Instant::now())
+                + Duration::from_millis(1),
+        )
+        .await;
+        assert!(tokio::time::Instant::now() > http_deadline);
+        release.notify_one();
         let bytes =
             tokio::time::timeout(Duration::from_secs(2), to_bytes(response.into_body(), 4096))
                 .await

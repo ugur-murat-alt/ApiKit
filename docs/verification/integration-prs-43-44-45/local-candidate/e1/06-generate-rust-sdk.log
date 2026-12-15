@@ -1,1 +1,0 @@
-{"artifact_version":1,"command":"contract.sdk","compiled":false,"exit_code":0,"generator":"openapi-generator","generator_version":"7.20.0","language":"rust","ok":true,"operations":14,"properties":"packageName=apikit_client,packageVersion=0.0.0,library=reqwest,hideGenerationTimestamp=true,bestFitInt=true,preferUnsignedInt=true","report_version":1,"runtime_tested":false}

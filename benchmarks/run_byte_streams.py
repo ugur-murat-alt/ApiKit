@@ -241,6 +241,8 @@ def main():
     parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--trials", type=int, default=3)
+    parser.add_argument("--trial-offset", type=int, default=0,
+                        help="first trial ID when interleaving independently built revisions")
     parser.add_argument("--requests", type=int, default=256)
     parser.add_argument("--concurrency", type=int, default=4)
     parser.add_argument("--valgrind", type=Path)
@@ -248,6 +250,8 @@ def main():
     args = parser.parse_args()
     if platform.system() != "Linux" or not 1 <= args.trials <= 10 or not 1 <= args.concurrency <= 8:
         parser.error("Linux; 1..10 trials and 1..8 concurrent clients required")
+    if not 0 <= args.trial_offset <= 29 or args.trial_offset + args.trials > 30:
+        parser.error("trial IDs must remain within 0..29")
     if not 16 <= args.requests <= 10000 or args.requests % args.concurrency:
         parser.error("16..10000 requests divisible by concurrency required")
     if not 8 <= args.allocation_count <= 512:
@@ -264,7 +268,8 @@ def main():
     os.sched_setaffinity(0, client_cpus)
     report = {"schema_version": 1, "contract": "apikit-e2-byte-observation-v1", "complete": False,
         "started_at_utc": datetime.now(timezone.utc).isoformat(),
-        "campaign": {"trials": args.trials, "requests_per_scenario": args.requests,
+        "campaign": {"trials": args.trials, "trial_offset": args.trial_offset,
+            "requests_per_scenario": args.requests,
             "concurrency": args.concurrency, "allocation_count": args.allocation_count,
             "allocation_profiler": str(args.valgrind) if args.valgrind else None},
         "environment": {"platform": platform.platform(), "cpu_ticks_per_second": os.sysconf("SC_CLK_TCK"),
@@ -289,7 +294,7 @@ def main():
     workloads = [(kind, size) for kind in ("known", "unknown", "upload") for size in (65536, 1048576)]
     workloads += [("websocket", size) for size in (4096, 65536)]
     try:
-        for trial in range(args.trials):
+        for trial in range(args.trial_offset, args.trial_offset + args.trials):
             variants = ("native", "apikit") if trial % 2 == 0 else ("apikit", "native")
             for kind, size in workloads:
                 for variant in variants:

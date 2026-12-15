@@ -10,9 +10,9 @@ use apikit::{
     prelude::*,
 };
 use axum::{
-    extract::{Path, Query, State},
-    http::{header, HeaderMap, HeaderValue, StatusCode},
-    response::{IntoResponse, Redirect, Response},
+    extract::{FromRequestParts, Path, Query, State},
+    http::{header, request::Parts, HeaderMap, HeaderValue, StatusCode},
+    response::Redirect,
     Extension, Json,
 };
 use identity_domain::{PatchProfile, Preferences};
@@ -21,7 +21,7 @@ use identity_session::{
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
-use std::{sync::Arc, time::Duration};
+use std::{future::Future, ops::Deref, sync::Arc, time::Duration};
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -41,53 +41,92 @@ fn default_limit() -> u32 {
     20
 }
 
-fn browser(value: BrowserResponse) -> ApiResult<Response> {
-    let mut response = Redirect::to(&value.location).into_response();
+fn browser(value: BrowserResponse) -> ApiResult<(HeaderMap, Redirect)> {
+    let redirect = Redirect::to(&value.location);
+    let mut headers = HeaderMap::new();
     for cookie in value.set_cookie {
-        response.headers_mut().append(
+        headers.append(
             header::SET_COOKIE,
             HeaderValue::from_str(&cookie).map_err(|_| ApiError::internal())?,
         );
     }
-    Ok(response)
+    Ok((headers, redirect))
 }
 
-fn cleared() -> ApiResult<Response> {
-    let mut response = StatusCode::NO_CONTENT.into_response();
-    response.headers_mut().append(
+fn cleared() -> ApiResult<(HeaderMap, StatusCode)> {
+    let mut headers = HeaderMap::new();
+    headers.append(
         header::SET_COOKIE,
         HeaderValue::from_str(&clear_session_cookie()).map_err(|_| ApiError::internal())?,
     );
-    response
-        .headers_mut()
-        .insert("x-provider-sso", HeaderValue::from_static("unchanged"));
-    Ok(response)
+    headers.insert("x-provider-sso", HeaderValue::from_static("unchanged"));
+    Ok((headers, StatusCode::NO_CONTENT))
 }
 
-fn current(
-    state: &AppState,
-    request: &AuthenticatedRequest,
+/// Application composition of APIKit's verified inputs; extraction does no I/O.
+/// Every handler still uses the same request budget and the service rechecks
+/// authoritative session/membership rows inside the business transaction.
+pub struct SessionRequest {
+    service: Arc<SessionVerifier>,
     identity: Arc<Identity>,
-) -> ApiResult<(Arc<SessionVerifier>, Arc<Identity>)> {
-    let service = state.require(&SESSIONS)?;
-    // The sealed attachment comes from the same successful authenticator call;
-    // it is not reconstructed from headers or kept in long-lived principals.
-    if request.principal.issuer().as_str() != identity.issuer
-        || request.principal.subject().as_str() != identity.subject
-        || request.principal.tenant().map(|tenant| tenant.as_str())
-            != Some(identity.tenant_id.as_str())
-    {
-        return Err(ApiError::internal());
-    }
-    Ok((service, identity))
+    request: AuthenticatedRequest,
 }
 
+impl FromRequestParts<AppState> for SessionRequest {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> ApiResult<Self> {
+        let request = AuthenticatedRequest::from_request_parts(parts, state).await?;
+        let AuthenticatedContext(identity) =
+            AuthenticatedContext::<Identity>::from_request_parts(parts, state).await?;
+        // Preserve the binding between the sealed attachment and the verified
+        // principal. Neither headers nor the extractor select a tenant.
+        if request.principal.issuer().as_str() != identity.issuer
+            || request.principal.subject().as_str() != identity.subject
+            || request.principal.tenant().map(|tenant| tenant.as_str())
+                != Some(identity.tenant_id.as_str())
+        {
+            return Err(ApiError::internal());
+        }
+        Ok(Self {
+            service: state.require(&SESSIONS)?,
+            identity,
+            request,
+        })
+    }
+}
+
+impl Deref for SessionRequest {
+    type Target = identity_session::Services;
+
+    fn deref(&self) -> &Self::Target {
+        &self.service.service
+    }
+}
+
+impl SessionRequest {
+    async fn run<T>(
+        &self,
+        work: impl Future<Output = Result<T, identity_session::Error>>,
+    ) -> ApiResult<T> {
+        self.request
+            .operation
+            .run(work)
+            .await?
+            .map_err(session_error)
+    }
+}
+
+#[endpoint(method = GET, path = "/auth/login", access = public, status = 303,
+    operation_id = "login", summary = "Begin a one-time browser-bound OIDC login",
+    protocol_transition, private_no_store,
+    errors(400, 401, 403, 404, 409, 413, 415, 422, 429, 500, 503, 504))]
 pub async fn login(
     State(state): State<AppState>,
     Extension(operation): Extension<OperationContext>,
     headers: HeaderMap,
     Query(_): Query<LoginQuery>,
-) -> ApiResult<Response> {
+) -> ApiResult<(HeaderMap, Redirect)> {
     let service = state.require(&SESSIONS)?;
     browser(
         operation
@@ -97,12 +136,16 @@ pub async fn login(
     )
 }
 
+#[endpoint(method = GET, path = "/auth/callback", access = public, status = 303,
+    operation_id = "callback", summary = "Exchange and verify the provider authorization code",
+    protocol_transition, private_no_store,
+    errors(400, 401, 403, 404, 409, 413, 415, 422, 429, 500, 503, 504))]
 pub async fn callback(
     State(state): State<AppState>,
     Extension(operation): Extension<OperationContext>,
     headers: HeaderMap,
     Query(query): Query<CallbackQuery>,
-) -> ApiResult<Response> {
+) -> ApiResult<(HeaderMap, Redirect)> {
     let service = state.require(&SESSIONS)?;
     browser(
         operation
@@ -112,60 +155,60 @@ pub async fn callback(
     )
 }
 
+#[endpoint(method = POST, path = "/auth/refresh", access = authenticated, status = 204,
+    operation_id = "refresh", summary = "Rotate provider credentials durably",
+    cookie = "__Host-apikit-session", csrf = "x-csrf-token", private_no_store,
+    errors(400, 401, 403, 404, 409, 413, 415, 422, 429, 500, 503, 504))]
 pub async fn refresh(
-    State(state): State<AppState>,
-    request: AuthenticatedRequest,
+    #[api_context] session: SessionRequest,
     headers: HeaderMap,
 ) -> ApiResult<StatusCode> {
-    let service = state.require(&SESSIONS)?;
-    request
-        .operation
-        .run(service.service.refresh(&headers))
-        .await?
-        .map_err(session_error)?;
+    session.run(session.refresh(&headers)).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[endpoint(method = POST, path = "/auth/logout", access = authenticated, status = 204,
+    operation_id = "logout", summary = "Revoke the local session; provider SSO is unchanged",
+    cookie = "__Host-apikit-session", csrf = "x-csrf-token", private_no_store,
+    errors(400, 401, 403, 404, 409, 413, 415, 422, 429, 500, 503, 504))]
 pub async fn logout(
-    State(state): State<AppState>,
-    request: AuthenticatedRequest,
+    #[api_context] session: SessionRequest,
     headers: HeaderMap,
-) -> ApiResult<Response> {
-    let service = state.require(&SESSIONS)?;
-    request
-        .operation
-        .run(service.service.logout(&headers))
-        .await?
-        .map_err(session_error)?;
+) -> ApiResult<(HeaderMap, StatusCode)> {
+    session.run(session.logout(&headers)).await?;
     cleared()
 }
 
+#[endpoint(method = GET, path = "/me", access = authenticated, status = 200,
+    operation_id = "me", summary = "Read the persisted current profile and synchronizer header",
+    cookie = "__Host-apikit-session", private_no_store,
+    errors(400, 401, 403, 404, 409, 413, 415, 422, 429, 500, 503, 504))]
 pub async fn me(
-    State(state): State<AppState>,
-    request: AuthenticatedRequest,
-    AuthenticatedContext(identity): AuthenticatedContext<Identity>,
-) -> ApiResult<Response> {
-    let (service, identity) = current(&state, &request, identity)?;
-    let profile = request
-        .operation
-        .run(service.service.profile(&identity))
-        .await?
-        .map_err(session_error)?;
-    let mut response = Json(profile).into_response();
-    response.headers_mut().insert(
+    #[api_context] session: SessionRequest,
+) -> ApiResult<(HeaderMap, Json<identity_domain::Profile>)> {
+    let profile = session.run(session.profile(&session.identity)).await?;
+    let mut headers = HeaderMap::new();
+    headers.insert(
         CSRF_HEADER,
-        HeaderValue::from_str(identity.csrf_token()).map_err(|_| ApiError::internal())?,
+        HeaderValue::from_str(session.identity.csrf_token()).map_err(|_| ApiError::internal())?,
     );
-    Ok(response)
+    Ok((headers, Json(profile)))
 }
 
+#[endpoint(method = PATCH, path = "/me", access = authenticated, status = 200,
+    operation_id = "updateProfile", summary = "Update allowed fields and stage an outbox event atomically",
+    cookie = "__Host-apikit-session", csrf = "x-csrf-token", private_no_store,
+    errors(400, 401, 403, 404, 409, 413, 415, 422, 429, 500, 503, 504))]
 pub async fn patch_profile(
     State(state): State<AppState>,
-    request: AuthenticatedRequest,
-    AuthenticatedContext(identity): AuthenticatedContext<Identity>,
+    #[api_context] session: SessionRequest,
     Json(update): Json<PatchProfile>,
 ) -> ApiResult<Json<identity_domain::Profile>> {
-    let (service, identity) = current(&state, &request, identity)?;
+    let SessionRequest {
+        service,
+        identity,
+        request,
+    } = session;
     let store = state.require(&OUTBOX)?;
     let schema = service.service.config().schema().to_owned();
     let scope = identity.scope();
@@ -206,128 +249,108 @@ pub async fn patch_profile(
     Ok(Json(value))
 }
 
-pub async fn preferences(
-    State(state): State<AppState>,
-    request: AuthenticatedRequest,
-    AuthenticatedContext(identity): AuthenticatedContext<Identity>,
-) -> ApiResult<Json<Preferences>> {
-    let (service, identity) = current(&state, &request, identity)?;
-    Ok(Json(
-        request
-            .operation
-            .run(service.service.preferences(&identity))
-            .await?
-            .map_err(session_error)?,
-    ))
+#[endpoint(method = GET, path = "/me/preferences", access = authenticated, status = 200,
+    operation_id = "preferences", summary = "Read persisted preferences or documented defaults",
+    cookie = "__Host-apikit-session", private_no_store,
+    errors(400, 401, 403, 404, 409, 413, 415, 422, 429, 500, 503, 504))]
+pub async fn preferences(#[api_context] session: SessionRequest) -> ApiResult<Json<Preferences>> {
+    session
+        .run(session.preferences(&session.identity))
+        .await
+        .map(Json)
 }
 
+#[endpoint(method = PUT, path = "/me/preferences", access = authenticated, status = 200,
+    operation_id = "replacePreferences", summary = "Validate and replace current preferences",
+    cookie = "__Host-apikit-session", csrf = "x-csrf-token", private_no_store,
+    errors(400, 401, 403, 404, 409, 413, 415, 422, 429, 500, 503, 504))]
 pub async fn put_preferences(
-    State(state): State<AppState>,
-    request: AuthenticatedRequest,
-    AuthenticatedContext(identity): AuthenticatedContext<Identity>,
+    #[api_context] session: SessionRequest,
     Json(input): Json<Preferences>,
 ) -> ApiResult<Json<Preferences>> {
-    let (service, identity) = current(&state, &request, identity)?;
-    Ok(Json(
-        request
-            .operation
-            .run(service.service.put_preferences(&identity, &input))
-            .await?
-            .map_err(session_error)?,
-    ))
+    session
+        .run(session.put_preferences(&session.identity, &input))
+        .await
+        .map(Json)
 }
 
+#[endpoint(method = GET, path = "/me/sessions", access = authenticated, status = 200,
+    operation_id = "sessions", summary = "List up to fifty current-user sessions without credentials",
+    cookie = "__Host-apikit-session", private_no_store,
+    errors(400, 401, 403, 404, 409, 413, 415, 422, 429, 500, 503, 504))]
 pub async fn sessions(
-    State(state): State<AppState>,
-    request: AuthenticatedRequest,
-    AuthenticatedContext(identity): AuthenticatedContext<Identity>,
+    #[api_context] session: SessionRequest,
 ) -> ApiResult<Json<Vec<identity_session::SessionInfo>>> {
-    let (service, identity) = current(&state, &request, identity)?;
-    Ok(Json(
-        request
-            .operation
-            .run(service.service.list_sessions(&identity))
-            .await?
-            .map_err(session_error)?,
-    ))
+    session
+        .run(session.list_sessions(&session.identity))
+        .await
+        .map(Json)
 }
 
+#[endpoint(method = DELETE, path = "/me/sessions/{session_id}", access = authenticated, status = 204,
+    operation_id = "revokeSession", summary = "Revoke an owned local session",
+    cookie = "__Host-apikit-session", csrf = "x-csrf-token", private_no_store,
+    errors(400, 401, 403, 404, 409, 413, 415, 422, 429, 500, 503, 504))]
 pub async fn revoke_session(
-    State(state): State<AppState>,
-    request: AuthenticatedRequest,
-    AuthenticatedContext(identity): AuthenticatedContext<Identity>,
+    #[api_context] session: SessionRequest,
     Path(id): Path<String>,
-) -> ApiResult<Response> {
-    let (service, identity) = current(&state, &request, identity)?;
-    if request
-        .operation
-        .run(service.service.revoke_session(&identity, &id))
+) -> ApiResult<(HeaderMap, StatusCode)> {
+    if session
+        .run(session.revoke_session(&session.identity, &id))
         .await?
-        .map_err(session_error)?
     {
         cleared()
     } else {
-        Ok(StatusCode::NO_CONTENT.into_response())
+        Ok((HeaderMap::new(), StatusCode::NO_CONTENT))
     }
 }
 
+#[endpoint(method = DELETE, path = "/me/sessions", access = authenticated, status = 204,
+    operation_id = "revokeSessions", summary = "Revoke all current-user sessions in the current tenant",
+    cookie = "__Host-apikit-session", csrf = "x-csrf-token", private_no_store,
+    errors(400, 401, 403, 404, 409, 413, 415, 422, 429, 500, 503, 504))]
 pub async fn revoke_all(
-    State(state): State<AppState>,
-    request: AuthenticatedRequest,
-    AuthenticatedContext(identity): AuthenticatedContext<Identity>,
-) -> ApiResult<Response> {
-    let (service, identity) = current(&state, &request, identity)?;
-    request
-        .operation
-        .run(service.service.revoke_all(&identity))
-        .await?
-        .map_err(session_error)?;
+    #[api_context] session: SessionRequest,
+) -> ApiResult<(HeaderMap, StatusCode)> {
+    session.run(session.revoke_all(&session.identity)).await?;
     cleared()
 }
 
+#[endpoint(method = GET, path = "/users", access = authenticated, status = 200,
+    operation_id = "users", summary = "Read the authorized tenant directory",
+    cookie = "__Host-apikit-session", private_no_store,
+    errors(400, 401, 403, 404, 409, 413, 415, 422, 429, 500, 503, 504))]
 pub async fn users(
-    State(state): State<AppState>,
-    request: AuthenticatedRequest,
-    AuthenticatedContext(identity): AuthenticatedContext<Identity>,
+    #[api_context] session: SessionRequest,
     Query(query): Query<DirectoryQuery>,
 ) -> ApiResult<Json<identity_domain::UserPage>> {
-    let (service, identity) = current(&state, &request, identity)?;
-    Ok(Json(
-        request
-            .operation
-            .run(service.service.users(&identity, query.limit, query.offset))
-            .await?
-            .map_err(session_error)?,
-    ))
+    session
+        .run(session.users(&session.identity, query.limit, query.offset))
+        .await
+        .map(Json)
 }
 
+#[endpoint(method = GET, path = "/users/{user_id}", access = authenticated, status = 200,
+    operation_id = "user", summary = "Read an authorized same-tenant public profile",
+    cookie = "__Host-apikit-session", private_no_store,
+    errors(400, 401, 403, 404, 409, 413, 415, 422, 429, 500, 503, 504))]
 pub async fn user(
-    State(state): State<AppState>,
-    request: AuthenticatedRequest,
-    AuthenticatedContext(identity): AuthenticatedContext<Identity>,
+    #[api_context] session: SessionRequest,
     Path(id): Path<String>,
 ) -> ApiResult<Json<identity_domain::User>> {
-    let (service, identity) = current(&state, &request, identity)?;
-    Ok(Json(
-        request
-            .operation
-            .run(service.service.user(&identity, &id))
-            .await?
-            .map_err(session_error)?,
-    ))
+    session
+        .run(session.user(&session.identity, &id))
+        .await
+        .map(Json)
 }
 
-pub async fn permissions(
-    State(state): State<AppState>,
-    request: AuthenticatedRequest,
-    AuthenticatedContext(identity): AuthenticatedContext<Identity>,
-) -> ApiResult<Json<Vec<String>>> {
-    let (service, identity) = current(&state, &request, identity)?;
-    Ok(Json(
-        request
-            .operation
-            .run(service.service.permissions(&identity))
-            .await?
-            .map_err(session_error)?,
-    ))
+#[endpoint(method = GET, path = "/me/permissions", access = authenticated, status = 200,
+    operation_id = "permissions", summary = "Read current authoritative local grants",
+    cookie = "__Host-apikit-session", private_no_store,
+    errors(400, 401, 403, 404, 409, 413, 415, 422, 429, 500, 503, 504))]
+pub async fn permissions(#[api_context] session: SessionRequest) -> ApiResult<Json<Vec<String>>> {
+    session
+        .run(session.permissions(&session.identity))
+        .await
+        .map(Json)
 }

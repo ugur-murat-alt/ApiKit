@@ -178,11 +178,7 @@ impl OutboxRecord {
         retry: OutboxRetry,
     ) -> Result<Self, OutboxError> {
         let bytes = event.to_json(MAX_RECORD_BYTES)?;
-        Self::from_message(
-            destination,
-            EventMessage::from_json(&bytes, MAX_RECORD_BYTES)?,
-            retry,
-        )
+        Self::from_bytes(destination, &bytes, retry)
     }
 
     pub fn from_message(
@@ -190,8 +186,17 @@ impl OutboxRecord {
         event: EventMessage,
         retry: OutboxRetry,
     ) -> Result<Self, OutboxError> {
-        // Decode deliberately strips any process-local publisher authority.
-        let event = EventMessage::from_json(event.as_bytes(), MAX_RECORD_BYTES)?;
+        Self::from_bytes(destination, event.as_bytes(), retry)
+    }
+
+    fn from_bytes(
+        destination: impl Into<String>,
+        bytes: &[u8],
+        retry: OutboxRetry,
+    ) -> Result<Self, OutboxError> {
+        // Decode exactly once at the durable boundary. This validates the same
+        // byte/metadata limits and strips any process-local publisher authority.
+        let event = EventMessage::from_json(bytes, MAX_RECORD_BYTES)?;
         let key = OutboxKey::new(destination, event.id())?;
         Ok(Self { key, event, retry })
     }

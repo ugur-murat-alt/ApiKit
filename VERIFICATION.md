@@ -31,7 +31,7 @@ Linux x86-64, actual Rust/Cargo **1.95.0** with explicit toolchain selection,
 three build workers, debug information and incremental compilation disabled.
 Commands, logs/hashes and limits are in the
 [local ledger](docs/verification/integration-pr-39-40-41-local.json) and
-[raw local logs](docs/verification/integration-pr-39-40-41-local-evidence.zip).
+[raw local logs](https://github.com/ugur-murat-alt/ApiKit/blob/048c72eb772340e30ffacb13a93f8cd639ad15c4/docs/verification/integration-pr-39-40-41-local-evidence.zip).
 
 | Executed check | Observed result |
 | --- | --- |
@@ -86,7 +86,7 @@ Rustfmt and whitespace checks passed. The test file blob is
 `bb0aed1c2b53c2796ed3bf5eee5e10b4d888fd0f` is based on the failed candidate.
 Commands and captured failure/correction logs are in the
 [soak correction ledger](docs/verification/integration-pr-39-40-41-soak-correction.json)
-and [archive](docs/verification/integration-pr-39-40-41-soak-correction.zip).
+and [archive](https://github.com/ugur-murat-alt/ApiKit/blob/048c72eb772340e30ffacb13a93f8cd639ad15c4/docs/verification/integration-pr-39-40-41-soak-correction.zip).
 Only final-head hosted checks recorded on the integration PR establish the
 combined result; the failed first candidate is retained.
 
@@ -240,7 +240,7 @@ self-referential commit field.
 | Frozen SQLite/enterprise task evaluators, actual negative and positive controls | Unimplemented routes rejected; temporary SQLite solution passed existing 161 plus 20 new cases; temporary enterprise solution passed all 6 required groups including 10 existing domain scenarios, with owned cleanup |
 | Existing CLI feedback observations | Five attempts each for full/focused/guide discovery, check and a local case; all passed. These are command observations, not task-development trials |
 
-The [portfolio](examples/developer-productivity/measurements/consumer-cost-adr0033.json)
+The [portfolio](https://github.com/ugur-murat-alt/ApiKit/blob/048c72eb772340e30ffacb13a93f8cd639ad15c4/examples/developer-productivity/measurements/consumer-cost-adr0033.json)
 and [enterprise](examples/orders-inventory/measurements/code-volume-adr0033.json)
 reports record SQLite 118/161 infrastructure lines (26.71%) and enterprise
 1,149/1,440 (20.21%). With authored configuration included, the independent
@@ -265,7 +265,7 @@ missing failure retention, detached-child cleanup and incomplete telemetry
 accounting. Corrected attempts do not erase their earlier failures.
 The initial command/source observation is retained as
 `candidate-source-command-initial.json` inside the
-[raw evidence archive](docs/verification/consumer-cost-adr0033-local-evidence.zip);
+[raw evidence archive](https://github.com/ugur-murat-alt/ApiKit/blob/048c72eb772340e30ffacb13a93f8cd639ad15c4/docs/verification/consumer-cost-adr0033-local-evidence.zip);
 it preceded the final experiment-counter correction.
 The current report hashes the corrected experiment inputs. The tested Rust
 consumer/framework source and preserved measurement binaries did not change
@@ -357,7 +357,7 @@ The CLI SemVer check was repeated after that final private implementation
 correction and again passed all 235 applicable checks. The other two public
 surfaces were unchanged after their passing SemVer runs.
 
-The current [source and command report](examples/developer-productivity/measurements/ergonomics-2026-12-12.json)
+The current [source and command report](https://github.com/ugur-murat-alt/ApiKit/blob/048c72eb772340e30ffacb13a93f8cd639ad15c4/examples/developer-productivity/measurements/ergonomics-2026-12-12.json)
 retains individual attempts, full command reports, exit status, binary hashes
 and source hashes. The paired reference uses a fresh private SQLite database
 and an explicit write opt-in; it starts no remote service. Its identical
@@ -365,7 +365,7 @@ acceptance checks passed for both implementations: 4 minimal and 161 SQLite
 checks per implementation. These are bounded common-profile checks, not a
 whole-product equivalence or runtime performance result. The first command
 observation is retained separately as
-[initial evidence](examples/developer-productivity/measurements/ergonomics-2026-12-12-initial.json);
+[initial evidence](https://github.com/ugur-murat-alt/ApiKit/blob/048c72eb772340e30ffacb13a93f8cd639ad15c4/examples/developer-productivity/measurements/ergonomics-2026-12-12-initial.json);
 it predates the final static fixture assertion correction and does not verify
 that correction. The initial CLI binary used Rust 1.95.0; the final CLI binary
 uses Rust 1.100.1. The unchanged paired acceptance binary uses Rust 1.95.0.

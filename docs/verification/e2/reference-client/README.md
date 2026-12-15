@@ -1,6 +1,12 @@
 # E2 authorized reference and native-client evidence
 
-The completed [acceptance report](frozen/acceptance.json) records five passing
+> Evidence location after the #47–#49 integration: raw files and large detail
+> exports referenced here are retained at their original commit and in the
+> [historical archive](../../../evidence/README.md). The restore helper returns the 605 archived
+> members. Restore the complete original package, including its original
+> Markdown/metadata, before running any historical `SHA256SUMS` command.
+
+The completed [acceptance report](https://github.com/ugur-murat-alt/ApiKit/blob/048c72eb772340e30ffacb13a93f8cd639ad15c4/docs/verification/e2/reference-client/frozen/acceptance.json) records five passing
 steps against the real reference application: configuration check, discovery,
 in-process HTTP fixtures, native loopback CLI fixtures and an independent
 Hyper/tokio-tungstenite client. Each executable's SHA-256 is included. These
@@ -9,11 +15,11 @@ correction and Rust source freeze; final-commit CI repeats the same script.
 
 | Execution | Observed result | Raw report |
 |---|---|---|
-| In-process HTTP through the real router and middleware | 6 passed, no failures, skipped cases or runtime errors | [in-process.stdout.json](frozen/in-process.stdout.json) |
-| CLI native loopback HTTP and binary WebSocket | 8 passed, no failures, skipped cases or runtime errors | [loopback.stdout.json](frozen/loopback.stdout.json) |
-| Native Hyper HTTP/1.1 | 6 cases passed | [native-client.stdout.json](frozen/native-client.stdout.json) |
-| Native Hyper HTTP/2 | 6 cases passed | [native-client.stdout.json](frozen/native-client.stdout.json) |
-| Native tokio-tungstenite binary WebSocket | 4 scenario groups passed | [native-client.stdout.json](frozen/native-client.stdout.json) |
+| In-process HTTP through the real router and middleware | 6 passed, no failures, skipped cases or runtime errors | [in-process.stdout.json](https://github.com/ugur-murat-alt/ApiKit/blob/048c72eb772340e30ffacb13a93f8cd639ad15c4/docs/verification/e2/reference-client/frozen/in-process.stdout.json) |
+| CLI native loopback HTTP and binary WebSocket | 8 passed, no failures, skipped cases or runtime errors | [loopback.stdout.json](https://github.com/ugur-murat-alt/ApiKit/blob/048c72eb772340e30ffacb13a93f8cd639ad15c4/docs/verification/e2/reference-client/frozen/loopback.stdout.json) |
+| Native Hyper HTTP/1.1 | 6 cases passed | [native-client.stdout.json](https://github.com/ugur-murat-alt/ApiKit/blob/048c72eb772340e30ffacb13a93f8cd639ad15c4/docs/verification/e2/reference-client/frozen/native-client.stdout.json) |
+| Native Hyper HTTP/2 | 6 cases passed | [native-client.stdout.json](https://github.com/ugur-murat-alt/ApiKit/blob/048c72eb772340e30ffacb13a93f8cd639ad15c4/docs/verification/e2/reference-client/frozen/native-client.stdout.json) |
+| Native tokio-tungstenite binary WebSocket | 4 scenario groups passed | [native-client.stdout.json](https://github.com/ugur-murat-alt/ApiKit/blob/048c72eb772340e30ffacb13a93f8cd639ad15c4/docs/verification/e2/reference-client/frozen/native-client.stdout.json) |
 
 Known-length and unknown-length uploads must produce the complete byte count,
 expected SHA-256 and the correct observed declaration. Downloads must match
@@ -40,7 +46,7 @@ so successful delivery requires releasing consumed frames during collection.
 
 The first attempt selected realtime fixtures for in-process execution. The
 existing CLI guard correctly rejected this with exit 2. Its original output
-is retained in [initial-mode-failure](initial-mode-failure/acceptance.json).
+is retained in [initial-mode-failure](https://github.com/ugur-murat-alt/ApiKit/blob/048c72eb772340e30ffacb13a93f8cd639ad15c4/docs/verification/e2/reference-client/initial-mode-failure/acceptance.json).
 The runner now selects only HTTP for that mode and uses `--local` for the full
 suite; the mode guard was not weakened.
 
@@ -48,7 +54,7 @@ The second attempt exposed a real ownership composition error: the CLI's body
 collector kept managed byte owners alive while trying to read a response
 larger than the declared retained-byte buffer. The original CLI exit 3 and
 runtime failures remain in
-[managed-buffer-failure](managed-buffer-failure/acceptance.json). The collector
+[managed-buffer-failure](https://github.com/ugur-murat-alt/ApiKit/blob/048c72eb772340e30ffacb13a93f8cd639ad15c4/docs/verification/e2/reference-client/managed-buffer-failure/acceptance.json). The collector
 now copies a frame into its existing bounded result buffer and drops the source
 frame before polling again. The fixture's total/chunk/buffer limits and digest
 assertions were preserved; the passing retry exercises the same narrow buffer.
@@ -59,7 +65,7 @@ a terminal top-level `failed` status and nonzero exit. The runner now finalizes
 an interrupted/failed current step explicitly; historical output was not
 rewritten. A bounded native `/usr/bin/false` subprocess control verifies that
 the final reporter records a terminal failed step with exit 1; its report is
-retained in [reporter-failure-control](reporter-failure-control/acceptance.json).
+retained in [reporter-failure-control](https://github.com/ugur-murat-alt/ApiKit/blob/048c72eb772340e30ffacb13a93f8cd639ad15c4/docs/verification/e2/reference-client/reporter-failure-control/acceptance.json).
 This negative reporter control is distinct from reference-client acceptance.
 [SHA256SUMS](SHA256SUMS) covers all retained raw files.
 

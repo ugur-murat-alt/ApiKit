@@ -29,6 +29,9 @@ jobs:
         env:
           PYTHONDONTWRITEBYTECODE: '1'
         run: python3 -m unittest discover -s scripts/release -p 'test_*.py' -v
+      - name: Verify historical evidence restoration and source layout
+        if: ${{ !cancelled() }}
+        run: python3 -B -m unittest discover -s scripts/evidence -p 'test_*.py' -v
       - name: Verify recovery fixture process ownership and failure reporting
         if: ${{ !cancelled() }}
         env:
@@ -38,6 +41,7 @@ jobs:
           python3 scripts/tests/test_identity_rotation.py
           python3 scripts/tests/test_object_storage_recovery.py
           python3 scripts/tests/test_transport_acceptance.py
+          python3 scripts/tests/test_feature_isolation.py
       - name: Verify optional transport, worker and storage dependency isolation
         if: ${{ !cancelled() && steps.lock.outcome == 'success' }}
         run: python3 scripts/check-grpc-feature-isolation.py
@@ -378,6 +382,7 @@ jobs:
           - auth-api-key
           - auth-jwt
           - auth-oidc
+          - auth-oidc-client
           - "macros,auth-api-key,auth-jwt,auth-oidc"
           - traffic
           - rate-limit
@@ -454,6 +459,10 @@ jobs:
       - name: Run isolated authentication contracts
         if: ${{ contains(matrix.features, 'auth-') }}
         run: cargo test --locked -p apikit --no-default-features --features "${{ matrix.features }}" --test authentication_runtime --test auth_api_key --test auth_jwt --test auth_oidc --test auth_cors
+      - name: Run isolated OIDC authorization-code client contracts
+        if: ${{ matrix.features == 'auth-oidc-client' }}
+        run: |
+          cargo test --locked -p apikit --no-default-features --features auth-oidc-client --lib auth::oidc_client::
       - name: Run isolated telemetry adapter contracts
         if: ${{ matrix.features == 'prometheus' || matrix.features == 'opentelemetry' }}
         run: cargo test --locked -p apikit --no-default-features --features "${{ matrix.features }}" --test telemetry

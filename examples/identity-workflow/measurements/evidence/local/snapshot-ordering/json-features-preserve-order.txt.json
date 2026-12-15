@@ -1,7 +1,0 @@
-{
-  "encoding": "utf-8",
-  "original_name": "json-features-preserve-order.txt",
-  "raw_bytes": 273,
-  "raw_sha256": "cd0d15a21870b4db709c6bc1356d693a537a4cf4f5af995c923b8ef9caf6c352",
-  "content": "serde_json v1.0.157\n\u251c\u2500\u2500 serde_json feature \"alloc\"\n\u251c\u2500\u2500 serde_json feature \"default\"\n\u251c\u2500\u2500 serde_json feature \"indexmap\"\n\u251c\u2500\u2500 serde_json feature \"preserve_order\" (command-line)\n\u251c\u2500\u2500 serde_json feature \"raw_value\"\n\u2514\u2500\u2500 serde_json feature \"std\"\n"
-}

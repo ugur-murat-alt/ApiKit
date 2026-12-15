@@ -468,6 +468,22 @@ struct InstalledEvents {
     ) -> Result<(), crate::events::EventError>,
 }
 
+// Binding constructs the delivery runtime even before workers are explicitly
+// started. Keep that entry point reachable through explicit registration only.
+#[cfg(feature = "outbox")]
+type BindOutbox = fn(
+    crate::outbox::Outbox,
+    &AppTasks,
+    &Registry,
+    Option<&Metrics>,
+) -> Result<crate::outbox::OutboxHandle, crate::outbox::OutboxError>;
+
+#[cfg(feature = "outbox")]
+struct InstalledOutbox {
+    definition: crate::outbox::Outbox,
+    bind: BindOutbox,
+}
+
 struct AuthenticatorResource {
     name: String,
     scheme: crate::SecurityScheme,
@@ -503,7 +519,7 @@ pub struct Api {
     #[cfg(feature = "events")]
     events: Option<InstalledEvents>,
     #[cfg(feature = "outbox")]
-    outbox: Option<crate::outbox::Outbox>,
+    outbox: Option<InstalledOutbox>,
     #[cfg(feature = "webhooks")]
     webhooks: Vec<crate::webhooks::WebhookContract>,
     #[cfg(feature = "schema-validation")]
@@ -603,7 +619,10 @@ impl Api {
     /// the bounded workers under this application's TaskSupervisor.
     #[cfg(feature = "outbox")]
     pub fn outbox(mut self, outbox: crate::outbox::Outbox) -> Self {
-        self.outbox = Some(outbox);
+        self.outbox = Some(InstalledOutbox {
+            definition: outbox,
+            bind: crate::outbox::Outbox::bind,
+        });
         self
     }
 
@@ -1563,22 +1582,16 @@ impl Api {
     }
 
     pub fn endpoints(&self) -> Vec<Endpoint> {
+        let actual = self.authenticator_scheme();
         self.routes
             .iter()
             .map(|route| {
                 let mut endpoint = route.endpoint.clone();
-                if endpoint.access != Access::Public {
-                    if let Some(actual) = self.authenticator_scheme() {
-                        if endpoint
-                            .contract
-                            .security
-                            .as_ref()
-                            .is_none_or(|declared| declared.matches_runtime(&actual))
-                        {
-                            endpoint.contract.security = Some(actual);
-                        }
-                    }
-                }
+                endpoint.contract.security = route
+                    .endpoint
+                    .contract
+                    .effective_security(&route.endpoint.access, actual.as_ref())
+                    .cloned();
                 endpoint
             })
             .collect()
@@ -1722,7 +1735,10 @@ impl Api {
         #[cfg(not(feature = "events"))]
         let events: Option<serde_json::Value> = None;
         #[cfg(feature = "outbox")]
-        let outbox = self.outbox.as_ref().map(crate::outbox::Outbox::inventory);
+        let outbox = self
+            .outbox
+            .as_ref()
+            .map(|outbox| outbox.definition.inventory());
         #[cfg(not(feature = "outbox"))]
         let outbox: Option<serde_json::Value> = None;
         #[cfg(feature = "webhooks")]
@@ -1832,13 +1848,14 @@ impl Api {
         #[cfg(feature = "outbox")]
         if let Some(outbox) = &self.outbox {
             outbox
+                .definition
                 .check()
                 .map_err(|_| AppError::Invalid("invalid outbox configuration".into()))?;
             if !self
                 .graph
                 .inventory()
                 .iter()
-                .any(|entry| entry.name == outbox.resource_name())
+                .any(|entry| entry.name == outbox.definition.resource_name())
             {
                 return Err(AppError::Invalid(
                     "outbox storage resource is not registered".into(),
@@ -1867,7 +1884,7 @@ impl Api {
         let outbox_workers = self
             .outbox
             .as_ref()
-            .map_or(0, crate::outbox::Outbox::worker_count);
+            .map_or(0, |outbox| outbox.definition.worker_count());
         #[cfg(not(feature = "outbox"))]
         let outbox_workers = 0usize;
         let reserved = job_workers
@@ -1910,7 +1927,11 @@ impl Api {
         }
         if let Some(authenticator) = &self.authenticator {
             authenticator.check()?;
-            if !authenticator.security_scheme().valid() {
+        }
+        // Use the same validated scheme for each route and the contract pass.
+        let scheme = self.authenticator_scheme();
+        if let Some(actual) = &scheme {
+            if !actual.valid() {
                 return Err(AppError::Invalid(
                     "invalid authenticator security scheme".into(),
                 ));
@@ -1950,7 +1971,7 @@ impl Api {
             profile.check(&self.config)?;
         }
         let mut pairs = HashSet::new();
-        let mut shapes = BTreeMap::<String, String>::new();
+        let mut shapes = BTreeMap::new();
         for route in &self.routes {
             let e = &route.endpoint;
             #[cfg(feature = "byte-streams")]
@@ -2083,7 +2104,7 @@ impl Api {
             if matches!(e.path.as_str(), "/health/live" | "/health/ready") {
                 return Err(AppError::Invalid(format!("reserved route: {}", e.path)));
             }
-            if let Some(previous) = shapes.insert(shape, e.path.clone()) {
+            if let Some(previous) = shapes.insert(shape, e.path.as_str()) {
                 if previous != e.path {
                     return Err(AppError::Invalid(format!(
                         "conflicting route shapes: {previous} and {}",
@@ -2138,10 +2159,7 @@ impl Api {
                     "handler context requires an authenticator with request context".into(),
                 ));
             }
-            let cookie = matches!(
-                self.authenticator_scheme(),
-                Some(crate::SecurityScheme::Cookie { .. })
-            );
+            let cookie = matches!(scheme.as_ref(), Some(crate::SecurityScheme::Cookie { .. }));
             if e.contract.csrf_header.is_some()
                 && (e.access == Access::Public
                     || !cookie
@@ -2180,9 +2198,9 @@ impl Api {
                 ));
             }
             if e.access != Access::Public {
-                if let Some(actual) = self.authenticator_scheme() {
+                if let Some(actual) = scheme.as_ref() {
                     if let Some(scheme) = &e.contract.security {
-                        if !scheme.matches_runtime(&actual) {
+                        if !scheme.matches_runtime(actual) {
                             return Err(AppError::Invalid(
                                 "endpoint security scheme does not match its authenticator".into(),
                             ));
@@ -2224,13 +2242,14 @@ impl Api {
                 }
             }
         }
-        let http_endpoints = self.endpoints();
+        // Validation only reads the registered contracts. Cloning the complete
+        // exported inventory here would duplicate every authored schema during
+        // startup, even when no inventory is requested or retained at runtime.
+        let http_routes = self.routes.iter();
         #[cfg(feature = "grpc")]
-        let http_endpoints = http_endpoints
-            .into_iter()
-            .filter(|endpoint| !self.is_grpc(endpoint))
-            .collect::<Vec<_>>();
-        crate::contract::check_contracts(http_endpoints)?;
+        let http_routes = http_routes.filter(|route| route.grpc.is_none());
+        let http_endpoints = http_routes.map(|route| &route.endpoint);
+        crate::contract::check_contracts(http_endpoints, scheme.as_ref())?;
         if self.path_versioning
             && self.routes.iter().any(|route| {
                 #[cfg(feature = "grpc")]
@@ -2598,7 +2617,12 @@ impl Api {
         let resources = {
             let mut resources = resources;
             if let Some(outbox) = self.outbox {
-                match outbox.bind(&tasks, &resources.get().registry(), self.metrics.as_ref()) {
+                match (outbox.bind)(
+                    outbox.definition,
+                    &tasks,
+                    &resources.get().registry(),
+                    self.metrics.as_ref(),
+                ) {
                     Ok(handle) => resources.outbox = Some(handle),
                     Err(_) => {
                         return Err(build_failure(
@@ -3211,6 +3235,224 @@ pub(crate) async fn shutdown_signal() {
         }
     }
     let _ = tokio::signal::ctrl_c().await;
+}
+
+#[cfg(test)]
+mod fallback_runtime_tests {
+    use super::*;
+    use apikit_core::metrics::OperationOutcome;
+    use axum::{
+        body::{to_bytes, Body},
+        http::{header, Request},
+    };
+    use tower::ServiceExt;
+
+    fn request(method: &str, path: &str) -> Request<Body> {
+        Request::builder()
+            .method(method)
+            .uri(path)
+            .body(Body::empty())
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn fallback_routes_preserve_native_methods_head_allow_and_body_limits() {
+        let mut api = Api::new("fallback-routing").config(Config {
+            max_body_bytes: 8,
+            ..Config::default()
+        });
+        for method in [
+            crate::HttpMethod::Get,
+            crate::HttpMethod::Post,
+            crate::HttpMethod::Put,
+            crate::HttpMethod::Patch,
+            crate::HttpMethod::Delete,
+        ] {
+            api = api.route(
+                Endpoint::new(method, "/known", Access::Public, 200),
+                || async { "ok" },
+            );
+        }
+        let running = api
+            .route(
+                Endpoint::new(crate::HttpMethod::Post, "/post", Access::Public, 200),
+                || async { "ok" },
+            )
+            .build()
+            .await
+            .unwrap();
+        let router = running.router();
+        for method in ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"] {
+            let response = router
+                .clone()
+                .oneshot(request(method, "/known"))
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let body = to_bytes(response.into_body(), 4096).await.unwrap();
+            assert_eq!(
+                body.as_ref(),
+                if method == "HEAD" {
+                    &b""[..]
+                } else {
+                    &b"ok"[..]
+                }
+            );
+        }
+        for (method, path, status, code) in [
+            ("GET", "/missing", StatusCode::NOT_FOUND, "not_found"),
+            ("HEAD", "/missing", StatusCode::NOT_FOUND, "not_found"),
+            (
+                "OPTIONS",
+                "/known",
+                StatusCode::METHOD_NOT_ALLOWED,
+                "method_not_allowed",
+            ),
+            (
+                "HEAD",
+                "/post",
+                StatusCode::METHOD_NOT_ALLOWED,
+                "method_not_allowed",
+            ),
+        ] {
+            let response = router.clone().oneshot(request(method, path)).await.unwrap();
+            assert_eq!(response.status(), status);
+            assert!(response.headers().contains_key("x-request-id"));
+            assert!(response.headers().contains_key("traceparent"));
+            assert_eq!(
+                response.headers()[header::CONTENT_TYPE],
+                "application/problem+json"
+            );
+            if path == "/known" {
+                let mut allowed = response.headers()[header::ALLOW]
+                    .to_str()
+                    .unwrap()
+                    .split(',')
+                    .collect::<Vec<_>>();
+                allowed.sort_unstable();
+                assert_eq!(allowed, ["DELETE", "GET", "HEAD", "PATCH", "POST", "PUT"]);
+            } else if path == "/post" {
+                assert_eq!(response.headers()[header::ALLOW], "POST");
+            } else {
+                assert!(!response.headers().contains_key(header::ALLOW));
+            }
+            let body = to_bytes(response.into_body(), 4096).await.unwrap();
+            if method == "HEAD" {
+                assert!(body.is_empty());
+            } else {
+                assert_eq!(
+                    serde_json::from_slice::<serde_json::Value>(&body).unwrap()["code"],
+                    code
+                );
+            }
+            let oversized = Request::builder()
+                .method(method)
+                .uri(path)
+                .header(header::CONTENT_LENGTH, "9")
+                .body(Body::from("123456789"))
+                .unwrap();
+            let response = router.clone().oneshot(oversized).await.unwrap();
+            assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+            let body = to_bytes(response.into_body(), 4096).await.unwrap();
+            if method == "HEAD" {
+                assert!(body.is_empty());
+            } else {
+                assert_eq!(
+                    serde_json::from_slice::<serde_json::Value>(&body).unwrap()["code"],
+                    "payload_too_large"
+                );
+            }
+            assert_eq!(running.resources.control.active(), 0);
+        }
+        drop(router);
+        running.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn fallback_bodies_keep_capacity_until_completion_deadline_cancellation_or_drop() {
+        for (method, path, status, metric) in [
+            (
+                "GET",
+                "/missing",
+                StatusCode::NOT_FOUND,
+                "routing.not_found",
+            ),
+            (
+                "DELETE",
+                "/known",
+                StatusCode::METHOD_NOT_ALLOWED,
+                "routing.method_not_allowed",
+            ),
+        ] {
+            for completion in 0..4 {
+                let metrics = Metrics::new(8).unwrap();
+                let running = Api::new("fallback-ownership")
+                    .config(Config {
+                        request_timeout: Duration::from_secs(1),
+                        max_concurrent_requests: 1,
+                        ..Config::default()
+                    })
+                    .metrics(metrics.clone())
+                    .route(
+                        Endpoint::new(crate::HttpMethod::Get, "/known", Access::Public, 200),
+                        || async { "ok" },
+                    )
+                    .build()
+                    .await
+                    .unwrap();
+                let response = running
+                    .router()
+                    .oneshot(request(method, path))
+                    .await
+                    .unwrap();
+                assert_eq!(response.status(), status);
+                assert_eq!(running.resources.control.active(), 1);
+                let rejected = running
+                    .router()
+                    .oneshot(request(method, path))
+                    .await
+                    .unwrap();
+                assert_eq!(rejected.status(), StatusCode::SERVICE_UNAVAILABLE);
+                let body = to_bytes(rejected.into_body(), 4096).await.unwrap();
+                assert_eq!(
+                    serde_json::from_slice::<serde_json::Value>(&body).unwrap()["code"],
+                    "capacity_exceeded"
+                );
+                let expected = match completion {
+                    0 => {
+                        to_bytes(response.into_body(), 4096).await.unwrap();
+                        OperationOutcome::ClientError
+                    }
+                    1 => {
+                        drop(response);
+                        OperationOutcome::Cancelled
+                    }
+                    2 => {
+                        tokio::time::sleep(Duration::from_secs(1)).await;
+                        assert!(to_bytes(response.into_body(), 4096).await.is_err());
+                        OperationOutcome::Deadline
+                    }
+                    _ => {
+                        running.resources.control.forced.cancel();
+                        assert!(to_bytes(response.into_body(), 4096).await.is_err());
+                        OperationOutcome::Cancelled
+                    }
+                };
+                assert_eq!(running.resources.control.active(), 0);
+                let snapshot = metrics
+                    .operation(OperationKind::Inbound, metric)
+                    .unwrap()
+                    .snapshot();
+                assert_eq!(
+                    (snapshot.started, snapshot.completed, snapshot.active),
+                    (2, 2, 0)
+                );
+                assert_eq!(snapshot.outcome_count(expected), 1);
+                assert_eq!(snapshot.outcome_count(OperationOutcome::Rejected), 1);
+                running.shutdown().await.unwrap();
+            }
+        }
+    }
 }
 
 #[cfg(all(test, any(feature = "jobs", feature = "outbox")))]

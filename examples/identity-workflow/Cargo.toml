@@ -10,6 +10,7 @@ license = "MIT OR Apache-2.0"
 publish = false
 
 [workspace.dependencies]
+async-trait = "0.1"
 identity-domain = { path = "domain" }
 identity-session = { path = "session" }
 axum = "0.8"

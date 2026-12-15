@@ -133,17 +133,22 @@ impl Endpoint {
 
 /// Restrict v0.1 managed routes to static segments and named captures.
 /// Axum catch-all/custom routing is a future, explicit escape hatch.
-pub(crate) fn route_shape(path: &str) -> Option<String> {
+pub(crate) fn route_shape(path: &str) -> Option<std::borrow::Cow<'_, str>> {
     if path == "/" {
         return Some(path.into());
     }
     if !path.starts_with('/') || path.ends_with('/') {
         return None;
     }
-    let mut shape = String::new();
+    // A static path is already its own shape. Only captures require rewriting.
+    let mut shape = path
+        .contains('{')
+        .then(|| String::with_capacity(path.len()));
     let mut captures = std::collections::BTreeSet::new();
     for segment in path[1..].split('/') {
-        shape.push('/');
+        if let Some(shape) = &mut shape {
+            shape.push('/');
+        }
         if let Some(name) = segment.strip_prefix('{').and_then(|s| s.strip_suffix('}')) {
             if name.is_empty()
                 || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
@@ -151,7 +156,7 @@ pub(crate) fn route_shape(path: &str) -> Option<String> {
             {
                 return None;
             }
-            shape.push_str("{}");
+            shape.as_mut()?.push_str("{}");
         } else {
             if segment.is_empty()
                 || !segment
@@ -161,10 +166,12 @@ pub(crate) fn route_shape(path: &str) -> Option<String> {
             {
                 return None;
             }
-            shape.push_str(segment);
+            if let Some(shape) = &mut shape {
+                shape.push_str(segment);
+            }
         }
     }
-    Some(shape)
+    Some(shape.map_or(std::borrow::Cow::Borrowed(path), std::borrow::Cow::Owned))
 }
 
 pub fn origin_uri(value: &str) -> Option<Uri> {

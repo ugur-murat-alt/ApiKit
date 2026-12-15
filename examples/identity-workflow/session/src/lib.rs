@@ -6,6 +6,7 @@
 
 mod config;
 mod provider;
+pub mod provider_contract;
 mod service;
 mod vault;
 

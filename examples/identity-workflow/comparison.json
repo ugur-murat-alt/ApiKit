@@ -1,5 +1,5 @@
 {
-  "schema": "apikit.identity.source-scope.v1",
+  "schema": "apikit.identity.source-scope.v2",
   "applicable": true,
   "primary_target_percent": 20,
   "advanced_target_percent": 40,
@@ -12,7 +12,11 @@
       "axum-app/src/*.rs"
     ],
     "shared_infrastructure_counted_on_both_sides": [
-      "session/src/*.rs",
+      "session/src/config.rs",
+      "session/src/lib.rs",
+      "session/src/service.rs",
+      "session/src/vault.rs",
+      "session/src/provider_contract.rs",
       "session/migrations/*.sql",
       "support/*.rs"
     ],
@@ -42,15 +46,20 @@
       "sdk/rust/Cargo.toml",
       "sdk/typescript/package.json",
       "sdk/typescript/tsconfig.json"
+    ],
+    "axum_provider_infrastructure": [
+      "session/src/provider.rs"
     ]
   },
   "counting_rules": [
     "Reuse the repository's physical-source counter; compare equally rustfmt-formatted Rust.",
-    "Every authored session/provider/configuration bridge is counted on BOTH sides; it is not domain SQL.",
+    "Shared session/configuration/authority and the neutral provider interface count on BOTH sides; the native provider implementation counts on Axum, and the APIKit consumer adapter counts on APIKit.",
     "A trailing cfg(test) module is separately reported as verification, not recurring runtime infrastructure.",
     "Generated contracts and SDKs are separately verified and excluded from authored-source totals.",
     "Framework, native libraries and generated dependency lockfiles are excluded symmetrically.",
-    "No productivity or acceptance claim follows from source arithmetic alone."
+    "No productivity or acceptance claim follows from source arithmetic alone.",
+    "The complete shared service is conservatively counted on both sides, including its native-only convenience constructor; native Axum must not depend on the APIKit facade.",
+    "The optional provider implementation in the framework is excluded as a library dependency; its application bridge, configuration and all native comparator glue remain authored infrastructure."
   ],
   "common_profile": [
     "Fourteen HTTP identity operations with the same real provider and local authoritative memberships",
@@ -65,5 +74,10 @@
     "Canonical contract discovery, schema validation, CLI and generated SDK tools",
     "Generic managed resource graph, operation budget and supervisor APIs"
   ],
-  "acceptance": "reported_separately_in_docs/E1-IDENTITY-EXECUTION.md"
+  "acceptance": "reported_separately_in_docs/E1-IDENTITY-EXECUTION.md",
+  "historical_native_reference": {
+    "path": "measurements/source-maintained-oidc.json",
+    "sha256": "16c9e70b6fbac50b960a7fbaec218bfe96f67e6bade7d0b0bde6d96a8c07d13f",
+    "purpose": "Conservative fixed-denominator comparison; does not claim a fresh functional run of historical source."
+  }
 }

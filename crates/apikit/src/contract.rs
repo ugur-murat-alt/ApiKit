@@ -4,6 +4,7 @@ use serde::Serialize;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, UNIX_EPOCH};
 
 pub(crate) type ResponseHeaderMap = BTreeMap<u16, BTreeMap<String, Value>>;
@@ -364,7 +365,8 @@ pub(crate) fn valid_redirect_location(headers: &axum::http::HeaderMap) -> bool {
 pub struct ResponseContract {
     pub status: u16,
     pub content_type: String,
-    pub schema: Value,
+    /// Shared schema; use `Arc::make_mut` to customize a cloned contract.
+    pub schema: Arc<Value>,
 }
 
 /// Bounds for an opaque HTTP representation under the existing request owner.
@@ -467,6 +469,27 @@ pub struct Contract {
     pub response_headers: BTreeMap<u16, BTreeMap<String, Value>>,
 }
 impl Contract {
+    /// Resolve the same security metadata for borrowed validation and exported
+    /// endpoints. An incompatible declaration is retained so check rejects it.
+    pub(crate) fn effective_security<'a>(
+        &'a self,
+        access: &Access,
+        actual: Option<&'a SecurityScheme>,
+    ) -> Option<&'a SecurityScheme> {
+        if *access != Access::Public {
+            if let Some(actual) = actual {
+                if self
+                    .security
+                    .as_ref()
+                    .is_none_or(|declared| declared.matches_runtime(actual))
+                {
+                    return Some(actual);
+                }
+            }
+        }
+        self.security.as_ref()
+    }
+
     pub fn redirect(mut self) -> Self {
         self.redirect = true;
         self
@@ -567,14 +590,16 @@ impl Contract {
         self.responses.push(ResponseContract {
             status,
             content_type: content_type.into(),
-            schema,
+            schema: Arc::new(schema),
         });
         self
     }
     pub fn problem(mut self, status: u16) -> Self {
-        let mut schema = problem_schema();
-        schema["properties"]["status"]["const"] = json!(status);
-        self = self.response(status, "application/problem+json", schema);
+        self.responses.push(ResponseContract {
+            status,
+            content_type: "application/problem+json".into(),
+            schema: shared_problem_schema(status),
+        });
         self
     }
     pub fn security(mut self, scheme: SecurityScheme) -> Self {
@@ -671,7 +696,7 @@ impl Contract {
             self.responses
                 .iter()
                 .filter(|r| r.status == status)
-                .map(|r| (r.content_type.as_str(), &r.schema)),
+                .map(|r| (r.content_type.as_str(), r.schema.as_ref())),
         );
         schemas
     }
@@ -692,6 +717,23 @@ pub fn problem_schema() -> Value {
             "request_id": {"type":"string"}
         }
     })
+}
+
+fn shared_problem_schema(status: u16) -> Arc<Value> {
+    // Only standard error statuses are interned. Each slot initializes on first
+    // use; arbitrary caller-supplied schemas/statuses cannot grow this cache.
+    static SCHEMAS: [OnceLock<Arc<Value>>; 200] = [const { OnceLock::new() }; 200];
+    let make_schema = || {
+        let mut schema = problem_schema();
+        schema["properties"]["status"]["const"] = json!(status);
+        Arc::new(schema)
+    };
+    if (400..600).contains(&status) {
+        Arc::clone(SCHEMAS[usize::from(status - 400)].get_or_init(make_schema))
+    } else {
+        // Preserve ordinary contract validation for every other supplied status.
+        make_schema()
+    }
 }
 
 fn captures(path: &str) -> impl Iterator<Item = &str> {
@@ -1144,11 +1186,15 @@ fn query_wire_schema(query: &Value) -> Value {
     normalized
 }
 
-pub(crate) fn check_contracts(
-    endpoints: impl IntoIterator<Item = Endpoint>,
+pub(crate) fn check_contracts<'a>(
+    endpoints: impl IntoIterator<Item = &'a Endpoint>,
+    authenticated_security: Option<&SecurityScheme>,
 ) -> Result<(), AppError> {
     let mut ids = BTreeSet::new();
-    let mut security_definitions = BTreeMap::new();
+    // The bearer definition is constant. Cookie and API key names are
+    // encoded in their keys, including header case folding. Only the shared
+    // oidcAuth key can represent two different definitions.
+    let mut oidc_url = None;
     for endpoint in endpoints {
         let contract = &endpoint.contract;
         if contract.has_byte_streams() {
@@ -1181,11 +1227,10 @@ pub(crate) fn check_contracts(
         let invalid =
             || AppError::Invalid(format!("invalid contract schema for {}", endpoint.path));
         if let Some(id) = &contract.operation_id {
-            if id.trim().is_empty() || !ids.insert(id.clone()) {
+            if id.trim().is_empty() || !ids.insert(id.as_str()) {
                 return Err(AppError::Invalid("empty or duplicate operation ID".into()));
             }
         }
-        let names: BTreeSet<_> = captures(&endpoint.path).collect();
         if contract.request_body_optional && contract.request_schema.is_none() {
             return Err(invalid());
         }
@@ -1255,14 +1300,26 @@ pub(crate) fn check_contracts(
             }
             policy.headers()?;
         }
-        let path_parameters = contract.resolved_path_parameters(&endpoint.path)?;
-        if path_parameters
-            .iter()
-            .any(|(name, schema)| !names.contains(name.as_str()) || !schema_shape(schema))
-            || contract
-                .request_schema
-                .as_ref()
-                .is_some_and(|v| !schema_shape(v))
+        if contract.path_schema.is_some() || !contract.path_parameters.is_empty() {
+            let resolved;
+            let parameters = if contract.path_schema.is_some() {
+                resolved = contract.resolved_path_parameters(&endpoint.path)?;
+                &resolved
+            } else {
+                &contract.path_parameters
+            };
+            let names: BTreeSet<_> = captures(&endpoint.path).collect();
+            if parameters
+                .iter()
+                .any(|(name, schema)| !names.contains(name.as_str()) || !schema_shape(schema))
+            {
+                return Err(invalid());
+            }
+        }
+        if contract
+            .request_schema
+            .as_ref()
+            .is_some_and(|v| !schema_shape(v))
             || contract
                 .response_schema
                 .as_ref()
@@ -1278,18 +1335,14 @@ pub(crate) fn check_contracts(
                 return Err(invalid());
             }
         }
-        if contract
-            .security
-            .as_ref()
-            .is_some_and(|scheme| endpoint.access == Access::Public || !scheme.valid())
-        {
+        let security = contract.effective_security(&endpoint.access, authenticated_security);
+        if security.is_some_and(|scheme| endpoint.access == Access::Public || !scheme.valid()) {
             return Err(AppError::Invalid("invalid security declaration".into()));
         }
-        if let Some(scheme) = &contract.security {
-            let definition = scheme.definition();
-            if security_definitions
-                .insert(scheme.key(), definition.clone())
-                .is_some_and(|previous| previous != definition)
+        if let Some(SecurityScheme::OpenIdConnect { discovery_url }) = security {
+            if oidc_url
+                .replace(discovery_url)
+                .is_some_and(|previous| previous != discovery_url)
             {
                 return Err(AppError::Invalid(
                     "conflicting security declarations".into(),
@@ -1650,6 +1703,127 @@ impl Api {
             "paths":paths, "components":{"schemas":components,"securitySchemes":schemes},
             "x-apikit-contract-status":"registered_metadata_only"}),
         )
+    }
+}
+
+#[cfg(test)]
+mod response_schema_tests {
+    use super::*;
+
+    #[test]
+    fn borrowed_contract_validation_preserves_security_collisions_and_path_checks() {
+        let mut first = Endpoint::new(
+            crate::HttpMethod::Get,
+            "/a/{id}",
+            Access::Authenticated,
+            200,
+        );
+        let mut second = Endpoint::new(crate::HttpMethod::Get, "/b", Access::Authenticated, 200);
+        let oidc = |url: &str| {
+            Some(SecurityScheme::OpenIdConnect {
+                discovery_url: url.into(),
+            })
+        };
+        first.contract.security = oidc("https://one.example/discovery");
+        second.contract.security = oidc("https://two.example/discovery");
+        assert!(check_contracts([&first, &second], None).is_err());
+        second.contract.security = first.contract.security.clone();
+        assert!(check_contracts([&first, &second], None).is_ok());
+        first.contract.security = Some(SecurityScheme::ApiKeyHeader {
+            name: "X-Key".into(),
+        });
+        second.contract.security = Some(SecurityScheme::ApiKeyHeader {
+            name: "x-key".into(),
+        });
+        first
+            .contract
+            .path_parameters
+            .insert("id".into(), json!({"type":"string"}));
+        assert!(check_contracts([&first, &second], None).is_ok());
+        second.contract.path_parameters = first.contract.path_parameters.clone();
+        assert!(check_contracts([&first, &second], None).is_err());
+    }
+
+    #[test]
+    fn problem_schemas_share_by_status_and_keep_the_serialized_contract() {
+        let first = Contract::default().problem(400).problem(599);
+        let second = Contract::default().problem(400).problem(599);
+        for index in 0..2 {
+            assert!(Arc::ptr_eq(
+                &first.responses[index].schema,
+                &second.responses[index].schema,
+            ));
+            let response = &first.responses[index];
+            let mut expected = problem_schema();
+            expected["properties"]["status"]["const"] = json!(response.status);
+            assert_eq!(
+                first.response_schemas(response.status, 200),
+                vec![("application/problem+json", &expected)]
+            );
+            assert_eq!(
+                serde_json::to_value(response).unwrap(),
+                json!({"status": response.status,
+                    "content_type": "application/problem+json", "schema": expected})
+            );
+        }
+        assert!(!Arc::ptr_eq(
+            &first.responses[0].schema,
+            &first.responses[1].schema,
+        ));
+    }
+
+    #[test]
+    fn problem_schema_copy_on_write_keeps_existing_and_future_contracts_isolated() {
+        let original = Contract::default().problem(403);
+        let mut customized = original.clone();
+        assert!(Arc::ptr_eq(
+            &original.responses[0].schema,
+            &customized.responses[0].schema,
+        ));
+        Arc::make_mut(&mut customized.responses[0].schema)["properties"]["code"]["const"] =
+            json!("application_specific");
+        let later = Contract::default().problem(403);
+        assert!(Arc::ptr_eq(
+            &original.responses[0].schema,
+            &later.responses[0].schema,
+        ));
+        assert!(!Arc::ptr_eq(
+            &original.responses[0].schema,
+            &customized.responses[0].schema,
+        ));
+        assert!(later.responses[0].schema["properties"]["code"]
+            .get("const")
+            .is_none());
+        assert_eq!(
+            customized.responses[0].schema["properties"]["code"]["const"],
+            "application_specific"
+        );
+    }
+
+    #[test]
+    fn custom_response_schemas_remain_independent_and_support_scalar_schemas() {
+        for schema in [json!(true), json!({"type":"string", "maxLength":5})] {
+            let original = Contract::default().response(200, "application/json", schema.clone());
+            let independent = Contract::default().response(200, "application/json", schema.clone());
+            assert!(!Arc::ptr_eq(
+                &original.responses[0].schema,
+                &independent.responses[0].schema,
+            ));
+            let mut customized = original.clone();
+            *Arc::make_mut(&mut customized.responses[0].schema) = json!(false);
+            assert_eq!(original.responses[0].schema.as_ref(), &schema);
+            assert_eq!(independent.responses[0].schema.as_ref(), &schema);
+            assert_eq!(customized.responses[0].schema.as_ref(), &json!(false));
+        }
+    }
+
+    #[test]
+    fn invalid_problem_statuses_still_fail_contract_validation() {
+        for status in [0, 199, 204, 205, 304, 600, 999, u16::MAX] {
+            let endpoint = Endpoint::new(crate::HttpMethod::Get, "/invalid", Access::Public, 200)
+                .contract(Contract::default().problem(status));
+            assert!(check_contracts([&endpoint], None).is_err());
+        }
     }
 }
 

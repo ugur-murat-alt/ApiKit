@@ -1,11 +1,12 @@
 use crate::trace_context::TraceContext;
+use pin_project_lite::pin_project;
 use std::{
-    future::{poll_fn, Future},
-    pin::pin,
-    task::Poll,
+    future::Future,
+    pin::Pin,
+    task::{Context, Poll},
 };
-use tokio::time::Instant;
-use tokio_util::sync::CancellationToken;
+use tokio::time::{Instant, Sleep};
+use tokio_util::sync::{CancellationToken, WaitForCancellationFuture};
 
 /// A caller-owned absolute deadline and cooperative cancellation signal.
 /// No new task or renewed timeout is created when a child operation starts.
@@ -66,40 +67,136 @@ impl OperationContext {
         }
     }
 
-    pub async fn run<T>(&self, future: impl Future<Output = T>) -> Result<T, OperationError> {
-        // Local providers and already-ready operations need no timer or
-        // cancellation waiter. Poll once under the same budget, then perform
-        // the ordinary completion check before exposing even an immediate
-        // result. Keep the future pinned if it needs to wait: neither this
-        // probe nor the slow path restarts the operation or renews its deadline.
-        let mut future = pin!(future);
+    pub fn run<'a, T>(
+        &'a self,
+        future: impl Future<Output = T> + 'a,
+    ) -> impl Future<Output = Result<T, OperationError>> + 'a {
+        OperationFuture {
+            context: self,
+            future: Some(future),
+            waiters: OperationWaiters {
+                cancelled: None,
+                deadline: None,
+            },
+        }
+    }
+}
+
+pin_project! {
+    // Keep the operation in one pinned slot. An async wrapper that moves an
+    // already captured operation into pin! retains space for both copies of
+    // its state, including every nested request/adapter future.
+    struct OperationFuture<'a, F> {
+        context: &'a OperationContext,
+        #[pin]
+        future: Option<F>,
+        #[pin]
+        waiters: OperationWaiters<'a>,
+    }
+}
+
+pin_project! {
+    // Native waiter bookkeeping is independent of the producer's future type.
+    // Keep its pinned storage inline while sharing the pending path's code.
+    struct OperationWaiters<'a> {
+        #[pin]
+        cancelled: Option<WaitForCancellationFuture<'a>>,
+        #[pin]
+        deadline: Option<Sleep>,
+    }
+}
+
+impl<'a> OperationWaiters<'a> {
+    #[inline]
+    fn registered(&self) -> bool {
+        self.cancelled.is_some()
+    }
+
+    #[inline(never)]
+    fn poll_before_operation(
+        self: Pin<&mut Self>,
+        context: &'a OperationContext,
+        cx: &mut Context<'_>,
+    ) -> Poll<Result<(), OperationError>> {
+        let mut this = self.project();
+        if this.cancelled.is_none() {
+            // A pending first poll may itself cancel or exhaust the budget.
+            context.check()?;
+            this.cancelled.set(Some(context.cancellation.cancelled()));
+            this.deadline
+                .set(Some(tokio::time::sleep_until(context.deadline)));
+        }
+        // Preserve biased cancellation, deadline, then operation polling.
+        // Both native waiters are created only for a pending operation.
+        drop(std::task::ready!(tokio::task::coop::poll_proceed(cx)));
+        if this
+            .cancelled
+            .as_mut()
+            .as_pin_mut()
+            .unwrap()
+            .poll(cx)
+            .is_ready()
         {
-            // Do not retain Poll<T> across the slow-path await: the output need
-            // not be Send or Sync for the operation future to be Send or Sync.
-            let first = poll_fn(|cx| {
-                self.check()?;
-                // Respect the native select! cooperative boundary. Restore its
-                // temporary charge before polling the operation, so this check
-                // cannot reset any budget consumed by the operation itself.
+            return Poll::Ready(Err(OperationError::Cancelled));
+        }
+        if this
+            .deadline
+            .as_mut()
+            .as_pin_mut()
+            .unwrap()
+            .poll(cx)
+            .is_ready()
+        {
+            return Poll::Ready(Err(OperationError::Deadline));
+        }
+        Poll::Ready(Ok(()))
+    }
+
+    #[inline(never)]
+    fn clear(self: Pin<&mut Self>) {
+        let mut this = self.project();
+        this.cancelled.set(None);
+        this.deadline.set(None);
+    }
+}
+
+impl<F: Future> Future for OperationFuture<'_, F> {
+    type Output = Result<F::Output, OperationError>;
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        let mut this = self.project();
+        assert!(this.future.is_some(), "operation polled after completion");
+        let result = (|| {
+            if !this.waiters.as_ref().registered() {
+                this.context.check()?;
+                // Match select!'s cooperative boundary without retaining a
+                // charge across the operation's own cooperative work.
                 drop(std::task::ready!(tokio::task::coop::poll_proceed(cx)));
-                Poll::Ready(Ok(future.as_mut().poll(cx)))
-            })
-            .await?;
-            if let Poll::Ready(result) = first {
-                self.check()?;
-                return Ok(result);
+                if let Poll::Ready(output) = this.future.as_mut().as_pin_mut().unwrap().poll(cx) {
+                    this.context.check()?;
+                    return Poll::Ready(Ok(output));
+                }
+            }
+            std::task::ready!(this
+                .waiters
+                .as_mut()
+                .poll_before_operation(this.context, cx))?;
+            match this.future.as_mut().as_pin_mut().unwrap().poll(cx) {
+                Poll::Ready(output) => {
+                    this.context.check()?;
+                    Poll::Ready(Ok(output))
+                }
+                Poll::Pending => Poll::Pending,
+            }
+        })();
+        if result.is_ready() {
+            // Drop the producer and unregister waiters before publishing a
+            // terminal result, even if the caller retains the completed future.
+            this.future.set(None);
+            if this.waiters.as_ref().registered() {
+                this.waiters.clear();
             }
         }
-        // A first poll may itself cancel the operation or consume its budget.
-        self.check()?;
-        tokio::select! {
-            biased;
-            _ = self.cancellation.cancelled() => Err(OperationError::Cancelled),
-            _ = tokio::time::sleep_until(self.deadline) => Err(OperationError::Deadline),
-            result = future.as_mut() => {
-                self.check()?;
-                Ok(result)
-            }
-        }
+        result
     }
 }
