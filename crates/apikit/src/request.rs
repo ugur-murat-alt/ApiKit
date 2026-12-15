@@ -187,7 +187,11 @@ where
         let replacement = self.inner.clone();
         let ready = std::mem::replace(&mut self.inner, replacement);
         let runtime = self.runtime.clone();
-        Box::pin(manage(runtime, request, NativeDispatch(ready)))
+        let limit = Some(runtime.limits.max_body_bytes);
+        // Tonic owns per-message limits for streaming RPCs.
+        #[cfg(feature = "grpc")]
+        let limit = limit.filter(|_| runtime.grpc.is_none());
+        Box::pin(manage(runtime, request, NativeDispatch { ready, limit }))
     }
 }
 
@@ -197,7 +201,27 @@ pub(crate) trait Dispatch: Send {
     fn run(self, request: Request) -> impl Future<Output = Response> + Send;
 }
 
-struct NativeDispatch<S>(S);
+struct NativeDispatch<S> {
+    ready: S,
+    limit: Option<usize>,
+}
+
+// Apply the native frame limiter only in the inbound direction. Running this
+// at dispatch keeps auth, admission and traffic replay ahead of extraction.
+// An empty body still needs its declared length checked.
+fn limit_request(request: Request, max: usize) -> Option<Request> {
+    let declared = request
+        .headers()
+        .get(header::CONTENT_LENGTH)
+        .and_then(|value| value.to_str().ok()?.parse::<usize>().ok());
+    if declared.is_some_and(|length| length > max) {
+        return None;
+    }
+    if request.body().is_end_stream() {
+        return Some(request);
+    }
+    Some(request.map(|body| Body::new(http_body_util::Limited::new(body, declared.unwrap_or(max)))))
+}
 
 impl<S> Dispatch for NativeDispatch<S>
 where
@@ -206,7 +230,14 @@ where
     S::Future: Send,
 {
     async fn run(mut self, request: Request) -> Response {
-        match self.0.call(request).await {
+        let request = match self.limit {
+            Some(max) => match limit_request(request, max) {
+                Some(request) => request,
+                None => return StatusCode::PAYLOAD_TOO_LARGE.into_response(),
+            },
+            None => request,
+        };
+        match self.ready.call(request).await {
             Ok(response) => response.into_response(),
             Err(error) => match error {},
         }

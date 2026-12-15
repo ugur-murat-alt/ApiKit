@@ -95,9 +95,10 @@ def process_usage(pid):
     return {"cpu_seconds": cpu, "rss_bytes": rss, "lifetime_peak_rss_bytes": peak}
 
 
-def memory_map_summary(contents):
+def memory_map_summary(contents, executable=None):
     """Account owned-process RSS by mapping class, not guessed Rust objects."""
     classes, current = {}, None
+    executable_rss = {"image": 0, "other_files": 0}
     fields = {"Rss", "Pss", "Private_Clean", "Private_Dirty", "Anonymous"}
     for line in contents.splitlines():
         match = re.match(r"^[0-9a-f]+-[0-9a-f]+\s+(\S+)\s+\S+\s+\S+\s+\S+\s*(.*)$", line)
@@ -117,14 +118,23 @@ def memory_map_summary(contents):
         elif current is not None:
             parts = line.split()
             if len(parts) == 3 and parts[0].rstrip(":") in fields and parts[2] == "kB":
-                classes[current][parts[0].rstrip(":")] += int(parts[1]) * 1024
-    return {"classes_bytes": classes,
-            "totals_bytes": {key: sum(row[key] for row in classes.values()) for key in fields}}
+                key, size = parts[0].rstrip(":"), int(parts[1]) * 1024
+                classes[current][key] += size
+                if key == "Rss" and current == "file_executable" and executable is not None:
+                    executable_rss["image" if name == executable else "other_files"] += size
+    result = {"classes_bytes": classes,
+              "totals_bytes": {key: sum(row[key] for row in classes.values()) for key in fields}}
+    if executable is not None:
+        result["executable_rss_bytes"] = executable_rss
+    return result
 
 
 def process_memory(pid):
     try:
-        result = memory_map_summary(Path(f"/proc/{pid}/smaps").read_text())
+        executable = None
+        with contextlib.suppress(OSError):
+            executable = os.readlink(f"/proc/{pid}/exe")
+        result = memory_map_summary(Path(f"/proc/{pid}/smaps").read_text(), executable)
         result["scope"] = "mapping RSS/PSS snapshot outside timed work; anonymous includes allocator arenas and unnamed thread stacks; not per-Rust-object attribution"
         return result
     except OSError as error:

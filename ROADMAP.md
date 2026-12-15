@@ -61,16 +61,72 @@ All nine local allocation-count comparisons meet the primary and advanced
 ceilings; this does not certify RSS, CPU or latency. Historical Outbox duration
 causality and the broader Q1 acceptance remain open.
 
-### Runtime follow-up to the integration candidate
+### Q1 and E2 after PR #50
 
-[Combined measurements and follow-up](docs/INTEGRATION-PRS-47-48-49.md#current-verification-and-remaining-targets)
-separate the 5924e53 baseline from subsequent work. Preserve E1's measured
-21.59% source reduction (20.69% including configuration) and the Q1 allocation
-savings. The next runtime priorities are public and enabled-unused RSS, HTTP
-allocation count and known 64 KiB transfer cost. The Outbox comparison now
-distinguishes unselected forwarding declarations from workload changes.
-Duration acceptance still needs stable paired evidence. E1 embedded RSS and
-independent human/agent productivity remain open.
+Main `029b440` includes the [integration and previous measurements](docs/INTEGRATION-PRS-47-48-49.md).
+The inbound-only limit change uses the same native frame limiter without
+wrapping each response. The hard limit also applies when a handler accepts
+the raw body. Tonic retains per-message accounting.
+
+Linux x86-64, Rust 1.95.0, release, matched fixtures on shared loopback.
+Six balanced trials per variant at 128/256 completed requests (DHAT).
+Figures are median allocations per request.
+
+| Path | Direct Axum | Main | Candidate |
+| --- | ---: | ---: | ---: |
+| /plaintext | 42.00 | 35.00 | 33.00 |
+| /echo | 57.11 | 50.01 | 49.01 |
+
+Plaintext bytes fell from 14,167 to 14,151 versus 11,901 for Axum.
+Separately, the 64 KiB E2 diagnostic measured 43 unknown download and
+45.03 upload allocations versus native 25 and 26.05. Both miss the 15%
+overhead limit. Known-length transfer recovery remains open.
+
+Public HTTP peak RSS was 27.41–33.56% above Axum across five scenarios
+(six trials, 250 ms warmup, 750 ms measurement). Every paired RSS interval
+against main included zero. Across 30 post-load samples per variant, median
+executable mapping RSS was 2,420 KiB versus 1,632 KiB for Axum, while both
+heap medians were 180 KiB. Prioritize mapping attribution alongside unused
+feature and E1 embedded costs. Shared-host timing overlapped other work.
+The initial 32-resource throughput delta against main was −10.08%. A separate
+six-trial follow-up with disjoint CPU sets (350 ms warmup, 1.5 s measurement)
+gave −8.56% [−18.72,+13.79] against main and +5.70% [−14.97,+23.23]
+against Axum. Both 95% intervals cross the primary loss threshold. Keep
+throughput acceptance open and retain the two cohorts separately.
+
+### Q1 startup and executable residency follow-up
+
+The next cohort compares direct Axum, the incoming-body change at `8b13fa0`
+and the shared startup/cleanup implementation. Linux x86-64, Rust 1.95.0,
+release, separate CPU sets (server 0–1, client 2–3), 350 ms warmup, 1.5 s
+measurement, six balanced trials per variant. All 90 runs completed with
+8,006,285 successful requests and zero request failures. Values are medians
+of paired changes in sampled peak process RSS with 95% intervals.
+
+| Path | vs 8b13fa0 | vs Axum |
+| --- | ---: | ---: |
+| /plaintext | −5.97% [−7.88, −3.23] | +23.21% [+20.36, +24.10] |
+| /json | −6.60% [−8.13, −2.37] | +21.34% [+18.47, +24.73] |
+| /echo | −4.45% [−6.35, −0.92] | +24.74% [+21.19, +29.31] |
+| /resources, 0 | −5.28% [−6.32, −3.93] | +23.65% [+22.62, +26.15] |
+| /resources, 32 | −4.00% [−5.22, −1.56] | +24.44% [+23.46, +27.43] |
+
+Post-load medians across 30 runs per variant show executable server pages
+falling from 1,860 to 1,688 KiB (Axum 1,076), other executable files stable
+at 560 KiB (Axum 556), named stack 68 to 36 KiB, allocator heap unchanged
+at 180 KiB. These are snapshots, not a decomposition of sampled peaks.
+Stripped size fell from 2,734,168 to 2,503,168 bytes. A single no-request
+DHAT process run per configuration showed cumulative bytes allocated
+increasing from 110,885 to 116,800 without resources and 266,350 to 273,609
+with 32 resources. The startup box is allocated once per build.
+
+All five RSS medians still exceed 20% over Axum. Timing intervals remain
+too wide for general acceptance. With zero resources, /resources P99 rose
+16.55% [+1.27, +54.85] versus 8b13fa0 and 10.32% [−14.90, +22.93] versus Axum.
+A separate 12-pair recheck (3 s measurement, same CPU placement) versus
+8b13fa0 gave P99 +4.97% [−9.02, +11.83], throughput +0.62% [−1.61, +6.11],
+CPU/request −4.65% [−8.37, +3.34] and RSS −5.09% [−6.18, −4.71].
+Keep both cohorts separate. The recheck has no direct Axum comparison.
 
 ## E1 reference candidate status
 

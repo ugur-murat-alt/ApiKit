@@ -23,7 +23,7 @@ use axum::{
 };
 use serde_json::json;
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{HashMap, HashSet},
     future::Future,
     net::SocketAddr,
     sync::{Arc, Mutex},
@@ -33,7 +33,6 @@ use thiserror::Error;
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 use tower::ServiceBuilder;
-use tower_http::limit::RequestBodyLimitLayer;
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -1963,7 +1962,7 @@ impl Api {
         if self.name.trim().is_empty() || self.version.trim().is_empty() {
             return Err(AppError::Invalid("empty API name or version".into()));
         }
-        let mut profiles = BTreeMap::new();
+        let mut profiles = HashMap::new();
         for (name, profile) in &self.policies {
             if name.trim().is_empty() || profiles.insert(name.as_str(), profile).is_some() {
                 return Err(AppError::Invalid("empty or duplicate policy name".into()));
@@ -1971,7 +1970,7 @@ impl Api {
             profile.check(&self.config)?;
         }
         let mut pairs = HashSet::new();
-        let mut shapes = BTreeMap::new();
+        let mut shapes = HashMap::new();
         for route in &self.routes {
             let e = &route.endpoint;
             #[cfg(feature = "byte-streams")]
@@ -2304,6 +2303,20 @@ impl Api {
     }
 
     pub async fn build(self) -> Result<RunningApi, AppError> {
+        self.startup().await
+    }
+
+    // Keep the large setup future in this crate. Returning it inline duplicates
+    // its state machine in downstream executor paths. Only startup pays for
+    // this box, and dropping it still cancels the original build directly.
+    #[inline(never)]
+    fn startup(
+        self,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<RunningApi, AppError>> + Send>> {
+        Box::pin(self.build_inner())
+    }
+
+    async fn build_inner(self) -> Result<RunningApi, AppError> {
         #[cfg(feature = "schema-validation")]
         let mut prepared_validation = Vec::new();
         self.check_inner(
@@ -2320,7 +2333,7 @@ impl Api {
         let default_limits = resolve_limits(&self.config, None, RequestLimits::default())?;
         let control = RequestControl::new(self.config.max_concurrent_requests);
         let permits = control.permits.clone();
-        let profiles: BTreeMap<_, _> = self
+        let profiles: HashMap<_, _> = self
             .policies
             .into_iter()
             .map(|(name, profile)| {
@@ -2741,13 +2754,11 @@ impl Api {
             }), ready_runtime))
             .fallback(error_fallback(not_found).layer(ServiceBuilder::new()
                 .layer(request::RequestLayer::new(not_found_runtime))
-                .layer(RequestBodyLimitLayer::new(self.config.max_body_bytes))
                 .layer(DefaultBodyLimit::max(self.config.max_body_bytes))))
             // Set after every method has been registered/merged. Axum retains
             // native Allow and HEAD semantics outside our managed fallback.
             .method_not_allowed_fallback(error_fallback(method_not_allowed).layer(ServiceBuilder::new()
                 .layer(request::RequestLayer::new(method_runtime))
-                .layer(RequestBodyLimitLayer::new(self.config.max_body_bytes))
                 .layer(DefaultBodyLimit::max(self.config.max_body_bytes))));
         let mut router: Router = router.with_state(state);
         if let Some((cors_layer, apply)) = cors_layer {
@@ -2824,12 +2835,11 @@ fn managed_route(
         router
     };
     let max_body_bytes = runtime.limits.max_body_bytes;
-    // One Axum route boundary retains native Tower layer types and their body
-    // limits. The coordinator remains outside extraction and body-limit errors.
+    // The coordinator limits the native body before dispatch. Keep Axum's
+    // extractor policy for consumers using RequestExt or buffered extractors.
     router.route_layer(
         ServiceBuilder::new()
             .layer(request::RequestLayer::new(runtime))
-            .layer(RequestBodyLimitLayer::new(max_body_bytes))
             .layer(DefaultBodyLimit::max(max_body_bytes)),
     )
 }
@@ -2880,6 +2890,8 @@ struct OwnedResources {
     outbox: Option<crate::outbox::OutboxHandle>,
 }
 
+type CleanupSender = tokio::sync::oneshot::Sender<Result<Vec<StopFailure>, AppError>>;
+
 impl OwnedResources {
     fn new(
         resources: RunningResources,
@@ -2907,6 +2919,19 @@ impl OwnedResources {
     }
 
     async fn shutdown(mut self) -> Result<Vec<StopFailure>, AppError> {
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        self.begin_cleanup(Some(sender));
+        receiver
+            .await
+            .map_err(|_| std::io::Error::other("resource cleanup coordinator unavailable"))?
+    }
+
+    // Both explicit shutdown and Drop transfer ownership exactly once.
+    #[inline(never)]
+    fn begin_cleanup(&mut self, sender: Option<CleanupSender>) {
+        let Some(resources) = self.resources.take() else {
+            return;
+        };
         #[cfg(feature = "outbox")]
         if let Some(outbox) = &self.outbox {
             outbox.close();
@@ -2916,26 +2941,16 @@ impl OwnedResources {
             jobs.close();
         }
         self.tasks.close_admission();
-        let resources = self.resources.take().expect("running API owns resources");
-        let tasks = self.tasks.clone();
-        let control = self.control.clone();
-        let lifecycle = self.lifecycle.clone();
-        #[cfg(feature = "events")]
-        let events = self.events.take();
-        let (sender, receiver) = tokio::sync::oneshot::channel();
-        // The coordinator retains task/resource cleanup even if its waiter drops.
+        // The coordinator retains cleanup even if the shutdown waiter drops.
         drop(self.runtime.spawn(cleanup_worker(
             resources,
-            tasks,
-            control,
-            lifecycle,
+            self.tasks.clone(),
+            self.control.clone(),
+            self.lifecycle.clone(),
             #[cfg(feature = "events")]
-            events,
-            Some(sender),
+            self.events.take(),
+            sender,
         )));
-        receiver
-            .await
-            .map_err(|_| std::io::Error::other("resource cleanup coordinator unavailable"))?
     }
 }
 
@@ -2948,7 +2963,7 @@ async fn cleanup_worker(
     control: RequestControl,
     lifecycle: LifecycleConfig,
     #[cfg(feature = "events")] events: Option<crate::events::LocalEventBus>,
-    sender: Option<tokio::sync::oneshot::Sender<Result<Vec<StopFailure>, AppError>>>,
+    sender: Option<CleanupSender>,
 ) {
     let result = cleanup_owned(
         resources,
@@ -3038,27 +3053,7 @@ async fn cleanup_owned(
 
 impl Drop for OwnedResources {
     fn drop(&mut self) {
-        if let Some(resources) = self.resources.take() {
-            #[cfg(feature = "jobs")]
-            if let Some(jobs) = &self.jobs {
-                jobs.close();
-            }
-            self.tasks.close_admission();
-            let tasks = self.tasks.clone();
-            let control = self.control.clone();
-            let lifecycle = self.lifecycle.clone();
-            #[cfg(feature = "events")]
-            let events = self.events.take();
-            drop(self.runtime.spawn(cleanup_worker(
-                resources,
-                tasks,
-                control,
-                lifecycle,
-                #[cfg(feature = "events")]
-                events,
-                None,
-            )));
-        }
+        self.begin_cleanup(None);
     }
 }
 

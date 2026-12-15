@@ -241,6 +241,36 @@ async fn build_and_status_are_inert_and_activation_is_owned_and_explicit() {
 }
 
 #[tokio::test]
+async fn dropping_api_closes_retained_outbox_before_returning() {
+    let store = Store::queued();
+    let running = Api::new("outbox-drop")
+        .resource_key(&STORE, store.clone())
+        .outbox(
+            Outbox::new(&STORE, policy())
+                .destination("sink", Arc::new(Complete(Arc::new(AtomicUsize::new(0)))))
+                .unwrap(),
+        )
+        .build()
+        .await
+        .unwrap();
+    let handle = running.outbox().unwrap().clone();
+    assert!(!handle.snapshot().closed);
+    drop(running);
+    assert!(handle.snapshot().closed);
+    assert_eq!(
+        handle.status(&operation(), 10).await.unwrap_err(),
+        OutboxError::Closed
+    );
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        while !store.stopped.load(Ordering::SeqCst) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
 async fn partial_task_admission_closes_all_workers_before_any_claim() {
     let store = Store::queued();
     let delivered = Arc::new(AtomicUsize::new(0));
