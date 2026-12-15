@@ -11,7 +11,7 @@ apikit-core.workspace = true
 async-trait.workspace = true
 axum.workspace = true
 http-body = "1"
-http-body-util = { workspace = true, optional = true }
+http-body-util.workspace = true
 pin-project-lite.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
@@ -27,7 +27,7 @@ httpdate = "1.0.3"
 
 [features]
 default = []
-byte-streams = ["dep:http-body-util"]
+byte-streams = []
 object-storage = ["dep:futures-util", "tokio/io-util"]
 object-storage-s3 = ["object-storage", "dep:opendal-core", "dep:opendal-service-s3", "dep:opendal-http-transport-reqwest", "dep:reqsign-core", "dep:reqsign-aws-v4", "dep:reqwest013", "dep:rustls", "dep:webpki-roots"]
 

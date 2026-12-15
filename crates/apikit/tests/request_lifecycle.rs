@@ -554,3 +554,72 @@ async fn routes_head_health_and_fallbacks_each_run_one_lifecycle() {
     drop(router);
     running.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn native_body_limit_checks_empty_declarations_and_fragmented_input_only() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let seen = calls.clone();
+    let running = Api::new("native-bounds")
+        .config(Config {
+            max_body_bytes: 4,
+            ..Config::default()
+        })
+        .route(
+            Endpoint::new(HttpMethod::Post, "/payload", Access::Public, 200),
+            move |body: Body| {
+                seen.fetch_add(1, Ordering::SeqCst);
+                async move {
+                    // Deliberately omit a buffered extractor and its own small limit.
+                    match to_bytes(body, usize::MAX).await {
+                        Ok(_) => "response larger than four bytes".into_response(),
+                        Err(_) => StatusCode::PAYLOAD_TOO_LARGE.into_response(),
+                    }
+                }
+            },
+        )
+        .build()
+        .await
+        .unwrap();
+    let router = running.router();
+    let mut empty = request("POST", "/payload");
+    empty
+        .headers_mut()
+        .insert("content-length", "5".parse().unwrap());
+    assert_problem(
+        send(&router, empty).await,
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "payload_too_large",
+    )
+    .await;
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+
+    for (declared, tail, accepted) in [
+        (None, "cd", true),
+        (None, "cde", false),
+        (Some("3"), "cd", false),
+        (Some("4"), "cd", true),
+    ] {
+        let mut input = request("POST", "/payload");
+        if let Some(value) = declared {
+            input
+                .headers_mut()
+                .insert("content-length", value.parse().unwrap());
+        }
+        *input.body_mut() = Body::from_stream(futures_util::stream::iter(
+            ["ab", tail].map(Ok::<_, std::convert::Infallible>),
+        ));
+        let response = send(&router, input).await;
+        if accepted {
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(
+                to_bytes(response.into_body(), 64).await.unwrap(),
+                "response larger than four bytes"
+            );
+        } else {
+            assert_problem(response, StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large").await;
+        }
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 4);
+    drop(router);
+    running.shutdown().await.unwrap();
+}

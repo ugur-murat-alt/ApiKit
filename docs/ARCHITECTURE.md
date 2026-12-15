@@ -202,8 +202,11 @@ after scoped waits, request validation and outgoing response validation.
 [ADR 0029](adr/0029-runtime-cost-followup.md) composes that coordinator through a
 native Tower `RequestLayer` and one `ServiceBuilder` application per method or
 fallback. Readiness belongs to the same inner service passed into dispatch.
-The order remains coordinator, hard body limit, extractor default limit and
-handler; gRPC retains native message limits. A concrete private continuation
+The coordinator checks declared lengths at native dispatch, before extraction.
+For nonempty or pending HTTP bodies, `http_body_util::Limited` bounds the
+cumulative frame bytes by the smaller of the route and declared lengths.
+Axum's extractor limit remains in place. No inbound limit wrapper is carried
+on successful responses. Tonic retains its native per-message limits. A concrete private continuation
 also serves cache/idempotency miss paths, with the same pre-dispatch identity
 checks. The outer request future remains boxed. Response-body ownership and
 interruption semantics above are unchanged.
@@ -220,7 +223,7 @@ unfavorable or inconclusive results, remain separate measurement evidence.
 | Context and policy | Generate a request ID and use the selected method's prevalidated limits. HEAD uses the GET declaration. A missing policy is rejected during configuration, never treated as implicit public access. |
 | Admission | Try global, shared-profile and explicit endpoint permits in that order. Reject immediately with 503 when a scope is full; previously acquired permits are released. There is no pending queue. |
 | Authorization | Evaluate the declared access before extraction/handler execution. Protected routes require an authenticator or legacy authorizer at configuration time. The verified path establishes PrincipalContext, evaluates declared permissions and typed policy, then optionally invokes the compatible authorizer; errors deny the request. |
-| Body and handler | Reuse Tower request-body limits and Axum extractors. Authorization, reading, validation and handler execution consume the same absolute deadline. |
+| Body and handler | Use the native HTTP frame limit and Axum extractors. Authorization, reading, validation and handler execution consume the same absolute deadline. |
 | Completion | Normalize/correlate headers, then transfer guards and permits to the response body. EOF, body failure, cancellation, deadline or body drop records one terminal outcome and releases capacity; trailers and backpressure are preserved. |
 
 The absolute deadline starts when the managed middleware receives the routed request, not when a socket first accepts bytes. The effective duration is selected before authorization; moving to a later stage never renews it. `RequestContext` retains its public `id`/`deadline` fields and `remaining()` method. `RequestContext::run(&cancellation, future)` lets app-owned dependency work observe that same deadline and a separate `RequestCancellation` extension. A trusted in-process context may shorten the deadline, and a supplied cancellation parent is linked through a child token. Completion of the child does not cancel the parent. HTTP request headers cannot supply or widen these trusted controls.

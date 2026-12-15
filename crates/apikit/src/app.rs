@@ -33,7 +33,6 @@ use thiserror::Error;
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 use tower::ServiceBuilder;
-use tower_http::limit::RequestBodyLimitLayer;
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -2741,13 +2740,11 @@ impl Api {
             }), ready_runtime))
             .fallback(error_fallback(not_found).layer(ServiceBuilder::new()
                 .layer(request::RequestLayer::new(not_found_runtime))
-                .layer(RequestBodyLimitLayer::new(self.config.max_body_bytes))
                 .layer(DefaultBodyLimit::max(self.config.max_body_bytes))))
             // Set after every method has been registered/merged. Axum retains
             // native Allow and HEAD semantics outside our managed fallback.
             .method_not_allowed_fallback(error_fallback(method_not_allowed).layer(ServiceBuilder::new()
                 .layer(request::RequestLayer::new(method_runtime))
-                .layer(RequestBodyLimitLayer::new(self.config.max_body_bytes))
                 .layer(DefaultBodyLimit::max(self.config.max_body_bytes))));
         let mut router: Router = router.with_state(state);
         if let Some((cors_layer, apply)) = cors_layer {
@@ -2824,12 +2821,11 @@ fn managed_route(
         router
     };
     let max_body_bytes = runtime.limits.max_body_bytes;
-    // One Axum route boundary retains native Tower layer types and their body
-    // limits. The coordinator remains outside extraction and body-limit errors.
+    // The coordinator limits the native body before dispatch. Keep Axum's
+    // extractor policy for consumers using RequestExt or buffered extractors.
     router.route_layer(
         ServiceBuilder::new()
             .layer(request::RequestLayer::new(runtime))
-            .layer(RequestBodyLimitLayer::new(max_body_bytes))
             .layer(DefaultBodyLimit::max(max_body_bytes)),
     )
 }

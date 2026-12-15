@@ -164,6 +164,7 @@ dependencies = [
  "base64 0.22.1",
  "futures-util",
  "http-body",
+ "http-body-util",
  "httpdate",
  "huskarl",
  "huskarl-crypto-native",

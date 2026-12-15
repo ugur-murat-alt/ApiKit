@@ -215,7 +215,9 @@ dependency pins and CLI report v1 are unchanged. Execution is recorded in
 
 ## Runtime cost follow-up after PR #34 (ADR 0029)
 
-Managed requests use one native Tower coordinator/body-limit composition.
+The Tower request coordinator limits inbound HTTP frames at dispatch, including
+native consumers that bypass buffered extractors. The optional `byte-streams`
+API shares the same `http-body-util` dependency already used by Axum.
 Private immutable application state and verified principals share their payload;
 public accessors and existing authorization/lifecycle behavior are retained.
 `TraceContext::traceparent_bytes` adds fixed-width output while preserving the

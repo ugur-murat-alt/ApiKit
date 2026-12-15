@@ -61,16 +61,38 @@ All nine local allocation-count comparisons meet the primary and advanced
 ceilings; this does not certify RSS, CPU or latency. Historical Outbox duration
 causality and the broader Q1 acceptance remain open.
 
-### Runtime follow-up to the integration candidate
+### Q1 and E2 after PR #50
 
-[Combined measurements and follow-up](docs/INTEGRATION-PRS-47-48-49.md#current-verification-and-remaining-targets)
-separate the 5924e53 baseline from subsequent work. Preserve E1's measured
-21.59% source reduction (20.69% including configuration) and the Q1 allocation
-savings. The next runtime priorities are public and enabled-unused RSS, HTTP
-allocation count and known 64 KiB transfer cost. The Outbox comparison now
-distinguishes unselected forwarding declarations from workload changes.
-Duration acceptance still needs stable paired evidence. E1 embedded RSS and
-independent human/agent productivity remain open.
+Main `029b440` includes the [integration and previous measurements](docs/INTEGRATION-PRS-47-48-49.md).
+The inbound-only limit change uses the same native frame limiter without
+wrapping each response. The hard limit also applies when a handler accepts
+the raw body. Tonic retains per-message accounting.
+
+Linux x86-64, Rust 1.95.0, release, matched fixtures on shared loopback.
+Six balanced trials per variant at 128/256 completed requests (DHAT).
+Figures are median allocations per request.
+
+| Path | Direct Axum | Main | Candidate |
+| --- | ---: | ---: | ---: |
+| /plaintext | 42.00 | 35.00 | 33.00 |
+| /echo | 57.11 | 50.01 | 49.01 |
+
+Plaintext bytes fell from 14,167 to 14,151 versus 11,901 for Axum.
+Separately, the 64 KiB E2 diagnostic measured 43 unknown download and
+45.03 upload allocations versus native 25 and 26.05. Both miss the 15%
+overhead limit. Known-length transfer recovery remains open.
+
+Public HTTP peak RSS was 27.41–33.56% above Axum across five scenarios
+(six trials, 250 ms warmup, 750 ms measurement). Every paired RSS interval
+against main included zero. Across 30 post-load samples per variant, median
+executable mapping RSS was 2,420 KiB versus 1,632 KiB for Axum, while both
+heap medians were 180 KiB. Prioritize mapping attribution alongside unused
+feature and E1 embedded costs. Shared-host timing overlapped other work.
+The initial 32-resource throughput delta against main was −10.08%. A separate
+six-trial follow-up with disjoint CPU sets (350 ms warmup, 1.5 s measurement)
+gave −8.56% [−18.72,+13.79] against main and +5.70% [−14.97,+23.23]
+against Axum. Both 95% intervals cross the primary loss threshold. Keep
+throughput acceptance open and retain the two cohorts separately.
 
 ## E1 reference candidate status
 
