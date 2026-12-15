@@ -100,11 +100,11 @@ pub(crate) struct ByteRouteRuntime {
 
 impl ByteRouteRuntime {
     pub(crate) fn admit(&self, request: &mut Request) -> ApiResult<ByteAdmission> {
-        let window = self.request.map_or(0, |limits| limits.max_buffer_bytes)
-            + self.response.map_or(0, |limits| limits.max_buffer_bytes);
-        let admission = self
-            .capacity
-            .admit(request.extensions().get::<PrincipalContext>(), window)?;
+        let admission = self.capacity.admit(
+            request.extensions().get::<PrincipalContext>(),
+            self.request.map_or(0, |limits| limits.max_buffer_bytes),
+            self.response.map_or(0, |limits| limits.max_buffer_bytes),
+        )?;
         if let Some(limits) = self.request {
             let expected_length = validate_upload_headers(request, limits.max_bytes)?;
             let operation = request
@@ -120,7 +120,7 @@ impl ByteRouteRuntime {
             let done = body.is_end_stream() && expected_length.is_none_or(|length| length == 0);
             *request.body_mut() = Body::new(BudgetedBody {
                 body,
-                budget: (!done).then(|| admission.buffer(limits)),
+                budget: (!done).then(|| admission.upload()),
                 limits,
                 received: 0,
                 permit: None,
@@ -174,7 +174,7 @@ impl ByteRouteRuntime {
             let done = body.is_end_stream();
             Body::new(BudgetedBody {
                 body,
-                budget: (!done).then(|| admission.buffer(limits)),
+                budget: (!done).then(|| admission.download()),
                 limits,
                 received: 0,
                 permit: None,

@@ -1,6 +1,6 @@
 # APIKit roadmap
 
-Updated: 2026-12-14. APIKit is comprehensive, modular Rust API infrastructure
+Updated: 2026-12-15. APIKit is comprehensive, modular Rust API infrastructure
 for humans and coding agents. The aim is less recurring application work,
 correct and discoverable behavior, broad useful API capabilities and low
 measured resource cost. Existing examples serve that goal; they are replaceable
@@ -60,6 +60,17 @@ with separate final-candidate measurements and retained rejected experiments.
 All nine local allocation-count comparisons meet the primary and advanced
 ceilings; this does not certify RSS, CPU or latency. Historical Outbox duration
 causality and the broader Q1 acceptance remain open.
+
+### Runtime follow-up to the integration candidate
+
+[Combined measurements and follow-up](docs/INTEGRATION-PRS-47-48-49.md#current-verification-and-remaining-targets)
+separate the 5924e53 baseline from subsequent work. Preserve E1's measured
+21.59% source reduction (20.69% including configuration) and the Q1 allocation
+savings. The next runtime priorities are public and enabled-unused RSS, HTTP
+allocation count and known 64 KiB transfer cost. The Outbox comparison now
+distinguishes unselected forwarding declarations from workload changes.
+Duration acceptance still needs stable paired evidence. E1 embedded RSS and
+independent human/agent productivity remain open.
 
 ## E1 reference candidate status
 

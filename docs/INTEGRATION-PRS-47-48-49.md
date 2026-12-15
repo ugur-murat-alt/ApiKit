@@ -97,7 +97,52 @@ reclassified as results of this integration.
 
 ## Current verification and remaining targets
 
-The current campaign is in progress. No unexecuted check or numerical target is
-accepted by this intermediate record. The final report will distinguish local
-source/functional checks, ordinary and instrumented measurements, current-head
-hosted CI, regressions and remaining product/production work.
+The [original candidate](https://github.com/ugur-murat-alt/ApiKit/pull/50)
+at `5924e53` passed six hosted workflows. E1 infrastructure fell 21.59%
+(20.69% with configuration). Deployment RSS was +19.25% with an interval
+crossing 20%, embedded +45.62%. Public RSS exceeded the limit in five cases.
+The shared 32-feature idle profile was +5.24% against main. Unknown 1 MiB
+download throughput was +481.9% against main, known 64 KiB was −13.3%.
+These observations apply to that revision only.
+
+### Follow-up diagnostics, 2026-12-15
+
+Linux x86-64, Rust 1.95.0, release builds. Baseline is 5924e53 unless specified.
+Raw profiles and process logs stay outside Git. Shared-host scheduling and
+overlapping build work limit timing conclusions. No production acceptance.
+
+* Startup checks borrow static paths, operation IDs and explicit parameters.
+  One scheme snapshot serves the validation pass. Conflicting OIDC discovery
+  URLs are still rejected without constructing OpenAPI JSON for every route.
+  DHAT start/listen/shutdown totals fell from 402 to 390 blocks with zero
+  fixture resources and 1,393 to 1,381 with 32, saving 196 bytes in each run.
+* Public HTTP, six balanced triples on five workloads, 150 ms warmup and
+  450 ms measurement. Peak sampled RSS paired medians were +30.08 to +32.66%
+  versus direct Axum. All candidate/baseline intervals included zero.
+  These directly built binaries lack the standard build.json provenance.
+  This is a diagnostic, not a product gate.
+* The shared byte window now owns both direction semaphores. Each retained
+  payload holds only its exact local credit plus the shared window. Single
+  DHAT slopes (128/256 transfers at 64 KiB) went from 46 to 45.03 blocks
+  for unknown downloads and 48.06 to 46.13 for uploads. Native was 25 and
+  26.02 respectively. Download bytes increased by about 28 per transfer,
+  upload bytes decreased by about 31. WS 4 KiB remained 3 versus native 4.
+  The HTTP count target is still missed.
+* Known 64 KiB downloads, 12 balanced triples of 2,048 completed transfers
+  per variant, concurrency four. Throughput change +6.23% [−27.09,+22.87]
+  against 5924e53 and −6.79% [−25.14,+7.40] against native (95% paired
+  bootstrap). Neither recovery nor target acceptance is established.
+* For module probes, rebuild both revisions with the same build_probe.py.
+  Full source hashes remain recorded. When they differ, only identical
+  selected module hashes from the same builder and matched Cargo settings
+  qualify. The builder validates the forwarding table and compiled feature
+  selection. It excludes only exact unselected one-to-one forwarding lines
+  from the second hash. Changed Rust, dependencies or active declarations
+  remain distinct. Historical builds without this evidence still require
+  exact source equality.
+* PostgreSQL 17.12 Outbox, main 048c72e versus 5924e53. The runner rejected
+  different Cargo job counts before any measurement. With equal settings,
+  12 pairs of 200 operations gave +6.51% [−10.85,+65.96] duration. A separate
+  CPU-affinity run on cores 0–3 with 12 pairs of 500 gave −0.12%
+  [−15.08,+5.98]. Both completed with durable outcomes and schema cleanup.
+  The two campaigns are not pooled. Neither establishes a speedup.

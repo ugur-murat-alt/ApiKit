@@ -1927,7 +1927,11 @@ impl Api {
         }
         if let Some(authenticator) = &self.authenticator {
             authenticator.check()?;
-            if !authenticator.security_scheme().valid() {
+        }
+        // Use the same validated scheme for each route and the contract pass.
+        let scheme = self.authenticator_scheme();
+        if let Some(actual) = &scheme {
+            if !actual.valid() {
                 return Err(AppError::Invalid(
                     "invalid authenticator security scheme".into(),
                 ));
@@ -1967,7 +1971,7 @@ impl Api {
             profile.check(&self.config)?;
         }
         let mut pairs = HashSet::new();
-        let mut shapes = BTreeMap::<String, String>::new();
+        let mut shapes = BTreeMap::new();
         for route in &self.routes {
             let e = &route.endpoint;
             #[cfg(feature = "byte-streams")]
@@ -2100,7 +2104,7 @@ impl Api {
             if matches!(e.path.as_str(), "/health/live" | "/health/ready") {
                 return Err(AppError::Invalid(format!("reserved route: {}", e.path)));
             }
-            if let Some(previous) = shapes.insert(shape, e.path.clone()) {
+            if let Some(previous) = shapes.insert(shape, e.path.as_str()) {
                 if previous != e.path {
                     return Err(AppError::Invalid(format!(
                         "conflicting route shapes: {previous} and {}",
@@ -2155,10 +2159,7 @@ impl Api {
                     "handler context requires an authenticator with request context".into(),
                 ));
             }
-            let cookie = matches!(
-                self.authenticator_scheme(),
-                Some(crate::SecurityScheme::Cookie { .. })
-            );
+            let cookie = matches!(scheme.as_ref(), Some(crate::SecurityScheme::Cookie { .. }));
             if e.contract.csrf_header.is_some()
                 && (e.access == Access::Public
                     || !cookie
@@ -2197,9 +2198,9 @@ impl Api {
                 ));
             }
             if e.access != Access::Public {
-                if let Some(actual) = self.authenticator_scheme() {
+                if let Some(actual) = scheme.as_ref() {
                     if let Some(scheme) = &e.contract.security {
-                        if !scheme.matches_runtime(&actual) {
+                        if !scheme.matches_runtime(actual) {
                             return Err(AppError::Invalid(
                                 "endpoint security scheme does not match its authenticator".into(),
                             ));
@@ -2248,7 +2249,7 @@ impl Api {
         #[cfg(feature = "grpc")]
         let http_routes = http_routes.filter(|route| route.grpc.is_none());
         let http_endpoints = http_routes.map(|route| &route.endpoint);
-        crate::contract::check_contracts(http_endpoints, self.authenticator_scheme().as_ref())?;
+        crate::contract::check_contracts(http_endpoints, scheme.as_ref())?;
         if self.path_versioning
             && self.routes.iter().any(|route| {
                 #[cfg(feature = "grpc")]

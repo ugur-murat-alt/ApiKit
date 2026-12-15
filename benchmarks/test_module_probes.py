@@ -8,6 +8,7 @@ import tempfile
 import time
 import unittest
 
+import build_probe
 import run_module_probes as probes
 
 
@@ -31,6 +32,51 @@ def completed_registry():
 
 
 class ModuleProbeTests(unittest.TestCase):
+    def test_selected_probe_still_binds_rust_dependencies_and_active_features(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            folder = root / "benchmarks/apikit"
+            folder.mkdir(parents=True)
+            manifest, code = folder / "Cargo.toml", folder / "probe.rs"
+            code.write_text("fn main() {}")
+            base = b'[dependencies]\na="1"\n[features]\nused = ["apikit/used"]\n'
+            unused = b'other = ["apikit/other"]\n'
+
+            def digest(data, selected=None):
+                manifest.write_bytes(data)
+                return build_probe.digest_paths(root, [manifest, code], module_features=selected)
+
+            original = digest(base, ["used"])
+            self.assertNotEqual(digest(base), digest(base + unused))
+            self.assertEqual(original, digest(base + unused, ["used"]))
+            for changed in (base.replace(b'"1"', b'"2"'), base.replace(b'apikit/used', b'apikit/other'),
+                            base + unused.replace(b'apikit/other', b'apikit/used')):
+                self.assertNotEqual(original, digest(changed, ["used"]))
+            code.write_text("fn main() { panic!() }")
+            self.assertNotEqual(original, digest(base, ["used"]))
+
+    def test_forwarding_exception_requires_verified_matching_module_inputs(self):
+        def variant(letter):
+            source = letter * 64
+            return {"probe_source_sha256": source, "build": {
+                "kind": "module", "probe_source_sha256": source, "builder_sha256": "a" * 64,
+                "selected_module_sha256": "b" * 64, "features": "jobs",
+                "cargo_artifact": {"features": ["jobs"]},
+                "guarded_inputs_sha256": {"benchmarks/Cargo.toml": "f" * 64}}}
+
+        variants = [variant("c"), variant("d")]
+        probes.check_probe_sources(variants, "outbox")
+        self.assertIn("source_comparison", variants[0])
+        with self.assertRaises(ValueError):
+            probes.check_probe_sources(variants, "grpc")
+        for key, value in (("selected_module_sha256", "e" * 64), ("builder_sha256", "e" * 64),
+                           ("guarded_inputs_sha256", {}), ("cargo_artifact", {"features": ["other"]}),
+                           ("selected_module_sha256", None)):
+            changed = copy.deepcopy(variants)
+            changed[1]["build"][key] = value
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                probes.check_probe_sources(changed, "outbox")
+
     def test_zero_cpu_ticks_remain_unresolved_and_positive_ticks_are_process_cost(self):
         spec, payload = completed_registry()
         row = probes.validate_result(payload, spec, 100)

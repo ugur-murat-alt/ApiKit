@@ -24,7 +24,9 @@ textual SSE and native gRPC retain their representations.
 
 The default-disabled `byte-streams` feature exposes `ByteUpload` / `ByteDownload`,
 known/unknown length, directional total/chunk/buffer limits and shared
-issuer-qualified tenant/global admission. With `websocket` it adds explicit
+issuer-qualified tenant/global admission. Upload and download retain independent
+semaphores in a single shared window. A retained slice holds byte capacity
+until the last view drops, independently of the request slot. With `websocket` it adds explicit
 opaque binary messages and connection/global/tenant byte limits. Discovery,
 OpenAPI binary metadata, bounded CLI fixtures and the real authorized Rust
 HTTP/1.1, HTTP/2 and WS reference client are implemented. Configuration rejects

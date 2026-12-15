@@ -1191,7 +1191,10 @@ pub(crate) fn check_contracts<'a>(
     authenticated_security: Option<&SecurityScheme>,
 ) -> Result<(), AppError> {
     let mut ids = BTreeSet::new();
-    let mut security_definitions = BTreeMap::new();
+    // The bearer definition is constant. Cookie and API key names are
+    // encoded in their keys, including header case folding. Only the shared
+    // oidcAuth key can represent two different definitions.
+    let mut oidc_url = None;
     for endpoint in endpoints {
         let contract = &endpoint.contract;
         if contract.has_byte_streams() {
@@ -1224,11 +1227,10 @@ pub(crate) fn check_contracts<'a>(
         let invalid =
             || AppError::Invalid(format!("invalid contract schema for {}", endpoint.path));
         if let Some(id) = &contract.operation_id {
-            if id.trim().is_empty() || !ids.insert(id.clone()) {
+            if id.trim().is_empty() || !ids.insert(id.as_str()) {
                 return Err(AppError::Invalid("empty or duplicate operation ID".into()));
             }
         }
-        let names: BTreeSet<_> = captures(&endpoint.path).collect();
         if contract.request_body_optional && contract.request_schema.is_none() {
             return Err(invalid());
         }
@@ -1298,14 +1300,26 @@ pub(crate) fn check_contracts<'a>(
             }
             policy.headers()?;
         }
-        let path_parameters = contract.resolved_path_parameters(&endpoint.path)?;
-        if path_parameters
-            .iter()
-            .any(|(name, schema)| !names.contains(name.as_str()) || !schema_shape(schema))
-            || contract
-                .request_schema
-                .as_ref()
-                .is_some_and(|v| !schema_shape(v))
+        if contract.path_schema.is_some() || !contract.path_parameters.is_empty() {
+            let resolved;
+            let parameters = if contract.path_schema.is_some() {
+                resolved = contract.resolved_path_parameters(&endpoint.path)?;
+                &resolved
+            } else {
+                &contract.path_parameters
+            };
+            let names: BTreeSet<_> = captures(&endpoint.path).collect();
+            if parameters
+                .iter()
+                .any(|(name, schema)| !names.contains(name.as_str()) || !schema_shape(schema))
+            {
+                return Err(invalid());
+            }
+        }
+        if contract
+            .request_schema
+            .as_ref()
+            .is_some_and(|v| !schema_shape(v))
             || contract
                 .response_schema
                 .as_ref()
@@ -1325,11 +1339,10 @@ pub(crate) fn check_contracts<'a>(
         if security.is_some_and(|scheme| endpoint.access == Access::Public || !scheme.valid()) {
             return Err(AppError::Invalid("invalid security declaration".into()));
         }
-        if let Some(scheme) = security {
-            let definition = scheme.definition();
-            if security_definitions
-                .insert(scheme.key(), definition.clone())
-                .is_some_and(|previous| previous != definition)
+        if let Some(SecurityScheme::OpenIdConnect { discovery_url }) = security {
+            if oidc_url
+                .replace(discovery_url)
+                .is_some_and(|previous| previous != discovery_url)
             {
                 return Err(AppError::Invalid(
                     "conflicting security declarations".into(),
@@ -1696,6 +1709,40 @@ impl Api {
 #[cfg(test)]
 mod response_schema_tests {
     use super::*;
+
+    #[test]
+    fn borrowed_contract_validation_preserves_security_collisions_and_path_checks() {
+        let mut first = Endpoint::new(
+            crate::HttpMethod::Get,
+            "/a/{id}",
+            Access::Authenticated,
+            200,
+        );
+        let mut second = Endpoint::new(crate::HttpMethod::Get, "/b", Access::Authenticated, 200);
+        let oidc = |url: &str| {
+            Some(SecurityScheme::OpenIdConnect {
+                discovery_url: url.into(),
+            })
+        };
+        first.contract.security = oidc("https://one.example/discovery");
+        second.contract.security = oidc("https://two.example/discovery");
+        assert!(check_contracts([&first, &second], None).is_err());
+        second.contract.security = first.contract.security.clone();
+        assert!(check_contracts([&first, &second], None).is_ok());
+        first.contract.security = Some(SecurityScheme::ApiKeyHeader {
+            name: "X-Key".into(),
+        });
+        second.contract.security = Some(SecurityScheme::ApiKeyHeader {
+            name: "x-key".into(),
+        });
+        first
+            .contract
+            .path_parameters
+            .insert("id".into(), json!({"type":"string"}));
+        assert!(check_contracts([&first, &second], None).is_ok());
+        second.contract.path_parameters = first.contract.path_parameters.clone();
+        assert!(check_contracts([&first, &second], None).is_err());
+    }
 
     #[test]
     fn problem_schemas_share_by_status_and_keep_the_serialized_contract() {

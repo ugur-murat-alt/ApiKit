@@ -99,7 +99,8 @@ impl ByteCapacity {
     pub(crate) fn admit(
         &self,
         principal: Option<&PrincipalContext>,
-        window_bytes: usize,
+        upload: usize,
+        download: usize,
     ) -> Result<ByteAdmission, ApiError> {
         let global_slot = self
             .slots
@@ -138,6 +139,7 @@ impl ByteCapacity {
             .clone()
             .try_acquire_owned()
             .map_err(|_| capacity_error())?;
+        let window_bytes = upload.checked_add(download).ok_or_else(capacity_error)?;
         let bytes = u32::try_from(window_bytes).map_err(|_| capacity_error())?;
         // Reserve both directional windows atomically from the caller's point
         // of view, before its handler can hold output while polling an upload.
@@ -161,6 +163,8 @@ impl ByteCapacity {
                 _global: global_bytes,
                 _tenant: tenant_bytes,
                 _scope: tenant,
+                upload: Semaphore::new(upload),
+                download: Semaphore::new(download),
             }),
         })
     }
@@ -176,59 +180,90 @@ pub(crate) struct ByteAdmission {
     window: Arc<BufferWindow>,
 }
 
-struct BufferWindow {
+pub(super) struct BufferWindow {
     _global: OwnedSemaphorePermit,
     _tenant: OwnedSemaphorePermit,
     _scope: Arc<TenantCapacity>,
+    upload: Semaphore,
+    download: Semaphore,
 }
 
 impl ByteAdmission {
-    pub(crate) fn buffer(&self, limits: ByteStreamContract) -> BufferBudget {
-        BufferBudget {
-            window: self.window.clone(),
-            local: Arc::new(Semaphore::new(limits.max_buffer_bytes)),
-        }
+    pub(super) fn upload(&self) -> BufferBudget {
+        BufferBudget::Upload(self.window.clone())
+    }
+
+    pub(super) fn download(&self) -> BufferBudget {
+        BufferBudget::Download(self.window.clone())
     }
 }
 
+// Both directional semaphores live in the one allocation already retained by
+// every payload. Only the admission owns transfer slots.
 #[derive(Clone)]
-pub(crate) struct BufferBudget {
-    window: Arc<BufferWindow>,
-    local: Arc<Semaphore>,
+pub(super) enum BufferBudget {
+    Upload(Arc<BufferWindow>),
+    Download(Arc<BufferWindow>),
 }
 
 impl BufferBudget {
-    pub(crate) fn try_reserve(&self, size: usize) -> Option<BytePermit> {
-        let count = u32::try_from(size).ok()?;
-        let local = self.local.clone().try_acquire_many_owned(count).ok()?;
-        Some(BytePermit {
-            permit: local,
-            _window: self.window.clone(),
-        })
+    fn local(&self) -> &Semaphore {
+        match self {
+            Self::Upload(window) => &window.upload,
+            Self::Download(window) => &window.download,
+        }
     }
 
-    pub(crate) async fn reserve(self, size: usize) -> Result<BytePermit, ()> {
+    pub(super) fn try_reserve(&self, size: usize) -> Option<BytePermit> {
+        let permit = self
+            .local()
+            .try_acquire_many(u32::try_from(size).ok()?)
+            .ok()?;
+        let owned = BytePermit {
+            budget: self.clone(),
+            reserved: size,
+        };
+        permit.forget();
+        Some(owned)
+    }
+
+    pub(super) async fn reserve(self, size: usize) -> Result<BytePermit, ()> {
         let count = u32::try_from(size).map_err(|_| ())?;
-        let local = self.local.acquire_many_owned(count).await.map_err(|_| ())?;
+        self.local()
+            .acquire_many(count)
+            .await
+            .map_err(|_| ())?
+            .forget();
         Ok(BytePermit {
-            permit: local,
-            _window: self.window,
+            budget: self,
+            reserved: size,
         })
     }
 }
 
-pub(crate) struct BytePermit {
-    permit: OwnedSemaphorePermit,
-    _window: Arc<BufferWindow>,
+// A borrowed Tokio permit cannot outlive the call. Transfer its exact count
+// to this non-cloneable owner before yielding or handing bytes to the caller.
+pub(super) struct BytePermit {
+    budget: BufferBudget,
+    reserved: usize,
+}
+
+impl Drop for BytePermit {
+    fn drop(&mut self) {
+        self.budget.local().add_permits(self.reserved);
+    }
 }
 
 impl BytePermit {
-    pub(crate) fn compact(mut self, bytes: Bytes) -> Bytes {
+    pub(super) fn compact(mut self, bytes: Bytes) -> Bytes {
         if bytes.is_empty() {
             return Bytes::new();
         }
-        let unused = self.permit.num_permits() - bytes.len();
-        drop(self.permit.split(unused));
+        let unused = self.reserved - bytes.len();
+        if unused != 0 {
+            self.reserved = bytes.len();
+            self.budget.local().add_permits(unused);
+        }
         // The native conversion reuses unique buffers and copies shared/owner
         // views as needed. Boxing removes spare capacity, including the prefix
         // of a consumed slice; returned clones/slices keep the full reservation.
@@ -286,12 +321,12 @@ mod tests {
         let first = principal("first");
         let second = principal("second");
         for _ in 0..3 {
-            let admission = capacity.admit(Some(&first), 4).unwrap();
-            assert!(capacity.admit(Some(&first), 4).is_err());
+            let admission = capacity.admit(Some(&first), 4, 0).unwrap();
+            assert!(capacity.admit(Some(&first), 4, 0).is_err());
             drop(admission);
         }
-        let admission = capacity.admit(Some(&first), 4).unwrap();
-        let buffer = admission.buffer(ByteStreamContract::new(4, 4, 4));
+        let admission = capacity.admit(Some(&first), 4, 0).unwrap();
+        let buffer = admission.upload();
         let bytes = buffer
             .try_reserve(4)
             .unwrap()
@@ -302,28 +337,61 @@ mod tests {
         drop(admission);
 
         // Payloads retain their byte window, but not their transfer slot.
-        let next = capacity.admit(Some(&first), 4).unwrap();
+        let next = capacity.admit(Some(&first), 4, 0).unwrap();
         // Global slots and bytes still have room; the sole tenant scope is live.
-        assert!(capacity.admit(Some(&second), 4).is_err());
+        assert!(capacity.admit(Some(&second), 4, 0).is_err());
         drop(next);
         drop(retained);
 
-        let other = capacity.admit(Some(&second), 4).unwrap();
-        assert!(capacity.admit(Some(&first), 4).is_err());
+        let other = capacity.admit(Some(&second), 4, 0).unwrap();
+        assert!(capacity.admit(Some(&first), 4, 0).is_err());
         drop(other);
-        drop(capacity.admit(Some(&first), 4).unwrap());
+        drop(capacity.admit(Some(&first), 4, 0).unwrap());
         // The unscoped public bucket has the same finite admission semantics.
-        let public = capacity.admit(None, 4).unwrap();
-        assert!(capacity.admit(Some(&first), 4).is_err());
+        let public = capacity.admit(None, 4, 0).unwrap();
+        assert!(capacity.admit(Some(&first), 4, 0).is_err());
         drop(public);
-        assert!(capacity.admit(Some(&first), 4).is_ok());
+        assert!(capacity.admit(Some(&first), 4, 0).is_ok());
+    }
+
+    #[tokio::test]
+    async fn duplex_windows_isolate_waiters_and_return_exact_credit() {
+        let capacity = capacity();
+        let admission = capacity.admit(None, 5, 3).unwrap();
+        let upload = admission.upload();
+        let download = admission.download();
+        let bytes = upload
+            .try_reserve(5)
+            .unwrap()
+            .compact(Bytes::from_static(b"abc"));
+        let tail = upload.try_reserve(2).unwrap();
+        assert!(upload.try_reserve(1).is_none());
+        let other = download.try_reserve(3).unwrap();
+        assert!(download.try_reserve(1).is_none());
+        {
+            let mut cancelled = std::pin::pin!(upload.clone().reserve(5));
+            assert!(futures_util::poll!(cancelled.as_mut()).is_pending());
+            drop(tail);
+        }
+        let partial = upload.try_reserve(2).unwrap();
+        drop(bytes);
+        let rest = futures_util::FutureExt::now_or_never(upload.clone().reserve(3))
+            .unwrap()
+            .unwrap();
+        assert!(upload.try_reserve(1).is_none());
+        drop((rest, partial));
+        let full = upload.try_reserve(5).unwrap();
+        assert!(upload.try_reserve(1).is_none());
+        assert!(download.try_reserve(1).is_none());
+        drop((full, other));
+        assert!(download.try_reserve(3).is_some());
     }
 
     #[test]
     fn compact_reuses_unique_buffer_and_charges_retained_slices() {
         let capacity = capacity();
-        let admission = capacity.admit(None, 4).unwrap();
-        let buffer = admission.buffer(ByteStreamContract::new(4, 4, 4));
+        let admission = capacity.admit(None, 4, 0).unwrap();
+        let buffer = admission.upload();
         let bytes = Bytes::from(Vec::from(&b"abcd"[..]).into_boxed_slice());
         let original = bytes.as_ptr();
         let bytes = buffer.try_reserve(4).unwrap().compact(bytes);
@@ -353,8 +421,8 @@ mod tests {
             }
         }
         let capacity = capacity();
-        let admission = capacity.admit(None, 4).unwrap();
-        let buffer = admission.buffer(ByteStreamContract::new(4, 4, 4));
+        let admission = capacity.admit(None, 4, 0).unwrap();
+        let buffer = admission.upload();
         let dropped = Arc::new(AtomicBool::new(false));
         let source = Bytes::from_owner(Observed {
             bytes: vec![0x5a; 64 * 1024],
