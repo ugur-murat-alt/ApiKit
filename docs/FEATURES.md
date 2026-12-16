@@ -38,12 +38,14 @@ textual SSE and native gRPC retain their representations.
 
 ## E2 managed byte and live data
 
-The default-disabled `byte-streams` feature exposes `ByteUpload` / `ByteDownload`,
+The default-disabled `byte-streams` feature exposes `ByteUpload`,
+`Api::route_upload` for synchronous slice consumers, `ByteDownload`,
 known/unknown length, directional total/chunk/buffer limits and shared
 issuer-qualified tenant/global admission. Upload and download retain independent
 semaphores in a single shared window. A retained slice holds byte capacity
 until the last view drops, independently of the request slot. With `websocket` it adds explicit
-opaque binary messages and connection/global/tenant byte limits. Discovery,
+opaque binary messages, unchanged same-connection forwarding and
+connection/global/tenant byte limits. Discovery,
 OpenAPI binary metadata, bounded CLI fixtures and the real authorized Rust
 HTTP/1.1, HTTP/2 and WS reference client are implemented. Configuration rejects
 cache/idempotency and incompatible schema combinations rather than collecting

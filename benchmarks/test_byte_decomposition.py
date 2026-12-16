@@ -15,6 +15,28 @@ class DecompositionTests(unittest.TestCase):
         for position in zip(*runs):
             self.assertEqual(set(position), expected)
 
+    def test_ownership_pair_preserves_owned_controls_and_rotates(self):
+        for strategy in ("borrowed", "forward"):
+            expected = set(e2.variants_for(0, True)) | {f"matched-{strategy}", f"apikit-{strategy}"}
+            orders = [e2.variants_for(i, True, strategy) for i in range(6)]
+            self.assertEqual(len(orders[0]), 6)
+            for position in zip(*orders):
+                self.assertEqual(set(position), expected)
+
+    def test_paired_summary_preserves_trials_and_rejects_partial_data(self):
+        rows = [{"trial": t, "variant": v, "cost": (t + 1) * x}
+                for t in range(6) for v, x in [("a", 2), ("b", 4)]]
+        def paired(data):
+            return e2.paired_percent(data, "a", "b", lambda r: r["cost"])
+
+        self.assertEqual(paired(rows[::-1]), {"pairs": 6, "median": -50, "ci95": [-50, -50]})
+        self.assertIsNone(paired(rows[:4])["ci95"])
+        for bad in [rows[:-1], rows + [rows[0]], [dict(rows[0], failures=1), *rows[1:]]]:
+            with self.assertRaises(ValueError):
+                paired(bad)
+        rows[1]["cost"] = 0
+        self.assertIsNone(paired(rows))
+
     def test_changes_keep_denominators_distinct(self):
         medians = {"native": {"cpu": 4, "zero": 0}, "matched": {"cpu": 5, "zero": 1},
                    "apikit": {"cpu": 6, "zero": 1}}

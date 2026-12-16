@@ -882,7 +882,7 @@ impl Api {
     /// Apply reusable limits, authorization and optional traffic configuration.
     /// Validation and execution are identical to the existing route methods.
     pub fn route_with_policy<H, T>(
-        mut self,
+        self,
         endpoint: Endpoint,
         policy: &crate::RoutePolicy,
         handler: H,
@@ -891,13 +891,60 @@ impl Api {
         H: Handler<T, AppState>,
         T: 'static,
     {
+        let router = RegisteredRoute::http(endpoint.method, handler);
+        self.register_policy_route(endpoint, policy, router)
+    }
+
+    /// Consume upload chunks synchronously without transferring ownership.
+    /// The handler gets the request parts, application state and an exclusive
+    /// byte reader. A request_bytes contract and byte capacity are required.
+    #[cfg(feature = "byte-streams")]
+    pub fn route_upload<H, F, R>(
+        self,
+        endpoint: Endpoint,
+        policy: &crate::RoutePolicy,
+        handler: H,
+    ) -> Self
+    where
+        H: Fn(axum::http::request::Parts, AppState, crate::byte_streams::BorrowedUpload) -> F
+            + Send
+            + Sync
+            + 'static,
+        F: Future<Output = R> + Send + 'static,
+        R: IntoResponse + 'static,
+    {
+        // Only the sealed adapter can receive the native body. Ordinary
+        // handlers and raw body extractors always keep the owned limiter.
+        // Split the request before allocating the handler future. This
+        // path already owns AppState and has no Axum extractors to run.
+        let adapter = SharedHandler(Arc::new(move |request, state| {
+            use crate::request::WorkerFuture;
+            match crate::byte_streams::BorrowedUpload::extract(request) {
+                Ok((parts, input)) => {
+                    HandlerFuture::Upload(WorkerFuture::upload(handler(parts, state, input)))
+                }
+                Err(error) => {
+                    HandlerFuture::Axum(Box::pin(std::future::ready(error.into_response())))
+                }
+            }
+        }));
+        let router = RegisteredRoute::Upload(endpoint.method, adapter);
+        self.register_policy_route(endpoint, policy, router)
+    }
+
+    fn register_policy_route(
+        mut self,
+        endpoint: Endpoint,
+        policy: &crate::RoutePolicy,
+        router: RegisteredRoute,
+    ) -> Self {
         self.routes.push(Registered {
             headers: Vec::new(),
             #[cfg(feature = "grpc")]
             grpc: None,
             #[cfg(any(feature = "websocket", feature = "sse"))]
             connection: None,
-            router: RegisteredRoute::http(endpoint.method, handler),
+            router,
             endpoint,
             limits: policy.limits,
             authorization: policy.authorization.clone(),
@@ -1972,6 +2019,14 @@ impl Api {
         for route in &self.routes {
             let e = &route.endpoint;
             #[cfg(feature = "byte-streams")]
+            if matches!(route.router, RegisteredRoute::Upload(..))
+                && e.contract.request_bytes.is_none()
+            {
+                return Err(AppError::Invalid(
+                    "route_upload requires a request_bytes contract".into(),
+                ));
+            }
+            #[cfg(feature = "byte-streams")]
             if e.contract.has_byte_streams() {
                 let capacity = self.byte_capacity.as_ref().ok_or_else(|| AppError::Invalid(
                     "byte contracts require Api::byte_capacity with explicit global and tenant bounds".into(),
@@ -2407,6 +2462,7 @@ impl Api {
                             .as_ref()
                             .expect("validated byte capacity")
                             .clone(),
+                        borrowed: matches!(route.router, RegisteredRoute::Upload(..)),
                         request: endpoint.contract.request_bytes,
                         response: endpoint.contract.response_bytes,
                         success: endpoint.success,
@@ -2757,10 +2813,31 @@ fn request_metrics(
 
 type ResponseFuture = std::pin::Pin<Box<dyn Future<Output = axum::response::Response> + Send>>;
 
+enum HandlerFuture {
+    Axum(ResponseFuture),
+    #[cfg(feature = "byte-streams")]
+    Upload(crate::request::WorkerFuture<axum::response::Response>),
+}
+
+impl Future for HandlerFuture {
+    type Output = axum::response::Response;
+
+    fn poll(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Self::Output> {
+        match self.get_mut() {
+            Self::Axum(task) => task.as_mut().poll(cx),
+            #[cfg(feature = "byte-streams")]
+            Self::Upload(task) => std::pin::Pin::new(task).poll(cx),
+        }
+    }
+}
+
 // Erase the handler once at registration so every HTTP method can share
 // one coordinator without wrapping an already boxed Axum Route service.
 #[derive(Clone)]
-struct SharedHandler(Arc<dyn Fn(axum::extract::Request, AppState) -> ResponseFuture + Send + Sync>);
+struct SharedHandler(Arc<dyn Fn(axum::extract::Request, AppState) -> HandlerFuture + Send + Sync>);
 
 impl SharedHandler {
     fn new<H: Handler<T, AppState>, T: 'static>(handler: H) -> Self {
@@ -2769,16 +2846,19 @@ impl SharedHandler {
             // Axum function handlers already return ResponseFuture. Reuse
             // their box; custom concrete futures need one erasure here.
             let mut slot = Some(future);
-            match (&mut slot as &mut dyn std::any::Any).downcast_mut::<Option<ResponseFuture>>() {
-                Some(boxed) => boxed.take().expect("handler returned a future"),
-                None => Box::pin(slot.expect("handler returned a future")),
-            }
+            HandlerFuture::Axum(
+                match (&mut slot as &mut dyn std::any::Any).downcast_mut::<Option<ResponseFuture>>()
+                {
+                    Some(boxed) => boxed.take().expect("handler returned a future"),
+                    None => Box::pin(slot.expect("handler returned a future")),
+                },
+            )
         }))
     }
 }
 
 impl Handler<(), AppState> for SharedHandler {
-    type Future = ResponseFuture;
+    type Future = HandlerFuture;
     fn call(self, request: axum::extract::Request, state: AppState) -> Self::Future {
         (self.0)(request, state)
     }
@@ -2786,6 +2866,8 @@ impl Handler<(), AppState> for SharedHandler {
 
 enum RegisteredRoute {
     Http(crate::HttpMethod, SharedHandler),
+    #[cfg(feature = "byte-streams")]
+    Upload(crate::HttpMethod, SharedHandler),
     #[cfg(feature = "grpc")]
     Grpc(Box<MethodRouter<AppState>>),
 }
@@ -2799,6 +2881,8 @@ impl RegisteredRoute {
 fn managed_route(router: RegisteredRoute, runtime: RequestRuntime) -> MethodRouter<AppState> {
     let (method, handler) = match router {
         RegisteredRoute::Http(method, handler) => (method.filter(), handler),
+        #[cfg(feature = "byte-streams")]
+        RegisteredRoute::Upload(method, handler) => (method.filter(), handler),
         #[cfg(feature = "grpc")]
         RegisteredRoute::Grpc(router) => {
             // Tonic limits individual messages, not the aggregate stream.

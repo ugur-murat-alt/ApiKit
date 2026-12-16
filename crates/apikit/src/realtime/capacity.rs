@@ -239,7 +239,10 @@ impl ByteReservation {
 }
 
 #[cfg(all(feature = "websocket", feature = "byte-streams"))]
-pub(super) fn retained_bytes(data: &[u8], reservation: ByteReservation) -> axum::body::Bytes {
+pub(super) fn retained_bytes(
+    data: axum::body::Bytes,
+    reservation: ByteReservation,
+) -> axum::body::Bytes {
     if data.is_empty() {
         // Empty native messages need no owned backing allocation or retained
         // charge. Their admission is still bounded by the incoming item queue.
@@ -254,10 +257,10 @@ pub(super) fn retained_bytes(data: &[u8], reservation: ByteReservation) -> axum:
             &self.data
         }
     }
-    // A small native Bytes slice may retain an arbitrarily larger backing
-    // allocation. Compact once, preserving the charge through later slicing.
+    // Recover the compact ingress allocation, preserving the charge through
+    // later slicing. The forwarding path does not need this shared owner.
     axum::body::Bytes::from_owner(OwnedBytes {
-        data: data.into(),
+        data: Vec::<u8>::from(data).into_boxed_slice(),
         _reservation: reservation,
     })
 }

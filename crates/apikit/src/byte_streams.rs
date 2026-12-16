@@ -74,20 +74,103 @@ fn body_error(error: axum::Error) -> ApiError {
 /// never an application record. Returned Bytes own a compact payload and keep
 /// their buffer reservation through clones/slices until the final owner drops.
 pub struct ByteUpload<const MAX_BYTES: u64> {
-    body: Body,
     operation: OperationContext,
+    frames: UploadFrames,
+    failed: bool,
+}
+
+struct UploadFrames {
+    body: Body,
     expiry: Option<SystemTime>,
     length: Option<u64>,
     received: u64,
     finished: bool,
-    failed: bool,
     limits: ByteStreamContract,
+}
+
+#[derive(Clone)]
+pub(crate) struct UploadBinding {
+    limits: ByteStreamContract,
+    borrowed: Option<(Option<u64>, BufferBudget)>,
+}
+
+/// Single-pass reader for Api::route_upload. The callback can inspect each
+/// slice only during the call. For retained data use ByteUpload::next_chunk.
+pub struct BorrowedUpload {
+    operation: OperationContext,
+    frames: UploadFrames,
+    _permit: BytePermit,
+}
+
+impl BorrowedUpload {
+    pub(crate) fn extract(mut request: Request) -> ApiResult<(axum::http::request::Parts, Self)> {
+        let Some(UploadBinding {
+            limits,
+            borrowed: Some((expected, budget)),
+        }) = crate::request::take_upload(&mut request)
+        else {
+            return Err(contract_error());
+        };
+        let operation = crate::FromScope::<OperationContext>::from_extensions(request.extensions())
+            .ok_or_else(ApiError::internal)?;
+        let expiry = request
+            .extensions()
+            .get::<PrincipalContext>()
+            .and_then(PrincipalContext::expires_at);
+        operation.check()?;
+        check_expiry(expiry)?;
+        // The upload window is exclusive. A borrowed chunk cannot outlive
+        // its visitor, so one reservation covers every sequential poll.
+        let permit = budget
+            .try_reserve(limits.max_chunk_bytes)
+            .ok_or_else(capacity::capacity_error)?;
+        let (parts, body) = request.into_parts();
+        Ok((
+            parts,
+            Self {
+                operation,
+                frames: UploadFrames {
+                    body,
+                    expiry,
+                    length: expected,
+                    received: 0,
+                    finished: false,
+                    limits,
+                },
+                _permit: permit,
+            },
+        ))
+    }
+
+    pub fn declared_length(&self) -> Option<u64> {
+        self.frames.length
+    }
+
+    /// Returns the byte count only after verified EOF. The visitor must be
+    /// short and nonblocking. Defer irreversible effects until success.
+    pub async fn for_each_chunk(
+        mut self,
+        mut visit: impl FnMut(&[u8]) -> ApiResult<()>,
+    ) -> ApiResult<u64> {
+        // Keep pending cancellation/deadline waiters for the whole visit.
+        // A ready producer can return many frames without ever yielding,
+        // so check authority at each frame boundary as well.
+        self.operation
+            .run(async {
+                while let Some(bytes) = self.frames.read_next(&self.operation).await? {
+                    visit(&bytes)?;
+                }
+                Ok(self.frames.received)
+            })
+            .await?
+    }
 }
 
 /// Static route binding. The existing coordinator admits it only after auth.
 #[derive(Clone)]
 pub(crate) struct ByteRouteRuntime {
     pub capacity: Arc<ByteCapacity>,
+    pub borrowed: bool,
     pub request: Option<ByteStreamContract>,
     pub response: Option<ByteStreamContract>,
     pub success: u16,
@@ -108,6 +191,18 @@ impl ByteRouteRuntime {
             let expected_length = validate_upload_headers(request, limits.max_bytes)?;
             if expected_length.is_some_and(|length| length > max_body_bytes as u64) {
                 return Err(ApiError::payload_too_large());
+            }
+            if self.borrowed {
+                let mut limits = limits;
+                limits.max_bytes = limits.max_bytes.min(max_body_bytes as u64);
+                crate::request::bind_upload(
+                    request,
+                    UploadBinding {
+                        limits,
+                        borrowed: Some((expected_length, admission.upload())),
+                    },
+                )?;
+                return Ok(admission);
             }
             let operation =
                 crate::FromScope::<OperationContext>::from_extensions(request.extensions())
@@ -134,7 +229,13 @@ impl ByteRouteRuntime {
             // consumers. Erase the two adapters together instead of separately.
             let limit = expected_length.map_or(max_body_bytes, |n| n as usize);
             *request.body_mut() = Body::new(http_body_util::Limited::new(upload, limit));
-            crate::request::bind_upload(request, limits)?;
+            crate::request::bind_upload(
+                request,
+                UploadBinding {
+                    limits,
+                    borrowed: None,
+                },
+            )?;
         }
         Ok(admission)
     }
@@ -258,7 +359,7 @@ where
 {
     type Rejection = ApiError;
 
-    async fn from_request(request: Request, _state: &S) -> ApiResult<Self> {
+    async fn from_request(mut request: Request, _state: &S) -> ApiResult<Self> {
         // Only the managed request coordinator installs this authoritative
         // context. Do not start a new lifetime for a native body.
         let operation = crate::FromScope::<OperationContext>::from_extensions(request.extensions())
@@ -270,30 +371,38 @@ where
         operation.check()?;
         check_expiry(expiry)?;
 
-        let mut limits = crate::request::upload_limits(&request).ok_or_else(contract_error)?;
+        let Some(UploadBinding {
+            mut limits,
+            borrowed: None,
+        }) = crate::request::take_upload(&mut request)
+        else {
+            return Err(contract_error());
+        };
         limits.max_bytes = limits.max_bytes.min(MAX_BYTES);
         let length = validate_upload_headers(&request, limits.max_bytes)?;
         Ok(Self {
-            body: request.into_body(),
             operation,
-            expiry,
-            length,
-            received: 0,
-            finished: false,
+            frames: UploadFrames {
+                body: request.into_body(),
+                expiry,
+                length,
+                received: 0,
+                finished: false,
+                limits,
+            },
             failed: false,
-            limits,
         })
     }
 }
 
 impl<const MAX_BYTES: u64> ByteUpload<MAX_BYTES> {
     pub fn declared_length(&self) -> Option<u64> {
-        self.length
+        self.frames.length
     }
 
     /// Logical octets delivered to the application, not resident memory.
     pub fn bytes_received(&self) -> u64 {
-        self.received
+        self.frames.received
     }
 
     /// Read at most one native data frame. Errors are terminal; a failed upload
@@ -302,25 +411,29 @@ impl<const MAX_BYTES: u64> ByteUpload<MAX_BYTES> {
         if self.failed {
             return Err(invalid_body());
         }
-        if self.finished {
+        if self.frames.finished {
             return Ok(None);
         }
-        let result = self.read_next().await;
+        let result = self
+            .operation
+            .run(self.frames.read_next(&self.operation))
+            .await
+            .map_err(ApiError::from)
+            .flatten();
         if result.is_err() {
             self.failed = true;
-            self.body = Body::empty();
+            self.frames.body = Body::empty();
         }
         result
     }
+}
 
-    async fn read_next(&mut self) -> ApiResult<Option<Bytes>> {
+impl UploadFrames {
+    async fn read_next(&mut self, operation: &OperationContext) -> ApiResult<Option<Bytes>> {
         loop {
-            // The route body already reserves before every native poll/copy,
-            // including for native handlers. Keep its same operation/expiry.
-            let frame = self
-                .operation
-                .run(read_frame(&mut self.body, self.expiry))
-                .await??;
+            operation.check()?;
+            let frame = read_frame(&mut self.body, self.expiry).await?;
+            operation.check()?;
             check_expiry(self.expiry)?;
             match frame {
                 Some(frame) => {
@@ -335,11 +448,11 @@ impl<const MAX_BYTES: u64> ByteUpload<MAX_BYTES> {
                     if total > self.limits.max_bytes || data.len() > self.limits.max_chunk_bytes {
                         return Err(ApiError::payload_too_large());
                     }
-                    if self.length.is_some_and(|length| total > length) {
+                    if self.length.is_some_and(|length| {
+                        total > length || (total != length && self.body.is_end_stream())
+                    }) {
                         return Err(invalid_body());
                     }
-                    self.operation.check()?;
-                    check_expiry(self.expiry)?;
                     self.received = total;
                     return Ok(Some(data));
                 }

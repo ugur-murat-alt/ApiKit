@@ -94,3 +94,35 @@ expiry. HTTP plain and native producers also differ in how frames are generated.
 Differences estimate **bundles** of work. They cannot identify a single lock,
 copy or timer in isolation. Keep the historical native comparison visible and
 apply the original PRODUCT-TARGETS limits without changes.
+
+## Ownership comparisons
+
+Use the release executable and command above with either option below.
+Run six trials for a full rotation. Each campaign retains all four v2 controls
+and adds two modes. Use a separate empty output directory per campaign.
+
+| Option | Workload | Matched Axum and APIKit variants |
+|---|---|---|
+| `--borrowed-upload` (v3) | 64 KiB and 1 MiB SHA-256 upload | `matched-borrowed`, `apikit-borrowed` |
+| `--forward-binary` (v4) | 4 KiB and 64 KiB binary WebSocket echo | `matched-forward`, `apikit-forward` |
+
+Both upload variants reserve a chunk once and digest each native slice
+synchronously. Both forwarding variants compact once on ingress, retain
+the byte charge through the two queues and return the same bytes. The
+matched handler uses a shared Bytes owner. APIKit carries a separate permit
+beside a uniquely owned payload until a consumer asks for retained Bytes.
+These measurements compare those specific implementations. Plain echo
+omits both queues and byte accounting. Its marginal heap slope may be zero.
+
+Compare each new mode to its own historical strategy and to the other
+implementation using the same strategy. Use per-trial pairs for confidence
+intervals. The runner's summary percentages are ratios of marginal medians.
+Do not interpret them as paired statistics. DHAT remains a separate 64/128
+diagnostic when invoked with `--allocation-count 64`. Repeat independently
+and rotate the order of the compared modes before claiming a difference.
+
+With `--valgrind`, add `--allocation-trials 6` to rotate six independent
+N/2N pairs. For both strategies the runner records the median of the
+within-trial percentage changes against the matched strategy. At six or
+more pairs it reports a 95% percentile interval from 10,000 paired bootstrap
+draws (seed 52). A nonpositive reference has no percentage result.

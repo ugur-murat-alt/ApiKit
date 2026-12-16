@@ -42,18 +42,17 @@ pub struct RequestContext {
 // operation, and the ID needs a String only for a RequestContext consumer.
 #[derive(Clone)]
 struct RequestScope {
-    id: [u8; uuid::fmt::Hyphenated::LENGTH],
-    deadline: Instant,
+    id: uuid::Uuid,
     cancellation: RequestCancellation,
     operation: OperationContext,
     #[cfg(feature = "byte-streams")]
-    upload: Option<crate::ByteStreamContract>,
+    upload: Option<crate::byte_streams::UploadBinding>,
 }
 
 #[cfg(feature = "byte-streams")]
 pub(crate) fn bind_upload(
     request: &mut Request,
-    limits: crate::ByteStreamContract,
+    limits: crate::byte_streams::UploadBinding,
 ) -> ApiResult<()> {
     let scope = request
         .extensions_mut()
@@ -64,8 +63,12 @@ pub(crate) fn bind_upload(
 }
 
 #[cfg(feature = "byte-streams")]
-pub(crate) fn upload_limits(request: &Request) -> Option<crate::ByteStreamContract> {
-    request.extensions().get::<RequestScope>()?.upload
+pub(crate) fn take_upload(request: &mut Request) -> Option<crate::byte_streams::UploadBinding> {
+    request
+        .extensions_mut()
+        .get_mut::<RequestScope>()?
+        .upload
+        .take()
 }
 
 /// Extract a managed RequestContext, RequestCancellation, OperationContext or
@@ -99,10 +102,8 @@ macro_rules! scope_view {
 }
 
 scope_view!(RequestContext, |scope| RequestContext {
-    id: std::str::from_utf8(&scope.id)
-        .expect("UUID is ASCII")
-        .to_owned(),
-    deadline: scope.deadline,
+    id: scope.id.hyphenated().to_string(),
+    deadline: scope.operation.deadline().into_std(),
 });
 scope_view!(RequestCancellation, |scope| scope.cancellation.clone());
 scope_view!(OperationContext, |scope| scope.operation.clone());
@@ -216,11 +217,39 @@ pub(crate) struct RequestMetricHandles {
 /// erases the route type. Readiness stays with the exact service that is called;
 /// no per-request boxed `Next` service or extra state extractor is needed.
 #[derive(Clone)]
-pub(crate) struct RequestLayer(Arc<RequestRuntime>);
+pub(crate) struct RequestLayer {
+    runtime: Arc<RequestRuntime>,
+    limit: Option<usize>,
+    extractor_limit: Option<usize>,
+}
 
 impl RequestLayer {
     pub(crate) fn new(runtime: RequestRuntime) -> Self {
-        Self(Arc::new(runtime))
+        // Resolve the transport and extraction policy once at registration.
+        let limit = Some(runtime.limits.max_body_bytes);
+        // Tonic owns per-message limits for streaming RPCs.
+        #[cfg(feature = "grpc")]
+        let limit = limit.filter(|_| runtime.grpc.is_none());
+        let extractor_limit = limit;
+        // The sealed adapter passes only parts and a bounded reader to
+        // the handler. No body extractor can consume the Axum extension.
+        #[cfg(feature = "byte-streams")]
+        let extractor_limit =
+            extractor_limit.filter(|_| runtime.bytes.as_ref().is_none_or(|route| !route.borrowed));
+        // Registered uploads enforce both bounds in their byte reader
+        // or Limited adapter. Download-only routes still need it here.
+        #[cfg(feature = "byte-streams")]
+        let limit = limit.filter(|_| {
+            runtime
+                .bytes
+                .as_ref()
+                .is_none_or(|route| route.request.is_none())
+        });
+        Self {
+            runtime: Arc::new(runtime),
+            limit,
+            extractor_limit,
+        }
     }
 }
 
@@ -230,7 +259,7 @@ impl<S> Layer<S> for RequestLayer {
     fn layer(&self, inner: S) -> Self::Service {
         RequestService {
             inner,
-            runtime: self.0.clone(),
+            plan: self.clone(),
         }
     }
 }
@@ -238,43 +267,73 @@ impl<S> Layer<S> for RequestLayer {
 #[derive(Clone)]
 pub(crate) struct RequestService<S> {
     inner: S,
-    runtime: Arc<RequestRuntime>,
+    plan: RequestLayer,
 }
 
 type RequestResult = Result<Response, Infallible>;
-type DispatchBox = ReusableBoxFuture<'static, RequestResult>;
+type WorkerBox<T> = ReusableBoxFuture<'static, T>;
+type WorkerSlot<T> = std::thread::LocalKey<std::cell::Cell<Option<WorkerBox<T>>>>;
 
-// Keep at most one completed coordinator per worker. The async function
-// releases its arguments and locals before Ready. Never put a pending,
-// cancelled or unwinding future here, even on a client disconnect.
+// At most one completed coordinator and one completed typed upload per
+// worker. Only framework async wrappers may enter these slots. They drop
+// all user futures and captures before Ready. Pending or unwinding work
+// always drops normally, including on client disconnect.
 std::thread_local! {
-    static DISPATCH_BOX: std::cell::Cell<Option<DispatchBox>> = const { std::cell::Cell::new(None) };
+    static DISPATCH_BOX: std::cell::Cell<Option<WorkerBox<RequestResult>>> = const { std::cell::Cell::new(None) };
+    #[cfg(feature = "byte-streams")]
+    static UPLOAD_BOX: std::cell::Cell<Option<WorkerBox<Response>>> = const { std::cell::Cell::new(None) };
 }
 
-pub(crate) struct DispatchFuture(Option<DispatchBox>);
+pub(crate) struct WorkerFuture<T: 'static> {
+    task: Option<WorkerBox<T>>,
+    slot: &'static WorkerSlot<T>,
+}
+
+pub(crate) type DispatchFuture = WorkerFuture<RequestResult>;
 
 impl DispatchFuture {
     fn new(runtime: Arc<RequestRuntime>, request: Request, next: impl Dispatch + 'static) -> Self {
-        let future = manage(runtime, request, next);
-        let boxed = if let Ok(Some(mut spare)) = DISPATCH_BOX.try_with(std::cell::Cell::take) {
+        Self::wrap(&DISPATCH_BOX, manage(runtime, request, next))
+    }
+}
+
+#[cfg(feature = "byte-streams")]
+impl WorkerFuture<Response> {
+    pub(crate) fn upload<R: IntoResponse>(
+        future: impl Future<Output = R> + Send + 'static,
+    ) -> Self {
+        Self::wrap(&UPLOAD_BOX, async move { future.await.into_response() })
+    }
+}
+
+impl<T> WorkerFuture<T> {
+    fn wrap(
+        slot: &'static WorkerSlot<T>,
+        future: impl Future<Output = T> + Send + 'static,
+    ) -> Self {
+        let task = if let Ok(Some(mut spare)) = slot.try_with(std::cell::Cell::take) {
             // Different route layouts fall back to a fresh allocation.
             spare.set(future);
             spare
         } else {
             ReusableBoxFuture::new(future)
         };
-        Self(Some(boxed))
+        Self {
+            task: Some(task),
+            slot,
+        }
     }
 }
 
-impl Future for DispatchFuture {
-    type Output = RequestResult;
+impl<T> Future for WorkerFuture<T> {
+    type Output = T;
 
-    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        let task = self.0.as_mut().expect("dispatch polled after completion");
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<T> {
+        let task = self.task.as_mut().expect("task polled after completion");
         let result = std::task::ready!(task.poll(cx));
         if std::mem::size_of_val(task.get_pin().as_ref().get_ref()) <= 16 * 1024 {
-            let _ = DISPATCH_BOX.try_with(|slot| slot.set(self.0.take()));
+            let completed = self.task.take();
+            let _ = self.slot.try_with(|slot| slot.set(completed));
         }
         Poll::Ready(result)
     }
@@ -297,28 +356,13 @@ where
     fn call(&mut self, request: Request) -> Self::Future {
         let replacement = self.inner.clone();
         let ready = std::mem::replace(&mut self.inner, replacement);
-        let runtime = self.runtime.clone();
-        let limit = Some(runtime.limits.max_body_bytes);
-        // Tonic owns per-message limits for streaming RPCs.
-        #[cfg(feature = "grpc")]
-        let limit = limit.filter(|_| runtime.grpc.is_none());
-        let extractor_limit = limit;
-        // Registered uploads already install Limited around their byte
-        // budget before extraction. Download-only routes still need it here.
-        #[cfg(feature = "byte-streams")]
-        let limit = limit.filter(|_| {
-            runtime
-                .bytes
-                .as_ref()
-                .is_none_or(|route| route.request.is_none())
-        });
         DispatchFuture::new(
-            runtime,
+            self.plan.runtime.clone(),
             request,
             NativeDispatch {
                 ready,
-                limit,
-                extractor_limit,
+                limit: self.plan.limit,
+                extractor_limit: self.plan.extractor_limit,
             },
         )
     }
@@ -369,8 +413,8 @@ where
         };
         // No extractor can consume bytes from a completed native body.
         // Declared lengths have already been checked above or by upload
-        // admission. Install Axum's extractor policy for every live body,
-        // including registered uploads, on the original ready service.
+        // admission. Install Axum's policy for live bodies available to
+        // extractors, including regular uploads, on the ready service.
         let future = match self.extractor_limit {
             Some(max) if !request.body().is_end_stream() => {
                 axum::extract::DefaultBodyLimit::max(max)
@@ -412,7 +456,9 @@ fn inherit_request(
     let parent_context = extensions.remove::<RequestContext>();
     for parent in [
         parent_context.map(|p| p.deadline),
-        parent_scope.as_ref().map(|p| p.deadline),
+        parent_scope
+            .as_ref()
+            .map(|p| p.operation.deadline().into_std()),
     ]
     .into_iter()
     .flatten()
@@ -501,9 +547,8 @@ async fn manage(
     }
     // Correlation is generated here; untrusted client IDs are never logged.
     let mut id_buffer = [0; uuid::fmt::Hyphenated::LENGTH];
-    let id: &str = uuid::Uuid::new_v4()
-        .hyphenated()
-        .encode_lower(&mut id_buffer);
+    let request_id = uuid::Uuid::new_v4();
+    let id: &str = request_id.hyphenated().encode_lower(&mut id_buffer);
     let trace_context = crate::extract_trace_context(request.headers())
         .map(|parent| parent.child())
         .unwrap_or_else(crate::TraceContext::new_root);
@@ -564,8 +609,7 @@ async fn manage(
     let operation = OperationContext::new(deadline.into(), cancellation.token.clone())
         .with_trace_context(trace_context.clone());
     request.extensions_mut().insert(RequestScope {
-        id: id.as_bytes().try_into().expect("hyphenated UUID length"),
-        deadline,
+        id: request_id,
         cancellation: cancellation.clone(),
         operation: operation.clone(),
         #[cfg(feature = "byte-streams")]
@@ -1650,6 +1694,45 @@ mod service_tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tower::ServiceExt;
+
+    #[cfg(feature = "byte-streams")]
+    #[tokio::test]
+    async fn upload_slot_drops_captures_and_never_recycles_abandoned_or_large_tasks() {
+        let _ = UPLOAD_BOX.with(std::cell::Cell::take);
+        let owner = Arc::new(());
+        let held = owner.clone();
+        let response = WorkerFuture::upload(async move {
+            drop(held);
+            StatusCode::OK
+        })
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(Arc::strong_count(&owner), 1);
+        UPLOAD_BOX.with(|slot| {
+            let completed = slot.take().expect("completed wrapper");
+            slot.set(Some(completed));
+        });
+
+        let held = owner.clone();
+        let mut task = WorkerFuture::upload(async move {
+            std::future::pending::<()>().await;
+            drop(held);
+            StatusCode::OK
+        });
+        assert!(futures_util::poll!(&mut task).is_pending());
+        assert_eq!(Arc::strong_count(&owner), 2);
+        drop(task);
+        assert_eq!(Arc::strong_count(&owner), 1);
+        assert!(UPLOAD_BOX.with(std::cell::Cell::take).is_none());
+
+        let large = [0_u8; 17 * 1024];
+        let _ = WorkerFuture::upload(async move {
+            std::hint::black_box(&large);
+            StatusCode::OK
+        })
+        .await;
+        assert!(UPLOAD_BOX.with(std::cell::Cell::take).is_none());
+    }
 
     #[tokio::test]
     async fn graceful_drain_keeps_work_alive_until_force_wakes_every_owner() {

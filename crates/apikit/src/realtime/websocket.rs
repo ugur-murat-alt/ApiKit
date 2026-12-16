@@ -56,11 +56,12 @@ impl WebSocketCodec {
 
 struct Incoming<T> {
     value: T,
-    _reservation: Option<ByteReservation>,
+    reservation: ByteReservation,
 }
 
 struct Codec<I, O> {
     kind: WebSocketCodec,
+    expose: fn(Incoming<I>) -> I,
     decode: fn(Message, ByteReservation) -> Result<Incoming<I>, ConnectionError>,
     encode: fn(&O, usize) -> Result<WireData, ConnectionError>,
     encoded_size: fn(&O) -> Option<usize>,
@@ -74,10 +75,7 @@ fn decode_json<I: DeserializeOwned>(
         return Err(ConnectionError::InvalidMessage);
     };
     let value = serde_json::from_str(text.as_str()).map_err(|_| ConnectionError::InvalidMessage)?;
-    Ok(Incoming {
-        value,
-        _reservation: Some(reservation),
-    })
+    Ok(Incoming { value, reservation })
 }
 
 #[cfg(feature = "byte-streams")]
@@ -89,8 +87,10 @@ fn decode_binary(
         return Err(ConnectionError::InvalidMessage);
     };
     Ok(Incoming {
-        value: capacity::retained_bytes(&bytes, reservation),
-        _reservation: None,
+        // Compact the untrusted native backing allocation once. Keep
+        // ownership separate until a caller actually requests cloneable Bytes.
+        value: axum::body::Bytes::copy_from_slice(&bytes),
+        reservation,
     })
 }
 
@@ -109,6 +109,9 @@ fn encode_binary(bytes: &axum::body::Bytes, limit: usize) -> Result<WireData, Co
 /// Incoming application messages have a bounded queue. Control frames stay in
 /// the native transport; neither Ping nor Pong counts as application activity.
 pub struct WebSocketConnection<I, O> {
+    #[cfg(feature = "byte-streams")]
+    codec: WebSocketCodec,
+    expose: fn(Incoming<I>) -> I,
     incoming: mpsc::Receiver<Incoming<I>>,
     sender: MessageSender<O>,
     context: ConnectionContext,
@@ -120,6 +123,53 @@ pub struct WebSocketConnection<I, O> {
 #[cfg(feature = "byte-streams")]
 pub type BinaryWebSocketConnection = WebSocketConnection<axum::body::Bytes, axum::body::Bytes>;
 
+/// One complete binary message bound to its original connection. The
+/// native message is compacted on ingress. Forwarding moves that same
+/// charged payload into the bounded output queue.
+#[cfg(feature = "byte-streams")]
+pub struct BinaryMessage<'a> {
+    message: Incoming<axum::body::Bytes>,
+    sender: &'a MessageSender<axum::body::Bytes>,
+}
+
+#[cfg(feature = "byte-streams")]
+impl BinaryMessage<'_> {
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.message.value
+    }
+
+    /// Queue this unchanged message on its originating connection. The
+    /// reservation follows the payload until transport completion or drop.
+    pub async fn forward(self) -> Result<(), ConnectionError> {
+        let (_, permit) = self.sender.queue_slot().await?;
+        self.sender.context.check()?;
+        permit.send(Outbound {
+            data: WireData::Binary(self.message.value),
+            event: None,
+            id: None,
+            _reservation: self.message.reservation,
+        });
+        self.sender.activity.touch();
+        Ok(())
+    }
+}
+
+#[cfg(feature = "byte-streams")]
+impl BinaryWebSocketConnection {
+    /// Inspect and optionally return a message without making a second copy.
+    /// Use recv and send for retained, transformed or cross-connection data.
+    pub async fn recv_binary(&mut self) -> Result<Option<BinaryMessage<'_>>, ConnectionError> {
+        // A JSON route may also use Bytes for both type parameters.
+        if self.codec != WebSocketCodec::OpaqueBinary {
+            return Err(ConnectionError::InvalidMessage);
+        }
+        Ok(self.recv_incoming().await?.map(|message| BinaryMessage {
+            message,
+            sender: &self.sender,
+        }))
+    }
+}
+
 impl<I: Send, O: Send> WebSocketConnection<I, O> {
     pub fn context(&self) -> &ConnectionContext {
         &self.context
@@ -130,6 +180,10 @@ impl<I: Send, O: Send> WebSocketConnection<I, O> {
     }
 
     pub async fn recv(&mut self) -> Result<Option<I>, ConnectionError> {
+        Ok(self.recv_incoming().await?.map(self.expose))
+    }
+
+    async fn recv_incoming(&mut self) -> Result<Option<Incoming<I>>, ConnectionError> {
         self.context.check()?;
         tokio::select! {
             biased;
@@ -137,7 +191,7 @@ impl<I: Send, O: Send> WebSocketConnection<I, O> {
             _ = tokio::time::sleep_until(self.context.deadline) => Err(ConnectionError::Expired),
             message = self.incoming.recv() => {
                 self.context.check()?;
-                Ok(message.map(|message| message.value))
+                Ok(message)
             }
         }
     }
@@ -171,6 +225,10 @@ where
         Codec {
             kind: WebSocketCodec::Json,
             decode: decode_json::<I>,
+            expose: |Incoming { value, reservation }| {
+                drop(reservation);
+                value
+            },
             encode: encode_json::<O>,
             encoded_size: |_| None,
         },
@@ -196,6 +254,7 @@ where
         Codec {
             kind: WebSocketCodec::OpaqueBinary,
             decode: decode_binary,
+            expose: |message| capacity::retained_bytes(message.value, message.reservation),
             encode: encode_binary,
             encoded_size: |bytes| Some(bytes.len()),
         },
@@ -335,6 +394,9 @@ where
     let (sender, mut outgoing) = mpsc::channel(admission.policy.queue_capacity);
     let activity = Activity::new(admission.context.deadline, admission.policy.idle_timeout);
     let connection = WebSocketConnection {
+        #[cfg(feature = "byte-streams")]
+        codec: codec.kind,
+        expose: codec.expose,
         incoming: received,
         sender: MessageSender {
             sender,
@@ -374,19 +436,17 @@ where
             if task.is_cancelled() {
                 return Err(ConnectionError::Cancelled);
             }
-            let pong_deadline = pending_pong
-                .map(|(_, deadline)| deadline)
-                .unwrap_or(admission.context.deadline);
-            let flushing_deadline = drain_deadline.unwrap_or(admission.context.deadline);
+            // A disabled select branch still constructs its future. Delay
+            // timer creation until a close or ping actually needs a deadline.
             // Cancellation/deadlines have priority; ready application/data/control
             // IO is selected fairly so a busy sender cannot starve reads or Ping.
             let event = tokio::select! {
                 biased;
-                _ = tokio::time::sleep_until(flushing_deadline), if drain_deadline.is_some() => {
+                _ = async { tokio::time::sleep_until(drain_deadline.expect("draining")).await }, if drain_deadline.is_some() => {
                     return Err(ConnectionError::Backpressure);
                 },
                 _ = &mut idle => return Err(ConnectionError::IdleTimeout),
-                _ = tokio::time::sleep_until(pong_deadline), if pending_pong.is_some() => {
+                _ = async { tokio::time::sleep_until(pending_pong.expect("awaiting pong").1).await }, if pending_pong.is_some() => {
                     return Err(ConnectionError::HeartbeatTimeout);
                 },
                 event = async {

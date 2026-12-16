@@ -21,6 +21,76 @@ comparison rule. [FEATURES](docs/FEATURES.md) describes implemented capabilities
 The former chronological entries are retained in
 [ROADMAP-HISTORY](docs/ROADMAP-HISTORY.md); they are not the execution order.
 
+## Performance leadership objectives (2026-12-16)
+
+Outperform equivalent hand-written Axum on completed work. The goals below
+are additional to the existing primary and advanced regression gates in
+[PRODUCT-TARGETS](docs/PRODUCT-TARGETS.md#2-runtime-performance-and-resource-efficiency).
+The low end of a range is the objective and the high end the stretch goal.
+
+| Metric vs matched Axum | Objective |
+|---|---:|
+| Server CPU per completed request | 10% lower |
+| Allocations per completion | 30–50% fewer |
+| Completed throughput | 5–10% higher |
+| P99 | 10% lower |
+| Peak RSS | At or below Axum |
+| Streaming CPU per useful byte | At or below Axum |
+| Unused optional modules | No measurable extra work |
+
+Report each workload separately, including bare Axum and the previous
+revision as controls. Require parity and a paired 95% interval inside the
+objective for acceptance. Report absolute counts for zero baselines.
+Keep release-profile and experimental build results separate.
+
+- [x] Resolve body and extractor limits at registration. Allow typed
+  synchronous consumption of bounded upload frames alongside retained bytes.
+- [ ] Fuse frame validation and budgeting where the producer contract permits.
+  Maintain real EOF verification, byte ownership, cancellation and expiry.
+- [x] Measure WebSocket forwarding with ownership transfer under bounded
+  queues. Keep detached sends and retained slices fully accounted for.
+- [ ] Repeat the [ownership comparisons](benchmarks/E2-BYTE-PROTOCOL.md#ownership-comparisons)
+  under independent load. Track CPU, RSS, P99 and allocations separately.
+  Include the unchanged owned modes in every regression check.
+- [ ] Isolate startup and optional code from hot routes. Compare matched builds
+  before adopting a deployment profile. Keep Axum interoperability and require
+  attribution before introducing a separate HTTP dispatch implementation.
+
+### PR #52 ownership measurements
+
+The [ownership comparisons](benchmarks/E2-BYTE-PROTOCOL.md#ownership-comparisons)
+add two opt-in paths. Ordinary uploads, raw body extractors, retained slices
+and independent WebSocket sends keep their existing contracts. The typed
+upload adapter may reuse one completed async wrapper (at most 16 KiB per
+worker) in addition to the coordinator. Cancellation and abandonment drop
+pending captures without recycling them.
+
+Linux x86-64, Rust 1.95.0, release example SHA-256
+`0effed1f08fafdc01c42cb7d94ecb7314d2da50db52b7c3e24462a4860765b41`.
+Six rotating DHAT 64/128 slopes after four warmups, one client. The six
+arms were plain, matched, managed, both specialized modes and the old
+managed binary at `cb5fc04`. Each row reports median blocks per completion.
+Changes use paired medians and 95% bootstrap intervals against the specialized
+hand-written control. Upload servers used CPUs 0–1 and WS servers 4–5.
+
+| Completed work | Plain | Matched owned | APIKit owned | Matched specialized | APIKit specialized | Change in blocks | Change in allocated bytes |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Upload SHA-256 64 KiB | 16.00 | 28.23 | 27.16 | 26.00 | 21.10 | −18.82% [−19.16, −18.73] | −4.43% [−9.67, −4.41] |
+| WS echo 4 KiB | 0.00 | 4.00 | 3.00 | 2.00 | 0.99 | −50.20% [−50.97, −49.02] | −1.16% [−1.18, −1.14] |
+
+The specialized upload used 3,311 B versus 70,310 B for the previous
+retaining handler. The large difference comes from consuming slices
+synchronously. It does not apply when the caller needs to retain a frame.
+The new WS path moves a single charged message back to its original peer.
+Neither result establishes superiority over plain Axum.
+
+Keep handler CPU open. In eight paired local comparisons against direct
+typed dispatch without wrapper reuse, 1 MiB CPU rose 12.95% [2.88, 63.90].
+A separate twelve-pair series on other cores measured −0.03% [−7.32, 2.06].
+For 64 KiB both CPU medians rose (8.78% and 9.33%) with intervals spanning
+zero. Recheck under isolated load before selecting a release profile.
+Timing, RSS, cross-workload leadership and release acceptance remain open.
+
 ## Current baseline and unresolved evidence
 
 The [#47–#49 integration candidate](docs/INTEGRATION-PRS-47-48-49.md) preserves

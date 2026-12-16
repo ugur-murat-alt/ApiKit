@@ -659,3 +659,43 @@ mod authenticated {
         server.finish().await;
     }
 }
+
+#[tokio::test]
+async fn unchanged_messages_forward_with_exactly_one_window() {
+    let server = Server::start(Api::new("owned-window").websocket_binary(
+        endpoint("/forward"),
+        ConnectionPolicy {
+            max_message_bytes: 512,
+            max_buffered_bytes: 512,
+            queue_capacity: 1,
+            ..policy()
+        },
+        |_, mut connection| async move {
+            while let Some(message) = connection.recv_binary().await? {
+                if message.as_bytes() == b"drop" {
+                    continue;
+                }
+                message.forward().await?;
+            }
+            Ok(())
+        },
+    ))
+    .await;
+    let (mut socket, _) = connect_async(server.url("/forward")).await.unwrap();
+    socket
+        .send(Message::Binary(Bytes::from_static(b"drop")))
+        .await
+        .unwrap();
+    // A second byte reservation for an unchanged full-window payload
+    // would block forever behind its own input and hit the send deadline.
+    for data in [
+        Bytes::new(),
+        Bytes::from(vec![7; 512]),
+        Bytes::from(vec![11; 512]),
+    ] {
+        socket.send(Message::Binary(data.clone())).await.unwrap();
+        assert_eq!(binary(&mut socket).await, data);
+    }
+    socket.close(None).await.unwrap();
+    server.finish().await;
+}

@@ -1,4 +1,4 @@
-//! Matched public byte workload: `byte_streams_bench plain|native|matched|apikit 127.0.0.1:0`.
+//! Matched public byte workload: `byte_streams_bench plain|native|matched|apikit|matched-borrowed|apikit-borrowed|matched-forward|apikit-forward 127.0.0.1:0`.
 //! Native mode uses Axum/Tokio bounds directly, never APIKit byte/connection
 //! wrappers. This measures deterministic payload/digest/echo work, not login,
 //! arbitrary user-producer failures, TLS or production-duration acceptance.
@@ -61,7 +61,7 @@ fn validate_size(size: usize) -> Result<usize, StatusCode> {
     }
 }
 
-fn api() -> apikit::Api {
+fn api(borrowed: bool, forward: bool) -> apikit::Api {
     use apikit::{
         byte_streams::{ByteCapacityPolicy, ByteDownload, ByteUpload},
         realtime::{ConnectionPolicy, RealtimeCapacity},
@@ -76,7 +76,7 @@ fn api() -> apikit::Api {
             ),
         )
     };
-    Api::new("E2 public stream benchmark")
+    let api = Api::new("E2 public stream benchmark")
         .config(Config {
             request_timeout: LIFETIME,
             max_concurrent_requests: SLOTS,
@@ -125,42 +125,63 @@ fn api() -> apikit::Api {
                 })?;
                 ByteDownload::stream(payload(size), TOTAL, CHUNK)
             },
-        )
-        .route(
-            Endpoint::new(HttpMethod::Post, "/upload", Access::Public, 200).contract(
-                Contract::default()
-                    .request_bytes(limits)
-                    .response_bytes(limits),
-            ),
-            |mut input: ByteUpload<TOTAL>| async move {
+        );
+    let endpoint = Endpoint::new(HttpMethod::Post, "/upload", Access::Public, 200).contract(
+        Contract::default()
+            .request_bytes(limits)
+            .response_bytes(limits),
+    );
+    let api = if borrowed {
+        api.route_upload(
+            endpoint,
+            &apikit::RoutePolicy::new(),
+            |_, _, input| async move {
                 let mut digest = Sha256::new();
-                while let Some(bytes) = input.next_chunk().await? {
-                    digest.update(&bytes);
-                }
+                input
+                    .for_each_chunk(|bytes| {
+                        digest.update(bytes);
+                        Ok(())
+                    })
+                    .await?;
                 ByteDownload::bytes(Bytes::copy_from_slice(&digest.finalize()), TOTAL)
             },
         )
-        .websocket_binary(
-            Endpoint::new(HttpMethod::Get, "/echo", Access::Public, 101),
-            ConnectionPolicy {
-                max_connections: SLOTS,
-                max_lifetime: LIFETIME,
-                idle_timeout: LIFETIME,
-                heartbeat_interval: Duration::from_secs(15),
-                heartbeat_timeout: LIFETIME,
-                send_timeout: LIFETIME,
-                queue_capacity: 2,
-                max_message_bytes: CHUNK,
-                max_buffered_bytes: BUFFER,
-                ..ConnectionPolicy::default()
-            },
-            |_, mut connection| async move {
-                while let Some(bytes) = connection.recv().await? {
-                    connection.send(bytes).await?;
+    } else {
+        api.route(endpoint, |mut input: ByteUpload<TOTAL>| async move {
+            let mut digest = Sha256::new();
+            while let Some(bytes) = input.next_chunk().await? {
+                digest.update(&bytes);
+            }
+            ByteDownload::bytes(Bytes::copy_from_slice(&digest.finalize()), TOTAL)
+        })
+    };
+    api.websocket_binary(
+        Endpoint::new(HttpMethod::Get, "/echo", Access::Public, 101),
+        ConnectionPolicy {
+            max_connections: SLOTS,
+            max_lifetime: LIFETIME,
+            idle_timeout: LIFETIME,
+            heartbeat_interval: Duration::from_secs(15),
+            heartbeat_timeout: LIFETIME,
+            send_timeout: LIFETIME,
+            queue_capacity: 2,
+            max_message_bytes: CHUNK,
+            max_buffered_bytes: BUFFER,
+            ..ConnectionPolicy::default()
+        },
+        move |_, mut connection| async move {
+            if forward {
+                while let Some(message) = connection.recv_binary().await? {
+                    message.forward().await?;
                 }
-                Ok(())
-            },
-        )
+                return Ok(());
+            }
+            while let Some(bytes) = connection.recv().await? {
+                connection.send(bytes).await?;
+            }
+            Ok(())
+        },
+    )
 }
 
 // The public benchmark has exactly one unscoped tenant. The native baseline
@@ -198,6 +219,7 @@ impl Pool {
 struct NativeState {
     plain: bool,
     matched: bool,
+    forward: bool,
     http: Arc<Pool>,
     ws: Arc<Pool>,
     stop: watch::Receiver<bool>,
@@ -466,7 +488,7 @@ async fn native_unknown(
     ))
 }
 
-async fn native_upload(
+async fn native_upload<const BORROWED: bool>(
     State(state): State<NativeState>,
     request: Request,
 ) -> Result<Response, StatusCode> {
@@ -475,16 +497,29 @@ async fn native_upload(
     let expected = upload_length(request.headers())?;
     let mut body = request.into_body();
     let operation = async {
+        let _window = if BORROWED {
+            Some(
+                budget
+                    .try_reserve(CHUNK)
+                    .ok_or(StatusCode::SERVICE_UNAVAILABLE)?,
+            )
+        } else {
+            None
+        };
         let mut received = 0_u64;
         let mut digest = Sha256::new();
         loop {
-            let permit = if let Some(permit) = budget.try_reserve(CHUNK) {
-                permit
+            let permit = if BORROWED {
+                None
+            } else if let Some(permit) = budget.try_reserve(CHUNK) {
+                Some(permit)
             } else {
-                budget
-                    .reserve(CHUNK)
-                    .await
-                    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+                Some(
+                    budget
+                        .reserve(CHUNK)
+                        .await
+                        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?,
+                )
             };
             let Some(frame) = body.frame().await else {
                 break;
@@ -502,8 +537,11 @@ async fn native_upload(
             if expected.is_some_and(|expected| received > expected) {
                 return Err(StatusCode::BAD_REQUEST);
             }
-            let owned = permit.compact(bytes);
-            digest.update(&owned);
+            if let Some(permit) = permit {
+                digest.update(&*permit.compact(bytes));
+            } else {
+                digest.update(&bytes);
+            }
         }
         if expected.is_some_and(|expected| expected != received) {
             return Err(StatusCode::BAD_REQUEST);
@@ -621,7 +659,7 @@ async fn native_ws(
             .max_frame_size(CHUNK)
             .on_upgrade(move |socket| async move {
                 let _slot = slot;
-                native_echo(socket, admission, state.stop, state.matched).await
+                native_echo(socket, admission, state.stop, state.matched, state.forward).await
             }),
         matched,
     ))
@@ -632,13 +670,14 @@ async fn native_echo(
     admission: Option<Arc<WsAdmission>>,
     stop: watch::Receiver<bool>,
     queued: bool,
+    forward: bool,
 ) {
     let deadline = admission
         .as_ref()
         .map_or_else(|| Instant::now() + LIFETIME, |a| a.deadline);
     let operation = async {
         if let Some(owner) = admission.as_ref().filter(|_| queued) {
-            return queued_echo(&mut socket, owner).await;
+            return queued_echo(&mut socket, owner, forward).await;
         }
         while let Some(message) = socket.recv().await {
             if Instant::now() >= deadline {
@@ -691,7 +730,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .next()
         .unwrap_or_else(|| "127.0.0.1:0".into())
         .parse()?;
-    if args.next().is_some() || !matches!(mode.as_str(), "apikit" | "native" | "plain" | "matched")
+    if args.next().is_some()
+        || !matches!(
+            mode.as_str(),
+            "apikit"
+                | "native"
+                | "plain"
+                | "matched"
+                | "matched-borrowed"
+                | "apikit-borrowed"
+                | "matched-forward"
+                | "apikit-forward"
+        )
     {
         return Err("invalid benchmark arguments".into());
     }
@@ -700,8 +750,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let listener = tokio::net::TcpListener::bind(address).await?;
     let address = listener.local_addr()?;
-    if mode == "apikit" {
-        let running = api().build().await?;
+    if matches!(
+        mode.as_str(),
+        "apikit" | "apikit-borrowed" | "apikit-forward"
+    ) {
+        let running = api(mode == "apikit-borrowed", mode == "apikit-forward")
+            .build()
+            .await?;
         println!("LISTEN {address}");
         running
             .serve_listener_with_shutdown(listener, apikit::core::CancellationToken::new())
@@ -710,7 +765,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let (stop, stopped) = watch::channel(false);
         let state = NativeState {
             plain: mode == "plain",
-            matched: mode == "matched",
+            matched: matches!(
+                mode.as_str(),
+                "matched" | "matched-borrowed" | "matched-forward"
+            ),
+            forward: mode == "matched-forward",
             http: Arc::new(Pool::new()),
             ws: Arc::new(Pool::new()),
             stop: stopped,
@@ -734,7 +793,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             Router::new()
                 .route("/known/{size}", get(native_known))
                 .route("/unknown/{size}", get(native_unknown))
-                .route("/upload", post(native_upload))
+                .route(
+                    "/upload",
+                    if mode == "matched-borrowed" {
+                        post(native_upload::<true>)
+                    } else {
+                        post(native_upload::<false>)
+                    },
+                )
         }
         .route("/echo", get(native_ws))
         .with_state(state.clone());
@@ -807,13 +873,21 @@ async fn plain_upload(request: Request) -> Result<Response, StatusCode> {
 // Additional ablation: same native admission, copies, lifetime and shutdown,
 // with the two bounded application queues used for full-duplex dispatch.
 // Idle/send deadlines equal the lifetime and the first heartbeat is later.
-async fn queued_echo(socket: &mut WebSocket, admission: &Arc<WsAdmission>) -> io::Result<()> {
+async fn queued_echo(
+    socket: &mut WebSocket,
+    admission: &Arc<WsAdmission>,
+    forward: bool,
+) -> io::Result<()> {
     let (incoming, mut received) = tokio::sync::mpsc::channel::<Bytes>(2);
     let (sender, mut outgoing) = tokio::sync::mpsc::channel(2);
     let application = async {
         while let Some(input) = received.recv().await {
             let permit = sender.reserve().await.map_err(|_| failed())?;
-            permit.send(admission.compact(&input)?);
+            permit.send(if forward {
+                input
+            } else {
+                admission.compact(&input)?
+            });
         }
         Ok(())
     };

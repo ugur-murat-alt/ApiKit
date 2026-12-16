@@ -34,7 +34,7 @@ pub(crate) mod websocket;
 #[cfg(feature = "sse")]
 pub use sse::SseConnection;
 #[cfg(all(feature = "websocket", feature = "byte-streams"))]
-pub use websocket::BinaryWebSocketConnection;
+pub use websocket::{BinaryMessage, BinaryWebSocketConnection};
 #[cfg(feature = "websocket")]
 pub use websocket::{WebSocketCodec, WebSocketConnection};
 
@@ -723,12 +723,7 @@ impl<T: Send> MessageSender<T> {
         }
     }
 
-    async fn enqueue(
-        &self,
-        value: T,
-        event: Option<String>,
-        id: Option<String>,
-    ) -> Result<(), ConnectionError> {
+    async fn queue_slot(&self) -> Result<(Instant, mpsc::Permit<'_, Outbound>), ConnectionError> {
         self.context.check()?;
         let deadline = self
             .context
@@ -742,6 +737,16 @@ impl<T: Send> MessageSender<T> {
                     .map_err(|_| ConnectionError::Closed)
             })
             .await?;
+        Ok((deadline, permit))
+    }
+
+    async fn enqueue(
+        &self,
+        value: T,
+        event: Option<String>,
+        id: Option<String>,
+    ) -> Result<(), ConnectionError> {
+        let (deadline, permit) = self.queue_slot().await?;
         let overhead = event.as_ref().map_or(0, |value| value.len() + 8)
             + id.as_ref().map_or(0, |value| value.len() + 5);
         let limit = self
