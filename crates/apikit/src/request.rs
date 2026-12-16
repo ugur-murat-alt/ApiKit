@@ -27,7 +27,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::sync::{Notify, Semaphore};
-use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
+use tokio_util::sync::{CancellationToken, ReusableBoxFuture, WaitForCancellationFutureOwned};
 use tower::{Layer, Service};
 use tracing::Instrument;
 
@@ -241,6 +241,45 @@ pub(crate) struct RequestService<S> {
     runtime: Arc<RequestRuntime>,
 }
 
+type RequestResult = Result<Response, Infallible>;
+type DispatchBox = ReusableBoxFuture<'static, RequestResult>;
+
+// Keep at most one completed coordinator per worker. The async function
+// releases its arguments and locals before Ready. Never put a pending,
+// cancelled or unwinding future here, even on a client disconnect.
+std::thread_local! {
+    static DISPATCH_BOX: std::cell::Cell<Option<DispatchBox>> = const { std::cell::Cell::new(None) };
+}
+
+pub(crate) struct DispatchFuture(Option<DispatchBox>);
+
+impl DispatchFuture {
+    fn new(runtime: Arc<RequestRuntime>, request: Request, next: impl Dispatch + 'static) -> Self {
+        let future = manage(runtime, request, next);
+        let boxed = if let Ok(Some(mut spare)) = DISPATCH_BOX.try_with(std::cell::Cell::take) {
+            // Different route layouts fall back to a fresh allocation.
+            spare.set(future);
+            spare
+        } else {
+            ReusableBoxFuture::new(future)
+        };
+        Self(Some(boxed))
+    }
+}
+
+impl Future for DispatchFuture {
+    type Output = RequestResult;
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        let task = self.0.as_mut().expect("dispatch polled after completion");
+        let result = std::task::ready!(task.poll(cx));
+        if std::mem::size_of_val(task.get_pin().as_ref().get_ref()) <= 16 * 1024 {
+            let _ = DISPATCH_BOX.try_with(|slot| slot.set(self.0.take()));
+        }
+        Poll::Ready(result)
+    }
+}
+
 impl<S> Service<Request> for RequestService<S>
 where
     S: Service<Request, Error = Infallible> + Clone + Send + 'static,
@@ -249,7 +288,7 @@ where
 {
     type Response = Response;
     type Error = Infallible;
-    type Future = Pin<Box<dyn Future<Output = Result<Response, Infallible>> + Send>>;
+    type Future = DispatchFuture;
 
     fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
         self.inner.poll_ready(cx)
@@ -273,7 +312,7 @@ where
                 .as_ref()
                 .is_none_or(|route| route.request.is_none())
         });
-        Box::pin(manage(
+        DispatchFuture::new(
             runtime,
             request,
             NativeDispatch {
@@ -281,7 +320,7 @@ where
                 limit,
                 extractor_limit,
             },
-        ))
+        )
     }
 }
 
@@ -394,6 +433,40 @@ fn inherit_request(
     extensions.remove::<OperationContext>();
     extensions.remove::<crate::TraceContext>();
     cancellation
+}
+
+// Fast responses do not need a registered shutdown waker. If the producer
+// yields, register before returning Pending to observe a concurrent shutdown.
+// Once waiting, poll cancellation first on every wake (biased select order).
+async fn until_forced<T>(
+    forced: &CancellationToken,
+    operation: impl Future<Output = Result<T, crate::core::OperationError>>,
+) -> Result<T, crate::core::OperationError> {
+    let mut operation = std::pin::pin!(operation);
+    let mut signal = std::pin::pin!(forced.cancelled());
+    let mut waiting = false;
+    std::future::poll_fn(|cx| {
+        let cancelled = Poll::Ready(Err(crate::core::OperationError::Cancelled));
+        if waiting {
+            if signal.as_mut().poll(cx).is_ready() {
+                return cancelled;
+            }
+            return operation.as_mut().poll(cx);
+        }
+        if forced.is_cancelled() {
+            return cancelled;
+        }
+        if let Poll::Ready(result) = operation.as_mut().poll(cx) {
+            return Poll::Ready(result);
+        }
+        waiting = true;
+        if signal.as_mut().poll(cx).is_ready() {
+            cancelled
+        } else {
+            Poll::Pending
+        }
+    })
+    .await
 }
 
 async fn manage(
@@ -761,11 +834,7 @@ async fn manage(
             }
             response
         };
-        let result = tokio::select! {
-            biased;
-            _ = runtime.control.forced.cancelled() => Err(crate::core::OperationError::Cancelled),
-            result = operation.run(dispatch) => result,
-        };
+        let result = until_forced(&runtime.control.forced, operation.run(dispatch)).await;
         match result {
             Err(crate::core::OperationError::Cancelled) => {
                 if let Some(trace) = &trace {
@@ -1560,6 +1629,31 @@ mod service_tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tower::ServiceExt;
 
+    #[tokio::test]
+    async fn forced_shutdown_wins_before_dispatch_during_registration_and_on_wake() {
+        use crate::core::OperationError;
+        let forced = CancellationToken::new();
+        forced.cancel();
+        let result = until_forced::<()>(&forced, async { panic!("must not dispatch") }).await;
+        assert!(matches!(result, Err(OperationError::Cancelled)));
+
+        let forced = CancellationToken::new();
+        let result = until_forced::<()>(&forced, async {
+            forced.cancel();
+            std::future::pending().await
+        })
+        .await;
+        assert!(matches!(result, Err(OperationError::Cancelled)));
+
+        let forced = CancellationToken::new();
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let mut task = std::pin::pin!(until_forced(&forced, async { Ok(rx.await.unwrap()) }));
+        assert!(futures_util::poll!(task.as_mut()).is_pending());
+        tx.send(1_u8).unwrap();
+        forced.cancel();
+        assert!(matches!(task.await, Err(OperationError::Cancelled)));
+    }
+
     #[test]
     fn correlation_headers_are_independent_slices() {
         let id = *b"12345678-1234-1234-1234-123456789012";
@@ -1848,5 +1942,20 @@ mod service_tests {
         assert_eq!(body.as_ref(), b"ready");
         assert_eq!(calls.load(Ordering::SeqCst), 2);
         assert_eq!(control.active(), 0);
+
+        // Successful and rejected requests returned storage, not their
+        // handler, request or control ownership. An unpolled call must drop
+        // its arguments directly and must never enter the completed slot.
+        assert_eq!(Arc::strong_count(&calls), 2);
+        let abandoned = service
+            .ready()
+            .await
+            .unwrap()
+            .call(Request::new(Body::empty()));
+        assert!(DISPATCH_BOX.with(std::cell::Cell::take).is_none());
+        drop(abandoned);
+        assert!(DISPATCH_BOX.with(std::cell::Cell::take).is_none());
+        drop(service);
+        assert_eq!(Arc::strong_count(&calls), 1);
     }
 }

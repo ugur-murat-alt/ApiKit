@@ -269,6 +269,33 @@ completion versus 25.95 and 28.05 matched. The paired overheads (+3.85%,
 4 KiB WebSocket used 3 versus 4 allocations. These local diagnostic results
 do not establish timing, memory, or release acceptance.
 
+### Completed dispatch and byte window reuse
+
+After d8995dd each worker can retain one completed request future (at most
+16 KiB) and one empty byte window allocation. A pending dispatch drops
+normally. A retained payload keeps its quota until the final owner releases
+it. No permits, semaphores or tenant references enter the spare window.
+A forced shutdown registers a waiter only if the operation suspends.
+
+Linux x86-64, Rust 1.95.0 release, DHAT 3.24. Six rotating repeats of the
+[v2](benchmarks/E2-BYTE-PROTOCOL.md#cost-decomposition-v2-opt-in) plain,
+matched and APIKit public success tasks. One client, four warmups, 64/128
+operation slopes, worker CPUs 4–5. Binary SHA-256
+`53cc180b405caa85888b25b772315ce53ef983ef42d000859bb0c0b584cafc0b`.
+Medians and paired change against matched (95% percentile bootstrap, 10,000
+resamples, seed 52). Count and bytes are separate measurements.
+
+| Work | Plain blocks | Matched blocks | APIKit blocks | Paired change, blocks | Paired change, bytes |
+|---|---:|---:|---:|---:|---:|
+| Unknown 64 KiB | 17.95 | 25.95 | 24.95 | −3.85% [−4.24, −3.82] | +1.45% |
+| Upload 64 KiB | 15.99 | 28.21 | 27.05 | −4.15% [−4.80, −2.79] | +1.80% |
+| WS 4 KiB | 0.00 | 4.00 | 2.99 | −25.39% [−25.49, −24.80] | −0.59% |
+
+Plain upload allocated 2,286 bytes versus 69,030 matched and 70,273 managed.
+The bounded implementations charge retained slices and compact backing
+buffers. Plain echo can forward borrowed data without a marginal allocation.
+The count advantage over matched does not establish a CPU, RSS or latency win.
+
 ## E1 reference candidate status
 
 The [frozen E1 acceptance contract](docs/E1-IDENTITY-ACCEPTANCE.md) defines the
