@@ -3425,7 +3425,7 @@ mod fallback_runtime_tests {
                         OperationOutcome::Deadline
                     }
                     _ => {
-                        running.resources.control.forced.cancel();
+                        running.resources.control.force();
                         assert!(to_bytes(response.into_body(), 4096).await.is_err());
                         OperationOutcome::Cancelled
                     }

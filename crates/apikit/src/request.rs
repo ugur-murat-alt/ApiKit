@@ -439,11 +439,11 @@ fn inherit_request(
 // yields, register before returning Pending to observe a concurrent shutdown.
 // Once waiting, poll cancellation first on every wake (biased select order).
 async fn until_forced<T>(
-    forced: &CancellationToken,
+    shutdown: &RequestShutdown,
     operation: impl Future<Output = Result<T, crate::core::OperationError>>,
 ) -> Result<T, crate::core::OperationError> {
     let mut operation = std::pin::pin!(operation);
-    let mut signal = std::pin::pin!(forced.cancelled());
+    let mut signal = std::pin::pin!(shutdown.forced.cancelled());
     let mut waiting = false;
     std::future::poll_fn(|cx| {
         let cancelled = Poll::Ready(Err(crate::core::OperationError::Cancelled));
@@ -453,7 +453,7 @@ async fn until_forced<T>(
             }
             return operation.as_mut().poll(cx);
         }
-        if forced.is_cancelled() {
+        if shutdown.is_forced() {
             return cancelled;
         }
         if let Poll::Ready(result) = operation.as_mut().poll(cx) {
@@ -555,7 +555,7 @@ async fn manage(
         lease: None,
         #[cfg(feature = "byte-streams")]
         byte_admission: None,
-        settled: Some(runtime.control.settled.clone()),
+        shutdown: runtime.control.shutdown.clone(),
         #[cfg(feature = "grpc")]
         grpc_code: None,
     };
@@ -834,7 +834,7 @@ async fn manage(
             }
             response
         };
-        let result = until_forced(&runtime.control.forced, operation.run(dispatch)).await;
+        let result = until_forced(&runtime.control.shutdown, operation.run(dispatch)).await;
         match result {
             Err(crate::core::OperationError::Cancelled) => {
                 if let Some(trace) = &trace {
@@ -1001,25 +1001,9 @@ async fn manage(
                         .as_ref()
                         .expect("validated byte admission"),
                 );
-                return ManagedBody::wrap(
-                    body,
-                    lifecycle,
-                    status,
-                    deadline,
-                    &runtime.control.forced,
-                    is_head,
-                    protocol,
-                );
+                return ManagedBody::wrap(body, lifecycle, status, deadline, is_head, protocol);
             }
-            ManagedBody::wrap(
-                body,
-                lifecycle,
-                status,
-                deadline,
-                &runtime.control.forced,
-                is_head,
-                protocol,
-            )
+            ManagedBody::wrap(body, lifecycle, status, deadline, is_head, protocol)
         })
     })
 }
@@ -1221,14 +1205,13 @@ struct RequestGuard {
     lease: Option<BudgetLease>,
     #[cfg(feature = "byte-streams")]
     byte_admission: Option<crate::byte_streams::ByteAdmission>,
-    settled: Option<Arc<Notify>>,
+    shutdown: Arc<RequestShutdown>,
     #[cfg(feature = "grpc")]
     grpc_code: Option<tonic::Code>,
 }
 
 impl RequestGuard {
     fn finish(&mut self, status: StatusCode, outcome: &'static str) {
-        self.finished = true;
         self.cancellation.cancel();
         if let Some(metrics) = self.metrics.take() {
             let measured = match outcome {
@@ -1259,6 +1242,7 @@ impl RequestGuard {
         if let Some(code) = self.grpc_code {
             tracing::info!(parent: &self.span, grpc_status = code as i32, "grpc_request_finished");
         }
+        self.finished = true;
         self.release();
     }
 
@@ -1268,17 +1252,19 @@ impl RequestGuard {
         drop(self.lease.take());
         // Notify even after rejected partial admission: it may have released
         // the last global permit while a drain caller was already waiting.
-        // Taking the notification owner also avoids notifying twice on Drop.
-        if let Some(settled) = self.settled.take() {
-            settled.notify_waiters();
+        // Only a closed admission gate can have drain waiters. Check after
+        // releasing permits so a concurrent closer either observes the
+        // returned capacity or receives our notification.
+        if self.shutdown.permits.is_closed() {
+            self.shutdown.settled.notify_waiters();
         }
     }
 }
 
 impl Drop for RequestGuard {
     fn drop(&mut self) {
-        self.cancellation.cancel();
         if !self.finished {
+            self.cancellation.cancel();
             if let Some(metrics) = self.metrics.take() {
                 metrics.finish(OperationOutcome::Cancelled);
             }
@@ -1291,8 +1277,23 @@ impl Drop for RequestGuard {
                 outcome = "dropped",
                 "api_request_finished",
             );
+            self.release();
         }
-        self.release();
+    }
+}
+
+// One shared owner for drain notification and forced cancellation. Admission
+// always closes before force, so an open gate excludes forced shutdown
+// without locking the cancellation tree on each ready frame.
+struct RequestShutdown {
+    permits: Arc<Semaphore>,
+    settled: Notify,
+    forced: CancellationToken,
+}
+
+impl RequestShutdown {
+    fn is_forced(&self) -> bool {
+        self.permits.is_closed() && self.forced.is_cancelled()
     }
 }
 
@@ -1302,8 +1303,7 @@ impl Drop for RequestGuard {
 pub(crate) struct RequestControl {
     pub(crate) permits: Arc<Semaphore>,
     capacity: usize,
-    settled: Arc<Notify>,
-    pub(crate) forced: CancellationToken,
+    shutdown: Arc<RequestShutdown>,
     #[cfg(any(feature = "websocket", feature = "sse"))]
     pub(crate) connection_drain: CancellationToken,
     deadlines: Arc<Mutex<Option<(tokio::time::Instant, tokio::time::Instant)>>>,
@@ -1311,15 +1311,28 @@ pub(crate) struct RequestControl {
 
 impl RequestControl {
     pub(crate) fn new(capacity: usize) -> Self {
+        let permits = Arc::new(Semaphore::new(capacity));
         Self {
-            permits: Arc::new(Semaphore::new(capacity)),
+            shutdown: Arc::new(RequestShutdown {
+                permits: permits.clone(),
+                settled: Notify::new(),
+                forced: CancellationToken::new(),
+            }),
+            permits,
             capacity,
-            settled: Arc::new(Notify::new()),
-            forced: CancellationToken::new(),
             #[cfg(any(feature = "websocket", feature = "sse"))]
             connection_drain: CancellationToken::new(),
             deadlines: Arc::new(Mutex::new(None)),
         }
+    }
+
+    pub(crate) fn force(&self) {
+        self.permits.close();
+        self.shutdown.forced.cancel();
+    }
+
+    pub(crate) fn forced_waiter(&self) -> WaitForCancellationFutureOwned {
+        self.shutdown.forced.clone().cancelled_owned()
     }
 
     pub(crate) fn begin_drain(
@@ -1348,7 +1361,7 @@ impl RequestControl {
 
     async fn settled(&self) {
         loop {
-            let notified = self.settled.notified();
+            let notified = self.shutdown.settled.notified();
             tokio::pin!(notified);
             notified.as_mut().enable();
             if self.active() == 0 {
@@ -1363,7 +1376,7 @@ impl RequestControl {
         if self.active() == 0 || tokio::time::timeout_at(grace, self.settled()).await.is_ok() {
             return true;
         }
-        self.forced.cancel();
+        self.force();
         self.active() == 0
             || tokio::time::timeout_at(deadline, self.settled())
                 .await
@@ -1391,10 +1404,9 @@ pin_project! {
         #[pin]
         deadline: tokio::time::Sleep,
         #[pin]
-        cancelled: WaitForCancellationFutureOwned,
+        cancelled: Option<WaitForCancellationFutureOwned>,
         #[pin]
-        forced: WaitForCancellationFutureOwned,
-        forced_token: CancellationToken,
+        forced: Option<WaitForCancellationFutureOwned>,
         lifecycle: RequestGuard,
         status: StatusCode,
         done: bool,
@@ -1419,7 +1431,6 @@ impl<B> ManagedBody<B> {
         lifecycle: RequestGuard,
         status: StatusCode,
         deadline: Instant,
-        forced: &CancellationToken,
         finish_on_drop: bool,
         protocol: BodyProtocol,
     ) -> Body
@@ -1429,9 +1440,8 @@ impl<B> ManagedBody<B> {
         Body::new(Self {
             body: Some(body),
             deadline: tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)),
-            cancelled: lifecycle.cancellation.token.clone().cancelled_owned(),
-            forced: forced.clone().cancelled_owned(),
-            forced_token: forced.clone(),
+            cancelled: None,
+            forced: None,
             lifecycle,
             status,
             done: false,
@@ -1452,14 +1462,26 @@ impl<B> ManagedBody<B> {
                 return Some(("credentials_expired", std::io::ErrorKind::PermissionDenied));
             }
         }
-        if this.lifecycle.cancellation.is_cancelled()
-            || this.forced_token.is_cancelled()
-            || (register
-                && (this.cancelled.as_mut().poll(cx).is_ready()
-                    || this.forced.as_mut().poll(cx).is_ready()))
-        {
-            Some(("cancelled", std::io::ErrorKind::Interrupted))
-        } else if tokio::time::Instant::now() >= this.deadline.deadline()
+        let cancelled = Some(("cancelled", std::io::ErrorKind::Interrupted));
+        if this.lifecycle.cancellation.is_cancelled() || this.lifecycle.shutdown.is_forced() {
+            return cancelled;
+        }
+        if register {
+            if this.cancelled.is_none() {
+                this.cancelled.set(Some(
+                    this.lifecycle.cancellation.token.clone().cancelled_owned(),
+                ));
+                this.forced.set(Some(
+                    this.lifecycle.shutdown.forced.clone().cancelled_owned(),
+                ));
+            }
+            if this.cancelled.as_pin_mut().unwrap().poll(cx).is_ready()
+                || this.forced.as_pin_mut().unwrap().poll(cx).is_ready()
+            {
+                return cancelled;
+            }
+        }
+        if tokio::time::Instant::now() >= this.deadline.deadline()
             || (register && this.deadline.as_mut().poll(cx).is_ready())
         {
             Some(("deadline_exceeded", std::io::ErrorKind::TimedOut))
@@ -1630,27 +1652,53 @@ mod service_tests {
     use tower::ServiceExt;
 
     #[tokio::test]
+    async fn graceful_drain_keeps_work_alive_until_force_wakes_every_owner() {
+        let control = RequestControl::new(1);
+        let socket = control.forced_waiter();
+        let mut socket = std::pin::pin!(socket);
+        let mut operation = std::pin::pin!(until_forced::<()>(
+            &control.shutdown,
+            std::future::pending()
+        ));
+        control.begin_drain(Duration::from_secs(1), Duration::from_secs(1));
+        assert!(control.permits.is_closed());
+        assert!(!control.shutdown.is_forced());
+        assert!(futures_util::poll!(socket.as_mut()).is_pending());
+        assert!(futures_util::poll!(operation.as_mut()).is_pending());
+        control.force();
+        assert!(control.shutdown.is_forced());
+        assert!(futures_util::poll!(socket).is_ready());
+        assert!(matches!(
+            operation.await,
+            Err(crate::core::OperationError::Cancelled)
+        ));
+    }
+
+    #[tokio::test]
     async fn forced_shutdown_wins_before_dispatch_during_registration_and_on_wake() {
         use crate::core::OperationError;
-        let forced = CancellationToken::new();
-        forced.cancel();
-        let result = until_forced::<()>(&forced, async { panic!("must not dispatch") }).await;
+        let control = RequestControl::new(1);
+        control.force();
+        let result =
+            until_forced::<()>(&control.shutdown, async { panic!("must not dispatch") }).await;
         assert!(matches!(result, Err(OperationError::Cancelled)));
 
-        let forced = CancellationToken::new();
-        let result = until_forced::<()>(&forced, async {
-            forced.cancel();
+        let control = RequestControl::new(1);
+        let result = until_forced::<()>(&control.shutdown, async {
+            control.force();
             std::future::pending().await
         })
         .await;
         assert!(matches!(result, Err(OperationError::Cancelled)));
 
-        let forced = CancellationToken::new();
+        let control = RequestControl::new(1);
         let (tx, rx) = tokio::sync::oneshot::channel();
-        let mut task = std::pin::pin!(until_forced(&forced, async { Ok(rx.await.unwrap()) }));
+        let mut task = std::pin::pin!(until_forced(&control.shutdown, async {
+            Ok(rx.await.unwrap())
+        }));
         assert!(futures_util::poll!(task.as_mut()).is_pending());
         tx.send(1_u8).unwrap();
-        forced.cancel();
+        control.force();
         assert!(matches!(task.await, Err(OperationError::Cancelled)));
     }
 

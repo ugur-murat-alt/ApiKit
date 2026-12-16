@@ -556,16 +556,20 @@ impl HttpBody for BoundedDownload {
         if self.done {
             return Poll::Ready(None);
         }
+        // Keep the final frame local until we know whether EOF suspends.
+        // Synchronous EOF hands it straight to the outer byte owner.
+        let mut final_frame = None;
         // Bound consecutive ready empty frames so the authoritative timer can
         // make progress even with a cooperative but unproductive producer.
-        for _ in 0..16 {
+        const POLL_LIMIT: usize = 16;
+        for index in 0..POLL_LIMIT {
             return match Pin::new(&mut self.body).poll_frame(cx) {
-                Poll::Pending => Poll::Pending,
+                Poll::Pending => break,
                 Poll::Ready(None) => {
                     if self.expected.is_some_and(|length| self.produced != length) {
                         return self.fail();
                     }
-                    let frame = self.final_frame.take();
+                    let frame = final_frame.or_else(|| self.final_frame.take());
                     self.delivered = self.produced;
                     self.finish();
                     Poll::Ready(frame.map(Ok))
@@ -588,12 +592,10 @@ impl HttpBody for BoundedDownload {
                     self.produced += length;
                     if self.expected == Some(self.produced) {
                         if length > 0 {
-                            // Native ownership conversion reuses a unique buffer;
-                            // boxing removes spare capacity, including a sliced
-                            // producer's prefix, before retaining it for real EOF.
-                            self.final_frame = Some(frame.map_data(|bytes| {
-                                Bytes::from(Vec::<u8>::from(bytes).into_boxed_slice())
-                            }));
+                            final_frame = Some(frame);
+                        }
+                        if index + 1 == POLL_LIMIT {
+                            cx.waker().wake_by_ref();
                         }
                         continue;
                     }
@@ -602,7 +604,13 @@ impl HttpBody for BoundedDownload {
                 }
             };
         }
-        cx.waker().wake_by_ref();
+        // A suspended producer must never pin an oversized backing
+        // allocation across polls, including on a cooperative yield.
+        if let Some(frame) = final_frame {
+            self.final_frame = Some(
+                frame.map_data(|bytes| Bytes::from(Vec::<u8>::from(bytes).into_boxed_slice())),
+            );
+        }
         Poll::Pending
     }
 
@@ -891,6 +899,36 @@ impl HttpBody for BudgetedBody {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn declared_download_compacts_only_when_eof_is_deferred() {
+        use futures_util::{stream, StreamExt};
+        use http_body_util::BodyExt;
+        let source = Bytes::from(vec![7; 65536]);
+        let first = || stream::iter([Ok::<_, std::io::Error>(source.slice(..4))]);
+        let mut immediate = BoundedDownload::new(Body::from_stream(first()), 4, 4, Some(4));
+        let frame = immediate
+            .frame()
+            .await
+            .unwrap()
+            .unwrap()
+            .into_data()
+            .unwrap();
+        assert_eq!(frame.as_ptr(), source.as_ptr());
+        assert!(immediate.is_end_stream());
+
+        for empty in [0, 15] {
+            let frames = first()
+                .chain(stream::iter((0..empty).map(|_| Ok(Bytes::new()))))
+                .chain(stream::pending());
+            let mut held = BoundedDownload::new(Body::from_stream(frames), 4, 4, Some(4));
+            assert!(futures_util::poll!(held.frame()).is_pending());
+            let data = held.final_frame.as_ref().unwrap().data_ref().unwrap();
+            assert_ne!(data.as_ptr(), source.as_ptr());
+            assert_eq!(data.as_ref(), &[7; 4]);
+            assert!(!held.is_end_stream());
+        }
+    }
 
     #[test]
     fn marker_reuse_refreshes_limits_and_leaves_foreign_extensions_alone() {

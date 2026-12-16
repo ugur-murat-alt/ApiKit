@@ -28,7 +28,7 @@ pub(crate) async fn serve(
     let listener = BoundedListener {
         listener,
         connections: connections.clone(),
-        forced: control.forced.clone(),
+        control: control.clone(),
     };
     let graceful = CancellationToken::new();
     let server = axum::serve(listener, router)
@@ -53,7 +53,7 @@ pub(crate) async fn serve(
     let active_connections = limits
         .max_connections
         .saturating_sub(connections.available_permits());
-    control.forced.cancel();
+    control.force();
     if let Ok(Err(error)) = tokio::time::timeout_at(deadline, &mut server).await {
         tracing::error!(%error, "forced_http_drain_failed");
     }
@@ -68,7 +68,7 @@ pub(crate) async fn serve(
 struct BoundedListener {
     listener: TcpListener,
     connections: Arc<Semaphore>,
-    forced: CancellationToken,
+    control: RequestControl,
 }
 
 impl Listener for BoundedListener {
@@ -96,7 +96,7 @@ impl Listener for BoundedListener {
         (
             OwnedConnection {
                 stream,
-                forced: Box::pin(self.forced.clone().cancelled_owned()),
+                forced: Box::pin(self.control.forced_waiter()),
                 _permit: permit,
             },
             addr,
@@ -197,18 +197,18 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let connections = Arc::new(Semaphore::new(1));
-        let forced = CancellationToken::new();
+        let control = RequestControl::new(1);
         let mut listener = BoundedListener {
             listener,
             connections: connections.clone(),
-            forced: forced.clone(),
+            control: control.clone(),
         };
         let ((mut connection, _), client) =
             tokio::join!(listener.accept(), TcpStream::connect(address));
         let _client = client.unwrap();
         assert!(connection.stream.nodelay().unwrap());
         assert_eq!(connections.available_permits(), 0);
-        forced.cancel();
+        control.force();
         assert_eq!(
             connection
                 .write_all(b"late frame")
