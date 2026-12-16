@@ -55,3 +55,42 @@ is only harness verification and is excluded from cost comparisons. Shared-host 
 are observations, not production or product-threshold acceptance. Keep failed
 attempts and their precise source identity. Do not reinterpret an old report
 schema or lower the existing performance limits after seeing measurements.
+
+## Cost decomposition (v2, opt in)
+
+Build and run from the workspace root on Linux with Python websockets 16:
+
+```sh
+cargo build --release --locked -p quickstart --example byte_streams_bench --features byte-streams
+python benchmarks/run_byte_streams.py --decompose \
+  --binary target/release/examples/byte_streams_bench \
+  --out /tmp/e2-observation --trials 4 --requests 1024 \
+  --valgrind "$(command -v valgrind)" --allocation-count 64
+```
+
+Omit the last line for timing alone. Use a fresh output directory per run.
+Without `--decompose`, the two-mode v1 protocol, tick clock and original
+comparison remain in force. V2 rotates all four modes through each ordinal
+position every four trials. Its additional comparisons use ratios of medians.
+CPU comes from the Linux process CPU clock, sampled across all server threads
+outside warmup. Raw process ticks are still reported. DHAT may observe zero
+marginal blocks and bytes for a plain echo that forwards received Bytes. No
+percentage is defined with a zero denominator.
+
+| Mode | Public successful operation and incremental work |
+|---|---|
+| plain | Direct Axum stream, SHA-256 or binary echo. Same client, payload limits, frame sizes and socket policy. No tenant or retained-byte accounting. Loopback only. |
+| native | Historical bounded control. Separate global and tenant permits, retained byte ownership, transfer deadlines, shutdown and direct socket echo. |
+| matched | Native plus fresh UUID and root trace headers on success and WS upgrade. Two bounded application channels for WS with the same queue depth, copy policy and window. |
+| apikit | Actual managed API routes, context extensions, request coordination, generic producer validation and managed realtime lifecycle. |
+
+The matched workload is scoped to one public tenant, no incoming trace, one
+in-flight echo per client and a finite successful producer. The first heartbeat
+is later than the lifetime. Idle and send limits cannot precede that lifetime
+in this fixture. Warmup checks correlation header shapes on matched and APIKit
+responses. There is no claim of equivalent failure handling, parent propagation,
+adversarial producer EOF detection, independent background senders or credential
+expiry. HTTP plain and native producers also differ in how frames are generated.
+Differences estimate **bundles** of work. They cannot identify a single lock,
+copy or timer in isolation. Keep the historical native comparison visible and
+apply the original PRODUCT-TARGETS limits without changes.

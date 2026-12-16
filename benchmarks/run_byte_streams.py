@@ -16,6 +16,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import selectors
 import shutil
 import signal
@@ -126,7 +127,14 @@ def server(binary, variant, directory, affinity, valgrind=None):
                 raise RuntimeError(f"owned benchmark server exited {process.returncode}; see {directory}")
 
 
-def http_worker(port, kind, size, count, barrier, warmup):
+def check_correlation(headers):
+    if not re.fullmatch(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", headers.get("x-request-id", "")):
+        raise AssertionError("missing or malformed request ID")
+    if not re.fullmatch(r"00-[0-9a-f]{32}-[0-9a-f]{16}-00", headers.get("traceparent", "")):
+        raise AssertionError("missing or malformed root trace")
+
+
+def http_worker(port, kind, size, count, barrier, warmup, correlated):
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
     payload = b"Z" * size
     expected = hashlib.sha256(payload).digest() if kind == "upload" else payload
@@ -144,6 +152,8 @@ def http_worker(port, kind, size, count, barrier, warmup):
         response = connection.getresponse()
         if response.status != 200 or response.getheader("Content-Type") != "application/octet-stream":
             raise AssertionError(f"HTTP byte contract rejected: {response.status}")
+        if correlated and not measured:
+            check_correlation(response.headers)
         first = response.read(1)
         first_ns = time.perf_counter_ns() - started
         body = first + response.read(len(expected))
@@ -169,12 +179,14 @@ def http_worker(port, kind, size, count, barrier, warmup):
         connection.close()
 
 
-def ws_worker(port, _kind, size, count, barrier, warmup):
+def ws_worker(port, _kind, size, count, barrier, warmup, correlated):
     from websockets.sync.client import connect
     payload = b"Z" * size
     timings, first_message = [], []
     with connect(f"ws://127.0.0.1:{port}/echo", compression=None, proxy=None,
                  open_timeout=30, close_timeout=5, max_size=65536) as connection:
+        if correlated:
+            check_correlation(connection.response.headers)
         for _ in range(warmup):
             connection.send(payload)
             if connection.recv(timeout=30) != payload:
@@ -192,11 +204,19 @@ def ws_worker(port, _kind, size, count, barrier, warmup):
     return timings, timings, first_message
 
 
-def workload(process, port, kind, size, count, concurrency, warmup=8):
+def process_ns(pid):
+    # Linux MAKE_PROCESS_CPUCLOCK(pid, CPUCLOCK_SCHED), all server threads.
+    # A short test may otherwise measure zero whole /proc ticks.
+    return time.clock_gettime_ns((~pid << 3) | 2)
+
+
+def workload(process, port, kind, size, count, concurrency, warmup=8, *, mode=None):
+    precise = mode is not None
+    correlated = mode in ("matched", "apikit")
     barrier = threading.Barrier(concurrency + 1)
     worker = ws_worker if kind == "websocket" else http_worker
     with ThreadPoolExecutor(max_workers=concurrency) as executor, Sampler(process.pid) as sampler:
-        futures = [executor.submit(worker, port, kind, size, count // concurrency, barrier, warmup)
+        futures = [executor.submit(worker, port, kind, size, count // concurrency, barrier, warmup, correlated)
                    for _ in range(concurrency)]
         # Wait until all clients finished warmup, before sampling CPU/start.
         deadline = time.monotonic() + 60
@@ -209,11 +229,15 @@ def workload(process, port, kind, size, count, concurrency, warmup=8):
                 raise TimeoutError("client warmup did not complete")
             time.sleep(.002)
         before = usage(process.pid)
+        if precise:
+            before["cpu_ns"] = process_ns(process.pid)
         started = time.monotonic()
         barrier.wait(timeout=5)
         results = [future.result(timeout=120) for future in futures]
         elapsed = time.monotonic() - started
         after = usage(process.pid)
+        if precise:
+            after["cpu_ns"] = process_ns(process.pid)
     latencies = [sample for row in results for sample in row[0]]
     first = [sample for row in results for sample in row[1]]
     initial = [sample for row in results for sample in row[2]]
@@ -222,6 +246,10 @@ def workload(process, port, kind, size, count, concurrency, warmup=8):
     time.sleep(.25)
     post = usage(process.pid)
     cpu_seconds = (after["cpu_ticks"] - before["cpu_ticks"]) / os.sysconf("SC_CLK_TCK")
+    if precise:
+        cpu_seconds = (after["cpu_ns"] - before["cpu_ns"]) / 1e9
+        if cpu_seconds <= 0:
+            raise AssertionError("missing process CPU observation")
     mib = size * count / (1024 * 1024)
     return {"kind": kind, "payload_bytes": size, "completed": count, "failures": 0,
         "concurrency": concurrency, "warmup_per_connection": warmup, "elapsed_seconds": elapsed,
@@ -236,6 +264,19 @@ def workload(process, port, kind, size, count, concurrency, warmup=8):
         "latency_samples_ms": latencies, "first_byte_or_message_samples_ms": first}
 
 
+def variants_for(trial, decompose):
+    if not decompose:
+        return ("native", "apikit") if trial % 2 == 0 else ("apikit", "native")
+    modes = ("plain", "native", "matched", "apikit")
+    offset = trial % len(modes)
+    return modes[offset:] + modes[:offset]
+
+
+def changes(medians, candidate, reference):
+    return {key: (medians[candidate][key] / value - 1) * 100 if value else None
+            for key, value in medians[reference].items()}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, required=True)
@@ -247,6 +288,8 @@ def main():
     parser.add_argument("--concurrency", type=int, default=4)
     parser.add_argument("--valgrind", type=Path)
     parser.add_argument("--allocation-count", type=int, default=32)
+    parser.add_argument("--decompose", action="store_true",
+                        help="v2: include plain Axum and matched Axum, rotate order and sample process CPU ns")
     args = parser.parse_args()
     if platform.system() != "Linux" or not 1 <= args.trials <= 10 or not 1 <= args.concurrency <= 8:
         parser.error("Linux; 1..10 trials and 1..8 concurrent clients required")
@@ -289,18 +332,26 @@ def main():
             "Server CPU ticks are finite-resolution; client process CPU is excluded. Instrumented DHAT times are not latency evidence.",
             "RSS includes allocator/native/OS mappings; logical byte pools are not an RSS limit."],
         "runs": [], "allocations": [], "comparisons": []}
+    modes = variants_for(0, args.decompose)
+    if args.decompose:
+        report.update(schema_version=2, contract="apikit-e2-byte-decomposition-v2")
+        report["campaign"].update(variants=modes, cpu_source="Linux process CPU clock (ns)")
+        report["limitations"][1] = ("One binary, four modes. Matched covers public success tasks only, "
+                                    "not all framework policies or feature-disabled RSS.")
+        report["limitations"][5] = "Server process CPU excludes load generation. DHAT timings are diagnostic only."
     path = out / "results.json"
     save(path, report)
     workloads = [(kind, size) for kind in ("known", "unknown", "upload") for size in (65536, 1048576)]
     workloads += [("websocket", size) for size in (4096, 65536)]
     try:
         for trial in range(args.trial_offset, args.trial_offset + args.trials):
-            variants = ("native", "apikit") if trial % 2 == 0 else ("apikit", "native")
+            variants = variants_for(trial, args.decompose)
             for kind, size in workloads:
                 for variant in variants:
                     directory = out / f"t{trial}-{variant}-{kind}-{size}"
                     with server(binary, variant, directory, server_cpus) as (process, port, startup):
-                        row = workload(process, port, kind, size, args.requests, args.concurrency)
+                        row = workload(process, port, kind, size, args.requests, args.concurrency,
+                                       mode=variant if args.decompose else None)
                         row.update(variant=variant, trial=trial, startup_seconds=startup)
                         report["runs"].append(row)
                     save(path, report)
@@ -308,19 +359,21 @@ def main():
             rows = [r for r in report["runs"] if r["kind"] == kind and r["payload_bytes"] == size]
             medians = {variant: {key: statistics.median([r[key] for r in rows if r["variant"] == variant])
                 for key in ("payload_mib_per_second", "server_cpu_ns_per_payload_byte", "peak_sampled_rss_bytes")}
-                for variant in ("native", "apikit")}
+                for variant in modes}
             for variant in medians:
                 values = [r for r in rows if r["variant"] == variant]
                 medians[variant]["p99_latency_ms"] = statistics.median(r["latency_ms"]["p99"] for r in values)
                 medians[variant]["p99_first_byte_or_message_ms"] = statistics.median(r["first_byte_or_message_ms"]["p99"] for r in values)
-            effects = {key: (medians["apikit"][key] / value - 1) * 100 if value else None
-                       for key, value in medians["native"].items()}
-            report["comparisons"].append({"kind": kind, "payload_bytes": size, "medians": medians,
-                                           "apikit_change_percent": effects})
+            comparison = {"kind": kind, "payload_bytes": size, "medians": medians,
+                          "apikit_change_percent": changes(medians, "apikit", "native")}
+            if args.decompose:
+                for candidate, reference in zip(modes[1:], modes):
+                    comparison[f"{candidate}_vs_{reference}_percent"] = changes(medians, candidate, reference)
+            report["comparisons"].append(comparison)
         save(path, report)
         if args.valgrind:
             for kind, size in [("unknown", 65536), ("upload", 65536), ("websocket", 4096)]:
-                for variant in ("native", "apikit"):
+                for variant in modes:
                     points = []
                     for count in (args.allocation_count, 2 * args.allocation_count):
                         directory = out / f"dhat-{variant}-{kind}-{count}"
@@ -332,7 +385,11 @@ def main():
                         save(directory / "accounting.json", points[-1])
                     slope = {key: (points[1][key] - points[0][key]) / args.allocation_count
                              for key in ("allocation_blocks", "allocated_bytes")}
-                    if any(value <= 0 for value in slope.values()):
+                    # A borrowed plain echo may perform no marginal heap work.
+                    # Keep zeros as observations; never divide by them.
+                    no_heap = variant == "plain" and kind == "websocket" and all(
+                        value == 0 for value in slope.values())
+                    if not no_heap and any(value <= 0 for value in slope.values()):
                         raise AssertionError("nonpositive DHAT allocation slope; retained failed pair")
                     report["allocations"].append({"variant": variant, "kind": kind, "payload_bytes": size,
                         "warmup": 4, "points": points, "per_operation": slope})

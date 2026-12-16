@@ -613,23 +613,41 @@ struct Outbound {
 }
 
 #[derive(Clone)]
-struct Activity(Arc<Mutex<Instant>>);
+struct Activity(Option<Arc<IdleClock>>);
+
+struct IdleClock {
+    last: Mutex<Instant>,
+    timeout: Duration,
+}
 
 impl Activity {
-    fn new() -> Self {
-        Self(Arc::new(Mutex::new(Instant::now())))
+    fn new(deadline: Instant, timeout: Duration) -> Self {
+        // Both transports poll the absolute lifetime before idle expiry.
+        // Activity can only move the idle deadline later.
+        let now = Instant::now();
+        Self((now + timeout < deadline).then(|| {
+            Arc::new(IdleClock {
+                last: Mutex::new(now),
+                timeout,
+            })
+        }))
     }
 
     fn touch(&self) {
-        *self.0.lock().unwrap_or_else(|error| error.into_inner()) = Instant::now();
+        if let Some(clock) = &self.0 {
+            *clock.last.lock().unwrap_or_else(|error| error.into_inner()) = Instant::now();
+        }
     }
 
-    async fn idle(&self, timeout: Duration) {
+    async fn idle(&self) {
+        let Some(clock) = &self.0 else {
+            return std::future::pending().await;
+        };
+        let expires =
+            || *clock.last.lock().unwrap_or_else(|error| error.into_inner()) + clock.timeout;
         loop {
-            let deadline = *self.0.lock().unwrap_or_else(|error| error.into_inner()) + timeout;
-            tokio::time::sleep_until(deadline).await;
-            let current = *self.0.lock().unwrap_or_else(|error| error.into_inner()) + timeout;
-            if Instant::now() >= current {
+            tokio::time::sleep_until(expires()).await;
+            if Instant::now() >= expires() {
                 return;
             }
         }
@@ -669,6 +687,42 @@ impl<T: Send> MessageSender<T> {
         self.enqueue(value, None, None).await
     }
 
+    // Queue capacity and bytes share one absolute send deadline. Poll the
+    // original reservation (including Tokio cooperative scheduling) in place.
+    // Only a parked reservation needs cancellation and timer registrations.
+    async fn reserve_within<R>(
+        &self,
+        deadline: Instant,
+        reservation: impl std::future::Future<Output = Result<R, ConnectionError>>,
+    ) -> Result<R, ConnectionError> {
+        tokio::pin!(reservation);
+        if let std::task::Poll::Ready(result) = futures_util::poll!(reservation.as_mut()) {
+            self.context.check()?;
+            return result;
+        }
+        tokio::select! {
+            biased;
+            _ = self.context.cancellation.cancelled() => Err(self.context.cancellation_error()),
+            result = tokio::time::timeout_at(deadline, reservation) => {
+                match result {
+                    Ok(result) => {
+                        self.context.check()?;
+                        result
+                    }
+                    Err(_) => {
+                        let error = if Instant::now() >= self.context.deadline {
+                            ConnectionError::Expired
+                        } else {
+                            ConnectionError::Backpressure
+                        };
+                        self.context.fail(error);
+                        Err(error)
+                    }
+                }
+            }
+        }
+    }
+
     async fn enqueue(
         &self,
         value: T,
@@ -680,26 +734,14 @@ impl<T: Send> MessageSender<T> {
             .context
             .deadline
             .min(Instant::now() + self.policy.send_timeout);
-        let permit = tokio::select! {
-            biased;
-            _ = self.context.cancellation.cancelled() => return Err(self.context.cancellation_error()),
-            result = tokio::time::timeout_at(deadline, self.sender.reserve()) => {
-                match result {
-                    Ok(Ok(permit)) => permit,
-                    Ok(Err(_)) => return Err(ConnectionError::Closed),
-                    Err(_) => {
-                        let error = if Instant::now() >= self.context.deadline {
-                            ConnectionError::Expired
-                        } else {
-                            ConnectionError::Backpressure
-                        };
-                        self.context.fail(error);
-                        return Err(error);
-                    }
-                }
-            }
-        };
-        self.context.check()?;
+        let permit = self
+            .reserve_within(deadline, async {
+                self.sender
+                    .reserve()
+                    .await
+                    .map_err(|_| ConnectionError::Closed)
+            })
+            .await?;
         let overhead = event.as_ref().map_or(0, |value| value.len() + 8)
             + id.as_ref().map_or(0, |value| value.len() + 5);
         let limit = self
@@ -713,25 +755,9 @@ impl<T: Send> MessageSender<T> {
             None => self.policy.max_message_bytes,
         };
         let window = self.window.upgrade().ok_or(ConnectionError::Closed)?;
-        let mut reservation = tokio::select! {
-            biased;
-            _ = self.context.cancellation.cancelled() => return Err(self.context.cancellation_error()),
-            result = tokio::time::timeout_at(deadline, window.reserve(reserved_bytes)) => {
-                match result {
-                    Ok(result) => result?,
-                    Err(_) => {
-                        let error = if Instant::now() >= self.context.deadline {
-                            ConnectionError::Expired
-                        } else {
-                            ConnectionError::Backpressure
-                        };
-                        self.context.fail(error);
-                        return Err(error);
-                    }
-                }
-            }
-        };
-        self.context.check()?;
+        let mut reservation = self
+            .reserve_within(deadline, window.reserve(reserved_bytes))
+            .await?;
         let data = (self.encode)(&value, limit)?;
         reservation.shrink_to(data.len() + overhead);
         self.context.check()?;
@@ -934,7 +960,23 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn queued_send_timeout_preserves_backpressure_reason() {
+    async fn lifetime_covers_equal_or_later_idle_deadlines() {
+        let timeout = Duration::from_secs(3);
+        let deadline = Instant::now() + timeout;
+        for idle in [timeout, timeout * 2] {
+            let activity = Activity::new(deadline, idle);
+            assert!(activity.0.is_none());
+            activity.touch();
+            assert!(futures_util::poll!(std::pin::pin!(activity.idle())).is_pending());
+        }
+        assert!(Activity::new(deadline, timeout / 2).0.is_some());
+    }
+
+    fn test_sender() -> (
+        ConnectionAdmission,
+        MessageSender<u8>,
+        mpsc::Receiver<Outbound>,
+    ) {
         let policy = ConnectionPolicy {
             queue_capacity: 1,
             send_timeout: Duration::from_millis(10),
@@ -951,16 +993,64 @@ mod tests {
                 Instant::now() + Duration::from_secs(1),
             )
             .unwrap();
-        let (queue, _receiver) = mpsc::channel(1);
+        let (queue, receiver) = mpsc::channel(1);
         let sender = MessageSender {
             sender: queue,
             context: admission.context.clone(),
             policy: admission.policy.clone(),
-            activity: Activity::new(),
+            activity: Activity::new(admission.context.deadline, admission.policy.idle_timeout),
             window: Arc::downgrade(&admission.lease.window),
             encode: encode_json::<u8>,
             encoded_size: |_| None,
         };
+        (admission, sender, receiver)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn cancelled_byte_wait_releases_the_reserved_queue_slot() {
+        let (admission, sender, mut receiver) = test_sender();
+        let held = admission
+            .lease
+            .window
+            .reserve(admission.policy.max_buffered_bytes)
+            .await
+            .unwrap();
+        let mut pending = std::pin::pin!(sender.send(1));
+        assert!(futures_util::poll!(pending.as_mut()).is_pending());
+        assert_eq!(sender.sender.capacity(), 0);
+        admission.context.cancel();
+        drop(held);
+        assert_eq!(pending.await, Err(ConnectionError::Cancelled));
+        assert_eq!(sender.sender.capacity(), 1);
+        assert!(receiver.try_recv().is_err());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn queue_then_bytes_share_one_send_deadline() {
+        let (admission, sender, _receiver) = test_sender();
+        let slot = sender.sender.reserve().await.unwrap();
+        let _held = admission
+            .lease
+            .window
+            .reserve(admission.policy.max_buffered_bytes)
+            .await
+            .unwrap();
+        let mut pending = std::pin::pin!(sender.send(1));
+        assert!(futures_util::poll!(pending.as_mut()).is_pending());
+        tokio::time::advance(Duration::from_millis(7)).await;
+        drop(slot);
+        assert!(futures_util::poll!(pending.as_mut()).is_pending());
+        tokio::time::advance(Duration::from_millis(5)).await;
+        assert_eq!(
+            futures_util::poll!(pending.as_mut()),
+            std::task::Poll::Ready(Err(ConnectionError::Backpressure))
+        );
+        assert_eq!(sender.context.check(), Err(ConnectionError::Backpressure));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn queued_send_timeout_preserves_backpressure_reason() {
+        let (_admission, sender, _receiver) = test_sender();
         sender.send(1_u8).await.unwrap();
         assert_eq!(sender.send(2_u8).await, Err(ConnectionError::Backpressure));
         assert_eq!(sender.context.check(), Err(ConnectionError::Backpressure));

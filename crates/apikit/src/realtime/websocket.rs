@@ -333,7 +333,7 @@ where
     admission.context.check()?;
     let (incoming, received) = mpsc::channel(admission.policy.queue_capacity);
     let (sender, mut outgoing) = mpsc::channel(admission.policy.queue_capacity);
-    let activity = Activity::new();
+    let activity = Activity::new(admission.context.deadline, admission.policy.idle_timeout);
     let connection = WebSocketConnection {
         incoming: received,
         sender: MessageSender {
@@ -370,7 +370,7 @@ where
         let connection_cancelled = admission.context.cancellation.cancelled();
         let task_cancelled = task.cancelled();
         let lifetime = tokio::time::sleep_until(admission.context.deadline);
-        let idle = activity.idle(admission.policy.idle_timeout);
+        let idle = activity.idle();
         tokio::pin!(connection_cancelled, task_cancelled, lifetime, idle);
         loop {
             admission.context.check()?;
@@ -690,8 +690,11 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn persistent_idle_waiter_rechecks_activity_at_its_original_deadline() {
-        let activity = Activity::new();
-        let idle = activity.idle(Duration::from_secs(5));
+        let activity = Activity::new(
+            Instant::now() + Duration::from_secs(60),
+            Duration::from_secs(5),
+        );
+        let idle = activity.idle();
         tokio::pin!(idle);
         assert!(futures_util::poll!(&mut idle).is_pending());
         tokio::time::advance(Duration::from_secs(4)).await;

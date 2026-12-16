@@ -253,6 +253,21 @@ where
     }
 }
 
+fn correlation_headers(
+    id: [u8; uuid::fmt::Hyphenated::LENGTH],
+    traceparent: [u8; 55],
+) -> (HeaderValue, HeaderValue) {
+    let mut storage = [0; uuid::fmt::Hyphenated::LENGTH + 55];
+    storage[..id.len()].copy_from_slice(&id);
+    storage[id.len()..].copy_from_slice(&traceparent);
+    let mut bytes = Bytes::from_owner(storage);
+    let id = bytes.split_to(id.len());
+    (
+        HeaderValue::from_maybe_shared(id).expect("UUID is a valid header"),
+        HeaderValue::from_maybe_shared(bytes).expect("validated trace context is a valid header"),
+    )
+}
+
 async fn manage(
     runtime: Arc<RequestRuntime>,
     mut request: Request,
@@ -694,17 +709,17 @@ async fn manage(
             }
         }
     }
-    response.headers_mut().insert(
-        HeaderName::from_static("x-request-id"),
-        HeaderValue::from_str(id).expect("UUID is a valid header"),
-    );
-    // A trace identifier is correlation data, never identity or an access grant.
-    // Do not echo the remote tracestate or arbitrary baggage into the response.
-    response.headers_mut().insert(
-        HeaderName::from_static("traceparent"),
-        HeaderValue::from_bytes(&trace_context.traceparent_bytes())
-            .expect("validated trace context is a valid header"),
-    );
+    // Both headers are generated here and share the response lifetime.
+    // A single fixed owner keeps either value valid if cloned independently.
+    // Never copy incoming baggage or tracestate into the response.
+    let (request_id, traceparent) =
+        correlation_headers(id_buffer, trace_context.traceparent_bytes());
+    response
+        .headers_mut()
+        .insert(HeaderName::from_static("x-request-id"), request_id);
+    response
+        .headers_mut()
+        .insert(HeaderName::from_static("traceparent"), traceparent);
     let status = response.status();
     if let Some(trace) = &trace {
         trace.record(
@@ -1427,6 +1442,18 @@ mod service_tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tower::ServiceExt;
+
+    #[test]
+    fn correlation_headers_are_independent_slices() {
+        let id = *b"12345678-1234-1234-1234-123456789012";
+        let parent = crate::TraceContext::new_root().traceparent_bytes();
+        let (request, trace) = correlation_headers(id, parent);
+        assert_eq!(request.as_bytes(), id);
+        drop(request);
+        assert_eq!(trace.as_bytes(), parent);
+        let (request, _) = correlation_headers(id, parent);
+        assert_eq!(request.as_bytes(), id);
+    }
 
     #[test]
     fn capability_challenges_preserve_headers_and_other_error_statuses() {

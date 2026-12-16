@@ -1,6 +1,6 @@
 # APIKit roadmap
 
-Updated: 2026-12-15. APIKit is comprehensive, modular Rust API infrastructure
+Updated: 2026-12-16. APIKit is comprehensive, modular Rust API infrastructure
 for humans and coding agents. The aim is less recurring application work,
 correct and discoverable behavior, broad useful API capabilities and low
 measured resource cost. Existing examples serve that goal; they are replaceable
@@ -176,6 +176,80 @@ target remains open. These instrumented trials provide no latency or CPU
 acceptance. The stripped public fixture fell from 2,451,944 to 2,398,704
 bytes. [PR #52](https://github.com/ugur-murat-alt/ApiKit/pull/52) records
 the separate public RSS and active transfer measurements.
+
+### PR #52 cost decomposition
+
+The [opt-in E2 protocol](benchmarks/E2-BYTE-PROTOCOL.md#cost-decomposition-v2-opt-in)
+adds plain and hand-matched Axum while retaining the historical bounded native
+control. The original "native" already paid for quotas, ownership, cancellation
+and deadlines. The matched mode adds direct correlation headers and bounded
+WS application dispatch for the specific successful tasks. It is not a
+substitute for the full production failure matrix.
+
+The runtime now shares a fixed owner between the two response header values.
+Queue and byte reservations share one send deadline and register timer and
+cancellation waiters only on suspension. WS and SSE skip the idle clock and
+activity lock when the absolute connection lifetime already expires first.
+No public API, quota, queue depth, payload ceiling or target changed.
+
+Linux x86-64, Rust 1.95.0, release example SHA-256
+`3cd7592a51215f5a152bdee4a7133c0a7de7cb23cc8434124b42a33e66439a50`.
+One DHAT 3.24 pair per cell, 64/128 operations, four warmups, one client.
+Blocks per completed transfer are diagnostic slopes, not an acceptance run.
+
+| Work | Plain | Native | Matched | APIKit | APIKit vs matched |
+|---|---:|---:|---:|---:|---:|
+| Unknown 64 KiB | 17.95 | 23.95 | 25.95 | 32.95 | +26.97% |
+| Upload 64 KiB | 16.02 | 26.00 | 28.17 | 35.14 | +24.74% |
+| WS 4 KiB | 0.00 | 4.00 | 4.00 | 3.02 | −24.61% |
+
+Compared with 34a0f63 (33.95 and 36.14 HTTP blocks), the two header
+allocations of 36 and 55 bytes became one 104-byte owner. This saves one
+allocation at a cost of 13 additional allocated bytes. Separate HTTP request
+extensions, map growth, cancellation state and dispatch futures remain visible
+in DHAT. Do not attribute the entire remaining delta to any one of them.
+An initial generic Axum correlation middleware added about 15 allocations.
+Using direct responses and static header names instead kept the control lean.
+The historical native gaps are still +37.57% and +35.16% for HTTP.
+
+Four rotated 1,024-operation trials per mode and task, 131,072 verified
+operations, four clients, two workers. CPU is server process ns per payload
+byte. Last three columns compare APIKit with matched Axum (ratio of medians).
+Shared loopback, server CPUs 0–1 and clients 2–3. Concurrent validation on the
+host, including Rust builds on 4–8, makes this an exploratory cohort.
+
+| Task | Plain | Native | Matched | APIKit | CPU Δ | Throughput Δ | P99 Δ |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Known 64 KiB | 0.514 | 0.649 | 0.683 | 0.738 | +7.96% | +9.72% | −24.72% |
+| Known 1 MiB | 0.374 | 0.451 | 0.442 | 0.440 | −0.41% | +3.06% | −30.13% |
+| Unknown 64 KiB | 0.560 | 0.563 | 0.552 | 0.724 | +31.09% | −16.47% | +10.77% |
+| Unknown 1 MiB | 0.345 | 0.443 | 0.478 | 0.569 | +18.99% | −11.09% | +0.86% |
+| Upload 64 KiB | 1.689 | 1.752 | 1.726 | 1.954 | +13.20% | +12.25% | −10.80% |
+| Upload 1 MiB | 0.852 | 0.938 | 0.852 | 0.996 | +16.92% | −9.34% | +15.97% |
+| WS 4 KiB | 4.385 | 4.984 | 7.894 | 8.052 | +2.01% | +11.05% | +0.77% |
+| WS 64 KiB | 0.567 | 0.638 | 0.901 | 0.943 | +4.64% | −9.33% | +21.06% |
+
+The native-to-matched WS step includes queue dispatch. The 4 KiB CPU
+difference against native remains +61.6%. Shared-binary E2 sampled peak RSS
+was +5.94 to +13.04% vs matched. This does not retest standalone public RSS.
+
+Callgrind 3.24, separate single-client 64/256 operation slopes, four warmups.
+Instruction counts are diagnostic, neither elapsed time nor CPU acceptance.
+
+| Task | Plain | Native | Matched | APIKit | 34a0f63 |
+|---|---:|---:|---:|---:|---:|
+| WS 4 KiB | 28,857 | 31,794 | 51,000 | 44,198 | 45,131 |
+| Unknown 64 KiB | 83,411 | 87,576 | 89,827 | 101,577 | 101,644 |
+| Upload 64 KiB | 3,542,111 | 3,616,353 | 3,618,241 | 3,639,184 | 3,638,660 |
+
+A separate alternating 12-pair WS 4 KiB comparison against 34a0f63, 8,192
+messages/run, was inconclusive. With concurrent validation the paired median
+CPU delta was +9.59%, throughput −7.13% and P99 +37.17%. After validation
+ended, a fresh 12 pairs gave CPU +6.41% [−18.67, +12.62], throughput −3.12%
+[−10.77, +24.35] and P99 +2.71% [−24.43, +29.21] (95% paired bootstrap,
+10,000 resamples, seed 52). The earlier reservation-only pilot also showed
+a possible throughput loss (−11.47% over five pairs). No confirmed WS timing
+win. Retain the original targets and keep the performance gates open.
 
 ## E1 reference candidate status
 

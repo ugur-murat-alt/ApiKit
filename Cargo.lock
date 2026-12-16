@@ -2848,6 +2848,7 @@ dependencies = [
  "tonic-prost",
  "tonic-prost-build",
  "tower",
+ "uuid",
 ]
 
 [[package]]
