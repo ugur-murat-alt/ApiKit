@@ -364,16 +364,16 @@ where
         Incoming(Option<Result<Message, axum::Error>>),
         Heartbeat,
     }
-    let result = async {
-        // Keep the same registered wake sources across data/control events.
-        // Idle rechecks the latest activity when its existing timer wakes.
-        let connection_cancelled = admission.context.cancellation.cancelled();
-        let task_cancelled = task.cancelled();
-        let lifetime = tokio::time::sleep_until(admission.context.deadline);
+    let drive = async {
+        // Only idle, drain and heartbeat depend on events in this loop.
         let idle = activity.idle();
-        tokio::pin!(connection_cancelled, task_cancelled, lifetime, idle);
+        tokio::pin!(idle);
         loop {
+            // A continuously ready stream need never yield to the outer select.
             admission.context.check()?;
+            if task.is_cancelled() {
+                return Err(ConnectionError::Cancelled);
+            }
             let pong_deadline = pending_pong
                 .map(|(_, deadline)| deadline)
                 .unwrap_or(admission.context.deadline);
@@ -382,9 +382,6 @@ where
             // IO is selected fairly so a busy sender cannot starve reads or Ping.
             let event = tokio::select! {
                 biased;
-                _ = &mut connection_cancelled => return Err(admission.context.cancellation_error()),
-                _ = &mut task_cancelled => return Err(ConnectionError::Cancelled),
-                _ = &mut lifetime => return Err(ConnectionError::Expired),
                 _ = tokio::time::sleep_until(flushing_deadline), if drain_deadline.is_some() => {
                     return Err(ConnectionError::Backpressure);
                 },
@@ -409,9 +406,14 @@ where
                     drain_deadline = Some(Instant::now() + admission.policy.send_timeout);
                 }
                 SocketEvent::Outbound(outbound) => {
-                    let Some(outbound) = outbound else { return Ok(()); };
+                    let Some(outbound) = outbound else {
+                        return Ok(());
+                    };
                     debug_assert!(outbound.event.is_none() && outbound.id.is_none());
-                    let observation = admission.metrics.as_ref().map(|metrics| metrics.sent.start());
+                    let observation = admission
+                        .metrics
+                        .as_ref()
+                        .map(|metrics| metrics.sent.start());
                     let message = match outbound.data {
                         WireData::Text(text) => Message::Text(text.into()),
                         #[cfg(feature = "byte-streams")]
@@ -419,45 +421,66 @@ where
                     };
                     let result = write(&mut socket, message, admission, task).await;
                     if let Some(observation) = observation {
-                        observation.finish(result.map_or_else(ConnectionError::outcome, |_| OperationOutcome::Success));
+                        observation.finish(
+                            result.map_or_else(ConnectionError::outcome, |_| {
+                                OperationOutcome::Success
+                            }),
+                        );
                     }
                     result?;
                     activity.touch();
                 }
                 SocketEvent::Incoming(message) => {
-                    let Some(message) = message else { return Ok(()); };
+                    let Some(message) = message else {
+                        return Ok(());
+                    };
                     match message.map_err(|_| ConnectionError::Protocol)? {
                         message @ (Message::Text(_) | Message::Binary(_)) => {
                             if !codec.kind.accepts(&message) {
                                 return Err(ConnectionError::InvalidMessage);
                             }
-                            if application.is_none() { continue; }
-                            let observation = admission.metrics.as_ref().map(|metrics| metrics.received.start());
+                            if application.is_none() {
+                                continue;
+                            }
+                            let observation = admission
+                                .metrics
+                                .as_ref()
+                                .map(|metrics| metrics.received.start());
                             let bytes = match &message {
                                 Message::Text(text) => text.len(),
                                 Message::Binary(bytes) => bytes.len(),
                                 _ => unreachable!("application message"),
                             };
-                            let decoded = if bytes > admission.policy.max_message_bytes {
-                                Err(ConnectionError::MessageTooLarge)
-                            } else {
-                                admission.lease.window.try_reserve(bytes)
-                                    .and_then(|reservation| (codec.decode)(message, reservation))
-                            };
+                            let decoded =
+                                if bytes > admission.policy.max_message_bytes {
+                                    Err(ConnectionError::MessageTooLarge)
+                                } else {
+                                    admission.lease.window.try_reserve(bytes).and_then(
+                                        |reservation| (codec.decode)(message, reservation),
+                                    )
+                                };
                             let accepted = decoded.and_then(|decoded| {
                                 incoming.try_send(decoded).map_err(|error| match error {
-                                    mpsc::error::TrySendError::Full(_) => ConnectionError::Backpressure,
+                                    mpsc::error::TrySendError::Full(_) => {
+                                        ConnectionError::Backpressure
+                                    }
                                     mpsc::error::TrySendError::Closed(_) => ConnectionError::Closed,
                                 })
                             });
                             if let Some(observation) = observation {
-                                observation.finish(accepted.map_or_else(ConnectionError::outcome, |_| OperationOutcome::Success));
+                                observation.finish(
+                                    accepted.map_or_else(ConnectionError::outcome, |_| {
+                                        OperationOutcome::Success
+                                    }),
+                                );
                             }
                             accepted?;
                             activity.touch();
                         }
                         Message::Pong(payload) => {
-                            if pending_pong.is_some_and(|(nonce, _)| payload.as_ref() == nonce.to_be_bytes().as_slice()) {
+                            if pending_pong.is_some_and(|(nonce, _)| {
+                                payload.as_ref() == nonce.to_be_bytes().as_slice()
+                            }) {
                                 pending_pong = None;
                             }
                         }
@@ -479,13 +502,25 @@ where
                         Message::Ping(sequence.to_be_bytes().to_vec().into()),
                         admission,
                         task,
-                    ).await?;
-                    pending_pong = Some((sequence, Instant::now() + admission.policy.heartbeat_timeout));
+                    )
+                    .await?;
+                    pending_pong = Some((
+                        sequence,
+                        Instant::now() + admission.policy.heartbeat_timeout,
+                    ));
                 }
             }
         }
-    }
-    .await;
+    };
+    // Register lifetime and cancellation once per driver poll, not per frame.
+    // A parked application, read or write remains interruptible.
+    let result = tokio::select! {
+        biased;
+        _ = admission.context.cancellation.cancelled() => Err(admission.context.cancellation_error()),
+        _ = task.cancelled() => Err(ConnectionError::Cancelled),
+        _ = tokio::time::sleep_until(admission.context.deadline) => Err(ConnectionError::Expired),
+        result = drive => result,
+    };
     // A terminal decision invalidates escaped operations immediately, before
     // waiting for the peer's bounded close acknowledgement.
     if let Err(error) = result {

@@ -1,14 +1,13 @@
 use apikit::{
     axum::{
         body::{to_bytes, Body, Bytes, HttpBody},
-        extract::Extension,
         http::{HeaderMap, Request, StatusCode},
         response::Response,
         Router,
     },
     core::metrics::{Metrics, OperationKind, OperationOutcome},
-    Access, Api, Config, Endpoint, HttpMethod, LifecycleConfig, PolicyProfile, RequestCancellation,
-    RequestLimits,
+    Access, Api, Config, Endpoint, FromScope, HttpMethod, LifecycleConfig, PolicyProfile,
+    RequestCancellation, RequestLimits,
 };
 use http_body::{Frame, SizeHint};
 use std::{
@@ -131,7 +130,7 @@ async fn body_frames_trailers_size_hint_and_completion_are_preserved() {
         .metrics(metrics.clone())
         .route(
             Endpoint::new(HttpMethod::Get, "/frames", Access::Public, 200),
-            move |Extension(cancellation): Extension<RequestCancellation>| {
+            move |FromScope(cancellation): FromScope<RequestCancellation>| {
                 let sender = sender.clone();
                 async move {
                     sender.send(cancellation).await.unwrap();
@@ -402,7 +401,7 @@ async fn ready_producer_cancellation_cannot_emit_a_frame_or_record_success() {
         .metrics(metrics.clone())
         .route(
             Endpoint::new(HttpMethod::Get, "/cancel", Access::Public, 200),
-            |Extension(cancellation): Extension<RequestCancellation>| async move {
+            |FromScope(cancellation): FromScope<RequestCancellation>| async move {
                 Body::new(CancellingBody(cancellation))
             },
         )
@@ -472,7 +471,7 @@ async fn cancellation_inside_first_pending_poll_drops_producer_before_releasing_
             {
                 let metrics = metrics.clone();
                 let dropped_with_lease = dropped_with_lease.clone();
-                move |Extension(cancellation): Extension<RequestCancellation>| {
+                move |FromScope(cancellation): FromScope<RequestCancellation>| {
                     let metrics = metrics.clone();
                     let dropped_with_lease = dropped_with_lease.clone();
                     async move {

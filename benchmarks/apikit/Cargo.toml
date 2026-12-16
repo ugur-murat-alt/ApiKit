@@ -1,5 +1,6 @@
 [package]
 name = "apikit-bench-managed"
+build = "src/build.rs"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

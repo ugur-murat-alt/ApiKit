@@ -331,13 +331,9 @@ impl GrpcContext {
                 .cloned()
                 .ok_or_else(missing_context)?,
             principal: extensions.get::<PrincipalContext>().cloned(),
-            operation: extensions
-                .get::<OperationContext>()
-                .cloned()
+            operation: crate::FromScope::<OperationContext>::from_extensions(extensions)
                 .ok_or_else(missing_context)?,
-            cancellation: extensions
-                .get::<RequestCancellation>()
-                .cloned()
+            cancellation: crate::FromScope::<RequestCancellation>::from_extensions(extensions)
                 .ok_or_else(missing_context)?,
             metadata: extensions
                 .get::<RpcMetadata>()

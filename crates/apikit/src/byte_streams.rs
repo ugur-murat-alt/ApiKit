@@ -84,11 +84,6 @@ pub struct ByteUpload<const MAX_BYTES: u64> {
     limits: ByteStreamContract,
 }
 
-#[derive(Clone)]
-struct UploadRegistration {
-    limits: ByteStreamContract,
-}
-
 /// Static route binding. The existing coordinator admits it only after auth.
 #[derive(Clone)]
 pub(crate) struct ByteRouteRuntime {
@@ -114,11 +109,9 @@ impl ByteRouteRuntime {
             if expected_length.is_some_and(|length| length > max_body_bytes as u64) {
                 return Err(ApiError::payload_too_large());
             }
-            let operation = request
-                .extensions()
-                .get::<OperationContext>()
-                .cloned()
-                .ok_or_else(ApiError::internal)?;
+            let operation =
+                crate::FromScope::<OperationContext>::from_extensions(request.extensions())
+                    .ok_or_else(ApiError::internal)?;
             let expiry = request
                 .extensions()
                 .get::<PrincipalContext>()
@@ -141,9 +134,7 @@ impl ByteRouteRuntime {
             // consumers. Erase the two adapters together instead of separately.
             let limit = expected_length.map_or(max_body_bytes, |n| n as usize);
             *request.body_mut() = Body::new(http_body_util::Limited::new(upload, limit));
-            request
-                .extensions_mut()
-                .insert(UploadRegistration { limits });
+            crate::request::bind_upload(request, limits)?;
         }
         Ok(admission)
     }
@@ -270,10 +261,7 @@ where
     async fn from_request(request: Request, _state: &S) -> ApiResult<Self> {
         // Only the managed request coordinator installs this authoritative
         // context. Do not start a new lifetime for a native body.
-        let operation = request
-            .extensions()
-            .get::<OperationContext>()
-            .cloned()
+        let operation = crate::FromScope::<OperationContext>::from_extensions(request.extensions())
             .ok_or_else(ApiError::internal)?;
         let expiry = request
             .extensions()
@@ -282,12 +270,7 @@ where
         operation.check()?;
         check_expiry(expiry)?;
 
-        let registration = request
-            .extensions()
-            .get::<UploadRegistration>()
-            .cloned()
-            .ok_or_else(contract_error)?;
-        let mut limits = registration.limits;
+        let mut limits = crate::request::upload_limits(&request).ok_or_else(contract_error)?;
         limits.max_bytes = limits.max_bytes.min(MAX_BYTES);
         let length = validate_upload_headers(&request, limits.max_bytes)?;
         Ok(Self {

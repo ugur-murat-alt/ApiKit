@@ -40,6 +40,29 @@ with this workflow, their own build commands and profile-specific boundaries.
 `new` still selects exactly one explicit profile; optional jobs, transports,
 outbox, storage and plugins are not activated by choosing an unrelated profile.
 
+## Managed request data
+
+For a handler or endpoint macro, import `apikit::FromScope` (also in the
+prelude). A dependency call normally needs just this argument:
+
+```rust
+FromScope(operation): FromScope<apikit::core::OperationContext>
+```
+
+The same parts extractor projects `RequestContext`, `RequestCancellation`
+and `TraceContext`. A raw handler can call
+`FromScope::<RequestContext>::from_extensions(request.extensions())`.
+A missing scope returns `None` there and rejects typed extraction. Never create
+a fresh deadline as a fallback. Keep using `axum::Extension` for verified
+`PrincipalContext` and application extensions.
+
+Pre-alpha migration from #52: replace both occurrences of `Extension` in
+each managed parameter pattern and type with `FromScope`. Old Axum extractor
+signatures may compile but will reject requests at runtime. Trusted middleware
+can still provide an incoming parent deadline or cancellation extension.
+A nested dispatch inherits the earlier deadline and links a new cancellation
+child to the existing scope. The parent never becomes the outgoing request ID.
+
 ## Reuse typed registration and fixtures
 
 Typed endpoint macros can now keep their inferred contracts and headers while

@@ -1,5 +1,7 @@
 //! Exercised adapters with disposable resources and the real request budget.
 use crate::common;
+#[cfg(managed_request_scope)]
+use apikit::FromScope;
 use apikit::{
     auth::{
         api_key::{ApiKeyAuthenticator, ApiKeyCredential},
@@ -15,6 +17,8 @@ use apikit::{
     Access, Api, ApiError, AppState, Contract, Endpoint, HttpMethod, SchemaValidation,
 };
 use async_trait::async_trait;
+#[cfg(not(managed_request_scope))]
+use axum::Extension as FromScope;
 use axum::{
     body::Bytes,
     extract::{Extension, State},
@@ -165,21 +169,21 @@ async fn cached(
 
 async fn cache_hit(
     State(state): State<AppState>,
-    Extension(context): Extension<OperationContext>,
+    FromScope(context): FromScope<OperationContext>,
 ) -> Result<Response, ApiError> {
     cached(state, context, "payload").await
 }
 
 async fn cache_miss(
     State(state): State<AppState>,
-    Extension(context): Extension<OperationContext>,
+    FromScope(context): FromScope<OperationContext>,
 ) -> Result<Response, ApiError> {
     cached(state, context, "missing").await
 }
 
 async fn sql(
     State(state): State<AppState>,
-    Extension(context): Extension<OperationContext>,
+    FromScope(context): FromScope<OperationContext>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let pool = state
         .resources()

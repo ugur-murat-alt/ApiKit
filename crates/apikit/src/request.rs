@@ -38,6 +38,79 @@ pub struct RequestContext {
     pub deadline: Instant,
 }
 
+// One map entry for all request-owned views. The trace already lives in the
+// operation, and the ID needs a String only for a RequestContext consumer.
+#[derive(Clone)]
+struct RequestScope {
+    id: [u8; uuid::fmt::Hyphenated::LENGTH],
+    deadline: Instant,
+    cancellation: RequestCancellation,
+    operation: OperationContext,
+    #[cfg(feature = "byte-streams")]
+    upload: Option<crate::ByteStreamContract>,
+}
+
+#[cfg(feature = "byte-streams")]
+pub(crate) fn bind_upload(
+    request: &mut Request,
+    limits: crate::ByteStreamContract,
+) -> ApiResult<()> {
+    let scope = request
+        .extensions_mut()
+        .get_mut::<RequestScope>()
+        .ok_or_else(ApiError::internal)?;
+    scope.upload = Some(limits);
+    Ok(())
+}
+
+#[cfg(feature = "byte-streams")]
+pub(crate) fn upload_limits(request: &Request) -> Option<crate::ByteStreamContract> {
+    request.extensions().get::<RequestScope>()?.upload
+}
+
+/// Extract a managed RequestContext, RequestCancellation, OperationContext or
+/// TraceContext. Unrelated Axum extensions cannot replace these projections.
+/// Missing scope is an internal error, never a fresh budget.
+pub struct FromScope<T>(pub T);
+
+macro_rules! scope_view {
+    ($ty:ty, |$scope:ident| $value:expr) => {
+        impl FromScope<$ty> {
+            /// Read the same view from a raw HTTP or gRPC request.
+            pub fn from_extensions(extensions: &axum::http::Extensions) -> Option<$ty> {
+                let $scope = extensions.get::<RequestScope>()?;
+                Some($value)
+            }
+        }
+
+        impl<S: Send + Sync> axum::extract::FromRequestParts<S> for FromScope<$ty> {
+            type Rejection = ApiError;
+
+            async fn from_request_parts(
+                parts: &mut axum::http::request::Parts,
+                _: &S,
+            ) -> ApiResult<Self> {
+                Self::from_extensions(&parts.extensions)
+                    .map(Self)
+                    .ok_or_else(ApiError::internal)
+            }
+        }
+    };
+}
+
+scope_view!(RequestContext, |scope| RequestContext {
+    id: std::str::from_utf8(&scope.id)
+        .expect("UUID is ASCII")
+        .to_owned(),
+    deadline: scope.deadline,
+});
+scope_view!(RequestCancellation, |scope| scope.cancellation.clone());
+scope_view!(OperationContext, |scope| scope.operation.clone());
+scope_view!(crate::TraceContext, |scope| scope
+    .operation
+    .trace_context()?
+    .clone());
+
 impl RequestContext {
     pub fn remaining(&self) -> Duration {
         self.deadline.saturating_duration_since(Instant::now())
@@ -61,7 +134,7 @@ impl RequestContext {
     }
 }
 
-/// Cooperative cancellation through response-body completion, available as an extension.
+/// Cooperative cancellation through response-body completion, extracted with FromScope.
 ///
 /// Cancellation is signalled on body completion, deadline, or request/body drop.
 /// It does not own detached tasks. An incoming
@@ -102,7 +175,6 @@ impl RequestCancellation {
 
 /// Bound to the method route chosen by Axum, so nesting and automatic HEAD keep
 /// the same policy. Fallbacks use this same lifecycle with the application budget.
-#[derive(Clone)]
 pub(crate) struct RequestRuntime {
     pub limits: ResolvedLimits,
     pub budget: RequestBudget,
@@ -191,6 +263,7 @@ where
         // Tonic owns per-message limits for streaming RPCs.
         #[cfg(feature = "grpc")]
         let limit = limit.filter(|_| runtime.grpc.is_none());
+        let extractor_limit = limit;
         // Registered uploads already install Limited around their byte
         // budget before extraction. Download-only routes still need it here.
         #[cfg(feature = "byte-streams")]
@@ -200,7 +273,15 @@ where
                 .as_ref()
                 .is_none_or(|route| route.request.is_none())
         });
-        Box::pin(manage(runtime, request, NativeDispatch { ready, limit }))
+        Box::pin(manage(
+            runtime,
+            request,
+            NativeDispatch {
+                ready,
+                limit,
+                extractor_limit,
+            },
+        ))
     }
 }
 
@@ -213,6 +294,7 @@ pub(crate) trait Dispatch: Send {
 struct NativeDispatch<S> {
     ready: S,
     limit: Option<usize>,
+    extractor_limit: Option<usize>,
 }
 
 // Apply the native frame limiter only in the inbound direction. Running this
@@ -246,7 +328,19 @@ where
             },
             None => request,
         };
-        match self.ready.call(request).await {
+        // No extractor can consume bytes from a completed native body.
+        // Declared lengths have already been checked above or by upload
+        // admission. Install Axum's extractor policy for every live body,
+        // including registered uploads, on the original ready service.
+        let future = match self.extractor_limit {
+            Some(max) if !request.body().is_end_stream() => {
+                axum::extract::DefaultBodyLimit::max(max)
+                    .layer(self.ready)
+                    .call(request)
+            }
+            _ => self.ready.call(request),
+        };
+        match future.await {
             Ok(response) => response.into_response(),
             Err(error) => match error {},
         }
@@ -266,6 +360,40 @@ fn correlation_headers(
         HeaderValue::from_maybe_shared(id).expect("UUID is a valid header"),
         HeaderValue::from_maybe_shared(bytes).expect("validated trace context is a valid header"),
     )
+}
+
+fn inherit_request(
+    extensions: &mut axum::http::Extensions,
+    deadline: &mut Instant,
+    deadline_scope: &mut BudgetScope,
+) -> RequestCancellation {
+    // Only trusted in-process middleware can supply a parent context. It may
+    // shorten the deadline, never restart or extend the selected policy budget.
+    let parent_scope = extensions.remove::<RequestScope>();
+    let parent_context = extensions.remove::<RequestContext>();
+    for parent in [
+        parent_context.map(|p| p.deadline),
+        parent_scope.as_ref().map(|p| p.deadline),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if parent < *deadline {
+            *deadline = parent;
+            *deadline_scope = BudgetScope::Upstream;
+        }
+    }
+    let supplied = extensions.remove::<RequestCancellation>();
+    let cancellation = parent_scope
+        .as_ref()
+        .map(|p| &p.cancellation)
+        .or(supplied.as_ref())
+        .map(RequestCancellation::child)
+        .unwrap_or_default();
+    // Do not expose stale standalone views during redispatch.
+    extensions.remove::<OperationContext>();
+    extensions.remove::<crate::TraceContext>();
+    cancellation
 }
 
 async fn manage(
@@ -335,19 +463,8 @@ async fn manage(
             }
         }
     }
-    // Only trusted in-process middleware can supply a parent context. It may
-    // shorten the deadline, never restart or extend the selected policy budget.
-    if let Some(parent) = request.extensions().get::<RequestContext>() {
-        if parent.deadline < deadline {
-            deadline = parent.deadline;
-            deadline_scope = BudgetScope::Upstream;
-        }
-    }
-    let cancellation = request
-        .extensions()
-        .get::<RequestCancellation>()
-        .map(RequestCancellation::child)
-        .unwrap_or_default();
+    let cancellation =
+        inherit_request(request.extensions_mut(), &mut deadline, &mut deadline_scope);
     let mut lifecycle = RequestGuard {
         started,
         cancellation: cancellation.clone(),
@@ -369,18 +486,18 @@ async fn manage(
         #[cfg(feature = "grpc")]
         grpc_code: None,
     };
-    let context = RequestContext {
-        id: id.to_owned(),
-        deadline,
-    };
     // This is the request's own operation, so share its already-isolated
     // cancellation token. Public dependency contexts still create children.
     let operation = OperationContext::new(deadline.into(), cancellation.token.clone())
         .with_trace_context(trace_context.clone());
-    request.extensions_mut().insert(context);
-    request.extensions_mut().insert(operation.clone());
-    request.extensions_mut().insert(cancellation.clone());
-    request.extensions_mut().insert(trace_context.clone());
+    request.extensions_mut().insert(RequestScope {
+        id: id.as_bytes().try_into().expect("hyphenated UUID length"),
+        deadline,
+        cancellation: cancellation.clone(),
+        operation: operation.clone(),
+        #[cfg(feature = "byte-streams")]
+        upload: None,
+    });
     #[cfg(feature = "grpc")]
     if let Some(metadata) = &runtime.grpc {
         request.extensions_mut().insert(metadata.clone());

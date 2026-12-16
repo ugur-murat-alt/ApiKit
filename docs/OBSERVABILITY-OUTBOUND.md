@@ -185,7 +185,7 @@ application owns recording/sampling choices and span lifecycle.
 ## W3C trace context and correlation
 
 Every managed request has a generated `RequestContext.id` and a typed
-`TraceContext` extension. A valid `traceparent` yields a new child span; a missing,
+`TraceContext` view. A valid `traceparent` yields a new child span; a missing,
 invalid, zero-ID or duplicate parent starts a new local trace. Lowercase hex,
 version/length constraints, state key/value grammar, uniqueness, maximum 512-byte
 headers and maximum 32 tracestate members are checked. Invalid tracestate is
@@ -197,7 +197,7 @@ pattern. The response returns the local `traceparent` and generated
 `x-request-id`, without reflecting tracestate, arbitrary baggage or a caller's
 correlation header. Trace context is correlation data, never a principal, tenant,
 authorization decision or trusted deadline. Existing public `RequestContext`
-fields remain unchanged; extract `Extension<TraceContext>` separately.
+fields remain unchanged; extract `FromScope<TraceContext>` separately.
 
 ## Typed audit delivery
 

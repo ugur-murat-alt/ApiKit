@@ -96,7 +96,7 @@ impl Authenticator for FixtureVerifier {
 async fn records(
     State(state): State<AppState>,
     Extension(principal): Extension<PrincipalContext>,
-    Extension(cancellation): Extension<RequestCancellation>,
+    FromScope(cancellation): FromScope<RequestCancellation>,
 ) -> ApiResult<&'static str> {
     let records = state.require(&RECORDS)?;
     assert!(Arc::ptr_eq(

@@ -8,12 +8,11 @@ use apikit::{
     },
     axum::{
         body::{to_bytes, Body},
-        extract::Extension,
         http::{HeaderMap, HeaderValue, Request, StatusCode},
     },
     core::{CancellationToken, OperationContext, OperationError},
     secrets::{SecretError, SecretProvider, SecretRef, SecretValue},
-    Access, Api, AuthenticatedRequest, Endpoint, HttpMethod, TraceContext,
+    Access, Api, AuthenticatedRequest, Endpoint, FromScope, HttpMethod, TraceContext,
 };
 use async_trait::async_trait;
 use std::{
@@ -100,8 +99,8 @@ async fn real_runtime_installs_only_server_assigned_identity_and_denies_bad_keys
                 200,
             ),
             |request: AuthenticatedRequest,
-             Extension(operation): Extension<OperationContext>,
-             Extension(trace): Extension<TraceContext>| async move {
+             FromScope(operation): FromScope<OperationContext>,
+             FromScope(trace): FromScope<TraceContext>| async move {
                 assert_eq!(request.operation.deadline(), operation.deadline());
                 assert_eq!(request.operation.trace_context(), Some(&trace));
                 assert_eq!(request.trace, trace);

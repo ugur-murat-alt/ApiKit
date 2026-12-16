@@ -4,7 +4,6 @@
 use apikit::{
     axum::{
         body::{to_bytes, Body, Bytes, HttpBody},
-        extract::Extension,
         http::{header, HeaderMap, Request, StatusCode},
         response::{IntoResponse, Response},
         Json,
@@ -13,7 +12,7 @@ use apikit::{
         metrics::{Metrics, OperationKind, OperationOutcome},
         OperationContext, Registry, Resource, ResourceError, ResourceSpec,
     },
-    Access, Api, Config, Contract, Endpoint, HttpMethod, LifecycleConfig, PolicyProfile,
+    Access, Api, Config, Contract, Endpoint, FromScope, HttpMethod, LifecycleConfig, PolicyProfile,
     RequestCancellation, RequestContext, RequestLimits, SchemaValidation,
 };
 use async_trait::async_trait;
@@ -147,9 +146,9 @@ async fn rebuilt_schema_body_keeps_the_original_context_and_terminal_signals() {
             .metrics(metrics.clone())
             .route(
                 endpoint(HttpMethod::Get, "/value"),
-                move |Extension(context): Extension<RequestContext>,
-                      Extension(operation): Extension<OperationContext>,
-                      Extension(cancellation): Extension<RequestCancellation>| {
+                move |FromScope(context): FromScope<RequestContext>,
+                      FromScope(operation): FromScope<OperationContext>,
+                      FromScope(cancellation): FromScope<RequestCancellation>| {
                     let sender = sender.clone();
                     async move {
                         sender

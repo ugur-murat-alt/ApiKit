@@ -14,7 +14,6 @@ use apikit_core::{
 #[cfg(feature = "schema-validation")]
 use axum::middleware;
 use axum::{
-    extract::DefaultBodyLimit,
     handler::Handler,
     http::StatusCode,
     response::IntoResponse,
@@ -32,7 +31,6 @@ use std::{
 use thiserror::Error;
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
-use tower::ServiceBuilder;
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -2341,61 +2339,18 @@ impl Api {
                 (name, (profile, permits))
             })
             .collect();
-        let default_runtime = RequestRuntime {
-            limits: default_limits,
-            budget: RequestBudget::new(permits.clone(), None, None),
-            control: control.clone(),
-            access: Access::Public,
-            authorizer: None,
-            // Even public/fallback dispatch discards externally supplied identity
-            // when the application has a verified authentication boundary.
-            authenticator: self.authenticator.clone(),
-            authorization: None,
-            csrf_header: None,
-            redirect_status: None,
-            protocol_transition: false,
-            private_no_store: false,
-            response_headers: None,
-            metrics: None,
-            deprecation: None,
-            headers: None,
-            #[cfg(feature = "byte-streams")]
-            bytes: None,
-            #[cfg(feature = "grpc")]
-            grpc: None,
-            #[cfg(any(feature = "websocket", feature = "sse"))]
-            connection: None,
-            #[cfg(any(feature = "websocket", feature = "sse"))]
-            connection_success: None,
-            #[cfg(feature = "schema-validation")]
-            schema_validation: None,
-            #[cfg(feature = "traffic")]
-            traffic: None,
+        let observe = |name: &str, head: Option<&str>| {
+            self.metrics
+                .as_ref()
+                .map(|metrics| request_metrics(metrics, name, head))
+                .transpose()
         };
-        let live_runtime = observed_runtime(
-            default_runtime.clone(),
-            self.metrics.as_ref(),
-            "GET /health/live",
-            Some("HEAD /health/live"),
-        )?;
-        let ready_runtime = observed_runtime(
-            default_runtime.clone(),
-            self.metrics.as_ref(),
-            "GET /health/ready",
-            Some("HEAD /health/ready"),
-        )?;
-        let not_found_runtime = observed_runtime(
-            default_runtime.clone(),
-            self.metrics.as_ref(),
-            "routing.not_found",
-            None,
-        )?;
-        let method_runtime = observed_runtime(
-            default_runtime,
-            self.metrics.as_ref(),
-            "routing.method_not_allowed",
-            None,
-        )?;
+        let fallback_metrics = [
+            observe("GET /health/live", Some("HEAD /health/live"))?,
+            observe("GET /health/ready", Some("HEAD /health/ready"))?,
+            observe("routing.not_found", None)?,
+            observe("routing.method_not_allowed", None)?,
+        ];
         // Resolve limits and register the entire finite metric catalog before I/O.
         // Typed resource binding below retains explicit awaited cleanup on error.
         #[cfg(any(feature = "websocket", feature = "sse"))]
@@ -2419,6 +2374,14 @@ impl Api {
                 profile.map(|(profile, _)| profile),
                 route.limits,
             )?;
+            let metrics = if let Some(metrics) = &self.metrics {
+                let label = format!("{} {}", endpoint.method.as_str(), endpoint.path);
+                let head_label = (endpoint.method == crate::HttpMethod::Get)
+                    .then(|| format!("HEAD {}", endpoint.path));
+                Some(request_metrics(metrics, &label, head_label.as_deref())?)
+            } else {
+                None
+            };
             let runtime = RequestRuntime {
                 limits,
                 budget: RequestBudget::new(
@@ -2429,7 +2392,7 @@ impl Api {
                 control: control.clone(),
                 access: endpoint.access.clone(),
                 authorizer: self.authorizer.clone(),
-                authenticator: self.authenticator.clone(),
+                authenticator: None, // Bound once after resources start.
                 authorization: route.authorization.clone(),
                 csrf_header: endpoint.contract.csrf_header.as_deref().map(Arc::from),
                 redirect_status: endpoint.contract.redirect.then_some(endpoint.success),
@@ -2488,7 +2451,7 @@ impl Api {
                     .connection
                     .as_ref()
                     .map(|connection| connection.transport.success()),
-                metrics: None,
+                metrics,
                 deprecation: endpoint
                     .contract
                     .deprecation
@@ -2508,14 +2471,6 @@ impl Api {
                 },
                 #[cfg(feature = "traffic")]
                 traffic: None,
-            };
-            let runtime = if let Some(metrics) = &self.metrics {
-                let label = format!("{} {}", endpoint.method.as_str(), endpoint.path);
-                let head_label = (endpoint.method == crate::HttpMethod::Get)
-                    .then(|| format!("HEAD {}", endpoint.path));
-                observed_runtime(runtime, Some(metrics), &label, head_label.as_deref())?
-            } else {
-                runtime
             };
             prepared.push((route, runtime));
         }
@@ -2575,14 +2530,6 @@ impl Api {
         } else {
             self.authenticator
         };
-        let attach_authenticator = |mut runtime: RequestRuntime| {
-            runtime.authenticator = bound_authenticator.clone();
-            runtime
-        };
-        let live_runtime = attach_authenticator(live_runtime);
-        let ready_runtime = attach_authenticator(ready_runtime);
-        let not_found_runtime = attach_authenticator(not_found_runtime);
-        let method_runtime = attach_authenticator(method_runtime);
         for (_, runtime) in &mut prepared {
             runtime.authenticator = bound_authenticator.clone();
         }
@@ -2664,21 +2611,6 @@ impl Api {
             Ok(traffic) => traffic,
             Err(error) => return Err(build_failure(resources, error).await),
         };
-        #[cfg(feature = "traffic")]
-        let attach_fallback = |runtime: RequestRuntime| RequestRuntime {
-            traffic: traffic
-                .as_ref()
-                .map(crate::traffic::TrafficRuntime::fallback),
-            ..runtime
-        };
-        #[cfg(feature = "traffic")]
-        let live_runtime = attach_fallback(live_runtime);
-        #[cfg(feature = "traffic")]
-        let ready_runtime = attach_fallback(ready_runtime);
-        #[cfg(feature = "traffic")]
-        let not_found_runtime = attach_fallback(not_found_runtime);
-        #[cfg(feature = "traffic")]
-        let method_runtime = attach_fallback(method_runtime);
         let mut router = Router::<AppState>::new();
         #[cfg(feature = "traffic")]
         let mut traffic_handles = crate::traffic::TrafficHandles::default();
@@ -2716,6 +2648,42 @@ impl Api {
             };
             router = router.route(&endpoint.path, managed_route(route.router, runtime));
         }
+        // Only four metric handles cross the resource startup awaits. Construct
+        // each complete fallback once, with the final auth and traffic bindings.
+        let [live_runtime, ready_runtime, not_found_runtime, method_runtime] = fallback_metrics
+            .map(|metrics| RequestRuntime {
+                limits: default_limits,
+                budget: RequestBudget::new(permits.clone(), None, None),
+                control: resources.control.clone(),
+                access: Access::Public,
+                authorizer: None,
+                // Even public/fallback dispatch discards externally supplied identity
+                // when the application has a verified authentication boundary.
+                authenticator: bound_authenticator.clone(),
+                authorization: None,
+                csrf_header: None,
+                redirect_status: None,
+                protocol_transition: false,
+                private_no_store: false,
+                response_headers: None,
+                metrics,
+                deprecation: None,
+                headers: None,
+                #[cfg(feature = "byte-streams")]
+                bytes: None,
+                #[cfg(feature = "grpc")]
+                grpc: None,
+                #[cfg(any(feature = "websocket", feature = "sse"))]
+                connection: None,
+                #[cfg(any(feature = "websocket", feature = "sse"))]
+                connection_success: None,
+                #[cfg(feature = "schema-validation")]
+                schema_validation: None,
+                #[cfg(feature = "traffic")]
+                traffic: traffic
+                    .as_ref()
+                    .map(crate::traffic::TrafficRuntime::fallback),
+            });
         let health = resources.get().health_view();
         #[cfg(feature = "traffic")]
         let traffic_handles = Arc::new(traffic_handles);
@@ -2752,14 +2720,10 @@ impl Api {
                     response
                 }
             }), ready_runtime))
-            .fallback(error_fallback(not_found).layer(ServiceBuilder::new()
-                .layer(request::RequestLayer::new(not_found_runtime))
-                .layer(DefaultBodyLimit::max(self.config.max_body_bytes))))
+            .fallback(error_fallback(not_found).layer(request::RequestLayer::new(not_found_runtime)))
             // Set after every method has been registered/merged. Axum retains
             // native Allow and HEAD semantics outside our managed fallback.
-            .method_not_allowed_fallback(error_fallback(method_not_allowed).layer(ServiceBuilder::new()
-                .layer(request::RequestLayer::new(method_runtime))
-                .layer(DefaultBodyLimit::max(self.config.max_body_bytes))));
+            .method_not_allowed_fallback(error_fallback(method_not_allowed).layer(request::RequestLayer::new(method_runtime)));
         let mut router: Router = router.with_state(state);
         if let Some((cors_layer, apply)) = cors_layer {
             // Browser preflights carry no credentials. The CORS layer handles
@@ -2775,24 +2739,20 @@ impl Api {
     }
 }
 
-fn observed_runtime(
-    mut runtime: RequestRuntime,
-    metrics: Option<&Metrics>,
+fn request_metrics(
+    metrics: &Metrics,
     name: &str,
     head_name: Option<&str>,
-) -> Result<RequestRuntime, AppError> {
-    if let Some(metrics) = metrics {
-        let register = |name: &str| {
-            metrics
-                .operation(OperationKind::Inbound, name)
-                .map_err(|_| AppError::Invalid("request metric catalog is invalid or full".into()))
-        };
-        runtime.metrics = Some(RequestMetricHandles {
-            primary: register(name)?,
-            head: head_name.map(register).transpose()?,
-        });
-    }
-    Ok(runtime)
+) -> Result<RequestMetricHandles, AppError> {
+    let register = |name: &str| {
+        metrics
+            .operation(OperationKind::Inbound, name)
+            .map_err(|_| AppError::Invalid("request metric catalog is invalid or full".into()))
+    };
+    Ok(RequestMetricHandles {
+        primary: register(name)?,
+        head: head_name.map(register).transpose()?,
+    })
 }
 
 type ResponseFuture = std::pin::Pin<Box<dyn Future<Output = axum::response::Response> + Send>>;
@@ -2867,10 +2827,7 @@ fn managed_route(router: RegisteredRoute, runtime: RequestRuntime) -> MethodRout
         .as_ref()
         .filter(|_| validate_origin)
         .cloned();
-    let max = runtime.limits.max_body_bytes;
-    let layers = ServiceBuilder::new()
-        .layer(request::RequestLayer::new(runtime))
-        .layer(DefaultBodyLimit::max(max));
+    let layers = request::RequestLayer::new(runtime);
 
     #[cfg(feature = "schema-validation")]
     if let Some(validation) = origin {

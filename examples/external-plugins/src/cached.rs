@@ -1,6 +1,5 @@
 use super::{catalog_endpoint, find_item, CatalogItem, CATALOG};
 use apikit::{
-    axum::extract::Extension,
     integrations::{
         cache::{CacheAside, CacheError, CacheLoadError, ScopedKey},
         memory::{MemoryCache, MemoryCacheConfig, MemoryCacheResource},
@@ -79,8 +78,8 @@ impl Plugin for CachedCatalogPlugin {
 
 async fn get_cached_item(
     State(state): State<AppState>,
-    Extension(context): Extension<RequestContext>,
-    Extension(cancellation): Extension<RequestCancellation>,
+    FromScope(context): FromScope<RequestContext>,
+    FromScope(cancellation): FromScope<RequestCancellation>,
     Path(id): Path<u64>,
 ) -> ApiResult<Json<CatalogItem>> {
     let catalog = CATALOG

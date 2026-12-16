@@ -1,7 +1,6 @@
 use apikit::{
     axum::{
         body::{to_bytes, Body},
-        extract::Extension,
         http::{Request, StatusCode},
         Json,
     },
@@ -9,7 +8,7 @@ use apikit::{
         metrics::{Metrics, OperationKind, OperationOutcome},
         Registry, Resource, ResourceError, ResourceSpec,
     },
-    Access, Api, AppError, Config, Endpoint, HttpMethod, RequestContext, TraceContext,
+    Access, Api, AppError, Config, Endpoint, FromScope, HttpMethod, RequestContext, TraceContext,
 };
 use async_trait::async_trait;
 use serde_json::{json, Value};
@@ -39,8 +38,8 @@ async fn registered_routes_correlate_traces_without_identity_or_uri_metric_label
         .metrics(metrics.clone())
         .route(
             Endpoint::new(HttpMethod::Get, "/items/{id}", Access::Public, 200),
-            |Extension(trace): Extension<TraceContext>,
-             Extension(context): Extension<RequestContext>| async move {
+            |FromScope(trace): FromScope<TraceContext>,
+             FromScope(context): FromScope<RequestContext>| async move {
                 Json(json!({
                     "trace_id": trace.trace_id().to_string(),
                     "span_id": trace.span_id().to_string(),

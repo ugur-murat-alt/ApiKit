@@ -1,5 +1,4 @@
 use apikit::{
-    axum::extract::Extension,
     core::OperationContext,
     integrations::{
         sql::{self, sqlx},
@@ -19,7 +18,7 @@ pub fn register(api: Api) -> Api {
 
 async fn read(
     State(state): State<AppState>,
-    Extension(operation): Extension<OperationContext>,
+    FromScope(operation): FromScope<OperationContext>,
 ) -> ApiResult<Json<serde_json::Value>> {
     let pool = state.require(&DATABASE)?;
     let budget = OperationBudget::from_context(&operation);

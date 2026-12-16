@@ -7,7 +7,7 @@
 //! configured existing namespace; it never creates schema or starts delivery.
 
 use apikit::{
-    axum::{body::Body, http::Request, Extension},
+    axum::{body::Body, http::Request},
     core::{events::Event, CancellationToken, OperationContext},
     events::{EventBusPolicy, EventEnvelope, EventError, EventHandlerPolicy, LocalEventBusBuilder},
     integrations::{
@@ -130,8 +130,8 @@ impl Validate for OrderCreated {
 
 async fn create_order(
     State(state): State<AppState>,
-    Extension(request): Extension<RequestContext>,
-    Extension(cancellation): Extension<RequestCancellation>,
+    FromScope(request): FromScope<RequestContext>,
+    FromScope(cancellation): FromScope<RequestCancellation>,
     ValidatedJson(order): ValidatedJson<OrderCreated>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     let event = EventEnvelope::new("outbox-example", order).map_err(|_| ApiError::internal())?;
@@ -183,8 +183,8 @@ async fn create_order(
 
 async fn receipt(
     State(state): State<AppState>,
-    Extension(request): Extension<RequestContext>,
-    Extension(cancellation): Extension<RequestCancellation>,
+    FromScope(request): FromScope<RequestContext>,
+    FromScope(cancellation): FromScope<RequestCancellation>,
 ) -> ApiResult<Json<Value>> {
     let operation = request.operation_context(&cancellation);
     let store = state.require(&STORE)?;

@@ -251,6 +251,24 @@ ended, a fresh 12 pairs gave CPU +6.41% [−18.67, +12.62], throughput −3.12%
 a possible throughput loss (−11.47% over five pairs). No confirmed WS timing
 win. Retain the original targets and keep the performance gates open.
 
+## Runtime comparison and request ownership (PR #52)
+
+The objective is to outperform direct Axum on equivalent completed work.
+Keep the original [numeric gates](docs/PRODUCT-TARGETS.md#2-runtime-performance-and-resource-efficiency)
+and distinguish bare transfer, bounded native transfer, hand-written matched
+success path and managed service. The latter also owns request lifecycle,
+cancellation and budgets. Do not extrapolate success-path parity to failures.
+
+One managed request scope now supplies the operation, trace, cancellation
+and request metadata. Migrate raw extension extractors using the
+[handler guide](docs/AGENT-GUIDE.md#managed-request-data). Fallback runtimes
+bind once after configuration. In six rotating DHAT slope comparisons the
+64 KiB unknown download and upload used 26.95 and 29.11 allocations per
+completion versus 25.95 and 28.05 matched. The paired overheads (+3.85%,
++3.84%) pass the advanced count limit but still leave work to beat Axum.
+4 KiB WebSocket used 3 versus 4 allocations. These local diagnostic results
+do not establish timing, memory, or release acceptance.
+
 ## E1 reference candidate status
 
 The [frozen E1 acceptance contract](docs/E1-IDENTITY-ACCEPTANCE.md) defines the

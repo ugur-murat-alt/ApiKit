@@ -33,7 +33,7 @@ pub mod oidc_client;
 /// infer permissions, or create a new deadline or cancellation token. The
 /// route must explicitly require a verified principal. Missing extensions
 /// indicate a handler/route configuration error and fail closed with the
-/// existing safe internal error. Native individual extensions remain available.
+/// existing safe internal error. Individual views remain available through FromScope.
 /// Endpoint macros reject public access and declare this requirement for offline
 /// validation. Custom builder handlers can declare it with
 /// `Contract::requires_verified_principal()`; arbitrary Axum extractor types
@@ -107,15 +107,9 @@ impl<S: Send + Sync> FromRequestParts<S> for AuthenticatedRequest {
                 .get::<PrincipalContext>()
                 .cloned()
                 .ok_or_else(ApiError::internal)?,
-            operation: parts
-                .extensions
-                .get::<OperationContext>()
-                .cloned()
+            operation: crate::FromScope::<OperationContext>::from_extensions(&parts.extensions)
                 .ok_or_else(ApiError::internal)?,
-            trace: parts
-                .extensions
-                .get::<TraceContext>()
-                .cloned()
+            trace: crate::FromScope::<TraceContext>::from_extensions(&parts.extensions)
                 .ok_or_else(ApiError::internal)?,
         })
     }
