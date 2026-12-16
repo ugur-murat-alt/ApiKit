@@ -662,6 +662,8 @@ mod authenticated {
 
 #[tokio::test]
 async fn unchanged_messages_forward_with_exactly_one_window() {
+    let discarded = Arc::new(tokio::sync::Notify::new());
+    let observed = discarded.clone();
     let server = Server::start(Api::new("owned-window").websocket_binary(
         endpoint("/forward"),
         ConnectionPolicy {
@@ -670,14 +672,19 @@ async fn unchanged_messages_forward_with_exactly_one_window() {
             queue_capacity: 1,
             ..policy()
         },
-        |_, mut connection| async move {
-            while let Some(message) = connection.recv_binary().await? {
-                if message.as_bytes() == b"drop" {
-                    continue;
+        move |_, mut connection| {
+            let observed = observed.clone();
+            async move {
+                while let Some(message) = connection.recv_binary().await? {
+                    if message.as_bytes() == b"drop" {
+                        drop(message);
+                        observed.notify_one();
+                        continue;
+                    }
+                    message.forward().await?;
                 }
-                message.forward().await?;
+                Ok(())
             }
-            Ok(())
         },
     ))
     .await;
@@ -686,6 +693,11 @@ async fn unchanged_messages_forward_with_exactly_one_window() {
         .send(Message::Binary(Bytes::from_static(b"drop")))
         .await
         .unwrap();
+    // Sending the next frame before the application consumes the first
+    // can legitimately overflow the one-item inbound queue.
+    tokio::time::timeout(Duration::from_secs(2), discarded.notified())
+        .await
+        .expect("application discarded the first message");
     // A second byte reservation for an unchanged full-window payload
     // would block forever behind its own input and hit the send deadline.
     for data in [

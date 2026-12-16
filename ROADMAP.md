@@ -91,6 +91,35 @@ For 64 KiB both CPU medians rose (8.78% and 9.33%) with intervals spanning
 zero. Recheck under isolated load before selecting a release profile.
 Timing, RSS, cross-workload leadership and release acceptance remain open.
 
+### Profile-guided build experiment at 8a8cc17
+
+Keep the release profile unchanged. Rust 1.95.0 x86-64 Linux, same binary
+for both sides. Train with `-Cprofile-generate` across both sizes of every
+applicable v3/v4 mode plus all four v2 known/unknown download modes, 128
+completions per case. Merge with the matching `llvm-profdata` and rebuild
+with `-Cprofile-use` for the same explicit target. Trained binary SHA-256
+`11ece47265bc808062a8f476bd9caf663336bc7aed95cee978451c853c1c5996`.
+
+Eight rotations of four arms (both specialized implementations, each in
+standard and trained builds), 2,048 completions per run except 512 for
+1 MiB, four clients. 212,992 verified transfers, zero failures.
+Paired median changes with 95% bootstrap intervals as above.
+
+| Work | Trained APIKit peak RSS vs standard APIKit | Trained APIKit peak RSS vs trained matched Axum |
+|---|---:|---:|
+| Upload 64 KiB | −7.31% [−7.78, −5.78] | +9.71% [8.09, 12.87] |
+| Upload 1 MiB | −5.27% [−5.98, −4.17] | +6.78% [5.25, 8.62] |
+| WS 4 KiB | −5.46% [−6.93, −3.94] | +10.37% [7.81, 13.86] |
+| WS 64 KiB | −4.90% [−7.60, −4.57] | +9.27% [7.64, 12.65] |
+
+A separate six-rotation pre-load sample 80 ms after listener readiness
+measured median executable-file mappings of 2,890 vs 2,430 KiB for
+APIKit vs matched upload, and 2,330 vs 1,876 KiB after training.
+The mapping gap was already present before payload work. Prioritize
+startup path attribution over further buffer changes for this RSS gap.
+These are same-workload training observations on a shared host. They
+do not establish cross-workload gains or disabled-module behavior.
+
 ## Current baseline and unresolved evidence
 
 The [#47–#49 integration candidate](docs/INTEGRATION-PRS-47-48-49.md) preserves
