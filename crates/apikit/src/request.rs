@@ -217,8 +217,13 @@ pub(crate) struct RequestMetricHandles {
 /// erases the route type. Readiness stays with the exact service that is called;
 /// no per-request boxed `Next` service or extra state extractor is needed.
 #[derive(Clone)]
-pub(crate) struct RequestLayer {
-    runtime: Arc<RequestRuntime>,
+pub(crate) struct RequestLayer(Arc<RequestPlan>);
+
+// Keep the resolved limits in the same shared allocation as the runtime.
+// Axum clones the service when dispatching. Its size must not grow with
+// the number of precomputed policy decisions.
+struct RequestPlan {
+    runtime: RequestRuntime,
     limit: Option<usize>,
     extractor_limit: Option<usize>,
 }
@@ -245,11 +250,11 @@ impl RequestLayer {
                 .as_ref()
                 .is_none_or(|route| route.request.is_none())
         });
-        Self {
-            runtime: Arc::new(runtime),
+        Self(Arc::new(RequestPlan {
+            runtime,
             limit,
             extractor_limit,
-        }
+        }))
     }
 }
 
@@ -259,7 +264,7 @@ impl<S> Layer<S> for RequestLayer {
     fn layer(&self, inner: S) -> Self::Service {
         RequestService {
             inner,
-            plan: self.clone(),
+            plan: self.0.clone(),
         }
     }
 }
@@ -267,7 +272,7 @@ impl<S> Layer<S> for RequestLayer {
 #[derive(Clone)]
 pub(crate) struct RequestService<S> {
     inner: S,
-    plan: RequestLayer,
+    plan: Arc<RequestPlan>,
 }
 
 type RequestResult = Result<Response, Infallible>;
@@ -292,8 +297,8 @@ pub(crate) struct WorkerFuture<T: 'static> {
 pub(crate) type DispatchFuture = WorkerFuture<RequestResult>;
 
 impl DispatchFuture {
-    fn new(runtime: Arc<RequestRuntime>, request: Request, next: impl Dispatch + 'static) -> Self {
-        Self::wrap(&DISPATCH_BOX, manage(runtime, request, next))
+    fn new(plan: Arc<RequestPlan>, request: Request, next: impl Dispatch + 'static) -> Self {
+        Self::wrap(&DISPATCH_BOX, manage(plan, request, next))
     }
 }
 
@@ -357,7 +362,7 @@ where
         let replacement = self.inner.clone();
         let ready = std::mem::replace(&mut self.inner, replacement);
         DispatchFuture::new(
-            self.plan.runtime.clone(),
+            self.plan.clone(),
             request,
             NativeDispatch {
                 ready,
@@ -516,10 +521,11 @@ async fn until_forced<T>(
 }
 
 async fn manage(
-    runtime: Arc<RequestRuntime>,
+    plan: Arc<RequestPlan>,
     mut request: Request,
     next: impl Dispatch,
 ) -> Result<Response, Infallible> {
+    let runtime = &plan.runtime;
     // A context from another dispatch must never bypass this route's verifier.
     // HTTP headers cannot populate this extension either. Public and legacy
     // routes deliberately execute without a PrincipalContext.
@@ -676,7 +682,7 @@ async fn manage(
                     // future. The allocation is paid only by protected routes;
                     // the same verifier and completion checks still run.
                     let authorization = Box::pin(authorize_request(
-                        &runtime,
+                        runtime,
                         &mut request,
                         &operation,
                         deadline_scope,
@@ -817,7 +823,7 @@ async fn manage(
                     if let Some(expiry) = principal_expiry {
                         tokio::select! {
                             biased;
-                            _ = tokio::time::sleep(expiry.duration_since(std::time::SystemTime::now()).unwrap_or_default()) => credential_expired_response(&runtime),
+                            _ = tokio::time::sleep(expiry.duration_since(std::time::SystemTime::now()).unwrap_or_default()) => credential_expired_response(runtime),
                             response = execute => response,
                         }
                     } else { execute.await }
@@ -1694,6 +1700,13 @@ mod service_tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tower::ServiceExt;
+
+    #[test]
+    fn route_policy_storage_is_shared_by_layer_and_service_clones() {
+        let pointer = std::mem::size_of::<Arc<RequestPlan>>();
+        assert_eq!(std::mem::size_of::<RequestLayer>(), pointer);
+        assert_eq!(std::mem::size_of::<RequestService<()>>(), pointer);
+    }
 
     #[cfg(feature = "byte-streams")]
     #[tokio::test]

@@ -120,6 +120,30 @@ startup path attribution over further buffer changes for this RSS gap.
 These are same-workload training observations on a shared host. They
 do not establish cross-workload gains or disabled-module behavior.
 
+### Shared route plan follow-up
+
+The two precomputed limits initially travelled inside every cloned service.
+On the standalone public fixture this raised plaintext and JSON allocation
+volume by 24 B/request vs `cb5fc04`. Storing the plan and the existing
+runtime behind the same Arc recovered 64 B/request against `ea38ae4`
+(40 B below `cb5fc04`). The layer and the service overhead each occupy one
+shared pointer. Keep the ready service, authorization and all limits intact.
+
+Linux, Rust 1.95.0, locked benchmark release builds, six balanced independent
+DHAT 128/256 slopes after 100 warmups per process. The comparison uses the
+hand-written Axum public fixture with the same checked response tasks.
+These allocation counts already led on the preceding revision. The plan
+change reduces bytes without a significant change in count.
+
+| Public task | Matched allocations | APIKit allocations | Paired change, 95% interval | APIKit bytes | Paired bytes vs matched |
+|---|---:|---:|---:|---:|---:|
+| Plaintext | 42 | 21 | −50.00% [−50.00, −50.00] | 10,640 | −10.60% |
+| JSON | 46 | 25 | −45.65% [−45.66, −45.64] | 10,828 | −10.43% |
+| Echo | 56.99 | 38.09 | −33.21% [−33.50, −32.97] | 12,534 | −6.69% |
+
+Keep deployment, RSS, latency and CPU decisions separate. Allocation volume
+measures cumulative heap traffic across a request, not resident memory.
+
 ## Current baseline and unresolved evidence
 
 The [#47–#49 integration candidate](docs/INTEGRATION-PRS-47-48-49.md) preserves
