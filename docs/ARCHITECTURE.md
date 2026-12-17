@@ -116,6 +116,12 @@ An empty graph validates budgets, cancellation and the deadline before
 returning directly. A graph with resources retains the startup coordinator
 for rollback and ownership transfer.
 
+Graph validation borrows names. Inspection chooses the first eligible name
+in lexical order. Startup takes a complete bounded wave from the reverse-sorted
+spec list before processing its results. Dependency lookups and probe results
+use private hash tables. Snapshots stay in a fixed name-sorted vector, and
+shutdown still visits successful starts in reverse order.
+
 Explicit shutdown and drop take the resource owner once and close admission
 before spawning the same cleanup worker. Only explicit shutdown waits for
 its result. Dropping that waiter leaves the worker responsible for cleanup.
@@ -214,7 +220,15 @@ after scoped waits, request validation and outgoing response validation.
 [ADR 0029](adr/0029-runtime-cost-followup.md) composes that coordinator through a
 native Tower `RequestLayer` and one `ServiceBuilder` application per method or
 fallback. Readiness belongs to the same inner service passed into dispatch.
-The coordinator checks declared lengths at native dispatch, before extraction.
+HTTP registrations retain one shared handler. Applying those layers to
+the handler before Axum constructs its method route avoids cloning a nested
+boxed service during dispatch. Function handlers reuse their native boxed
+response future. Custom handlers with concrete futures are boxed at the same
+boundary. Traffic that needs origin validation before persistence keeps the
+inner validation layer, and gRPC retains its native service router.
+The coordinator checks declared lengths before extraction. Registered uploads
+install the limiter during byte admission, before erasing the body type.
+Ordinary routes and download-only endpoints install it at native dispatch.
 For nonempty or pending HTTP bodies, `http_body_util::Limited` bounds the
 cumulative frame bytes by the smaller of the route and declared lengths.
 Axum's extractor limit remains in place. No inbound limit wrapper is carried
@@ -238,7 +252,7 @@ unfavorable or inconclusive results, remain separate measurement evidence.
 | Body and handler | Use the native HTTP frame limit and Axum extractors. Authorization, reading, validation and handler execution consume the same absolute deadline. |
 | Completion | Normalize/correlate headers, then transfer guards and permits to the response body. EOF, body failure, cancellation, deadline or body drop records one terminal outcome and releases capacity; trailers and backpressure are preserved. |
 
-The absolute deadline starts when the managed middleware receives the routed request, not when a socket first accepts bytes. The effective duration is selected before authorization; moving to a later stage never renews it. `RequestContext` retains its public `id`/`deadline` fields and `remaining()` method. `RequestContext::run(&cancellation, future)` lets app-owned dependency work observe that same deadline and a separate `RequestCancellation` extension. A trusted in-process context may shorten the deadline, and a supplied cancellation parent is linked through a child token. Completion of the child does not cancel the parent. HTTP request headers cannot supply or widen these trusted controls.
+The absolute deadline starts when the managed middleware receives the routed request, not when a socket first accepts bytes. The effective duration is selected before authorization; moving to a later stage never renews it. `RequestContext` retains its public `id`/`deadline` fields and `remaining()` method. `RequestContext::run(&cancellation, future)` lets app-owned dependency work observe that same deadline and the `FromScope<RequestCancellation>` view. A trusted in-process context may shorten the deadline, and a supplied cancellation parent is linked through a child token. Completion of the child does not cancel the parent. HTTP request headers cannot supply or widen these trusted controls.
 
 Admission bounds managed request futures and response bodies until EOF/error/drop. The original absolute deadline includes body production; retaining an unconsumed in-process response retains its permit until consumed/dropped or shutdown reports the unfinished work. Connections have a separate explicit bound. Blocking work and hard process memory are outside these semaphores. Timeout cannot roll back committed effects, discover detached jobs or prove remote receipt/disconnect detection. Default request body is 2 MiB, request/body deadline 10 s, concurrency 128; tune development defaults with measurements.
 
@@ -360,7 +374,7 @@ existing fallback cleanup owner. Details and limits: [TRAFFIC](TRAFFIC.md).
 
 ## PR #9–#11 integration boundary
 
-The existing coordinator creates one OperationContext, carries validated TraceContext inside it, and installs it as a handler extension. Managed outbound and OIDC retain that context. Inbound observation starts before admission/rejection; ADR 0016 extends its terminal event from headers to body completion/error/drop. Native CORS preflight remains outside this scope.
+The existing coordinator creates one OperationContext, carries validated TraceContext inside it, and installs both through a single private request scope. Managed outbound and OIDC retain that context. Inbound observation starts before admission/rejection; ADR 0016 extends its terminal event from headers to body completion/error/drop. Native CORS preflight remains outside this scope.
 
 Metric names and request policies resolve before resource I/O; later typed backend binding failures await the existing cleanup owner. No second lifecycle, identity contract, pool, registry, task supervisor or cache engine is added. See [the integration ledger](INTEGRATION-PRS-9-10-11.md).
 

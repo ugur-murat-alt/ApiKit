@@ -320,7 +320,7 @@ async fn cancelled_fixture_drops_handler_before_resource_cleanup() {
                 ))
                 .route(
                     Endpoint::new(HttpMethod::Get, "/pending", Access::Public, 200),
-                    move |apikit::axum::Extension(cancellation): apikit::axum::Extension<
+                    move |apikit::FromScope(cancellation): apikit::FromScope<
                         RequestCancellation,
                     >| {
                         let evidence = handler_evidence.clone();

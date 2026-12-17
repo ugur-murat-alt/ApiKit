@@ -159,7 +159,7 @@ impl ByteCapacity {
                 _global: global_slot,
                 _tenant: tenant_slot,
             },
-            window: Arc::new(BufferWindow {
+            window: Window::new(BufferWindow {
                 _global: global_bytes,
                 _tenant: tenant_bytes,
                 _scope: tenant,
@@ -177,10 +177,45 @@ struct TransferSlots {
 
 pub(crate) struct ByteAdmission {
     _slots: TransferSlots,
-    window: Arc<BufferWindow>,
+    window: Window,
 }
 
-pub(super) struct BufferWindow {
+// A retained slice can outlive both the transfer and its worker. Only the
+// last owner can return storage. Drop every permit and tenant reference
+// before recycling the empty slot, including across different applications.
+std::thread_local! {
+    static EMPTY_WINDOW: std::cell::Cell<Option<Arc<Option<BufferWindow>>>> = const { std::cell::Cell::new(None) };
+}
+
+#[derive(Clone)]
+pub(super) struct Window(Arc<Option<BufferWindow>>);
+
+impl Window {
+    fn new(window: BufferWindow) -> Self {
+        if let Ok(Some(mut spare)) = EMPTY_WINDOW.try_with(std::cell::Cell::take) {
+            if let Some(slot) = Arc::get_mut(&mut spare) {
+                *slot = Some(window);
+                return Self(spare);
+            }
+        }
+        Self(Arc::new(Some(window)))
+    }
+
+    fn active(&self) -> &BufferWindow {
+        self.0.as_ref().as_ref().expect("live byte window")
+    }
+}
+
+impl Drop for Window {
+    fn drop(&mut self) {
+        if let Some(slot) = Arc::get_mut(&mut self.0) {
+            drop(slot.take());
+            let _ = EMPTY_WINDOW.try_with(|spare| spare.set(Some(self.0.clone())));
+        }
+    }
+}
+
+struct BufferWindow {
     _global: OwnedSemaphorePermit,
     _tenant: OwnedSemaphorePermit,
     _scope: Arc<TenantCapacity>,
@@ -202,15 +237,15 @@ impl ByteAdmission {
 // every payload. Only the admission owns transfer slots.
 #[derive(Clone)]
 pub(super) enum BufferBudget {
-    Upload(Arc<BufferWindow>),
-    Download(Arc<BufferWindow>),
+    Upload(Window),
+    Download(Window),
 }
 
 impl BufferBudget {
     fn local(&self) -> &Semaphore {
         match self {
-            Self::Upload(window) => &window.upload,
-            Self::Download(window) => &window.download,
+            Self::Upload(window) => &window.active().upload,
+            Self::Download(window) => &window.active().download,
         }
     }
 
@@ -313,6 +348,25 @@ mod tests {
             None,
         )
         .unwrap()
+    }
+
+    #[test]
+    fn reuse_only_empty_windows_and_reset_both_directions() {
+        let first = capacity();
+        let admission = first.admit(None, 6, 2).unwrap();
+        let address = Arc::as_ptr(&admission.window.0);
+        let retained = admission.upload().try_reserve(6).unwrap();
+        drop(admission);
+        assert_eq!(first.bytes.available_permits(), 4);
+        drop(retained);
+        assert_eq!(first.bytes.available_permits(), 12);
+        let other = capacity();
+        let next = other.admit(None, 1, 7).unwrap();
+        assert_eq!(address, Arc::as_ptr(&next.window.0));
+        assert!(next.upload().try_reserve(2).is_none());
+        assert!(next.download().try_reserve(7).is_some());
+        std::thread::spawn(move || drop(next)).join().unwrap();
+        assert_eq!(other.bytes.available_permits(), 12);
     }
 
     #[test]

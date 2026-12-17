@@ -47,7 +47,7 @@ where
 {
     let marker = Connected::new(&admission);
     let (sender, receiver) = mpsc::channel(admission.policy.queue_capacity);
-    let activity = Activity::new();
+    let activity = Activity::new(admission.context.deadline, admission.policy.idle_timeout);
     let producer_done = CancellationToken::new();
     let body_done = CancellationToken::new();
     let stream_state = StreamState {
@@ -105,7 +105,7 @@ where
                         _ = tokio::time::sleep_until(flushing_deadline), if drain_deadline.is_some() => {
                             return Err(ConnectionError::Backpressure);
                         },
-                        _ = activity.idle(admission.policy.idle_timeout) => return Err(ConnectionError::IdleTimeout),
+                        _ = activity.idle() => return Err(ConnectionError::IdleTimeout),
                         result = async { application.as_mut().expect("enabled application").as_mut().await }, if application.is_some() => {
                             result?;
                             application = None;
@@ -138,7 +138,7 @@ where
                 biased;
                 _ = state.admission.context.cancellation.cancelled() => Err(state.admission.context.cancellation_error()),
                 _ = tokio::time::sleep_until(state.admission.context.deadline) => Err(ConnectionError::Expired),
-                _ = state.activity.idle(state.admission.policy.idle_timeout) => Err(ConnectionError::IdleTimeout),
+                _ = state.activity.idle() => Err(ConnectionError::IdleTimeout),
                 _ = state.producer_done.cancelled(), if !state.draining => {
                     state.receiver.close();
                     state.draining = true;

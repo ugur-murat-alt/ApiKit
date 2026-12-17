@@ -74,32 +74,114 @@ fn body_error(error: axum::Error) -> ApiError {
 /// never an application record. Returned Bytes own a compact payload and keep
 /// their buffer reservation through clones/slices until the final owner drops.
 pub struct ByteUpload<const MAX_BYTES: u64> {
-    body: Body,
     operation: OperationContext,
+    frames: UploadFrames,
+    failed: bool,
+}
+
+struct UploadFrames {
+    body: Body,
     expiry: Option<SystemTime>,
     length: Option<u64>,
     received: u64,
     finished: bool,
-    failed: bool,
     limits: ByteStreamContract,
 }
 
 #[derive(Clone)]
-struct UploadRegistration {
+pub(crate) struct UploadBinding {
     limits: ByteStreamContract,
+    borrowed: Option<(Option<u64>, BufferBudget)>,
+}
+
+/// Single-pass reader for Api::route_upload. The callback can inspect each
+/// slice only during the call. For retained data use ByteUpload::next_chunk.
+pub struct BorrowedUpload {
+    operation: OperationContext,
+    frames: UploadFrames,
+    _permit: BytePermit,
+}
+
+impl BorrowedUpload {
+    pub(crate) fn extract(mut request: Request) -> ApiResult<(axum::http::request::Parts, Self)> {
+        let Some(UploadBinding {
+            limits,
+            borrowed: Some((expected, budget)),
+        }) = crate::request::take_upload(&mut request)
+        else {
+            return Err(contract_error());
+        };
+        let operation = crate::FromScope::<OperationContext>::from_extensions(request.extensions())
+            .ok_or_else(ApiError::internal)?;
+        let expiry = request
+            .extensions()
+            .get::<PrincipalContext>()
+            .and_then(PrincipalContext::expires_at);
+        operation.check()?;
+        check_expiry(expiry)?;
+        // The upload window is exclusive. A borrowed chunk cannot outlive
+        // its visitor, so one reservation covers every sequential poll.
+        let permit = budget
+            .try_reserve(limits.max_chunk_bytes)
+            .ok_or_else(capacity::capacity_error)?;
+        let (parts, body) = request.into_parts();
+        Ok((
+            parts,
+            Self {
+                operation,
+                frames: UploadFrames {
+                    body,
+                    expiry,
+                    length: expected,
+                    received: 0,
+                    finished: false,
+                    limits,
+                },
+                _permit: permit,
+            },
+        ))
+    }
+
+    pub fn declared_length(&self) -> Option<u64> {
+        self.frames.length
+    }
+
+    /// Returns the byte count only after verified EOF. The visitor must be
+    /// short and nonblocking. Defer irreversible effects until success.
+    pub async fn for_each_chunk(
+        mut self,
+        mut visit: impl FnMut(&[u8]) -> ApiResult<()>,
+    ) -> ApiResult<u64> {
+        // Keep pending cancellation/deadline waiters for the whole visit.
+        // A ready producer can return many frames without ever yielding,
+        // so check authority at each frame boundary as well.
+        self.operation
+            .run(async {
+                while let Some(bytes) = self.frames.read_next(&self.operation).await? {
+                    visit(&bytes)?;
+                }
+                Ok(self.frames.received)
+            })
+            .await?
+    }
 }
 
 /// Static route binding. The existing coordinator admits it only after auth.
 #[derive(Clone)]
 pub(crate) struct ByteRouteRuntime {
     pub capacity: Arc<ByteCapacity>,
+    pub borrowed: bool,
     pub request: Option<ByteStreamContract>,
     pub response: Option<ByteStreamContract>,
     pub success: u16,
 }
 
 impl ByteRouteRuntime {
-    pub(crate) fn admit(&self, request: &mut Request) -> ApiResult<ByteAdmission> {
+    pub(crate) fn admit(
+        &self,
+        request: &mut Request,
+        max_body_bytes: usize,
+    ) -> ApiResult<ByteAdmission> {
         let admission = self.capacity.admit(
             request.extensions().get::<PrincipalContext>(),
             self.request.map_or(0, |limits| limits.max_buffer_bytes),
@@ -107,18 +189,31 @@ impl ByteRouteRuntime {
         )?;
         if let Some(limits) = self.request {
             let expected_length = validate_upload_headers(request, limits.max_bytes)?;
-            let operation = request
-                .extensions()
-                .get::<OperationContext>()
-                .cloned()
-                .ok_or_else(ApiError::internal)?;
+            if expected_length.is_some_and(|length| length > max_body_bytes as u64) {
+                return Err(ApiError::payload_too_large());
+            }
+            if self.borrowed {
+                let mut limits = limits;
+                limits.max_bytes = limits.max_bytes.min(max_body_bytes as u64);
+                crate::request::bind_upload(
+                    request,
+                    UploadBinding {
+                        limits,
+                        borrowed: Some((expected_length, admission.upload())),
+                    },
+                )?;
+                return Ok(admission);
+            }
+            let operation =
+                crate::FromScope::<OperationContext>::from_extensions(request.extensions())
+                    .ok_or_else(ApiError::internal)?;
             let expiry = request
                 .extensions()
                 .get::<PrincipalContext>()
                 .and_then(PrincipalContext::expires_at);
             let body = std::mem::replace(request.body_mut(), Body::empty());
             let done = body.is_end_stream() && expected_length.is_none_or(|length| length == 0);
-            *request.body_mut() = Body::new(BudgetedBody {
+            let upload = BudgetedBody {
                 body,
                 budget: (!done).then(|| admission.upload()),
                 limits,
@@ -129,15 +224,23 @@ impl ByteRouteRuntime {
                 expected_length,
                 allow_trailers: true,
                 authority: Some(BodyAuthority::new(operation, expiry)),
-            });
-            request
-                .extensions_mut()
-                .insert(UploadRegistration { limits });
+            };
+            // Keep the native cumulative frame limit, including for raw Body
+            // consumers. Erase the two adapters together instead of separately.
+            let limit = expected_length.map_or(max_body_bytes, |n| n as usize);
+            *request.body_mut() = Body::new(http_body_util::Limited::new(upload, limit));
+            crate::request::bind_upload(
+                request,
+                UploadBinding {
+                    limits,
+                    borrowed: None,
+                },
+            )?;
         }
         Ok(admission)
     }
 
-    pub(crate) fn bind_response(&self, response: Response, admission: &ByteAdmission) -> Response {
+    pub(crate) fn validate_response(&self, response: Response) -> Response {
         if response.status().as_u16() != self.success {
             return if response.extensions().get::<ManagedByteResponse>().is_some() {
                 contract_error().into_response()
@@ -170,21 +273,7 @@ impl ByteRouteRuntime {
                 return contract_error().into_response();
             }
         }
-        response.map(|body| {
-            let done = body.is_end_stream();
-            Body::new(BudgetedBody {
-                body,
-                budget: (!done).then(|| admission.download()),
-                limits,
-                received: 0,
-                permit: None,
-                waiting: None,
-                done,
-                expected_length: None,
-                allow_trailers: false,
-                authority: None,
-            })
-        })
+        response
     }
 }
 
@@ -270,13 +359,10 @@ where
 {
     type Rejection = ApiError;
 
-    async fn from_request(request: Request, _state: &S) -> ApiResult<Self> {
+    async fn from_request(mut request: Request, _state: &S) -> ApiResult<Self> {
         // Only the managed request coordinator installs this authoritative
         // context. Do not start a new lifetime for a native body.
-        let operation = request
-            .extensions()
-            .get::<OperationContext>()
-            .cloned()
+        let operation = crate::FromScope::<OperationContext>::from_extensions(request.extensions())
             .ok_or_else(ApiError::internal)?;
         let expiry = request
             .extensions()
@@ -285,35 +371,38 @@ where
         operation.check()?;
         check_expiry(expiry)?;
 
-        let registration = request
-            .extensions()
-            .get::<UploadRegistration>()
-            .cloned()
-            .ok_or_else(contract_error)?;
-        let mut limits = registration.limits;
+        let Some(UploadBinding {
+            mut limits,
+            borrowed: None,
+        }) = crate::request::take_upload(&mut request)
+        else {
+            return Err(contract_error());
+        };
         limits.max_bytes = limits.max_bytes.min(MAX_BYTES);
         let length = validate_upload_headers(&request, limits.max_bytes)?;
         Ok(Self {
-            body: request.into_body(),
             operation,
-            expiry,
-            length,
-            received: 0,
-            finished: false,
+            frames: UploadFrames {
+                body: request.into_body(),
+                expiry,
+                length,
+                received: 0,
+                finished: false,
+                limits,
+            },
             failed: false,
-            limits,
         })
     }
 }
 
 impl<const MAX_BYTES: u64> ByteUpload<MAX_BYTES> {
     pub fn declared_length(&self) -> Option<u64> {
-        self.length
+        self.frames.length
     }
 
     /// Logical octets delivered to the application, not resident memory.
     pub fn bytes_received(&self) -> u64 {
-        self.received
+        self.frames.received
     }
 
     /// Read at most one native data frame. Errors are terminal; a failed upload
@@ -322,25 +411,29 @@ impl<const MAX_BYTES: u64> ByteUpload<MAX_BYTES> {
         if self.failed {
             return Err(invalid_body());
         }
-        if self.finished {
+        if self.frames.finished {
             return Ok(None);
         }
-        let result = self.read_next().await;
+        let result = self
+            .operation
+            .run(self.frames.read_next(&self.operation))
+            .await
+            .map_err(ApiError::from)
+            .flatten();
         if result.is_err() {
             self.failed = true;
-            self.body = Body::empty();
+            self.frames.body = Body::empty();
         }
         result
     }
+}
 
-    async fn read_next(&mut self) -> ApiResult<Option<Bytes>> {
+impl UploadFrames {
+    async fn read_next(&mut self, operation: &OperationContext) -> ApiResult<Option<Bytes>> {
         loop {
-            // The route body already reserves before every native poll/copy,
-            // including for native handlers. Keep its same operation/expiry.
-            let frame = self
-                .operation
-                .run(read_frame(&mut self.body, self.expiry))
-                .await??;
+            operation.check()?;
+            let frame = read_frame(&mut self.body, self.expiry).await?;
+            operation.check()?;
             check_expiry(self.expiry)?;
             match frame {
                 Some(frame) => {
@@ -355,11 +448,11 @@ impl<const MAX_BYTES: u64> ByteUpload<MAX_BYTES> {
                     if total > self.limits.max_bytes || data.len() > self.limits.max_chunk_bytes {
                         return Err(ApiError::payload_too_large());
                     }
-                    if self.length.is_some_and(|length| total > length) {
+                    if self.length.is_some_and(|length| {
+                        total > length || (total != length && self.body.is_end_stream())
+                    }) {
                         return Err(invalid_body());
                     }
-                    self.operation.check()?;
-                    check_expiry(self.expiry)?;
                     self.received = total;
                     return Ok(Some(data));
                 }
@@ -409,6 +502,42 @@ pub struct ByteDownload {
 #[derive(Clone, Copy)]
 pub(crate) struct ManagedByteResponse {
     max_chunk_bytes: usize,
+}
+
+// Keep at most one marker-only extension map per worker. Never cache the
+// response, its headers/body, or an extension supplied by the application.
+// A cache miss (including thread teardown) follows the ordinary HTTP path.
+std::thread_local! {
+    static MARKER: std::cell::Cell<Option<axum::http::Extensions>> = const { std::cell::Cell::new(None) };
+}
+
+impl ManagedByteResponse {
+    fn install(self, response: &mut Response) {
+        let extensions = response.extensions_mut();
+        if extensions.is_empty() {
+            if let Ok(Some(mut spare)) = MARKER.try_with(std::cell::Cell::take) {
+                if let Some(marker) = spare.get_mut::<Self>() {
+                    *marker = self;
+                    *extensions = spare;
+                    return;
+                }
+            }
+        }
+        extensions.insert(self);
+    }
+
+    pub(crate) fn detach(response: &mut Response) -> bool {
+        let extensions = response.extensions_mut();
+        if extensions.len() == 1
+            && extensions.get::<Self>().is_some()
+            && MARKER
+                .try_with(|slot| slot.set(Some(std::mem::take(extensions))))
+                .is_ok()
+        {
+            return true;
+        }
+        extensions.remove::<Self>().is_some()
+    }
 }
 
 impl ByteDownload {
@@ -484,9 +613,10 @@ impl IntoResponse for ByteDownload {
         response
             .headers_mut()
             .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-        response.extensions_mut().insert(ManagedByteResponse {
+        ManagedByteResponse {
             max_chunk_bytes: self.max_chunk_bytes,
-        });
+        }
+        .install(&mut response);
         response
     }
 }
@@ -539,16 +669,20 @@ impl HttpBody for BoundedDownload {
         if self.done {
             return Poll::Ready(None);
         }
+        // Keep the final frame local until we know whether EOF suspends.
+        // Synchronous EOF hands it straight to the outer byte owner.
+        let mut final_frame = None;
         // Bound consecutive ready empty frames so the authoritative timer can
         // make progress even with a cooperative but unproductive producer.
-        for _ in 0..16 {
+        const POLL_LIMIT: usize = 16;
+        for index in 0..POLL_LIMIT {
             return match Pin::new(&mut self.body).poll_frame(cx) {
-                Poll::Pending => Poll::Pending,
+                Poll::Pending => break,
                 Poll::Ready(None) => {
                     if self.expected.is_some_and(|length| self.produced != length) {
                         return self.fail();
                     }
-                    let frame = self.final_frame.take();
+                    let frame = final_frame.or_else(|| self.final_frame.take());
                     self.delivered = self.produced;
                     self.finish();
                     Poll::Ready(frame.map(Ok))
@@ -571,12 +705,10 @@ impl HttpBody for BoundedDownload {
                     self.produced += length;
                     if self.expected == Some(self.produced) {
                         if length > 0 {
-                            // Native ownership conversion reuses a unique buffer;
-                            // boxing removes spare capacity, including a sliced
-                            // producer's prefix, before retaining it for real EOF.
-                            self.final_frame = Some(frame.map_data(|bytes| {
-                                Bytes::from(Vec::<u8>::from(bytes).into_boxed_slice())
-                            }));
+                            final_frame = Some(frame);
+                        }
+                        if index + 1 == POLL_LIMIT {
+                            cx.waker().wake_by_ref();
                         }
                         continue;
                     }
@@ -585,7 +717,13 @@ impl HttpBody for BoundedDownload {
                 }
             };
         }
-        cx.waker().wake_by_ref();
+        // A suspended producer must never pin an oversized backing
+        // allocation across polls, including on a cooperative yield.
+        if let Some(frame) = final_frame {
+            self.final_frame = Some(
+                frame.map_data(|bytes| Bytes::from(Vec::<u8>::from(bytes).into_boxed_slice())),
+            );
+        }
         Poll::Pending
     }
 
@@ -608,7 +746,7 @@ type PermitFuture = Pin<Box<dyn Future<Output = Result<BytePermit, ()>> + Send>>
 
 /// The native body retains buffers/permits; ManagedBody remains the only
 /// request finalizer and owns all deadline, cancellation and shutdown signals.
-struct BudgetedBody {
+pub(crate) struct BudgetedBody {
     body: Body,
     budget: Option<BufferBudget>,
     limits: ByteStreamContract,
@@ -684,6 +822,27 @@ impl std::fmt::Display for ByteBodyLimitError {
 impl Error for ByteBodyLimitError {}
 
 impl BudgetedBody {
+    // Called only for a validated, nonempty response. The outer managed
+    // body owns interruption and completion; no second boxed body is needed.
+    pub(crate) fn download(
+        body: Body,
+        limits: ByteStreamContract,
+        admission: &ByteAdmission,
+    ) -> Self {
+        Self {
+            body,
+            budget: Some(admission.download()),
+            limits,
+            received: 0,
+            permit: None,
+            waiting: None,
+            done: false,
+            expected_length: None,
+            allow_trailers: false,
+            authority: None,
+        }
+    }
+
     fn finish(&mut self) {
         self.done = true;
         self.body = Body::empty();
@@ -847,5 +1006,74 @@ impl HttpBody for BudgetedBody {
         } else {
             self.body.size_hint()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn declared_download_compacts_only_when_eof_is_deferred() {
+        use futures_util::{stream, StreamExt};
+        use http_body_util::BodyExt;
+        let source = Bytes::from(vec![7; 65536]);
+        let first = || stream::iter([Ok::<_, std::io::Error>(source.slice(..4))]);
+        let mut immediate = BoundedDownload::new(Body::from_stream(first()), 4, 4, Some(4));
+        let frame = immediate
+            .frame()
+            .await
+            .unwrap()
+            .unwrap()
+            .into_data()
+            .unwrap();
+        assert_eq!(frame.as_ptr(), source.as_ptr());
+        assert!(immediate.is_end_stream());
+
+        for empty in [0, 15] {
+            let frames = first()
+                .chain(stream::iter((0..empty).map(|_| Ok(Bytes::new()))))
+                .chain(stream::pending());
+            let mut held = BoundedDownload::new(Body::from_stream(frames), 4, 4, Some(4));
+            assert!(futures_util::poll!(held.frame()).is_pending());
+            let data = held.final_frame.as_ref().unwrap().data_ref().unwrap();
+            assert_ne!(data.as_ptr(), source.as_ptr());
+            assert_eq!(data.as_ref(), &[7; 4]);
+            assert!(!held.is_end_stream());
+        }
+    }
+
+    #[test]
+    fn marker_reuse_refreshes_limits_and_leaves_foreign_extensions_alone() {
+        let response = |n| {
+            ByteDownload::bytes(Bytes::from(vec![1; n]), 64)
+                .unwrap()
+                .into_response()
+        };
+        let mut first = response(1);
+        let mut overlapping = response(3);
+        assert!(ManagedByteResponse::detach(&mut first));
+        assert!(!ManagedByteResponse::detach(&mut first));
+        let mut next = response(7);
+        assert_eq!(
+            next.extensions()
+                .get::<ManagedByteResponse>()
+                .unwrap()
+                .max_chunk_bytes,
+            7
+        );
+        assert_eq!(
+            overlapping
+                .extensions()
+                .get::<ManagedByteResponse>()
+                .unwrap()
+                .max_chunk_bytes,
+            3
+        );
+        overlapping.extensions_mut().insert(String::from("keep"));
+        assert!(ManagedByteResponse::detach(&mut overlapping));
+        assert_eq!(overlapping.extensions().get::<String>().unwrap(), "keep");
+        assert!(ManagedByteResponse::detach(&mut next));
+        assert!(response(2).extensions().get::<String>().is_none());
     }
 }

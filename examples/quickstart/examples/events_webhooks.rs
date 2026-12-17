@@ -1,7 +1,6 @@
 //! Real event processing through the existing CLI fixture runner.
 //! See webhook_delivery.rs for signed HTTP delivery to an owned local receiver.
 use apikit::{
-    axum::Extension,
     core::metrics::Metrics,
     events::{
         Event, EventBusPolicy, EventEnvelope, EventError, EventHandlerPolicy, LocalEventBusBuilder,
@@ -60,8 +59,8 @@ impl Resource for ReceiptResource {
 
 async fn publish_order(
     State(state): State<AppState>,
-    Extension(request): Extension<RequestContext>,
-    Extension(cancellation): Extension<RequestCancellation>,
+    FromScope(request): FromScope<RequestContext>,
+    FromScope(cancellation): FromScope<RequestCancellation>,
     ValidatedJson(order): ValidatedJson<OrderPlaced>,
 ) -> ApiResult<(StatusCode, Json<serde_json::Value>)> {
     let event = EventEnvelope::new("orders-api", order).map_err(|_| ApiError::internal())?;
@@ -82,8 +81,8 @@ async fn publish_order(
 
 async fn latest_receipt(
     State(state): State<AppState>,
-    Extension(request): Extension<RequestContext>,
-    Extension(cancellation): Extension<RequestCancellation>,
+    FromScope(request): FromScope<RequestContext>,
+    FromScope(cancellation): FromScope<RequestCancellation>,
 ) -> ApiResult<Json<serde_json::Value>> {
     let receipts = RECEIPTS
         .require(state.resources())

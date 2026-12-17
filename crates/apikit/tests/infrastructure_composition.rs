@@ -1,7 +1,7 @@
 use apikit::{
     axum::{
         body::{to_bytes, Body},
-        extract::{Extension, State},
+        extract::State,
         http::{Request, StatusCode},
     },
     core::{
@@ -11,8 +11,8 @@ use apikit::{
         OperationContext, ResourceKey,
     },
     secrets::{SecretError, SecretProvider, SecretRef, SecretValue},
-    Access, Api, ApiError, AppState, Config, Endpoint, HttpMethod, Infrastructure, RequestLimits,
-    RoutePolicy,
+    Access, Api, ApiError, AppState, Config, Endpoint, FromScope, HttpMethod, Infrastructure,
+    RequestLimits, RoutePolicy,
 };
 use async_trait::async_trait;
 use std::{
@@ -170,7 +170,7 @@ async fn inbound_and_explicit_resilience_use_the_same_catalog_and_native_owner()
         .route(
             endpoint("/dependency"),
             move |State(state): State<AppState>,
-                  Extension(context): Extension<OperationContext>| {
+                  FromScope(context): FromScope<OperationContext>| {
                 let attempts = handler_attempts.clone();
                 async move {
                     let manager = RESILIENCE.require(state.resources()).unwrap();
@@ -557,20 +557,23 @@ mod authentication {
                 .require_permission(Permission::new("catalog:read").unwrap())
                 .require_tenant(),
         );
-        let api = infrastructure
-            .api("protected")
-            .authenticator(infrastructure.api_keys("x-api-key", credentials).unwrap())
-            .route_with_policy(
-                Endpoint::new(HttpMethod::Get, "/catalog", Access::Authenticated, 200),
-                &policy,
-                |Extension(principal): Extension<PrincipalContext>| async move {
-                    format!(
-                        "{}:{}",
-                        principal.subject().as_str(),
-                        principal.tenant().unwrap().as_str()
-                    )
-                },
-            );
+        let api =
+            infrastructure
+                .api("protected")
+                .authenticator(infrastructure.api_keys("x-api-key", credentials).unwrap())
+                .route_with_policy(
+                    Endpoint::new(HttpMethod::Get, "/catalog", Access::Authenticated, 200),
+                    &policy,
+                    |apikit::axum::Extension(principal): apikit::axum::Extension<
+                        PrincipalContext,
+                    >| async move {
+                        format!(
+                            "{}:{}",
+                            principal.subject().as_str(),
+                            principal.tenant().unwrap().as_str()
+                        )
+                    },
+                );
         api.check().unwrap();
         assert_eq!(provider.calls.load(Ordering::SeqCst), 0);
         let running = api.build().await.unwrap();

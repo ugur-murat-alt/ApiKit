@@ -356,12 +356,9 @@ pub(crate) async fn origin_response(
     next: Next,
 ) -> Response {
     let method = request.method().clone();
-    let id = request
-        .extensions()
-        .get::<crate::RequestContext>()
+    let id = crate::FromScope::<crate::RequestContext>::from_extensions(request.extensions())
         .expect("managed request context")
-        .id
-        .clone();
+        .id;
     let response = crate::error::normalize_response(next.run(request).await, &id);
     validation.response(&method, response).await
 }

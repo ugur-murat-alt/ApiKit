@@ -316,13 +316,26 @@ async fn consume(mut upload: ByteUpload<64>) -> ApiResult<StatusCode> {
 
 #[tokio::test]
 async fn credential_expiry_wakes_pending_upload_and_download_before_request_deadline() {
-    for download in [false, true] {
+    for (download, borrowed) in [(false, false), (true, false), (false, true)] {
         let metrics = apikit::metrics::Metrics::new(32).unwrap();
         let armed = ArmedVerifier::default();
         let polled = Arc::new(tokio::sync::Notify::new());
         let dropped = Arc::new(AtomicBool::new(false));
-        let running = app(armed.clone(), policy()).metrics(metrics.clone())
-            .route(endpoint(HttpMethod::Post, "/upload"), consume)
+        let api = app(armed.clone(), policy()).metrics(metrics.clone());
+        let upload = endpoint(HttpMethod::Post, "/upload");
+        let api = if borrowed {
+            api.route_upload(
+                upload,
+                &apikit::RoutePolicy::new(),
+                |_, _, input| async move {
+                    input.for_each_chunk(|_| Ok(())).await?;
+                    Ok::<_, apikit::ApiError>(StatusCode::NO_CONTENT)
+                },
+            )
+        } else {
+            api.route(upload, consume)
+        };
+        let running=api
             .route(endpoint(HttpMethod::Get, "/download"), {
                 let polled = polled.clone(); let dropped = dropped.clone();
                 move || { let polled=polled.clone(); let dropped=dropped.clone(); async move {

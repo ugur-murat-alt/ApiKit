@@ -18,7 +18,7 @@ unmet numerical targets; the original E2 provenance above remains historical.
 
 | Surface | Implemented contract | Boundary |
 | --- | --- | --- |
-| HTTP upload | Optional `byte-streams`; opaque `application/octet-stream`, known or unknown length; `ByteUpload<N>` | Successful EOF is required before accepting a complete input. No content encoding, multipart/form-data or application record framing. |
+| HTTP upload | Optional `byte-streams`; opaque `application/octet-stream`, known or unknown length; `ByteUpload<N>` or `Api::route_upload` | Successful EOF is required before accepting a complete input. No content encoding, multipart/form-data or application record framing. |
 | HTTP download | `ByteDownload::bytes`, `stream`, `stream_with_length`; native HTTP/1.1 and HTTP/2 | No range/resume support. Producer errors after headers terminate the body; they cannot replace its HTTP status. |
 | WebSocket | `byte-streams,websocket`; explicit `WebSocketCodec::OpaqueBinary`, `BinaryWebSocketConnection` | Native binary message boundaries, fragmentation and control frames; HTTP/1 upgrade. JSON remains a separate explicit codec. |
 | SSE | Existing `sse` feature, textual UTF-8 events | SSE is not a binary transport. |
@@ -60,9 +60,16 @@ entries with no live transfer or retained payload. HTTP and realtime have
 separate explicit pools, so a long-lived
 connection does not silently consume a short-request pool.
 
+The upload body stores the native HTTP limit and byte budget together.
+Response validation checks the producer before the coordinator places the
+download budget inside the managed body. A thread can reuse one HTTP
+extension map containing only the private producer marker. Each reuse
+overwrites its chunk limit. No application extensions, credentials, headers,
+payloads or capacity leases enter this slot.
+
 Each directional body reserves local space **before polling the native source**.
 A frame larger than the declared chunk or cumulative total fails terminally.
-At the HTTP framework boundary native `Bytes` ownership is converted into a
+For retained HTTP chunks, native `Bytes` ownership is converted into a
 sized boxed payload, reusing unique buffers when possible and compacting shared
 or oversized views. `Bytes::from_owner` couples it to its reservation. A clone or slice
 keeps the original allocation and reservation until its final owner drops.
@@ -92,6 +99,42 @@ working/control allowance. Existing item queues and the byte budget apply
 together. Binary messages retain reservations through received `Bytes` clones
 and slices. See [the realtime contract](REALTIME.md) for exact default limits,
 codec rejection and terminal outcomes.
+
+## Choosing how to consume bytes
+
+Use `Api::route_upload(endpoint, &policy, handler)` for a synchronous digest,
+parser or counter with bounded work per frame. The handler receives request
+parts, state and a single-use `BorrowedUpload`. It gets the same endpoint
+authorization, byte admission and policy limits as a regular route. Declare
+`request_bytes` and configure byte capacity. The adapter exposes no raw body.
+
+```rust,ignore
+api.route_upload(endpoint, &policy, |_, _, input| async move {
+    let mut digest = sha2::Sha256::new();
+    input.for_each_chunk(|slice| {
+        digest.update(slice);
+        Ok(())
+    }).await?;
+    Ok::<_, apikit::ApiError>(format!("{:x}", digest.finalize()))
+})
+```
+
+Import `sha2::Digest` for this example. The reader reserves one maximum chunk
+before polling. Each slice expires when its callback returns. A visitor error
+terminates the read. Only a successful return from `for_each_chunk` verifies
+the final length and EOF. Commit effects after that point. For async processing
+or retained slices use `ByteUpload<N>::next_chunk` and release each chunk as
+soon as possible. Copying a borrowed slice creates application-owned memory.
+
+On a binary WebSocket, `connection.recv_binary().await?` yields an optional
+`BinaryMessage`. Inspect `message.as_bytes()` and call `message.forward().await?`
+to return the same message to its sender. This moves the original compact
+payload and byte reservation through the bounded outbound queue. Forwarding
+success means queued. The message borrows its connection, so it cannot be
+forwarded through another connection. Drop to discard. Use `recv` and `send`
+for retained, edited or cross-connection payloads. The receiving connection
+still charges retained clones and slices. The [benchmark example](../examples/quickstart/examples/byte_streams_bench.rs)
+exercises both choices.
 
 ## Length, framing and errors
 

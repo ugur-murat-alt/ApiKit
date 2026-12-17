@@ -79,7 +79,7 @@ pub use headers::{
 };
 pub use pagination::*;
 pub use policy::{PolicyProfile, RequestLimits, RoutePolicy};
-pub use request::{Authorizer, RequestCancellation, RequestContext};
+pub use request::{Authorizer, FromScope, RequestCancellation, RequestContext};
 #[cfg(feature = "schema-validation")]
 pub use schema_validation::SchemaValidation;
 #[cfg(feature = "macros")]
@@ -110,11 +110,11 @@ pub mod prelude {
         Access, Api, ApiError, ApiResult, ApiVersion, AppState, AuthenticatedContext,
         AuthenticatedRequest, AuthenticationError, Authenticator, Contract, CorsPolicy,
         CursorCodec, CursorPage, CursorQuery, CursorRequest, CursorToken, Deprecation, Endpoint,
-        FilterSet, HeaderSpec, HeaderValueError, HttpMethod, Infrastructure, OptionalRequestHeader,
-        Page, PageQuery, PolicyProfile, PrincipalContext, RequestCancellation, RequestContext,
-        RequestHeader, RequestLimits, RoutePolicy, SecurityScheme, Smoke, SortDirection, SortTerm,
-        StableSort, TenantId, TypedFilter, Validate, ValidatedJson, ValidatedPath, ValidatedQuery,
-        VerifiedAuthentication,
+        FilterSet, FromScope, HeaderSpec, HeaderValueError, HttpMethod, Infrastructure,
+        OptionalRequestHeader, Page, PageQuery, PolicyProfile, PrincipalContext,
+        RequestCancellation, RequestContext, RequestHeader, RequestLimits, RoutePolicy,
+        SecurityScheme, Smoke, SortDirection, SortTerm, StableSort, TenantId, TypedFilter,
+        Validate, ValidatedJson, ValidatedPath, ValidatedQuery, VerifiedAuthentication,
     };
     #[cfg(feature = "macros")]
     pub use apikit_macros::endpoint;

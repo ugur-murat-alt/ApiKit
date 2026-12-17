@@ -1,13 +1,12 @@
 use apikit::{
     axum::{
         body::{to_bytes, Body, Bytes},
-        extract::Extension,
         http::{HeaderMap, Request, StatusCode},
         response::{IntoResponse, Response},
         Router,
     },
-    Access, Api, ApiError, ApiResult, Authorizer, Config, Endpoint, HttpMethod, PolicyProfile,
-    RequestCancellation, RequestContext, RequestLimits, TraceCapture,
+    Access, Api, ApiError, ApiResult, Authorizer, Config, Endpoint, FromScope, HttpMethod,
+    PolicyProfile, RequestCancellation, RequestContext, RequestLimits, TraceCapture,
 };
 use async_trait::async_trait;
 use serde_json::Value;
@@ -192,7 +191,7 @@ async fn aborting_request_signals_handler_cancellation_and_releases_every_capaci
                 .concurrency(1),
             {
                 let calls = calls.clone();
-                move |Extension(cancellation): Extension<RequestCancellation>| {
+                move |FromScope(cancellation): FromScope<RequestCancellation>| {
                     let calls = calls.clone();
                     let sender = sender.clone();
                     async move {
@@ -245,7 +244,7 @@ async fn parent_cancellation_stops_work_and_success_does_not_cancel_parent() {
         })
         .route(
             Endpoint::new(HttpMethod::Get, "/work", Access::Public, 200),
-            move |Extension(cancellation): Extension<RequestCancellation>| {
+            move |FromScope(cancellation): FromScope<RequestCancellation>| {
                 let calls = calls.clone();
                 let sender = sender.clone();
                 async move {
@@ -301,7 +300,7 @@ async fn incoming_deadline_is_inherited_but_request_id_is_generated_locally() {
             Endpoint::new(HttpMethod::Get, "/work", Access::Public, 200),
             {
                 let calls = calls.clone();
-                move |Extension(context): Extension<RequestContext>| {
+                move |FromScope(context): FromScope<RequestContext>| {
                     let calls = calls.clone();
                     let sender = sender.clone();
                     async move {
@@ -621,5 +620,122 @@ async fn native_body_limit_checks_empty_declarations_and_fragmented_input_only()
     }
     assert_eq!(calls.load(Ordering::SeqCst), 4);
     drop(router);
+    running.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn concrete_handler_future_observes_managed_dispatch_and_method_selection() {
+    #[derive(Clone)]
+    struct Immediate(Arc<AtomicUsize>);
+    impl apikit::axum::handler::Handler<(), apikit::AppState> for Immediate {
+        type Future = std::future::Ready<Response>;
+
+        fn call(self, request: Request<Body>, _: apikit::AppState) -> Self::Future {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            let context =
+                FromScope::<RequestContext>::from_extensions(request.extensions()).unwrap();
+            std::future::ready(context.id.into_response())
+        }
+    }
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let running = Api::new("concrete-future")
+        .route(
+            Endpoint::new(HttpMethod::Get, "/custom", Access::Public, 200),
+            Immediate(calls.clone()),
+        )
+        .build()
+        .await
+        .unwrap();
+    let router = running.router();
+    let rejected = send(&router, request("POST", "/custom")).await;
+    assert_problem(
+        rejected,
+        StatusCode::METHOD_NOT_ALLOWED,
+        "method_not_allowed",
+    )
+    .await;
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    let mut previous = None;
+    for _ in 0..2 {
+        let response = send(&router, request("GET", "/custom")).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let id = response.headers()["x-request-id"].clone();
+        let body = to_bytes(response.into_body(), 64).await.unwrap();
+        assert_eq!(body.as_ref(), id.as_bytes());
+        assert_ne!(previous.as_ref(), Some(&id));
+        previous = Some(id);
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    running.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn managed_views_require_a_scope_and_ignore_stale_standalone_extensions() {
+    use apikit::{core::OperationContext, TraceContext};
+    let mut input = request("GET", "/views");
+    let stale = TraceContext::new_root();
+    let old_id = stale.trace_id().to_string();
+    input.extensions_mut().insert(stale);
+    input.extensions_mut().insert(OperationContext::new(
+        tokio::time::Instant::now(),
+        RequestCancellation::new().child_token(),
+    ));
+    assert!(FromScope::<OperationContext>::from_extensions(input.extensions()).is_none());
+    let running = Api::new("views")
+        .route(
+            Endpoint::new(HttpMethod::Get, "/views", Access::Public, 200),
+            |FromScope(operation): FromScope<OperationContext>,
+             FromScope(trace): FromScope<TraceContext>,
+             request: Request<Body>| async move {
+                assert!(operation.check().is_ok());
+                assert_eq!(
+                    operation.trace_context().unwrap().trace_id(),
+                    trace.trace_id()
+                );
+                assert!(request.extensions().get::<OperationContext>().is_none());
+                assert!(request.extensions().get::<TraceContext>().is_none());
+                trace.trace_id().to_string()
+            },
+        )
+        .build()
+        .await
+        .unwrap();
+    let response = send(&running.router(), input).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let trace = response.headers()["traceparent"]
+        .to_str()
+        .unwrap()
+        .to_owned();
+    let body = to_bytes(response.into_body(), 128).await.unwrap();
+    assert_ne!(body.as_ref(), old_id.as_bytes());
+    assert_eq!(body.as_ref(), &trace.as_bytes()[3..35]);
+    running.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn live_body_keeps_configured_extractor_limit_above_axum_default() {
+    let max = 2 * 1024 * 1024 + 1;
+    let running = Api::new("large-body")
+        .config(Config {
+            max_body_bytes: max,
+            ..Config::default()
+        })
+        .route(
+            Endpoint::new(HttpMethod::Post, "/payload", Access::Public, 200),
+            |body: Bytes| async move { body.len().to_string() },
+        )
+        .build()
+        .await
+        .unwrap();
+    for (size, expected) in [
+        (max, StatusCode::OK),
+        (max + 1, StatusCode::PAYLOAD_TOO_LARGE),
+    ] {
+        let mut input = request("POST", "/payload");
+        *input.body_mut() = Body::from(vec![1; size]);
+        let response = send(&running.router(), input).await;
+        assert_eq!(response.status(), expected);
+    }
     running.shutdown().await.unwrap();
 }

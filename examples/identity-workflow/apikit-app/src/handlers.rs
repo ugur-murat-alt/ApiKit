@@ -13,7 +13,7 @@ use axum::{
     extract::{FromRequestParts, Path, Query, State},
     http::{header, request::Parts, HeaderMap, HeaderValue, StatusCode},
     response::Redirect,
-    Extension, Json,
+    Json,
 };
 use identity_domain::{PatchProfile, Preferences};
 use identity_session::{
@@ -123,7 +123,7 @@ impl SessionRequest {
     errors(400, 401, 403, 404, 409, 413, 415, 422, 429, 500, 503, 504))]
 pub async fn login(
     State(state): State<AppState>,
-    Extension(operation): Extension<OperationContext>,
+    FromScope(operation): FromScope<OperationContext>,
     headers: HeaderMap,
     Query(_): Query<LoginQuery>,
 ) -> ApiResult<(HeaderMap, Redirect)> {
@@ -142,7 +142,7 @@ pub async fn login(
     errors(400, 401, 403, 404, 409, 413, 415, 422, 429, 500, 503, 504))]
 pub async fn callback(
     State(state): State<AppState>,
-    Extension(operation): Extension<OperationContext>,
+    FromScope(operation): FromScope<OperationContext>,
     headers: HeaderMap,
     Query(query): Query<CallbackQuery>,
 ) -> ApiResult<(HeaderMap, Redirect)> {

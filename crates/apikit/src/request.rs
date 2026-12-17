@@ -27,7 +27,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::sync::{Notify, Semaphore};
-use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
+use tokio_util::sync::{CancellationToken, ReusableBoxFuture, WaitForCancellationFutureOwned};
 use tower::{Layer, Service};
 use tracing::Instrument;
 
@@ -37,6 +37,80 @@ pub struct RequestContext {
     /// One absolute deadline, shared by authorization, extraction and handler work.
     pub deadline: Instant,
 }
+
+// One map entry for all request-owned views. The trace already lives in the
+// operation, and the ID needs a String only for a RequestContext consumer.
+#[derive(Clone)]
+struct RequestScope {
+    id: uuid::Uuid,
+    cancellation: RequestCancellation,
+    operation: OperationContext,
+    #[cfg(feature = "byte-streams")]
+    upload: Option<crate::byte_streams::UploadBinding>,
+}
+
+#[cfg(feature = "byte-streams")]
+pub(crate) fn bind_upload(
+    request: &mut Request,
+    limits: crate::byte_streams::UploadBinding,
+) -> ApiResult<()> {
+    let scope = request
+        .extensions_mut()
+        .get_mut::<RequestScope>()
+        .ok_or_else(ApiError::internal)?;
+    scope.upload = Some(limits);
+    Ok(())
+}
+
+#[cfg(feature = "byte-streams")]
+pub(crate) fn take_upload(request: &mut Request) -> Option<crate::byte_streams::UploadBinding> {
+    request
+        .extensions_mut()
+        .get_mut::<RequestScope>()?
+        .upload
+        .take()
+}
+
+/// Extract a managed RequestContext, RequestCancellation, OperationContext or
+/// TraceContext. Unrelated Axum extensions cannot replace these projections.
+/// Missing scope is an internal error, never a fresh budget.
+pub struct FromScope<T>(pub T);
+
+macro_rules! scope_view {
+    ($ty:ty, |$scope:ident| $value:expr) => {
+        impl FromScope<$ty> {
+            /// Read the same view from a raw HTTP or gRPC request.
+            pub fn from_extensions(extensions: &axum::http::Extensions) -> Option<$ty> {
+                let $scope = extensions.get::<RequestScope>()?;
+                Some($value)
+            }
+        }
+
+        impl<S: Send + Sync> axum::extract::FromRequestParts<S> for FromScope<$ty> {
+            type Rejection = ApiError;
+
+            async fn from_request_parts(
+                parts: &mut axum::http::request::Parts,
+                _: &S,
+            ) -> ApiResult<Self> {
+                Self::from_extensions(&parts.extensions)
+                    .map(Self)
+                    .ok_or_else(ApiError::internal)
+            }
+        }
+    };
+}
+
+scope_view!(RequestContext, |scope| RequestContext {
+    id: scope.id.hyphenated().to_string(),
+    deadline: scope.operation.deadline().into_std(),
+});
+scope_view!(RequestCancellation, |scope| scope.cancellation.clone());
+scope_view!(OperationContext, |scope| scope.operation.clone());
+scope_view!(crate::TraceContext, |scope| scope
+    .operation
+    .trace_context()?
+    .clone());
 
 impl RequestContext {
     pub fn remaining(&self) -> Duration {
@@ -61,7 +135,7 @@ impl RequestContext {
     }
 }
 
-/// Cooperative cancellation through response-body completion, available as an extension.
+/// Cooperative cancellation through response-body completion, extracted with FromScope.
 ///
 /// Cancellation is signalled on body completion, deadline, or request/body drop.
 /// It does not own detached tasks. An incoming
@@ -102,7 +176,6 @@ impl RequestCancellation {
 
 /// Bound to the method route chosen by Axum, so nesting and automatic HEAD keep
 /// the same policy. Fallbacks use this same lifecycle with the application budget.
-#[derive(Clone)]
 pub(crate) struct RequestRuntime {
     pub limits: ResolvedLimits,
     pub budget: RequestBudget,
@@ -144,11 +217,44 @@ pub(crate) struct RequestMetricHandles {
 /// erases the route type. Readiness stays with the exact service that is called;
 /// no per-request boxed `Next` service or extra state extractor is needed.
 #[derive(Clone)]
-pub(crate) struct RequestLayer(Arc<RequestRuntime>);
+pub(crate) struct RequestLayer(Arc<RequestPlan>);
+
+// Keep the resolved limits in the same shared allocation as the runtime.
+// Axum clones the service when dispatching. Its size must not grow with
+// the number of precomputed policy decisions.
+struct RequestPlan {
+    runtime: RequestRuntime,
+    limit: Option<usize>,
+    extractor_limit: Option<usize>,
+}
 
 impl RequestLayer {
     pub(crate) fn new(runtime: RequestRuntime) -> Self {
-        Self(Arc::new(runtime))
+        // Resolve the transport and extraction policy once at registration.
+        let limit = Some(runtime.limits.max_body_bytes);
+        // Tonic owns per-message limits for streaming RPCs.
+        #[cfg(feature = "grpc")]
+        let limit = limit.filter(|_| runtime.grpc.is_none());
+        let extractor_limit = limit;
+        // The sealed adapter passes only parts and a bounded reader to
+        // the handler. No body extractor can consume the Axum extension.
+        #[cfg(feature = "byte-streams")]
+        let extractor_limit =
+            extractor_limit.filter(|_| runtime.bytes.as_ref().is_none_or(|route| !route.borrowed));
+        // Registered uploads enforce both bounds in their byte reader
+        // or Limited adapter. Download-only routes still need it here.
+        #[cfg(feature = "byte-streams")]
+        let limit = limit.filter(|_| {
+            runtime
+                .bytes
+                .as_ref()
+                .is_none_or(|route| route.request.is_none())
+        });
+        Self(Arc::new(RequestPlan {
+            runtime,
+            limit,
+            extractor_limit,
+        }))
     }
 }
 
@@ -158,7 +264,7 @@ impl<S> Layer<S> for RequestLayer {
     fn layer(&self, inner: S) -> Self::Service {
         RequestService {
             inner,
-            runtime: self.0.clone(),
+            plan: self.0.clone(),
         }
     }
 }
@@ -166,7 +272,76 @@ impl<S> Layer<S> for RequestLayer {
 #[derive(Clone)]
 pub(crate) struct RequestService<S> {
     inner: S,
-    runtime: Arc<RequestRuntime>,
+    plan: Arc<RequestPlan>,
+}
+
+type RequestResult = Result<Response, Infallible>;
+type WorkerBox<T> = ReusableBoxFuture<'static, T>;
+type WorkerSlot<T> = std::thread::LocalKey<std::cell::Cell<Option<WorkerBox<T>>>>;
+
+// At most one completed coordinator and one completed typed upload per
+// worker. Only framework async wrappers may enter these slots. They drop
+// all user futures and captures before Ready. Pending or unwinding work
+// always drops normally, including on client disconnect.
+std::thread_local! {
+    static DISPATCH_BOX: std::cell::Cell<Option<WorkerBox<RequestResult>>> = const { std::cell::Cell::new(None) };
+    #[cfg(feature = "byte-streams")]
+    static UPLOAD_BOX: std::cell::Cell<Option<WorkerBox<Response>>> = const { std::cell::Cell::new(None) };
+}
+
+pub(crate) struct WorkerFuture<T: 'static> {
+    task: Option<WorkerBox<T>>,
+    slot: &'static WorkerSlot<T>,
+}
+
+pub(crate) type DispatchFuture = WorkerFuture<RequestResult>;
+
+impl DispatchFuture {
+    fn new(plan: Arc<RequestPlan>, request: Request, next: impl Dispatch + 'static) -> Self {
+        Self::wrap(&DISPATCH_BOX, manage(plan, request, next))
+    }
+}
+
+#[cfg(feature = "byte-streams")]
+impl WorkerFuture<Response> {
+    pub(crate) fn upload<R: IntoResponse>(
+        future: impl Future<Output = R> + Send + 'static,
+    ) -> Self {
+        Self::wrap(&UPLOAD_BOX, async move { future.await.into_response() })
+    }
+}
+
+impl<T> WorkerFuture<T> {
+    fn wrap(
+        slot: &'static WorkerSlot<T>,
+        future: impl Future<Output = T> + Send + 'static,
+    ) -> Self {
+        let task = if let Ok(Some(mut spare)) = slot.try_with(std::cell::Cell::take) {
+            // Different route layouts fall back to a fresh allocation.
+            spare.set(future);
+            spare
+        } else {
+            ReusableBoxFuture::new(future)
+        };
+        Self {
+            task: Some(task),
+            slot,
+        }
+    }
+}
+
+impl<T> Future for WorkerFuture<T> {
+    type Output = T;
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<T> {
+        let task = self.task.as_mut().expect("task polled after completion");
+        let result = std::task::ready!(task.poll(cx));
+        if std::mem::size_of_val(task.get_pin().as_ref().get_ref()) <= 16 * 1024 {
+            let completed = self.task.take();
+            let _ = self.slot.try_with(|slot| slot.set(completed));
+        }
+        Poll::Ready(result)
+    }
 }
 
 impl<S> Service<Request> for RequestService<S>
@@ -177,7 +352,7 @@ where
 {
     type Response = Response;
     type Error = Infallible;
-    type Future = Pin<Box<dyn Future<Output = Result<Response, Infallible>> + Send>>;
+    type Future = DispatchFuture;
 
     fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
         self.inner.poll_ready(cx)
@@ -186,12 +361,15 @@ where
     fn call(&mut self, request: Request) -> Self::Future {
         let replacement = self.inner.clone();
         let ready = std::mem::replace(&mut self.inner, replacement);
-        let runtime = self.runtime.clone();
-        let limit = Some(runtime.limits.max_body_bytes);
-        // Tonic owns per-message limits for streaming RPCs.
-        #[cfg(feature = "grpc")]
-        let limit = limit.filter(|_| runtime.grpc.is_none());
-        Box::pin(manage(runtime, request, NativeDispatch { ready, limit }))
+        DispatchFuture::new(
+            self.plan.clone(),
+            request,
+            NativeDispatch {
+                ready,
+                limit: self.plan.limit,
+                extractor_limit: self.plan.extractor_limit,
+            },
+        )
     }
 }
 
@@ -204,6 +382,7 @@ pub(crate) trait Dispatch: Send {
 struct NativeDispatch<S> {
     ready: S,
     limit: Option<usize>,
+    extractor_limit: Option<usize>,
 }
 
 // Apply the native frame limiter only in the inbound direction. Running this
@@ -237,18 +416,116 @@ where
             },
             None => request,
         };
-        match self.ready.call(request).await {
+        // No extractor can consume bytes from a completed native body.
+        // Declared lengths have already been checked above or by upload
+        // admission. Install Axum's policy for live bodies available to
+        // extractors, including regular uploads, on the ready service.
+        let future = match self.extractor_limit {
+            Some(max) if !request.body().is_end_stream() => {
+                axum::extract::DefaultBodyLimit::max(max)
+                    .layer(self.ready)
+                    .call(request)
+            }
+            _ => self.ready.call(request),
+        };
+        match future.await {
             Ok(response) => response.into_response(),
             Err(error) => match error {},
         }
     }
 }
 
+fn correlation_headers(
+    id: [u8; uuid::fmt::Hyphenated::LENGTH],
+    traceparent: [u8; 55],
+) -> (HeaderValue, HeaderValue) {
+    let mut storage = [0; uuid::fmt::Hyphenated::LENGTH + 55];
+    storage[..id.len()].copy_from_slice(&id);
+    storage[id.len()..].copy_from_slice(&traceparent);
+    let mut bytes = Bytes::from_owner(storage);
+    let id = bytes.split_to(id.len());
+    (
+        HeaderValue::from_maybe_shared(id).expect("UUID is a valid header"),
+        HeaderValue::from_maybe_shared(bytes).expect("validated trace context is a valid header"),
+    )
+}
+
+fn inherit_request(
+    extensions: &mut axum::http::Extensions,
+    deadline: &mut Instant,
+    deadline_scope: &mut BudgetScope,
+) -> RequestCancellation {
+    // Only trusted in-process middleware can supply a parent context. It may
+    // shorten the deadline, never restart or extend the selected policy budget.
+    let parent_scope = extensions.remove::<RequestScope>();
+    let parent_context = extensions.remove::<RequestContext>();
+    for parent in [
+        parent_context.map(|p| p.deadline),
+        parent_scope
+            .as_ref()
+            .map(|p| p.operation.deadline().into_std()),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if parent < *deadline {
+            *deadline = parent;
+            *deadline_scope = BudgetScope::Upstream;
+        }
+    }
+    let supplied = extensions.remove::<RequestCancellation>();
+    let cancellation = parent_scope
+        .as_ref()
+        .map(|p| &p.cancellation)
+        .or(supplied.as_ref())
+        .map(RequestCancellation::child)
+        .unwrap_or_default();
+    // Do not expose stale standalone views during redispatch.
+    extensions.remove::<OperationContext>();
+    extensions.remove::<crate::TraceContext>();
+    cancellation
+}
+
+// Fast responses do not need a registered shutdown waker. If the producer
+// yields, register before returning Pending to observe a concurrent shutdown.
+// Once waiting, poll cancellation first on every wake (biased select order).
+async fn until_forced<T>(
+    shutdown: &RequestShutdown,
+    operation: impl Future<Output = Result<T, crate::core::OperationError>>,
+) -> Result<T, crate::core::OperationError> {
+    let mut operation = std::pin::pin!(operation);
+    let mut signal = std::pin::pin!(shutdown.forced.cancelled());
+    let mut waiting = false;
+    std::future::poll_fn(|cx| {
+        let cancelled = Poll::Ready(Err(crate::core::OperationError::Cancelled));
+        if waiting {
+            if signal.as_mut().poll(cx).is_ready() {
+                return cancelled;
+            }
+            return operation.as_mut().poll(cx);
+        }
+        if shutdown.is_forced() {
+            return cancelled;
+        }
+        if let Poll::Ready(result) = operation.as_mut().poll(cx) {
+            return Poll::Ready(result);
+        }
+        waiting = true;
+        if signal.as_mut().poll(cx).is_ready() {
+            cancelled
+        } else {
+            Poll::Pending
+        }
+    })
+    .await
+}
+
 async fn manage(
-    runtime: Arc<RequestRuntime>,
+    plan: Arc<RequestPlan>,
     mut request: Request,
     next: impl Dispatch,
 ) -> Result<Response, Infallible> {
+    let runtime = &plan.runtime;
     // A context from another dispatch must never bypass this route's verifier.
     // HTTP headers cannot populate this extension either. Public and legacy
     // routes deliberately execute without a PrincipalContext.
@@ -276,9 +553,8 @@ async fn manage(
     }
     // Correlation is generated here; untrusted client IDs are never logged.
     let mut id_buffer = [0; uuid::fmt::Hyphenated::LENGTH];
-    let id: &str = uuid::Uuid::new_v4()
-        .hyphenated()
-        .encode_lower(&mut id_buffer);
+    let request_id = uuid::Uuid::new_v4();
+    let id: &str = request_id.hyphenated().encode_lower(&mut id_buffer);
     let trace_context = crate::extract_trace_context(request.headers())
         .map(|parent| parent.child())
         .unwrap_or_else(crate::TraceContext::new_root);
@@ -311,19 +587,8 @@ async fn manage(
             }
         }
     }
-    // Only trusted in-process middleware can supply a parent context. It may
-    // shorten the deadline, never restart or extend the selected policy budget.
-    if let Some(parent) = request.extensions().get::<RequestContext>() {
-        if parent.deadline < deadline {
-            deadline = parent.deadline;
-            deadline_scope = BudgetScope::Upstream;
-        }
-    }
-    let cancellation = request
-        .extensions()
-        .get::<RequestCancellation>()
-        .map(RequestCancellation::child)
-        .unwrap_or_default();
+    let cancellation =
+        inherit_request(request.extensions_mut(), &mut deadline, &mut deadline_scope);
     let mut lifecycle = RequestGuard {
         started,
         cancellation: cancellation.clone(),
@@ -341,22 +606,21 @@ async fn manage(
         lease: None,
         #[cfg(feature = "byte-streams")]
         byte_admission: None,
-        settled: Some(runtime.control.settled.clone()),
+        shutdown: runtime.control.shutdown.clone(),
         #[cfg(feature = "grpc")]
         grpc_code: None,
-    };
-    let context = RequestContext {
-        id: id.to_owned(),
-        deadline,
     };
     // This is the request's own operation, so share its already-isolated
     // cancellation token. Public dependency contexts still create children.
     let operation = OperationContext::new(deadline.into(), cancellation.token.clone())
         .with_trace_context(trace_context.clone());
-    request.extensions_mut().insert(context);
-    request.extensions_mut().insert(operation.clone());
-    request.extensions_mut().insert(cancellation.clone());
-    request.extensions_mut().insert(trace_context.clone());
+    request.extensions_mut().insert(RequestScope {
+        id: request_id,
+        cancellation: cancellation.clone(),
+        operation: operation.clone(),
+        #[cfg(feature = "byte-streams")]
+        upload: None,
+    });
     #[cfg(feature = "grpc")]
     if let Some(metadata) = &runtime.grpc {
         request.extensions_mut().insert(metadata.clone());
@@ -418,7 +682,7 @@ async fn manage(
                     // future. The allocation is paid only by protected routes;
                     // the same verifier and completion checks still run.
                     let authorization = Box::pin(authorize_request(
-                        &runtime,
+                        runtime,
                         &mut request,
                         &operation,
                         deadline_scope,
@@ -469,7 +733,7 @@ async fn manage(
                 }
                 #[cfg(feature = "byte-streams")]
                 if let Some(bytes) = &runtime.bytes {
-                    lifecycle.byte_admission = match bytes.admit(&mut request) {
+                    lifecycle.byte_admission = match bytes.admit(&mut request, runtime.limits.max_body_bytes) {
                         Ok(admission) => Some(admission),
                         Err(error) => return error.into_response(),
                     };
@@ -559,7 +823,7 @@ async fn manage(
                     if let Some(expiry) = principal_expiry {
                         tokio::select! {
                             biased;
-                            _ = tokio::time::sleep(expiry.duration_since(std::time::SystemTime::now()).unwrap_or_default()) => credential_expired_response(&runtime),
+                            _ = tokio::time::sleep(expiry.duration_since(std::time::SystemTime::now()).unwrap_or_default()) => credential_expired_response(runtime),
                             response = execute => response,
                         }
                     } else { execute.await }
@@ -568,7 +832,7 @@ async fn manage(
                 let response = execute.await;
                 #[cfg(feature = "byte-streams")]
                 let response = if let Some(bytes) = &runtime.bytes {
-                    bytes.bind_response(response, lifecycle.byte_admission.as_ref().expect("admitted byte route"))
+                    bytes.validate_response(response)
                 } else if response.extensions().get::<crate::byte_streams::ManagedByteResponse>().is_some() {
                     crate::byte_streams::contract_error().into_response()
                 } else { response };
@@ -620,11 +884,7 @@ async fn manage(
             }
             response
         };
-        let result = tokio::select! {
-            biased;
-            _ = runtime.control.forced.cancelled() => Err(crate::core::OperationError::Cancelled),
-            result = operation.run(dispatch) => result,
-        };
+        let result = until_forced(&runtime.control.shutdown, operation.run(dispatch)).await;
         match result {
             Err(crate::core::OperationError::Cancelled) => {
                 if let Some(trace) = &trace {
@@ -685,17 +945,17 @@ async fn manage(
             }
         }
     }
-    response.headers_mut().insert(
-        HeaderName::from_static("x-request-id"),
-        HeaderValue::from_str(id).expect("UUID is a valid header"),
-    );
-    // A trace identifier is correlation data, never identity or an access grant.
-    // Do not echo the remote tracestate or arbitrary baggage into the response.
-    response.headers_mut().insert(
-        HeaderName::from_static("traceparent"),
-        HeaderValue::from_bytes(&trace_context.traceparent_bytes())
-            .expect("validated trace context is a valid header"),
-    );
+    // Both headers are generated here and share the response lifetime.
+    // A single fixed owner keeps either value valid if cloned independently.
+    // Never copy incoming baggage or tracestate into the response.
+    let (request_id, traceparent) =
+        correlation_headers(id_buffer, trace_context.traceparent_bytes());
+    response
+        .headers_mut()
+        .insert(HeaderName::from_static("x-request-id"), request_id);
+    response
+        .headers_mut()
+        .insert(HeaderName::from_static("traceparent"), traceparent);
     let status = response.status();
     if let Some(trace) = &trace {
         trace.record(
@@ -727,6 +987,12 @@ async fn manage(
     // Successful declared byte-route responses retain the credential timer,
     // including a native request Body returned by an upload-only handler.
     // Existing native gRPC and ordinary HTTP response semantics remain distinct.
+    #[cfg(feature = "byte-streams")]
+    let download = if crate::byte_streams::ManagedByteResponse::detach(&mut response) {
+        runtime.bytes.as_ref().and_then(|route| route.response)
+    } else {
+        None
+    };
     #[cfg(any(feature = "grpc", feature = "byte-streams"))]
     let body_expiry = {
         let mut credential_bound = false;
@@ -736,9 +1002,6 @@ async fn manage(
         }
         #[cfg(feature = "byte-streams")]
         {
-            response
-                .extensions_mut()
-                .remove::<crate::byte_streams::ManagedByteResponse>();
             credential_bound |= runtime.bytes.is_some() && status.is_success();
         }
         if credential_bound {
@@ -758,37 +1021,39 @@ async fn manage(
         response
     } else {
         response.map(|body| {
-            Body::new(ManagedBody {
-                body,
-                deadline: tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)),
-                cancelled: cancellation.token.clone().cancelled_owned(),
-                forced: runtime.control.forced.clone().cancelled_owned(),
-                forced_token: runtime.control.forced.clone(),
-                lifecycle,
-                status,
-                done: false,
-                finish_on_drop: is_head,
-                protocol: {
-                    #[cfg(any(feature = "grpc", feature = "byte-streams"))]
-                    {
-                        BodyProtocol {
-                            #[cfg(feature = "grpc")]
-                            grpc: runtime.grpc.is_some(),
-                            credential_expiry: body_expiry.map(|expiry| {
-                                Box::pin(tokio::time::sleep(
-                                    expiry
-                                        .duration_since(std::time::SystemTime::now())
-                                        .unwrap_or_default(),
-                                ))
-                            }),
-                        }
+            let protocol = {
+                #[cfg(any(feature = "grpc", feature = "byte-streams"))]
+                {
+                    BodyProtocol {
+                        #[cfg(feature = "grpc")]
+                        grpc: runtime.grpc.is_some(),
+                        credential_expiry: body_expiry.map(|expiry| {
+                            Box::pin(tokio::time::sleep(
+                                expiry
+                                    .duration_since(std::time::SystemTime::now())
+                                    .unwrap_or_default(),
+                            ))
+                        }),
                     }
-                    #[cfg(not(any(feature = "grpc", feature = "byte-streams")))]
-                    {
-                        BodyProtocol
-                    }
-                },
-            })
+                }
+                #[cfg(not(any(feature = "grpc", feature = "byte-streams")))]
+                {
+                    BodyProtocol
+                }
+            };
+            #[cfg(feature = "byte-streams")]
+            if let Some(limits) = download {
+                let body = crate::byte_streams::BudgetedBody::download(
+                    body,
+                    limits,
+                    lifecycle
+                        .byte_admission
+                        .as_ref()
+                        .expect("validated byte admission"),
+                );
+                return ManagedBody::wrap(body, lifecycle, status, deadline, is_head, protocol);
+            }
+            ManagedBody::wrap(body, lifecycle, status, deadline, is_head, protocol)
         })
     })
 }
@@ -990,14 +1255,13 @@ struct RequestGuard {
     lease: Option<BudgetLease>,
     #[cfg(feature = "byte-streams")]
     byte_admission: Option<crate::byte_streams::ByteAdmission>,
-    settled: Option<Arc<Notify>>,
+    shutdown: Arc<RequestShutdown>,
     #[cfg(feature = "grpc")]
     grpc_code: Option<tonic::Code>,
 }
 
 impl RequestGuard {
     fn finish(&mut self, status: StatusCode, outcome: &'static str) {
-        self.finished = true;
         self.cancellation.cancel();
         if let Some(metrics) = self.metrics.take() {
             let measured = match outcome {
@@ -1028,6 +1292,7 @@ impl RequestGuard {
         if let Some(code) = self.grpc_code {
             tracing::info!(parent: &self.span, grpc_status = code as i32, "grpc_request_finished");
         }
+        self.finished = true;
         self.release();
     }
 
@@ -1037,17 +1302,19 @@ impl RequestGuard {
         drop(self.lease.take());
         // Notify even after rejected partial admission: it may have released
         // the last global permit while a drain caller was already waiting.
-        // Taking the notification owner also avoids notifying twice on Drop.
-        if let Some(settled) = self.settled.take() {
-            settled.notify_waiters();
+        // Only a closed admission gate can have drain waiters. Check after
+        // releasing permits so a concurrent closer either observes the
+        // returned capacity or receives our notification.
+        if self.shutdown.permits.is_closed() {
+            self.shutdown.settled.notify_waiters();
         }
     }
 }
 
 impl Drop for RequestGuard {
     fn drop(&mut self) {
-        self.cancellation.cancel();
         if !self.finished {
+            self.cancellation.cancel();
             if let Some(metrics) = self.metrics.take() {
                 metrics.finish(OperationOutcome::Cancelled);
             }
@@ -1060,8 +1327,23 @@ impl Drop for RequestGuard {
                 outcome = "dropped",
                 "api_request_finished",
             );
+            self.release();
         }
-        self.release();
+    }
+}
+
+// One shared owner for drain notification and forced cancellation. Admission
+// always closes before force, so an open gate excludes forced shutdown
+// without locking the cancellation tree on each ready frame.
+struct RequestShutdown {
+    permits: Arc<Semaphore>,
+    settled: Notify,
+    forced: CancellationToken,
+}
+
+impl RequestShutdown {
+    fn is_forced(&self) -> bool {
+        self.permits.is_closed() && self.forced.is_cancelled()
     }
 }
 
@@ -1071,8 +1353,7 @@ impl Drop for RequestGuard {
 pub(crate) struct RequestControl {
     pub(crate) permits: Arc<Semaphore>,
     capacity: usize,
-    settled: Arc<Notify>,
-    pub(crate) forced: CancellationToken,
+    shutdown: Arc<RequestShutdown>,
     #[cfg(any(feature = "websocket", feature = "sse"))]
     pub(crate) connection_drain: CancellationToken,
     deadlines: Arc<Mutex<Option<(tokio::time::Instant, tokio::time::Instant)>>>,
@@ -1080,15 +1361,28 @@ pub(crate) struct RequestControl {
 
 impl RequestControl {
     pub(crate) fn new(capacity: usize) -> Self {
+        let permits = Arc::new(Semaphore::new(capacity));
         Self {
-            permits: Arc::new(Semaphore::new(capacity)),
+            shutdown: Arc::new(RequestShutdown {
+                permits: permits.clone(),
+                settled: Notify::new(),
+                forced: CancellationToken::new(),
+            }),
+            permits,
             capacity,
-            settled: Arc::new(Notify::new()),
-            forced: CancellationToken::new(),
             #[cfg(any(feature = "websocket", feature = "sse"))]
             connection_drain: CancellationToken::new(),
             deadlines: Arc::new(Mutex::new(None)),
         }
+    }
+
+    pub(crate) fn force(&self) {
+        self.permits.close();
+        self.shutdown.forced.cancel();
+    }
+
+    pub(crate) fn forced_waiter(&self) -> WaitForCancellationFutureOwned {
+        self.shutdown.forced.clone().cancelled_owned()
     }
 
     pub(crate) fn begin_drain(
@@ -1117,7 +1411,7 @@ impl RequestControl {
 
     async fn settled(&self) {
         loop {
-            let notified = self.settled.notified();
+            let notified = self.shutdown.settled.notified();
             tokio::pin!(notified);
             notified.as_mut().enable();
             if self.active() == 0 {
@@ -1132,7 +1426,7 @@ impl RequestControl {
         if self.active() == 0 || tokio::time::timeout_at(grace, self.settled()).await.is_ok() {
             return true;
         }
-        self.forced.cancel();
+        self.force();
         self.active() == 0
             || tokio::time::timeout_at(deadline, self.settled())
                 .await
@@ -1155,15 +1449,14 @@ pin_project! {
     /// Preserve every frame, size hint and backpressure without a queue or
     /// eager buffering. The native timer and cancellation waiters share the
     /// body's existing allocation instead of three separate future boxes.
-    struct ManagedBody {
-        body: Body,
+    struct ManagedBody<B> {
+        body: Option<B>,
         #[pin]
         deadline: tokio::time::Sleep,
         #[pin]
-        cancelled: WaitForCancellationFutureOwned,
+        cancelled: Option<WaitForCancellationFutureOwned>,
         #[pin]
-        forced: WaitForCancellationFutureOwned,
-        forced_token: CancellationToken,
+        forced: Option<WaitForCancellationFutureOwned>,
         lifecycle: RequestGuard,
         status: StatusCode,
         done: bool,
@@ -1171,7 +1464,7 @@ pin_project! {
         protocol: BodyProtocol,
     }
 
-    impl PinnedDrop for ManagedBody {
+    impl<B> PinnedDrop for ManagedBody<B> {
         fn drop(this: Pin<&mut Self>) {
             if this.finish_on_drop && !this.done {
                 // Axum removes HEAD bodies without polling; preserve its
@@ -1182,7 +1475,31 @@ pin_project! {
     }
 }
 
-impl ManagedBody {
+impl<B> ManagedBody<B> {
+    fn wrap(
+        body: B,
+        lifecycle: RequestGuard,
+        status: StatusCode,
+        deadline: Instant,
+        finish_on_drop: bool,
+        protocol: BodyProtocol,
+    ) -> Body
+    where
+        B: HttpBody<Data = Bytes, Error = axum::Error> + Unpin + Send + 'static,
+    {
+        Body::new(Self {
+            body: Some(body),
+            deadline: tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)),
+            cancelled: None,
+            forced: None,
+            lifecycle,
+            status,
+            done: false,
+            finish_on_drop,
+            protocol,
+        })
+    }
+
     fn interruption(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
@@ -1195,14 +1512,26 @@ impl ManagedBody {
                 return Some(("credentials_expired", std::io::ErrorKind::PermissionDenied));
             }
         }
-        if this.lifecycle.cancellation.is_cancelled()
-            || this.forced_token.is_cancelled()
-            || (register
-                && (this.cancelled.as_mut().poll(cx).is_ready()
-                    || this.forced.as_mut().poll(cx).is_ready()))
-        {
-            Some(("cancelled", std::io::ErrorKind::Interrupted))
-        } else if tokio::time::Instant::now() >= this.deadline.deadline()
+        let cancelled = Some(("cancelled", std::io::ErrorKind::Interrupted));
+        if this.lifecycle.cancellation.is_cancelled() || this.lifecycle.shutdown.is_forced() {
+            return cancelled;
+        }
+        if register {
+            if this.cancelled.is_none() {
+                this.cancelled.set(Some(
+                    this.lifecycle.cancellation.token.clone().cancelled_owned(),
+                ));
+                this.forced.set(Some(
+                    this.lifecycle.shutdown.forced.clone().cancelled_owned(),
+                ));
+            }
+            if this.cancelled.as_pin_mut().unwrap().poll(cx).is_ready()
+                || this.forced.as_pin_mut().unwrap().poll(cx).is_ready()
+            {
+                return cancelled;
+            }
+        }
+        if tokio::time::Instant::now() >= this.deadline.deadline()
             || (register && this.deadline.as_mut().poll(cx).is_ready())
         {
             Some(("deadline_exceeded", std::io::ErrorKind::TimedOut))
@@ -1244,12 +1573,15 @@ impl ManagedBody {
         let this = self.project();
         *this.done = true;
         // Drop the producer before releasing the resource admission lease.
-        *this.body = Body::empty();
+        *this.body = None;
         this.lifecycle.finish(*this.status, outcome);
     }
 }
 
-impl HttpBody for ManagedBody {
+impl<B> HttpBody for ManagedBody<B>
+where
+    B: HttpBody<Data = Bytes, Error = axum::Error> + Unpin,
+{
     type Data = Bytes;
     type Error = axum::Error;
 
@@ -1263,7 +1595,14 @@ impl HttpBody for ManagedBody {
         if let Some((outcome, kind)) = self.as_mut().interruption(cx, false) {
             return self.fail(outcome, kind);
         }
-        let frame = Pin::new(self.as_mut().project().body).poll_frame(cx);
+        let frame = Pin::new(
+            self.as_mut()
+                .project()
+                .body
+                .as_mut()
+                .expect("live producer"),
+        )
+        .poll_frame(cx);
         // A ready producer may cancel its token or spend the remaining budget
         // during its poll. Ready output never wins over those terminal signals.
         if frame.is_ready() {
@@ -1300,7 +1639,7 @@ impl HttpBody for ManagedBody {
                         return Poll::Ready(Some(Ok(frame)));
                     }
                 }
-                if self.body.is_end_stream() {
+                if self.body.as_ref().expect("live producer").is_end_stream() {
                     #[cfg(feature = "grpc")]
                     if self.protocol.grpc && self.lifecycle.grpc_code.is_none() {
                         return self.fail("body_error", std::io::ErrorKind::Other);
@@ -1330,7 +1669,7 @@ impl HttpBody for ManagedBody {
         if self.done {
             http_body::SizeHint::with_exact(0)
         } else {
-            self.body.size_hint()
+            self.body.as_ref().expect("live producer").size_hint()
         }
     }
 }
@@ -1361,6 +1700,115 @@ mod service_tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tower::ServiceExt;
+
+    #[test]
+    fn route_policy_storage_is_shared_by_layer_and_service_clones() {
+        let pointer = std::mem::size_of::<Arc<RequestPlan>>();
+        assert_eq!(std::mem::size_of::<RequestLayer>(), pointer);
+        assert_eq!(std::mem::size_of::<RequestService<()>>(), pointer);
+    }
+
+    #[cfg(feature = "byte-streams")]
+    #[tokio::test]
+    async fn upload_slot_drops_captures_and_never_recycles_abandoned_or_large_tasks() {
+        let _ = UPLOAD_BOX.with(std::cell::Cell::take);
+        let owner = Arc::new(());
+        let held = owner.clone();
+        let response = WorkerFuture::upload(async move {
+            drop(held);
+            StatusCode::OK
+        })
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(Arc::strong_count(&owner), 1);
+        UPLOAD_BOX.with(|slot| {
+            let completed = slot.take().expect("completed wrapper");
+            slot.set(Some(completed));
+        });
+
+        let held = owner.clone();
+        let mut task = WorkerFuture::upload(async move {
+            std::future::pending::<()>().await;
+            drop(held);
+            StatusCode::OK
+        });
+        assert!(futures_util::poll!(&mut task).is_pending());
+        assert_eq!(Arc::strong_count(&owner), 2);
+        drop(task);
+        assert_eq!(Arc::strong_count(&owner), 1);
+        assert!(UPLOAD_BOX.with(std::cell::Cell::take).is_none());
+
+        let large = [0_u8; 17 * 1024];
+        let _ = WorkerFuture::upload(async move {
+            std::hint::black_box(&large);
+            StatusCode::OK
+        })
+        .await;
+        assert!(UPLOAD_BOX.with(std::cell::Cell::take).is_none());
+    }
+
+    #[tokio::test]
+    async fn graceful_drain_keeps_work_alive_until_force_wakes_every_owner() {
+        let control = RequestControl::new(1);
+        let socket = control.forced_waiter();
+        let mut socket = std::pin::pin!(socket);
+        let mut operation = std::pin::pin!(until_forced::<()>(
+            &control.shutdown,
+            std::future::pending()
+        ));
+        control.begin_drain(Duration::from_secs(1), Duration::from_secs(1));
+        assert!(control.permits.is_closed());
+        assert!(!control.shutdown.is_forced());
+        assert!(futures_util::poll!(socket.as_mut()).is_pending());
+        assert!(futures_util::poll!(operation.as_mut()).is_pending());
+        control.force();
+        assert!(control.shutdown.is_forced());
+        assert!(futures_util::poll!(socket).is_ready());
+        assert!(matches!(
+            operation.await,
+            Err(crate::core::OperationError::Cancelled)
+        ));
+    }
+
+    #[tokio::test]
+    async fn forced_shutdown_wins_before_dispatch_during_registration_and_on_wake() {
+        use crate::core::OperationError;
+        let control = RequestControl::new(1);
+        control.force();
+        let result =
+            until_forced::<()>(&control.shutdown, async { panic!("must not dispatch") }).await;
+        assert!(matches!(result, Err(OperationError::Cancelled)));
+
+        let control = RequestControl::new(1);
+        let result = until_forced::<()>(&control.shutdown, async {
+            control.force();
+            std::future::pending().await
+        })
+        .await;
+        assert!(matches!(result, Err(OperationError::Cancelled)));
+
+        let control = RequestControl::new(1);
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let mut task = std::pin::pin!(until_forced(&control.shutdown, async {
+            Ok(rx.await.unwrap())
+        }));
+        assert!(futures_util::poll!(task.as_mut()).is_pending());
+        tx.send(1_u8).unwrap();
+        control.force();
+        assert!(matches!(task.await, Err(OperationError::Cancelled)));
+    }
+
+    #[test]
+    fn correlation_headers_are_independent_slices() {
+        let id = *b"12345678-1234-1234-1234-123456789012";
+        let parent = crate::TraceContext::new_root().traceparent_bytes();
+        let (request, trace) = correlation_headers(id, parent);
+        assert_eq!(request.as_bytes(), id);
+        drop(request);
+        assert_eq!(trace.as_bytes(), parent);
+        let (request, _) = correlation_headers(id, parent);
+        assert_eq!(request.as_bytes(), id);
+    }
 
     #[test]
     fn capability_challenges_preserve_headers_and_other_error_statuses() {
@@ -1638,5 +2086,20 @@ mod service_tests {
         assert_eq!(body.as_ref(), b"ready");
         assert_eq!(calls.load(Ordering::SeqCst), 2);
         assert_eq!(control.active(), 0);
+
+        // Successful and rejected requests returned storage, not their
+        // handler, request or control ownership. An unpolled call must drop
+        // its arguments directly and must never enter the completed slot.
+        assert_eq!(Arc::strong_count(&calls), 2);
+        let abandoned = service
+            .ready()
+            .await
+            .unwrap()
+            .call(Request::new(Body::empty()));
+        assert!(DISPATCH_BOX.with(std::cell::Cell::take).is_none());
+        drop(abandoned);
+        assert!(DISPATCH_BOX.with(std::cell::Cell::take).is_none());
+        drop(service);
+        assert_eq!(Arc::strong_count(&calls), 1);
     }
 }

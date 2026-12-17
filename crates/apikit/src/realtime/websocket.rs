@@ -4,9 +4,17 @@ use axum::{
     extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade},
     response::{IntoResponse, Response},
 };
-use futures_util::SinkExt;
+use futures_util::{
+    task::{waker_ref, ArcWake, AtomicWaker},
+    SinkExt, Stream,
+};
 use serde::de::DeserializeOwned;
 use std::future::Future;
+use std::{
+    pin::Pin,
+    sync::atomic::{AtomicBool, Ordering},
+    task::{Context, Poll},
+};
 use tokio::sync::oneshot;
 use tracing::Instrument;
 
@@ -48,11 +56,12 @@ impl WebSocketCodec {
 
 struct Incoming<T> {
     value: T,
-    _reservation: Option<ByteReservation>,
+    reservation: ByteReservation,
 }
 
 struct Codec<I, O> {
     kind: WebSocketCodec,
+    expose: fn(Incoming<I>) -> I,
     decode: fn(Message, ByteReservation) -> Result<Incoming<I>, ConnectionError>,
     encode: fn(&O, usize) -> Result<WireData, ConnectionError>,
     encoded_size: fn(&O) -> Option<usize>,
@@ -66,10 +75,7 @@ fn decode_json<I: DeserializeOwned>(
         return Err(ConnectionError::InvalidMessage);
     };
     let value = serde_json::from_str(text.as_str()).map_err(|_| ConnectionError::InvalidMessage)?;
-    Ok(Incoming {
-        value,
-        _reservation: Some(reservation),
-    })
+    Ok(Incoming { value, reservation })
 }
 
 #[cfg(feature = "byte-streams")]
@@ -81,8 +87,10 @@ fn decode_binary(
         return Err(ConnectionError::InvalidMessage);
     };
     Ok(Incoming {
-        value: capacity::retained_bytes(&bytes, reservation),
-        _reservation: None,
+        // Compact the untrusted native backing allocation once. Keep
+        // ownership separate until a caller actually requests cloneable Bytes.
+        value: axum::body::Bytes::copy_from_slice(&bytes),
+        reservation,
     })
 }
 
@@ -101,6 +109,9 @@ fn encode_binary(bytes: &axum::body::Bytes, limit: usize) -> Result<WireData, Co
 /// Incoming application messages have a bounded queue. Control frames stay in
 /// the native transport; neither Ping nor Pong counts as application activity.
 pub struct WebSocketConnection<I, O> {
+    #[cfg(feature = "byte-streams")]
+    codec: WebSocketCodec,
+    expose: fn(Incoming<I>) -> I,
     incoming: mpsc::Receiver<Incoming<I>>,
     sender: MessageSender<O>,
     context: ConnectionContext,
@@ -112,6 +123,53 @@ pub struct WebSocketConnection<I, O> {
 #[cfg(feature = "byte-streams")]
 pub type BinaryWebSocketConnection = WebSocketConnection<axum::body::Bytes, axum::body::Bytes>;
 
+/// One complete binary message bound to its original connection. The
+/// native message is compacted on ingress. Forwarding moves that same
+/// charged payload into the bounded output queue.
+#[cfg(feature = "byte-streams")]
+pub struct BinaryMessage<'a> {
+    message: Incoming<axum::body::Bytes>,
+    sender: &'a MessageSender<axum::body::Bytes>,
+}
+
+#[cfg(feature = "byte-streams")]
+impl BinaryMessage<'_> {
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.message.value
+    }
+
+    /// Queue this unchanged message on its originating connection. The
+    /// reservation follows the payload until transport completion or drop.
+    pub async fn forward(self) -> Result<(), ConnectionError> {
+        let (_, permit) = self.sender.queue_slot().await?;
+        self.sender.context.check()?;
+        permit.send(Outbound {
+            data: WireData::Binary(self.message.value),
+            event: None,
+            id: None,
+            _reservation: self.message.reservation,
+        });
+        self.sender.activity.touch();
+        Ok(())
+    }
+}
+
+#[cfg(feature = "byte-streams")]
+impl BinaryWebSocketConnection {
+    /// Inspect and optionally return a message without making a second copy.
+    /// Use recv and send for retained, transformed or cross-connection data.
+    pub async fn recv_binary(&mut self) -> Result<Option<BinaryMessage<'_>>, ConnectionError> {
+        // A JSON route may also use Bytes for both type parameters.
+        if self.codec != WebSocketCodec::OpaqueBinary {
+            return Err(ConnectionError::InvalidMessage);
+        }
+        Ok(self.recv_incoming().await?.map(|message| BinaryMessage {
+            message,
+            sender: &self.sender,
+        }))
+    }
+}
+
 impl<I: Send, O: Send> WebSocketConnection<I, O> {
     pub fn context(&self) -> &ConnectionContext {
         &self.context
@@ -122,6 +180,10 @@ impl<I: Send, O: Send> WebSocketConnection<I, O> {
     }
 
     pub async fn recv(&mut self) -> Result<Option<I>, ConnectionError> {
+        Ok(self.recv_incoming().await?.map(self.expose))
+    }
+
+    async fn recv_incoming(&mut self) -> Result<Option<Incoming<I>>, ConnectionError> {
         self.context.check()?;
         tokio::select! {
             biased;
@@ -129,7 +191,7 @@ impl<I: Send, O: Send> WebSocketConnection<I, O> {
             _ = tokio::time::sleep_until(self.context.deadline) => Err(ConnectionError::Expired),
             message = self.incoming.recv() => {
                 self.context.check()?;
-                Ok(message.map(|message| message.value))
+                Ok(message)
             }
         }
     }
@@ -163,6 +225,10 @@ where
         Codec {
             kind: WebSocketCodec::Json,
             decode: decode_json::<I>,
+            expose: |Incoming { value, reservation }| {
+                drop(reservation);
+                value
+            },
             encode: encode_json::<O>,
             encoded_size: |_| None,
         },
@@ -188,6 +254,7 @@ where
         Codec {
             kind: WebSocketCodec::OpaqueBinary,
             decode: decode_binary,
+            expose: |message| capacity::retained_bytes(message.value, message.reservation),
             encode: encode_binary,
             encoded_size: |bytes| Some(bytes.len()),
         },
@@ -272,6 +339,42 @@ where
     response
 }
 
+// A pending socket read needs another poll only when its own waker fires.
+// Queue and timer activity otherwise re-enters the native frame decoder
+// and clears a read buffer even when no new network input has arrived.
+#[derive(Default)]
+struct ReadInterest {
+    waiting: AtomicBool,
+    parent: AtomicWaker,
+}
+
+impl ArcWake for ReadInterest {
+    fn wake_by_ref(this: &Arc<Self>) {
+        this.waiting.store(false, Ordering::Release);
+        this.parent.wake();
+    }
+}
+
+impl ReadInterest {
+    fn poll<S: Stream + Unpin>(
+        self: &Arc<Self>,
+        stream: &mut S,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<S::Item>> {
+        self.parent.register(cx.waker());
+        if self.waiting.swap(true, Ordering::AcqRel) {
+            return Poll::Pending;
+        }
+        let waker = waker_ref(self);
+        let result = Pin::new(stream).poll_next(&mut Context::from_waker(&waker));
+        if result.is_ready() {
+            // The next frame might already be buffered in the codec.
+            self.waiting.store(false, Ordering::Release);
+        }
+        result
+    }
+}
+
 async fn run<I, O, F, Fut>(
     mut socket: WebSocket,
     state: AppState,
@@ -289,8 +392,11 @@ where
     admission.context.check()?;
     let (incoming, received) = mpsc::channel(admission.policy.queue_capacity);
     let (sender, mut outgoing) = mpsc::channel(admission.policy.queue_capacity);
-    let activity = Activity::new();
+    let activity = Activity::new(admission.context.deadline, admission.policy.idle_timeout);
     let connection = WebSocketConnection {
+        #[cfg(feature = "byte-streams")]
+        codec: codec.kind,
+        expose: codec.expose,
         incoming: received,
         sender: MessageSender {
             sender,
@@ -313,45 +419,41 @@ where
     let mut sequence = 0_u64;
     let mut pending_pong: Option<(u64, Instant)> = None;
     let mut peer_closed = false;
+    let read = Arc::new(ReadInterest::default());
     enum SocketEvent {
         Application(Result<(), ConnectionError>),
         Outbound(Option<Outbound>),
         Incoming(Option<Result<Message, axum::Error>>),
         Heartbeat,
     }
-    let result = async {
-        // Keep the same registered wake sources across data/control events.
-        // Idle rechecks the latest activity when its existing timer wakes.
-        let connection_cancelled = admission.context.cancellation.cancelled();
-        let task_cancelled = task.cancelled();
-        let lifetime = tokio::time::sleep_until(admission.context.deadline);
-        let idle = activity.idle(admission.policy.idle_timeout);
-        tokio::pin!(connection_cancelled, task_cancelled, lifetime, idle);
+    let drive = async {
+        // Only idle, drain and heartbeat depend on events in this loop.
+        let idle = activity.idle();
+        tokio::pin!(idle);
         loop {
+            // A continuously ready stream need never yield to the outer select.
             admission.context.check()?;
-            let pong_deadline = pending_pong
-                .map(|(_, deadline)| deadline)
-                .unwrap_or(admission.context.deadline);
-            let flushing_deadline = drain_deadline.unwrap_or(admission.context.deadline);
+            if task.is_cancelled() {
+                return Err(ConnectionError::Cancelled);
+            }
+            // A disabled select branch still constructs its future. Delay
+            // timer creation until a close or ping actually needs a deadline.
             // Cancellation/deadlines have priority; ready application/data/control
             // IO is selected fairly so a busy sender cannot starve reads or Ping.
             let event = tokio::select! {
                 biased;
-                _ = &mut connection_cancelled => return Err(admission.context.cancellation_error()),
-                _ = &mut task_cancelled => return Err(ConnectionError::Cancelled),
-                _ = &mut lifetime => return Err(ConnectionError::Expired),
-                _ = tokio::time::sleep_until(flushing_deadline), if drain_deadline.is_some() => {
+                _ = async { tokio::time::sleep_until(drain_deadline.expect("draining")).await }, if drain_deadline.is_some() => {
                     return Err(ConnectionError::Backpressure);
                 },
                 _ = &mut idle => return Err(ConnectionError::IdleTimeout),
-                _ = tokio::time::sleep_until(pong_deadline), if pending_pong.is_some() => {
+                _ = async { tokio::time::sleep_until(pending_pong.expect("awaiting pong").1).await }, if pending_pong.is_some() => {
                     return Err(ConnectionError::HeartbeatTimeout);
                 },
                 event = async {
                     tokio::select! {
                         result = async { application.as_mut().expect("enabled application").as_mut().await }, if application.is_some() => SocketEvent::Application(result),
                         outbound = outgoing.recv() => SocketEvent::Outbound(outbound),
-                        incoming = socket.recv() => SocketEvent::Incoming(incoming),
+                        incoming = std::future::poll_fn(|cx| read.poll(&mut socket, cx)) => SocketEvent::Incoming(incoming),
                         _ = heartbeat.tick(), if pending_pong.is_none() => SocketEvent::Heartbeat,
                     }
                 } => event,
@@ -364,9 +466,14 @@ where
                     drain_deadline = Some(Instant::now() + admission.policy.send_timeout);
                 }
                 SocketEvent::Outbound(outbound) => {
-                    let Some(outbound) = outbound else { return Ok(()); };
+                    let Some(outbound) = outbound else {
+                        return Ok(());
+                    };
                     debug_assert!(outbound.event.is_none() && outbound.id.is_none());
-                    let observation = admission.metrics.as_ref().map(|metrics| metrics.sent.start());
+                    let observation = admission
+                        .metrics
+                        .as_ref()
+                        .map(|metrics| metrics.sent.start());
                     let message = match outbound.data {
                         WireData::Text(text) => Message::Text(text.into()),
                         #[cfg(feature = "byte-streams")]
@@ -374,45 +481,66 @@ where
                     };
                     let result = write(&mut socket, message, admission, task).await;
                     if let Some(observation) = observation {
-                        observation.finish(result.map_or_else(ConnectionError::outcome, |_| OperationOutcome::Success));
+                        observation.finish(
+                            result.map_or_else(ConnectionError::outcome, |_| {
+                                OperationOutcome::Success
+                            }),
+                        );
                     }
                     result?;
                     activity.touch();
                 }
                 SocketEvent::Incoming(message) => {
-                    let Some(message) = message else { return Ok(()); };
+                    let Some(message) = message else {
+                        return Ok(());
+                    };
                     match message.map_err(|_| ConnectionError::Protocol)? {
                         message @ (Message::Text(_) | Message::Binary(_)) => {
                             if !codec.kind.accepts(&message) {
                                 return Err(ConnectionError::InvalidMessage);
                             }
-                            if application.is_none() { continue; }
-                            let observation = admission.metrics.as_ref().map(|metrics| metrics.received.start());
+                            if application.is_none() {
+                                continue;
+                            }
+                            let observation = admission
+                                .metrics
+                                .as_ref()
+                                .map(|metrics| metrics.received.start());
                             let bytes = match &message {
                                 Message::Text(text) => text.len(),
                                 Message::Binary(bytes) => bytes.len(),
                                 _ => unreachable!("application message"),
                             };
-                            let decoded = if bytes > admission.policy.max_message_bytes {
-                                Err(ConnectionError::MessageTooLarge)
-                            } else {
-                                admission.lease.window.try_reserve(bytes)
-                                    .and_then(|reservation| (codec.decode)(message, reservation))
-                            };
+                            let decoded =
+                                if bytes > admission.policy.max_message_bytes {
+                                    Err(ConnectionError::MessageTooLarge)
+                                } else {
+                                    admission.lease.window.try_reserve(bytes).and_then(
+                                        |reservation| (codec.decode)(message, reservation),
+                                    )
+                                };
                             let accepted = decoded.and_then(|decoded| {
                                 incoming.try_send(decoded).map_err(|error| match error {
-                                    mpsc::error::TrySendError::Full(_) => ConnectionError::Backpressure,
+                                    mpsc::error::TrySendError::Full(_) => {
+                                        ConnectionError::Backpressure
+                                    }
                                     mpsc::error::TrySendError::Closed(_) => ConnectionError::Closed,
                                 })
                             });
                             if let Some(observation) = observation {
-                                observation.finish(accepted.map_or_else(ConnectionError::outcome, |_| OperationOutcome::Success));
+                                observation.finish(
+                                    accepted.map_or_else(ConnectionError::outcome, |_| {
+                                        OperationOutcome::Success
+                                    }),
+                                );
                             }
                             accepted?;
                             activity.touch();
                         }
                         Message::Pong(payload) => {
-                            if pending_pong.is_some_and(|(nonce, _)| payload.as_ref() == nonce.to_be_bytes().as_slice()) {
+                            if pending_pong.is_some_and(|(nonce, _)| {
+                                payload.as_ref() == nonce.to_be_bytes().as_slice()
+                            }) {
                                 pending_pong = None;
                             }
                         }
@@ -434,13 +562,25 @@ where
                         Message::Ping(sequence.to_be_bytes().to_vec().into()),
                         admission,
                         task,
-                    ).await?;
-                    pending_pong = Some((sequence, Instant::now() + admission.policy.heartbeat_timeout));
+                    )
+                    .await?;
+                    pending_pong = Some((
+                        sequence,
+                        Instant::now() + admission.policy.heartbeat_timeout,
+                    ));
                 }
             }
         }
-    }
-    .await;
+    };
+    // Register lifetime and cancellation once per driver poll, not per frame.
+    // A parked application, read or write remains interruptible.
+    let result = tokio::select! {
+        biased;
+        _ = admission.context.cancellation.cancelled() => Err(admission.context.cancellation_error()),
+        _ = task.cancelled() => Err(ConnectionError::Cancelled),
+        _ = tokio::time::sleep_until(admission.context.deadline) => Err(ConnectionError::Expired),
+        result = drive => result,
+    };
     // A terminal decision invalidates escaped operations immediately, before
     // waiting for the peer's bounded close acknowledgement.
     if let Err(error) = result {
@@ -482,6 +622,16 @@ async fn io_budget(
         .context
         .deadline
         .min(Instant::now() + admission.policy.send_timeout);
+    if task.is_cancelled() {
+        return Err(ConnectionError::Cancelled);
+    }
+    tokio::pin!(operation);
+    // A ready write never parks. Register cancellation and timeouts only
+    // for a pending operation, using the original absolute deadline.
+    if let Poll::Ready(result) = futures_util::poll!(operation.as_mut()) {
+        result.map_err(|_| ConnectionError::Closed)?;
+        return admission.context.check();
+    }
     tokio::select! {
         biased;
         _ = admission.context.cancellation.cancelled() => Err(admission.context.cancellation_error()),
@@ -575,10 +725,71 @@ mod tests {
         .unwrap()
     }
 
+    #[test]
+    fn pending_read_sleeps_through_unrelated_wakes_and_drains_buffered_frames() {
+        use std::cell::Cell;
+        use std::task::Waker;
+
+        let calls = Cell::new(0);
+        let wake = Cell::new(None);
+        let mut source = futures_util::stream::poll_fn(|cx| {
+            calls.set(calls.get() + 1);
+            match calls.get() {
+                1 => {
+                    wake.set(Some(cx.waker().clone()));
+                    Poll::Pending
+                }
+                2 | 3 => Poll::Ready(Some(calls.get())),
+                _ => Poll::Ready(None),
+            }
+        });
+        let read = Arc::new(ReadInterest::default());
+        let mut cx = Context::from_waker(Waker::noop());
+        assert!(read.poll(&mut source, &mut cx).is_pending());
+        assert!(read.poll(&mut source, &mut cx).is_pending());
+        assert_eq!(calls.get(), 1);
+        wake.take().unwrap().wake();
+        assert_eq!(read.poll(&mut source, &mut cx), Poll::Ready(Some(2)));
+        assert_eq!(read.poll(&mut source, &mut cx), Poll::Ready(Some(3)));
+        assert_eq!(read.poll(&mut source, &mut cx), Poll::Ready(None));
+    }
+
+    #[test]
+    fn read_waking_inside_pending_poll_is_not_lost() {
+        let mut first = true;
+        let mut source = futures_util::stream::poll_fn(|cx| {
+            if std::mem::take(&mut first) {
+                cx.waker().wake_by_ref();
+                Poll::Pending
+            } else {
+                Poll::Ready(Some(7))
+            }
+        });
+        let read = Arc::new(ReadInterest::default());
+        let mut cx = Context::from_waker(std::task::Waker::noop());
+        assert!(read.poll(&mut source, &mut cx).is_pending());
+        assert_eq!(read.poll(&mut source, &mut cx), Poll::Ready(Some(7)));
+    }
+
+    #[tokio::test]
+    async fn cancelled_task_does_not_poll_ready_wire_write() {
+        let admission = admission(Duration::from_secs(1), Duration::from_secs(2));
+        let task = CancellationToken::new();
+        task.cancel();
+        let write = async { panic!("a cancelled task must not start a write") };
+        assert_eq!(
+            io_budget(write, &admission, &task).await,
+            Err(ConnectionError::Cancelled)
+        );
+    }
+
     #[tokio::test(start_paused = true)]
     async fn persistent_idle_waiter_rechecks_activity_at_its_original_deadline() {
-        let activity = Activity::new();
-        let idle = activity.idle(Duration::from_secs(5));
+        let activity = Activity::new(
+            Instant::now() + Duration::from_secs(60),
+            Duration::from_secs(5),
+        );
+        let idle = activity.idle();
         tokio::pin!(idle);
         assert!(futures_util::poll!(&mut idle).is_pending());
         tokio::time::advance(Duration::from_secs(4)).await;

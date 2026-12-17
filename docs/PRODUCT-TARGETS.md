@@ -161,6 +161,18 @@ APIKit main measures regression/improvement, not raw Axum overhead.
 Raw Axum is a baseline application without APIKit, not a competing package
 that duplicates APIKit's product scope.
 
+The [leadership objectives](../ROADMAP.md#performance-leadership-objectives-2026-12-16) quantify the desired advantages separately from these limits.
+
+**Performance objective (2026-12-16).** Outperform the equivalent direct
+Axum implementation on completed work. The following overhead limits remain
+regression gates. Passing one is insufficient to claim a win. Report the
+bare Axum floor, the incremental cost of matched behavior and the remaining
+APIKit delta separately. Aim for higher throughput and lower latency, server
+CPU, peak RSS and allocations. Claim an advantage only for a named workload
+and metric whose paired 95% interval is entirely favorable, with parity and
+error checks intact. Report losses alongside wins. Compare bare Axum directly
+as well, identifying any missing behavior. Never pool unlike workloads.
+
 | Metric (relative to equivalent direct Axum application) | Primary maximum overhead | Advanced maximum overhead |
 |---|---:|---:|
 | Throughput loss (successful complete responses/sec) | <=10% | <=3% |

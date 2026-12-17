@@ -1162,12 +1162,11 @@ impl RouteTraffic {
                 };
                 let method = request.method().clone();
                 let headers = request.headers().clone();
-                let request_id = request
-                    .extensions()
-                    .get::<crate::RequestContext>()
-                    .expect("managed context")
-                    .id
-                    .clone();
+                let request_id = crate::FromScope::<crate::RequestContext>::from_extensions(
+                    request.extensions(),
+                )
+                .expect("managed context")
+                .id;
                 let origin = async move {
                     crate::error::normalize_response(
                         authorized_dispatch(request, next).await,
@@ -1256,12 +1255,10 @@ impl RouteTraffic {
             Ok(key) => key,
             Err(error) => return error.into_response(),
         };
-        let request_id = request
-            .extensions()
-            .get::<crate::RequestContext>()
-            .expect("managed context")
-            .id
-            .clone();
+        let request_id =
+            crate::FromScope::<crate::RequestContext>::from_extensions(request.extensions())
+                .expect("managed context")
+                .id;
         let (parts, body) = request.into_parts();
         // Read under the same deadline before claiming or executing the handler.
         let bytes = match budget

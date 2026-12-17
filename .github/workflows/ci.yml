@@ -50,7 +50,7 @@ jobs:
         run: |
           python3 scripts/test_developer_productivity_measurement.py
           python3 scripts/test_productivity_experiments.py
-          python3 scripts/measure-developer-productivity.py --check examples/developer-productivity/measurements/consumer-cost-e1-controller.json
+          python3 scripts/measure-developer-productivity.py --check examples/developer-productivity/measurements/consumer-cost-request-scope.json
           cargo fmt --manifest-path examples/developer-productivity/Cargo.toml --all --check
       - name: Check committed developer portfolio lockfile
         id: developer_lock

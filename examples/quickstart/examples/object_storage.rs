@@ -20,7 +20,7 @@ use apikit::{
         StoragePolicy, UploadOptions,
     },
     secrets::{EnvironmentSecretProvider, SecretRef},
-    Access, Api, ApiError, ApiResult, AppState, Config, Contract, Endpoint, HeaderSpec,
+    Access, Api, ApiError, ApiResult, AppState, Config, Contract, Endpoint, FromScope, HeaderSpec,
     HeaderValueError, HttpMethod, Infrastructure, RequestCancellation, RequestContext,
     RequestHeader, RoutePolicy,
 };
@@ -288,8 +288,8 @@ async fn upload(
     State(state): State<AppState>,
     Path(name): Path<String>,
     Extension(principal): Extension<PrincipalContext>,
-    Extension(context): Extension<RequestContext>,
-    Extension(cancellation): Extension<RequestCancellation>,
+    FromScope(context): FromScope<RequestContext>,
+    FromScope(cancellation): FromScope<RequestCancellation>,
     RequestHeader(size): RequestHeader<ObjectSize>,
     request: Request,
 ) -> ApiResult<Response> {
@@ -324,8 +324,8 @@ async fn download(
     State(state): State<AppState>,
     Path(name): Path<String>,
     Extension(principal): Extension<PrincipalContext>,
-    Extension(context): Extension<RequestContext>,
-    Extension(cancellation): Extension<RequestCancellation>,
+    FromScope(context): FromScope<RequestContext>,
+    FromScope(cancellation): FromScope<RequestCancellation>,
 ) -> ApiResult<Response> {
     let storage = state.require(&FILES)?;
     let download = storage
@@ -352,8 +352,8 @@ async fn metadata(
     State(state): State<AppState>,
     Path(name): Path<String>,
     Extension(principal): Extension<PrincipalContext>,
-    Extension(context): Extension<RequestContext>,
-    Extension(cancellation): Extension<RequestCancellation>,
+    FromScope(context): FromScope<RequestContext>,
+    FromScope(cancellation): FromScope<RequestCancellation>,
 ) -> ApiResult<Response> {
     let storage = state.require(&FILES)?;
     Ok(private_json(
@@ -367,8 +367,8 @@ async fn delete(
     State(state): State<AppState>,
     Path(name): Path<String>,
     Extension(principal): Extension<PrincipalContext>,
-    Extension(context): Extension<RequestContext>,
-    Extension(cancellation): Extension<RequestCancellation>,
+    FromScope(context): FromScope<RequestContext>,
+    FromScope(cancellation): FromScope<RequestCancellation>,
 ) -> ApiResult<StatusCode> {
     let storage = state.require(&FILES)?;
     storage
@@ -380,8 +380,8 @@ async fn delete(
 async fn list(
     State(state): State<AppState>,
     Extension(principal): Extension<PrincipalContext>,
-    Extension(context): Extension<RequestContext>,
-    Extension(cancellation): Extension<RequestCancellation>,
+    FromScope(context): FromScope<RequestContext>,
+    FromScope(cancellation): FromScope<RequestCancellation>,
 ) -> ApiResult<Response> {
     let storage = state.require(&FILES)?;
     let page = storage
@@ -421,8 +421,8 @@ async fn download_url(
     State(state): State<AppState>,
     Path(name): Path<String>,
     Extension(principal): Extension<PrincipalContext>,
-    Extension(context): Extension<RequestContext>,
-    Extension(cancellation): Extension<RequestCancellation>,
+    FromScope(context): FromScope<RequestContext>,
+    FromScope(cancellation): FromScope<RequestCancellation>,
 ) -> ApiResult<Response> {
     let storage = state.require(&FILES)?;
     signed_response(

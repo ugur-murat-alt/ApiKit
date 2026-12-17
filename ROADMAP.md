@@ -1,6 +1,6 @@
 # APIKit roadmap
 
-Updated: 2026-12-15. APIKit is comprehensive, modular Rust API infrastructure
+Updated: 2026-12-16. APIKit is comprehensive, modular Rust API infrastructure
 for humans and coding agents. The aim is less recurring application work,
 correct and discoverable behavior, broad useful API capabilities and low
 measured resource cost. Existing examples serve that goal; they are replaceable
@@ -20,6 +20,129 @@ comparison rule. [FEATURES](docs/FEATURES.md) describes implemented capabilities
 [production readiness](docs/PRODUCTION-READINESS.md) tracks R1–R8.
 The former chronological entries are retained in
 [ROADMAP-HISTORY](docs/ROADMAP-HISTORY.md); they are not the execution order.
+
+## Performance leadership objectives (2026-12-16)
+
+Outperform equivalent hand-written Axum on completed work. The goals below
+are additional to the existing primary and advanced regression gates in
+[PRODUCT-TARGETS](docs/PRODUCT-TARGETS.md#2-runtime-performance-and-resource-efficiency).
+The low end of a range is the objective and the high end the stretch goal.
+
+| Metric vs matched Axum | Objective |
+|---|---:|
+| Server CPU per completed request | 10% lower |
+| Allocations per completion | 30–50% fewer |
+| Completed throughput | 5–10% higher |
+| P99 | 10% lower |
+| Peak RSS | At or below Axum |
+| Streaming CPU per useful byte | At or below Axum |
+| Unused optional modules | No measurable extra work |
+
+Report each workload separately, including bare Axum and the previous
+revision as controls. Require parity and a paired 95% interval inside the
+objective for acceptance. Report absolute counts for zero baselines.
+Keep release-profile and experimental build results separate.
+
+- [x] Resolve body and extractor limits at registration. Allow typed
+  synchronous consumption of bounded upload frames alongside retained bytes.
+- [ ] Fuse frame validation and budgeting where the producer contract permits.
+  Maintain real EOF verification, byte ownership, cancellation and expiry.
+- [x] Measure WebSocket forwarding with ownership transfer under bounded
+  queues. Keep detached sends and retained slices fully accounted for.
+- [ ] Repeat the [ownership comparisons](benchmarks/E2-BYTE-PROTOCOL.md#ownership-comparisons)
+  under independent load. Track CPU, RSS, P99 and allocations separately.
+  Include the unchanged owned modes in every regression check.
+- [ ] Isolate startup and optional code from hot routes. Compare matched builds
+  before adopting a deployment profile. Keep Axum interoperability and require
+  attribution before introducing a separate HTTP dispatch implementation.
+
+### PR #52 ownership measurements
+
+The [ownership comparisons](benchmarks/E2-BYTE-PROTOCOL.md#ownership-comparisons)
+add two opt-in paths. Ordinary uploads, raw body extractors, retained slices
+and independent WebSocket sends keep their existing contracts. The typed
+upload adapter may reuse one completed async wrapper (at most 16 KiB per
+worker) in addition to the coordinator. Cancellation and abandonment drop
+pending captures without recycling them.
+
+Linux x86-64, Rust 1.95.0, release example SHA-256
+`0effed1f08fafdc01c42cb7d94ecb7314d2da50db52b7c3e24462a4860765b41`.
+Six rotating DHAT 64/128 slopes after four warmups, one client. The six
+arms were plain, matched, managed, both specialized modes and the old
+managed binary at `cb5fc04`. Each row reports median blocks per completion.
+Changes use paired medians and 95% bootstrap intervals against the specialized
+hand-written control. Upload servers used CPUs 0–1 and WS servers 4–5.
+
+| Completed work | Plain | Matched owned | APIKit owned | Matched specialized | APIKit specialized | Change in blocks | Change in allocated bytes |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Upload SHA-256 64 KiB | 16.00 | 28.23 | 27.16 | 26.00 | 21.10 | −18.82% [−19.16, −18.73] | −4.43% [−9.67, −4.41] |
+| WS echo 4 KiB | 0.00 | 4.00 | 3.00 | 2.00 | 0.99 | −50.20% [−50.97, −49.02] | −1.16% [−1.18, −1.14] |
+
+The specialized upload used 3,311 B versus 70,310 B for the previous
+retaining handler. The large difference comes from consuming slices
+synchronously. It does not apply when the caller needs to retain a frame.
+The new WS path moves a single charged message back to its original peer.
+Neither result establishes superiority over plain Axum.
+
+Keep handler CPU open. In eight paired local comparisons against direct
+typed dispatch without wrapper reuse, 1 MiB CPU rose 12.95% [2.88, 63.90].
+A separate twelve-pair series on other cores measured −0.03% [−7.32, 2.06].
+For 64 KiB both CPU medians rose (8.78% and 9.33%) with intervals spanning
+zero. Recheck under isolated load before selecting a release profile.
+Timing, RSS, cross-workload leadership and release acceptance remain open.
+
+### Profile-guided build experiment at 8a8cc17
+
+Keep the release profile unchanged. Rust 1.95.0 x86-64 Linux, same binary
+for both sides. Train with `-Cprofile-generate` across both sizes of every
+applicable v3/v4 mode plus all four v2 known/unknown download modes, 128
+completions per case. Merge with the matching `llvm-profdata` and rebuild
+with `-Cprofile-use` for the same explicit target. Trained binary SHA-256
+`11ece47265bc808062a8f476bd9caf663336bc7aed95cee978451c853c1c5996`.
+
+Eight rotations of four arms (both specialized implementations, each in
+standard and trained builds), 2,048 completions per run except 512 for
+1 MiB, four clients. 212,992 verified transfers, zero failures.
+Paired median changes with 95% bootstrap intervals as above.
+
+| Work | Trained APIKit peak RSS vs standard APIKit | Trained APIKit peak RSS vs trained matched Axum |
+|---|---:|---:|
+| Upload 64 KiB | −7.31% [−7.78, −5.78] | +9.71% [8.09, 12.87] |
+| Upload 1 MiB | −5.27% [−5.98, −4.17] | +6.78% [5.25, 8.62] |
+| WS 4 KiB | −5.46% [−6.93, −3.94] | +10.37% [7.81, 13.86] |
+| WS 64 KiB | −4.90% [−7.60, −4.57] | +9.27% [7.64, 12.65] |
+
+A separate six-rotation pre-load sample 80 ms after listener readiness
+measured median executable-file mappings of 2,890 vs 2,430 KiB for
+APIKit vs matched upload, and 2,330 vs 1,876 KiB after training.
+The mapping gap was already present before payload work. Prioritize
+startup path attribution over further buffer changes for this RSS gap.
+These are same-workload training observations on a shared host. They
+do not establish cross-workload gains or disabled-module behavior.
+
+### Shared route plan follow-up
+
+The two precomputed limits initially travelled inside every cloned service.
+On the standalone public fixture this raised plaintext and JSON allocation
+volume by 24 B/request vs `cb5fc04`. Storing the plan and the existing
+runtime behind the same Arc recovered 64 B/request against `ea38ae4`
+(40 B below `cb5fc04`). The layer and the service overhead each occupy one
+shared pointer. Keep the ready service, authorization and all limits intact.
+
+Linux, Rust 1.95.0, locked benchmark release builds, six balanced independent
+DHAT 128/256 slopes after 100 warmups per process. The comparison uses the
+hand-written Axum public fixture with the same checked response tasks.
+These allocation counts already led on the preceding revision. The plan
+change reduces bytes without a significant change in count.
+
+| Public task | Matched allocations | APIKit allocations | Paired change, 95% interval | APIKit bytes | Paired bytes vs matched |
+|---|---:|---:|---:|---:|---:|
+| Plaintext | 42 | 21 | −50.00% [−50.00, −50.00] | 10,640 | −10.60% |
+| JSON | 46 | 25 | −45.65% [−45.66, −45.64] | 10,828 | −10.43% |
+| Echo | 56.99 | 38.09 | −33.21% [−33.50, −32.97] | 12,534 | −6.69% |
+
+Keep deployment, RSS, latency and CPU decisions separate. Allocation volume
+measures cumulative heap traffic across a request, not resident memory.
 
 ## Current baseline and unresolved evidence
 
@@ -127,6 +250,174 @@ A separate 12-pair recheck (3 s measurement, same CPU placement) versus
 8b13fa0 gave P99 +4.97% [−9.02, +11.83], throughput +0.62% [−1.61, +6.11],
 CPU/request −4.65% [−8.37, +3.34] and RSS −5.09% [−6.18, −4.71].
 Keep both cohorts separate. The recheck has no direct Axum comparison.
+
+### HTTP dispatch after PR #51
+
+Starting at `1e8b206`, the follow-up applies request limits and the coordinator
+to a shared HTTP handler before method routing boxes the service. The public
+route API and the separate Tonic message limits are unchanged.
+
+Linux x86-64, Rust 1.95.0 release, Valgrind 3.24 DHAT, 64 KiB HTTP transfers,
+six balanced trials, one connection, four warmups and 64/128 completed
+operations per slope. Native and candidate run in separate modes of the
+same binary. The prior APIKit binary uses the same fixture on main.
+Values are marginal allocation count medians and paired changes with 95%
+bootstrap intervals. These are diagnostic runs, separate from timing.
+
+| Operation | Native | Main | Candidate | vs main | vs native |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Unknown-length download | 23.95 | 41.95 | 37.95 | −9.53% [−9.75, −9.46] | +58.45% [+58.08, +58.63] |
+| Upload | 26.19 | 45.17 | 41.18 | −8.69% [−9.22, −8.27] | +57.40% [+56.63, +58.05] |
+
+Median allocated bytes increased by about eight per operation versus main.
+The 15% count limit remains open. Further work must preserve the request
+extensions used by extractors, transfer ownership through retained slices,
+origin validation before persistence, and cancellation on drop. The release
+decision remains deferred pending outstanding targets and acceptance checks.
+
+### Byte ownership and resource startup follow-up
+
+The next iteration combines the native upload limit and byte window, stores
+the download adapter directly in the response owner and reuses one private
+marker map per thread. A pending WebSocket read now waits for its socket
+waker. Resource snapshots use a single sorted vector and private lookup
+tables preserve lexical wave selection and reverse cleanup.
+
+On Linux x86-64 with Rust 1.95.0 release and Valgrind 3.24 DHAT, six balanced
+64/128-operation pairs per case used one connection, four warmups and 64 KiB
+payloads. Native and candidate use the same executable. The reference is the
+preceding PR commit `a5d6c66`. Values are medians of marginal allocations.
+Intervals are paired 95% bootstrap estimates.
+
+| Transfer | Native | a5d6c66 | Candidate | vs a5d6c66 | vs native |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Unknown download | 23.95 | 37.95 | 33.90 | −10.63% [−10.85, −10.48] | +41.52% [+41.18, +41.81] |
+| Upload | 26.24 | 41.37 | 36.19 | −12.79% [−13.08, −12.00] | +37.91% [+36.77, +39.72] |
+
+Allocated bytes per transfer fell 0.27% and 0.31% respectively. The count
+target remains open. These instrumented trials provide no latency or CPU
+acceptance. The stripped public fixture fell from 2,451,944 to 2,398,704
+bytes. [PR #52](https://github.com/ugur-murat-alt/ApiKit/pull/52) records
+the separate public RSS and active transfer measurements.
+
+### PR #52 cost decomposition
+
+The [opt-in E2 protocol](benchmarks/E2-BYTE-PROTOCOL.md#cost-decomposition-v2-opt-in)
+adds plain and hand-matched Axum while retaining the historical bounded native
+control. The original "native" already paid for quotas, ownership, cancellation
+and deadlines. The matched mode adds direct correlation headers and bounded
+WS application dispatch for the specific successful tasks. It is not a
+substitute for the full production failure matrix.
+
+The runtime now shares a fixed owner between the two response header values.
+Queue and byte reservations share one send deadline and register timer and
+cancellation waiters only on suspension. WS and SSE skip the idle clock and
+activity lock when the absolute connection lifetime already expires first.
+No public API, quota, queue depth, payload ceiling or target changed.
+
+Linux x86-64, Rust 1.95.0, release example SHA-256
+`3cd7592a51215f5a152bdee4a7133c0a7de7cb23cc8434124b42a33e66439a50`.
+One DHAT 3.24 pair per cell, 64/128 operations, four warmups, one client.
+Blocks per completed transfer are diagnostic slopes, not an acceptance run.
+
+| Work | Plain | Native | Matched | APIKit | APIKit vs matched |
+|---|---:|---:|---:|---:|---:|
+| Unknown 64 KiB | 17.95 | 23.95 | 25.95 | 32.95 | +26.97% |
+| Upload 64 KiB | 16.02 | 26.00 | 28.17 | 35.14 | +24.74% |
+| WS 4 KiB | 0.00 | 4.00 | 4.00 | 3.02 | −24.61% |
+
+Compared with 34a0f63 (33.95 and 36.14 HTTP blocks), the two header
+allocations of 36 and 55 bytes became one 104-byte owner. This saves one
+allocation at a cost of 13 additional allocated bytes. Separate HTTP request
+extensions, map growth, cancellation state and dispatch futures remain visible
+in DHAT. Do not attribute the entire remaining delta to any one of them.
+An initial generic Axum correlation middleware added about 15 allocations.
+Using direct responses and static header names instead kept the control lean.
+The historical native gaps are still +37.57% and +35.16% for HTTP.
+
+Four rotated 1,024-operation trials per mode and task, 131,072 verified
+operations, four clients, two workers. CPU is server process ns per payload
+byte. Last three columns compare APIKit with matched Axum (ratio of medians).
+Shared loopback, server CPUs 0–1 and clients 2–3. Concurrent validation on the
+host, including Rust builds on 4–8, makes this an exploratory cohort.
+
+| Task | Plain | Native | Matched | APIKit | CPU Δ | Throughput Δ | P99 Δ |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Known 64 KiB | 0.514 | 0.649 | 0.683 | 0.738 | +7.96% | +9.72% | −24.72% |
+| Known 1 MiB | 0.374 | 0.451 | 0.442 | 0.440 | −0.41% | +3.06% | −30.13% |
+| Unknown 64 KiB | 0.560 | 0.563 | 0.552 | 0.724 | +31.09% | −16.47% | +10.77% |
+| Unknown 1 MiB | 0.345 | 0.443 | 0.478 | 0.569 | +18.99% | −11.09% | +0.86% |
+| Upload 64 KiB | 1.689 | 1.752 | 1.726 | 1.954 | +13.20% | +12.25% | −10.80% |
+| Upload 1 MiB | 0.852 | 0.938 | 0.852 | 0.996 | +16.92% | −9.34% | +15.97% |
+| WS 4 KiB | 4.385 | 4.984 | 7.894 | 8.052 | +2.01% | +11.05% | +0.77% |
+| WS 64 KiB | 0.567 | 0.638 | 0.901 | 0.943 | +4.64% | −9.33% | +21.06% |
+
+The native-to-matched WS step includes queue dispatch. The 4 KiB CPU
+difference against native remains +61.6%. Shared-binary E2 sampled peak RSS
+was +5.94 to +13.04% vs matched. This does not retest standalone public RSS.
+
+Callgrind 3.24, separate single-client 64/256 operation slopes, four warmups.
+Instruction counts are diagnostic, neither elapsed time nor CPU acceptance.
+
+| Task | Plain | Native | Matched | APIKit | 34a0f63 |
+|---|---:|---:|---:|---:|---:|
+| WS 4 KiB | 28,857 | 31,794 | 51,000 | 44,198 | 45,131 |
+| Unknown 64 KiB | 83,411 | 87,576 | 89,827 | 101,577 | 101,644 |
+| Upload 64 KiB | 3,542,111 | 3,616,353 | 3,618,241 | 3,639,184 | 3,638,660 |
+
+A separate alternating 12-pair WS 4 KiB comparison against 34a0f63, 8,192
+messages/run, was inconclusive. With concurrent validation the paired median
+CPU delta was +9.59%, throughput −7.13% and P99 +37.17%. After validation
+ended, a fresh 12 pairs gave CPU +6.41% [−18.67, +12.62], throughput −3.12%
+[−10.77, +24.35] and P99 +2.71% [−24.43, +29.21] (95% paired bootstrap,
+10,000 resamples, seed 52). The earlier reservation-only pilot also showed
+a possible throughput loss (−11.47% over five pairs). No confirmed WS timing
+win. Retain the original targets and keep the performance gates open.
+
+## Runtime comparison and request ownership (PR #52)
+
+The objective is to outperform direct Axum on equivalent completed work.
+Keep the original [numeric gates](docs/PRODUCT-TARGETS.md#2-runtime-performance-and-resource-efficiency)
+and distinguish bare transfer, bounded native transfer, hand-written matched
+success path and managed service. The latter also owns request lifecycle,
+cancellation and budgets. Do not extrapolate success-path parity to failures.
+
+One managed request scope now supplies the operation, trace, cancellation
+and request metadata. Migrate raw extension extractors using the
+[handler guide](docs/AGENT-GUIDE.md#managed-request-data). Fallback runtimes
+bind once after configuration. In six rotating DHAT slope comparisons the
+64 KiB unknown download and upload used 26.95 and 29.11 allocations per
+completion versus 25.95 and 28.05 matched. The paired overheads (+3.85%,
++3.84%) pass the advanced count limit but still leave work to beat Axum.
+4 KiB WebSocket used 3 versus 4 allocations. These local diagnostic results
+do not establish timing, memory, or release acceptance.
+
+### Completed dispatch and byte window reuse
+
+After d8995dd each worker can retain one completed request future (at most
+16 KiB) and one empty byte window allocation. A pending dispatch drops
+normally. A retained payload keeps its quota until the final owner releases
+it. No permits, semaphores or tenant references enter the spare window.
+A forced shutdown registers a waiter only if the operation suspends.
+
+Linux x86-64, Rust 1.95.0 release, DHAT 3.24. Six rotating repeats of the
+[v2](benchmarks/E2-BYTE-PROTOCOL.md#cost-decomposition-v2-opt-in) plain,
+matched and APIKit public success tasks. One client, four warmups, 64/128
+operation slopes, worker CPUs 4–5. Binary SHA-256
+`53cc180b405caa85888b25b772315ce53ef983ef42d000859bb0c0b584cafc0b`.
+Medians and paired change against matched (95% percentile bootstrap, 10,000
+resamples, seed 52). Count and bytes are separate measurements.
+
+| Work | Plain blocks | Matched blocks | APIKit blocks | Paired change, blocks | Paired change, bytes |
+|---|---:|---:|---:|---:|---:|
+| Unknown 64 KiB | 17.95 | 25.95 | 24.95 | −3.85% [−4.24, −3.82] | +1.45% |
+| Upload 64 KiB | 15.99 | 28.21 | 27.05 | −4.15% [−4.80, −2.79] | +1.80% |
+| WS 4 KiB | 0.00 | 4.00 | 2.99 | −25.39% [−25.49, −24.80] | −0.59% |
+
+Plain upload allocated 2,286 bytes versus 69,030 matched and 70,273 managed.
+The bounded implementations charge retained slices and compact backing
+buffers. Plain echo can forward borrowed data without a marginal allocation.
+The count advantage over matched does not establish a CPU, RSS or latency win.
 
 ## E1 reference candidate status
 

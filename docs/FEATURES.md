@@ -2,6 +2,17 @@
 
 ## Current integration and planned evolution
 
+HTTP methods, health checks and fallbacks share the same private handler
+adapter. The [request path](ARCHITECTURE.md#request-path) retains extractor
+limits, policy checks, per-request cancellation and managed byte ownership.
+The [E2 follow-up](../ROADMAP.md#http-dispatch-after-pr-51) tracks the remaining
+transfer allocation gap.
+
+Byte uploads combine the frame limiter and byte window in one native body.
+Downloads keep the quota adapter inside the existing response owner.
+WebSocket reads register their own wake signal so unrelated queue activity
+can leave a pending socket read asleep. See [E2 ownership](E2-BYTE-STREAMS.md).
+
 The [Q1 follow-up](../ROADMAP.md#q1-and-e2-after-pr-50) shares application
 cleanup across shutdown and drop. Validated empty resource graphs skip the
 startup worker. Linux benchmark snapshots split executable RSS by server
@@ -27,12 +38,14 @@ textual SSE and native gRPC retain their representations.
 
 ## E2 managed byte and live data
 
-The default-disabled `byte-streams` feature exposes `ByteUpload` / `ByteDownload`,
+The default-disabled `byte-streams` feature exposes `ByteUpload`,
+`Api::route_upload` for synchronous slice consumers, `ByteDownload`,
 known/unknown length, directional total/chunk/buffer limits and shared
 issuer-qualified tenant/global admission. Upload and download retain independent
 semaphores in a single shared window. A retained slice holds byte capacity
 until the last view drops, independently of the request slot. With `websocket` it adds explicit
-opaque binary messages and connection/global/tenant byte limits. Discovery,
+opaque binary messages, unchanged same-connection forwarding and
+connection/global/tenant byte limits. Discovery,
 OpenAPI binary metadata, bounded CLI fixtures and the real authorized Rust
 HTTP/1.1, HTTP/2 and WS reference client are implemented. Configuration rejects
 cache/idempotency and incompatible schema combinations rather than collecting
@@ -220,7 +233,7 @@ dependency pins and CLI report v1 are unchanged. Execution is recorded in
 
 ## Runtime cost follow-up after PR #34 (ADR 0029)
 
-The Tower request coordinator limits inbound HTTP frames at dispatch, including
+The Tower request coordinator limits inbound HTTP frames before extraction, including
 native consumers that bypass buffered extractors. The optional `byte-streams`
 API shares the same `http-body-util` dependency already used by Axum.
 Private immutable application state and verified principals share their payload;
@@ -387,7 +400,7 @@ The measured 7.43% infrastructure-code reduction at that checkpoint did not meet
 | Rate limiting | Partial | Optional global ingress/profile/endpoint/principal fixed-lifetime quotas; bounded Moka/Redis coordination, 429/no-store/Retry-After, fail-closed capacity/outage | Conservative full-window retry hint; no sliding fairness, automatic refunds, proxy identity or production stress proof |
 | Idempotency | Partial | Optional scoped atomic claim, SHA-256 fingerprint, bounded 2xx replay TTL, persistent uncertain outcomes, fenced reconciliation and Once-only resilience | Local restart/Redis state loss not durable business transactions; no automatic uncertain-claim expiry/takeover or exactly-once guarantee |
 | Pagination / filtering / sorting | Implemented bounded slice | Compatible offset helpers; typed bounded cursors with scope/version/order, unique final sort field, strict overfetch progress and typed filter validators (ADR 0015) | Application owns SQL, authorization, collation, comparator correctness and snapshot isolation; unsigned cursors are not trusted identity |
-| Observability | Partial | Bounded request/dependency catalogs, counters/active/outcomes/errors, histograms and cumulative P50/P95/P99 upper-bound estimates; SQL acquisition/transaction/pool, CacheAside hit/miss/store/invalidation, resilience attempts/state and finite traffic observations; optional Prometheus and OTel API instruments, shared OperationContext W3C context and explicit native span helper (ADR 0013) | No metrics server/global provider/exporter worker; raw-driver calls require explicit instrumentation; no exact rolling percentiles, CPU/RAM collector or performance claim |
+| Observability | Partial | Managed request projections via [FromScope](AGENT-GUIDE.md#managed-request-data), bounded request/dependency catalogs, counters/active/outcomes/errors, histograms and cumulative P50/P95/P99 upper-bound estimates; SQL acquisition/transaction/pool, CacheAside hit/miss/store/invalidation, resilience attempts/state and finite traffic observations; optional Prometheus and OTel API instruments, shared OperationContext W3C context and explicit native span helper (ADR 0013) | No metrics server/global provider/exporter worker; raw-driver calls require explicit instrumentation; no exact rolling percentiles, CPU/RAM collector or performance claim |
 | Audit trail | Partial | Verified-principal actor factory preserving issuer/tenant boundaries, bounded vocabulary, default redaction/trace, v1 record/persistence contract, sink-free or trail-policy preparation (ADR 0020), fail-fast delivery and existing deadline/lifecycle ownership | Preparation is not delivery/durability; app persists inside its business transaction; retention, isolation and integrity remain app-owned; no default store, queue or retries |
 | Discovery / agent workflow | Implemented bounded slice | Versioned `Api::inventory` and `discover --json`: resources, actual compiled features, resolved policies, headers/OpenAPI schemas, typed jobs, outbox definitions, optional static plugins and runner fixtures; actionable check/doctor diagnostics | Static metadata is not health/coverage evidence; no runtime credentials or concrete test payloads; see ADRs 0021/0024/0028 |
 | Embedded CLI / reports | Partial | `contract snapshot/breaking/sdk`, `discover/routes/check/doctor/health/openapi/call/trace/test/serve/migrate`, optional `jobs list/test/status` and `outbox list/status`; additive v1 envelopes, stable exits, phase evidence; skipped/empty/unprobed outcomes stay incomplete | Business-rule correctness is not implied by status/schema checks; saved job status is explicitly non-live; outbox status reads a bounded persisted snapshot without activating dispatch |

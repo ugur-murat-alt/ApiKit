@@ -452,3 +452,66 @@ async fn schema_validation_preserves_streaming_and_checks_problem_envelopes() {
     drop(body);
     running.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn upload_frame_limit_applies_when_the_application_ceiling_is_smaller() {
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let running = app()
+        .config(Config {
+            max_body_bytes: 5,
+            ..Config::default()
+        })
+        .route(
+            Endpoint::new(HttpMethod::Post, "/limited", Access::Public, 204)
+                .contract(Contract::default().request_bytes(ByteStreamContract::new(12, 4, 8))),
+            {
+                let calls = calls.clone();
+                move |mut body: Body| {
+                    calls.fetch_add(1, Ordering::SeqCst);
+                    async move {
+                        // Release each frame before requesting more window capacity.
+                        while let Some(frame) =
+                            poll_fn(|cx| Pin::new(&mut body).poll_frame(cx)).await
+                        {
+                            if frame.is_err() {
+                                return StatusCode::PAYLOAD_TOO_LARGE;
+                            }
+                        }
+                        StatusCode::NO_CONTENT
+                    }
+                }
+            },
+        )
+        .build()
+        .await
+        .unwrap();
+    for (declared, chunks, expected) in [
+        (
+            Some("6"),
+            &[b"abc" as &[u8], b"def"][..],
+            StatusCode::PAYLOAD_TOO_LARGE,
+        ),
+        (
+            None,
+            &[b"abc" as &[u8], b"def"][..],
+            StatusCode::PAYLOAD_TOO_LARGE,
+        ),
+        (None, &[b"abc" as &[u8], b"de"][..], StatusCode::NO_CONTENT),
+    ] {
+        let mut builder = Request::builder()
+            .method("POST")
+            .uri("/limited")
+            .header("content-type", "application/octet-stream");
+        if let Some(length) = declared {
+            builder = builder.header("content-length", length);
+        }
+        let response = running
+            .router()
+            .oneshot(builder.body(fragments(chunks)).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), expected);
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    running.shutdown().await.unwrap();
+}

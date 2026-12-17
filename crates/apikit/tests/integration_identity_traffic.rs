@@ -42,8 +42,8 @@ use apikit::{
         CacheBackend, CoordinationBackend, HttpCacheRule, IdempotencyRule, IdempotencyScope,
         KeyScope, RateRule, TrafficConfig, TrafficPolicy, TrustedScope,
     },
-    Access, Api, ApiError, ApiResult, AppError, Authorizer, Config, Endpoint, HttpMethod,
-    RequestCancellation, RequestContext, SecurityScheme, TraceContext,
+    Access, Api, ApiError, ApiResult, AppError, Authorizer, Config, Endpoint, FromScope,
+    HttpMethod, RequestCancellation, RequestContext, SecurityScheme, TraceContext,
 };
 use async_trait::async_trait;
 use std::{
@@ -786,9 +786,9 @@ async fn auth_traffic_and_handler_share_the_parent_deadline_and_keep_unknown_cla
             {
                 let effects = effects.clone();
                 let handler_context = handler_context.clone();
-                move |Extension(context): Extension<RequestContext>,
-                      Extension(cancellation): Extension<RequestCancellation>,
-                      Extension(operation): Extension<OperationContext>| {
+                move |FromScope(context): FromScope<RequestContext>,
+                      FromScope(cancellation): FromScope<RequestCancellation>,
+                      FromScope(operation): FromScope<OperationContext>| {
                     let effects = effects.clone();
                     let handler_context = handler_context.clone();
                     async move {
@@ -957,8 +957,8 @@ async fn verified_audit_actor_keeps_redaction_trace_and_original_operation_conte
         .route(protected(HttpMethod::Get, "/audited"), {
             let audit = audit.clone();
             move |Extension(principal): Extension<PrincipalContext>,
-                  Extension(trace): Extension<TraceContext>,
-                  Extension(operation): Extension<OperationContext>| {
+                  FromScope(trace): FromScope<TraceContext>,
+                  FromScope(operation): FromScope<OperationContext>| {
                 let audit = audit.clone();
                 async move {
                     assert_eq!(principal.tenant().unwrap().as_str(), "tenant-a");

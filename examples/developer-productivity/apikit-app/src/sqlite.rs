@@ -1,9 +1,6 @@
 //! Public routes exist only inside the owned disposable acceptance fixture.
 use apikit::{
-    axum::{
-        extract::{Extension, Query},
-        http::StatusCode,
-    },
+    axum::{extract::Query, http::StatusCode},
     core::OperationContext,
     integrations::sql::{sqlx, Sqlite},
     prelude::*,
@@ -53,7 +50,7 @@ fn failure(error: Failure) -> ApiError {
     operation_id = "createItem", summary = "Create a fixture item")]
 async fn create(
     State(state): State<AppState>,
-    Extension(operation): Extension<OperationContext>,
+    FromScope(operation): FromScope<OperationContext>,
     Json(input): Json<Input>,
 ) -> ApiResult<(StatusCode, Json<Item>)> {
     let pool = state.require(&DATABASE)?;
@@ -65,7 +62,7 @@ async fn create(
     operation_id = "readItem", summary = "Read a fixture item")]
 async fn read(
     State(state): State<AppState>,
-    Extension(operation): Extension<OperationContext>,
+    FromScope(operation): FromScope<OperationContext>,
     Path(id): Path<i64>,
 ) -> ApiResult<Json<Item>> {
     let pool = state.require(&DATABASE)?;
@@ -80,7 +77,7 @@ async fn read(
     operation_id = "listItems", summary = "List a bounded fixture page")]
 async fn list(
     State(state): State<AppState>,
-    Extension(operation): Extension<OperationContext>,
+    FromScope(operation): FromScope<OperationContext>,
     Query(page): Query<Page>,
 ) -> ApiResult<Json<Vec<Item>>> {
     let pool = state.require(&DATABASE)?;
@@ -95,7 +92,7 @@ async fn list(
     operation_id = "updateItem", summary = "Update a fixture item")]
 async fn update(
     State(state): State<AppState>,
-    Extension(operation): Extension<OperationContext>,
+    FromScope(operation): FromScope<OperationContext>,
     Path(id): Path<i64>,
     Json(input): Json<Input>,
 ) -> ApiResult<Json<Item>> {
@@ -111,7 +108,7 @@ async fn update(
     operation_id = "deleteItem", summary = "Delete a fixture item")]
 async fn delete(
     State(state): State<AppState>,
-    Extension(operation): Extension<OperationContext>,
+    FromScope(operation): FromScope<OperationContext>,
     Path(id): Path<i64>,
 ) -> ApiResult<StatusCode> {
     let pool = state.require(&DATABASE)?;

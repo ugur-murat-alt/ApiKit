@@ -5,7 +5,7 @@ use serde::Serialize;
 use std::{
     any::{Any, TypeId},
     borrow::Cow,
-    collections::{BTreeMap, BTreeSet},
+    collections::{HashMap, HashSet},
     future::Future,
     marker::PhantomData,
     panic::AssertUnwindSafe,
@@ -20,7 +20,9 @@ use tokio::{sync::oneshot, time::Instant};
 use tokio_util::sync::CancellationToken;
 
 type Handle = Arc<dyn Any + Send + Sync>;
-type States = Arc<Mutex<BTreeMap<String, ResourceSnapshot>>>;
+// Membership never changes after validation. Keep snapshots in name order
+// so a transition needs neither a second copy of the key nor a map node.
+type States = Arc<Mutex<Vec<ResourceSnapshot>>>;
 
 /// A typed name in the existing resource registry, not a handle or owner.
 /// Static keys can be constants; dynamic names remain explicit via `named`.
@@ -82,7 +84,7 @@ impl<T: Send + Sync + 'static> ResourceKey<T> {
 /// Immutable snapshot. Names permit multiple instances of the same concrete type.
 #[derive(Clone, Default)]
 pub struct Registry {
-    handles: BTreeMap<String, Handle>,
+    handles: HashMap<String, Handle>,
 }
 
 impl Registry {
@@ -179,11 +181,9 @@ pub struct ResourceSnapshot {
 }
 
 fn transition(states: &States, name: &str, state: LifecycleState, reason: Option<LifecycleReason>) {
-    if let Some(snapshot) = states
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get_mut(name)
-    {
+    let mut states = states.lock().unwrap_or_else(|e| e.into_inner());
+    if let Ok(index) = states.binary_search_by(|snapshot| snapshot.name.as_str().cmp(name)) {
+        let snapshot = &mut states[index];
         // A cancelled probe/recovery may only get polled after shutdown's
         // deadline. Such late observations must never revive stopped state.
         if matches!(
@@ -205,12 +205,7 @@ fn transition(states: &States, name: &str, state: LifecycleState, reason: Option
 }
 
 fn snapshots(states: &States) -> Vec<ResourceSnapshot> {
-    states
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .values()
-        .cloned()
-        .collect()
+    states.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
@@ -854,7 +849,7 @@ impl ResourceGraph {
                 "invalid global timeout".into(),
             ));
         }
-        let mut index = BTreeMap::new();
+        let mut index = HashMap::with_capacity(self.specs.len());
         for spec in &self.specs {
             if spec.name.trim().is_empty()
                 || !valid_timeout(spec.start_timeout)
@@ -874,7 +869,7 @@ impl ResourceGraph {
                     "automatic recovery requires a valid policy and recovery timeout".into(),
                 ));
             }
-            if index.insert(spec.name.clone(), spec).is_some() {
+            if index.insert(spec.name.as_str(), spec).is_some() {
                 return Err(LifecycleError::InvalidGraph(format!(
                     "duplicate resource: {}",
                     spec.name
@@ -883,7 +878,7 @@ impl ResourceGraph {
         }
         for spec in &self.specs {
             for dependency in &spec.dependencies {
-                if !index.contains_key(dependency) {
+                if !index.contains_key(dependency.as_str()) {
                     return Err(LifecycleError::InvalidGraph(format!(
                         "{} depends on unknown {}",
                         spec.name, dependency
@@ -892,7 +887,7 @@ impl ResourceGraph {
             }
             for (name, expected) in &spec.typed_dependencies {
                 if index
-                    .get(name)
+                    .get(name.as_str())
                     .is_none_or(|dependency| dependency.handle_type != *expected)
                 {
                     return Err(LifecycleError::InvalidGraph(format!(
@@ -902,15 +897,22 @@ impl ResourceGraph {
                 }
             }
         }
-        let mut done = BTreeSet::new();
-        let mut order = Vec::with_capacity(index.len());
-        while order.len() < index.len() {
-            let Some((name, _)) = index.iter().find(|(name, spec)| {
-                !done.contains(*name) && spec.dependencies.iter().all(|dep| done.contains(dep))
+        // The hash index is lookup-only. Inspection always picks the
+        // lexically first ready name, including newly unblocked nodes.
+        let mut pending: Vec<_> = self.specs.iter().collect();
+        pending.sort_unstable_by(|a, b| b.name.cmp(&a.name));
+        let mut done = HashSet::with_capacity(pending.len());
+        let mut order = Vec::with_capacity(pending.len());
+        while !pending.is_empty() {
+            let Some(next) = pending.iter().rposition(|spec| {
+                spec.dependencies
+                    .iter()
+                    .all(|dep| done.contains(dep.as_str()))
             }) else {
                 return Err(LifecycleError::InvalidGraph("dependency cycle".into()));
             };
-            done.insert(name.clone());
+            let name = &pending.remove(next).name;
+            done.insert(name.as_str());
             order.push(name.clone());
         }
         Ok(order)
@@ -987,33 +989,27 @@ impl ResourceGraph {
         deadline: Instant,
         cancellation: CancellationToken,
     ) -> Result<RunningResources, LifecycleError> {
+        // Reuse the owned spec vector. Reverse sorting puts the smallest
+        // independent names at the tail, so ordinary waves pop in O(1) per spec.
+        let mut pending = self.specs;
+        pending.sort_unstable_by(|a, b| b.name.cmp(&a.name));
         let mut running = RunningResources {
             shutdown_timeout: self.shutdown_timeout,
             ..RunningResources::default()
         };
-        for spec in &self.specs {
-            running
-                .states
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .insert(
-                    spec.name.clone(),
-                    ResourceSnapshot {
-                        name: spec.name.clone(),
-                        required: spec.required,
-                        state: LifecycleState::Registered,
-                        previous: None,
-                        reason: None,
-                        transitions: 0,
-                    },
-                );
-        }
-        let mut pending: BTreeMap<_, _> = self
-            .specs
-            .into_iter()
-            .map(|s| (s.name.clone(), s))
+        *running.states.lock().unwrap_or_else(|e| e.into_inner()) = pending
+            .iter()
+            .rev()
+            .map(|spec| ResourceSnapshot {
+                name: spec.name.clone(),
+                required: spec.required,
+                state: LifecycleState::Registered,
+                previous: None,
+                reason: None,
+                transitions: 0,
+            })
             .collect();
-        let mut done = BTreeSet::new();
+        let mut done = HashSet::with_capacity(pending.len());
         loop {
             if cancellation.is_cancelled() {
                 return Err(LifecycleError::StartupCancelled {
@@ -1028,15 +1024,19 @@ impl ResourceGraph {
             if pending.is_empty() {
                 return Ok(running);
             }
+            // Collect indices before starting any sibling. Removing in
+            // descending index order leaves every remaining index valid.
             let wave: Vec<_> = pending
                 .iter()
+                .enumerate()
+                .rev()
                 .filter(|(_, spec)| spec.dependencies.iter().all(|dep| done.contains(dep)))
                 .take(self.parallelism)
-                .map(|(name, _)| name.clone())
+                .map(|(index, _)| index)
                 .collect();
             let mut jobs = Vec::with_capacity(wave.len());
-            for name in wave {
-                let spec = pending.remove(&name).expect("validated graph");
+            for index in wave {
+                let spec = pending.remove(index);
                 let dependencies = Registry {
                     handles: spec
                         .dependencies
@@ -1050,7 +1050,7 @@ impl ResourceGraph {
                         })
                         .collect(),
                 };
-                transition(&running.states, &name, LifecycleState::Starting, None);
+                transition(&running.states, &spec.name, LifecycleState::Starting, None);
                 let cancellation = cancellation.clone();
                 jobs.push(async move {
                     let result = if spec
@@ -1193,7 +1193,7 @@ impl Default for RunningResources {
             health_gate: Arc::new(tokio::sync::Semaphore::new(1)),
             supervision: Arc::new(HealthSupervision::default()),
             closing: CancellationToken::new(),
-            states: Arc::new(Mutex::new(BTreeMap::new())),
+            states: Arc::new(Mutex::new(Vec::new())),
             shutdown_timeout: Duration::from_secs(30),
         }
     }
@@ -1440,7 +1440,7 @@ impl HealthView {
     }
 
     async fn probe_owned(&self, global: Option<Instant>) -> Option<Vec<HealthReport>> {
-        let mut observed = BTreeMap::new();
+        let mut observed = HashMap::with_capacity(self.reports.len());
         for chunk in self.started.chunks(4) {
             let jobs = chunk.iter().map(|resource| async move {
                 let deadline = match global {
@@ -1474,7 +1474,7 @@ impl HealthView {
                         Some(failure.reason()),
                     ),
                 };
-                (resource.name.clone(), (status, reason))
+                (resource.name.as_str(), (status, reason))
             });
             observed.extend(join_all(jobs).await);
             if self.closing.is_cancelled() {
@@ -1484,14 +1484,13 @@ impl HealthView {
         let mut reports = Vec::with_capacity(self.reports.len());
         for report in self.reports.iter() {
             let (mut status, mut reason) = match report.status {
-                ResourceStatus::Ready => observed[&report.name],
+                ResourceStatus::Ready => observed[report.name.as_str()],
                 ResourceStatus::Failed => {
-                    let reason = self
-                        .states
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .get(&report.name)
-                        .and_then(|snapshot| snapshot.reason);
+                    let states = self.states.lock().unwrap_or_else(|e| e.into_inner());
+                    let reason = states
+                        .binary_search_by(|snapshot| snapshot.name.cmp(&report.name))
+                        .ok()
+                        .and_then(|index| states[index].reason);
                     (ProbeStatus::StartupFailed, reason)
                 }
                 ResourceStatus::DependencyUnavailable => (
@@ -1517,7 +1516,7 @@ impl HealthView {
                 }
                 if resource.dependencies.iter().any(|dep| {
                     !matches!(
-                        observed.get(dep),
+                        observed.get(dep.as_str()),
                         Some((ProbeStatus::Healthy | ProbeStatus::Unprobed, _))
                     )
                 }) {
@@ -1532,7 +1531,7 @@ impl HealthView {
                 ProbeStatus::DependencyUnavailable => LifecycleState::DependencyUnavailable,
             };
             transition(&self.states, &report.name, state, reason);
-            observed.insert(report.name.clone(), (status, reason));
+            observed.insert(report.name.as_str(), (status, reason));
             reports.push(HealthReport {
                 name: report.name.clone(),
                 required: report.required,
@@ -1771,6 +1770,38 @@ mod tests {
             },
         )
     }
+    #[tokio::test]
+    async fn inspection_and_parallel_waves_preserve_their_distinct_stable_orders() {
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let mut graph = ResourceGraph::default();
+        graph.set_parallelism(2);
+        graph.add(spec("d", &log, false));
+        graph.add(spec("a", &log, false).depends_on("b"));
+        graph.add(spec("c", &log, false).depends_on("d"));
+        graph.add(spec("b", &log, false));
+        assert_eq!(graph.order().unwrap(), ["b", "a", "d", "c"]);
+        let running = graph.start().await.unwrap();
+        assert_eq!(
+            running
+                .reports()
+                .iter()
+                .map(|r| r.name.as_str())
+                .collect::<Vec<_>>(),
+            ["b", "d", "a", "c"]
+        );
+        let states = running.states();
+        assert_eq!(
+            states.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
+            ["a", "b", "c", "d"]
+        );
+        assert!(states.iter().all(|r| r.state == LifecycleState::Ready));
+        assert!(running.shutdown().await.is_empty());
+        assert_eq!(
+            &log.lock().unwrap()[4..],
+            ["stop:c", "stop:a", "stop:d", "stop:b"]
+        );
+    }
+
     #[tokio::test]
     async fn starts_dependencies_and_stops_in_reverse() {
         let log = Arc::new(Mutex::new(Vec::new()));

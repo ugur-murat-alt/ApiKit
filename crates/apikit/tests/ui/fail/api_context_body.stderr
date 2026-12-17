@@ -16,10 +16,10 @@ help: the trait `FromRequestParts<apikit::AppState>` is not implemented for `Bod
              `AuthenticatedRequest` implements `FromRequestParts<S>`
              `ConnectInfo<T>` implements `FromRequestParts<S>`
              `Extension<T>` implements `FromRequestParts<S>`
-             `HeaderMap` implements `FromRequestParts<S>`
-             `MatchedPath` implements `FromRequestParts<S>`
-             `Method` implements `FromRequestParts<S>`
-             `OptionalRequestHeader<H>` implements `FromRequestParts<S>`
+             `FromScope<OperationContext>` implements `FromRequestParts<S>`
+             `FromScope<RequestCancellation>` implements `FromRequestParts<S>`
+             `FromScope<RequestContext>` implements `FromRequestParts<S>`
+             `FromScope<TraceContext>` implements `FromRequestParts<S>`
            and $N others
 note: required by a bound in `__apikit_context_parts`
   --> tests/ui/fail/api_context_body.rs:9:1

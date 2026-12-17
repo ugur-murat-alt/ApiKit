@@ -337,6 +337,7 @@ fn take_api_context(arg: &mut syn::PatType, access: &str) -> syn::Result<bool> {
                     | "Multipart"
                     | "State"
                     | "Extension"
+                    | "FromScope"
                     | "AuthenticatedRequest"
                     | "AuthenticatedContext"
             )
@@ -512,7 +513,7 @@ fn expand_endpoint(options: Options, mut func: ItemFn) -> syn::Result<Tokens> {
                     return Err(Error::new_spanned(ty, "duplicate query extractor"));
                 }
             }
-            Some("State" | "Extension") => {
+            Some("State" | "Extension" | "FromScope") => {
                 one_arg(ty)?;
             }
             // Managed context contains no wire input or inferred authority.
