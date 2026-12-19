@@ -1,0 +1,54 @@
+{
+  "apikit-min": {
+    "package": "apikit-bench-managed",
+    "features": "none",
+    "revision": "a9559a6588117c9574c98d2c9c8bbc072ba6f130",
+    "product_worktree_dirty": false,
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5",
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+    "profile": "release; debug=1; default opt-level=3; no target-cpu override; no LTO override",
+    "binary_bytes": 29132136,
+    "binary_sha256": "c9eb68416aedc30db1e44ea3f864075670659fa0e793e7ed1a2bce9c8fc51ca6",
+    "lock_sha256": "45d0515f01a036d9e1334627e990c3230fc3056f6ed86215f4b23ccd642715a0",
+    "harness_sha256": "577593444f1225750dee1503317c2c8251c135dd4737daa843a8a1c0560cab36"
+  },
+  "raw-min": {
+    "package": "apikit-bench-raw",
+    "features": "none",
+    "revision": "a9559a6588117c9574c98d2c9c8bbc072ba6f130",
+    "product_worktree_dirty": false,
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5",
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+    "profile": "release; debug=1; default opt-level=3; no target-cpu override; no LTO override",
+    "binary_bytes": 17865888,
+    "binary_sha256": "9d4d8f176cae911e292b22a24295f5fdca56ba2f6ba73dfb2aced1a2fddfb2dd",
+    "lock_sha256": "45d0515f01a036d9e1334627e990c3230fc3056f6ed86215f4b23ccd642715a0",
+    "harness_sha256": "50e9bb6013c800dfac38154365c9a023d4efa7dc3026dbc110890c7cf1653120"
+  },
+  "apikit-active": {
+    "package": "apikit-bench-managed",
+    "features": "auth-api-key,cache-memory,sqlite,schema-validation",
+    "revision": "a9559a6588117c9574c98d2c9c8bbc072ba6f130",
+    "product_worktree_dirty": false,
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5",
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+    "profile": "release; debug=1; default opt-level=3; no target-cpu override; no LTO override",
+    "binary_bytes": 121718128,
+    "binary_sha256": "0cd0ac68e6ae5915b541f040bc97a9ac6a52d81fc91660562dafd22e041e9d8b",
+    "lock_sha256": "45d0515f01a036d9e1334627e990c3230fc3056f6ed86215f4b23ccd642715a0",
+    "harness_sha256": "577593444f1225750dee1503317c2c8251c135dd4737daa843a8a1c0560cab36"
+  },
+  "raw-active": {
+    "package": "apikit-bench-raw",
+    "features": "auth-api-key,cache-memory,sqlite,schema-validation",
+    "revision": "a9559a6588117c9574c98d2c9c8bbc072ba6f130",
+    "product_worktree_dirty": false,
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5",
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+    "profile": "release; debug=1; default opt-level=3; no target-cpu override; no LTO override",
+    "binary_bytes": 107577648,
+    "binary_sha256": "d7b41739264fb3e32c59c6cc3eaccfd7b8fd51781b559ad5d474bc7e7697e4c5",
+    "lock_sha256": "45d0515f01a036d9e1334627e990c3230fc3056f6ed86215f4b23ccd642715a0",
+    "harness_sha256": "50e9bb6013c800dfac38154365c9a023d4efa7dc3026dbc110890c7cf1653120"
+  }
+}

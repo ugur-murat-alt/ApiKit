@@ -1,0 +1,1398 @@
+######## analyze.py results.json apikit-min raw-min
+apikit-min: binary 29132136 bytes, exec segment 1587 KiB, active=False
+raw-min: binary 17865888 bytes, exec segment 1051 KiB, active=False
+
+== listen
+own_exec_rss: apikit-min median 1528 (all [1528.0, 1528.0, 1528.0, 1528.0, 1528.0, 1592.0]) | raw-min median 1034 (all [1016.0, 1028.0, 1032.0, 1036.0, 1040.0, 1056.0]) | diff +494
+own_rss: apikit-min median 1928 (all [1928.0, 1928.0, 1928.0, 1928.0, 1928.0, 1996.0]) | raw-min median 1414 (all [1372.0, 1400.0, 1412.0, 1416.0, 1424.0, 1440.0]) | diff +514
+own_exec_referenced: apikit-min median 1528 (all [1528.0, 1528.0, 1528.0, 1528.0, 1528.0, 1592.0]) | raw-min median 1034 (all [1016.0, 1028.0, 1032.0, 1036.0, 1040.0, 1056.0]) | diff +494
+-- by_section (diff, key, apikit-min, raw-min); sum diff +510.0
+     +494.2  .text                                      1523.0   1028.9
+      -54.2  .gcc_except_table                            42.0     96.2
+      +26.9  .rela.dyn                                   104.6     77.7
+      +20.8  .rodata                                     123.0    102.2
+      +13.5  .data.rel.ro                                 59.3     45.9
+      +11.3  .eh_frame_hdr                                36.0     24.7
+       -4.9  .eh_frame                                     9.1     13.9
+       +1.8  .got                                          8.7      6.9
+       +1.6  .relro_padding                                2.2      0.6
+       -1.3  (between sections)                           10.9     12.1
+       +0.1  .data                                         3.2      3.1
+       +0.1  .dynsym                                       2.4      2.3
+-- exec_origin (diff, key, apikit-min, raw-min); sum diff +494.0
+     +176.2  apikit-defined                              176.2      0.0
+     +153.5  apikit-instantiated:core                    153.5      0.0
+      +50.3  other:core                                  331.0    280.7
+      -35.1  other:hyper                                  55.6     90.6
+      +29.0  other:http                                   75.4     46.4
+      +27.3  apikit-instantiated:tokio                    27.3      0.0
+      +25.7  apikit-instantiated:alloc                    25.7      0.0
+      -22.8  fixture                                      59.8     82.6
+      +21.5  other:alloc                                  66.3     44.8
+      +19.4  apikit-instantiated:axum                     19.4      0.0
+      -18.9  other:axum                                   30.2     49.1
+      +11.9  apikit-instantiated:hashbrown                11.9      0.0
+       +9.4  other:hashbrown                              25.0     15.5
+       +8.5  apikit-instantiated:futures_util              8.5      0.0
+       +8.0  other:rand_chacha                             8.0      0.0
+       +6.7  (no symbol)                                  27.8     21.0
+-- exec_crate (diff, key, apikit-min, raw-min); sum diff +494.0
+     +197.3  core                                        503.2    305.9
+     +128.1  apikit                                      128.1      0.0
+      +48.0  apikit_core                                  48.0      0.0
+      +47.2  alloc                                        91.9     44.8
+      +42.5  tokio                                       160.4    117.9
+      +35.2  http                                         81.6     46.4
+      -35.1  hyper                                        55.6     90.6
+      +21.3  hashbrown                                    36.9     15.5
+      -14.5  apikit_bench_raw                              0.0     14.5
+      -13.7  axum                                         57.3     71.0
+       +9.8  apikit_bench_managed                          9.8      0.0
+       +8.0  rand_chacha                                   8.0      0.0
+       +7.8  futures_util                                  8.8      1.0
+       +6.7  (no symbol)                                  27.8     21.0
+       +6.0  tracing                                       7.4      1.4
+       +4.4  mime                                          5.4      1.0
+       -4.3  memchr                                        0.9      5.2
+       -4.0  http_body_util                                6.0     10.1
+-- exec_module (diff, key, apikit-min, raw-min); sum diff +494.0
+     +197.3  core                                        503.2    305.9
+      +53.7  apikit::app                                  53.7      0.0
+      +47.2  alloc                                        91.9     44.8
+      +35.2  http                                         81.6     46.4
+      -35.0  hyper::proto                                 41.5     76.6
+      +28.5  apikit_core::resource                        28.5      0.0
+      +27.9  apikit::contract                             27.9      0.0
+      +26.5  tokio::runtime                              121.7     95.2
+      +25.3  apikit::request                              25.3      0.0
+      +21.3  hashbrown                                    36.9     15.5
+      -14.5  apikit_bench_raw                              0.0     14.5
+       +9.8  apikit_bench_managed                          9.8      0.0
+       +8.0  rand_chacha                                   8.0      0.0
+       +7.8  futures_util                                  8.8      1.0
+       -6.9  axum::middleware                              0.0      6.9
+       +6.8  apikit_core::trace_context                    6.8      0.0
+       +6.7  (no symbol)                                  27.8     21.0
+       +6.0  tracing                                       7.4      1.4
+       +5.9  tokio::sync                                  15.2      9.3
+       +5.2  apikit::error                                 5.2      0.0
+       +5.1  apikit::cors                                  5.1      0.0
+       +4.9  apikit_core::operation                        4.9      0.0
+       +4.9  tokio::util                                   7.0      2.1
+       +4.4  mime                                          5.4      1.0
+       -4.3  memchr                                        0.9      5.2
+       -4.3  serde_json::error                             0.3      4.6
+       -4.0  http_body_util                                6.0     10.1
+       -3.9  axum::routing                                37.2     41.1
+       +3.8  tokio::task                                   6.8      2.9
+       +3.7  apikit_core::metrics                          3.7      0.0
+
+== first
+own_exec_rss: apikit-min median 1592 (all [1592.0, 1592.0, 1592.0, 1592.0, 1592.0, 1592.0]) | raw-min median 1056 (all [1056.0, 1056.0, 1056.0, 1056.0, 1056.0, 1056.0]) | diff +536
+own_rss: apikit-min median 1992 (all [1992.0, 1992.0, 1992.0, 1992.0, 1992.0, 1996.0]) | raw-min median 1440 (all [1392.0, 1440.0, 1440.0, 1440.0, 1440.0, 1440.0]) | diff +552
+own_exec_referenced: apikit-min median 1592 (all [1592.0, 1592.0, 1592.0, 1592.0, 1592.0, 1592.0]) | raw-min median 1056 (all [1056.0, 1056.0, 1056.0, 1056.0, 1056.0, 1056.0]) | diff +536
+-- by_section (diff, key, apikit-min, raw-min); sum diff +552.0
+     +536.2  .text                                      1587.0   1050.9
+      -54.2  .gcc_except_table                            42.0     96.2
+      +26.9  .rela.dyn                                   104.6     77.7
+      +20.8  .rodata                                     123.0    102.2
+      +13.5  .data.rel.ro                                 59.3     45.9
+      +11.3  .eh_frame_hdr                                36.0     24.7
+       -4.9  .eh_frame                                     9.1     13.9
+       +1.8  .got                                          8.7      6.9
+       +1.6  .relro_padding                                2.2      0.6
+       -1.3  (between sections)                           10.9     12.1
+       +0.1  .data                                         3.2      3.1
+       +0.1  .dynsym                                       2.4      2.3
+-- exec_origin (diff, key, apikit-min, raw-min); sum diff +536.0
+     +176.2  apikit-defined                              176.2      0.0
+     +153.5  apikit-instantiated:core                    153.5      0.0
+      +58.1  other:core                                  339.0    281.0
+      +27.3  apikit-instantiated:tokio                    27.3      0.0
+      +25.7  apikit-instantiated:alloc                    25.7      0.0
+      -22.8  fixture                                      59.8     82.6
+      +21.8  other:alloc                                  67.1     45.3
+      +19.4  apikit-instantiated:axum                     19.4      0.0
+      -18.9  other:axum                                   30.2     49.1
+      +14.2  other:http                                   75.9     61.7
+      +11.9  apikit-instantiated:hashbrown                11.9      0.0
+       +8.5  apikit-instantiated:futures_util              8.5      0.0
+       +8.1  other:hashbrown                              25.0     16.9
+       +8.0  other:rand_chacha                             8.0      0.0
+       +7.9  other:serde_json                             29.2     21.3
+       +7.4  (no symbol)                                  28.6     21.2
+-- exec_crate (diff, key, apikit-min, raw-min); sum diff +536.0
+     +205.1  core                                        511.3    306.2
+     +128.1  apikit                                      128.1      0.0
+      +48.0  apikit_core                                  48.0      0.0
+      +47.5  alloc                                        92.8     45.3
+      +43.0  tokio                                       161.0    117.9
+      +20.4  http                                         82.1     61.7
+      +20.0  hashbrown                                    36.9     16.9
+      -14.5  apikit_bench_raw                              0.0     14.5
+      -13.7  axum                                         57.3     71.0
+       +9.8  apikit_bench_managed                          9.8      0.0
+       +8.0  rand_chacha                                   8.0      0.0
+       +7.9  serde_json                                   29.5     21.6
+       +7.8  futures_util                                  8.8      1.0
+       +7.4  (no symbol)                                  28.6     21.2
+       +6.0  tracing                                       7.4      1.4
+       +4.6  ?                                            13.0      8.4
+       -4.1  http_body_util                                6.0     10.1
+       -3.5  bytes                                        10.7     14.3
+-- exec_module (diff, key, apikit-min, raw-min); sum diff +536.0
+     +205.1  core                                        511.3    306.2
+      +53.7  apikit::app                                  53.7      0.0
+      +47.5  alloc                                        92.8     45.3
+      +28.5  apikit_core::resource                        28.5      0.0
+      +27.9  apikit::contract                             27.9      0.0
+      +26.5  tokio::runtime                              121.7     95.2
+      +25.3  apikit::request                              25.3      0.0
+      +20.4  http                                         82.1     61.7
+      +20.0  hashbrown                                    36.9     16.9
+      -14.5  apikit_bench_raw                              0.0     14.5
+       +9.8  apikit_bench_managed                          9.8      0.0
+       +8.0  rand_chacha                                   8.0      0.0
+       +7.8  futures_util                                  8.8      1.0
+       +7.4  (no symbol)                                  28.6     21.2
+       -6.9  axum::middleware                              0.0      6.9
+       +6.8  apikit_core::trace_context                    6.8      0.0
+       +6.4  tokio::sync                                  15.7      9.3
+       +6.0  tracing                                       7.4      1.4
+       +5.2  apikit::error                                 5.2      0.0
+       +5.1  apikit::cors                                  5.1      0.0
+       +4.9  apikit_core::operation                        4.9      0.0
+       +4.9  tokio::util                                   7.0      2.1
+       +4.6  ?                                            13.0      8.4
+       +4.5  serde_json::value                             6.7      2.2
+       -4.1  http_body_util                                6.0     10.1
+       -3.9  axum::routing                                37.2     41.1
+       +3.8  tokio::task                                   6.8      2.9
+       +3.7  apikit_core::metrics                          3.7      0.0
+       -3.5  bytes                                        10.7     14.3
+       +3.1  apikit::endpoint                              3.1      0.0
+
+== load
+own_exec_rss: apikit-min median 1592 (all [1592.0, 1592.0, 1592.0, 1592.0, 1592.0, 1592.0]) | raw-min median 1056 (all [1056.0, 1056.0, 1056.0, 1056.0, 1056.0, 1056.0]) | diff +536
+own_rss: apikit-min median 1992 (all [1992.0, 1992.0, 1992.0, 1992.0, 1992.0, 1996.0]) | raw-min median 1440 (all [1392.0, 1440.0, 1440.0, 1440.0, 1440.0, 1440.0]) | diff +552
+own_exec_referenced: apikit-min median 780 (all [780.0, 780.0, 780.0, 780.0, 780.0, 784.0]) | raw-min median 638 (all [636.0, 636.0, 636.0, 640.0, 640.0, 640.0]) | diff +142
+-- by_section (diff, key, apikit-min, raw-min); sum diff +552.0
+     +536.2  .text                                      1587.0   1050.9
+      -54.2  .gcc_except_table                            42.0     96.2
+      +26.9  .rela.dyn                                   104.6     77.7
+      +20.8  .rodata                                     123.0    102.2
+      +13.5  .data.rel.ro                                 59.3     45.9
+      +11.3  .eh_frame_hdr                                36.0     24.7
+       -4.9  .eh_frame                                     9.1     13.9
+       +1.8  .got                                          8.7      6.9
+       +1.6  .relro_padding                                2.2      0.6
+       -1.3  (between sections)                           10.9     12.1
+       +0.1  .data                                         3.2      3.1
+       +0.1  .dynsym                                       2.4      2.3
+-- exec_origin (diff, key, apikit-min, raw-min); sum diff +536.0
+     +176.2  apikit-defined                              176.2      0.0
+     +153.5  apikit-instantiated:core                    153.5      0.0
+      +58.1  other:core                                  339.0    281.0
+      +27.3  apikit-instantiated:tokio                    27.3      0.0
+      +25.7  apikit-instantiated:alloc                    25.7      0.0
+      -22.8  fixture                                      59.8     82.6
+      +21.8  other:alloc                                  67.1     45.3
+      +19.4  apikit-instantiated:axum                     19.4      0.0
+      -18.9  other:axum                                   30.2     49.1
+      +14.2  other:http                                   75.9     61.7
+      +11.9  apikit-instantiated:hashbrown                11.9      0.0
+       +8.5  apikit-instantiated:futures_util              8.5      0.0
+       +8.1  other:hashbrown                              25.0     16.9
+       +8.0  other:rand_chacha                             8.0      0.0
+       +7.9  other:serde_json                             29.2     21.3
+       +7.4  (no symbol)                                  28.6     21.2
+-- exec_crate (diff, key, apikit-min, raw-min); sum diff +536.0
+     +205.1  core                                        511.3    306.2
+     +128.1  apikit                                      128.1      0.0
+      +48.0  apikit_core                                  48.0      0.0
+      +47.5  alloc                                        92.8     45.3
+      +43.0  tokio                                       161.0    117.9
+      +20.4  http                                         82.1     61.7
+      +20.0  hashbrown                                    36.9     16.9
+      -14.5  apikit_bench_raw                              0.0     14.5
+      -13.7  axum                                         57.3     71.0
+       +9.8  apikit_bench_managed                          9.8      0.0
+       +8.0  rand_chacha                                   8.0      0.0
+       +7.9  serde_json                                   29.5     21.6
+       +7.8  futures_util                                  8.8      1.0
+       +7.4  (no symbol)                                  28.6     21.2
+       +6.0  tracing                                       7.4      1.4
+       +4.6  ?                                            13.0      8.4
+       -4.1  http_body_util                                6.0     10.1
+       -3.5  bytes                                        10.7     14.3
+-- exec_module (diff, key, apikit-min, raw-min); sum diff +536.0
+     +205.1  core                                        511.3    306.2
+      +53.7  apikit::app                                  53.7      0.0
+      +47.5  alloc                                        92.8     45.3
+      +28.5  apikit_core::resource                        28.5      0.0
+      +27.9  apikit::contract                             27.9      0.0
+      +26.5  tokio::runtime                              121.7     95.2
+      +25.3  apikit::request                              25.3      0.0
+      +20.4  http                                         82.1     61.7
+      +20.0  hashbrown                                    36.9     16.9
+      -14.5  apikit_bench_raw                              0.0     14.5
+       +9.8  apikit_bench_managed                          9.8      0.0
+       +8.0  rand_chacha                                   8.0      0.0
+       +7.8  futures_util                                  8.8      1.0
+       +7.4  (no symbol)                                  28.6     21.2
+       -6.9  axum::middleware                              0.0      6.9
+       +6.8  apikit_core::trace_context                    6.8      0.0
+       +6.4  tokio::sync                                  15.7      9.3
+       +6.0  tracing                                       7.4      1.4
+       +5.2  apikit::error                                 5.2      0.0
+       +5.1  apikit::cors                                  5.1      0.0
+       +4.9  apikit_core::operation                        4.9      0.0
+       +4.9  tokio::util                                   7.0      2.1
+       +4.6  ?                                            13.0      8.4
+       +4.5  serde_json::value                             6.7      2.2
+       -4.1  http_body_util                                6.0     10.1
+       -3.9  axum::routing                                37.2     41.1
+       +3.8  tokio::task                                   6.8      2.9
+       +3.7  apikit_core::metrics                          3.7      0.0
+       -3.5  bytes                                        10.7     14.3
+       +3.1  apikit::endpoint                              3.1      0.0
+######## analyze.py results.json apikit-built raw-built
+apikit-built: binary 121718128 bytes, exec segment 9082 KiB, active=False
+raw-built: binary 107577648 bytes, exec segment 8260 KiB, active=False
+
+== listen
+own_exec_rss: apikit-built median 2334 (all [2132.0, 2292.0, 2332.0, 2336.0, 2388.0, 2444.0]) | raw-built median 2342 (all [2260.0, 2304.0, 2312.0, 2372.0, 2388.0, 2432.0]) | diff -8
+own_rss: apikit-built median 3732 (all [3536.0, 3672.0, 3724.0, 3740.0, 3792.0, 3900.0]) | raw-built median 3830 (all [3720.0, 3728.0, 3764.0, 3896.0, 3912.0, 3956.0]) | diff -98
+own_exec_referenced: apikit-built median 2334 (all [2132.0, 2292.0, 2332.0, 2336.0, 2388.0, 2444.0]) | raw-built median 2342 (all [2260.0, 2304.0, 2312.0, 2372.0, 2388.0, 2432.0]) | diff -8
+-- by_section (diff, key, apikit-built, raw-built); sum diff -64.0
+      -66.5  .gcc_except_table                            40.9    107.4
+      -38.0  .rodata                                     226.8    264.8
+      +30.8  .rela.dyn                                   629.0    598.2
+      +17.5  .data.rel.ro                                409.2    391.7
+      -10.5  .text                                      2327.0   2337.5
+       -2.4  .eh_frame_hdr                                75.2     77.6
+       +2.0  .got                                         18.2     16.2
+       +1.1  .relro_padding                                2.5      1.4
+       +0.9  .bss                                          1.0      0.1
+       +0.7  (between sections)                            9.1      8.4
+       +0.2  .data                                        21.4     21.2
+       +0.0  .tdata                                        0.4      0.3
+-- exec_origin (diff, key, apikit-built, raw-built); sum diff -33.0
+     -437.9  other:jsonschema                            100.0    537.9
+     +217.9  apikit-defined                              217.9      0.0
+     -134.9  fixture                                      60.7    195.6
+     +133.4  apikit-instantiated:core                    133.4      0.0
+      +38.4  other:tokio                                 173.8    135.3
+      -36.7  other:axum                                   30.5     67.2
+      +34.0  other:serde_json                             88.6     54.5
+      +28.7  apikit-instantiated:apikit_bench_managed     28.7      0.0
+      +26.1  apikit-instantiated:alloc                    26.1      0.0
+      +21.3  apikit-instantiated:tokio                    21.3      0.0
+      +18.1  apikit-instantiated:axum                     18.1      0.0
+      -17.8  other:hyper                                  50.1     67.8
+      +15.5  other:alloc                                  83.0     67.5
+      -12.8  other:parking_lot                             0.0     12.8
+      -12.4  other:std                                    83.2     95.6
+      +11.8  apikit-instantiated:hashbrown                11.8      0.0
+-- exec_crate (diff, key, apikit-built, raw-built); sum diff -32.1
+     -437.9  jsonschema                                  100.0    537.9
+     +168.2  apikit                                      168.2      0.0
+     +122.4  core                                        665.1    542.7
+      -76.4  axum                                         56.3    132.7
+      -72.3  apikit_bench_raw                              0.0     72.3
+      +57.9  tokio                                       204.3    146.4
+      +51.9  apikit_core                                  51.9      0.0
+      +50.9  apikit_bench_managed                         50.9      0.0
+      +41.0  alloc                                       109.0     68.0
+      +34.4  serde_json                                   88.9     54.5
+      -17.8  hyper                                        50.1     67.8
+      +15.5  hashbrown                                    59.0     43.4
+      +12.8  futures_util                                 26.2     13.4
+      -12.8  parking_lot                                   0.0     12.8
+      -12.4  std                                          83.2     95.6
+       -9.1  jsonschema_value                              2.0     11.1
+       +8.0  rand_chacha                                   8.0      0.0
+       +8.0  crossbeam_channel                            40.2     32.3
+-- exec_module (diff, key, apikit-built, raw-built); sum diff -29.9
+     -437.9  jsonschema                                  100.0    537.9
+     +122.4  core                                        665.1    542.7
+      -72.3  apikit_bench_raw                              0.0     72.3
+      +59.1  apikit::app                                  59.1      0.0
+      -51.1  axum::routing                                33.6     84.7
+      +50.9  apikit_bench_managed                         50.9      0.0
+      +41.0  alloc                                       109.0     68.0
+      +35.8  apikit::contract                             35.8      0.0
+      +27.5  tokio::time                                  41.9     14.4
+      +26.3  apikit_core::resource                        26.3      0.0
+      +26.1  serde_json::lexical                          40.2     14.1
+      +24.2  tokio::runtime                              134.8    110.6
+      +22.8  apikit::integrations                         22.8      0.0
+      +18.7  apikit::request                              18.7      0.0
+      +15.5  hashbrown                                    59.0     43.4
+      -13.7  axum::middleware                              0.0     13.7
+      +12.8  futures_util                                 26.2     13.4
+      -12.8  parking_lot                                   0.0     12.8
+      -12.4  std                                          83.2     95.6
+       -9.1  jsonschema_value                              2.0     11.1
+       -9.0  hyper::server                                 1.8     10.7
+       +8.5  apikit_core::operation                        8.5      0.0
+       -8.3  axum::boxed                                   0.7      9.0
+       +8.0  rand_chacha                                   8.0      0.0
+       +8.0  crossbeam_channel                            40.2     32.3
+       +7.9  moka                                         99.5     91.6
+       +7.6  apikit::auth                                  7.6      0.0
+       +7.2  (no symbol)                                  39.6     32.4
+       +6.8  apikit_core::trace_context                    6.8      0.0
+       +6.2  http_body_util                               13.6      7.4
+
+== first
+own_exec_rss: apikit-built median 2736 (all [2528.0, 2616.0, 2708.0, 2764.0, 2780.0, 2784.0]) | raw-built median 2510 (all [2432.0, 2440.0, 2440.0, 2580.0, 2632.0, 2696.0]) | diff +226
+own_rss: apikit-built median 4198 (all [4024.0, 4116.0, 4176.0, 4220.0, 4248.0, 4316.0]) | raw-built median 4034 (all [3892.0, 3900.0, 3964.0, 4104.0, 4156.0, 4220.0]) | diff +164
+own_exec_referenced: apikit-built median 2736 (all [2528.0, 2616.0, 2708.0, 2764.0, 2780.0, 2784.0]) | raw-built median 2510 (all [2432.0, 2440.0, 2440.0, 2580.0, 2632.0, 2696.0]) | diff +226
+-- by_section (diff, key, apikit-built, raw-built); sum diff +234.0
+     +223.5  .text                                      2729.0   2505.5
+      -66.5  .gcc_except_table                            40.9    107.4
+      +30.8  .rela.dyn                                   629.0    598.2
+      +26.0  .rodata                                     322.8    296.8
+      +17.5  .data.rel.ro                                409.2    391.7
+       -2.4  .eh_frame_hdr                                75.2     77.6
+       +2.0  .got                                         18.2     16.2
+       +1.1  .relro_padding                                2.5      1.4
+       +0.9  .bss                                          1.0      0.1
+       +0.7  (between sections)                            9.1      8.4
+       +0.2  .data                                        21.4     21.2
+       +0.0  .tdata                                        0.4      0.3
+-- exec_origin (diff, key, apikit-built, raw-built); sum diff +227.9
+     -432.5  other:jsonschema                            166.3    598.8
+     +244.9  apikit-defined                              244.9      0.0
+     +158.7  apikit-instantiated:core                    158.7      0.0
+     -136.1  fixture                                      62.4    198.5
+      +56.8  other:core                                  595.4    538.5
+      +54.1  other:moka                                  145.5     91.3
+      +39.4  other:tokio                                 174.7    135.3
+      -35.7  other:axum                                   31.5     67.2
+      +30.7  apikit-instantiated:apikit_bench_managed     30.7      0.0
+      +26.1  apikit-instantiated:alloc                    26.1      0.0
+      +25.9  other:sqlx_core                              77.4     51.5
+      +24.7  other:serde_json                            109.8     85.1
+      +21.9  apikit-instantiated:tokio                    21.9      0.0
+      +19.0  other:crossbeam_channel                      51.3     32.3
+      +18.1  apikit-instantiated:axum                     18.1      0.0
+      +12.8  other:futures_util                           26.2     13.4
+-- exec_crate (diff, key, apikit-built, raw-built); sum diff +227.6
+     -432.5  jsonschema                                  166.3    598.8
+     +197.6  core                                        771.5    573.8
+     +185.2  apikit                                      185.2      0.0
+      -75.4  axum                                         57.2    132.7
+      -72.3  apikit_bench_raw                              0.0     72.3
+      +60.6  apikit_core                                  60.6      0.0
+      +60.1  tokio                                       206.4    146.4
+      +54.1  moka                                        145.8     91.6
+      +52.9  apikit_bench_managed                         52.9      0.0
+      +37.9  alloc                                       113.1     75.2
+      +25.9  sqlx_core                                    77.4     51.5
+      +25.0  serde_json                                  110.1     85.1
+      +19.7  futures_util                                 33.1     13.4
+      +19.0  crossbeam_channel                            51.3     32.3
+      +17.6  http                                         82.7     65.1
+      +16.0  hashbrown                                    59.4     43.4
+      -12.8  std                                          84.4     97.2
+      +10.1  (no symbol)                                  45.6     35.5
+-- exec_module (diff, key, apikit-built, raw-built); sum diff +229.1
+     -432.5  jsonschema                                  166.3    598.8
+     +197.6  core                                        771.5    573.8
+      -72.3  apikit_bench_raw                              0.0     72.3
+      +59.1  apikit::app                                  59.1      0.0
+      +54.1  moka                                        145.8     91.6
+      +52.9  apikit_bench_managed                         52.9      0.0
+      -50.8  axum::routing                                34.0     84.7
+      +37.9  alloc                                       113.1     75.2
+      +36.5  apikit_core::resource                        36.5      0.0
+      +35.8  apikit::contract                             35.8      0.0
+      +34.8  apikit::request                              34.8      0.0
+      +27.5  tokio::time                                  41.9     14.4
+      +25.9  sqlx_core                                    77.4     51.5
+      +24.6  tokio::runtime                              135.2    110.6
+      +23.3  apikit::integrations                         23.3      0.0
+      +22.1  serde_json::lexical                          51.0     29.0
+      +19.7  futures_util                                 33.1     13.4
+      +19.0  crossbeam_channel                            51.3     32.3
+      +17.6  http                                         82.7     65.1
+      +16.0  hashbrown                                    59.4     43.4
+      -13.7  axum::middleware                              0.0     13.7
+      -12.8  std                                          84.4     97.2
+      +10.1  hyper::proto                                 78.8     68.7
+      +10.1  (no symbol)                                  45.6     35.5
+      +10.0  flume                                        28.9     18.9
+       -9.1  jsonschema_value                              2.0     11.1
+       -9.0  hyper::server                                 1.8     10.7
+       +8.5  apikit_core::operation                        8.5      0.0
+       -8.3  axum::boxed                                   0.7      9.0
+       +8.0  rand_chacha                                   8.0      0.0
+
+== load
+own_exec_rss: apikit-built median 2736 (all [2528.0, 2624.0, 2708.0, 2764.0, 2780.0, 2784.0]) | raw-built median 2510 (all [2432.0, 2440.0, 2440.0, 2580.0, 2632.0, 2696.0]) | diff +226
+own_rss: apikit-built median 4198 (all [4024.0, 4124.0, 4176.0, 4220.0, 4248.0, 4316.0]) | raw-built median 4034 (all [3892.0, 3900.0, 3964.0, 4104.0, 4156.0, 4220.0]) | diff +164
+own_exec_referenced: apikit-built median 868 (all [868.0, 868.0, 868.0, 868.0, 876.0, 876.0]) | raw-built median 788 (all [788.0, 788.0, 788.0, 788.0, 788.0, 788.0]) | diff +80
+-- by_section (diff, key, apikit-built, raw-built); sum diff +234.0
+     +223.5  .text                                      2729.0   2505.5
+      -66.5  .gcc_except_table                            40.9    107.4
+      +30.8  .rela.dyn                                   629.0    598.2
+      +26.0  .rodata                                     322.8    296.8
+      +17.5  .data.rel.ro                                409.2    391.7
+       -2.4  .eh_frame_hdr                                75.2     77.6
+       +2.0  .got                                         18.2     16.2
+       +1.1  .relro_padding                                2.5      1.4
+       +0.9  .bss                                          1.0      0.1
+       +0.7  (between sections)                            9.1      8.4
+       +0.2  .data                                        21.4     21.2
+       +0.0  .tdata                                        0.4      0.3
+-- exec_origin (diff, key, apikit-built, raw-built); sum diff +227.9
+     -432.5  other:jsonschema                            166.3    598.8
+     +244.9  apikit-defined                              244.9      0.0
+     +158.7  apikit-instantiated:core                    158.7      0.0
+     -136.1  fixture                                      62.4    198.5
+      +56.8  other:core                                  595.4    538.5
+      +54.1  other:moka                                  145.5     91.3
+      +39.4  other:tokio                                 174.7    135.3
+      -35.7  other:axum                                   31.5     67.2
+      +30.7  apikit-instantiated:apikit_bench_managed     30.7      0.0
+      +26.1  apikit-instantiated:alloc                    26.1      0.0
+      +25.9  other:sqlx_core                              77.4     51.5
+      +24.7  other:serde_json                            109.8     85.1
+      +21.9  apikit-instantiated:tokio                    21.9      0.0
+      +19.0  other:crossbeam_channel                      51.3     32.3
+      +18.1  apikit-instantiated:axum                     18.1      0.0
+      +12.8  other:futures_util                           26.2     13.4
+-- exec_crate (diff, key, apikit-built, raw-built); sum diff +227.7
+     -432.5  jsonschema                                  166.3    598.8
+     +197.6  core                                        771.5    573.8
+     +185.2  apikit                                      185.2      0.0
+      -75.4  axum                                         57.2    132.7
+      -72.3  apikit_bench_raw                              0.0     72.3
+      +60.7  apikit_core                                  60.7      0.0
+      +60.1  tokio                                       206.4    146.4
+      +54.1  moka                                        145.8     91.6
+      +52.9  apikit_bench_managed                         52.9      0.0
+      +37.9  alloc                                       113.1     75.2
+      +25.9  sqlx_core                                    77.4     51.5
+      +25.0  serde_json                                  110.1     85.1
+      +19.7  futures_util                                 33.1     13.4
+      +19.0  crossbeam_channel                            51.3     32.3
+      +17.6  http                                         82.7     65.1
+      +16.0  hashbrown                                    59.4     43.4
+      -12.8  std                                          84.4     97.2
+      +10.1  (no symbol)                                  45.6     35.5
+-- exec_module (diff, key, apikit-built, raw-built); sum diff +229.1
+     -432.5  jsonschema                                  166.3    598.8
+     +197.6  core                                        771.5    573.8
+      -72.3  apikit_bench_raw                              0.0     72.3
+      +59.1  apikit::app                                  59.1      0.0
+      +54.1  moka                                        145.8     91.6
+      +52.9  apikit_bench_managed                         52.9      0.0
+      -50.8  axum::routing                                34.0     84.7
+      +37.9  alloc                                       113.1     75.2
+      +36.5  apikit_core::resource                        36.5      0.0
+      +35.8  apikit::contract                             35.8      0.0
+      +34.8  apikit::request                              34.8      0.0
+      +27.5  tokio::time                                  41.9     14.4
+      +25.9  sqlx_core                                    77.4     51.5
+      +24.6  tokio::runtime                              135.2    110.6
+      +23.3  apikit::integrations                         23.3      0.0
+      +22.1  serde_json::lexical                          51.0     29.0
+      +19.7  futures_util                                 33.1     13.4
+      +19.0  crossbeam_channel                            51.3     32.3
+      +17.6  http                                         82.7     65.1
+      +16.0  hashbrown                                    59.4     43.4
+      -13.7  axum::middleware                              0.0     13.7
+      -12.8  std                                          84.4     97.2
+      +10.1  hyper::proto                                 78.8     68.7
+      +10.1  (no symbol)                                  45.6     35.5
+      +10.0  flume                                        28.9     18.9
+       -9.1  jsonschema_value                              2.0     11.1
+       -9.0  hyper::server                                 1.8     10.7
+       +8.5  apikit_core::operation                        8.5      0.0
+       -8.3  axum::boxed                                   0.7      9.0
+       +8.0  rand_chacha                                   8.0      0.0
+######## analyze.py results.json apikit-active raw-active
+apikit-active: binary 121718128 bytes, exec segment 9082 KiB, active=True
+raw-active: binary 107577648 bytes, exec segment 8260 KiB, active=True
+
+== listen
+own_exec_rss: apikit-active median 6618 (all [6568.0, 6604.0, 6604.0, 6632.0, 6764.0, 6816.0]) | raw-active median 6856 (all [6788.0, 6792.0, 6856.0, 6856.0, 6912.0, 6920.0]) | diff -238
+own_rss: apikit-active median 8334 (all [8268.0, 8320.0, 8320.0, 8348.0, 8480.0, 8520.0]) | raw-active median 8572 (all [8440.0, 8572.0, 8572.0, 8572.0, 8636.0, 8692.0]) | diff -238
+own_exec_referenced: apikit-active median 6618 (all [6568.0, 6604.0, 6604.0, 6632.0, 6764.0, 6816.0]) | raw-active median 6856 (all [6788.0, 6792.0, 6856.0, 6856.0, 6912.0, 6920.0]) | diff -238
+-- by_section (diff, key, apikit-active, raw-active); sum diff -230.0
+     -240.5  .text                                      6611.0   6851.5
+      -46.5  .gcc_except_table                            28.9     75.4
+      +30.8  .rela.dyn                                   629.0    598.2
+      +29.6  .eh_frame_hdr                                75.2     45.6
+      -26.0  .rodata                                     526.8    552.8
+      +17.5  .data.rel.ro                                409.2    391.7
+       +2.0  .got                                         18.2     16.2
+       +1.1  .relro_padding                                2.5      1.4
+       +0.9  .bss                                          1.0      0.1
+       +0.7  (between sections)                            9.1      8.4
+       +0.2  .data                                        21.4     21.2
+       +0.0  .rela.plt                                     1.1      1.1
+-- exec_origin (diff, key, apikit-active, raw-active); sum diff -185.5
+     -458.3  other:jsonschema                           1554.5   2012.8
+     -254.0  other:?                                    1059.0   1313.0
+     +247.5  apikit-defined                              247.5      0.0
+     +164.0  apikit-instantiated:core                    164.0      0.0
+     -137.1  fixture                                      62.4    199.5
+      -74.9  other:regex_automata                         21.8     96.7
+      +53.8  other:moka                                  154.2    100.4
+      +41.4  other:core                                 1102.9   1061.4
+      +41.1  other:tokio                                 176.4    135.3
+      -35.8  other:data_encoding                           3.2     39.1
+      -35.7  other:axum                                   31.5     67.2
+      +33.2  other:alloc                                 201.8    168.6
+      +30.7  apikit-instantiated:apikit_bench_managed     30.7      0.0
+      +30.0  apikit-instantiated:alloc                    30.0      0.0
+      +25.8  other:crossbeam_channel                      58.0     32.3
+      +25.4  apikit-instantiated:tokio                    25.4      0.0
+-- exec_crate (diff, key, apikit-active, raw-active); sum diff -187.5
+     -458.3  jsonschema                                 1554.5   2012.8
+     -252.6  ?                                          1060.4   1313.0
+     +185.3  core                                       1283.1   1097.7
+     +185.2  apikit                                      185.2      0.0
+      -75.4  axum                                         57.2    132.7
+      -74.9  regex_automata                               21.8     96.7
+      -72.3  apikit_bench_raw                              0.0     72.3
+      +65.5  tokio                                       211.9    146.4
+      +62.6  alloc                                       231.8    169.2
+      +62.4  apikit_core                                  62.4      0.0
+      +53.8  moka                                        154.5    100.7
+      +52.9  apikit_bench_managed                         52.9      0.0
+      -35.8  data_encoding                                 3.2     39.1
+      +25.8  crossbeam_channel                            58.0     32.3
+      -23.9  fancy_regex                                  30.8     54.7
+      +22.7  serde_json                                  160.9    138.2
+      +20.4  futures_util                                 33.8     13.4
+      +20.4  hashbrown                                   185.8    165.4
+-- exec_module (diff, key, apikit-active, raw-active); sum diff -182.9
+     -458.3  jsonschema                                 1554.5   2012.8
+     -252.6  ?                                          1060.4   1313.0
+     +185.3  core                                       1283.1   1097.7
+      -74.9  regex_automata                               21.8     96.7
+      -72.3  apikit_bench_raw                              0.0     72.3
+      +62.6  alloc                                       231.8    169.2
+      +59.1  apikit::app                                  59.1      0.0
+      +53.8  moka                                        154.5    100.7
+      +52.9  apikit_bench_managed                         52.9      0.0
+      -50.8  axum::routing                                34.0     84.7
+      +36.5  apikit_core::resource                        36.5      0.0
+      +35.8  apikit::contract                             35.8      0.0
+      -35.8  data_encoding                                 3.2     39.1
+      +34.8  apikit::request                              34.8      0.0
+      +27.5  tokio::time                                  41.9     14.4
+      +26.5  tokio::runtime                              137.2    110.6
+      +25.8  crossbeam_channel                            58.0     32.3
+      -23.9  fancy_regex                                  30.8     54.7
+      +23.3  apikit::integrations                         23.3      0.0
+      +20.4  futures_util                                 33.8     13.4
+      +20.4  hashbrown                                   185.8    165.4
+      +17.6  sqlx_core                                    84.2     66.6
+      +14.0  http                                         79.1     65.1
+      -13.7  axum::middleware                              0.0     13.7
+      +12.3  serde_json::lexical                          67.2     54.9
+      -11.4  std                                         103.2    114.6
+      +10.0  flume                                        46.0     36.0
+       -9.0  hyper::server                                 1.8     10.7
+       +8.5  apikit_core::operation                        8.5      0.0
+       -8.3  axum::boxed                                   0.7      9.0
+
+== first
+own_exec_rss: apikit-active median 6670 (all [6604.0, 6604.0, 6644.0, 6696.0, 6816.0, 6828.0]) | raw-active median 6856 (all [6792.0, 6792.0, 6856.0, 6856.0, 6912.0, 6920.0]) | diff -186
+own_rss: apikit-active median 8378 (all [8320.0, 8320.0, 8344.0, 8412.0, 8520.0, 8544.0]) | raw-active median 8572 (all [8444.0, 8572.0, 8572.0, 8572.0, 8636.0, 8692.0]) | diff -194
+own_exec_referenced: apikit-active median 6670 (all [6604.0, 6604.0, 6644.0, 6696.0, 6816.0, 6828.0]) | raw-active median 6856 (all [6792.0, 6792.0, 6856.0, 6856.0, 6912.0, 6920.0]) | diff -186
+-- by_section (diff, key, apikit-active, raw-active); sum diff -178.0
+     -188.5  .text                                      6663.0   6851.5
+      -46.5  .gcc_except_table                            28.9     75.4
+      +30.8  .rela.dyn                                   629.0    598.2
+      +29.6  .eh_frame_hdr                                75.2     45.6
+      -26.0  .rodata                                     526.8    552.8
+      +17.5  .data.rel.ro                                409.2    391.7
+       +2.0  .got                                         18.2     16.2
+       +1.1  .relro_padding                                2.5      1.4
+       +0.9  .bss                                          1.0      0.1
+       +0.7  (between sections)                            9.1      8.4
+       +0.2  .data                                        21.4     21.2
+       +0.0  .rela.plt                                     1.1      1.1
+-- exec_origin (diff, key, apikit-active, raw-active); sum diff -159.3
+     -458.3  other:jsonschema                           1554.5   2012.8
+     -253.5  other:?                                    1059.5   1313.0
+     +247.5  apikit-defined                              247.5      0.0
+     +164.0  apikit-instantiated:core                    164.0      0.0
+     -137.1  fixture                                      62.4    199.5
+      -74.9  other:regex_automata                         21.8     96.7
+      +53.8  other:moka                                  154.2    100.4
+      +46.5  other:core                                 1108.0   1061.4
+      +41.4  other:tokio                                 176.7    135.3
+      -35.8  other:data_encoding                           3.2     39.1
+      -35.7  other:axum                                   31.5     67.2
+      +33.8  other:alloc                                 202.4    168.6
+      +30.7  apikit-instantiated:apikit_bench_managed     30.7      0.0
+      +30.0  apikit-instantiated:alloc                    30.0      0.0
+      +25.8  other:crossbeam_channel                      58.0     32.3
+      +25.4  apikit-instantiated:tokio                    25.4      0.0
+-- exec_crate (diff, key, apikit-active, raw-active); sum diff -161.9
+     -458.3  jsonschema                                 1554.5   2012.8
+     -252.2  ?                                          1060.8   1313.0
+     +190.2  core                                       1287.9   1097.7
+     +185.2  apikit                                      185.2      0.0
+      -75.4  axum                                         57.2    132.7
+      -74.9  regex_automata                               21.8     96.7
+      -72.3  apikit_bench_raw                              0.0     72.3
+      +65.5  tokio                                       211.9    146.4
+      +63.2  alloc                                       232.4    169.2
+      +62.4  apikit_core                                  62.4      0.0
+      +53.8  moka                                        154.5    100.7
+      +52.9  apikit_bench_managed                         52.9      0.0
+      -35.8  data_encoding                                 3.2     39.1
+      +25.8  crossbeam_channel                            58.0     32.3
+      -23.9  fancy_regex                                  30.8     54.7
+      +22.7  serde_json                                  160.9    138.2
+      +20.4  futures_util                                 33.8     13.4
+      +20.4  hashbrown                                   185.8    165.4
+-- exec_module (diff, key, apikit-active, raw-active); sum diff -161.9
+     -458.3  jsonschema                                 1554.5   2012.8
+     -252.2  ?                                          1060.8   1313.0
+     +190.2  core                                       1287.9   1097.7
+      -74.9  regex_automata                               21.8     96.7
+      -72.3  apikit_bench_raw                              0.0     72.3
+      +63.2  alloc                                       232.4    169.2
+      +59.1  apikit::app                                  59.1      0.0
+      +53.8  moka                                        154.5    100.7
+      +52.9  apikit_bench_managed                         52.9      0.0
+      -50.8  axum::routing                                34.0     84.7
+      +36.5  apikit_core::resource                        36.5      0.0
+      +35.8  apikit::contract                             35.8      0.0
+      -35.8  data_encoding                                 3.2     39.1
+      +34.8  apikit::request                              34.8      0.0
+      +27.5  tokio::time                                  41.9     14.4
+      +26.5  tokio::runtime                              137.2    110.6
+      +25.8  crossbeam_channel                            58.0     32.3
+      -23.9  fancy_regex                                  30.8     54.7
+      +23.3  apikit::integrations                         23.3      0.0
+      +20.4  futures_util                                 33.8     13.4
+      +20.4  hashbrown                                   185.8    165.4
+      +17.6  http                                         82.7     65.1
+      +17.6  sqlx_core                                    84.2     66.6
+      -13.7  axum::middleware                              0.0     13.7
+      +12.3  serde_json::lexical                          67.2     54.9
+      -11.3  std                                         103.3    114.6
+      +10.1  hyper::proto                                 78.8     68.7
+      +10.0  flume                                        46.0     36.0
+       -9.0  hyper::server                                 1.8     10.7
+       +8.5  apikit_core::operation                        8.5      0.0
+
+== load
+own_exec_rss: apikit-active median 6670 (all [6604.0, 6604.0, 6644.0, 6696.0, 6816.0, 6828.0]) | raw-active median 6856 (all [6792.0, 6792.0, 6856.0, 6856.0, 6912.0, 6920.0]) | diff -186
+own_rss: apikit-active median 8378 (all [8320.0, 8320.0, 8344.0, 8412.0, 8520.0, 8544.0]) | raw-active median 8572 (all [8444.0, 8572.0, 8572.0, 8572.0, 8636.0, 8692.0]) | diff -194
+own_exec_referenced: apikit-active median 872 (all [864.0, 868.0, 868.0, 876.0, 876.0, 876.0]) | raw-active median 788 (all [788.0, 788.0, 788.0, 788.0, 788.0, 788.0]) | diff +84
+-- by_section (diff, key, apikit-active, raw-active); sum diff -178.0
+     -188.5  .text                                      6663.0   6851.5
+      -46.5  .gcc_except_table                            28.9     75.4
+      +30.8  .rela.dyn                                   629.0    598.2
+      +29.6  .eh_frame_hdr                                75.2     45.6
+      -26.0  .rodata                                     526.8    552.8
+      +17.5  .data.rel.ro                                409.2    391.7
+       +2.0  .got                                         18.2     16.2
+       +1.1  .relro_padding                                2.5      1.4
+       +0.9  .bss                                          1.0      0.1
+       +0.7  (between sections)                            9.1      8.4
+       +0.2  .data                                        21.4     21.2
+       +0.0  .rela.plt                                     1.1      1.1
+-- exec_origin (diff, key, apikit-active, raw-active); sum diff -159.3
+     -458.3  other:jsonschema                           1554.5   2012.8
+     -253.5  other:?                                    1059.5   1313.0
+     +247.5  apikit-defined                              247.5      0.0
+     +164.0  apikit-instantiated:core                    164.0      0.0
+     -137.1  fixture                                      62.4    199.5
+      -74.9  other:regex_automata                         21.8     96.7
+      +53.8  other:moka                                  154.2    100.4
+      +46.5  other:core                                 1108.0   1061.4
+      +41.4  other:tokio                                 176.7    135.3
+      -35.8  other:data_encoding                           3.2     39.1
+      -35.7  other:axum                                   31.5     67.2
+      +33.8  other:alloc                                 202.4    168.6
+      +30.7  apikit-instantiated:apikit_bench_managed     30.7      0.0
+      +30.0  apikit-instantiated:alloc                    30.0      0.0
+      +25.8  other:crossbeam_channel                      58.0     32.3
+      +25.4  apikit-instantiated:tokio                    25.4      0.0
+-- exec_crate (diff, key, apikit-active, raw-active); sum diff -161.9
+     -458.3  jsonschema                                 1554.5   2012.8
+     -252.2  ?                                          1060.8   1313.0
+     +190.2  core                                       1287.9   1097.7
+     +185.2  apikit                                      185.2      0.0
+      -75.4  axum                                         57.2    132.7
+      -74.9  regex_automata                               21.8     96.7
+      -72.3  apikit_bench_raw                              0.0     72.3
+      +65.5  tokio                                       211.9    146.4
+      +63.2  alloc                                       232.4    169.2
+      +62.4  apikit_core                                  62.4      0.0
+      +53.8  moka                                        154.5    100.7
+      +52.9  apikit_bench_managed                         52.9      0.0
+      -35.8  data_encoding                                 3.2     39.1
+      +25.8  crossbeam_channel                            58.0     32.3
+      -23.9  fancy_regex                                  30.8     54.7
+      +22.7  serde_json                                  160.9    138.2
+      +20.4  futures_util                                 33.8     13.4
+      +20.4  hashbrown                                   185.8    165.4
+-- exec_module (diff, key, apikit-active, raw-active); sum diff -161.9
+     -458.3  jsonschema                                 1554.5   2012.8
+     -252.2  ?                                          1060.8   1313.0
+     +190.2  core                                       1287.9   1097.7
+      -74.9  regex_automata                               21.8     96.7
+      -72.3  apikit_bench_raw                              0.0     72.3
+      +63.2  alloc                                       232.4    169.2
+      +59.1  apikit::app                                  59.1      0.0
+      +53.8  moka                                        154.5    100.7
+      +52.9  apikit_bench_managed                         52.9      0.0
+      -50.8  axum::routing                                34.0     84.7
+      +36.5  apikit_core::resource                        36.5      0.0
+      +35.8  apikit::contract                             35.8      0.0
+      -35.8  data_encoding                                 3.2     39.1
+      +34.8  apikit::request                              34.8      0.0
+      +27.5  tokio::time                                  41.9     14.4
+      +26.5  tokio::runtime                              137.2    110.6
+      +25.8  crossbeam_channel                            58.0     32.3
+      -23.9  fancy_regex                                  30.8     54.7
+      +23.3  apikit::integrations                         23.3      0.0
+      +20.4  futures_util                                 33.8     13.4
+      +20.4  hashbrown                                   185.8    165.4
+      +17.6  http                                         82.7     65.1
+      +17.6  sqlx_core                                    84.2     66.6
+      -13.7  axum::middleware                              0.0     13.7
+      +12.3  serde_json::lexical                          67.2     54.9
+      -11.3  std                                         103.3    114.6
+      +10.1  hyper::proto                                 78.8     68.7
+      +10.0  flume                                        46.0     36.0
+       -9.0  hyper::server                                 1.8     10.7
+       +8.5  apikit_core::operation                        8.5      0.0
+######## analyze.py results.json apikit-built apikit-min
+apikit-built: binary 121718128 bytes, exec segment 9082 KiB, active=False
+apikit-min: binary 29132136 bytes, exec segment 1587 KiB, active=False
+
+== listen
+own_exec_rss: apikit-built median 2334 (all [2132.0, 2292.0, 2332.0, 2336.0, 2388.0, 2444.0]) | apikit-min median 1528 (all [1528.0, 1528.0, 1528.0, 1528.0, 1528.0, 1592.0]) | diff +806
+own_rss: apikit-built median 3732 (all [3536.0, 3672.0, 3724.0, 3740.0, 3792.0, 3900.0]) | apikit-min median 1928 (all [1928.0, 1928.0, 1928.0, 1928.0, 1928.0, 1996.0]) | diff +1804
+own_exec_referenced: apikit-built median 2334 (all [2132.0, 2292.0, 2332.0, 2336.0, 2388.0, 2444.0]) | apikit-min median 1528 (all [1528.0, 1528.0, 1528.0, 1528.0, 1528.0, 1592.0]) | diff +806
+-- by_section (diff, key, apikit-built, apikit-min); sum diff +1842.0
+     +804.0  .text                                      2327.0   1523.0
+     +524.5  .rela.dyn                                   629.0    104.6
+     +349.8  .data.rel.ro                                409.2     59.3
+     +103.8  .rodata                                     226.8    123.0
+      +39.2  .eh_frame_hdr                                75.2     36.0
+      +18.2  .data                                        21.4      3.2
+       +9.6  .got                                         18.2      8.7
+       -9.1  .eh_frame                                     0.0      9.1
+       -1.8  (between sections)                            9.1     10.9
+       +1.1  .rela.plt                                     1.1      0.1
+       -1.0  .gcc_except_table                            40.9     42.0
+       +1.0  .dynsym                                       3.4      2.4
+-- exec_origin (diff, key, apikit-built, apikit-min); sum diff +782.8
+     +184.0  other:core                                  514.9    331.0
+     +100.0  other:jsonschema                            100.0      0.0
+      +99.2  other:moka                                   99.2      0.0
+      +65.8  other:serde_json                             88.6     22.8
+      +64.6  other:tokio                                 173.8    109.2
+      +56.5  other:sqlx_core                              56.5      0.0
+      +41.7  apikit-defined                              217.9    176.2
+      +40.2  other:crossbeam_channel                      40.2      0.0
+      +22.9  apikit-instantiated:apikit_bench_managed     28.7      5.8
+      +22.2  other:hashbrown                              47.1     25.0
+      +21.4  other:flume                                  21.4      0.0
+      +20.9  other:futures_util                           21.3      0.3
+      -20.2  apikit-instantiated:core                    133.4    153.5
+      +16.7  other:alloc                                  83.0     66.3
+      +15.5  other:memchr                                 16.4      0.9
+      -14.4  other:http                                   60.9     75.4
+-- exec_crate (diff, key, apikit-built, apikit-min); sum diff +783.7
+     +161.9  core                                        665.1    503.2
+     +100.0  jsonschema                                  100.0      0.0
+      +99.5  moka                                         99.5      0.0
+      +65.8  serde_json                                   88.9     23.1
+      +56.5  sqlx_core                                    56.5      0.0
+      +43.9  tokio                                       204.3    160.4
+      +41.1  apikit_bench_managed                         50.9      9.8
+      +40.2  crossbeam_channel                            40.2      0.0
+      +40.0  apikit                                      168.2    128.1
+      +22.1  hashbrown                                    59.0     36.9
+      +21.4  flume                                        21.4      0.0
+      +17.4  futures_util                                 26.2      8.8
+      +17.0  alloc                                       109.0     91.9
+      +15.5  memchr                                       16.4      0.9
+      -14.2  http                                         67.4     81.6
+      +11.8  (no symbol)                                  39.6     27.8
+       +7.9  sha2                                          7.9      0.0
+       +7.7  jsonschema_graph                              7.7      0.0
+-- exec_module (diff, key, apikit-built, apikit-min); sum diff +786.4
+     +161.9  core                                        665.1    503.2
+     +100.0  jsonschema                                  100.0      0.0
+      +99.5  moka                                         99.5      0.0
+      +56.5  sqlx_core                                    56.5      0.0
+      +41.1  apikit_bench_managed                         50.9      9.8
+      +40.2  crossbeam_channel                            40.2      0.0
+      +40.2  serde_json::lexical                          40.2      0.0
+      +38.6  tokio::time                                  41.9      3.3
+      +22.8  apikit::integrations                         22.8      0.0
+      +22.1  hashbrown                                    59.0     36.9
+      +21.4  flume                                        21.4      0.0
+      +17.4  futures_util                                 26.2      8.8
+      +17.0  alloc                                       109.0     91.9
+      +15.5  memchr                                       16.4      0.9
+      -14.2  http                                         67.4     81.6
+      +13.1  tokio::runtime                              134.8    121.7
+      +11.8  (no symbol)                                  39.6     27.8
+      +11.6  serde_json::de                               19.5      7.8
+       +8.8  serde_json::value                            14.1      5.3
+       +8.0  apikit::contract                             35.8     27.9
+       +7.9  sha2                                          7.9      0.0
+       +7.7  jsonschema_graph                              7.7      0.0
+       +7.6  http_body_util                               13.6      6.0
+       -6.9  std                                          83.2     90.2
+       -6.6  apikit::request                              18.7     25.3
+       +5.8  sqlx_sqlite                                   5.8      0.0
+       +5.8  apikit::auth                                  7.6      1.9
+       +5.5  apikit::schema_validation                     5.5      0.0
+       +5.4  apikit::app                                  59.1     53.7
+       +5.1  ?                                            15.9     10.9
+
+== first
+own_exec_rss: apikit-built median 2736 (all [2528.0, 2616.0, 2708.0, 2764.0, 2780.0, 2784.0]) | apikit-min median 1592 (all [1592.0, 1592.0, 1592.0, 1592.0, 1592.0, 1592.0]) | diff +1144
+own_rss: apikit-built median 4198 (all [4024.0, 4116.0, 4176.0, 4220.0, 4248.0, 4316.0]) | apikit-min median 1992 (all [1992.0, 1992.0, 1992.0, 1992.0, 1992.0, 1996.0]) | diff +2206
+own_exec_referenced: apikit-built median 2736 (all [2528.0, 2616.0, 2708.0, 2764.0, 2780.0, 2784.0]) | apikit-min median 1592 (all [1592.0, 1592.0, 1592.0, 1592.0, 1592.0, 1592.0]) | diff +1144
+-- by_section (diff, key, apikit-built, apikit-min); sum diff +2276.0
+    +1142.0  .text                                      2729.0   1587.0
+     +524.5  .rela.dyn                                   629.0    104.6
+     +349.8  .data.rel.ro                                409.2     59.3
+     +199.8  .rodata                                     322.8    123.0
+      +39.2  .eh_frame_hdr                                75.2     36.0
+      +18.2  .data                                        21.4      3.2
+       +9.6  .got                                         18.2      8.7
+       -9.1  .eh_frame                                     0.0      9.1
+       -1.8  (between sections)                            9.1     10.9
+       +1.1  .rela.plt                                     1.1      0.1
+       -1.0  .gcc_except_table                            40.9     42.0
+       +1.0  .dynsym                                       3.4      2.4
+-- exec_origin (diff, key, apikit-built, apikit-min); sum diff +1145.9
+     +256.3  other:core                                  595.4    339.0
+     +166.3  other:jsonschema                            166.3      0.0
+     +145.5  other:moka                                  145.5      0.0
+      +80.6  other:serde_json                            109.8     29.2
+      +77.4  other:sqlx_core                              77.4      0.0
+      +68.7  apikit-defined                              244.9    176.2
+      +65.0  other:tokio                                 174.7    109.7
+      +51.3  other:crossbeam_channel                      51.3      0.0
+      +28.9  other:flume                                  28.9      0.0
+      +25.9  other:futures_util                           26.2      0.3
+      +24.9  apikit-instantiated:apikit_bench_managed     30.7      5.8
+      +22.6  other:hashbrown                              47.6     25.0
+      +19.9  other:alloc                                  87.0     67.1
+      +17.0  (no symbol)                                  45.6     28.6
+      +12.8  other:parking_lot                            12.8      0.0
+      +11.1  other:memchr                                 16.4      5.2
+-- exec_crate (diff, key, apikit-built, apikit-min); sum diff +1145.6
+     +260.1  core                                        771.5    511.3
+     +166.3  jsonschema                                  166.3      0.0
+     +145.8  moka                                        145.8      0.0
+      +80.6  serde_json                                  110.1     29.5
+      +77.4  sqlx_core                                    77.4      0.0
+      +57.0  apikit                                      185.2    128.1
+      +51.3  crossbeam_channel                            51.3      0.0
+      +45.4  tokio                                       206.4    161.0
+      +43.1  apikit_bench_managed                         52.9      9.8
+      +28.9  flume                                        28.9      0.0
+      +24.3  futures_util                                 33.1      8.8
+      +22.6  hashbrown                                    59.4     36.9
+      +20.4  alloc                                       113.1     92.8
+      +17.0  (no symbol)                                  45.6     28.6
+      +12.8  parking_lot                                  12.8      0.0
+      +12.5  apikit_core                                  60.6     48.0
+      +11.1  memchr                                       16.4      5.2
+       +8.3  crossbeam_epoch                               8.3      0.0
+-- exec_module (diff, key, apikit-built, apikit-min); sum diff +1147.1
+     +260.1  core                                        771.5    511.3
+     +166.3  jsonschema                                  166.3      0.0
+     +145.8  moka                                        145.8      0.0
+      +77.4  sqlx_core                                    77.4      0.0
+      +51.3  crossbeam_channel                            51.3      0.0
+      +51.0  serde_json::lexical                          51.0      0.0
+      +43.1  apikit_bench_managed                         52.9      9.8
+      +38.6  tokio::time                                  41.9      3.3
+      +28.9  flume                                        28.9      0.0
+      +24.3  futures_util                                 33.1      8.8
+      +23.3  apikit::integrations                         23.3      0.0
+      +22.6  hashbrown                                    59.4     36.9
+      +20.4  alloc                                       113.1     92.8
+      +17.0  (no symbol)                                  45.6     28.6
+      +13.5  tokio::runtime                              135.2    121.7
+      +12.8  parking_lot                                  12.8      0.0
+      +11.7  serde_json::de                               19.6      7.9
+      +11.1  memchr                                       16.4      5.2
+       +9.5  apikit::request                              34.8     25.3
+       +8.5  serde_json::value                            15.2      6.7
+       +8.3  crossbeam_epoch                               8.3      0.0
+       +8.0  apikit_core::resource                        36.5     28.5
+       +8.0  apikit::contract                             35.8     27.9
+       +7.9  sha2                                          7.9      0.0
+       +7.7  jsonschema_graph                              7.7      0.0
+       +7.6  http_body_util                               13.6      6.0
+       +7.0  event_listener                                7.0      0.0
+       +5.8  sqlx_sqlite                                   5.8      0.0
+       +5.8  apikit::auth                                  7.6      1.9
+       -5.7  std                                          84.4     90.2
+
+== load
+own_exec_rss: apikit-built median 2736 (all [2528.0, 2624.0, 2708.0, 2764.0, 2780.0, 2784.0]) | apikit-min median 1592 (all [1592.0, 1592.0, 1592.0, 1592.0, 1592.0, 1592.0]) | diff +1144
+own_rss: apikit-built median 4198 (all [4024.0, 4124.0, 4176.0, 4220.0, 4248.0, 4316.0]) | apikit-min median 1992 (all [1992.0, 1992.0, 1992.0, 1992.0, 1992.0, 1996.0]) | diff +2206
+own_exec_referenced: apikit-built median 868 (all [868.0, 868.0, 868.0, 868.0, 876.0, 876.0]) | apikit-min median 780 (all [780.0, 780.0, 780.0, 780.0, 780.0, 784.0]) | diff +88
+-- by_section (diff, key, apikit-built, apikit-min); sum diff +2276.0
+    +1142.0  .text                                      2729.0   1587.0
+     +524.5  .rela.dyn                                   629.0    104.6
+     +349.8  .data.rel.ro                                409.2     59.3
+     +199.8  .rodata                                     322.8    123.0
+      +39.2  .eh_frame_hdr                                75.2     36.0
+      +18.2  .data                                        21.4      3.2
+       +9.6  .got                                         18.2      8.7
+       -9.1  .eh_frame                                     0.0      9.1
+       -1.8  (between sections)                            9.1     10.9
+       +1.1  .rela.plt                                     1.1      0.1
+       -1.0  .gcc_except_table                            40.9     42.0
+       +1.0  .dynsym                                       3.4      2.4
+-- exec_origin (diff, key, apikit-built, apikit-min); sum diff +1145.9
+     +256.3  other:core                                  595.4    339.0
+     +166.3  other:jsonschema                            166.3      0.0
+     +145.5  other:moka                                  145.5      0.0
+      +80.6  other:serde_json                            109.8     29.2
+      +77.4  other:sqlx_core                              77.4      0.0
+      +68.7  apikit-defined                              244.9    176.2
+      +65.0  other:tokio                                 174.7    109.7
+      +51.3  other:crossbeam_channel                      51.3      0.0
+      +28.9  other:flume                                  28.9      0.0
+      +25.9  other:futures_util                           26.2      0.3
+      +24.9  apikit-instantiated:apikit_bench_managed     30.7      5.8
+      +22.6  other:hashbrown                              47.6     25.0
+      +19.9  other:alloc                                  87.0     67.1
+      +17.0  (no symbol)                                  45.6     28.6
+      +12.8  other:parking_lot                            12.8      0.0
+      +11.1  other:memchr                                 16.4      5.2
+-- exec_crate (diff, key, apikit-built, apikit-min); sum diff +1145.7
+     +260.1  core                                        771.5    511.3
+     +166.3  jsonschema                                  166.3      0.0
+     +145.8  moka                                        145.8      0.0
+      +80.6  serde_json                                  110.1     29.5
+      +77.4  sqlx_core                                    77.4      0.0
+      +57.0  apikit                                      185.2    128.1
+      +51.3  crossbeam_channel                            51.3      0.0
+      +45.4  tokio                                       206.4    161.0
+      +43.1  apikit_bench_managed                         52.9      9.8
+      +28.9  flume                                        28.9      0.0
+      +24.3  futures_util                                 33.1      8.8
+      +22.6  hashbrown                                    59.4     36.9
+      +20.4  alloc                                       113.1     92.8
+      +17.0  (no symbol)                                  45.6     28.6
+      +12.8  parking_lot                                  12.8      0.0
+      +12.6  apikit_core                                  60.7     48.0
+      +11.1  memchr                                       16.4      5.2
+       +8.3  crossbeam_epoch                               8.3      0.0
+-- exec_module (diff, key, apikit-built, apikit-min); sum diff +1147.1
+     +260.1  core                                        771.5    511.3
+     +166.3  jsonschema                                  166.3      0.0
+     +145.8  moka                                        145.8      0.0
+      +77.4  sqlx_core                                    77.4      0.0
+      +51.3  crossbeam_channel                            51.3      0.0
+      +51.0  serde_json::lexical                          51.0      0.0
+      +43.1  apikit_bench_managed                         52.9      9.8
+      +38.6  tokio::time                                  41.9      3.3
+      +28.9  flume                                        28.9      0.0
+      +24.3  futures_util                                 33.1      8.8
+      +23.3  apikit::integrations                         23.3      0.0
+      +22.6  hashbrown                                    59.4     36.9
+      +20.4  alloc                                       113.1     92.8
+      +17.0  (no symbol)                                  45.6     28.6
+      +13.5  tokio::runtime                              135.2    121.7
+      +12.8  parking_lot                                  12.8      0.0
+      +11.7  serde_json::de                               19.6      7.9
+      +11.1  memchr                                       16.4      5.2
+       +9.5  apikit::request                              34.8     25.3
+       +8.5  serde_json::value                            15.2      6.7
+       +8.3  crossbeam_epoch                               8.3      0.0
+       +8.0  apikit_core::resource                        36.5     28.5
+       +8.0  apikit::contract                             35.8     27.9
+       +7.9  sha2                                          7.9      0.0
+       +7.7  jsonschema_graph                              7.7      0.0
+       +7.6  http_body_util                               13.6      6.0
+       +7.0  event_listener                                7.0      0.0
+       +5.8  sqlx_sqlite                                   5.8      0.0
+       +5.8  apikit::auth                                  7.6      1.9
+       -5.7  std                                          84.4     90.2
+######## analyze.py results.json apikit-active apikit-built
+apikit-active: binary 121718128 bytes, exec segment 9082 KiB, active=True
+apikit-built: binary 121718128 bytes, exec segment 9082 KiB, active=False
+
+== listen
+own_exec_rss: apikit-active median 6618 (all [6568.0, 6604.0, 6604.0, 6632.0, 6764.0, 6816.0]) | apikit-built median 2334 (all [2132.0, 2292.0, 2332.0, 2336.0, 2388.0, 2444.0]) | diff +4284
+own_rss: apikit-active median 8334 (all [8268.0, 8320.0, 8320.0, 8348.0, 8480.0, 8520.0]) | apikit-built median 3732 (all [3536.0, 3672.0, 3724.0, 3740.0, 3792.0, 3900.0]) | diff +4602
+own_exec_referenced: apikit-active median 6618 (all [6568.0, 6604.0, 6604.0, 6632.0, 6764.0, 6816.0]) | apikit-built median 2334 (all [2132.0, 2292.0, 2332.0, 2336.0, 2388.0, 2444.0]) | diff +4284
+-- by_section (diff, key, apikit-active, apikit-built); sum diff +4572.0
+    +4284.0  .text                                      6611.0   2327.0
+     +300.0  .rodata                                     526.8    226.8
+      -12.0  .gcc_except_table                            28.9     40.9
+       +0.0  .debug_gdb_scripts                            0.0      0.0
+       +0.0  .gnu.version                                  0.3      0.3
+       +0.0  .tdata                                        0.4      0.4
+       +0.0  .fini                                         0.0      0.0
+       +0.0  .note.gnu.build-id                            0.0      0.0
+       +0.0  .init                                         0.0      0.0
+       +0.0  .got                                         18.2     18.2
+       +0.0  (between sections)                            9.1      9.1
+       +0.0  .plt                                          0.8      0.8
+-- exec_origin (diff, key, apikit-active, apikit-built); sum diff +4359.7
+    +1454.5  other:jsonschema                           1554.5    100.0
+    +1044.4  other:?                                    1059.0     14.6
+     +587.9  other:core                                 1102.9    514.9
+     +177.7  other:regex_syntax                          177.7      0.0
+     +146.6  other:referencing                           146.8      0.2
+     +126.8  other:hashbrown                             173.9     47.1
+     +118.8  other:alloc                                 201.8     83.0
+      +72.0  other:serde_json                            160.6     88.6
+      +55.0  other:moka                                  154.2     99.2
+      +53.9  (no symbol)                                  93.5     39.6
+      +53.7  other:jsonschema_graph                       61.3      7.7
+      +45.0  other:jsonschema_regex                       45.0      0.0
+      +33.7  other:sqlx_sqlite                            39.6      5.8
+      +30.8  other:fancy_regex                            30.8      0.0
+      +30.6  apikit-instantiated:core                    164.0    133.4
+      +29.6  apikit-defined                              247.5    217.9
+-- exec_crate (diff, key, apikit-active, apikit-built); sum diff +4356.7
+    +1454.5  jsonschema                                 1554.5    100.0
+    +1044.4  ?                                          1060.4     15.9
+     +617.9  core                                       1283.1    665.1
+     +177.7  regex_syntax                                177.7      0.0
+     +146.6  referencing                                 146.8      0.2
+     +126.8  hashbrown                                   185.8     59.0
+     +122.8  alloc                                       231.8    109.0
+      +72.0  serde_json                                  160.9     88.9
+      +55.0  moka                                        154.5     99.5
+      +53.9  (no symbol)                                  93.5     39.6
+      +53.7  jsonschema_graph                             61.3      7.7
+      +45.0  jsonschema_regex                             45.0      0.0
+      +33.7  sqlx_sqlite                                  39.6      5.8
+      +30.8  fancy_regex                                  30.8      0.0
+      +27.7  sqlx_core                                    84.2     56.5
+      +27.5  hyper                                        77.6     50.1
+      +24.7  fluent_uri                                   24.7      0.0
+      +24.6  flume                                        46.0     21.4
+-- exec_module (diff, key, apikit-active, apikit-built); sum diff +4358.7
+    +1454.5  jsonschema                                 1554.5    100.0
+    +1044.4  ?                                          1060.4     15.9
+     +617.9  core                                       1283.1    665.1
+     +177.7  regex_syntax                                177.7      0.0
+     +146.6  referencing                                 146.8      0.2
+     +126.8  hashbrown                                   185.8     59.0
+     +122.8  alloc                                       231.8    109.0
+      +55.0  moka                                        154.5     99.5
+      +53.9  (no symbol)                                  93.5     39.6
+      +53.7  jsonschema_graph                             61.3      7.7
+      +45.0  jsonschema_regex                             45.0      0.0
+      +33.7  sqlx_sqlite                                  39.6      5.8
+      +30.8  fancy_regex                                  30.8      0.0
+      +27.7  sqlx_core                                    84.2     56.5
+      +27.0  serde_json::lexical                          67.2     40.2
+      +26.0  hyper::proto                                 68.9     42.9
+      +24.7  fluent_uri                                   24.7      0.0
+      +24.6  flume                                        46.0     21.4
+      +21.8  regex_automata                               21.8      0.0
+      +20.1  serde_json::value                            34.2     14.1
+      +19.9  std                                         103.2     83.2
+      +19.6  jsonschema_value                             21.6      2.0
+      +17.8  crossbeam_channel                            58.0     40.2
+      +16.1  apikit::request                              34.8     18.7
+      +12.8  parking_lot                                  12.8      0.0
+      +11.9  serde_json::de                               31.4     19.5
+      +11.7  http                                         79.1     67.4
+      +10.2  apikit_core::resource                        36.5     26.3
+       +8.7  crossbeam_epoch                               9.7      1.1
+       +8.1  event_listener                                9.6      1.5
+
+== first
+own_exec_rss: apikit-active median 6670 (all [6604.0, 6604.0, 6644.0, 6696.0, 6816.0, 6828.0]) | apikit-built median 2736 (all [2528.0, 2616.0, 2708.0, 2764.0, 2780.0, 2784.0]) | diff +3934
+own_rss: apikit-active median 8378 (all [8320.0, 8320.0, 8344.0, 8412.0, 8520.0, 8544.0]) | apikit-built median 4198 (all [4024.0, 4116.0, 4176.0, 4220.0, 4248.0, 4316.0]) | diff +4180
+own_exec_referenced: apikit-active median 6670 (all [6604.0, 6604.0, 6644.0, 6696.0, 6816.0, 6828.0]) | apikit-built median 2736 (all [2528.0, 2616.0, 2708.0, 2764.0, 2780.0, 2784.0]) | diff +3934
+-- by_section (diff, key, apikit-active, apikit-built); sum diff +4126.0
+    +3934.0  .text                                      6663.0   2729.0
+     +204.0  .rodata                                     526.8    322.8
+      -12.0  .gcc_except_table                            28.9     40.9
+       +0.0  .debug_gdb_scripts                            0.0      0.0
+       +0.0  .gnu.version                                  0.3      0.3
+       +0.0  .tdata                                        0.4      0.4
+       +0.0  .fini                                         0.0      0.0
+       +0.0  .note.gnu.build-id                            0.0      0.0
+       +0.0  .init                                         0.0      0.0
+       +0.0  .got                                         18.2     18.2
+       +0.0  (between sections)                            9.1      9.1
+       +0.0  .plt                                          0.8      0.8
+-- exec_origin (diff, key, apikit-active, apikit-built); sum diff +3958.8
+    +1388.2  other:jsonschema                           1554.5    166.3
+    +1042.5  other:?                                    1059.5     17.0
+     +512.6  other:core                                 1108.0    595.4
+     +177.7  other:regex_syntax                          177.7      0.0
+     +146.4  other:referencing                           146.8      0.4
+     +126.3  other:hashbrown                             173.9     47.6
+     +115.4  other:alloc                                 202.4     87.0
+      +53.7  other:jsonschema_graph                       61.3      7.7
+      +50.8  other:serde_json                            160.6    109.8
+      +48.5  (no symbol)                                  94.1     45.6
+      +45.0  other:jsonschema_regex                       45.0      0.0
+      +33.7  other:sqlx_sqlite                            39.6      5.8
+      +30.8  other:fancy_regex                            30.8      0.0
+      +24.7  other:fluent_uri                             24.7      0.0
+      +21.8  other:regex_automata                         21.8      0.0
+      +19.6  other:jsonschema_value                       21.6      2.0
+-- exec_crate (diff, key, apikit-active, apikit-built); sum diff +3956.6
+    +1388.2  jsonschema                                 1554.5    166.3
+    +1042.5  ?                                          1060.8     18.4
+     +516.5  core                                       1287.9    771.5
+     +177.7  regex_syntax                                177.7      0.0
+     +146.4  referencing                                 146.8      0.4
+     +126.3  hashbrown                                   185.8     59.4
+     +119.3  alloc                                       232.4    113.1
+      +53.7  jsonschema_graph                             61.3      7.7
+      +50.8  serde_json                                  160.9    110.1
+      +48.5  (no symbol)                                  94.1     45.6
+      +45.0  jsonschema_regex                             45.0      0.0
+      +33.7  sqlx_sqlite                                  39.6      5.8
+      +30.8  fancy_regex                                  30.8      0.0
+      +24.7  fluent_uri                                   24.7      0.0
+      +21.8  regex_automata                               21.8      0.0
+      +19.6  jsonschema_value                             21.6      2.0
+      +18.8  std                                         103.3     84.4
+      +17.1  flume                                        46.0     28.9
+-- exec_module (diff, key, apikit-active, apikit-built); sum diff +3955.1
+    +1388.2  jsonschema                                 1554.5    166.3
+    +1042.5  ?                                          1060.8     18.4
+     +516.5  core                                       1287.9    771.5
+     +177.7  regex_syntax                                177.7      0.0
+     +146.4  referencing                                 146.8      0.4
+     +126.3  hashbrown                                   185.8     59.4
+     +119.3  alloc                                       232.4    113.1
+      +53.7  jsonschema_graph                             61.3      7.7
+      +48.5  (no symbol)                                  94.1     45.6
+      +45.0  jsonschema_regex                             45.0      0.0
+      +33.7  sqlx_sqlite                                  39.6      5.8
+      +30.8  fancy_regex                                  30.8      0.0
+      +24.7  fluent_uri                                   24.7      0.0
+      +21.8  regex_automata                               21.8      0.0
+      +19.6  jsonschema_value                             21.6      2.0
+      +19.0  serde_json::value                            34.2     15.2
+      +18.8  std                                         103.3     84.4
+      +17.1  flume                                        46.0     28.9
+      +16.2  serde_json::lexical                          67.2     51.0
+      +11.7  serde_json::de                               31.4     19.6
+       +8.8  moka                                        154.5    145.8
+       +6.8  sqlx_core                                    84.2     77.4
+       +6.7  crossbeam_channel                            58.0     51.3
+       +5.0  async_lock                                    8.6      3.6
+       +4.3  aho_corasick                                  4.3      0.0
+       +3.6  indexmap                                      4.1      0.4
+       +3.5  tokio::util                                   6.8      3.3
+       +3.4  smallvec                                      4.6      1.3
+       +3.2  data_encoding                                 3.2      0.0
+       +3.2  ahash                                         3.2      0.0
+
+== load
+own_exec_rss: apikit-active median 6670 (all [6604.0, 6604.0, 6644.0, 6696.0, 6816.0, 6828.0]) | apikit-built median 2736 (all [2528.0, 2624.0, 2708.0, 2764.0, 2780.0, 2784.0]) | diff +3934
+own_rss: apikit-active median 8378 (all [8320.0, 8320.0, 8344.0, 8412.0, 8520.0, 8544.0]) | apikit-built median 4198 (all [4024.0, 4124.0, 4176.0, 4220.0, 4248.0, 4316.0]) | diff +4180
+own_exec_referenced: apikit-active median 872 (all [864.0, 868.0, 868.0, 876.0, 876.0, 876.0]) | apikit-built median 868 (all [868.0, 868.0, 868.0, 868.0, 876.0, 876.0]) | diff +4
+-- by_section (diff, key, apikit-active, apikit-built); sum diff +4126.0
+    +3934.0  .text                                      6663.0   2729.0
+     +204.0  .rodata                                     526.8    322.8
+      -12.0  .gcc_except_table                            28.9     40.9
+       +0.0  .debug_gdb_scripts                            0.0      0.0
+       +0.0  .gnu.version                                  0.3      0.3
+       +0.0  .tdata                                        0.4      0.4
+       +0.0  .fini                                         0.0      0.0
+       +0.0  .note.gnu.build-id                            0.0      0.0
+       +0.0  .init                                         0.0      0.0
+       +0.0  .got                                         18.2     18.2
+       +0.0  (between sections)                            9.1      9.1
+       +0.0  .plt                                          0.8      0.8
+-- exec_origin (diff, key, apikit-active, apikit-built); sum diff +3958.8
+    +1388.2  other:jsonschema                           1554.5    166.3
+    +1042.5  other:?                                    1059.5     17.0
+     +512.6  other:core                                 1108.0    595.4
+     +177.7  other:regex_syntax                          177.7      0.0
+     +146.4  other:referencing                           146.8      0.4
+     +126.3  other:hashbrown                             173.9     47.6
+     +115.4  other:alloc                                 202.4     87.0
+      +53.7  other:jsonschema_graph                       61.3      7.7
+      +50.8  other:serde_json                            160.6    109.8
+      +48.5  (no symbol)                                  94.1     45.6
+      +45.0  other:jsonschema_regex                       45.0      0.0
+      +33.7  other:sqlx_sqlite                            39.6      5.8
+      +30.8  other:fancy_regex                            30.8      0.0
+      +24.7  other:fluent_uri                             24.7      0.0
+      +21.8  other:regex_automata                         21.8      0.0
+      +19.6  other:jsonschema_value                       21.6      2.0
+-- exec_crate (diff, key, apikit-active, apikit-built); sum diff +3956.5
+    +1388.2  jsonschema                                 1554.5    166.3
+    +1042.5  ?                                          1060.8     18.4
+     +516.5  core                                       1287.9    771.5
+     +177.7  regex_syntax                                177.7      0.0
+     +146.4  referencing                                 146.8      0.4
+     +126.3  hashbrown                                   185.8     59.4
+     +119.3  alloc                                       232.4    113.1
+      +53.7  jsonschema_graph                             61.3      7.7
+      +50.8  serde_json                                  160.9    110.1
+      +48.5  (no symbol)                                  94.1     45.6
+      +45.0  jsonschema_regex                             45.0      0.0
+      +33.7  sqlx_sqlite                                  39.6      5.8
+      +30.8  fancy_regex                                  30.8      0.0
+      +24.7  fluent_uri                                   24.7      0.0
+      +21.8  regex_automata                               21.8      0.0
+      +19.6  jsonschema_value                             21.6      2.0
+      +18.8  std                                         103.3     84.4
+      +17.1  flume                                        46.0     28.9
+-- exec_module (diff, key, apikit-active, apikit-built); sum diff +3955.1
+    +1388.2  jsonschema                                 1554.5    166.3
+    +1042.5  ?                                          1060.8     18.4
+     +516.5  core                                       1287.9    771.5
+     +177.7  regex_syntax                                177.7      0.0
+     +146.4  referencing                                 146.8      0.4
+     +126.3  hashbrown                                   185.8     59.4
+     +119.3  alloc                                       232.4    113.1
+      +53.7  jsonschema_graph                             61.3      7.7
+      +48.5  (no symbol)                                  94.1     45.6
+      +45.0  jsonschema_regex                             45.0      0.0
+      +33.7  sqlx_sqlite                                  39.6      5.8
+      +30.8  fancy_regex                                  30.8      0.0
+      +24.7  fluent_uri                                   24.7      0.0
+      +21.8  regex_automata                               21.8      0.0
+      +19.6  jsonschema_value                             21.6      2.0
+      +19.0  serde_json::value                            34.2     15.2
+      +18.8  std                                         103.3     84.4
+      +17.1  flume                                        46.0     28.9
+      +16.2  serde_json::lexical                          67.2     51.0
+      +11.7  serde_json::de                               31.4     19.6
+       +8.8  moka                                        154.5    145.8
+       +6.8  sqlx_core                                    84.2     77.4
+       +6.7  crossbeam_channel                            58.0     51.3
+       +5.0  async_lock                                    8.6      3.6
+       +4.3  aho_corasick                                  4.3      0.0
+       +3.6  indexmap                                      4.1      0.4
+       +3.5  tokio::util                                   6.8      3.3
+       +3.4  smallvec                                      4.6      1.3
+       +3.2  data_encoding                                 3.2      0.0
+       +3.2  ahash                                         3.2      0.0
+######## static.py apikit-min raw-min
+.text KiB: candidate 1587.0 baseline 1050.9 diff +536.2
+-- static .text by origin: sum diff +534.9
+     +177.2  apikit-defined                              177.2      0.0
+     +156.3  apikit-instantiated:core                    156.3      0.0
+      +56.2  other:core                                  342.7    286.5
+      +28.3  apikit-instantiated:tokio                    28.3      0.0
+      +27.6  apikit-instantiated:alloc                    27.6      0.0
+      -25.3  fixture                                      60.2     85.5
+      +23.6  other:alloc                                  70.3     46.7
+      +20.1  apikit-instantiated:axum                     20.1      0.0
+      -19.7  other:axum                                   30.5     50.1
+      +14.2  other:http                                   76.2     62.0
+      +12.4  apikit-instantiated:hashbrown                12.4      0.0
+       +8.6  apikit-instantiated:futures_util              8.6      0.0
+       +8.4  other:hashbrown                              25.4     17.0
+       +8.0  other:rand_chacha                             8.0      0.0
+       +7.9  other:serde_json                             29.2     21.3
+       +6.2  apikit-instantiated:http                      6.2      0.0
+-- static .text by module: sum diff +534.9
+     +204.6  core                                        517.8    313.2
+      +53.9  apikit::app                                  53.9      0.0
+      +51.3  alloc                                        97.9     46.7
+      +28.7  apikit_core::resource                        28.7      0.0
+      +28.5  tokio::runtime                              125.5     97.0
+      +27.9  apikit::contract                             27.9      0.0
+      +25.3  apikit::request                              25.3      0.0
+      +20.8  hashbrown                                    37.9     17.0
+      +20.4  http                                         82.5     62.0
+      -14.5  apikit_bench_raw                              0.0     14.5
+       +9.8  apikit_bench_managed                          9.8      0.0
+       +8.0  rand_chacha                                   8.0      0.0
+       +7.9  futures_util                                  8.9      1.0
+       -6.9  axum::middleware                              0.0      6.9
+       +6.8  apikit_core::trace_context                    6.8      0.0
+       +6.4  tokio::sync                                  15.8      9.3
+       +6.0  tracing                                       7.4      1.4
+       +5.2  apikit::error                                 5.2      0.0
+       +5.1  apikit::cors                                  5.1      0.0
+       +4.9  tokio::util                                   7.3      2.4
+       +4.9  apikit_core::operation                        4.9      0.0
+       +4.6  ?                                            13.2      8.6
+       +4.5  serde_json::value                             6.7      2.2
+       -4.1  http_body_util                                6.1     10.1
+       +3.9  tokio::task                                   6.8      2.9
+       -3.9  axum::routing                                38.0     41.8
+       +3.7  apikit_core::metrics                          3.7      0.0
+       -3.6  bytes                                        10.8     14.4
+       -3.5  axum::boxed                                   0.8      4.2
+       +3.1  apikit::endpoint                              3.1      0.0
+apikit-min listen: 64 KiB windows in exec segment 26.0, fully resident 24.0, pages in partially resident windows 16.0
+apikit-min load: 64 KiB windows in exec segment 26.0, fully resident 26.0, pages in partially resident windows 0.0
+raw-min listen: 64 KiB windows in exec segment 17.0, fully resident 15.0, pages in partially resident windows 25.5
+raw-min load: 64 KiB windows in exec segment 17.0, fully resident 17.0, pages in partially resident windows 0.0
+######## static.py apikit-built raw-built
+.text KiB: candidate 9081.0 baseline 8259.5 diff +821.5
+-- static .text by origin: sum diff +817.1
+     +248.5  apikit-defined                              248.5      0.0
+     +170.9  apikit-instantiated:core                    170.9      0.0
+     -144.0  fixture                                      64.2    208.1
+     +122.4  other:core                                 1358.6   1236.2
+      +66.0  other:moka                                  168.0    102.0
+      +43.7  other:tokio                                 182.9    139.1
+      -38.2  other:axum                                   31.5     69.7
+      +38.0  other:alloc                                 253.7    215.7
+      +33.3  apikit-instantiated:alloc                    33.3      0.0
+      +32.4  other:serde_json                            172.0    139.6
+      +30.7  apikit-instantiated:apikit_bench_managed     30.7      0.0
+      +28.2  apikit-instantiated:tokio                    28.2      0.0
+      +26.9  other:crossbeam_channel                      60.5     33.6
+      +18.2  apikit-instantiated:axum                     18.2      0.0
+      +17.4  other:sqlx_core                              84.8     67.4
+      +12.6  other:http                                   76.7     64.0
+-- static .text by module: sum diff +817.1
+     +273.2  core                                       1548.2   1275.0
+      -72.6  apikit_bench_raw                              0.0     72.6
+      +70.6  alloc                                       287.0    216.4
+      +66.0  moka                                        168.3    102.3
+      +59.4  apikit::app                                  59.4      0.0
+      -53.1  axum::routing                                34.1     87.2
+      +52.9  apikit_bench_managed                         52.9      0.0
+      +36.6  apikit_core::resource                        36.6      0.0
+      +35.9  apikit::contract                             35.9      0.0
+      +34.8  apikit::request                              34.8      0.0
+      +30.5  tokio::runtime                              144.7    114.2
+      +27.4  tokio::time                                  41.9     14.5
+      +26.9  crossbeam_channel                            60.5     33.6
+      +23.5  apikit::integrations                         23.5      0.0
+      +22.6  serde_json::lexical                          77.8     55.2
+      +20.0  hashbrown                                   222.5    202.5
+      +19.9  futures_util                                 34.6     14.7
+      +18.0  http                                         83.1     65.1
+      +17.4  sqlx_core                                    84.8     67.4
+      -13.7  axum::middleware                              0.0     13.7
+      -12.2  axum::boxed                                   0.7     12.8
+      +10.1  flume                                        46.3     36.2
+       +9.1  hyper::proto                                 78.9     69.8
+       -9.0  hyper::server                                 1.8     10.7
+       +8.8  apikit_core::operation                        8.8      0.0
+       +8.0  rand_chacha                                   8.0      0.0
+       +7.7  apikit::auth                                  7.7      0.0
+       +6.8  apikit_core::trace_context                    6.8      0.0
+       +6.8  tokio::util                                   8.3      1.5
+       +6.2  http_body_util                               13.6      7.4
+apikit-built listen: 64 KiB windows in exec segment 143.0, fully resident 26.5, pages in partially resident windows 166.5
+apikit-built load: 64 KiB windows in exec segment 143.0, fully resident 34.5, pages in partially resident windows 137.5
+raw-built listen: 64 KiB windows in exec segment 130.0, fully resident 31.0, pages in partially resident windows 111.0
+raw-built load: 64 KiB windows in exec segment 130.0, fully resident 35.5, pages in partially resident windows 73.5
