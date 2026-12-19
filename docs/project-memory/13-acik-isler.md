@@ -19,6 +19,8 @@ Aşağıdaki önceliklendirme, 16 Aralık’taki kanıtlardan çıkarılan **mü
 | 7 | Outbox’ta ölçülen süre farkının kaynağı neresi? | Önce aynı sürümü kendisiyle karşılaştır. Sonra uygulama ve PostgreSQL kaynaklarını ayrı gözle. İş kaydı, alıcı kaydı ve teslim durumunun tutarlılığını her turda doğrula. |
 | 8 | Gerçek bir dış tüketici APIKit’i temiz kurabiliyor mu? | Ürün sahibinin seçtiği paket adıyla yayın yapmadan paketleme provası oluştur. Makro, yeniden adlandırma, CLI şablonu, varsayılan ve seçili özellik kurulumlarını temiz tüketicide doğrula. |
 
+**19 Aralık eki.** 1. öncelik kapandı: kök neden erken süre bitimiydi ve istek saati Tokio saatinde birleştirildi; ayrıntı [Q2 parçasında](09-q2-guvenilirlik-ve-outbox.md#124-geçmiş-ci-hatalarından-kalıcı-dersler). Sıradaki öncelik 2 (536 KiB başlangıç kodu).
+
 ### 16.2 Yol haritasında korunacak sonraki iş alanları
 
 - **E1** kimlik iş akışında gerçek kullanıcı ve ajan maliyeti, etkin RSS ve dağıtım kanıtları.

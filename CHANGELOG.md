@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased — request deadline clock and byte lifecycle test
+
+- Start the request budget on the Tokio clock. Admission, `OperationContext`
+  and `ManagedBody` now check one clock; previously admission used
+  `std::time::Instant`, so a paused Tokio test clock made later requests look
+  expired. No behaviour change without a paused clock; not benchmarked.
+  `RequestContext.deadline` keeps its `std::time::Instant` type and documents
+  the clock.
+- Make `deadline_cancellation_and_shutdown_drop_parked_producer_and_release_slots`
+  deterministic (CI run 49604543790 at `1e8b206`): a 50 ms budget could expire
+  before the consumer's first poll, dropping the producer unpolled. The parked
+  deadline case uses virtual time; the unpolled case is a separate asserted mode.
+
 ## Unreleased — PR #39–#41 integration and product direction (ADR 0035)
 
 - Integrate runtime, production-reliability and consumer-productivity work

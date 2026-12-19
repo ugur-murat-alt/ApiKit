@@ -9,7 +9,7 @@ use apikit::{
     Access, Api, ApiResult, ByteStreamContract, Config, Contract, Endpoint, HttpMethod,
     LifecycleConfig, RequestCancellation,
 };
-use futures_util::stream;
+use futures_util::{stream, FutureExt};
 use http_body::Frame;
 use std::{
     future::poll_fn,
@@ -176,11 +176,12 @@ impl Drop for Parked {
 
 #[tokio::test]
 async fn deadline_cancellation_and_shutdown_drop_parked_producer_and_release_slots() {
-    for mode in ["deadline", "cancel", "shutdown"] {
+    for mode in ["deadline", "expired-before-poll", "cancel", "shutdown"] {
+        let deadline_mode = mode == "deadline" || mode == "expired-before-poll";
         let polled = Arc::new(tokio::sync::Notify::new());
         let dropped = Arc::new(AtomicBool::new(false));
         let running = app().config(Config {
-            request_timeout: if mode == "deadline" { Duration::from_millis(50) } else { Duration::from_secs(5) },
+            request_timeout: if deadline_mode { Duration::from_millis(50) } else { Duration::from_secs(5) },
             max_concurrent_requests: 1, ..Config::default()
         }).lifecycle(LifecycleConfig { drain_timeout: Duration::from_millis(10), abort_timeout: Duration::from_secs(1), ..LifecycleConfig::default() })
         .route(endpoint("/parked"), {
@@ -189,39 +190,60 @@ async fn deadline_cancellation_and_shutdown_drop_parked_producer_and_release_slo
                 ByteDownload::stream(Body::new(Parked { polled, dropped }), 64, 4)
             }}
         }).build().await.unwrap();
+        // Regression for CI run 49604543790 (1e8b206): on a loaded runner the
+        // 50 ms budget could expire before the consumer's first poll, so the
+        // producer was dropped unpolled and `polled` never fired. Virtual time
+        // keeps the parked case deterministic; the unpolled case is its own mode.
+        if deadline_mode {
+            tokio::time::pause();
+        }
         let cancellation = RequestCancellation::new();
         let mut request = get("/parked");
         request.extensions_mut().insert(cancellation.clone());
         let response = running.router().oneshot(request).await.unwrap();
+        if mode == "expired-before-poll" {
+            tokio::time::advance(Duration::from_millis(60)).await;
+        }
         let consumer = tokio::spawn(to_bytes(response.into_body(), 64));
-        tokio::time::timeout(Duration::from_secs(1), polled.notified())
-            .await
-            .unwrap();
-        let shutdown = if mode == "shutdown" {
-            Some(tokio::spawn(running.shutdown()))
-        } else {
-            if mode == "cancel" {
-                cancellation.cancel();
-            }
-            let result = tokio::time::timeout(Duration::from_secs(2), consumer)
+        if mode != "expired-before-poll" {
+            tokio::time::timeout(Duration::from_secs(1), polled.notified())
+                .await
+                .unwrap();
+        }
+        if mode == "shutdown" {
+            let shutdown = tokio::spawn(running.shutdown());
+            assert!(tokio::time::timeout(Duration::from_secs(2), consumer)
                 .await
                 .unwrap()
-                .unwrap();
-            assert!(result.is_err(), "{mode}");
+                .unwrap()
+                .is_err());
+            shutdown.await.unwrap().unwrap();
             assert!(dropped.load(Ordering::SeqCst));
-            let response = running.router().oneshot(get("/parked")).await.unwrap();
-            assert_eq!(response.status(), StatusCode::OK);
-            drop(response);
-            running.shutdown().await.unwrap();
             continue;
-        };
-        assert!(tokio::time::timeout(Duration::from_secs(2), consumer)
+        }
+        if mode == "cancel" {
+            cancellation.cancel();
+        }
+        let result = tokio::time::timeout(Duration::from_secs(2), consumer)
             .await
             .unwrap()
-            .unwrap()
-            .is_err());
-        shutdown.unwrap().await.unwrap().unwrap();
-        assert!(dropped.load(Ordering::SeqCst));
+            .unwrap();
+        assert!(result.is_err(), "{mode}");
+        assert!(dropped.load(Ordering::SeqCst), "{mode}");
+        if mode == "expired-before-poll" {
+            assert!(
+                polled.notified().now_or_never().is_none(),
+                "an expired deadline drops the producer without polling it"
+            );
+        }
+        if deadline_mode {
+            tokio::time::resume();
+        }
+        // One admission slot: a second request proves the first released it.
+        let response = running.router().oneshot(get("/parked")).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK, "{mode}");
+        drop(response);
+        running.shutdown().await.unwrap();
     }
 }
 

@@ -35,6 +35,9 @@ use tracing::Instrument;
 pub struct RequestContext {
     pub id: String,
     /// One absolute deadline, shared by authorization, extraction and handler work.
+    /// Measured on the Tokio clock: identical to `std::time::Instant::now()` in
+    /// production, virtual under a paused Tokio test clock. Compare it through
+    /// [`RequestContext::remaining`] or `tokio::time::Instant::from_std`.
     pub deadline: Instant,
 }
 
@@ -114,7 +117,9 @@ scope_view!(crate::TraceContext, |scope| scope
 
 impl RequestContext {
     pub fn remaining(&self) -> Duration {
-        self.deadline.saturating_duration_since(Instant::now())
+        // The request lifecycle runs on the Tokio clock (virtual under paused tests).
+        tokio::time::Instant::from_std(self.deadline)
+            .saturating_duration_since(tokio::time::Instant::now())
     }
 
     /// Run an awaited dependency operation within this request's remaining budget.
@@ -452,7 +457,7 @@ fn correlation_headers(
 
 fn inherit_request(
     extensions: &mut axum::http::Extensions,
-    deadline: &mut Instant,
+    deadline: &mut tokio::time::Instant,
     deadline_scope: &mut BudgetScope,
 ) -> RequestCancellation {
     // Only trusted in-process middleware can supply a parent context. It may
@@ -460,10 +465,8 @@ fn inherit_request(
     let parent_scope = extensions.remove::<RequestScope>();
     let parent_context = extensions.remove::<RequestContext>();
     for parent in [
-        parent_context.map(|p| p.deadline),
-        parent_scope
-            .as_ref()
-            .map(|p| p.operation.deadline().into_std()),
+        parent_context.map(|p| tokio::time::Instant::from_std(p.deadline)),
+        parent_scope.as_ref().map(|p| p.operation.deadline()),
     ]
     .into_iter()
     .flatten()
@@ -546,7 +549,9 @@ async fn manage(
             .remove::<crate::traffic::TrustedScope>();
     }
     let is_head = request.method() == axum::http::Method::HEAD;
-    let started = Instant::now();
+    // One clock for admission, operation and body deadlines: OperationContext
+    // and ManagedBody check the Tokio clock, so the budget starts on it too.
+    let started = tokio::time::Instant::now();
     let trace = request.extensions().get::<TraceCapture>().cloned();
     if let Some(trace) = &trace {
         trace.record("request", "received");
@@ -612,7 +617,7 @@ async fn manage(
     };
     // This is the request's own operation, so share its already-isolated
     // cancellation token. Public dependency contexts still create children.
-    let operation = OperationContext::new(deadline.into(), cancellation.token.clone())
+    let operation = OperationContext::new(deadline, cancellation.token.clone())
         .with_trace_context(trace_context.clone());
     request.extensions_mut().insert(RequestScope {
         id: request_id,
@@ -639,7 +644,7 @@ async fn manage(
             }
             return (cancelled_error().into_response(), "cancelled");
         }
-        if Instant::now() >= deadline {
+        if tokio::time::Instant::now() >= deadline {
             if let Some(trace) = &trace {
                 trace.record(deadline_scope.deadline_stage(), "exceeded");
             }
@@ -778,7 +783,7 @@ async fn manage(
                         principal,
                         trace_context.clone(),
                         id.to_owned(),
-                        deadline.into(),
+                        deadline,
                     ) {
                         Ok(admission) => admission,
                         Err(error) => return error.into_response(),
@@ -1246,7 +1251,7 @@ fn cancelled_error() -> ApiError {
 /// Owns terminal signalling even if the outer service future is dropped before
 /// a response exists. Cancellation says nothing about completed external writes.
 struct RequestGuard {
-    started: Instant,
+    started: tokio::time::Instant,
     cancellation: RequestCancellation,
     trace: Option<TraceCapture>,
     span: tracing::Span,
@@ -1480,7 +1485,7 @@ impl<B> ManagedBody<B> {
         body: B,
         lifecycle: RequestGuard,
         status: StatusCode,
-        deadline: Instant,
+        deadline: tokio::time::Instant,
         finish_on_drop: bool,
         protocol: BodyProtocol,
     ) -> Body
@@ -1489,7 +1494,7 @@ impl<B> ManagedBody<B> {
     {
         Body::new(Self {
             body: Some(body),
-            deadline: tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)),
+            deadline: tokio::time::sleep_until(deadline),
             cancelled: None,
             forced: None,
             lifecycle,
