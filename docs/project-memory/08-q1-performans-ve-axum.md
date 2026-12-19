@@ -40,6 +40,8 @@ Bu satırlar farklı tarihlerdeki ölçüm gruplarını özetler. Bunları birbi
 
 Fotoğraflar tepe RSS sayılarını oluşturan anlık ve eksiksiz bir toplam değildir. Özellikle adlandırılmış heap tüm anonim belleği kapsamaz. Yine de farkın ilk istekten önce var olması, başlangıçta erişilen kodun ve bağlayıcı yerleşiminin ayrıca incelenmesini haklı çıkarır.
 
+**20 Aralık eki ([ölçüm](../performance/startup-code-2026-12-20/README.md), `a9559a6`).** Aynı ölçüt bugün 1.528'e 1.034 KiB (dinlemede), 1.592'ye 1.056 KiB (yük sonrası, +536). Fark başlangıç işi değil, kod bölümünün boyutu: yükten sonra iki ikilinin de bütün `.text` bölümü bellekte, `.text` farkı +536,2 KiB. İstek yükü sırasında dokunulan kod +142 KiB. Fark kaynağı: APIKit'in kendi kodu +176,2 KiB (`app` 53,7, `resource` 28,5, `contract` 27,9, `request` 25,3), APIKit türleriyle örneklenen genel kod (core 153,5, çoğu drop glue; tokio 27,3; alloc 25,7; axum 19,4). Gerçek modüller derlenince fark +226 KiB'a iniyor, etkin modüllerle APIKit 186 KiB daha az. Bu sayfalar dosyadan okunan, geri alınabilen ve aynı ikiliyi çalıştıran süreçlerce paylaşılan sayfalardır.
+
 ### 10.4 Son üç commitin katkısı
 
 | Commit | Değişiklik | Kanıt |
