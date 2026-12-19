@@ -362,6 +362,7 @@ Fixture örneği aynı ürün ID'sini iki ayrı vakada oluşturur; her vakada ye
 - [docs/RELEASE-POLICY.md](docs/RELEASE-POLICY.md): public API, SemVer, MSRV ve deprecation
 - [docs/SUPPLY-CHAIN.md](docs/SUPPLY-CHAIN.md): bağımlılık/lisans denetimleri ve gerekçeli istisnalar
 - [docs/adr](docs/adr): mimari karar kayıtları
+- [docs/project-memory](docs/project-memory/README.md): proje belleği; kararların, ölçümlerin, elenen denemelerin, yayın engellerinin ve açık işlerin tarihli özeti, devralma rehberi
 - [docs/INTEGRATION-PRS-1-2-3.md](docs/INTEGRATION-PRS-1-2-3.md): PR kökenleri, sözleşme düzeltmeleri ve doğrulama kapsamı
 - [AGENTS.md](AGENTS.md): kodlama ajanlarının uyması gereken geliştirme kuralları
 

@@ -1,0 +1,36 @@
+# Açık işler ve sonraki deneyler
+
+> Proje belleğinin bir parçası: [dizin ve güncel durum](README.md). İçerik 16 Aralık 2026 kaydıdır (inceleme ağacı `46cefa3`); sonraki tarihli eklemeler kendi tarihleriyle işaretlidir.
+
+## 16. Açık işler ve sonraki deneyler
+
+Aşağıdaki önceliklendirme, 16 Aralık’taki kanıtlardan çıkarılan **mühendislik önerisidir**. Henüz denenmemiş fikirler tamamlanmış özellik olarak kaydedilmemelidir.
+
+### 16.1 Önce doğruluk, sonra maliyet
+
+| Öncelik | Sorulacak soru | Önerilen deney ve kabul şartı |
+|---|---|---|
+| 1 | Ana daldaki üretici gerçekten beklemeye geçmeden süre mi bitiyor? | Üreticinin ilk yoklama, iptal, bırakılma ve izin iadesi olaylarını ayrı gözle. Kontrollü zaman ve gerçek saatle deadline, iptal ve kapanışı ayrı çalıştır. Yalnız timeout büyütülerek düzeltme kabul edilmesin. |
+| 2 | 536 KiB farkın ne kadarı başlangıçta erişilen özellik kodundan geliyor? | En küçük uygulama, derlenmiş ama kaydedilmemiş modül ve etkin modül için aynı toolchain ile üç ikili üret. Route kaydı, kontrol, dinlemeye başlama, ilk istek ve yük sonrası ayrı ölç. Soğuk hata yollarının doğruluğunu koru. |
+| 3 | 64 KiB yüklemede işlemci neden fazla çalışıyor? | Aynı içerik özeti ve parça düzeniyle çıplak, eşdeğer, sahiplikli ve ödünç yolları karşılaştır. Çerçeve doğrulaması ile kapasite hesabını birleştiren prototipi ayrı ölç. İptal, EOF, kota ve elde tutulan dilim testleri geçsin. |
+| 4 | SQLite neden daha az sayıda tahsisle daha fazla bayt ve CPU kullanıyor? | Aynı veri, sorgu, bağlantı ve transaction ile sorgu yürütme, sonuç çözümleme ve yanıt üretimini ayır. DB süresi ile uygulama CPU’sunu ayrı göster. |
+| 5 | Küçük indirme ve WebSocket hız sonuçları farklı makinelerde tekrarlanıyor mu? | Kontrol ve aday sırasını döndür. Kapasitesi yeterli ayrı yük üretici kullan. İki boyut, bilinen ve bilinmeyen uzunluk, HTTP/1.1 ve HTTP/2 sonuçlarını ayrı raporla. |
+| 6 | E1’de gerçek kullanıcı daha hızlı çalışıyor mu? | Aynı başlangıç bilgisiyle, bağımsız çalışma ortamlarında eşdeğer bakım ve yeni özellik görevleri çalıştır. Geçen süre, token, araçlar, başarısız denemeler ve kullanıcı tarafından yazılan ayarları birlikte kaydet. |
+| 7 | Outbox’ta ölçülen süre farkının kaynağı neresi? | Önce aynı sürümü kendisiyle karşılaştır. Sonra uygulama ve PostgreSQL kaynaklarını ayrı gözle. İş kaydı, alıcı kaydı ve teslim durumunun tutarlılığını her turda doğrula. |
+| 8 | Gerçek bir dış tüketici APIKit’i temiz kurabiliyor mu? | Ürün sahibinin seçtiği paket adıyla yayın yapmadan paketleme provası oluştur. Makro, yeniden adlandırma, CLI şablonu, varsayılan ve seçili özellik kurulumlarını temiz tüketicide doğrula. |
+
+### 16.2 Yol haritasında korunacak sonraki iş alanları
+
+- **E1** kimlik iş akışında gerçek kullanıcı ve ajan maliyeti, etkin RSS ve dağıtım kanıtları.
+- **E2** ham HTTP ve WebSocket akışlarının kaynak yönetimi, küçük ve büyük aktarım dengesi ve gerçek istemci kabulü.
+- **E3** protokole uygun, kontrollü sıkıştırma. Açılmış veri boyutu, CPU bütçesi ve kapalı modül maliyeti ayrı izlenmeli.
+- **E4a** oturum, yetki değişimi, açık bağlantıda süre sonu veya iptal, yeniden bağlanma ve dağıtım taşıması.
+- **E4b** tanımlı taraflar arasında isteğe bağlı içerik koruması. Anahtar yaşam döngüsü ve desteklenen istemciler belirlenmeden genel şifreleme desteği ilan edilmemeli.
+- **E5** minimal REST, SQL CRUD, çok kiracılı, finansal, gerçek zamanlı, dağıtık ve arka plan işlerinden oluşan uygulama portföyünde gerçek görev kabulü.
+- **Q1 ve Q2** maliyet ve güvenilirlik kontrolleri birbirine paralel sürmeli. Yeni yetenek geldiğinde ilgili eski sınırlar yeniden ölçülmeli.
+
+### 16.3 Bu aşamada yeniden yazım kararı nasıl verilmeli?
+
+Axum’u kaldırmak veya yeni bir HTTP motoru yazmak için bu kayıtta yeterli kanıt yok. İstek başına CPU farkı public senaryolarda zaten APIKit lehinde. Ek RSS’nin büyük kısmı ilk isteğe gelmeden gözleniyor. Önce yüklenen kodun hangi iş için gerekli olduğu belirlenmeli. Bir gün taşıma katmanını değiştirmek gündeme gelirse aynı sözleşmeler, hata yolları ve uzun bağlantı ömürleriyle küçük bir prototip karşılaştırılmalı.
+
+Benzer biçimde her tahsisi ortadan kaldırmaya çalışmak doğru hedef olmayabilir. Bir defalık başlangıç tahsisi binlerce istek boyunca kod çoğalmasını önlüyorsa, bir defalık maliyet ile sürekli maliyet aynı raporda gösterilmelidir.
