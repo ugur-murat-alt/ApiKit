@@ -1,0 +1,169 @@
+--- a/crates/apikit-core/src/operation.rs	2026-12-20 00:10:46.113178214 +0300
++++ b/crates/apikit-core/src/operation.rs	2026-12-20 09:13:57.431246664 +0300
+@@ -8,6 +8,19 @@
+ use tokio::time::{Instant, Sleep};
+ use tokio_util::sync::{CancellationToken, WaitForCancellationFuture};
+ 
++/// DIAGNOSTIC PROTOTYPE ONLY: APIKIT_ABLATE bitmask, read once.
++#[doc(hidden)]
++pub fn ablate(bit: u32) -> bool {
++    static MASK: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
++    *MASK.get_or_init(|| {
++        std::env::var("APIKIT_ABLATE")
++            .ok()
++            .and_then(|v| v.parse().ok())
++            .unwrap_or(0)
++    }) & bit
++        != 0
++}
++
+ /// A caller-owned absolute deadline and cooperative cancellation signal.
+ /// No new task or renewed timeout is created when a child operation starts.
+ #[derive(Clone, Debug)]
+@@ -58,7 +71,10 @@
+     }
+ 
+     pub fn check(&self) -> Result<(), OperationError> {
+-        if self.cancellation.is_cancelled() {
++        if ablate(32) {
++            return Ok(());
++        }
++        if !ablate(16) && self.cancellation.is_cancelled() {
+             Err(OperationError::Cancelled)
+         } else if Instant::now() >= self.deadline {
+             Err(OperationError::Deadline)
+@@ -123,19 +139,22 @@
+             // A pending first poll may itself cancel or exhaust the budget.
+             context.check()?;
+             this.cancelled.set(Some(context.cancellation.cancelled()));
+-            this.deadline
+-                .set(Some(tokio::time::sleep_until(context.deadline)));
++            if !ablate(128) {
++                this.deadline
++                    .set(Some(tokio::time::sleep_until(context.deadline)));
++            }
+         }
+         // Preserve biased cancellation, deadline, then operation polling.
+         // Both native waiters are created only for a pending operation.
+         drop(std::task::ready!(tokio::task::coop::poll_proceed(cx)));
+-        if this
+-            .cancelled
+-            .as_mut()
+-            .as_pin_mut()
+-            .unwrap()
+-            .poll(cx)
+-            .is_ready()
++        if !ablate(256)
++            && this
++                .cancelled
++                .as_mut()
++                .as_pin_mut()
++                .unwrap()
++                .poll(cx)
++                .is_ready()
+         {
+             return Poll::Ready(Err(OperationError::Cancelled));
+         }
+@@ -143,9 +162,7 @@
+             .deadline
+             .as_mut()
+             .as_pin_mut()
+-            .unwrap()
+-            .poll(cx)
+-            .is_ready()
++            .is_some_and(|deadline| deadline.poll(cx).is_ready())
+         {
+             return Poll::Ready(Err(OperationError::Deadline));
+         }
+--- a/crates/apikit/src/byte_streams.rs	2026-12-20 00:10:46.117412965 +0300
++++ b/crates/apikit/src/byte_streams.rs	2026-12-20 09:06:57.409502451 +0300
+@@ -223,8 +223,19 @@
+                 done,
+                 expected_length,
+                 allow_trailers: true,
+-                authority: Some(BodyAuthority::new(operation, expiry)),
++                authority: (!crate::core::ablate(4)).then(|| BodyAuthority::new(operation, expiry)),
+             };
++            if crate::core::ablate(8) {
++                *request.body_mut() = Body::new(upload);
++                crate::request::bind_upload(
++                    request,
++                    UploadBinding {
++                        limits,
++                        borrowed: None,
++                    },
++                )?;
++                return Ok(admission);
++            }
+             // Keep the native cumulative frame limit, including for raw Body
+             // consumers. Erase the two adapters together instead of separately.
+             let limit = expected_length.map_or(max_body_bytes, |n| n as usize);
+@@ -414,12 +425,15 @@
+         if self.frames.finished {
+             return Ok(None);
+         }
+-        let result = self
+-            .operation
+-            .run(self.frames.read_next(&self.operation))
+-            .await
+-            .map_err(ApiError::from)
+-            .flatten();
++        let result = if crate::core::ablate(2) {
++            self.frames.read_next(&self.operation).await
++        } else {
++            self.operation
++                .run(self.frames.read_next(&self.operation))
++                .await
++                .map_err(ApiError::from)
++                .flatten()
++        };
+         if result.is_err() {
+             self.failed = true;
+             self.frames.body = Body::empty();
+@@ -431,9 +445,13 @@
+ impl UploadFrames {
+     async fn read_next(&mut self, operation: &OperationContext) -> ApiResult<Option<Bytes>> {
+         loop {
+-            operation.check()?;
++            if !crate::core::ablate(1) {
++                operation.check()?;
++            }
+             let frame = read_frame(&mut self.body, self.expiry).await?;
+-            operation.check()?;
++            if !crate::core::ablate(1) {
++                operation.check()?;
++            }
+             check_expiry(self.expiry)?;
+             match frame {
+                 Some(frame) => {
+@@ -776,6 +794,9 @@
+         }
+     }
+     fn interrupted(&mut self, cx: &mut Context<'_>, register: bool) -> Option<axum::Error> {
++        if !register && crate::core::ablate(1) {
++            return None;
++        }
+         let kind = match self.operation.check() {
+             Err(crate::core::OperationError::Cancelled) => Some(std::io::ErrorKind::Interrupted),
+             Err(crate::core::OperationError::Deadline) => Some(std::io::ErrorKind::TimedOut),
+--- a/crates/apikit/src/request.rs	2026-12-20 00:38:44.705521919 +0300
++++ b/crates/apikit/src/request.rs	2026-12-20 09:13:50.647261301 +0300
+@@ -161,7 +161,7 @@
+     }
+ 
+     pub fn is_cancelled(&self) -> bool {
+-        self.token.is_cancelled()
++        !crate::core::ablate(64) && self.token.is_cancelled()
+     }
+ 
+     pub async fn cancelled(&self) {
+@@ -513,6 +513,9 @@
+         if let Poll::Ready(result) = operation.as_mut().poll(cx) {
+             return Poll::Ready(result);
+         }
++        if crate::core::ablate(512) {
++            return Poll::Pending;
++        }
+         waiting = true;
+         if signal.as_mut().poll(cx).is_ready() {
+             cancelled

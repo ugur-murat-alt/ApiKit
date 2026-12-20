@@ -128,6 +128,8 @@ Sayılardaki kesirler tekrarlı süreç ölçümlerinden türetilen işlem baş�
 
 4 KiB WebSocket hacim aralığı +%6,08 ile +%29,01 arasında. Bu grupta %5 hedefi karşılandı. İlk, daha gürültülü grupta aynı sonuç doğrulanmadı. 64 KiB yükleme CPU aralığı +%3,04 ile +%14,06, P99 aralığı ise −%14,38 ile −%1,88. Bir işin P99 gecikmesi azalırken işlemci kullanımı artabilir.
 
+**20 Aralık eki ([ölçüm](../performance/upload-cpu-2026-12-20/README.md), `a9559a6`).** 64 KiB yükleme CPU farkı, veri akışından değil istek başına sabit maliyetten geliyor (1 KiB'da da yaklaşık +10 µs). Bekleyen istekte kurulan iptal/süre bekleyicileri ~3–4 µs, çerçeve denetimleri ~2 µs, kalan ~4–6 µs yönetilen istek yaşam döngüsü. Hızlı JSON/plaintext istekleri beklemediği için bu bekleyicileri hiç kurmaz; HTTP şeridinde APIKit'in önde, yüklemede geride olması bununla uyumlu.
+
 **Verinin işaret ettiği karar** özel yolları uygun tüketiciler için korumak, sahiplik gerektiren yolu kaldırmamak ve tüm aktarım biçimlerinde üstünlük ilan etmemektir.
 
 **Birincil kayıtlar** · [#52 deney günlüğü](https://github.com/ugur-murat-alt/ApiKit/pull/52) · [CI public ölçümü](https://github.com/ugur-murat-alt/ApiKit/actions/runs/49842875037/job/153581683627) · [CI etkin adaptörler](https://github.com/ugur-murat-alt/ApiKit/actions/runs/49842875037/job/153581683749)

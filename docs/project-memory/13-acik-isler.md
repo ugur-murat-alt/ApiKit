@@ -23,6 +23,8 @@ Aşağıdaki önceliklendirme, 16 Aralık’taki kanıtlardan çıkarılan **mü
 
 **20 Aralık eki.** 2. öncelik ölçüldü ([kanıt ve yöntem](../performance/startup-code-2026-12-20/README.md), `a9559a6`). En küçük düzenekte isteğe bağlı modül yok, yani özellik kodunun payı sıfır. 536 KiB, kullanılan kod değil `.text` boyut farkı: yükten sonra her iki ikilinin de bütün kod bölümü bellekte (64 KiB pencerelerin hepsi dolu), `.text` farkı +536,2 KiB. Yük sırasında gerçekten dokunulan kod yalnız +142 KiB (780'e 638). Modüller derlenip kaydedilmeyince fark +226 KiB, etkin modüllerle APIKit eşdeğer Axum'dan 186 KiB az. Başlangıçta dokunulan sayfalar sayfa sayfa ölçülemedi (root veya perf izni gerekiyor). Sıradaki öncelik 3 (64 KiB yükleme CPU'su).
 
+**20 Aralık eki (2).** 3. öncelik ölçüldü ([kanıt ve yöntem](../performance/upload-cpu-2026-12-20/README.md), `a9559a6`). Fark bugün de var: CPU/bayt sahiplikli yolda +%12,32, ödünç yolda +%9,54 (eşli aralık +%6,05…+%14,35). Fark bayt başına değil, istek başına sabit bir maliyet: 1 KiB yüklemede de +9,67 µs, 64 KiB'da +9,87 µs; neredeyse tamamı kullanıcı alanı CPU'su. Çerçeve doğrulaması, parça başı bekleyiciler, gövde yetkisi ve `Limited` birlikte kaldırılınca yalnız ~2 µs kazanılıyor; birleşik çerçeve/kapasite prototipinin tavanı bu. Bekleyen istekte iptal ve süre bekleyicilerinin kaydı ~3–4 µs, geri kalan ~4–6 µs yönetilen istek yaşam döngüsü (E2 eşdeğer düzeneği bunu taşımıyor). `perf` izni olmadığı için donanım sayaçları ölçülmedi. Sonraki adım adayı: bekleyen istek başına tek birleşik iptal/süre bekleyicisi (tavan ~3–4 µs).
+
 ### 16.2 Yol haritasında korunacak sonraki iş alanları
 
 - **E1** kimlik iş akışında gerçek kullanıcı ve ajan maliyeti, etkin RSS ve dağıtım kanıtları.
