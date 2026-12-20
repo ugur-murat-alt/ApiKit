@@ -31,6 +31,8 @@ Yerel görev kuyruğu, webhook yanıtı, Outbox teslim durumu ve alıcının tam
 
 **Sonuç.** Tahsis israfı azaltıldı. Eski süre artışının tüm nedeni kalıcı biçimde açıklanmış sayılmıyor. Bu ölçümlere veritabanı sunucusunun CPU maliyeti dâhil değildi.
 
+**20 Aralık eki ([ölçüm](../performance/outbox-duration-2026-12-20/README.md), `aeeff65`).** Veritabanı CPU'su da ölçüldü: tamamlanan iş başına uygulama ~1,5–1,7 ms, PostgreSQL ~3,4–3,7 ms, duvar süresi 17–21 ms (kalan bekleme). A/A gürültü tabanı ±%10 düzeyinde olduğu için HEAD, `88d7202` ve `ee4dee4` arasında fark gösterilmedi; tarihsel +%6,19 hem doğrulanmadı hem çürütülmedi. Tutarlılık denetimleri her turda geçti.
+
 ### 12.4 Geçmiş CI hatalarından kalıcı dersler
 
 - **CLI ve SDK.** Sözleşme üretimi veya dosyanın son adımı süreyi aşarsa, çıktı oluşmuş olsa dahi komutun sonuç anlamı doğru kalmalı. Semantik kontrolleri makinenin anlık hızına bağlamak sonuçları kararsızlaştırır.

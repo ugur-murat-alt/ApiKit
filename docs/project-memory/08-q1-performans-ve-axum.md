@@ -106,7 +106,7 @@ Beş CPU aralığı da APIKit lehine. Hiçbiri %10 düşüş hedefini karşılam
 | SQLite | 61,96 → 39,17 | CI, tahsis edilen bayt 22.651 → 23.449. CPU +%2,41, hacim −%2,22. |
 | Şema doğrulama | 95,00 → 58,00 | CI, P99 +%17,13 ve %95 aralık −%2,02 ile +%39,36. |
 
-Plaintext ve JSON’daki tahsis sayısı üstünlüğü `cb5fc04`’te zaten mevcuttu. Son üç commitin bu isteklerde gösterdiği ek katkı tahsis edilen bayt miktarıdır. SQLite satırı, daha az tahsis sayısının neden otomatik hızlanma anlamına gelmediğini gösteriyor.
+Plaintext ve JSON’daki tahsis sayısı üstünlüğü `cb5fc04`’te zaten mevcuttu. Son üç commitin bu isteklerde gösterdiği ek katkı tahsis edilen bayt miktarıdır. SQLite satırı, daha az tahsis sayısının neden otomatik hızlanma anlamına gelmediğini gösteriyor. 20 Aralık [ölçümü](../performance/sqlite-cpu-2026-12-20/README.md): ek baytlar daha büyük kutulu istek future'larından geliyor (net +650 B); APIKit %14,5 daha az komut çalıştırdığı hâlde kullanıcı alanı CPU'su +5,94 µs, nedeni kanıtlanmadı.
 
 ### 11.5 E2 özel yollarında saf ve eşdeğer karşılaştırma
 
