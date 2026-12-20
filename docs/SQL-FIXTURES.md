@@ -122,7 +122,7 @@ with a foreign ownership marker. The existing PostgreSQL CI job runs its
 explicitly ignored real-service cases:
 
 ```sh
-cargo test --locked -p apikit --features postgres --test sql_fixtures -- --ignored
+cargo test --locked -p apikit-rs --features postgres --test sql_fixtures -- --ignored
 ```
 
 The reference's existing Redis and Valkey acceptance profiles additionally run

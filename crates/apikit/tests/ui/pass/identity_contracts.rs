@@ -1,5 +1,5 @@
-use apikit::{axum::{http::HeaderMap, response::Redirect}, prelude::*};
-use apikit::axum::{extract::FromRequestParts, http::request::Parts};
+use apikit_rs::{axum::{http::HeaderMap, response::Redirect}, prelude::*};
+use apikit_rs::axum::{extract::FromRequestParts, http::request::Parts};
 
 struct SessionContext(AuthenticatedContext<String>);
 impl FromRequestParts<AppState> for SessionContext {

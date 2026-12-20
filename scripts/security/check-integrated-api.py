@@ -271,6 +271,11 @@ def main():
     parser.add_argument("--baseline-rev", required=True)
     parser.add_argument("--evidence-dir", type=Path, required=True)
     args = parser.parse_args()
+    package = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]
+    facade = tomllib.loads((ROOT / "crates/apikit/Cargo.toml").read_text())["package"]["name"]
+    if package["version"] != "0.3.0" and facade == "apikit-rs":
+        release_gate = load_parser("release_rename_gate", "release_rename_gate.py")
+        return release_gate.run(sys.modules[__name__], args.baseline_rev, args.evidence_dir)
     report = {"schema": "apikit.integrated-public-api-gate.v1", "status": "failed", "baseline": args.baseline_rev,
               "native_rerun": False, "native_exit_code": None, "native_semver_compatible": False,
               "disposition_applied": False}

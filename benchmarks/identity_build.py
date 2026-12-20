@@ -112,7 +112,10 @@ def mode_features(package, mode):
     )
     if package["name"] == "identity-apikit":
         if mode == "deployment" and ("cli" not in package["features"] or not any(
-                row["name"] == "apikit-cli" and row["optional"] for row in package["dependencies"])):
+                row["optional"] and (
+                    row["name"] == "apikit-cli" and row.get("rename") in (None, "apikit-cli")
+                    or row["name"] == "apikit-rs-cli" and row.get("rename") == "apikit-cli"
+                ) for row in package["dependencies"])):
             raise ValueError("deployment mode requires the identity application's optional cli feature")
         if "cli" in package["features"] and ("cli" in features) != (mode == "embedded"):
             raise ValueError("identity CLI features differ from the requested build mode")

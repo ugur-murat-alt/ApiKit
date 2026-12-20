@@ -1,5 +1,5 @@
 //! General composition still uses the canonical contract and resource validator.
-use apikit::{
+use apikit_rs::{
     axum::{
         body::{to_bytes, Body},
         http::Request,
@@ -32,7 +32,7 @@ async fn contract_extension_keeps_metadata_and_serves_the_registered_route() {
     assert_eq!(serde_json::to_value(&extended).unwrap(), expected);
     let running = Api::new("extended contract")
         .path_versioning()
-        .route(extended, || async { apikit::axum::Json("item") })
+        .route(extended, || async { apikit_rs::axum::Json("item") })
         .build()
         .await
         .unwrap();
@@ -84,7 +84,7 @@ fn contract_extension_does_not_bypass_security_or_shape_validation() {
 
 #[cfg(all(feature = "cache-redis", feature = "traffic"))]
 mod coordination {
-    use apikit::{
+    use apikit_rs::{
         core::{Registry, Resource, ResourceError, ResourceGraph, ResourceKey, ResourceSpec},
         integrations::{
             coordination::CoordinationConfig,

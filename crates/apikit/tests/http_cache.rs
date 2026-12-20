@@ -1,6 +1,6 @@
 #![cfg(all(feature = "http-cache", feature = "cache-memory"))]
 
-use apikit::{
+use apikit_rs::{
     axum::{
         body::{to_bytes, Body},
         http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri},
@@ -41,7 +41,7 @@ fn fields(items: &[(&str, &str)]) -> HeaderMap {
     let mut headers = HeaderMap::new();
     for (name, value) in items {
         headers.append(
-            name.parse::<apikit::axum::http::HeaderName>().unwrap(),
+            name.parse::<apikit_rs::axum::http::HeaderName>().unwrap(),
             HeaderValue::from_str(value).unwrap(),
         );
     }
@@ -294,7 +294,7 @@ async fn privacy_and_origin_restrictions_bypass_without_losing_headers_or_body()
     for (name, value) in restrictions {
         let mut origin = response("uncached");
         origin.headers_mut().insert(
-            name.parse::<apikit::axum::http::HeaderName>().unwrap(),
+            name.parse::<apikit_rs::axum::http::HeaderName>().unwrap(),
             HeaderValue::from_static(value),
         );
         let result = cache
@@ -697,7 +697,7 @@ async fn invalid_policy_and_malformed_records_fail_closed() {
     policy.vary = vec![header::AUTHORIZATION];
     assert!(HttpCache::new(store.clone(), policy).is_err());
     let mut policy = HttpCachePolicy::new(HttpCacheScope::Public, Duration::from_secs(30));
-    policy.vary = vec![apikit::axum::http::HeaderName::from_static("*")];
+    policy.vary = vec![apikit_rs::axum::http::HeaderName::from_static("*")];
     assert!(HttpCache::new(store.clone(), policy).is_err());
     let cache = HttpCache::new(
         store.clone(),

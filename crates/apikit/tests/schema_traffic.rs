@@ -7,7 +7,7 @@
     feature = "cache-memory"
 ))]
 
-use apikit::{
+use apikit_rs::{
     auth::{bearer_token, AuthenticationError, Authenticator},
     axum::{
         body::{to_bytes, Body},
@@ -737,7 +737,7 @@ async fn invalid_idempotent_origin_retains_unknown_outcome_and_never_reexecutes_
 #[cfg(feature = "rate-limit")]
 #[tokio::test]
 async fn invalid_schema_charges_scoped_quota_once_and_never_claims_before_validation() {
-    use apikit::{
+    use apikit_rs::{
         rate_limit::RatePolicy,
         traffic::{KeyScope, RateRule},
     };

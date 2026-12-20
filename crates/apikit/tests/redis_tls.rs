@@ -1,6 +1,6 @@
 #![cfg(feature = "cache-redis")]
 
-use apikit::{
+use apikit_rs::{
     core::{Registry, Resource},
     integrations::redis::{RedisCacheConfig, RedisCacheResource},
 };

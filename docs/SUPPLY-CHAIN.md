@@ -24,9 +24,10 @@ committed dependency resolution. All three workspaces are checked explicitly
 by the all-feature dependency/license policy and exported inventory gates.
 All six tracked Rust lockfiles, including benchmark, developer-productivity
 and both SDK consumer locks, are
-automatically included in the advisory audit. It preserves the owner-selected `MIT OR Apache-2.0`
-project license and `publish = false`. It does not authorize publication or
-change the licenses or notice obligations of third-party code.
+automatically included in the advisory audit. The owner-selected project license
+remains `MIT OR Apache-2.0`; the 2026-12-20 decision approves the first beta's
+package names and publication, subject to the release policy's prerequisites.
+Third-party license and notice obligations remain unchanged.
 
 ## Supported compiler
 
@@ -261,8 +262,9 @@ trybuild, Linux/Windows and contract/SDK CI remain necessary. See
 
 ## PR #17/#18/#19 integration evidence
 
-The independent reference workspace now consumes APIKit 0.3.0 and the same
-SQLx 0.9.1 native types as the product and active benchmark fixture. Its own
+At this historical integration the independent reference workspace consumed the
+unpublished 0.3.0 development label and the same SQLx 0.9.1 native types as the
+product and active benchmark fixture. Its own
 application version remains 0.1.0; that is distinct from the framework version.
 SQLite's optional patched floor and runtime/header checks remain in the facade.
 

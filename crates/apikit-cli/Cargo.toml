@@ -1,13 +1,15 @@
 [package]
-name = "apikit-cli"
+name = "apikit-rs-cli"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-publish.workspace = true
 license.workspace = true
-
-[lib]
-name = "apikit_cli"
+description = "Discovery and test tooling for APIKit applications"
+repository = "https://github.com/ugur-murat-alt/ApiKit"
+documentation = "https://docs.rs/apikit-rs-cli"
+readme = "../../README.md"
+keywords = ["api", "cli", "testing"]
+categories = ["command-line-utilities", "web-programming"]
 
 [[bin]]
 name = "apikit"

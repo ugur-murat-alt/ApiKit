@@ -33,7 +33,7 @@ impl CachedCatalogPlugin {
 
 impl Plugin for CachedCatalogPlugin {
     fn manifest(&self) -> PluginManifest {
-        PluginManifest::new("example.catalog-cache", "1.0.0", "^0.3.0")
+        PluginManifest::new("example.catalog-cache", "1.0.0", "^1.0.0-beta")
             .capability(PluginCapability::Resource)
             .capability(PluginCapability::Transport)
             .capability(PluginCapability::Cache)

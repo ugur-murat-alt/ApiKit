@@ -1,6 +1,6 @@
 #[cfg(feature = "prometheus")]
 mod prometheus {
-    use apikit::telemetry::*;
+    use apikit_rs::telemetry::*;
 
     #[tokio::test(start_paused = true)]
     async fn exposition_is_repeatable_with_cumulative_histogram_and_fixed_labels() {
@@ -72,7 +72,7 @@ mod prometheus {
 
 #[cfg(feature = "opentelemetry")]
 mod otel {
-    use apikit::telemetry::*;
+    use apikit_rs::telemetry::*;
     use opentelemetry::{
         metrics::{
             Counter, Gauge, Histogram, HistogramBuilder, InstrumentBuilder, InstrumentProvider,
@@ -504,7 +504,7 @@ mod otel {
 
     #[test]
     fn w3c_bridge_preserves_ids_sampling_and_remote_intent_without_baggage() {
-        let trace = apikit::core::trace_context::TraceContext::parse(
+        let trace = apikit_rs::core::trace_context::TraceContext::parse(
             "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
             Some("vendor=value"),
         )

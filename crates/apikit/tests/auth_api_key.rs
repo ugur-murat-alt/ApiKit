@@ -1,6 +1,6 @@
 #![cfg(feature = "auth-api-key")]
 
-use apikit::{
+use apikit_rs::{
     auth::{
         api_key::{ApiKeyAuthenticator, ApiKeyCredential},
         AuthenticationError, AuthenticationMethod, Authenticator, IssuerId, Permission,
@@ -198,7 +198,7 @@ async fn managed_context_on_public_route_fails_closed() {
 }
 
 #[cfg(feature = "macros")]
-#[apikit::endpoint(method = GET, path = "/context", access = authenticated, api_key = "x-api-key",
+#[apikit_rs::endpoint(method = GET, path = "/context", access = authenticated, api_key = "x-api-key",
     status = 200, operation_id = "managedContext", summary = "Read verified identity", errors(401, 403))]
 async fn macro_context(request: AuthenticatedRequest) -> String {
     request.principal.subject().as_str().to_owned()
@@ -207,7 +207,7 @@ async fn macro_context(request: AuthenticatedRequest) -> String {
 #[cfg(feature = "macros")]
 #[tokio::test]
 async fn context_macro_and_builder_use_the_same_contract_and_real_verifier() {
-    use apikit::{auth::AuthorizationPolicy, RoutePolicy};
+    use apikit_rs::{auth::AuthorizationPolicy, RoutePolicy};
 
     let app = || {
         let provider = Arc::new(Provider::default());

@@ -1,6 +1,6 @@
 //! Additive builders execute the existing runner, validation and write gates.
 use apikit::prelude::*;
-use apikit_cli::{
+use apikit_rs_cli::{
     run_suite, HeaderSource, RequestSpec, ResponseChecks, RunOptions, TestFixture, TestSuite,
 };
 use serde_json::{json, Value};

@@ -1,6 +1,6 @@
 #![cfg(feature = "webhooks")]
 
-use apikit::{
+use apikit_rs::{
     axum::{
         body::Bytes,
         http::{HeaderMap, StatusCode},
@@ -398,7 +398,7 @@ impl Server {
         let stop = CancellationToken::new();
         let cancellation = stop.clone();
         let task = tokio::spawn(async move {
-            apikit::axum::serve(listener, router)
+            apikit_rs::axum::serve(listener, router)
                 .with_graceful_shutdown(cancellation.cancelled_owned())
                 .await
         });
@@ -433,7 +433,7 @@ async fn sender(
     retry: bool,
 ) -> (
     WebhookSender,
-    apikit::integrations::http::OutboundClient,
+    apikit_rs::integrations::http::OutboundClient,
     ResilienceManager,
 ) {
     let manager = ResilienceManager::new(BTreeMap::from([(

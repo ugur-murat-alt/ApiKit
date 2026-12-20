@@ -1,4 +1,4 @@
-use apikit::{
+use apikit_rs::{
     axum::http::{HeaderMap, HeaderValue},
     core::trace_context::TraceContext,
     extract_trace_context, inject_trace_context,

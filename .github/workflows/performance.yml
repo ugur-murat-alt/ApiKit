@@ -100,7 +100,7 @@ jobs:
           python3 head/benchmarks/build.py --workspace baseline/benchmarks --out results/base
           python3 head/benchmarks/build.py --workspace head/benchmarks --out results/head
       - name: Build the CLI adapter with the cached release dependencies
-        run: cargo build --release --locked --manifest-path head/Cargo.toml -p apikit-cli --bin apikit
+        run: cargo build --release --locked --manifest-path head/Cargo.toml -p apikit-rs-cli --bin apikit
       - name: Measure public contract and state clones through CLI bench
         run: >-
           ./bench-target/release/apikit bench --harness head/benchmarks/run.py

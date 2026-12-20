@@ -3,6 +3,9 @@
 The CLI executes the application's real Axum router, middleware and selected resources.
 It reports evidence about the requested cases; an HTTP 200 alone does not prove business correctness.
 The runner consumes the integrated Core and HTTP contracts through the same public facade.
+Examples using `apikit` and `apikit_cli` assume Cargo aliases
+`apikit = { package = "apikit-rs", version = "1.0.0-beta" }` and
+`apikit-cli = { package = "apikit-rs-cli", version = "1.0.0-beta" }`.
 Individual PR CI and combined-branch CI are recorded separately in [VERIFICATION.md](../VERIFICATION.md); local Cargo execution is not claimed by the integration session.
 
 ## Fast endpoint feedback

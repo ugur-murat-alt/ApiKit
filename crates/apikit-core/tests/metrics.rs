@@ -1,4 +1,4 @@
-use apikit_core::metrics::*;
+use apikit_rs_core::metrics::*;
 use std::{
     sync::{Arc, Mutex},
     time::Duration,
@@ -191,16 +191,16 @@ fn typed_samples_validate_invariants_and_do_not_mutate_other_engines() {
         .operation(OperationKind::Resource, "primary")
         .unwrap();
     resource
-        .record_lifecycle_state(apikit_core::LifecycleState::Ready)
+        .record_lifecycle_state(apikit_rs_core::LifecycleState::Ready)
         .unwrap();
     resource
-        .record_lifecycle_state(apikit_core::LifecycleState::Ready)
+        .record_lifecycle_state(apikit_rs_core::LifecycleState::Ready)
         .unwrap();
     resource
-        .record_lifecycle_state(apikit_core::LifecycleState::Recovering)
+        .record_lifecycle_state(apikit_rs_core::LifecycleState::Recovering)
         .unwrap();
     resource
-        .record_lifecycle_state(apikit_core::LifecycleState::StopFailed)
+        .record_lifecycle_state(apikit_rs_core::LifecycleState::StopFailed)
         .unwrap();
     assert_eq!(
         resource.snapshot().resource_state,
@@ -212,8 +212,8 @@ fn typed_samples_validate_invariants_and_do_not_mutate_other_engines() {
         .unwrap();
     resilience
         .record_dependency_snapshot(
-            apikit_core::resilience::DependencySnapshot {
-                circuit: apikit_core::resilience::CircuitStatus::HalfOpen,
+            apikit_rs_core::resilience::DependencySnapshot {
+                circuit: apikit_rs_core::resilience::CircuitStatus::HalfOpen,
                 available_permits: 3,
                 closed: false,
             },

@@ -13,12 +13,12 @@ use syn::{
     PathArguments, ReturnType, Token, Type,
 };
 
-// Resolve Cargo's dependency key, including `package = "apikit"` aliases and
+// Resolve Cargo's dependency key, including `package = "apikit-rs"` aliases and
 // workspace inheritance. Itself uses the facade's self-alias so expansion also
 // works in an integration-test target, where `crate` is the test crate.
 fn facade_path() -> syn::Result<Tokens> {
-    match crate_name("apikit") {
-        Ok(FoundCrate::Itself) => Ok(quote!(::apikit)),
+    match crate_name("apikit-rs") {
+        Ok(FoundCrate::Itself) => Ok(quote!(::apikit_rs)),
         Ok(FoundCrate::Name(name)) => {
             // Cargo aliases may be Rust keywords, imported as raw identifiers.
             let ident = dependency_ident(&name)?;
@@ -26,7 +26,7 @@ fn facade_path() -> syn::Result<Tokens> {
         }
         Err(_) => Err(Error::new(
             Span::call_site(),
-            "APIKit macros require a direct apikit dependency (renamed dependencies are supported)",
+            "APIKit macros require a direct apikit-rs dependency (renamed dependencies are supported)",
         )),
     }
 }

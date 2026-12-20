@@ -326,12 +326,7 @@ fn dependencies(args: &Arguments, template: &str) -> Result<String, LaunchError>
         let source =
             format!("git = \"https://github.com/ugur-murat-alt/ApiKit.git\", rev = \"{revision}\"");
         (source.clone(), source)
-    } else {
-        let detected = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .and_then(Path::parent)
-            .map(Path::to_owned);
-        let root = args.source.as_ref().or(detected.as_ref()).ok_or_else(|| LaunchError::usage("APIKit packages are unpublished; provide --apikit-path REPO or --apikit-rev COMMIT"))?;
+    } else if let Some(root) = &args.source {
         let root = safe_absolute(root)?;
         if !root.join("crates/apikit/Cargo.toml").is_file()
             || !root.join("crates/apikit-cli/Cargo.toml").is_file()
@@ -349,6 +344,9 @@ fn dependencies(args: &Arguments, template: &str) -> Result<String, LaunchError>
             ))
         };
         (path("crates/apikit")?, path("crates/apikit-cli")?)
+    } else {
+        let version = "version = \"1.0.0-beta\"".to_owned();
+        (version.clone(), version)
     };
     let facade_features = match template {
         "sql" => ", features = [\"sqlite\"]",
@@ -360,7 +358,7 @@ fn dependencies(args: &Arguments, template: &str) -> Result<String, LaunchError>
     } else {
         ", features = [\"migrate-sqlite\"]"
     };
-    Ok(format!("apikit = {{ {facade}{facade_features} }}\napikit-cli = {{ {cli}{cli_features} }}\nserde_json = \"1\"\ntokio = {{ version = \"1\", features = [\"macros\", \"rt-multi-thread\"] }}\n"))
+    Ok(format!("apikit = {{ package = \"apikit-rs\", {facade}{facade_features} }}\napikit-cli = {{ package = \"apikit-rs-cli\", {cli}{cli_features} }}\nserde_json = \"1\"\ntokio = {{ version = \"1\", features = [\"macros\", \"rt-multi-thread\"] }}\n"))
 }
 
 fn create_project(args: &Arguments) -> Result<Value, LaunchError> {
@@ -828,6 +826,11 @@ mod tests {
             let root = temporary.project(template);
             let manifest = read_file(&root.join("Cargo.toml")).unwrap();
             assert!(manifest.contains("[workspace]") && manifest.contains("publish = false"));
+            assert!(
+                manifest.contains("apikit = { package = \"apikit-rs\", version = \"1.0.0-beta\"")
+            );
+            assert!(manifest
+                .contains("apikit-cli = { package = \"apikit-rs-cli\", version = \"1.0.0-beta\""));
             let main = read_file(&root.join("src/main.rs")).unwrap();
             assert!(main.contains("run_with_factory"));
             if template == "minimal" {

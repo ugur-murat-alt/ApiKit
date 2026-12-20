@@ -3,7 +3,7 @@
 //! Real PostgreSQL acceptance. These tests never silently pass without a service:
 //! use an explicitly provisioned disposable loopback database and `--ignored`.
 
-use apikit::{
+use apikit_rs::{
     core::{
         events::{Event, EventEnvelope, EventError},
         CancellationToken, OperationContext, ResourceGraph, ResourceSpec, RunningResources,

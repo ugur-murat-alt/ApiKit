@@ -5,7 +5,7 @@
 #[path = "support/tls_proxy.rs"]
 mod tls_proxy;
 
-use apikit::{
+use apikit_rs::{
     core::{metrics::Metrics, CancellationToken, Registry, Resource, ResourceError, ResourceSpec},
     realtime::{ConnectionError, ConnectionPolicy},
     Access, Api, Endpoint, HttpMethod, LifecycleConfig,
@@ -55,7 +55,7 @@ impl Resource for Tracked {
 }
 struct Guard(Arc<Counters>);
 impl Guard {
-    fn new(state: &apikit::AppState) -> Self {
+    fn new(state: &apikit_rs::AppState) -> Self {
         let handle = state.resources().get::<Arc<Counters>>("tracked").unwrap();
         let handle = Arc::clone(handle.as_ref());
         handle.active.fetch_add(1, Ordering::SeqCst);
@@ -345,7 +345,7 @@ async fn tls_proxy_slow_sse_peer_exhausts_only_bounded_queue_and_releases_produc
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "native Python/OpenSSL slow-peer acceptance; run explicitly with --ignored"]
 async fn tls_proxy_slow_websocket_peer_preserves_backpressure_and_returns_capacity() {
-    use apikit::core::metrics::OperationOutcome;
+    use apikit_rs::core::metrics::OperationOutcome;
     use std::sync::Mutex;
     let counters = Arc::new(Counters::default());
     let metrics = Metrics::new(32).unwrap();

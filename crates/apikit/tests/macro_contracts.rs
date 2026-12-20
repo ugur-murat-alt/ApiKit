@@ -1,6 +1,6 @@
 #![cfg(feature = "macros")]
 
-use apikit::{
+use apikit_rs::{
     axum::{
         body::{to_bytes, Body},
         extract::Query,
@@ -17,14 +17,14 @@ use serde_json::{json, Value};
 use tower::ServiceExt;
 
 #[derive(ApiModel, JsonSchema, Serialize, Deserialize)]
-#[schemars(crate = "apikit::schemars")]
+#[schemars(crate = "apikit_rs::schemars")]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Child {
     display_name: String,
 }
 
 #[derive(ApiModel, JsonSchema, Deserialize)]
-#[schemars(crate = "apikit::schemars")]
+#[schemars(crate = "apikit_rs::schemars")]
 #[api_model(validate = validate)]
 struct Input {
     child: Child,
@@ -39,14 +39,14 @@ fn validate(value: &Input) -> ApiResult<()> {
 }
 
 #[derive(ApiModel, JsonSchema, Serialize)]
-#[schemars(crate = "apikit::schemars")]
+#[schemars(crate = "apikit_rs::schemars")]
 struct Output {
     id: u64,
     child: Child,
 }
 
 #[derive(ApiModel, JsonSchema, Deserialize)]
-#[schemars(crate = "apikit::schemars")]
+#[schemars(crate = "apikit_rs::schemars")]
 struct Filters {
     limit: Option<u16>,
 }
@@ -196,7 +196,7 @@ fn duplicate_contracts_and_invalid_security_fail_before_io() {
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]
-#[schemars(crate = "apikit::schemars")]
+#[schemars(crate = "apikit_rs::schemars")]
 #[serde(rename_all = "lowercase")]
 enum Region {
     Emea,
@@ -204,7 +204,7 @@ enum Region {
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]
-#[schemars(crate = "apikit::schemars")]
+#[schemars(crate = "apikit_rs::schemars")]
 struct RecordPath {
     region: Region,
     #[serde(rename = "record_id")]
@@ -231,7 +231,7 @@ async fn named_path(
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]
-#[schemars(crate = "apikit::schemars")]
+#[schemars(crate = "apikit_rs::schemars")]
 #[serde(deny_unknown_fields)]
 struct OptionalInput {
     value: String,
@@ -378,7 +378,7 @@ async fn optional_extractors_named_paths_and_response_parts_match_the_wire() {
 }
 
 #[derive(Deserialize, JsonSchema)]
-#[schemars(crate = "apikit::schemars")]
+#[schemars(crate = "apikit_rs::schemars")]
 struct MismatchedPath {
     wrong_name: u64,
 }

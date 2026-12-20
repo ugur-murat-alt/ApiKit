@@ -6,13 +6,13 @@ correct and discoverable behavior, broad useful API capabilities and low
 measured resource cost. Existing examples serve that goal; they are replaceable
 reference consumers, not architectural constraints.
 
-**Product-owner decision:** the package is unpublished pre-alpha with no current
-users. Inadequate APIs, macros, configuration and examples may be revised or
-replaced without legacy shims or deprecation waiting periods. Apply
-[ADR 0035](docs/adr/0035-product-evolution-and-data-flows.md) and the updated
-[release policy](docs/RELEASE-POLICY.md): record deliberate contract changes,
-update consumers together, preserve safety/data guarantees and historical
-measurement evidence. This is not publication or production acceptance.
+**Product-owner decision:** the first public release is being prepared as
+`1.0.0-beta`, under the names and prerequisites in the
+[release policy](docs/RELEASE-POLICY.md). No prior APIKit version was published.
+Until publication, inadequate APIs, macros, configuration and examples may be
+revised without legacy shims under [ADR 0035](docs/adr/0035-product-evolution-and-data-flows.md).
+Record deliberate contract changes, update consumers together and preserve
+safety/data guarantees and historical evidence. Beta is not production acceptance.
 
 [PRODUCT-TARGETS](docs/PRODUCT-TARGETS.md) retains every numeric threshold and
 comparison rule. [FEATURES](docs/FEATURES.md) describes implemented capabilities;
@@ -498,7 +498,7 @@ before a concrete requirement and native-library fit are established.
 
 ## Phase 0: foundation and verification (P0)
 
-- [ ] Verification and release baseline (`partial`): the prior 0.2 integration passed combined Linux/Windows/default/all-feature/no-default checks, Clippy, locked resolution, formatting, CLI scenarios and PostgreSQL service tests. The independent optional-feature matrix and service gates are present; current candidate results remain separate. ADR 0018 declares MSRV and dependency/license/public API gates; candidate verification, future advisory review, performance acceptance and package-name/publication decisions remain open. Combined CI success does not establish release readiness.
+- [ ] Verification and release baseline (`partial`): the prior 0.2 integration passed combined Linux/Windows/default/all-feature/no-default checks, Clippy, locked resolution, formatting, CLI scenarios and PostgreSQL service tests. The independent optional-feature matrix and service gates are present; current candidate results remain separate. ADR 0018 declares MSRV and dependency/license/public API gates; candidate verification, future advisory review, performance acceptance and beta publication prerequisites remain open. Combined CI success does not establish release readiness.
 - [ ] Resource lifecycle (`partial`): DAG validation, typed handles, bounded waves, cancellation-safe startup, global startup/shutdown budgets, rollback and current state are implemented. ADR 0016 adds opt-in automatic in-place recovery/polling, finite attempts/backoff and hysteresis. Failed-start replacement/process restart, event delivery and production-scale stress/soak remain open.
 - [ ] Request lifecycle (`partial`): request IDs, single deadline, authorization, scoped capacity, input limits, validated extractors, normalized errors and bounded traces are implemented. ADR 0016 extends ownership/deadline/cancellation through response EOF/error/drop. Complete disconnect coverage, response byte quotas and blocking/CPU isolation remain open.
 - [ ] API builder/policy (`partial`): explicit access, fail-closed missing-provider/profile checks, typed restrictive overrides, route inventory, version/deprecation and contract validation are implemented. Static resolved-policy export is available through discovery; richer policy tiers and an audited Axum escape-hatch contract remain open; lower-scope limits never relax authorization.
@@ -550,7 +550,7 @@ Adapter increment: see [ADR 0009](docs/adr/0009-data-cache-adapters.md) and [dat
 
 ## Phase 3: stable 1.0
 
-- [ ] Release maturity (`partial`): ADR 0018 implements public API/SemVer/MSRV/deprecation policy and dependency/license/API CI gates. Release automation, signed/reproducible artifacts, publication/name decision, complete release changelog/migration guides and stable public docs remain open.
+- [ ] Release maturity (`partial`): ADR 0018 implements public API/SemVer/MSRV/deprecation policy and dependency/license/API CI gates. The owner approved a first `1.0.0-beta` and package names; candidate preparation and its prerequisites remain open. Release automation, signed/reproducible artifacts and stable public docs remain open; the beta does not complete stable 1.0 or production acceptance.
 - [ ] Security maturity (`partial`): owned-source defensive review and threat model, safe production live transport, redaction/TLS provider fixes, audit/deny policy and disclosure instructions are present (ADR 0018). Exact candidate execution, reviewed advisory exceptions, verified private-reporting availability and real deployment acceptance remain explicit.
 - [ ] Stress/soak and dependency-failure scenarios; CPU/RAM/binary-size/dependency graph measurements. Publish raw benchmark methodology and results.
 - [ ] Public APIs audited for explicit failure states and optional module isolation. Fix or document every known blocker before claiming production-ready.

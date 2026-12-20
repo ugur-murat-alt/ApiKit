@@ -1,5 +1,5 @@
 //! Consumer conversions preserve the existing operation and transaction owners.
-use apikit::{
+use apikit_rs::{
     axum::{body::to_bytes, response::IntoResponse},
     core::{OperationContext, OperationError},
     ApiError, ApiResult,
@@ -93,7 +93,7 @@ async fn cancelled_application_work_is_dropped_once_without_retry() {
 #[cfg(feature = "sqlite")]
 mod sql {
     use super::*;
-    use apikit::{
+    use apikit_rs::{
         core::{ResourceGraph, ResourceSpec},
         integrations::{
             sql::{sqlx, transaction_sqlite_typed, SqlError, Sqlite, TransactionError},
@@ -109,7 +109,7 @@ mod sql {
     fn domain(error: Rejected) -> ApiError {
         assert_eq!(error.0, "private-domain-detail");
         ApiError::new(
-            apikit::axum::http::StatusCode::CONFLICT,
+            apikit_rs::axum::http::StatusCode::CONFLICT,
             "domain_rejected",
             "The domain rule rejected this operation.",
         )

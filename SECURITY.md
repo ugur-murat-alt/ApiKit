@@ -1,9 +1,9 @@
 # Security policy
 
-APIKit is **0.3.0 pre-alpha** and not approved for a stable public release.
-Only current main and actively reviewed changes receive security fixes; there
-is no supported historical release/LTS line or response-time SLA. Packages
-remain unpublished by this repository (`publish = false`).
+The first public release is being prepared as **1.0.0-beta**; it is not a
+stable or production-accepted release. No APIKit package has previously been
+published. Only current main and actively reviewed changes receive security
+fixes; there is no supported historical release/LTS line or response-time SLA.
 
 ## Reporting a vulnerability
 

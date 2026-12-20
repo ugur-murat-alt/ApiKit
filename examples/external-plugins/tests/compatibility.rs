@@ -179,7 +179,8 @@ impl Plugin for Incompatible {
 
 #[test]
 fn downstream_requirements_are_checked_before_registration_callbacks() {
-    for (apikit_requirement, dependency_requirement) in [("^9.0.0", "^1.0.0"), ("^0.3.0", "^2.0.0")]
+    for (apikit_requirement, dependency_requirement) in
+        [("^9.0.0", "^1.0.0"), ("^1.0.0-beta", "^2.0.0")]
     {
         let registered = Arc::new(AtomicBool::new(false));
         let api = Api::new("incompatible consumer")

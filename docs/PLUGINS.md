@@ -45,7 +45,7 @@ struct GreetingPlugin;
 
 impl Plugin for GreetingPlugin {
     fn manifest(&self) -> PluginManifest {
-        PluginManifest::new("example.greeting", "1.0.0", "^0.3.0")
+        PluginManifest::new("example.greeting", "1.0.0", "^1.0.0-beta")
             .capability(PluginCapability::Transport)
     }
 
@@ -87,7 +87,7 @@ in ordinary `Result` paths and move runtime work into managed resources.
 The manifest records a unique plugin ID, the plugin's own semantic version,
 the supported APIKit semantic-version requirement, interface version and
 declared capabilities. The first interface version is **1**; it is distinct
-from the plugin package version and APIKit's **0.3.0** package version.
+from the plugin package version and APIKit's **1.0.0-beta** package version.
 Compatibility uses native `semver` parsing and requirement matching. A
 declaration is not evidence that a downstream crate has passed behavioral or
 security tests against every accepted version.
@@ -107,7 +107,7 @@ plugin's registration callback. Register providers before consumers:
 ```rust
 use apikit::plugins::{PluginDependency, PluginManifest};
 
-let manifest = PluginManifest::new("example.catalog-http", "1.0.0", "^0.3.0")
+let manifest = PluginManifest::new("example.catalog-http", "1.0.0", "^1.0.0-beta")
     .dependency(PluginDependency::new("example.catalog", "^1.0.0"));
 ```
 

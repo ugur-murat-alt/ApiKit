@@ -3,8 +3,10 @@
 Start with the compiled application's inventory. APIKit's own source does not
 need to be indexed before adding an endpoint. APIKit supplies shared API
 infrastructure; domain rules and business verification belong to the application.
-This guide describes implemented commands in the unpublished 0.3 line. Wider
-roadmap targets remain open.
+This guide describes implemented commands in the first-release candidate.
+The approved release version is 1.0.0-beta; wider roadmap targets remain open.
+Code examples use the Cargo aliases `apikit = { package = "apikit-rs", version = "1.0.0-beta" }`
+and `apikit-cli = { package = "apikit-rs-cli", version = "1.0.0-beta" }`.
 
 ## Start with the context needed for this task
 

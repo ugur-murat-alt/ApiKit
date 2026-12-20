@@ -4,7 +4,7 @@
 
 APIKit HTTP motoru veya ORM değildir. Axum, Tower ve Tokio üzerinde uygulamanın ihtiyaç duyduğu ortak API davranışlarını tanımlar, kaynakları yönetir ve CLI üzerinden doğrular. İş mantığı ve veri modeli uygulamaya aittir. Amaç APIKit'in kendi kaynak kodunu küçültmek değil, onu kullanan uygulamaların altyapı işini ve toplam geliştirme maliyetini azaltmaktır.
 
-> Durum: **0.3.0 pre-alpha.** Core, HTTP, CLI, veri/cache, configuration/resilience ve macro geliştirmelerinin ayrı CI kanıtları mevcut; güncel bütünleşik dalın doğrulaması [VERIFICATION.md](VERIFICATION.md) içinde ayrı izlenir. P0 ve production-readiness kabulü tamamlanmış değildir. Mevcut `main` dalındaki ürün sahibi kararıyla lisans **MIT OR Apache-2.0**; bu entegrasyon lisans kararı değiştirmez. MSRV **Rust 1.95.0**; paket adı/yayımlama kararı açık ve tüm paketler `publish = false`. Güvenlik ve sürüm politikası [ADR 0018](docs/adr/0018-security-release-stability.md), [threat model](docs/THREAT-MODEL.md) ve [release policy](docs/RELEASE-POLICY.md) içinde tanımlıdır; yeni kapıların gerçek sonuçları doğrulama kaydında izlenir.
+> Durum: İlk genel sürüm **1.0.0-beta** olarak hazırlanıyor; daha önce APIKit sürümü yayımlanmadı. Ürün sahibi GitHub ve crates.io yayınını, [sürüm politikasındaki](docs/RELEASE-POLICY.md) ön koşullarla onayladı. Henüz üretim kabulü yoktur; gerçek aday doğrulaması [VERIFICATION.md](VERIFICATION.md) içinde ayrı izlenir. Lisans **MIT OR Apache-2.0**, en düşük Rust sürümü **1.95.0**; desteklenen platformlar CI'da test edilen Linux ve Windows'tur.
 
 E1/Q1/E2 birleşik adayının kapsamı, kaynak başları ve ayrı doğrulama kaydı:
 [#43–#45 entegrasyonu](docs/INTEGRATION-PRS-43-44-45.md). E1 kaynak tasarrufu/RSS,
@@ -66,13 +66,13 @@ benchmark aracını çalıştıran `bench` bu geliştirme akışına dahildir.
 ve [ADR 0021](docs/adr/0021-developer-agent-discovery.md). Gerçek CI sonuçları
 [VERIFICATION](VERIFICATION.md) içinde ayrı kaydedilir.
 
-## 0.3.0 geçiş notu
+## Yayımlanmamış geliştirme: SQL bağımlılık notu
 
 Güvenlik CI'ının bulduğu gömülü SQLite açığını gidermek için SQLx 0.9.1 ve
-`libsqlite3-sys 0.40` kullanılıyor. Native SQLx tipleri dışa açık olduğu için bu,
-0.2 tüketicileri açısından açık bir sürüm sınırıdır. Doğrudan SQLx bağımlılığını
-aynı 0.9 hattına taşıyın; [geçiş notlarını](docs/MIGRATION-0.3.md) inceleyin.
-Paket yayımlanmadı; uygulamanın HTTP sürümü ve CLI rapor v1 sözleşmesi değişmedi.
+`libsqlite3-sys 0.40` kullanılıyor. Native SQLx tipleri dışa açık olduğundan doğrudan
+SQLx kullanan uygulamalar bağımlılıklarını aynı 0.9 hattıyla uyumlu tutmalıdır;
+[geliştirme notlarını](docs/MIGRATION-0.3.md) inceleyin. Uygulamanın HTTP sürümü
+ve CLI rapor v1 sözleşmesi bu değişiklikle değişmedi.
 
 ## Gerçek uygulama referansı
 
@@ -261,6 +261,16 @@ Durum ve kalan kapsam: [ROADMAP.md](ROADMAP.md), [özellik envanteri](docs/FEATU
 
 ## Başlangıç
 
+İlk beta crates.io üzerinde yayımlandıktan sonra bağımlılık şu şekilde
+kurulabilecektir. `apikit` takma adı mevcut `use apikit::...` içe aktarımlarını
+korur; kayıt defterindeki `apikit` adlı farklı proje kullanılmaz:
+
+```toml
+apikit = { package = "apikit-rs", version = "1.0.0-beta" }
+apikit-cli = { package = "apikit-rs-cli", version = "1.0.0-beta" }
+```
+
+Yayın hazırlığı bitene kadar aşağıdaki depo üzerinden çalıştırma yolunu kullanın.
 Rust **1.95.0 veya üzeri** + Cargo kurulu olmalıdır. Depo kökünde:
 
 ```sh
@@ -279,7 +289,7 @@ cargo run --locked -q -p quickstart -- serve --addr 127.0.0.1:8080
 
 İlk çalıştırmada Cargo, commit edilmiş `Cargo.lock` üzerinden bağımlılıkları indirir ve derler. Sonraki testler derlenmiş uygulama binary'si üzerinden çalıştırılabilir. Kapsamlı workspace/default/all-feature ve platform doğrulaması [GitHub CI](.github/workflows/ci.yml) tarafından yürütülür; her komut öncesi tekrar build/check/test döngüsü gerekmez.
 
-Bağımsız CLI'ı kurmak için:
+Bağımsız CLI'ı depo üzerinden kurmak için (`crates.io` yayını sonrasında `cargo install apikit-rs-cli --version 1.0.0-beta` kullanılabilir):
 
 ```sh
 cargo install --locked --path crates/apikit-cli
@@ -304,7 +314,7 @@ apikit test --all --local --json
 apikit dev
 ```
 
-`--template sql` SQLite kaynak ve migration örneği; `--template enterprise` mevcut API-key doğrulayıcısı, SecretProvider ve korumalı route örneği üretir. Şablonlar kaynak checkout'undan üretildiğinde onu path dependency olarak kullanır; `--apikit-rev` açıkça seçilen sabit resmi Git commit'ine bağlar. Yeni proje üretimi dosyaları sessizce ezmez. Ayrıntılar, migration/live hedef yapılandırması ve sınırlar [CLI kılavuzundadır](docs/CLI-RUNNER.md).
+`--template sql` SQLite kaynak ve migration örneği; `--template enterprise` mevcut API-key doğrulayıcısı, SecretProvider ve korumalı route örneği üretir. Şablonlar varsayılan olarak crates.io paketlerini kullanır; `--apikit-path` yerel kaynak deposunu, `--apikit-rev` ise açıkça seçilen sabit resmi Git commit'ini seçer. Yeni proje üretimi dosyaları sessizce ezmez. Ayrıntılar, migration/live hedef yapılandırması ve sınırlar [CLI kılavuzundadır](docs/CLI-RUNNER.md).
 
 ## Uygulama arayüzü (mevcut kaynak kodu)
 

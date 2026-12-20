@@ -1,4 +1,4 @@
-use apikit_core::{
+use apikit_rs_core::{
     resilience::{
         AttemptError, CircuitPolicy, CircuitStatus, DependencyPolicy, OperationMode,
         ResilienceError, ResilienceManager, ResilienceResource, RetryPolicy,

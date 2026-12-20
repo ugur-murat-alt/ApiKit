@@ -1,6 +1,6 @@
 #![cfg(feature = "jobs")]
 
-use apikit::{
+use apikit_rs::{
     core::{
         metrics::{Metrics, OperationKind, OperationOutcome},
         HealthPollingPolicy, Registry, Resource, ResourceError, ResourceKey, SpawnError,

@@ -101,7 +101,7 @@ pub struct CatalogPlugin;
 
 impl Plugin for CatalogPlugin {
     fn manifest(&self) -> PluginManifest {
-        PluginManifest::new("example.catalog", "1.0.0", "^0.3.0")
+        PluginManifest::new("example.catalog", "1.0.0", "^1.0.0-beta")
             .capability(PluginCapability::Resource)
             .capability(PluginCapability::Transport)
     }

@@ -1,6 +1,6 @@
 #![cfg(feature = "events")]
 
-use apikit_core::{
+use apikit_rs_core::{
     events::{Event, EventDescriptor, EventEnvelope, EventError, EventMessage},
     identity::{
         AuthenticationMethod, IssuerId, PrincipalContext, PrincipalId, SubjectId, TenantId,

@@ -1,4 +1,4 @@
-use apikit::{
+use apikit_rs::{
     axum::{http::StatusCode, response::IntoResponse},
     ApiError, ApiResult, CursorCodec, CursorPage, CursorQuery, CursorToken, FilterSet, Page,
     PageQuery, SortDirection, SortTerm, StableSort, TypedFilter, Validate, MAX_CURSOR_BYTES,
@@ -47,7 +47,7 @@ fn codec(scope: &str) -> CursorCodec<Key> {
     )
     .unwrap()
 }
-fn first(limit: u32, codec: &CursorCodec<Key>) -> apikit::CursorRequest<Key> {
+fn first(limit: u32, codec: &CursorCodec<Key>) -> apikit_rs::CursorRequest<Key> {
     CursorQuery { limit, after: None }.resolve(codec).unwrap()
 }
 fn token(value: serde_json::Value) -> CursorToken {
@@ -467,12 +467,12 @@ fn typed_filters_reject_unknown_variants_duplicates_and_invalid_values() {
 #[cfg(feature = "macros")]
 #[test]
 fn query_schemas_advertise_the_same_public_bounds() {
-    let cursor = apikit::request_schema::<CursorQuery>();
+    let cursor = apikit_rs::request_schema::<CursorQuery>();
     assert_eq!(cursor["properties"]["limit"]["minimum"], 1);
     assert_eq!(cursor["properties"]["limit"]["maximum"], 200);
-    let offset = apikit::request_schema::<PageQuery>();
+    let offset = apikit_rs::request_schema::<PageQuery>();
     assert_eq!(offset["properties"]["offset"]["maximum"], MAX_PAGE_OFFSET);
-    let token = apikit::request_schema::<CursorToken>();
+    let token = apikit_rs::request_schema::<CursorToken>();
     assert_eq!(token["maxLength"], MAX_CURSOR_BYTES);
     assert_eq!(token["pattern"], "^[A-Za-z0-9_-]+$");
 }
@@ -506,7 +506,7 @@ fn filter_count_bound_is_independent_of_duplicate_validation() {
 
 #[tokio::test]
 async fn cursor_queries_traverse_the_real_registry_router_and_reject_invalid_requests() {
-    use apikit::{
+    use apikit_rs::{
         axum::{
             body::{to_bytes, Body},
             http::Request,

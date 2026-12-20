@@ -17,10 +17,10 @@ TLS fixtures and production deployment evidence remain separately identified.
   does not become delivered state or successful accounting.
 
 ```sh
-cargo test --locked -p apikit --all-features --test application_lifecycle --test outbound_http
-cargo test --locked -p apikit --features object-storage,outbox --lib object_storage::tests
-cargo test --locked -p apikit --features outbox --test outbox_runtime
-cargo test --locked -p apikit --test lifecycle_soak -- --ignored --nocapture
+cargo test --locked -p apikit-rs --all-features --test application_lifecycle --test outbound_http
+cargo test --locked -p apikit-rs --features object-storage,outbox --lib object_storage::tests
+cargo test --locked -p apikit-rs --features outbox --test outbox_runtime
+cargo test --locked -p apikit-rs --test lifecycle_soak -- --ignored --nocapture
 ```
 
 The ignored ownership soak defaults to 20 seconds. Set
@@ -332,7 +332,7 @@ The new core integration suites cover file/profile/environment precedence, stric
 
 ## Macro and typed-contract coverage
 
-`cargo test -p apikit --features macros --test macro_ui --test macro_contracts` runs trybuild pass/fail snapshots, real router/validation/authorization checks and OpenAPI reference checks. The existing quickstart CLI smoke gates exercise macro-registered routes and generated schemas. CLI tests cover status/media selection, explicit overrides and registered problem schemas. No new production service is required.
+`cargo test -p apikit-rs --features macros --test macro_ui --test macro_contracts` runs trybuild pass/fail snapshots, real router/validation/authorization checks and OpenAPI reference checks. The existing quickstart CLI smoke gates exercise macro-registered routes and generated schemas. CLI tests cover status/media selection, explicit overrides and registered problem schemas. No new production service is required.
 
 ## PR #5–#7 boundary regressions
 

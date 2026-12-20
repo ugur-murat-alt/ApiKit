@@ -2,7 +2,7 @@
 
 mod auth_support;
 
-use apikit::{
+use apikit_rs::{
     auth::{
         jwt::{JwtAlgorithm, JwtConfig},
         oidc::{OidcAuthenticator, OidcConfig, OidcDocumentSource},
@@ -512,7 +512,7 @@ async fn default_oidc_transport_does_not_renew_cancelled_or_expired_budget() {
 async fn oidc_discovery_and_keys_receive_one_trace_deadline_and_cancellation() {
     let source = Arc::new(SequenceSource::new([Ok(discovery()), Ok(JWKS_A.to_vec())]));
     let verifier = OidcAuthenticator::with_source(oidc_config(), source.clone()).unwrap();
-    let trace = apikit::TraceContext::new_root();
+    let trace = apikit_rs::TraceContext::new_root();
     let cancellation = CancellationToken::new();
     let operation = OperationContext::new(
         tokio::time::Instant::now() + Duration::from_secs(3),

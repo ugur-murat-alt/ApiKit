@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 //! Opinionated, explicit API infrastructure over Axum; no mandatory storage.
 
-extern crate self as apikit;
+extern crate self as apikit_rs;
 
 mod app;
 pub mod auth;

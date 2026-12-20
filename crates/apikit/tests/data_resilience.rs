@@ -1,7 +1,7 @@
 #![cfg(any(feature = "sqlite", feature = "cache"))]
 
-use apikit::integrations::{OperationBudget, OperationError};
-use apikit::{RequestCancellation, RequestContext};
+use apikit_rs::integrations::{OperationBudget, OperationError};
+use apikit_rs::{RequestCancellation, RequestContext};
 use std::time::{Duration, Instant};
 
 fn request() -> RequestContext {
@@ -26,7 +26,7 @@ async fn adapter_budget_preserves_the_shared_context_and_cancellation() {
     assert_eq!(tightened.check(), Err(OperationError::Cancelled));
     assert!(matches!(
         context.check(),
-        Err(apikit::core::OperationError::Cancelled)
+        Err(apikit_rs::core::OperationError::Cancelled)
     ));
 }
 
@@ -57,9 +57,9 @@ async fn adapter_budget_rejects_cancellation_during_a_ready_future() {
 
 #[tokio::test(start_paused = true)]
 async fn configured_secret_resolution_and_adapter_share_one_budget() {
-    use apikit::configuration::{ConfigurationManager, Profile};
-    use apikit::resilience::{AttemptError, OperationMode, ResilienceError, ResilienceManager};
-    use apikit::secrets::{resolve_secret, SecretError, SecretProvider, SecretRef, SecretValue};
+    use apikit_rs::configuration::{ConfigurationManager, Profile};
+    use apikit_rs::resilience::{AttemptError, OperationMode, ResilienceError, ResilienceManager};
+    use apikit_rs::secrets::{resolve_secret, SecretError, SecretProvider, SecretRef, SecretValue};
     use async_trait::async_trait;
 
     struct TestProvider;
@@ -86,7 +86,7 @@ async fn configured_secret_resolution_and_adapter_share_one_budget() {
         |_| Ok(None),
     )
     .unwrap();
-    let config = apikit::Config::try_from(&settings).unwrap();
+    let config = apikit_rs::Config::try_from(&settings).unwrap();
     let manager = ResilienceManager::new(settings.dependencies.clone()).unwrap();
     let start = tokio::time::Instant::now();
     let request = RequestContext {
@@ -112,7 +112,7 @@ async fn configured_secret_resolution_and_adapter_share_one_budget() {
     assert_eq!(
         result,
         Err(ResilienceError::Operation(
-            apikit::core::OperationError::Deadline
+            apikit_rs::core::OperationError::Deadline
         ))
     );
     // Provider resolution has already consumed half the request allowance;
@@ -124,7 +124,7 @@ async fn configured_secret_resolution_and_adapter_share_one_budget() {
 #[cfg(feature = "cache")]
 mod cache {
     use super::*;
-    use apikit::integrations::cache::{
+    use apikit_rs::integrations::cache::{
         CacheAside, CacheError, CacheStore, CacheValue, FailurePolicy, ScopedKey,
     };
     use async_trait::async_trait;
@@ -186,12 +186,12 @@ mod cache {
 #[cfg(all(feature = "sqlite", feature = "cache"))]
 mod transaction {
     use super::*;
-    use apikit::core::{Registry, ResourceGraph, ResourceSpec};
-    use apikit::integrations::{
+    use apikit_rs::core::{Registry, ResourceGraph, ResourceSpec};
+    use apikit_rs::integrations::{
         cache::{CacheAside, CacheError, CacheStore, CacheValue, FailurePolicy, ScopedKey},
         sql::{acquire_sqlite, sqlx, transaction_sqlite, SqlError, Sqlite},
     };
-    use apikit::resilience::{
+    use apikit_rs::resilience::{
         AttemptError, DependencyPolicy, OperationMode, ResilienceError, ResilienceManager,
         ResilienceResource, RetryPolicy,
     };
@@ -329,7 +329,7 @@ mod transaction {
         assert_eq!(
             result,
             Err(ResilienceError::Operation(
-                apikit::core::OperationError::Deadline
+                apikit_rs::core::OperationError::Deadline
             ))
         );
         assert_eq!(calls.load(Ordering::SeqCst), 1);

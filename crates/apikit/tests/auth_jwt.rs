@@ -2,7 +2,7 @@
 
 mod auth_support;
 
-use apikit::{
+use apikit_rs::{
     auth::{
         jwt::{JwtAlgorithm, JwtAuthenticator, JwtConfig},
         AuthenticationError, AuthenticationMethod, Authenticator,

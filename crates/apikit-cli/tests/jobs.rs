@@ -4,7 +4,7 @@ use apikit::{
     jobs::{Job, JobConfig, JobContext, JobFailure, JobPolicy, Jobs},
     prelude::*,
 };
-use apikit_cli::{run_from, run_with_factory_from, TestSuite};
+use apikit_rs_cli::{run_from, run_with_factory_from, TestSuite};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use std::{

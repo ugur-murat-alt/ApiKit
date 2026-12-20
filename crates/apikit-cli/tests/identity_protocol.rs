@@ -8,7 +8,7 @@ use apikit::{
     core::OperationContext,
     prelude::*,
 };
-use apikit_cli::{
+use apikit_rs_cli::{
     run_from, run_suite, run_suite_with_services, validation::PreparedChecks, CaseResult,
     HeaderSource, LiveTarget, RequestSpec, ResponseChecks, RunOptions, RunnerServices, TestFixture,
     TestSuite,
@@ -222,7 +222,7 @@ async fn contract_selected_csrf_names_require_references_without_echoing_values(
             200,
         );
         assert_eq!(
-            apikit_cli::run_with_factory_from(
+            apikit_rs_cli::run_with_factory_from(
                 csrf_app,
                 TestSuite::new().case(fixture),
                 ["fixture", command, "--json"]

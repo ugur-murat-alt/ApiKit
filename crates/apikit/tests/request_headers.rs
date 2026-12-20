@@ -1,4 +1,4 @@
-use apikit::{
+use apikit_rs::{
     axum::{
         body::{to_bytes, Body},
         http::{HeaderMap, Request, StatusCode},
@@ -201,7 +201,7 @@ async fn registered_value_is_parsed_once_and_moved_into_the_extractor() {
 #[cfg(all(feature = "http-cache", feature = "cache-memory"))]
 #[tokio::test]
 async fn cached_responses_still_require_the_header_before_lookup() {
-    use apikit::{
+    use apikit_rs::{
         core::ResourceSpec,
         http_cache::{HttpCachePolicy, HttpCacheScope},
         integrations::memory::{MemoryCache, MemoryCacheConfig, MemoryCacheResource},
@@ -244,7 +244,7 @@ async fn cached_responses_still_require_the_header_before_lookup() {
 #[cfg(all(feature = "idempotency", feature = "cache-memory"))]
 #[tokio::test]
 async fn replay_does_not_bypass_header_validation_or_repeat_the_business_effect() {
-    use apikit::{
+    use apikit_rs::{
         core::ResourceSpec,
         idempotency::IdempotencyPolicy,
         integrations::{
@@ -294,7 +294,7 @@ async fn replay_does_not_bypass_header_validation_or_repeat_the_business_effect(
         .unwrap();
     for header in [Some("valid"), None, Some("INVALID"), Some("valid")] {
         let mut request = request("/", header);
-        *request.method_mut() = apikit::axum::http::Method::POST;
+        *request.method_mut() = apikit_rs::axum::http::Method::POST;
         request
             .headers_mut()
             .insert("idempotency-key", "one-operation".parse().unwrap());

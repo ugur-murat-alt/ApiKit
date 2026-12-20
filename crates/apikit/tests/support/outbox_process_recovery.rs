@@ -3,7 +3,7 @@
 //! They do not simulate power loss, HA, an external receiver or exactly-once delivery.
 
 use super::*;
-use apikit::{
+use apikit_rs::{
     axum::{body::Body, http::Request},
     core::{events::EventMessage, Registry, Resource, ResourceError, ResourceKey},
     outbox::{
@@ -343,8 +343,8 @@ async fn child_entry(directory: PathBuf) {
         let commit = manifest.mode == "committed";
         api = api.route(
             Endpoint::new(HttpMethod::Post, "/create", Access::Public, 204),
-            move |apikit::axum::extract::State(state): apikit::axum::extract::State<
-                apikit::AppState,
+            move |apikit_rs::axum::extract::State(state): apikit_rs::axum::extract::State<
+                apikit_rs::AppState,
             >| {
                 let value = value.clone();
                 let directory = directory.clone();
@@ -370,7 +370,7 @@ async fn child_entry(directory: PathBuf) {
                         // Keep the actual native guard in this request until process death.
                         tx.rollback().await.unwrap();
                     }
-                    apikit::axum::http::StatusCode::NO_CONTENT
+                    apikit_rs::axum::http::StatusCode::NO_CONTENT
                 }
             },
         );

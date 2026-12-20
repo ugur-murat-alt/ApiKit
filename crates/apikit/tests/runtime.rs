@@ -1,4 +1,4 @@
-use apikit::{
+use apikit_rs::{
     axum::{
         body::{to_bytes, Body},
         http::{HeaderMap, Request, StatusCode},
@@ -234,7 +234,7 @@ async fn body_size_limit_rejects_oversized_request() {
 
 #[test]
 fn policy_and_contract_are_checked_without_io() {
-    use apikit::{Contract, PolicyProfile};
+    use apikit_rs::{Contract, PolicyProfile};
     let api = Api::new("test")
         .version("1.2.3")
         .policy(
@@ -267,7 +267,7 @@ fn policy_and_contract_are_checked_without_io() {
 
 #[tokio::test]
 async fn policy_deadline_tightens_global_budget() {
-    use apikit::PolicyProfile;
+    use apikit_rs::PolicyProfile;
     let running = Api::new("test")
         .policy(
             "fast",
@@ -296,7 +296,7 @@ async fn policy_deadline_tightens_global_budget() {
 
 #[tokio::test]
 async fn pagination_validates_query_and_overfetch() {
-    use apikit::{Page, PageQuery, ValidatedQuery};
+    use apikit_rs::{Page, PageQuery, ValidatedQuery};
     async fn page(ValidatedQuery(q): ValidatedQuery<PageQuery>) -> ApiResult<Json<Page<u32>>> {
         Ok(Json(Page::from_overfetch(vec![1, 2, 3], q)?))
     }
@@ -346,7 +346,7 @@ async fn trace_records_validation_rejection_without_body() {
         .build()
         .await
         .unwrap();
-    let trace = apikit::TraceCapture::default();
+    let trace = apikit_rs::TraceCapture::default();
     let mut request = post(r#"{"name":""}"#);
     request.extensions_mut().insert(trace.clone());
     let response = running.router().oneshot(request).await.unwrap();

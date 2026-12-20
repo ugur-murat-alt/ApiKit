@@ -1,0 +1,7 @@
+# Historical workspace package metadata from BASE aeeff65027d4d392e0458f4ae693c9e8b3483a05.
+[workspace.package]
+version = "0.3.0"
+edition = "2021"
+rust-version = "1.95.0"
+license = "MIT OR Apache-2.0"
+publish = false

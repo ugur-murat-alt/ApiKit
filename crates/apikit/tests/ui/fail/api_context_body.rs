@@ -1,4 +1,4 @@
-use apikit::{prelude::*, axum::extract::{FromRequest, Request}};
+use apikit_rs::{prelude::*, axum::extract::{FromRequest, Request}};
 
 struct BodyContext;
 impl FromRequest<AppState> for BodyContext {

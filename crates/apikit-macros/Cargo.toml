@@ -1,10 +1,15 @@
 [package]
-name = "apikit-macros"
+name = "apikit-rs-macros"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-publish.workspace = true
 license.workspace = true
+description = "Endpoint and model macros for APIKit"
+repository = "https://github.com/ugur-murat-alt/ApiKit"
+documentation = "https://docs.rs/apikit-rs-macros"
+readme = "../../README.md"
+keywords = ["api", "macros"]
+categories = ["development-tools::procedural-macro-helpers", "web-programming"]
 
 [lib]
 proc-macro = true

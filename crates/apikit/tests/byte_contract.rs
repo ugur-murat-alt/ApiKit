@@ -1,10 +1,10 @@
-use apikit::{Access, Api, ByteStreamContract, Contract, Endpoint, HttpMethod};
+use apikit_rs::{Access, Api, ByteStreamContract, Contract, Endpoint, HttpMethod};
 use serde_json::json;
 
 fn application(contract: Contract) -> Api {
     let api = Api::new("byte contract");
     #[cfg(feature = "byte-streams")]
-    let api = api.byte_capacity(apikit::byte_streams::ByteCapacityPolicy::default());
+    let api = api.byte_capacity(apikit_rs::byte_streams::ByteCapacityPolicy::default());
     api.route(
         Endpoint::new(HttpMethod::Post, "/bytes", Access::Public, 200).contract(contract),
         || async {},
@@ -105,7 +105,7 @@ fn byte_contract_requires_the_runtime_feature() {
 ))]
 #[test]
 fn buffered_cache_and_idempotency_are_rejected_at_configuration_for_either_direction() {
-    use apikit::{
+    use apikit_rs::{
         core::ResourceSpec,
         http_cache::{HttpCachePolicy, HttpCacheScope},
         idempotency::IdempotencyPolicy,
@@ -143,7 +143,7 @@ fn buffered_cache_and_idempotency_are_rejected_at_configuration_for_either_direc
                 ))
             };
             let api = Api::new("invalid stream composition")
-                .byte_capacity(apikit::byte_streams::ByteCapacityPolicy::default())
+                .byte_capacity(apikit_rs::byte_streams::ByteCapacityPolicy::default())
                 .resource(ResourceSpec::new(
                     "coordination",
                     MemoryCoordinationResource(CoordinationConfig::default()),
@@ -180,7 +180,7 @@ fn buffered_cache_and_idempotency_are_rejected_at_configuration_for_either_direc
 #[cfg(feature = "byte-streams")]
 mod identity_composition {
     use super::*;
-    use apikit::{
+    use apikit_rs::{
         auth::{AuthenticationError, Authenticator, PrincipalContext},
         axum::http::HeaderMap,
         byte_streams::ByteCapacityPolicy,

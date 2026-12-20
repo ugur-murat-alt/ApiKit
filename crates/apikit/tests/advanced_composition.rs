@@ -5,8 +5,8 @@
 ))]
 
 #[cfg(any(feature = "http-client", feature = "outbox-postgres"))]
-use apikit::core::{Registry, Resource, ResourceError, ResourceSpec};
-use apikit::{
+use apikit_rs::core::{Registry, Resource, ResourceError, ResourceSpec};
+use apikit_rs::{
     core::{ResourceGraph, ResourceKey},
     secrets::{SecretError, SecretProvider, SecretRef, SecretValue},
     Infrastructure,
@@ -47,7 +47,7 @@ impl Resource for WrongHandle {
 #[cfg(feature = "http-client")]
 #[tokio::test]
 async fn managed_http_uses_typed_dependencies_shared_metrics_and_graph_shutdown() {
-    use apikit::{
+    use apikit_rs::{
         core::{
             metrics::Metrics,
             resilience::{DependencyPolicy, ResilienceManager},
@@ -138,7 +138,7 @@ async fn managed_http_uses_typed_dependencies_shared_metrics_and_graph_shutdown(
 #[cfg(feature = "outbox-postgres")]
 #[tokio::test]
 async fn outbox_composition_is_inert_and_keeps_native_pool_type_and_lifetime() {
-    use apikit::{integrations::sql::sqlx, outbox::postgres::PostgresOutbox};
+    use apikit_rs::{integrations::sql::sqlx, outbox::postgres::PostgresOutbox};
     const POOL: ResourceKey<sqlx::PgPool> = ResourceKey::new("database");
     const STORE: ResourceKey<PostgresOutbox> = ResourceKey::new("outbox");
     struct LazyPool;
@@ -195,7 +195,7 @@ async fn outbox_composition_is_inert_and_keeps_native_pool_type_and_lifetime() {
 #[cfg(feature = "object-storage-s3")]
 #[tokio::test]
 async fn s3_composition_defers_secrets_and_preserves_validation_metrics_and_shutdown() {
-    use apikit::{
+    use apikit_rs::{
         core::metrics::{Metrics, OperationKind},
         object_storage::{
             s3::{S3Config, S3Credentials},

@@ -1,6 +1,6 @@
 #![cfg(feature = "cache")]
 
-use apikit::{
+use apikit_rs::{
     core::{
         metrics::{CacheEvent, Metrics, OperationKind, OperationOutcome},
         CancellationToken, OperationContext,

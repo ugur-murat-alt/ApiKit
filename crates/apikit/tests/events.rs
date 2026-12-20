@@ -1,6 +1,6 @@
 #![cfg(feature = "events")]
 
-use apikit::{
+use apikit_rs::{
     core::{
         identity::{
             AuthenticationMethod, AuthorizationPolicy, IssuerId, PrincipalContext, PrincipalId,

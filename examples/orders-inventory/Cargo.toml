@@ -11,8 +11,8 @@ publish = false
 
 [workspace.dependencies]
 orders-domain = { path = "domain" }
-apikit = { path = "../../crates/apikit", version = "0.3.0" }
-apikit-cli = { path = "../../crates/apikit-cli", version = "0.3.0" }
+apikit = { package = "apikit-rs", path = "../../crates/apikit", version = "=1.0.0-beta" }
+apikit-cli = { package = "apikit-rs-cli", path = "../../crates/apikit-cli", version = "=1.0.0-beta" }
 axum = "0.8"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "sync", "time"] }
 tokio-util = { version = "0.7", features = ["rt"] }

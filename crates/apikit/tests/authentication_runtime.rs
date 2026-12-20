@@ -1,6 +1,6 @@
 //! HTTP-boundary regressions with deterministic test-only verifier doubles.
 //! Real credential/signature checks are exercised in the adapter suites.
-use apikit::{
+use apikit_rs::{
     auth::{bearer_token, AuthenticationError, Authenticator},
     axum::{
         body::{to_bytes, Body},
@@ -778,7 +778,7 @@ fn oidc_metadata_requires_fixed_https_discovery_and_matches_runtime() {
 }
 
 #[cfg(feature = "macros")]
-#[apikit::endpoint(method = GET, path = "/macro-private", access = authenticated,
+#[apikit_rs::endpoint(method = GET, path = "/macro-private", access = authenticated,
     security = bearer, status = 200, operation_id = "verifiedMacro",
     summary = "A protected macro endpoint", errors(401))]
 async fn macro_private() -> Json<u64> {
@@ -792,7 +792,7 @@ async fn bearer_macro_metadata_resolves_to_the_actual_oidc_verifier() {
     verifier.scheme = SecurityScheme::OpenIdConnect {
         discovery_url: "https://issuer.example.test/.well-known/openid-configuration".into(),
     };
-    let api = apikit::routes!(
+    let api = apikit_rs::routes!(
         Api::new("macro oidc").authenticator(verifier),
         macro_private
     );
@@ -830,7 +830,7 @@ async fn bearer_macro_metadata_resolves_to_the_actual_oidc_verifier() {
 #[cfg(feature = "schema-validation")]
 mod deferred_expiry {
     use super::*;
-    use apikit::{
+    use apikit_rs::{
         axum::body::{Bytes, HttpBody},
         SchemaValidation,
     };

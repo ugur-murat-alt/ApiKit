@@ -1,4 +1,4 @@
-use apikit::{
+use apikit_rs::{
     auth::jwt::{JwtAlgorithm, JwtConfig},
     axum::http::{header, HeaderMap, HeaderValue},
     core::{CancellationToken, OperationContext},

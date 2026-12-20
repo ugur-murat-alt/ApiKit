@@ -1,4 +1,4 @@
-use apikit::{
+use apikit_rs::{
     axum::{
         body::{to_bytes, Body, Bytes},
         http::{HeaderMap, Request, StatusCode},
@@ -627,10 +627,10 @@ async fn native_body_limit_checks_empty_declarations_and_fragmented_input_only()
 async fn concrete_handler_future_observes_managed_dispatch_and_method_selection() {
     #[derive(Clone)]
     struct Immediate(Arc<AtomicUsize>);
-    impl apikit::axum::handler::Handler<(), apikit::AppState> for Immediate {
+    impl apikit_rs::axum::handler::Handler<(), apikit_rs::AppState> for Immediate {
         type Future = std::future::Ready<Response>;
 
-        fn call(self, request: Request<Body>, _: apikit::AppState) -> Self::Future {
+        fn call(self, request: Request<Body>, _: apikit_rs::AppState) -> Self::Future {
             self.0.fetch_add(1, Ordering::SeqCst);
             let context =
                 FromScope::<RequestContext>::from_extensions(request.extensions()).unwrap();
@@ -672,7 +672,7 @@ async fn concrete_handler_future_observes_managed_dispatch_and_method_selection(
 
 #[tokio::test]
 async fn managed_views_require_a_scope_and_ignore_stale_standalone_extensions() {
-    use apikit::{core::OperationContext, TraceContext};
+    use apikit_rs::{core::OperationContext, TraceContext};
     let mut input = request("GET", "/views");
     let stale = TraceContext::new_root();
     let old_id = stale.trace_id().to_string();

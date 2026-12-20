@@ -4,7 +4,7 @@ use apikit::{
     prelude::*,
     secrets::{SecretError, SecretProvider, SecretRef, SecretValue},
 };
-use apikit_cli::{
+use apikit_rs_cli::{
     run_suite, run_suite_with_services, CaseResult, FixtureStep, HeaderSource, LiveTarget,
     RequestSpec, RunOptions, RunnerServices, TestFixture, TestSuite,
 };
@@ -492,7 +492,7 @@ async fn live_writes_and_fixture_sequences_never_connect_even_with_write_opt_in(
     assert_eq!(counts.starts.load(Ordering::SeqCst), 0);
 }
 
-fn validate_report(report: &apikit_cli::TestReport) {
+fn validate_report(report: &apikit_rs_cli::TestReport) {
     let schema: Value =
         serde_json::from_str(include_str!("../schemas/report-v1.schema.json")).unwrap();
     let validator = jsonschema::options()

@@ -1,7 +1,7 @@
 //! Static plugins compose jobs and events under the existing task/resource owner.
 #![cfg(all(feature = "plugins", feature = "jobs", feature = "events"))]
 
-use apikit::{
+use apikit_rs::{
     core::{
         CancellationToken, HealthPollingPolicy, OperationContext, Registry, Resource,
         ResourceError, ResourceKey, SpawnError,
@@ -70,7 +70,7 @@ struct StatePlugin(Tracked);
 
 impl Plugin for StatePlugin {
     fn manifest(&self) -> PluginManifest {
-        PluginManifest::new("test.worker-state", "1.0.0", "^0.3.0")
+        PluginManifest::new("test.worker-state", "1.0.0", "^1.0.0-beta")
             .capability(PluginCapability::Resource)
     }
 
@@ -86,7 +86,7 @@ struct WorkerPlugin {
 
 impl Plugin for WorkerPlugin {
     fn manifest(&self) -> PluginManifest {
-        PluginManifest::new("test.workers", "1.0.0", "^0.3.0")
+        PluginManifest::new("test.workers", "1.0.0", "^1.0.0-beta")
             .capability(PluginCapability::Jobs)
             .capability(PluginCapability::Events)
             .dependency(

@@ -5,7 +5,7 @@ use apikit::{
     byte_streams::{ByteCapacityPolicy, ByteDownload, ByteUpload},
     Access, Api, ApiResult, ByteStreamContract, Contract, Endpoint, HttpMethod,
 };
-use apikit_cli::{
+use apikit_rs_cli::{
     run_suite, ByteBody, CaseResult, RequestSpec, ResponseChecks, RunOptions, TestFixture,
     TestSuite,
 };
@@ -241,6 +241,6 @@ fn malformed_binary_inputs_fail_before_dispatch() {
         .json_body(serde_json::json!({"value":1}));
     assert!(request.validate().is_err());
     let invalid = ResponseChecks::new().sha256("secret-is-not-a-digest");
-    let error = apikit_cli::validation::PreparedChecks::new(&invalid, None).unwrap_err();
+    let error = apikit_rs_cli::validation::PreparedChecks::new(&invalid, None).unwrap_err();
     assert!(!error.contains("secret-is-not-a-digest"));
 }

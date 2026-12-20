@@ -2,7 +2,7 @@
 
 //! The real API-key verifier resolves isolated test credentials. Principals are
 //! server-assigned identity records, never an injected request extension.
-use apikit::{
+use apikit_rs::{
     auth::{
         api_key::{ApiKeyAuthenticator, ApiKeyCredential},
         AuthenticationError, AuthenticationMethod, Authenticator, IssuerId, Permission,
@@ -174,7 +174,7 @@ async fn native_http_rejects_missing_or_wrong_credentials_before_domain_work() {
     let stopped = stop.clone();
     let router = running.router();
     let server = tokio::spawn(async move {
-        apikit::axum::serve(listener, router)
+        apikit_rs::axum::serve(listener, router)
             .with_graceful_shutdown(stopped.cancelled_owned())
             .await
     });
@@ -317,7 +317,7 @@ async fn consume(mut upload: ByteUpload<64>) -> ApiResult<StatusCode> {
 #[tokio::test]
 async fn credential_expiry_wakes_pending_upload_and_download_before_request_deadline() {
     for (download, borrowed) in [(false, false), (true, false), (false, true)] {
-        let metrics = apikit::metrics::Metrics::new(32).unwrap();
+        let metrics = apikit_rs::metrics::Metrics::new(32).unwrap();
         let armed = ArmedVerifier::default();
         let polled = Arc::new(tokio::sync::Notify::new());
         let dropped = Arc::new(AtomicBool::new(false));
@@ -326,10 +326,10 @@ async fn credential_expiry_wakes_pending_upload_and_download_before_request_dead
         let api = if borrowed {
             api.route_upload(
                 upload,
-                &apikit::RoutePolicy::new(),
+                &apikit_rs::RoutePolicy::new(),
                 |_, _, input| async move {
                     input.for_each_chunk(|_| Ok(())).await?;
-                    Ok::<_, apikit::ApiError>(StatusCode::NO_CONTENT)
+                    Ok::<_, apikit_rs::ApiError>(StatusCode::NO_CONTENT)
                 },
             )
         } else {
@@ -398,11 +398,11 @@ async fn credential_expiry_wakes_pending_upload_and_download_before_request_dead
             .unwrap();
         assert_eq!(operation.completed, 1);
         assert_eq!(
-            operation.outcome_count(apikit::metrics::OperationOutcome::Success),
+            operation.outcome_count(apikit_rs::metrics::OperationOutcome::Success),
             0
         );
         assert_eq!(
-            operation.outcome_count(apikit::metrics::OperationOutcome::ClientError),
+            operation.outcome_count(apikit_rs::metrics::OperationOutcome::ClientError),
             1
         );
         running.shutdown().await.unwrap();
@@ -423,7 +423,7 @@ async fn local_buffer_wait_wakes_at_credential_expiry_without_polling_next_frame
                 let next = upload.next_chunk().await;
                 drop(held);
                 next?;
-                Ok::<_, apikit::ApiError>(StatusCode::NO_CONTENT)
+                Ok::<_, apikit_rs::ApiError>(StatusCode::NO_CONTENT)
             },
         )
         .build()

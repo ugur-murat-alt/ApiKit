@@ -1,4 +1,4 @@
-use apikit::{Access, Api, Contract, Endpoint, HttpMethod};
+use apikit_rs::{Access, Api, Contract, Endpoint, HttpMethod};
 use serde_json::{json, Value};
 
 fn endpoint(path: &str, schema: Value) -> Endpoint {

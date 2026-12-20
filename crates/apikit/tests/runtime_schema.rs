@@ -1,5 +1,5 @@
 #![cfg(feature = "schema-validation")]
-use apikit::{
+use apikit_rs::{
     axum::{
         body::{to_bytes, Body, Bytes},
         http::{header, HeaderMap, Request, StatusCode},
@@ -152,7 +152,7 @@ async fn invalid_or_undeclared_response_is_a_redacted_non_cacheable_problem() {
     }
 }
 
-use apikit::axum::response::IntoResponse;
+use apikit_rs::axum::response::IntoResponse;
 struct Deny;
 #[async_trait]
 impl Authorizer for Deny {
@@ -353,18 +353,18 @@ fn unsupported_schemas_media_and_budgets_fail_before_startup() {
 struct StartupCount(Arc<AtomicUsize>);
 
 #[async_trait]
-impl apikit::core::Resource for StartupCount {
+impl apikit_rs::core::Resource for StartupCount {
     type Handle = ();
 
     async fn start(
         &self,
-        _: &apikit::core::Registry,
-    ) -> Result<Self::Handle, apikit::core::ResourceError> {
+        _: &apikit_rs::core::Registry,
+    ) -> Result<Self::Handle, apikit_rs::core::ResourceError> {
         self.0.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
 
-    async fn stop(&self, _: Arc<Self::Handle>) -> Result<(), apikit::core::ResourceError> {
+    async fn stop(&self, _: Arc<Self::Handle>) -> Result<(), apikit_rs::core::ResourceError> {
         Ok(())
     }
 }
@@ -374,7 +374,7 @@ async fn check_does_not_cache_later_contracts_or_start_resources() {
     let started = Arc::new(AtomicUsize::new(0));
     let api = Api::new("fresh validation")
         .schema_validation(SchemaValidation::default())
-        .resource(apikit::core::ResourceSpec::new(
+        .resource(apikit_rs::core::ResourceSpec::new(
             "startup-count",
             StartupCount(started.clone()),
         ))
@@ -398,7 +398,7 @@ async fn declared_text_and_framework_problem_responses_use_their_own_decoder() {
             Endpoint::new(HttpMethod::Get, "/text", Access::Public, 200).contract(
                 Contract::default().response(200, "text/html", json!({"const":"<p>ok</p>"})),
             ),
-            || async { apikit::axum::response::Html("<p>ok</p>") },
+            || async { apikit_rs::axum::response::Html("<p>ok</p>") },
         )
         .route(
             Endpoint::new(HttpMethod::Get, "/number", Access::Public, 200)

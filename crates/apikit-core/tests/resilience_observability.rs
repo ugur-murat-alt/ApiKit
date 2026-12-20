@@ -1,4 +1,4 @@
-use apikit_core::{
+use apikit_rs_core::{
     metrics::{CircuitMetricState, Metrics, OperationKind, OperationOutcome, ResilienceEvent},
     resilience::{
         AttemptError, CircuitPolicy, DependencyPolicy, OperationMode, ResilienceError,

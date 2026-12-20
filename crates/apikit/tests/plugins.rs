@@ -1,6 +1,6 @@
 #![cfg(feature = "plugins")]
 
-use apikit::{
+use apikit_rs::{
     axum::{
         body::Body,
         http::{HeaderMap, Request, StatusCode},
@@ -62,7 +62,7 @@ fn declare(api: Api, manifest: PluginManifest, calls: &Arc<AtomicUsize>) -> Api 
 }
 
 fn manifest(id: &str, version: &str) -> PluginManifest {
-    PluginManifest::new(id, version, "^0.3.0").capability(PluginCapability::Resource)
+    PluginManifest::new(id, version, "^1.0.0-beta").capability(PluginCapability::Resource)
 }
 
 #[tokio::test]
@@ -230,7 +230,7 @@ struct BrokenRegistration {
 
 impl Plugin for BrokenRegistration {
     fn manifest(&self) -> PluginManifest {
-        let manifest = PluginManifest::new("broken", "1.0.0", "^0.3");
+        let manifest = PluginManifest::new("broken", "1.0.0", "^1.0.0-beta");
         if self.ignored_capability_error {
             manifest
         } else {
@@ -324,7 +324,7 @@ struct AuthPlugin;
 
 impl Plugin for AuthPlugin {
     fn manifest(&self) -> PluginManifest {
-        PluginManifest::new("test.auth", "1.0.0", "^0.3")
+        PluginManifest::new("test.auth", "1.0.0", "^1.0.0-beta")
             .capability(PluginCapability::Authentication)
     }
 

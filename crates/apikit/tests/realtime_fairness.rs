@@ -1,6 +1,6 @@
 #![cfg(feature = "websocket")]
 
-use apikit::{
+use apikit_rs::{
     realtime::{ConnectionError, ConnectionPolicy},
     Access, Api, Endpoint, HttpMethod,
 };

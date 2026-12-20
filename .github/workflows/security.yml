@@ -97,13 +97,13 @@ jobs:
       - name: Verify the compiler selected for the actual MSRV commands
         run: python3 scripts/security/check-rust-toolchain.py --expected 1.95.0
       - name: Verify minimal facade on the declared MSRV
-        run: cargo check --locked -p apikit --no-default-features
+        run: cargo check --locked -p apikit-rs --no-default-features
       - name: Verify standalone byte streams on the declared MSRV
         run: |
-          cargo check --locked -p apikit --all-targets --no-default-features --features byte-streams
-          cargo check --locked -p apikit-cli --all-targets --no-default-features --features byte-streams
+          cargo check --locked -p apikit-rs --all-targets --no-default-features --features byte-streams
+          cargo check --locked -p apikit-rs-cli --all-targets --no-default-features --features byte-streams
       - name: Verify composed binary WebSocket on the declared MSRV
-        run: cargo check --locked -p apikit --all-targets --no-default-features --features byte-streams,websocket,auth-api-key
+        run: cargo check --locked -p apikit-rs --all-targets --no-default-features --features byte-streams,websocket,auth-api-key
       - name: Verify every workspace target and optional adapter on the MSRV
         run: cargo check --locked --workspace --all-targets --all-features
       - name: Verify the reference workspace on the declared MSRV

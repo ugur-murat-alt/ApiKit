@@ -1,10 +1,15 @@
 [package]
-name = "apikit"
+name = "apikit-rs"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-publish.workspace = true
 license.workspace = true
+description = "Modular, explicit API infrastructure for Rust applications"
+repository = "https://github.com/ugur-murat-alt/ApiKit"
+documentation = "https://docs.rs/apikit-rs"
+readme = "../../README.md"
+keywords = ["api", "axum", "http", "async"]
+categories = ["web-programming", "asynchronous"]
 
 [dependencies]
 apikit-core.workspace = true
@@ -142,6 +147,8 @@ workspace = true
 optional = true
 
 [dependencies.apikit-macros]
+package = "apikit-rs-macros"
+version = "=1.0.0-beta"
 path = "../apikit-macros"
 optional = true
 

@@ -130,13 +130,23 @@ class NativeDispositionControls(unittest.TestCase):
         def native(command, output):
             output.write_bytes(self.raw.replace(self.record["source_root"].encode(), str(M.ROOT).encode()))
             return {"command": command, "status": 100, "failure": None, "duration_seconds": 0.0}
+        fixture = Path(__file__).with_name("fixtures") / "unpublished-0.3.0" / "Cargo.toml"
+        read_text = Path.read_text
+        manifest_reads = []
+        def historical_manifest(path, *args, **kwargs):
+            if path == M.ROOT / "Cargo.toml":
+                manifest_reads.append(path)
+                path = fixture
+            return read_text(path, *args, **kwargs)
         with tempfile.TemporaryDirectory() as temporary:
             output = Path(temporary) / "native-control"
             argv = ["check-public-api.py", "--baseline-rev", self.baseline, "--evidence-dir", str(output)]
             with patch.object(sys, "argv", argv), patch.object(M.subprocess, "run"), \
+                    patch.object(Path, "read_text", historical_manifest), \
                     patch.object(M.subprocess, "check_output", side_effect=answers), \
                     patch.object(M, "execute_native", side_effect=native), redirect_stdout(io.StringIO()):
                 self.assertEqual(M.main(), 0)
+            self.assertEqual(manifest_reads, [M.ROOT / "Cargo.toml"])
             for file in ("native-receipt.json", "gate.json"):
                 value = M.read_json(output / file)
                 self.assertEqual(value["source_head"], head)

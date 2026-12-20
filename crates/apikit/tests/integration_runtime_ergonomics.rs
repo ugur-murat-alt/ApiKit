@@ -3,7 +3,7 @@
 //! The ergonomic entry points and shared runtime state use the same request,
 //! verified identity, resource and task owners after PRs #35 and #37 combine.
 
-use apikit::{
+use apikit_rs::{
     auth::{
         bearer_token, AuthenticationMethod, AuthorizationPolicy, IssuerId, Permission, PrincipalId,
         SubjectId,

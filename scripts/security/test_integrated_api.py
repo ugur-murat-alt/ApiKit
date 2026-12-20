@@ -234,22 +234,47 @@ class IntegratedDisposition(unittest.TestCase):
             stdout.write_bytes(synthetic_stdout(self.manifest["findings"], str(gate.ROOT)))
             stderr.write_bytes(self.stderr)
             return {"command": command, "status": 100, "failure": None, "duration_seconds": 0.0}
+        fixture = Path(__file__).with_name("fixtures") / "unpublished-0.3.0" / "Cargo.toml"
+        read_text = Path.read_text
+        manifest_reads = []
+        def historical_manifest(path, *args, **kwargs):
+            if path == gate.ROOT / "Cargo.toml":
+                manifest_reads.append(path)
+                path = fixture
+            return read_text(path, *args, **kwargs)
         with tempfile.TemporaryDirectory() as temporary:
             output = Path(temporary) / "synthetic-process-control"
             argv = ["check-integrated-api.py", "--baseline-rev", self.base, "--evidence-dir", str(output)]
             with patch.object(sys, "argv", argv), patch.object(gate, "capture", side_effect=capture), \
+                    patch.object(Path, "read_text", historical_manifest), \
                     patch.object(gate, "source_receipt", return_value=source), \
                     patch.object(gate, "execute_native", side_effect=native) as run, redirect_stdout(io.StringIO()):
                 self.assertEqual(gate.main(), 0)
                 run.assert_called_once()
                 self.assertEqual(gate.main(), 1)  # Never overwrite the original evidence.
                 run.assert_called_once()
+            self.assertEqual(manifest_reads, [gate.ROOT / "Cargo.toml"] * 4)
             result = gate.E1.read_json(output / "gate.json")
             self.assertEqual(result["native_exit_code"], 100)
             self.assertTrue(result["native_rerun"])
             self.assertEqual(result["source_head"], source["source_head"])
             for name, digest in result["evidence_sha256"].items():
                 self.assertEqual(gate.E1.checksum(output / name), digest)
+
+    def test_release_rename_rejects_wrong_base_mapping_source_and_native_failure(self):
+        release = gate.load_parser("release_rename_test", "release_rename_gate.py")
+        patch_bytes = Path(__file__).with_name("release-rename.patch").read_bytes()
+        release.validate_patch(patch_bytes, release.BASE, release.MAPPING)
+        with self.assertRaises(ValueError):
+            release.validate_patch(patch_bytes, "a" * 40, release.MAPPING)
+        with self.assertRaises(ValueError):
+            release.validate_patch(patch_bytes, release.BASE, dict(release.MAPPING, extra=("x", "x", "x")))
+        with self.assertRaises(ValueError):
+            release.validate_patch(patch_bytes + b"diff --git a/src/lib.rs b/src/lib.rs\n", release.BASE, release.MAPPING)
+        with self.assertRaises(ValueError):
+            release.evaluate(gate, b"", b"", 100, release.BASE, self.manifest, True)
+        self.assertIn("--baseline-root", release.command(release.BASE, "/tmp/reviewed-base"))
+        self.assertIn("--baseline-rev", release.command("a" * 40))
 
     @unittest.skipUnless(os.name == "posix", "native wrapper is a POSIX CI operation")
     def test_native_error_timeout_and_output_overflow_retain_both_streams(self):

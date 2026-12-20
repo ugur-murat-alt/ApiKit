@@ -1,7 +1,7 @@
 //! Real native clients on owned loopback; no authenticated-as or remote targets.
 #![cfg(all(feature = "byte-streams", feature = "websocket"))]
 
-use apikit::{
+use apikit_rs::{
     axum::{body::Bytes, http::StatusCode},
     realtime::{ConnectionContext, ConnectionError, ConnectionPolicy, RealtimeCapacity},
     Access, Api, Endpoint, HttpMethod, RunningApi,
@@ -66,7 +66,7 @@ impl Server {
         let signal = stop.clone();
         let router = running.router();
         let task = tokio::spawn(async move {
-            apikit::axum::serve(listener, router)
+            apikit_rs::axum::serve(listener, router)
                 .with_graceful_shutdown(signal.cancelled_owned())
                 .await
         });
@@ -474,7 +474,7 @@ fn impossible_aggregate_window_and_missing_verified_auth_fail_at_configuration()
 #[cfg(feature = "auth-api-key")]
 mod authenticated {
     use super::*;
-    use apikit::{
+    use apikit_rs::{
         auth::{
             api_key::{ApiKeyAuthenticator, ApiKeyCredential},
             AuthenticationMethod, AuthorizationPolicy, IssuerId, Permission, PrincipalContext,

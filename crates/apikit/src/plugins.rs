@@ -44,15 +44,12 @@ pub enum PluginCapability {
 
 impl PluginCapability {
     fn available(self) -> bool {
-        match self {
-            Self::Cache => cfg!(feature = "cache"),
-            Self::Events => cfg!(feature = "events"),
-            Self::Outbox => cfg!(feature = "outbox"),
-            Self::ObjectStorage => cfg!(feature = "object-storage"),
-            Self::Jobs => cfg!(feature = "jobs"),
-            Self::Webhooks => cfg!(feature = "webhooks"),
-            _ => true,
-        }
+        (self != Self::Cache || cfg!(feature = "cache"))
+            && (self != Self::Events || cfg!(feature = "events"))
+            && (self != Self::Outbox || cfg!(feature = "outbox"))
+            && (self != Self::ObjectStorage || cfg!(feature = "object-storage"))
+            && (self != Self::Jobs || cfg!(feature = "jobs"))
+            && (self != Self::Webhooks || cfg!(feature = "webhooks"))
     }
 }
 

@@ -7,7 +7,7 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-api = { package = "apikit", path = "../../crates/apikit", features = ["macros"] }
+api = { package = "apikit-rs", version = "=1.0.0-beta", path = "../../crates/apikit", features = ["macros"] }
 serde.workspace = true
 
 [dev-dependencies]

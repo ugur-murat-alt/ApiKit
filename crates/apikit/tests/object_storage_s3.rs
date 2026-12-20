@@ -1,7 +1,7 @@
 //! Real S3 service contracts. The owned fixture runner provisions the bucket.
 #![cfg(feature = "object-storage-s3")]
 
-use apikit::{
+use apikit_rs::{
     core::{
         identity::{AuthenticationMethod, IssuerId, Permission, PrincipalId, SubjectId, TenantId},
         secrets::{EnvironmentSecretProvider, SecretRef},

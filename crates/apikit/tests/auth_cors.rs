@@ -1,4 +1,4 @@
-use apikit::{
+use apikit_rs::{
     axum::{
         body::Body,
         http::{header, HeaderName, Method, Request, StatusCode},

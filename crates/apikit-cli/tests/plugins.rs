@@ -6,7 +6,7 @@ use apikit::{
     },
     prelude::*,
 };
-use apikit_cli::run_from;
+use apikit_rs_cli::run_from;
 use async_trait::async_trait;
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
@@ -91,7 +91,8 @@ impl Plugin for OwnedPlugin {
 }
 
 fn manifest() -> PluginManifest {
-    PluginManifest::new("test.lifecycle", "1.0.0", "^0.3.0").capability(PluginCapability::Resource)
+    PluginManifest::new("test.lifecycle", "1.0.0", "^1.0.0-beta")
+        .capability(PluginCapability::Resource)
 }
 
 fn app(counts: &Arc<Counts>, outcome: Outcome) -> Api {
@@ -161,7 +162,7 @@ struct IgnoredDenial(Arc<Counts>);
 
 impl Plugin for IgnoredDenial {
     fn manifest(&self) -> PluginManifest {
-        PluginManifest::new("test.ignored-denial", "1.0.0", "^0.3.0")
+        PluginManifest::new("test.ignored-denial", "1.0.0", "^1.0.0-beta")
     }
 
     fn register(self, registration: &mut PluginRegistrar) -> Result<(), PluginError> {

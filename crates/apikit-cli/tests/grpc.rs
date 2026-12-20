@@ -10,7 +10,7 @@ use apikit::{
     grpc::{GrpcService, GrpcServicePolicy},
     Access, Api,
 };
-use apikit_cli::{
+use apikit_rs_cli::{
     run_suite_with_services, run_suite_with_services_detailed, GrpcExchange, HeaderSource,
     RequestSpec, RunOptions, RunnerServices, TestFixture, TestSuite,
 };
@@ -371,7 +371,7 @@ async fn changed_factory_protobuf_types_cannot_reuse_old_validation() {
 
 #[tokio::test]
 async fn explicit_http_request_clears_inactive_typed_grpc_bindings() {
-    let exit = apikit_cli::run_with_factory_services_from(
+    let exit = apikit_rs_cli::run_with_factory_services_from(
         || {
             Api::new("HTTP selection").route(
                 apikit::Endpoint::new(apikit::HttpMethod::Get, "/ok", Access::Public, 200),
@@ -390,7 +390,7 @@ async fn explicit_http_request_clears_inactive_typed_grpc_bindings() {
 mod jobs_integration {
     use super::*;
     use apikit::jobs::{Job, JobConfig, JobContext, JobFailure, JobPolicy, Jobs};
-    use apikit_cli::run_with_factory_services_from;
+    use apikit_rs_cli::run_with_factory_services_from;
     use std::path::PathBuf;
 
     #[derive(Default)]

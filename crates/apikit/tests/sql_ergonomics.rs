@@ -1,6 +1,6 @@
 #![cfg(feature = "sqlite")]
 
-use apikit::{
+use apikit_rs::{
     core::{
         metrics::{Metrics, OperationKind, OperationOutcome},
         ResourceGraph, ResourceSpec,

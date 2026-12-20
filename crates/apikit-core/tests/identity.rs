@@ -1,4 +1,4 @@
-use apikit_core::identity::{
+use apikit_rs_core::identity::{
     AuthenticationMethod, AuthorizationError, AuthorizationPolicy, IdentityError, IssuerId,
     Permission, PrincipalContext, PrincipalId, ResourceContext, ResourceId, ResourceKind, Role,
     SubjectId, TenantId, MAX_PRINCIPAL_CLAIMS,

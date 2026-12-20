@@ -1,7 +1,7 @@
 //! Jobs and events retain different delivery contracts under one task owner.
 #![cfg(all(feature = "jobs", feature = "events"))]
 
-use apikit::{
+use apikit_rs::{
     core::{
         CancellationToken, HealthPollingPolicy, OperationContext, Registry, Resource,
         ResourceError, ResourceKey, SpawnError,

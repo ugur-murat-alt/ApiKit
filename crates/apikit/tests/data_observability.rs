@@ -1,6 +1,6 @@
 #[cfg(feature = "cache")]
 mod cache {
-    use apikit::{
+    use apikit_rs::{
         core::metrics::{CacheEvent, Metrics, OperationKind, OperationOutcome},
         integrations::{
             cache::{CacheAside, CacheError, CacheStore, CacheValue, FailurePolicy, ScopedKey},
@@ -148,7 +148,7 @@ mod cache {
 
     #[tokio::test(start_paused = true)]
     async fn cache_and_resilience_observation_share_the_consumed_operation_deadline() {
-        use apikit::{
+        use apikit_rs::{
             core::{CancellationToken, OperationContext},
             resilience::{DependencyPolicy, OperationMode, ResilienceError, ResilienceManager},
         };
@@ -179,13 +179,13 @@ mod cache {
                     .get_or_load(&key, &budget, pending::<Result<CacheValue, CacheError>>())
                     .await
                     .map(|_| ())
-                    .map_err(|_| apikit::resilience::AttemptError::Permanent)
+                    .map_err(|_| apikit_rs::resilience::AttemptError::Permanent)
             })
             .await;
         assert!(matches!(
             result,
             Err(ResilienceError::Operation(
-                apikit::core::OperationError::Deadline
+                apikit_rs::core::OperationError::Deadline
             ))
         ));
         assert_eq!(start.elapsed(), Duration::from_millis(20));
@@ -214,7 +214,7 @@ mod cache {
 
 #[cfg(feature = "http-cache")]
 mod http_cache {
-    use apikit::{
+    use apikit_rs::{
         axum::{
             body::Body,
             http::{header, HeaderMap, HeaderValue, Method, StatusCode},
@@ -292,7 +292,7 @@ mod http_cache {
 
 #[cfg(feature = "sqlite")]
 mod sql {
-    use apikit::{
+    use apikit_rs::{
         core::{
             metrics::{Metrics, OperationKind, OperationOutcome},
             ResourceGraph, ResourceSpec,

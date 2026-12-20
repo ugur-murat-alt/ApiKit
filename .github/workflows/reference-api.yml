@@ -148,7 +148,7 @@ jobs:
         id: build
         run: |
           cargo build --locked --manifest-path examples/orders-inventory/Cargo.toml --workspace --bins
-          cargo build --locked -p apikit-cli --bin apikit
+          cargo build --locked -p apikit-rs-cli --bin apikit
       - name: Unit and lint checks on the composed applications
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |

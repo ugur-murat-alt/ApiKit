@@ -1,6 +1,6 @@
 #![cfg(feature = "postgres")]
 
-use apikit::{
+use apikit_rs::{
     core::{Registry, Resource, ResourceError, ResourceGraph, ResourceSpec},
     integrations::{
         fixtures::{DisposableScope, PostgresFixture, PostgresFixtureHandle},
@@ -145,7 +145,9 @@ async fn postgres_fixture_failed_or_cancelled_setup_keeps_cleanup_owned() {
         };
         // Cleanup failure is not silently accepted as successful rollback.
         match error {
-            apikit::core::LifecycleError::Startup { rollback, .. } => assert!(rollback.is_empty()),
+            apikit_rs::core::LifecycleError::Startup { rollback, .. } => {
+                assert!(rollback.is_empty())
+            }
             other => panic!("unexpected lifecycle outcome: {other}"),
         }
         assert!(!schema_exists(&observer, &scope).await);

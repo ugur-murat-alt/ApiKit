@@ -1,4 +1,4 @@
-use apikit_core::{
+use apikit_rs_core::{
     OperationContext, RecoveryOutcome, RecoveryStatus, Registry, Resource, ResourceError,
     ResourceGraph, ResourceKey, ResourceSpec,
 };
@@ -200,7 +200,7 @@ async fn recovery_context_includes_time_already_spent_on_health() {
 }
 
 struct CompletesWhileCancelled {
-    cancellation: apikit_core::CancellationToken,
+    cancellation: apikit_rs_core::CancellationToken,
     stops: Arc<AtomicUsize>,
 }
 
@@ -229,7 +229,7 @@ impl Resource for CompletesWhileCancelled {
 
 #[tokio::test]
 async fn context_hook_completion_transfers_cleanup_before_cancellation() {
-    let cancellation = apikit_core::CancellationToken::new();
+    let cancellation = apikit_rs_core::CancellationToken::new();
     let stops = Arc::new(AtomicUsize::new(0));
     let mut graph = ResourceGraph::default();
     graph.add(ResourceSpec::new(

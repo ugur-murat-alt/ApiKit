@@ -1,6 +1,6 @@
 //! Cross-crate contracts use the same fixtures over both supported transports.
 use apikit::prelude::*;
-use apikit_cli::{run_suite, CaseResult, RequestSpec, RunOptions, TestFixture, TestSuite};
+use apikit_rs_cli::{run_suite, CaseResult, RequestSpec, RunOptions, TestFixture, TestSuite};
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use std::{

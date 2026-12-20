@@ -110,6 +110,12 @@ class IdentityProfileTests(unittest.TestCase):
                    "dependencies": [{"name": "apikit-cli", "optional": True}]}
         self.assertEqual(identity_build.mode_features(package, "embedded"), ["cli", "default"])
         self.assertEqual(identity_build.mode_features(package, "deployment"), [])
+        renamed = copy.deepcopy(package)
+        renamed["dependencies"][0].update(name="apikit-rs-cli", rename="apikit-cli")
+        self.assertEqual(identity_build.mode_features(renamed, "deployment"), [])
+        renamed["dependencies"][0]["rename"] = "unrelated"
+        with self.assertRaisesRegex(ValueError, "optional cli"):
+            identity_build.mode_features(renamed, "deployment")
         self.assertEqual(identity_build.mode_arguments("embedded"), [])
         self.assertEqual(identity_build.mode_arguments("deployment"), ["--no-default-features"])
         with self.assertRaises(ValueError):

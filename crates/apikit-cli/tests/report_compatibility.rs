@@ -3,7 +3,7 @@
 //! rest patterns or feature-specific fields would hide the regression.
 
 use apikit::Api;
-use apikit_cli::{
+use apikit_rs_cli::{
     run_suite, run_suite_with_services, selection::Selection, CaseReport, CaseResult, RunOptions,
     RunnerError, RunnerServices, StepReport, TestReport, TestSuite,
 };

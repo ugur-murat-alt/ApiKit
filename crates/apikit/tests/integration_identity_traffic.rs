@@ -8,7 +8,7 @@
     feature = "http-cache"
 ))]
 
-use apikit::{
+use apikit_rs::{
     auth::{bearer_token, AuthenticationError, Authenticator},
     axum::{
         body::{to_bytes, Body},

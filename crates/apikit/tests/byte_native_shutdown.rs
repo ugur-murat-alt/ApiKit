@@ -1,7 +1,7 @@
 //! A real stalled native writer is closed by the existing server drain owner.
 #![cfg(feature = "byte-streams")]
 
-use apikit::{
+use apikit_rs::{
     axum::{
         body::{Body, Bytes, HttpBody},
         http::StatusCode,

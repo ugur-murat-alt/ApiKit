@@ -1,6 +1,6 @@
 #![cfg(feature = "webhooks")]
 
-use apikit::{
+use apikit_rs::{
     axum::{
         body::Bytes,
         http::{HeaderMap, StatusCode},
@@ -83,7 +83,7 @@ impl Receiver {
         let address = listener.local_addr().unwrap();
         let (stop, cancelled) = oneshot::channel();
         let task = tokio::spawn(async move {
-            apikit::axum::serve(listener, router)
+            apikit_rs::axum::serve(listener, router)
                 .with_graceful_shutdown(async {
                     let _ = cancelled.await;
                 })

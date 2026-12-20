@@ -1,4 +1,4 @@
-use apikit::{
+use apikit_rs::{
     core::{Registry, Resource, ResourceError, ResourceSpec},
     Access, Api, AppError, Endpoint, HttpMethod,
 };

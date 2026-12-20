@@ -7,8 +7,8 @@
 //! The operator still owns and disposes the isolated database/cache services.
 //!
 //! ```no_run
-//! use apikit::core::{ResourceGraph, ResourceSpec};
-//! use apikit::integrations::{
+//! use apikit_rs::core::{ResourceGraph, ResourceSpec};
+//! use apikit_rs::integrations::{
 //!     fixtures::{DisposableScope, PostgresFixture, PostgresFixtureHandle},
 //!     sql::{sqlx, PoolBudget, Postgres},
 //! };

@@ -2,7 +2,7 @@
 //! managed resources. All state is disposable memory; no live target is used.
 
 use apikit::{axum::http::HeaderMap, prelude::*, Authorizer};
-use apikit_cli::{
+use apikit_rs_cli::{
     run_suite, CaseResult, HeaderSource, RequestSpec, ResponseChecks, RunOptions, TestFixture,
     TestSuite,
 };

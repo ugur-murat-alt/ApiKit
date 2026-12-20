@@ -1,4 +1,4 @@
-use apikit_core::{
+use apikit_rs_core::{
     configuration::{ConfigError, ConfigurationManager, Profile, Settings},
     secrets::{
         redact_secrets, resolve_secret, EnvironmentSecretProvider, SecretError, SecretProvider,

@@ -6,7 +6,9 @@ connects that lifecycle to the existing TaskSupervisor and bounded HTTP drain;
 there is no additional scheduler or recovery daemon. The original core contract
 is recorded in [ADR 0006](adr/0006-core-lifecycle-supervision.md), with the current
 application integration and measurement boundary in
-[ADR 0016](adr/0016-performance-lifecycle.md).
+[ADR 0016](adr/0016-performance-lifecycle.md). The `apikit_core` imports below
+use the Cargo dependency alias
+`apikit-core = { package = "apikit-rs-core", version = "1.0.0-beta" }`.
 
 ## Startup, cancellation and cleanup budgets
 

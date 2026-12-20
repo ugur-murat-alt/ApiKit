@@ -1,6 +1,6 @@
 //! Boundary tests with deterministic test-only adapters. Provider/session
 //! cryptography and database acceptance live in the identity application suite.
-use apikit::{
+use apikit_rs::{
     auth::{
         AuthenticationError, AuthenticationMethod, Authenticator, IssuerId, PrincipalId, SubjectId,
     },
@@ -231,7 +231,7 @@ async fn resource_authenticator_uses_the_same_owned_handle_and_stops_once() {
 #[cfg(all(feature = "byte-streams", feature = "schema-validation"))]
 #[tokio::test]
 async fn resource_cookie_bytes_keep_csrf_headers_schema_and_capacity_ownership() {
-    use apikit::{
+    use apikit_rs::{
         axum::{body::Bytes, response::IntoResponse},
         byte_streams::{ByteCapacityPolicy, ByteDownload, ByteUpload},
         ByteStreamContract, Config, SchemaValidation,
@@ -1057,7 +1057,7 @@ async fn missing_wrong_or_public_authenticated_context_fails_safely() {
 ))]
 #[test]
 fn no_store_and_protocol_contracts_reject_cache_and_replay_policies() {
-    use apikit::{
+    use apikit_rs::{
         http_cache::{HttpCachePolicy, HttpCacheScope},
         idempotency::IdempotencyPolicy,
         integrations::{

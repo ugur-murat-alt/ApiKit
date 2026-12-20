@@ -8,7 +8,7 @@ use apikit::{
         OutboxPolicy, OutboxRecord, OutboxStatus, OutboxStore, Settlement,
     },
 };
-use apikit_cli::run_from;
+use apikit_rs_cli::run_from;
 use async_trait::async_trait;
 use std::sync::{
     atomic::{AtomicUsize, Ordering},

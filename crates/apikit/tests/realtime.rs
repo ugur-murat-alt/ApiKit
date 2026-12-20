@@ -2,8 +2,8 @@
 #![cfg(any(feature = "websocket", feature = "sse"))]
 
 #[cfg(feature = "sse")]
-use apikit::axum::{body::Body, http::Request};
-use apikit::{
+use apikit_rs::axum::{body::Body, http::Request};
+use apikit_rs::{
     axum::http::StatusCode, realtime::ConnectionPolicy, Access, Api, Config, Endpoint, HttpMethod,
 };
 use std::time::Duration;
@@ -48,7 +48,7 @@ fn ordinary_routes_cannot_claim_a_websocket_handshake() {
 #[cfg(feature = "sse")]
 mod sse {
     use super::*;
-    use apikit::{
+    use apikit_rs::{
         auth::{AuthenticationError, Authenticator},
         axum::{
             body::to_bytes,
@@ -197,7 +197,7 @@ mod sse {
         let mut event_request = request("GET", "/events");
         event_request
             .extensions_mut()
-            .insert(apikit::RequestContext {
+            .insert(apikit_rs::RequestContext {
                 id: "sse-handoff-fixture".into(),
                 deadline: http_deadline,
             });
@@ -541,7 +541,7 @@ mod websocket {
         let signal = stop.clone();
         let router = running.router();
         let server = tokio::spawn(async move {
-            apikit::axum::serve(listener, router)
+            apikit_rs::axum::serve(listener, router)
                 .with_graceful_shutdown(signal.cancelled_owned())
                 .await
         });
@@ -615,7 +615,7 @@ mod websocket {
         let signal = stop.clone();
         let router = running.router();
         let server = tokio::spawn(async move {
-            apikit::axum::serve(listener, router)
+            apikit_rs::axum::serve(listener, router)
                 .with_graceful_shutdown(signal.cancelled_owned())
                 .await
         });

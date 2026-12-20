@@ -1,4 +1,4 @@
-use apikit_core::{CancellationToken, OperationContext, OperationError};
+use apikit_rs_core::{CancellationToken, OperationContext, OperationError};
 use std::{
     cell::Cell,
     future::{poll_fn, Future},

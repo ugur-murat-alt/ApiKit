@@ -1,10 +1,15 @@
 [package]
-name = "apikit-core"
+name = "apikit-rs-core"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-publish.workspace = true
 license.workspace = true
+description = "Core resource and operation lifecycle for APIKit"
+repository = "https://github.com/ugur-murat-alt/ApiKit"
+documentation = "https://docs.rs/apikit-rs-core"
+readme = "../../README.md"
+keywords = ["api", "lifecycle", "async"]
+categories = ["asynchronous", "web-programming"]
 
 [features]
 default = []

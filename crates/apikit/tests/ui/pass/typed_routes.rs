@@ -1,8 +1,8 @@
-use apikit::prelude::*;
+use apikit_rs::prelude::*;
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize, Serialize, ApiModel, JsonSchema)]
-#[schemars(crate = "apikit::schemars")]
+#[schemars(crate = "apikit_rs::schemars")]
 #[api_model(validate = validate)]
 struct Item {
     name: String,

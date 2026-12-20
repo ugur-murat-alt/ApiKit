@@ -7,7 +7,7 @@
     )
 ))]
 
-use apikit::{
+use apikit_rs::{
     axum::{
         body::{to_bytes, Body},
         http::{header, HeaderMap, HeaderValue, Request, StatusCode},
@@ -104,7 +104,7 @@ async fn problem(response: Response, status: StatusCode, code: &str) {
 
 #[cfg(any(feature = "rate-limit", feature = "idempotency"))]
 fn coordination_resource() -> ResourceSpec {
-    use apikit::integrations::{
+    use apikit_rs::integrations::{
         coordination::CoordinationConfig, memory_coordination::MemoryCoordinationResource,
     };
     ResourceSpec::new(
@@ -114,16 +114,16 @@ fn coordination_resource() -> ResourceSpec {
 }
 
 #[cfg(any(feature = "rate-limit", feature = "idempotency"))]
-fn coordination_backend() -> apikit::traffic::CoordinationBackend {
-    apikit::traffic::CoordinationBackend::resource::<
-        apikit::integrations::memory_coordination::MemoryCoordinationStore,
+fn coordination_backend() -> apikit_rs::traffic::CoordinationBackend {
+    apikit_rs::traffic::CoordinationBackend::resource::<
+        apikit_rs::integrations::memory_coordination::MemoryCoordinationStore,
     >("coordination")
 }
 
 #[cfg(any(feature = "rate-limit", feature = "idempotency"))]
 mod build_cleanup {
     use super::*;
-    use apikit::{
+    use apikit_rs::{
         core::{Registry, Resource, ResourceError},
         AppError,
     };
@@ -163,7 +163,7 @@ mod build_cleanup {
     #[cfg(feature = "rate-limit")]
     #[tokio::test]
     async fn post_start_global_backend_type_failure_waits_for_cleanup_before_returning() {
-        use apikit::{
+        use apikit_rs::{
             rate_limit::RatePolicy,
             traffic::{KeyScope, RateRule},
         };
@@ -223,7 +223,7 @@ mod build_cleanup {
     #[cfg(feature = "idempotency")]
     #[tokio::test]
     async fn post_start_endpoint_backend_failure_preserves_both_configuration_and_stop_errors() {
-        use apikit::{
+        use apikit_rs::{
             idempotency::IdempotencyPolicy,
             traffic::{IdempotencyRule, IdempotencyScope},
         };
@@ -279,7 +279,7 @@ mod build_cleanup {
 #[cfg(feature = "rate-limit")]
 mod rates {
     use super::*;
-    use apikit::{
+    use apikit_rs::{
         rate_limit::RatePolicy,
         traffic::{KeyScope, RateRule},
         PolicyProfile,
@@ -475,7 +475,7 @@ mod rates {
 #[cfg(feature = "idempotency")]
 mod idempotency {
     use super::*;
-    use apikit::{
+    use apikit_rs::{
         idempotency::IdempotencyPolicy,
         traffic::{IdempotencyRule, IdempotencyScope},
     };
@@ -713,7 +713,7 @@ mod idempotency {
         let scope = TrustedScope::from_verified_identity("tenant", "user").unwrap();
         let key = handle.key(&scope, "client-operation-7").unwrap();
         let budget =
-            apikit::integrations::OperationBudget::standalone(Duration::from_secs(2)).unwrap();
+            apikit_rs::integrations::OperationBudget::standalone(Duration::from_secs(2)).unwrap();
         let inspected = handle
             .engine()
             .inspect(&key, &budget)
@@ -722,7 +722,7 @@ mod idempotency {
             .unwrap();
         assert_eq!(
             inspected.state,
-            apikit::idempotency::InspectionState::OutcomeUnknown
+            apikit_rs::idempotency::InspectionState::OutcomeUnknown
         );
         let known = handle
             .engine()
@@ -737,7 +737,7 @@ mod idempotency {
             .reconcile(
                 &key,
                 &inspected.fence,
-                apikit::idempotency::ReconciledOutcome::Completed(known),
+                apikit_rs::idempotency::ReconciledOutcome::Completed(known),
                 &budget,
             )
             .await
@@ -761,7 +761,7 @@ mod idempotency {
 #[cfg(feature = "http-cache")]
 mod cache {
     use super::*;
-    use apikit::{
+    use apikit_rs::{
         axum::{extract::Extension, response::IntoResponse},
         http_cache::{HttpCachePolicy, HttpCacheScope},
         integrations::memory::{MemoryCache, MemoryCacheConfig, MemoryCacheResource},
@@ -992,14 +992,14 @@ mod cache {
         let scope = TrustedScope::from_verified_identity("a", "u").unwrap();
         let key = handle
             .key(
-                &apikit::axum::http::Method::GET,
-                &apikit::axum::http::Uri::from_static("/data"),
+                &apikit_rs::axum::http::Method::GET,
+                &apikit_rs::axum::http::Uri::from_static("/data"),
                 &HeaderMap::new(),
                 Some(&scope),
             )
             .unwrap();
         let budget =
-            apikit::integrations::OperationBudget::standalone(Duration::from_secs(2)).unwrap();
+            apikit_rs::integrations::OperationBudget::standalone(Duration::from_secs(2)).unwrap();
         handle.engine().invalidate(&key, &budget).await.unwrap();
         let refreshed = send(&router, scoped(request("GET", "/data", ""), "a", "u")).await;
         assert_eq!(

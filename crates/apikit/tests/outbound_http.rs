@@ -1,6 +1,6 @@
 #![cfg(feature = "http-client")]
 
-use apikit::{
+use apikit_rs::{
     axum::{
         body::Body,
         http::{header, HeaderMap, HeaderValue, Method, StatusCode},
@@ -50,7 +50,7 @@ impl Server {
         let stop = CancellationToken::new();
         let cancellation = stop.clone();
         let task = tokio::spawn(async move {
-            apikit::axum::serve(listener, router)
+            apikit_rs::axum::serve(listener, router)
                 .with_graceful_shutdown(cancellation.cancelled_owned())
                 .await
         });

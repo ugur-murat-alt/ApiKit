@@ -1,4 +1,4 @@
-use apikit::{core::*, discovery, prelude::*, AppError};
+use apikit_rs::{core::*, discovery, prelude::*, AppError};
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use std::{
@@ -197,7 +197,7 @@ fn inventory_rejects_invalid_configuration_without_running_resources() {
 #[cfg(feature = "object-storage-s3")]
 #[test]
 fn object_storage_discovery_never_resolves_credentials_or_exposes_configuration() {
-    use apikit::{
+    use apikit_rs::{
         object_storage::{
             s3::{S3Config, S3Credentials, S3Resource},
             ObjectStorage, StoragePolicy,

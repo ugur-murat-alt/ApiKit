@@ -5,8 +5,8 @@
     feature = "cache-memory"
 ))]
 
-use apikit::core::{ResourceGraph, ResourceSpec};
-use apikit::integrations::OperationBudget;
+use apikit_rs::core::{ResourceGraph, ResourceSpec};
+use apikit_rs::integrations::OperationBudget;
 use std::time::Duration;
 
 fn budget() -> OperationBudget {
@@ -16,8 +16,8 @@ fn budget() -> OperationBudget {
 #[cfg(feature = "sqlite")]
 #[tokio::test]
 async fn sqlite_transaction_commit_rollback_capacity_and_closed_pool() {
-    use apikit::integrations::sql::*;
-    use apikit::{RequestCancellation, RequestContext};
+    use apikit_rs::integrations::sql::*;
+    use apikit_rs::{RequestCancellation, RequestContext};
     use std::time::Instant;
 
     assert!(
@@ -87,7 +87,7 @@ async fn sqlite_transaction_commit_rollback_capacity_and_closed_pool() {
 #[cfg(all(feature = "sqlite", feature = "sql-migrate"))]
 #[tokio::test]
 async fn sqlite_explicit_migration_is_idempotent_and_not_automatic() {
-    use apikit::integrations::sql::*;
+    use apikit_rs::integrations::sql::*;
     let mut graph = ResourceGraph::default();
     graph.add(ResourceSpec::new("db", Sqlite::in_memory()));
     let running = graph.start().await.unwrap();
@@ -124,7 +124,7 @@ async fn sqlite_explicit_migration_is_idempotent_and_not_automatic() {
 #[tokio::test]
 #[ignore = "requires explicitly provisioned isolated PostgreSQL service"]
 async fn postgres_service_transaction() {
-    use apikit::integrations::sql::*;
+    use apikit_rs::integrations::sql::*;
     let mut graph = ResourceGraph::default();
     graph.add(ResourceSpec::new(
         "db",
@@ -202,7 +202,7 @@ async fn postgres_service_transaction() {
 #[tokio::test]
 #[ignore = "requires explicitly provisioned isolated MySQL service"]
 async fn mysql_service_transaction() {
-    use apikit::integrations::sql::*;
+    use apikit_rs::integrations::sql::*;
     let mut graph = ResourceGraph::default();
     graph.add(ResourceSpec::new(
         "db",
@@ -279,7 +279,7 @@ async fn mysql_service_transaction() {
 #[cfg(feature = "cache-memory")]
 #[tokio::test]
 async fn memory_cache_scope_serialization_invalidation_and_ttl() {
-    use apikit::integrations::{cache::*, memory::*};
+    use apikit_rs::integrations::{cache::*, memory::*};
     use std::sync::{
         atomic::{AtomicUsize, Ordering},
         Arc,

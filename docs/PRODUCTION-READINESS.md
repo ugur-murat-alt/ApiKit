@@ -7,11 +7,12 @@ identity, persistence, resource or release acceptance. New byte/compression/
 payload-protection work remains planned and must extend the relevant rows when
 implemented. Candidate execution is recorded in [VERIFICATION](../VERIFICATION.md).
 
-Status: **not accepted for production or publication**. The current follow-up
-starts from `88d72022b2ab9764522ee0535f8651936162c27e`, the merged PR #38 main.
+Status: **not accepted for production**. The product owner approved preparation
+of the first public `1.0.0-beta`, subject to the specified prerequisites; this is
+not production acceptance. This follow-up starts from
+`88d72022b2ab9764522ee0535f8651936162c27e`, the merged PR #38 main.
 The original PR #34/ADR 0031 evidence remains historical and is not relabelled.
-The unpublished package version remains 0.3.0, the supported Rust floor is 1.95.0,
-and every existing quality gate remains required. See [ADR 0031](adr/0031-production-readiness.md)
+The supported Rust floor is 1.95.0, and every existing quality gate remains required. See [ADR 0031](adr/0031-production-readiness.md)
 and [ADR 0034](adr/0034-production-acceptance-recovery.md) for the decisions and
 [VERIFICATION](../VERIFICATION.md) for executed candidate
 commands, failures, platforms and limits. A test named below is a coverage

@@ -1,4 +1,4 @@
-use apikit::prelude::*;
+use apikit_rs::prelude::*;
 
 struct Context;
 

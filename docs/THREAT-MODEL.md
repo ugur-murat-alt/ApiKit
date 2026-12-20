@@ -176,7 +176,7 @@ the jobs module. Event Bus and Transactional Outbox have separate contracts. See
    published SQLx 0.9.1 and an optional direct `libsqlite3-sys 0.40` dependency
    floor, instead of suppressing the advisory or patching SQLite locally.
    SQLx native types are public consumer API, so this deliberately moves the
-   unpublished workspace to 0.3.0; native SQLx consumers must align dependencies.
+   unpublished development workspace to its then-internal 0.3.0 label; native SQLx consumers must align dependencies.
    The SQLite feature checks the compile-time version floor, and its existing
    isolated in-memory regression also checks the linked version with
    `SELECT sqlite_version()`. Exact candidate CI evidence and the earlier failed

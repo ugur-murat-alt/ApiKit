@@ -1,4 +1,4 @@
-use apikit::{
+use apikit_rs::{
     axum::{
         body::{to_bytes, Body},
         extract::State,
@@ -53,7 +53,7 @@ fn request(path: &str) -> Request<Body> {
 
 #[tokio::test]
 async fn typed_state_lookup_keeps_native_handle_and_redacts_absent_or_wrong_types() {
-    use apikit::core::{Registry, Resource, ResourceError};
+    use apikit_rs::core::{Registry, Resource, ResourceError};
     use serde_json::Value;
     const NUMBER: ResourceKey<u64> = ResourceKey::new("internal-resource-name");
     const WRONG: ResourceKey<String> = ResourceKey::new("internal-resource-name");
@@ -79,7 +79,7 @@ async fn typed_state_lookup_keeps_native_handle_and_redacts_absent_or_wrong_type
                     &handle,
                     &NUMBER.require(state.resources()).unwrap()
                 ));
-                Ok::<_, ApiError>(apikit::axum::Json(*handle))
+                Ok::<_, ApiError>(apikit_rs::axum::Json(*handle))
             },
         )
         .route(
@@ -87,7 +87,7 @@ async fn typed_state_lookup_keeps_native_handle_and_redacts_absent_or_wrong_type
             |State(state): State<AppState>| async move {
                 state
                     .require(&ABSENT)
-                    .map(|handle| apikit::axum::Json(*handle))
+                    .map(|handle| apikit_rs::axum::Json(*handle))
             },
         )
         .route(
@@ -95,7 +95,7 @@ async fn typed_state_lookup_keeps_native_handle_and_redacts_absent_or_wrong_type
             |State(state): State<AppState>| async move {
                 state
                     .require(&WRONG)
-                    .map(|handle| apikit::axum::Json(handle.as_ref().clone()))
+                    .map(|handle| apikit_rs::axum::Json(handle.as_ref().clone()))
             },
         )
         .build()
@@ -288,7 +288,7 @@ fn reusable_route_policy_does_not_infer_access_or_allow_wider_limits() {
 #[cfg(feature = "cache")]
 mod cache {
     use super::*;
-    use apikit::{
+    use apikit_rs::{
         core::{Registry, Resource, ResourceError, ResourceGraph},
         integrations::{
             cache::{CacheAside, CacheError, CacheLoadError, CacheStore, CacheValue, ScopedKey},
@@ -414,7 +414,7 @@ mod cache {
     #[cfg(feature = "cache-layered")]
     #[tokio::test]
     async fn layered_composition_preserves_native_ttl_validation_and_rolls_back_stores() {
-        use apikit::{core::LifecycleError, integrations::layered::LayeredCache};
+        use apikit_rs::{core::LifecycleError, integrations::layered::LayeredCache};
         const L1: ResourceKey<Store> = ResourceKey::new("l1");
         const L2: ResourceKey<Store> = ResourceKey::new("l2");
         const LAYERED: ResourceKey<LayeredCache> = ResourceKey::new("layered");
@@ -450,7 +450,7 @@ mod cache {
     #[cfg(feature = "cache-layered")]
     #[tokio::test]
     async fn layered_cache_and_singleflight_share_one_graph_and_invalidation() {
-        use apikit::integrations::layered::LayeredCache;
+        use apikit_rs::integrations::layered::LayeredCache;
         const L1: ResourceKey<Store> = ResourceKey::new("l1");
         const L2: ResourceKey<Store> = ResourceKey::new("l2");
         const LAYERED: ResourceKey<LayeredCache> = ResourceKey::new("layered");
@@ -508,7 +508,7 @@ mod cache {
 #[cfg(feature = "auth-api-key")]
 mod authentication {
     use super::*;
-    use apikit::auth::{
+    use apikit_rs::auth::{
         api_key::ApiKeyCredential, AuthenticationMethod, IssuerId, Permission, PrincipalContext,
         PrincipalId, SubjectId, TenantId,
     };
@@ -557,23 +557,22 @@ mod authentication {
                 .require_permission(Permission::new("catalog:read").unwrap())
                 .require_tenant(),
         );
-        let api =
-            infrastructure
-                .api("protected")
-                .authenticator(infrastructure.api_keys("x-api-key", credentials).unwrap())
-                .route_with_policy(
-                    Endpoint::new(HttpMethod::Get, "/catalog", Access::Authenticated, 200),
-                    &policy,
-                    |apikit::axum::Extension(principal): apikit::axum::Extension<
-                        PrincipalContext,
-                    >| async move {
-                        format!(
-                            "{}:{}",
-                            principal.subject().as_str(),
-                            principal.tenant().unwrap().as_str()
-                        )
-                    },
-                );
+        let api = infrastructure
+            .api("protected")
+            .authenticator(infrastructure.api_keys("x-api-key", credentials).unwrap())
+            .route_with_policy(
+                Endpoint::new(HttpMethod::Get, "/catalog", Access::Authenticated, 200),
+                &policy,
+                |apikit_rs::axum::Extension(principal): apikit_rs::axum::Extension<
+                    PrincipalContext,
+                >| async move {
+                    format!(
+                        "{}:{}",
+                        principal.subject().as_str(),
+                        principal.tenant().unwrap().as_str()
+                    )
+                },
+            );
         api.check().unwrap();
         assert_eq!(provider.calls.load(Ordering::SeqCst), 0);
         let running = api.build().await.unwrap();

@@ -1,6 +1,6 @@
 #![cfg(all(feature = "rate-limit", feature = "cache-memory"))]
 
-use apikit::{
+use apikit_rs::{
     core::{Registry, Resource},
     integrations::{
         cache::{CacheError, CacheStore, CacheValue, ScopedKey},

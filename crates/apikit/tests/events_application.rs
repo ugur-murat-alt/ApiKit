@@ -1,6 +1,6 @@
 #![cfg(feature = "events")]
 
-use apikit::{
+use apikit_rs::{
     core::{CancellationToken, OperationContext, Registry, Resource, ResourceError, ResourceSpec},
     events::{
         Event, EventBusPolicy, EventEnvelope, EventError, EventHandlerPolicy, LocalEventBusBuilder,
@@ -180,7 +180,7 @@ fn event_inventory_is_static_and_describes_installed_consumers() {
 #[cfg(feature = "webhooks")]
 #[test]
 fn webhook_declarations_are_validated_and_safe_to_discover_without_secrets() {
-    use apikit::webhooks::{WebhookContract, WebhookPolicy};
+    use apikit_rs::webhooks::{WebhookContract, WebhookPolicy};
     let contract =
         WebhookContract::outbound("orders-delivery", &WebhookPolicy::default(), true).unwrap();
     let api = Api::new("webhook inventory").webhook(contract.clone());

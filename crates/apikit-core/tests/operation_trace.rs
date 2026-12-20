@@ -1,4 +1,4 @@
-use apikit_core::{
+use apikit_rs_core::{
     trace_context::TraceContext, CancellationToken, OperationContext, OperationError,
 };
 use std::time::Duration;

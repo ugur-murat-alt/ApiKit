@@ -1,12 +1,12 @@
 #![cfg(any(feature = "websocket", feature = "sse"))]
 //! Actual loopback exchanges share the existing fixture lifecycle and reports.
 use apikit::{prelude::*, realtime::ConnectionPolicy};
-use apikit_cli::{
+use apikit_rs_cli::{
     run_suite_with_services, RealtimeExchange, RealtimeSuite, RequestSpec, RunOptions,
     RunnerServices, TestFixture, TestSuite,
 };
 #[cfg(feature = "websocket")]
-use apikit_cli::{CaseResult, FixtureStep};
+use apikit_rs_cli::{CaseResult, FixtureStep};
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use std::sync::{
@@ -396,7 +396,7 @@ async fn exchanges_reject_in_process_and_live_modes_before_resource_start() {
         let (case, exchange) = selected_fixture();
         let mut services = services("selected", exchange);
         if live {
-            let target = apikit_cli::LiveTarget::from_slice(
+            let target = apikit_rs_cli::LiveTarget::from_slice(
                 br#"{"target_version":1,"targets":{"owned":{"base_url":"https://example.invalid/","authorized":true,"environment":"test"}}}"#,
                 "owned",
             ).unwrap();
@@ -586,7 +586,7 @@ async fn embedded_cli_reads_additive_exchange_document_and_uses_same_runner() {
     let builtin_services = services("selected", wrong_exchange.clone())
         .with_realtime_exchange("unused_builtin", wrong_exchange)
         .unwrap();
-    let code = apikit_cli::run_with_factory_services_from(
+    let code = apikit_rs_cli::run_with_factory_services_from(
         || app(&counts, true, false),
         TestSuite::new().case(builtin).case(unused_builtin),
         builtin_services,

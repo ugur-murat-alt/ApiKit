@@ -5,7 +5,7 @@
 //! The explicit OidcDocumentSource is the application's private-CA boundary.
 //! APIKit's default public-egress restriction is deliberately left unchanged.
 
-use apikit::{
+use apikit_rs::{
     auth::{
         api_key::{ApiKeyAuthenticator, ApiKeyCredential},
         jwt::{JwtAlgorithm, JwtConfig},
@@ -274,7 +274,7 @@ async fn serve(
 ) -> (
     String,
     CancellationToken,
-    JoinHandle<Result<(), apikit::AppError>>,
+    JoinHandle<Result<(), apikit_rs::AppError>>,
 ) {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());

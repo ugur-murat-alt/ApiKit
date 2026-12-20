@@ -1,0 +1,85 @@
+diff --git a/Cargo.toml b/Cargo.toml
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -10,9 +10,9 @@ license = "MIT OR Apache-2.0"
+ publish = false
+ 
+ [workspace.dependencies]
+-apikit-core = { path = "crates/apikit-core" }
+-apikit = { path = "crates/apikit" }
+-apikit-cli = { path = "crates/apikit-cli" }
++apikit-core = { package = "apikit-rs-core", path = "crates/apikit-core" }
++apikit = { package = "apikit-rs", path = "crates/apikit" }
++apikit-cli = { package = "apikit-rs-cli", path = "crates/apikit-cli" }
+ axum = "0.8"
+ tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "sync", "time"] }
+ tower = { version = "0.5", features = ["util"] }
+diff --git a/crates/apikit-core/Cargo.toml b/crates/apikit-core/Cargo.toml
+--- a/crates/apikit-core/Cargo.toml
++++ b/crates/apikit-core/Cargo.toml
+@@ -1,5 +1,5 @@
+ [package]
+-name = "apikit-core"
++name = "apikit-rs-core"
+ version.workspace = true
+ edition.workspace = true
+ rust-version.workspace = true
+diff --git a/crates/apikit-macros/Cargo.toml b/crates/apikit-macros/Cargo.toml
+--- a/crates/apikit-macros/Cargo.toml
++++ b/crates/apikit-macros/Cargo.toml
+@@ -1,5 +1,5 @@
+ [package]
+-name = "apikit-macros"
++name = "apikit-rs-macros"
+ version.workspace = true
+ edition.workspace = true
+ rust-version.workspace = true
+diff --git a/crates/apikit/Cargo.toml b/crates/apikit/Cargo.toml
+--- a/crates/apikit/Cargo.toml
++++ b/crates/apikit/Cargo.toml
+@@ -1,5 +1,5 @@
+ [package]
+-name = "apikit"
++name = "apikit-rs"
+ version.workspace = true
+ edition.workspace = true
+ rust-version.workspace = true
+@@ -142,6 +142,7 @@ optional = true
+ optional = true
+ 
+ [dependencies.apikit-macros]
++package = "apikit-rs-macros"
+ path = "../apikit-macros"
+ optional = true
+ 
+diff --git a/crates/apikit-cli/Cargo.toml b/crates/apikit-cli/Cargo.toml
+--- a/crates/apikit-cli/Cargo.toml
++++ b/crates/apikit-cli/Cargo.toml
+@@ -1,5 +1,5 @@
+ [package]
+-name = "apikit-cli"
++name = "apikit-rs-cli"
+ version.workspace = true
+ edition.workspace = true
+ rust-version.workspace = true
+@@ -7,7 +7,7 @@ publish.workspace = true
+ license.workspace = true
+ 
+ [lib]
+-name = "apikit_cli"
++name = "apikit_rs_cli"
+ 
+ [[bin]]
+ name = "apikit"
+diff --git a/examples/renamed-macros/Cargo.toml b/examples/renamed-macros/Cargo.toml
+--- a/examples/renamed-macros/Cargo.toml
++++ b/examples/renamed-macros/Cargo.toml
+@@ -7,7 +7,7 @@ publish.workspace = true
+ license.workspace = true
+ 
+ [dependencies]
+-api = { package = "apikit", path = "../../crates/apikit", features = ["macros"] }
++api = { package = "apikit-rs", path = "../../crates/apikit", features = ["macros"] }
+ serde.workspace = true
+ 
+ [dev-dependencies]

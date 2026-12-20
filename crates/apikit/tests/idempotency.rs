@@ -1,6 +1,6 @@
 #![cfg(all(feature = "idempotency", feature = "cache-memory"))]
 
-use apikit::{
+use apikit_rs::{
     axum::{
         http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri},
         response::IntoResponse,
@@ -475,7 +475,7 @@ impl CoordinationStore for LostCompletionReply {
 
 #[tokio::test]
 async fn committed_side_effect_is_not_repeated_after_a_lost_completion_reply() {
-    use apikit::resilience::{
+    use apikit_rs::resilience::{
         AttemptError, DependencyPolicy, OperationMode, ResilienceError, ResilienceManager,
         RetryPolicy,
     };

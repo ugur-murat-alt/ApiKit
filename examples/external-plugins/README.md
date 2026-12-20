@@ -11,7 +11,7 @@ independent manifest version is `1.0.0`.
 | `example.catalog` | Default example | One typed, graph-owned catalogue resource with a real read-only health probe; `GET /v1/catalog/{id}` |
 | `example.catalog-cache` | `cache` | Native Moka and CacheAside resources; `GET /v1/catalog-cached/{id}`; explicit `example.catalog ^1.0.0` dependency |
 
-Both declare compatibility with APIKit `^0.3.0`. The cache plugin additionally
+Both declare compatibility with APIKit `^1.0.0-beta`. The cache plugin additionally
 requires the compiled `cache-memory` feature. The host registers the catalogue
 first; a missing, incompatible or late dependency is an error, not a request to
 download, discover or execute another plugin.

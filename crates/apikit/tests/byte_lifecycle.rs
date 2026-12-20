@@ -1,6 +1,6 @@
 #![cfg(feature = "byte-streams")]
 
-use apikit::{
+use apikit_rs::{
     axum::{
         body::{to_bytes, Body, Bytes, HttpBody},
         http::{Request, StatusCode},
@@ -86,7 +86,7 @@ async fn known_unknown_and_head_keep_native_length_and_final_outcome() {
         assert!(to_bytes(response.into_body(), 8).await.is_err(), "{path}");
     }
     let mut request = get("/known");
-    *request.method_mut() = apikit::axum::http::Method::HEAD;
+    *request.method_mut() = apikit_rs::axum::http::Method::HEAD;
     let response = running.router().oneshot(request).await.unwrap();
     assert_eq!(response.headers()["content-length"], "4");
     assert!(to_bytes(response.into_body(), 8).await.unwrap().is_empty());
@@ -451,7 +451,7 @@ async fn native_request_body_keeps_bounds_and_cannot_escape_request_authority() 
 #[tokio::test]
 async fn schema_validation_preserves_streaming_and_checks_problem_envelopes() {
     let running = app()
-        .schema_validation(apikit::SchemaValidation::new(1))
+        .schema_validation(apikit_rs::SchemaValidation::new(1))
         .route(endpoint("/bytes"), || async {
             ByteDownload::stream(fragments(&[b"abcd", b"efgh"]), 64, 4)
         })

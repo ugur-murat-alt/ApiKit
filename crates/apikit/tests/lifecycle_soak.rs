@@ -1,6 +1,6 @@
 //! Bounded paced ownership regression, executed explicitly by lifecycle-soak CI.
 //! This is not a production-duration soak or a process-memory limit assertion.
-use apikit::{
+use apikit_rs::{
     axum::{
         body::{to_bytes, Body, Bytes},
         extract::State,

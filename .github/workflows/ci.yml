@@ -122,8 +122,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
-      - run: cargo test --locked -p apikit-core --all-targets
-      - run: cargo clippy --locked -p apikit-core --all-targets -- -D warnings
+      - run: cargo test --locked -p apikit-rs-core --all-targets
+      - run: cargo clippy --locked -p apikit-rs-core --all-targets -- -D warnings
   http-runtime:
     needs: source-checks
     strategy:
@@ -138,17 +138,17 @@ jobs:
         with:
           components: clippy
       # Preserve PR #2's independent router/policy gates after combining CI.
-      - run: cargo test --locked -p apikit --all-targets
+      - run: cargo test --locked -p apikit-rs --all-targets
       - name: Verify parameter ordering with insertion-preserving JSON objects
-        run: cargo test --locked -p apikit --no-default-features --features serde_json/preserve_order --test contract_references parameter_order_ignores_schema_property_order_without_reordering_schema_arrays
+        run: cargo test --locked -p apikit-rs --no-default-features --features serde_json/preserve_order --test contract_references parameter_order_ignores_schema_property_order_without_reordering_schema_arrays
       - name: Verify standalone HTTP byte streams on each supported platform
-        run: cargo test --locked -p apikit --no-default-features --features byte-streams --test byte_streams --test byte_contract --test byte_lifecycle
+        run: cargo test --locked -p apikit-rs --no-default-features --features byte-streams --test byte_streams --test byte_contract --test byte_lifecycle
       - name: Verify authorized binary WebSocket ownership on each supported platform
-        run: cargo test --locked -p apikit --no-default-features --features byte-streams,websocket,auth-api-key --test realtime_binary --test byte_identity
+        run: cargo test --locked -p apikit-rs --no-default-features --features byte-streams,websocket,auth-api-key --test realtime_binary --test byte_identity
       - name: Verify static plugins without unrelated feature unification
-        run: cargo test --locked -p apikit --no-default-features --features plugins --test plugins
-      - run: cargo test --locked -p apikit --all-targets --all-features
-      - run: cargo clippy --locked -p apikit --all-targets --all-features -- -D warnings
+        run: cargo test --locked -p apikit-rs --no-default-features --features plugins --test plugins
+      - run: cargo test --locked -p apikit-rs --all-targets --all-features
+      - run: cargo clippy --locked -p apikit-rs --all-targets --all-features -- -D warnings
   lifecycle-soak:
     needs: source-checks
     runs-on: ubuntu-latest
@@ -160,7 +160,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       # Ordinary suites retain the explicit ignore; this job executes the
       # sustained fixture against owned resources, never an external endpoint.
-      - run: cargo test --locked -p apikit --test lifecycle_soak -- --ignored
+      - run: cargo test --locked -p apikit-rs --test lifecycle_soak -- --ignored
       - name: Build the actual REST application for independent load
         run: cargo build --locked -p quickstart
       - name: Verify fixed-arrival TLS soak and post-load native resource reclamation
@@ -191,9 +191,9 @@ jobs:
           components: clippy
       # Tests already compile their targets; avoid repeating workspace checks.
       - run: cargo test --locked --workspace --all-targets
-      - run: cargo check --locked -p apikit --no-default-features
+      - run: cargo check --locked -p apikit-rs --no-default-features
       - name: Verify standalone byte CLI fixtures on each supported platform
-        run: cargo test --locked -p apikit-cli --no-default-features --features byte-streams --test byte_streams
+        run: cargo test --locked -p apikit-rs-cli --no-default-features --features byte-streams --test byte_streams
       - run: cargo test --locked --workspace --all-targets --all-features
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       - name: Build the authorized byte reference and real native clients
@@ -267,7 +267,7 @@ jobs:
         if: ${{ runner.os == 'Linux' }}
         shell: bash
         run: |
-          cargo test --locked -p apikit --all-features --test identity_rotation_https --no-run --message-format=json > target/identity-build.jsonl
+          cargo test --locked -p apikit-rs --all-features --test identity_rotation_https --no-run --message-format=json > target/identity-build.jsonl
           python3 - <<'PY'
           import json, pathlib, subprocess, sys
           rows = [json.loads(line) for line in pathlib.Path('target/identity-build.jsonl').read_text().splitlines()]
@@ -278,7 +278,7 @@ jobs:
       - name: Verify encrypted WS, SSE and native generated gRPC fault and shutdown paths
         if: ${{ runner.os == 'Linux' }}
         run: |
-          cargo test --locked -p apikit --all-features --test transport_tls -- --ignored --nocapture
+          cargo test --locked -p apikit-rs --all-features --test transport_tls -- --ignored --nocapture
           cargo test --locked -p quickstart --features grpc --test grpc tls_proxy -- --ignored --nocapture
       - name: Retain owned identity and REST transport evidence
         if: ${{ !cancelled() && runner.os == 'Linux' }}
@@ -319,13 +319,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test --locked -p apikit --features postgres postgres_service_smoke -- --ignored
+      - run: cargo test --locked -p apikit-rs --features postgres postgres_service_smoke -- --ignored
 
-      - run: cargo test --locked -p apikit --features postgres --test data_adapters postgres_service_transaction -- --ignored
+      - run: cargo test --locked -p apikit-rs --features postgres --test data_adapters postgres_service_transaction -- --ignored
       - name: Verify owned SQL fixture isolation and failure cleanup
-        run: cargo test --locked -p apikit --features postgres --test sql_fixtures -- --ignored
+        run: cargo test --locked -p apikit-rs --features postgres --test sql_fixtures -- --ignored
       - name: Verify transactional outbox atomicity, durable recovery and fenced ownership
-        run: cargo test --locked -p apikit --features outbox-postgres,webhooks,jobs --test outbox_postgres -- --ignored --test-threads=2
+        run: cargo test --locked -p apikit-rs --features outbox-postgres,webhooks,jobs --test outbox_postgres -- --ignored --test-threads=2
       - name: Build the real PostgreSQL outbox example once
         run: cargo build --locked -p quickstart --example transactional_outbox --features outbox-postgres
       - name: Verify actual outbox storage, completed delivery and isolated CLI fixtures
@@ -397,81 +397,81 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo check --locked -p apikit --all-targets --no-default-features --features "${{ matrix.features }}"
+      - run: cargo check --locked -p apikit-rs --all-targets --no-default-features --features "${{ matrix.features }}"
       - name: Run byte-stream contracts without unrelated feature unification
         if: ${{ contains(matrix.features, 'byte-streams') }}
-        run: cargo test --locked -p apikit --no-default-features --features "${{ matrix.features }}" --test byte_streams --test byte_contract --test byte_lifecycle
+        run: cargo test --locked -p apikit-rs --no-default-features --features "${{ matrix.features }}" --test byte_streams --test byte_contract --test byte_lifecycle
       - name: Run byte credential and tenant isolation through the real verifier
         if: ${{ contains(matrix.features, 'byte-streams') && contains(matrix.features, 'auth-api-key') }}
-        run: cargo test --locked -p apikit --no-default-features --features "${{ matrix.features }}" --test byte_identity
+        run: cargo test --locked -p apikit-rs --no-default-features --features "${{ matrix.features }}" --test byte_identity
       - name: Run standalone byte CLI fixtures without unrelated feature unification
         if: ${{ matrix.features == 'byte-streams' }}
-        run: cargo test --locked -p apikit-cli --no-default-features --features byte-streams --test byte_streams
+        run: cargo test --locked -p apikit-rs-cli --no-default-features --features byte-streams --test byte_streams
       - name: Run composed byte and realtime CLI fixtures
         if: ${{ contains(matrix.features, 'byte-streams') && contains(matrix.features, 'sse') }}
-        run: cargo test --locked -p apikit-cli --no-default-features --features byte-streams,websocket,sse --test byte_streams --test realtime
+        run: cargo test --locked -p apikit-rs-cli --no-default-features --features byte-streams,websocket,sse --test byte_streams --test realtime
       - name: Run binary WebSocket contracts with explicit codec and byte budgets
         if: ${{ contains(matrix.features, 'byte-streams') && contains(matrix.features, 'websocket') }}
-        run: cargo test --locked -p apikit --no-default-features --features "${{ matrix.features }}" --test realtime_binary
+        run: cargo test --locked -p apikit-rs --no-default-features --features "${{ matrix.features }}" --test realtime_binary
       - name: Run isolated jobs CLI contracts without feature unification
         if: ${{ matrix.features == 'jobs' }}
-        run: cargo test --locked -p apikit-cli --no-default-features --features jobs --lib --test jobs
+        run: cargo test --locked -p apikit-rs-cli --no-default-features --features jobs --lib --test jobs
       - name: Run isolated outbox runtime and read-only CLI contracts
         if: ${{ matrix.features == 'outbox' }}
         run: |
-          cargo test --locked -p apikit --no-default-features --features outbox --test outbox_runtime
-          cargo test --locked -p apikit-cli --no-default-features --features outbox --lib --test outbox
+          cargo test --locked -p apikit-rs --no-default-features --features outbox --test outbox_runtime
+          cargo test --locked -p apikit-rs-cli --no-default-features --features outbox --lib --test outbox
       - name: Run provider-neutral storage contracts without S3 dependencies
         if: ${{ matrix.features == 'object-storage' }}
         run: |
-          cargo test --locked -p apikit --no-default-features --features object-storage --lib object_storage::
+          cargo test --locked -p apikit-rs --no-default-features --features object-storage --lib object_storage::
       - name: Run isolated event and webhook contracts
         if: ${{ matrix.features == 'events' || matrix.features == 'webhooks' }}
-        run: cargo test --locked -p apikit --no-default-features --features "${{ matrix.features }}" --test events --test events_application --test webhooks --test event_webhook
+        run: cargo test --locked -p apikit-rs --no-default-features --features "${{ matrix.features }}" --test events --test events_application --test webhooks --test event_webhook
       # Workspace/all-feature builds can mask coupling to an unrelated adapter.
       - name: Run independent native gRPC CLI contracts
         if: ${{ matrix.features == 'grpc' }}
-        run: cargo test --locked -p apikit-cli --no-default-features --features grpc --test grpc --lib
+        run: cargo test --locked -p apikit-rs-cli --no-default-features --features grpc --test grpc --lib
       - name: Run composed gRPC and job CLI contracts
         if: ${{ matrix.features == 'grpc,jobs' }}
-        run: cargo test --locked -p apikit-cli --no-default-features --features grpc,jobs --test grpc
+        run: cargo test --locked -p apikit-rs-cli --no-default-features --features grpc,jobs --test grpc
       - name: Run independent realtime CLI contracts
         if: ${{ matrix.features == 'websocket' || matrix.features == 'sse' || matrix.features == 'websocket,sse' }}
-        run: cargo test --locked -p apikit-cli --no-default-features --features "${{ matrix.features }}" --test realtime --lib
+        run: cargo test --locked -p apikit-rs-cli --no-default-features --features "${{ matrix.features }}" --test realtime --lib
       - name: Verify isolated Redis TLS initialization
         if: ${{ matrix.features == 'cache-redis' }}
-        run: cargo test --locked -p apikit --no-default-features --features cache-redis --test redis_tls
+        run: cargo test --locked -p apikit-rs --no-default-features --features cache-redis --test redis_tls
       - name: Run isolated macro and trybuild contracts
         if: ${{ matrix.features == 'macros' }}
-        run: cargo test --locked -p apikit --no-default-features --features macros --test macro_ui --test macro_contracts
+        run: cargo test --locked -p apikit-rs --no-default-features --features macros --test macro_ui --test macro_contracts
       - name: Run renamed dependency macro contracts
         if: ${{ matrix.features == 'macros' }}
         run: cargo test --locked -p renamed-macro-fixture
       - name: Run isolated runtime schema contracts
         if: ${{ matrix.features == 'schema-validation' }}
-        run: cargo test --locked -p apikit --no-default-features --features schema-validation --test runtime_schema --test contract_lifecycle --test schema_stream_lifecycle
+        run: cargo test --locked -p apikit-rs --no-default-features --features schema-validation --test runtime_schema --test contract_lifecycle --test schema_stream_lifecycle
       - name: Run schema and traffic integration contracts
         if: ${{ matrix.features == 'schema-validation,http-cache,idempotency,cache-memory' }}
-        run: cargo test --locked -p apikit --no-default-features --features "${{ matrix.features }}" --test schema_traffic
+        run: cargo test --locked -p apikit-rs --no-default-features --features "${{ matrix.features }}" --test schema_traffic
       - name: Run combined data and resilience contracts
         if: ${{ matrix.features == 'macros,sqlite,sql-migrate,cache-memory,cache-layered' }}
-        run: cargo test --locked -p apikit --no-default-features --features "${{ matrix.features }}" --test data_resilience --test data_observability
+        run: cargo test --locked -p apikit-rs --no-default-features --features "${{ matrix.features }}" --test data_resilience --test data_observability
       - name: Run isolated authentication contracts
         if: ${{ contains(matrix.features, 'auth-') }}
-        run: cargo test --locked -p apikit --no-default-features --features "${{ matrix.features }}" --test authentication_runtime --test auth_api_key --test auth_jwt --test auth_oidc --test auth_cors
+        run: cargo test --locked -p apikit-rs --no-default-features --features "${{ matrix.features }}" --test authentication_runtime --test auth_api_key --test auth_jwt --test auth_oidc --test auth_cors
       - name: Run isolated OIDC authorization-code client contracts
         if: ${{ matrix.features == 'auth-oidc-client' }}
         run: |
-          cargo test --locked -p apikit --no-default-features --features auth-oidc-client --lib auth::oidc_client::
+          cargo test --locked -p apikit-rs --no-default-features --features auth-oidc-client --lib auth::oidc_client::
       - name: Run isolated telemetry adapter contracts
         if: ${{ matrix.features == 'prometheus' || matrix.features == 'opentelemetry' }}
-        run: cargo test --locked -p apikit --no-default-features --features "${{ matrix.features }}" --test telemetry
+        run: cargo test --locked -p apikit-rs --no-default-features --features "${{ matrix.features }}" --test telemetry
       - name: Run isolated traffic and identity-boundary contracts
         if: ${{ matrix.features == 'rate-limit,idempotency,http-cache,cache-memory' }}
-        run: cargo test --locked -p apikit --no-default-features --features "${{ matrix.features }}" --test rate_limits --test idempotency --test http_cache --test traffic_runtime
+        run: cargo test --locked -p apikit-rs --no-default-features --features "${{ matrix.features }}" --test rate_limits --test idempotency --test http_cache --test traffic_runtime
       - name: Run cross-module identity traffic and metrics contracts
         if: ${{ matrix.features == 'auth-api-key,rate-limit,idempotency,http-cache,cache-memory,prometheus' }}
-        run: cargo test --locked -p apikit --no-default-features --features "${{ matrix.features }}" --test integration_identity_traffic
+        run: cargo test --locked -p apikit-rs --no-default-features --features "${{ matrix.features }}" --test integration_identity_traffic
   object-storage-integration:
     needs: source-checks
     runs-on: ubuntu-latest
@@ -515,7 +515,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test --locked -p apikit --features mysql --test data_adapters mysql_service_transaction -- --ignored
+      - run: cargo test --locked -p apikit-rs --features mysql --test data_adapters mysql_service_transaction -- --ignored
   distributed-cache-integration:
     needs: source-checks
     runs-on: ubuntu-latest
@@ -539,7 +539,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test --locked -p apikit --features cache-redis,cache-memory,cache-layered,rate-limit,idempotency,http-cache redis_service_ -- --ignored
+      - run: cargo test --locked -p apikit-rs --features cache-redis,cache-memory,cache-layered,rate-limit,idempotency,http-cache redis_service_ -- --ignored
 
   cli-generated-projects:
     needs: source-checks
@@ -553,7 +553,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - name: Build the current launcher once
-        run: cargo build --locked -p apikit-cli --bin apikit
+        run: cargo build --locked -p apikit-rs-cli --bin apikit
       - name: Compile and execute minimal, SQL and enterprise projects
         run: python crates/apikit-cli/tests/ci_workflows.py
       - name: Execute the scoped minimal and SQLite developer references
@@ -574,5 +574,5 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Verify each CLI driver without unrelated feature unification
         run: >-
-          cargo test --locked -p apikit-cli --lib --no-default-features
+          cargo test --locked -p apikit-rs-cli --lib --no-default-features
           --features "${{ matrix.features }}" migration::

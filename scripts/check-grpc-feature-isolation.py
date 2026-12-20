@@ -60,7 +60,7 @@ def require_graph(
 
 
 def main():
-    for package in ("apikit", "apikit-cli"):
+    for package in ("apikit-rs", "apikit-rs-cli"):
         default = require_graph(package, "")
         byte_streams = require_graph(package, "byte-streams", {"http-body-util"})
         if set(byte_streams) - set(default) - {"http-body-util"}:
@@ -69,43 +69,43 @@ def main():
         plugins = require_graph(package, "plugins", {"semver"})
         if set(plugins) - set(default) - {"semver"}:
             raise SystemExit(f"{package} plugins enables unrelated normal/build dependencies")
-        if package == "apikit" and "semver" in default:
+        if package == "apikit-rs" and "semver" in default:
             raise SystemExit("default facade unexpectedly activates plugin version parsing")
         require_graph(package, "jobs")
         require_graph(package, "outbox")
         require_graph(package, "outbox-postgres", {"sqlx", "sqlx-postgres"}, sql=True)
         require_graph(package, "grpc", {"tonic", "prost"}, grpc=True)
         require_graph(package, "grpc,jobs", {"tonic", "prost"}, grpc=True)
-    require_graph("apikit", "plugins,outbox,object-storage", {"semver"})
+    require_graph("apikit-rs", "plugins,outbox,object-storage", {"semver"})
     require_graph(
-        "apikit", "plugins,outbox-postgres,object-storage-s3",
+        "apikit-rs", "plugins,outbox-postgres,object-storage-s3",
         {"semver", "sqlx-postgres", "opendal-service-s3"}, sql=True, object_storage_s3=True,
     )
-    require_graph("apikit", "events")
-    require_graph("apikit", "jobs,events")
-    require_graph("apikit", "object-storage")
+    require_graph("apikit-rs", "events")
+    require_graph("apikit-rs", "jobs,events")
+    require_graph("apikit-rs", "object-storage")
     require_graph(
-        "apikit", "object-storage-s3",
+        "apikit-rs", "object-storage-s3",
         {"opendal-core", "opendal-service-s3", "opendal-http-transport-reqwest", "reqwest"},
         object_storage_s3=True,
     )
     require_graph(
-        "apikit", "auth-oidc-client",
+        "apikit-rs", "auth-oidc-client",
         {"huskarl", "huskarl-crypto-native", "reqwest", "rustls"},
         oidc_client=True,
     )
     require_graph(
-        "apikit", "auth-oidc-client,auth-oidc,object-storage-s3",
+        "apikit-rs", "auth-oidc-client,auth-oidc,object-storage-s3",
         {"huskarl", "huskarl-crypto-native", "reqwest", "rustls", "opendal-service-s3"},
         oidc_client=True, object_storage_s3=True,
     )
-    require_graph("apikit", "webhooks", {"standardwebhooks"}, webhooks=True)
+    require_graph("apikit-rs", "webhooks", {"standardwebhooks"}, webhooks=True)
     require_graph(
-        "apikit", "grpc,jobs,webhooks", {"tonic", "prost", "standardwebhooks"},
+        "apikit-rs", "grpc,jobs,webhooks", {"tonic", "prost", "standardwebhooks"},
         grpc=True, webhooks=True,
     )
     require_graph(
-        "apikit", "grpc,jobs,webhooks,object-storage-s3",
+        "apikit-rs", "grpc,jobs,webhooks,object-storage-s3",
         {"tonic", "prost", "standardwebhooks", "opendal-core", "opendal-service-s3", "opendal-http-transport-reqwest", "reqwest"},
         grpc=True, webhooks=True, object_storage_s3=True,
     )

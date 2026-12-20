@@ -1,7 +1,7 @@
 //! The test adapter verifies runtime ownership, not PostgreSQL durability.
 #![cfg(feature = "outbox")]
 
-use apikit::{
+use apikit_rs::{
     core::{
         identity::{
             AuthenticationMethod, IssuerId, PrincipalContext, PrincipalId, SubjectId, TenantId,
@@ -84,7 +84,7 @@ impl Store {
     fn queued() -> Self {
         let store = Self::default();
         store.queued.lock().unwrap().push_back(OutboxLease {
-            storage_scope: apikit::outbox::OutboxScope::new(uuid::Uuid::new_v4().to_string())
+            storage_scope: apikit_rs::outbox::OutboxScope::new(uuid::Uuid::new_v4().to_string())
                 .unwrap(),
             record: record(),
             fencing_token: 1,
@@ -344,13 +344,13 @@ async fn worker_and_memory_reservations_fail_before_starting_resources() {
         );
     #[cfg(feature = "jobs")]
     let api = api.jobs(
-        apikit::jobs::Jobs::new(apikit::jobs::JobConfig {
+        apikit_rs::jobs::Jobs::new(apikit_rs::jobs::JobConfig {
             workers: 1,
-            ..apikit::jobs::JobConfig::default()
+            ..apikit_rs::jobs::JobConfig::default()
         })
         .register(
-            apikit::jobs::Job::<(), ()>::new("idle-job"),
-            apikit::jobs::JobPolicy::default(),
+            apikit_rs::jobs::Job::<(), ()>::new("idle-job"),
+            apikit_rs::jobs::JobPolicy::default(),
             |_, _| async { Ok(()) },
         ),
     );
@@ -799,7 +799,7 @@ async fn delivery_failures_are_not_successful_resilience_metrics() {
 #[cfg(feature = "webhooks")]
 mod webhook {
     use super::*;
-    use apikit::{
+    use apikit_rs::{
         axum::{
             body::Bytes,
             extract::Path,
@@ -864,7 +864,7 @@ mod webhook {
         let stop = CancellationToken::new();
         let stopped = stop.clone();
         let peer = tokio::spawn(async move {
-            apikit::axum::serve(listener, router)
+            apikit_rs::axum::serve(listener, router)
                 .with_graceful_shutdown(async move { stopped.cancelled().await })
                 .await
                 .unwrap();
@@ -935,7 +935,7 @@ mod webhook {
 #[cfg(all(feature = "plugins", feature = "object-storage-s3"))]
 mod composed {
     use super::*;
-    use apikit::{
+    use apikit_rs::{
         object_storage::{
             s3::{S3Config, S3Credentials, S3Resource},
             ObjectStorage, StoragePolicy,
@@ -964,7 +964,7 @@ mod composed {
 
     impl Plugin for Files {
         fn manifest(&self) -> PluginManifest {
-            PluginManifest::new("files", "1.0.0", "^0.3")
+            PluginManifest::new("files", "1.0.0", "^1.0.0-beta")
                 .capability(PluginCapability::Resource)
                 .capability(PluginCapability::Outbox)
                 .capability(PluginCapability::ObjectStorage)

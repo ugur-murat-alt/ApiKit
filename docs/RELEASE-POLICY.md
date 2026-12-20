@@ -1,10 +1,10 @@
 # Public API, compatibility and release policy
 
-APIKit remains **0.3.0 pre-alpha**, with `publish = false` for all workspace
-packages. The manifest version has no prerelease suffix; "pre-alpha" describes
-project maturity, not a different Cargo version. This policy does not authorize
-a release, merge, package-name reservation or license change. The existing
-MIT OR Apache-2.0 licensing is unchanged.
+The first public release is being prepared as **1.0.0-beta**. No APIKit
+package was published under an earlier version; the old 0.x labels describe
+unpublished development. The four release packages are publishable; examples
+and fixtures remain excluded from publication. The existing MIT OR Apache-2.0
+licensing is unchanged.
 
 ## Unpublished development policy (ADR 0035)
 
@@ -13,8 +13,8 @@ users and authorized redesign of inadequate pre-alpha APIs and examples.
 For the current unpublished source, backward compatibility is **not a product
 requirement**: replacements/removals need no legacy shim, deprecation interval
 or automatic version bump. This supersedes ADR 0018's preservation-first rule
-for this stage. The supported Rust floor, licensing and publication-disabled
-state do not change. [ADR 0035](adr/0035-product-evolution-and-data-flows.md)
+for this stage. The supported Rust floor and licensing remain unchanged; the 2026-12-20
+release decision below supersedes the publication-disabled direction. [ADR 0035](adr/0035-product-evolution-and-data-flows.md)
 records the purpose and design constraints.
 
 Each change still identifies affected Rust/macro/feature/wire/report/storage
@@ -33,9 +33,8 @@ incompatible machine formats require a distinct version. Unknown persistent
 business outcomes cannot be discarded as part of an API redesign.
 
 Once a supported package or consumer contract is published, its declared
-compatibility line and migration policy apply. The product owner chooses that
-release boundary separately. Current redesign and merge authorization is not
-package-publication, deployment or license-change authorization.
+compatibility line and migration policy apply. The release decision below does
+not authorize production deployment or a license change.
 
 ## Compatibility surfaces
 
@@ -73,13 +72,14 @@ unstable test implementation details are not promised public API.
 ## Version decisions
 
 APIKit follows [Cargo SemVer compatibility](https://doc.rust-lang.org/cargo/reference/semver.html).
-The unpublished-development rule above applies to the current source. For a
-published `0.x` compatibility line, patches preserve supported consumer
-contracts and intentional incompatible changes move to the next minor line
-with migration notes and an explicit release decision.
-After 1.0, incompatible public changes require a major version; compatible
-additions use a minor and compatible fixes use a patch. No publication has been
-approved by introducing this policy.
+The unpublished-development rule above applies until the first publication.
+After publication, changes on the `1.0.0-beta` prerelease line require explicit
+compatibility review and migration notes for incompatible contracts; prerelease
+versions have distinct Cargo matching semantics and do not imply stability.
+Once stable 1.0 is published, incompatible public changes require a major
+version; compatible additions use a minor and compatible fixes use a patch.
+Comparisons against the published beta must explicitly pin `1.0.0-beta`, rather
+than relying on default registry version selection.
 
 Security fixes may reject previously accepted invalid/unsafe input. Document the
 affected behavior, rationale, migration and tests explicitly; do not silently
@@ -91,7 +91,17 @@ their choice before resource startup. This removes an implicit global ring
 selection; it is not a change to the compiled crypto algorithm set. Unrelated
 behavioral breakage is not exempt from review.
 
-SemVer tooling compares the PR to its exact base revision. A passing tool only
+SemVer tooling compares the PR to its exact base revision. For the first-release
+rename only, the gate accepts baseline `aeeff65027d4d392e0458f4ae693c9e8b3483a05`
+and the reviewed four-package mapping, applying the pinned rename-only patch to
+a temporary copy of that base. It records the base, patch and file hashes and
+runs the pinned native comparison with `--baseline-root`. Native exit 0 is
+required. This is a name-mapped signature comparison, not a claim that the old
+package names remain compatible. Later PRs with the renamed baseline use the
+normal `--baseline-rev` comparison without the patch. A comparison against a
+published beta must explicitly select `1.0.0-beta` as stated above.
+
+A passing tool only
 covers the compiled feature/target and supported Rust API analyses; it cannot
 prove behavioral, macro, wire, persistence, object-policy or security
 compatibility. Do not use a fabricated baseline, an empty check, or an automatic
@@ -279,10 +289,16 @@ allowlists inventory acceptable dependency terms; they do not relicense APIKit
 or establish every downstream distribution's legal compliance. Required notices
 and upstream license texts remain a release obligation.
 
-Before any publication, the product owner must approve package naming, release
-version, supported platform/feature matrix, migration notes, advisory disposition
-and remaining production gates. Tags/packages are not created by CI in this
-change. Incident handling and private disclosure are described in
+On 2026-12-20 the product owner approved the first public release on GitHub
+(tag `v1.0.0-beta`) and crates.io at version `1.0.0-beta`, with the four package
+names `apikit-rs`, `apikit-rs-core`, `apikit-rs-macros` and `apikit-rs-cli`.
+The supported platforms are Linux and Windows as tested in CI; MSRV remains
+Rust 1.95.0 and the license remains MIT OR Apache-2.0. This is a beta release,
+not production acceptance. The release notes must disclose remaining limitations,
+including R1–R8 and open experiments; advisory disposition and candidate-specific
+checks remain visible. The owner also directed that open items 4 and 7 be
+completed before publication. This preparation does not itself create tags or
+packages. Incident handling and private disclosure are described in
 [SECURITY](../SECURITY.md).
 
 ## Source candidate preparation (ADR 0031)
@@ -316,7 +332,10 @@ reproducibility is not promised by this source tool.
 Dirty tracked/index state, nonignored untracked files, publication-enabled root
 members, missing release inputs, submodules, out-of-tree symlinks and Git export
 attributes that alter/omit committed blobs fail with a nonzero exit before
-writing an archive. Ignored local files are never read into the package.
+writing an archive. Consequently this existing unpublished-source tool does not
+accept a publication-enabled beta candidate without a separately reviewed change;
+it is not a substitute for Cargo package verification. Ignored local files are
+never read into the package.
 Existing different output evidence is refused rather than overwritten. Exit 0
 means only `status: prepared`; `production_accepted` and
 `publication_authorized` remain false. Artifact digests provide integrity
@@ -333,5 +352,6 @@ The source archive does **not** replace these remaining publication gates:
 | Operations and product targets | The P0–P3 matrix, deployment TLS/proxy/issuer/IAM/data-isolation/failure/recovery/soak evidence and applicable PRODUCT-TARGETS measurements; explicit remaining blocker disposition. |
 | Release decision | Product-owner approval of the concrete candidate, migration/changelog, supported scope and publication/deployment action. Preparing an archive or a PR is not that approval. |
 
-Publication remains disabled until a separate owner-approved change satisfies
-these gates. Neither the source tool nor its tests mark a roadmap phase complete.
+The approved beta still requires its actual candidate checks and the owner's
+specified prerequisites. Neither the source tool nor its tests mark a roadmap
+phase complete.

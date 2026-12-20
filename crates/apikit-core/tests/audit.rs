@@ -1,4 +1,4 @@
-use apikit_core::{
+use apikit_rs_core::{
     audit::{
         AuditActor, AuditActorKind, AuditCode, AuditDurability, AuditError, AuditEvent,
         AuditIdentifier, AuditOutcome, AuditRecord, AuditRedaction, AuditResource,

@@ -1,6 +1,6 @@
 #![cfg(feature = "sse")]
 
-use apikit::{
+use apikit_rs::{
     axum::{
         body::{to_bytes, Body},
         http::{Request, StatusCode},

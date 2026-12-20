@@ -1,6 +1,73 @@
 # Changelog
 
-## Unreleased — request deadline clock and byte lifecycle test
+## 1.0.0-beta — first public release
+
+This is the first public release; no previous APIKit version was
+published. Earlier version labels below describe unpublished development only.
+The beta is not a production-acceptance claim.
+
+### Product scope
+
+APIKit provides modular Rust API infrastructure on Axum and Tokio: explicit
+access and request policies, managed resource and task lifecycles, typed
+endpoint contracts and OpenAPI, and a CLI for discovery and testing. Optional
+integrations cover SQL, caches, authentication, realtime, gRPC, jobs, events,
+outbox, webhooks, object storage and static plugins.
+
+### Changes since the earlier unpublished development history
+
+- PRs #43–#46 integrate the E1 identity workflow, Q1 runtime work and E2
+  bounded HTTP byte transfers and binary WebSocket support, retaining one
+  request/deadline owner and the canonical contract inventory. Generated
+  streaming SDKs remain unsupported.
+- PRs #47–#50 integrate an optional maintained OIDC code-flow client, typed
+  authenticated context, shared immutable error schemas, bounded byte-buffer
+  reuse and shared pending-operation work. Application-owned session and
+  authorization policy remain with the application.
+- PRs #51–#52 reduce HTTP dispatch and body allocation work, consolidate
+  managed request data, reuse byte windows and improve realtime wait handling.
+  These changes do not establish a general CPU, memory or latency advantage.
+- `a9559a6` starts the request deadline budget on the Tokio clock and makes
+  the byte lifecycle deadline test deterministic, without changing the public
+  `RequestContext.deadline` type.
+
+### Intentional pre-release contract changes
+
+The approved first-release package names are `apikit-rs`, `apikit-rs-core`,
+`apikit-rs-macros` and `apikit-rs-cli`; Cargo dependency renaming can preserve
+`apikit` imports. There is no previous published APIKit package to migrate.
+Earlier unpublished API changes include `ResponseContract.schema` becoming
+`Arc<Value>`; see [E1 API changes](docs/E1-API-CHANGES.md).
+
+### Known limitations
+
+- R1: candidate-wide platform, feature, CLI, contract, SDK, service and
+  compatibility evidence must be verified on the actual release commit.
+- R2–R4: production identity, TLS and authorization, durable recovery across
+  host/HA failures, and independent-host sustained-load recovery remain open.
+- R5–R6: contract evolution and actual package, notice, independent-build and
+  signing/provenance evidence still need their respective release reviews.
+- R7–R8: maintenance responsibility and remaining risk disposition, and
+  separately recorded met/missed/unverified product targets, remain open.
+- Experiment 5: reproduce small-download and WebSocket throughput on other
+  machines with a separate capable load generator.
+- Experiment 6: independently measure real user and agent task productivity.
+- Experiment 8: the packaging rehearsal passed before publication; a clean
+  external installation from crates.io is verified right after publication.
+- Experiment 4 (SQLite active adapter): APIKit executes 14.5% fewer
+  instructions and makes fewer allocations than the matched Axum fixture but
+  allocates about 650 more bytes per request (larger boxed request futures);
+  a user-space CPU gap (+5.94 µs per request) remains unexplained
+  ([measurement](docs/performance/sqlite-cpu-2026-12-20/README.md)).
+- Experiment 7 (Outbox duration): no difference between versions was shown;
+  the same binary against itself varied by about ±10%, so effects of 5% or
+  less are unresolved on this setup
+  ([measurement](docs/performance/outbox-duration-2026-12-20/README.md)).
+- 64 KiB upload: a fixed per-request CPU cost of about 10 µs versus matched
+  Axum, mostly waiter registration and the managed request lifecycle
+  ([measurement](docs/performance/upload-cpu-2026-12-20/README.md)).
+
+## Unpublished development history — request deadline clock and byte lifecycle test
 
 - Start the request budget on the Tokio clock. Admission, `OperationContext`
   and `ManagedBody` now check one clock; previously admission used
@@ -234,7 +301,7 @@ Existing required Resource methods and facade/CLI entry points remain. New core 
 
 Custom non-problem 4xx/5xx bodies now become generic safe problems; use controlled `ApiError` detail or an explicitly application-owned `application/problem+json` contract. Request cancellation ends at response creation and cannot undo committed effects. Automatic recovery/task restarts, streaming/CPU/process-memory guarantees, MSRV and production-readiness remain open. See [verification](VERIFICATION.md) and [integration provenance](docs/INTEGRATION-PRS-1-2-3.md) for exact source and CI scope.
 
-## 0.2.0 initial pre-alpha
+## Unpublished development history — initial pre-alpha (internal 0.2.0 label)
 
 - Bounded startup waves, deterministic sibling rollback, on-demand health/dependency propagation; shared policy profiles and cooperative task supervision.
 - Validated JSON/query/path, bounded offset pagination, explicit OpenAPI 3.1 metadata/schemas, operation IDs and version/deprecation.
@@ -242,7 +309,7 @@ Custom non-problem 4xx/5xx bodies now become generic safe problems; use controll
 - Embedded CLI inferred status, JSON-pointer/duration assertions, loopback/trace/health/OpenAPI and versioned reports.
 - Default/all-feature Linux/Windows CI and disposable PostgreSQL service smoke. Initial source-only delivery was followed by the baseline verification recorded in [VERIFICATION.md](VERIFICATION.md).
 
-## 0.1.0 initial seed
+## Unpublished development history — initial seed (internal 0.1.0 label)
 
 - Workspace, resource graph/registry, managed HTTP runtime, validation, policy hook and request budgets.
 - CLI launcher/in-process smoke runner, example, initial regressions, roadmap and architectural records.

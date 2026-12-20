@@ -1,6 +1,6 @@
 #![cfg(feature = "macros")]
 
-use apikit::{
+use apikit_rs::{
     auth::{
         bearer_token, AuthenticationMethod, AuthorizationPolicy, IssuerId, PrincipalId, SubjectId,
     },

@@ -1,6 +1,6 @@
 #![cfg(feature = "byte-streams")]
 
-use apikit::{
+use apikit_rs::{
     axum::{
         body::{to_bytes, Body, Bytes},
         http::{Request, StatusCode},
@@ -302,7 +302,7 @@ fn borrowed_app() -> Api {
         .route_upload(
             Endpoint::new(HttpMethod::Post, "/visit", Access::Public, 200)
                 .contract(Contract::default().request_bytes(ByteStreamContract::new(8, 3, 3))),
-            &apikit::RoutePolicy::new().limits(limits),
+            &apikit_rs::RoutePolicy::new().limits(limits),
             |parts, _, input| async move {
                 let mut digest = Sha256::new();
                 let expected = input.declared_length();
@@ -312,14 +312,14 @@ fn borrowed_app() -> Api {
                             assert_eq!(bytes.as_ptr(), original.as_ptr());
                         }
                         if bytes == b"err" {
-                            return Err(apikit::ApiError::internal());
+                            return Err(apikit_rs::ApiError::internal());
                         }
                         digest.update(bytes);
                         Ok(())
                     })
                     .await?;
                 assert!(expected.is_none_or(|size| size == n));
-                Ok::<_, apikit::ApiError>(Bytes::copy_from_slice(&digest.finalize()))
+                Ok::<_, apikit_rs::ApiError>(Bytes::copy_from_slice(&digest.finalize()))
             },
         )
 }
@@ -329,7 +329,7 @@ fn visitor_requires_an_upload_contract() {
     let error = Api::new("missing")
         .route_upload(
             Endpoint::new(HttpMethod::Post, "/missing", Access::Public, 200),
-            &apikit::RoutePolicy::new(),
+            &apikit_rs::RoutePolicy::new(),
             |_, _, _| async {},
         )
         .check()
@@ -411,7 +411,7 @@ async fn visitor_releases_the_only_slot_on_cancel_or_deadline() {
             std::task::Poll::<Option<Result<Bytes, std::io::Error>>>::Pending
         }));
         let mut request = upload("/visit", pending);
-        let token = apikit::RequestCancellation::new();
+        let token = apikit_rs::RequestCancellation::new();
         request.extensions_mut().insert(token.clone());
         let task = tokio::spawn(running.router().oneshot(request));
         tokio::time::timeout(Duration::from_secs(2), rx.recv())
@@ -452,7 +452,7 @@ async fn escaped_visitor_cannot_poll_after_request_completion() {
         .route_upload(
             Endpoint::new(HttpMethod::Post, "/escape", Access::Public, 204)
                 .contract(Contract::default().request_bytes(ByteStreamContract::new(8, 4, 4))),
-            &apikit::RoutePolicy::new(),
+            &apikit_rs::RoutePolicy::new(),
             move |_, _, input| {
                 let send = send.clone();
                 async move {

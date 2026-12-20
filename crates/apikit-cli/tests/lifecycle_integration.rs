@@ -9,7 +9,7 @@ use apikit::{
     prelude::*,
     LifecycleConfig,
 };
-use apikit_cli::{
+use apikit_rs_cli::{
     run_suite, CaseResult, FixtureStep, RequestSpec, RunOptions, TestFixture, TestSuite,
 };
 use async_trait::async_trait;

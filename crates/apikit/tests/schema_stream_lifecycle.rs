@@ -1,7 +1,7 @@
 //! The contract checker and response body share one admission/deadline owner.
 #![cfg(feature = "schema-validation")]
 
-use apikit::{
+use apikit_rs::{
     axum::{
         body::{to_bytes, Body, Bytes, HttpBody},
         http::{header, HeaderMap, Request, StatusCode},

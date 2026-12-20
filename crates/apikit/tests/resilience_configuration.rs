@@ -1,4 +1,4 @@
-use apikit::{
+use apikit_rs::{
     configuration::{ConfigurationManager, Profile},
     resilience::{OperationError, ResilienceError},
     Api, ApiError, Config, RequestCancellation, RequestContext,
@@ -35,7 +35,7 @@ async fn request_context_preserves_parent_deadline_and_cancellation() {
 
 #[tokio::test]
 async fn ready_dependency_cannot_succeed_after_cancelling_its_request() {
-    use apikit::axum::{http::StatusCode, response::IntoResponse};
+    use apikit_rs::axum::{http::StatusCode, response::IntoResponse};
 
     let request = RequestContext {
         id: "cancel-on-completion".into(),
@@ -56,7 +56,7 @@ async fn ready_dependency_cannot_succeed_after_cancelling_its_request() {
 
 #[tokio::test(start_paused = true)]
 async fn request_and_operation_reject_ready_work_at_the_same_deadline() {
-    use apikit::axum::{http::StatusCode, response::IntoResponse};
+    use apikit_rs::axum::{http::StatusCode, response::IntoResponse};
     use std::sync::atomic::{AtomicBool, Ordering};
 
     let deadline = tokio::time::Instant::now() + Duration::from_millis(50);
@@ -87,7 +87,7 @@ async fn request_and_operation_reject_ready_work_at_the_same_deadline() {
 
 #[test]
 fn safe_dependency_errors_map_to_existing_problem_statuses() {
-    use apikit::axum::{http::StatusCode, response::IntoResponse};
+    use apikit_rs::axum::{http::StatusCode, response::IntoResponse};
     for (error, status) in [
         (ResilienceError::Capacity, StatusCode::SERVICE_UNAVAILABLE),
         (

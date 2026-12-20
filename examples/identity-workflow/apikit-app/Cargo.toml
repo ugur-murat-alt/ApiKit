@@ -14,8 +14,8 @@ cli = ["dep:apikit-cli", "apikit/schema-validation"]
 [dependencies]
 identity-domain.workspace = true
 identity-session.workspace = true
-apikit = { path = "../../../crates/apikit", features = ["macros", "postgres", "outbox-postgres", "events", "jobs", "auth-oidc-client"] }
-apikit-cli = { path = "../../../crates/apikit-cli", features = ["outbox-postgres"], optional = true }
+apikit = { package = "apikit-rs", path = "../../../crates/apikit", features = ["macros", "postgres", "outbox-postgres", "events", "jobs", "auth-oidc-client"] }
+apikit-cli = { package = "apikit-rs-cli", path = "../../../crates/apikit-cli", features = ["outbox-postgres"], optional = true }
 async-trait.workspace = true
 axum.workspace = true
 serde.workspace = true

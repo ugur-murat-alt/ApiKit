@@ -1,4 +1,4 @@
-use apikit_core::{
+use apikit_rs_core::{
     AutomaticRecoveryStatus, HealthPollingPolicy, HealthSupervisionError, LifecycleState,
     ProbeStatus, RecoveryOutcome, RecoveryPolicy, RecoveryStatus, Registry, Resource,
     ResourceError, ResourceGraph, ResourceSpec, SpawnError, TaskSupervisor,
