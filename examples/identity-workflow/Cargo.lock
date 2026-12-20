@@ -154,11 +154,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "apikit"
-version = "0.3.0"
+name = "apikit-rs"
+version = "1.0.0-beta"
 dependencies = [
- "apikit-core",
- "apikit-macros",
+ "apikit-rs-core",
+ "apikit-rs-macros",
  "async-trait",
  "axum",
  "base64 0.22.1",
@@ -190,10 +190,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "apikit-cli"
-version = "0.3.0"
+name = "apikit-rs-cli"
+version = "1.0.0-beta"
 dependencies = [
- "apikit",
+ "apikit-rs",
  "clap",
  "hyper",
  "hyper-util",
@@ -209,8 +209,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "apikit-core"
-version = "0.3.0"
+name = "apikit-rs-core"
+version = "1.0.0-beta"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -227,8 +227,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "apikit-macros"
-version = "0.3.0"
+name = "apikit-rs-macros"
+version = "1.0.0-beta"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -1654,8 +1654,8 @@ checksum = "b9e0384b61958566e926dc50660321d12159025e767c18e043daf26b70104c39"
 name = "identity-apikit"
 version = "0.1.0"
 dependencies = [
- "apikit",
- "apikit-cli",
+ "apikit-rs",
+ "apikit-rs-cli",
  "async-trait",
  "axum",
  "identity-domain",

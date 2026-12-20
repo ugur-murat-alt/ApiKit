@@ -125,11 +125,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
-name = "apikit"
-version = "0.3.0"
+name = "apikit-external-plugins"
+version = "1.0.0-beta"
 dependencies = [
- "apikit-core",
- "apikit-macros",
+ "apikit-rs",
+ "apikit-rs-cli",
+ "async-trait",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
+name = "apikit-rs"
+version = "1.0.0-beta"
+dependencies = [
+ "apikit-rs-core",
+ "apikit-rs-macros",
  "async-trait",
  "axum",
  "base64 0.22.1",
@@ -182,10 +195,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "apikit-cli"
-version = "0.3.0"
+name = "apikit-rs-cli"
+version = "1.0.0-beta"
 dependencies = [
- "apikit",
+ "apikit-rs",
  "async-trait",
  "clap",
  "futures-util",
@@ -208,8 +221,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "apikit-core"
-version = "0.3.0"
+name = "apikit-rs-core"
+version = "1.0.0-beta"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -226,21 +239,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "apikit-external-plugins"
-version = "0.3.0"
-dependencies = [
- "apikit",
- "apikit-cli",
- "async-trait",
- "serde",
- "serde_json",
- "tokio",
- "tower",
-]
-
-[[package]]
-name = "apikit-macros"
-version = "0.3.0"
+name = "apikit-rs-macros"
+version = "1.0.0-beta"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -2827,10 +2827,10 @@ dependencies = [
 
 [[package]]
 name = "quickstart"
-version = "0.3.0"
+version = "1.0.0-beta"
 dependencies = [
- "apikit",
- "apikit-cli",
+ "apikit-rs",
+ "apikit-rs-cli",
  "async-trait",
  "axum",
  "futures-util",
@@ -3115,9 +3115,9 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "renamed-macro-fixture"
-version = "0.3.0"
+version = "1.0.0-beta"
 dependencies = [
- "apikit",
+ "apikit-rs",
  "serde",
  "serde_json",
  "tokio",

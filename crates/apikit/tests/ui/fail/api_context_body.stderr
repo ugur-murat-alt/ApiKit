@@ -1,10 +1,10 @@
-error[E0277]: the trait bound `BodyContext: FromRequestParts<apikit::AppState>` is not satisfied
+error[E0277]: the trait bound `BodyContext: FromRequestParts<apikit_rs::AppState>` is not satisfied
   --> tests/ui/fail/api_context_body.rs:11:33
    |
 11 | async fn body(#[api_context] _: BodyContext) {}
    |                                 ^^^^^^^^^^^ unsatisfied trait bound
    |
-help: the trait `FromRequestParts<apikit::AppState>` is not implemented for `BodyContext`
+help: the trait `FromRequestParts<apikit_rs::AppState>` is not implemented for `BodyContext`
   --> tests/ui/fail/api_context_body.rs:3:1
    |
  3 | struct BodyContext;

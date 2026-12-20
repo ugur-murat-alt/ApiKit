@@ -75,11 +75,44 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
-name = "apikit"
-version = "0.3.0"
+name = "apikit-bench-managed"
+version = "0.0.0"
 dependencies = [
- "apikit-core",
- "apikit-macros",
+ "apikit-rs",
+ "async-trait",
+ "axum",
+ "futures-util",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "apikit-bench-raw"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "http-body",
+ "jsonschema",
+ "libsqlite3-sys",
+ "moka",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sqlx",
+ "subtle",
+ "tokio",
+ "tokio-util",
+ "tower-http",
+ "uuid",
+]
+
+[[package]]
+name = "apikit-rs"
+version = "1.0.0-beta"
+dependencies = [
+ "apikit-rs-core",
+ "apikit-rs-macros",
  "async-trait",
  "axum",
  "base64 0.22.1",
@@ -130,41 +163,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "apikit-bench-managed"
-version = "0.0.0"
-dependencies = [
- "apikit",
- "async-trait",
- "axum",
- "futures-util",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "apikit-bench-raw"
-version = "0.0.0"
-dependencies = [
- "axum",
- "http-body",
- "jsonschema",
- "libsqlite3-sys",
- "moka",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "sqlx",
- "subtle",
- "tokio",
- "tokio-util",
- "tower-http",
- "uuid",
-]
-
-[[package]]
-name = "apikit-core"
-version = "0.3.0"
+name = "apikit-rs-core"
+version = "1.0.0-beta"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -181,8 +181,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "apikit-macros"
-version = "0.3.0"
+name = "apikit-rs-macros"
+version = "1.0.0-beta"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
