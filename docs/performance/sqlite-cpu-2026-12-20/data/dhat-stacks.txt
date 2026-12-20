@@ -1,0 +1,32 @@
+== raw /sql 60.33 allocs/req 22511 B/req
+  hyper/h1                           34.00 allocs   11123.0 B
+  serde_json                          7.00 allocs    7832.0 B
+  sqlx-sqlite worker/statement       12.34 allocs    3174.3 B
+  apikit                              7.00 allocs     381.0 B
+  tokio                              -0.00 allocs       0.7 B
+     7864.3 B   0.96x  alloc < alloc_impl_runtime < alloc_impl < allocate < try_allocate_in<alloc::alloc::Global>
+     6360.0 B   1.00x  alloc < alloc_impl_runtime < alloc_impl < allocate < box_new_uninit
+     1664.0 B   1.00x  aligned_malloc < alloc < __rustc::__rdl_alloc < alloc < alloc_impl_runtime
+     1184.0 B   1.00x  alloc < alloc_impl_runtime < alloc_impl < allocate < box_new_uninit
+      632.0 B   1.00x  alloc < alloc_impl_runtime < alloc_impl < allocate < try_new_uninit_in<alloc::collections::btree::node::LeafNode<alloc::str
+      624.0 B   1.00x  alloc < alloc_impl_runtime < alloc_impl < allocate < try_allocate_in<alloc::alloc::Global>
+      481.6 B   3.01x  alloc < alloc_impl_runtime < alloc_impl < allocate < box_new_uninit
+      352.0 B   1.00x  alloc < alloc_impl_runtime < alloc_impl < allocate < box_new_uninit
+      327.7 B   0.04x  alloc < alloc_impl_runtime < alloc_impl < allocate < try_allocate_in<alloc::alloc::Global>
+      280.0 B   1.00x  alloc < alloc_impl_runtime < alloc_impl < allocate < do_alloc<alloc::alloc::Global>
+== head /sql 38.53 allocs/req 23161 B/req
+  hyper/h1                           17.38 allocs   11806.7 B
+  serde_json                          7.00 allocs    8104.0 B
+  sqlx-sqlite worker/statement       13.15 allocs    3245.1 B
+  apikit                              1.00 allocs       5.0 B
+  tokio                               0.00 allocs       0.0 B
+     7798.8 B   0.95x  alloc < alloc_impl_runtime < alloc_impl < allocate < try_allocate_in<alloc::alloc::Global>
+     6632.0 B   1.00x  alloc < alloc_impl_runtime < alloc_impl < allocate < box_new_uninit
+     1856.7 B   0.38x  alloc < alloc_impl_runtime < alloc_impl < allocate < box_new_uninit
+     1424.4 B   0.86x  aligned_malloc < alloc < __rustc::__rdl_alloc < alloc < alloc_impl_runtime
+      541.0 B   0.86x  alloc < alloc_impl_runtime < alloc_impl < allocate < try_new_uninit_in<alloc::collections::btree::node::LeafNode<alloc::str
+      534.1 B   0.86x  alloc < alloc_impl_runtime < alloc_impl < allocate < try_allocate_in<alloc::alloc::Global>
+      479.4 B   3.00x  alloc < alloc_impl_runtime < alloc_impl < allocate < box_new_uninit
+      464.0 B   1.00x  alloc < alloc_impl_runtime < alloc_impl < allocate < box_new_uninit
+      393.2 B   0.05x  alloc < alloc_impl_runtime < alloc_impl < allocate < try_allocate_in<alloc::alloc::Global>
+      280.0 B   1.00x  alloc < alloc_impl_runtime < alloc_impl < allocate < do_alloc<alloc::alloc::Global>

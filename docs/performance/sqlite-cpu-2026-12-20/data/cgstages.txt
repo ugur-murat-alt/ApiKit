@@ -1,0 +1,6 @@
+stage (Ir per request, marginal)                                                 raw        head      diff
+sqlite worker thread total (query execution: sqlite3_* + sqlx-sqlite)          5,934       5,479      -454
+  of which sqlite3_step self+callees                                             289         289        +0
+tokio worker total                                                            55,109      46,710    -8,399
+  malloc/free (self)                                                           2,083       2,713      +630
+  memcpy/memmove/memset (self)                                                 7,184       6,721      -463
