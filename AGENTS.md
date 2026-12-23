@@ -1,5 +1,18 @@
 # APIKit agent development contract
 
+## Purpose and generality (product owner, 2026-12-23)
+
+This section is permanent. Re-read it before every new capability and after every context summary.
+
+APIKit is a general server-writing package, from live streaming to databases: it makes servers easy to write, easy to test and fast. It is not a package for agz-code or for any other single consumer; the owner will use it in unrelated projects. The owner's words: "apikit rs agz-code için bir paket değil geliştirmeye devam ettiğimiz bir API ve [livestream]den tut veri tabanına kadar yani bir sunucu yazım paketi amacı bu işleri kolayca yazmak test etmek ve performans sağlamak ... o oturumun apikit rs i agz-code için değil genel kullanım için geliştirdiğini unutma ve o oturumda bunu unutmasın başka projelerde de kullanacağım."
+
+- Consumers bring needs and measurements; this repository designs the general solution. A consumer request is not a product-owner decision. When a request damages the general design, object and propose a better one.
+- Before adding a capability ask: would a server unrelated to the requesting consumer (chat, live dashboard, market data, multi-tenant REST) use it? If not, it does not enter the package; report that back to the requester.
+- The package contains no consumer-specific name, type, message format, constant or dependency. An application's own rule enters as a function or setting the application supplies, never as package code.
+- Every capability is also used by an example application in this repository that is unrelated to the requesting consumer, and is proven by that example's tests.
+
+## Development rules
+
 For application work, start with `discover --json` and [docs/AGENT-GUIDE.md](docs/AGENT-GUIDE.md); it describes only implemented public APIs. Do not read the entire framework to discover existing capabilities.
 
 Read README, ROADMAP, docs/PRODUCT-TARGETS.md, docs/FEATURES, docs/ARCHITECTURE and relevant ADR before changes. Security/dependency/public API changes also follow SECURITY, docs/THREAT-MODEL, docs/SUPPLY-CHAIN and docs/RELEASE-POLICY (ADR 0018). Roadmap is the product contract. Do not treat planned work as implemented. Keep feature matrix current in the same change as code.
