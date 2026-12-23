@@ -1352,6 +1352,25 @@ impl RequestShutdown {
     }
 }
 
+/// The admission of one operation call outside an HTTP request. It occupies the
+/// same application, profile and operation capacity, and dropping it wakes an
+/// application drain exactly like a finished request.
+#[cfg(feature = "operations")]
+pub(crate) struct CallLease {
+    lease: Option<BudgetLease>,
+    shutdown: Arc<RequestShutdown>,
+}
+
+#[cfg(feature = "operations")]
+impl Drop for CallLease {
+    fn drop(&mut self) {
+        drop(self.lease.take());
+        if self.shutdown.permits.is_closed() {
+            self.shutdown.settled.notify_waiters();
+        }
+    }
+}
+
 /// The existing global admission semaphore also owns in-flight response bodies.
 /// All drain callers share the first absolute cutoff; no caller renews it.
 #[derive(Clone)]
@@ -1379,6 +1398,18 @@ impl RequestControl {
             connection_drain: CancellationToken::new(),
             deadlines: Arc::new(Mutex::new(None)),
         }
+    }
+
+    #[cfg(feature = "operations")]
+    pub(crate) fn admit_call(&self, budget: &RequestBudget) -> ApiResult<CallLease> {
+        // Exists before acquisition: a partly admitted, then refused call may
+        // return the last permit while a drain is already waiting.
+        let mut admission = CallLease {
+            lease: None,
+            shutdown: self.shutdown.clone(),
+        };
+        admission.lease = Some(budget.try_acquire(None)?);
+        Ok(admission)
     }
 
     pub(crate) fn force(&self) {

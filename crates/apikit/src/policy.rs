@@ -243,6 +243,16 @@ impl RequestBudget {
         }
     }
 
+    /// The operation's own limit alone, for a transport whose route already
+    /// holds the application and profile permits.
+    #[cfg(feature = "operations")]
+    pub(crate) fn try_acquire_endpoint(&self) -> Result<Option<OwnedSemaphorePermit>, ApiError> {
+        self.endpoint
+            .as_ref()
+            .map(|semaphore| acquire(semaphore, BudgetScope::Endpoint, None))
+            .transpose()
+    }
+
     /// Acquire in precedence order without waiting. A later rejection drops
     /// earlier permits automatically, including when the caller is cancelled.
     pub(crate) fn try_acquire(

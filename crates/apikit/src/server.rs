@@ -1,5 +1,5 @@
 //! Thin ownership adapters around Axum's existing listener and Tokio sockets.
-use crate::{app::shutdown_signal, request::RequestControl, AppError, AppTasks, LifecycleConfig};
+use crate::{request::RequestControl, AppError, AppTasks, LifecycleConfig};
 use axum::{serve::Listener, Router};
 use std::{
     future::{Future, IntoFuture},
@@ -39,7 +39,6 @@ pub(crate) async fn serve(
         biased;
         result = &mut server => return result.map_err(AppError::Io),
         _ = cancellation.cancelled() => {},
-        _ = shutdown_signal() => {},
     }
     tasks.close_admission();
     let (grace, deadline) = control.begin_drain(limits.drain_timeout, limits.abort_timeout);

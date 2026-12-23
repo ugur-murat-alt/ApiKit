@@ -1,0 +1,119 @@
+# ADR 0036: Typed operations across transports
+
+- Status: accepted. The function signature, in-process calls and HTTP exposure
+  are implemented. The WebSocket transport section is an accepted design and is
+  not implemented until this line says so.
+- Date: 2026-12-23
+- Baseline: `af76904`.
+
+## Problem
+
+A server that keeps a connection open (chat, live dashboard, market data) also
+answers requests on it. Each such server writes the same code: matching replies
+to requests, dispatch by name, access, deadline, cancellation and an error
+shape. When the same action also exists as an HTTP endpoint, it is defined
+twice, and the two definitions drift.
+
+Example: `messages.post` is allowed for `chat:write` over HTTP. Its hand-written
+WebSocket twin forgets the check. Nothing in the application shows the gap.
+
+## Decision
+
+An operation is defined once and implemented by one function:
+
+```rust
+async fn post(call: Call, input: Post) -> ApiResult<Posted>
+
+Operations::new().add(
+    Operation::new("messages.post", Access::Permission("chat:write".into()))
+        .timeout(Duration::from_secs(2))
+        .http(HttpMethod::Post, "/rooms/{room}/messages", 201),
+    post,
+)
+```
+
+### Signature
+
+- **Input** is any `Deserialize + ApiModel` type. `()` means no input, `Value`
+  and `RawJson` accept any document. The rule check declared by the type
+  (`#[api_model(validate = path)]` or a hand-written `Validate`) always runs
+  before the function; registration cannot forget it. For a generic type the
+  derive can only see the attribute.
+- **Output** is any `Serialize + JsonSchema` type.
+- **`Call`** carries the name, application state, verified principal and an
+  `OperationContext` (deadline, cancellation, trace). It is cheap to clone.
+- **Cancellation** drops the function's future at its next await. The function
+  needs no code for it. Work that outlives the future, such as a blocking
+  thread, watches `call.context().cancelled()`. Cancellation and deadlines stop
+  the function; they do not undo an effect.
+- **`call.check()`** asks again whether the call may act: not cancelled, in
+  time, still authorized. Use it immediately before an irreversible effect. It
+  narrows the window; it cannot make an external effect atomic with the check.
+- **Errors** are `ApiError`: status, code, detail and optional public `data`.
+  `ApiError::unexpected(cause)` shows the client the ordinary internal error and
+  keeps the cause for the application. No transport serializes a cause.
+
+### Observation and presentation
+
+`Operations::observe` sees every finished call once with its name, time,
+outcome and original error. `Operations::present_errors` then decides what the
+client sees. Wrong input, a refused caller, a missing object and a full limit
+are not server errors. Percentiles and slow-call summaries belong to the
+application. Without an observer or metrics no clock is read for observation.
+
+### Ownership
+
+HTTP exposure creates an ordinary managed route, so authentication, deadline,
+body limit, problem documents and OpenAPI keep their single owner. A path
+segment and a body field of the same name are refused: choosing one silently
+could authorize one object and change another. An operation's own concurrency
+limit spans every transport. Calls outside HTTP use the application's existing
+admission permits and wake its drain.
+
+`Operations::fallback` serves unregistered names under one access, deadline and
+limit. It exists for proxies and for moving from another server step by step.
+
+### WebSocket transport (design)
+
+- Calls on one connection run concurrently in tasks owned by the supervised
+  connection task and are joined before resources stop.
+- Input, reply and control budgets are separate. With one shared budget, a few
+  large inputs that all wait for reply space would deadlock, and a cancel
+  message would find no room.
+- A full limit answers with an error; it never closes the connection.
+- Replies above an ordinary size share a few large buffers and are sent in
+  parts, so a small reply waits for at most one part.
+- A duplicate id in flight produces a connection-level error that does not
+  carry the id as a reply id, so it cannot be read as the end of the first call.
+- The application may supply a rule that decides per connection state which
+  operations are allowed, for example nothing before a handshake operation.
+- The message envelope is a trait, so an existing protocol can keep its format.
+- An event a function queues on its own connection before returning is ordered
+  before its reply.
+
+## Alternatives not chosen
+
+- **JSON-RPC as the only format**: a server with existing clients could not
+  adopt the layer. An envelope adapter covers JSON-RPC.
+- **A procedural macro per operation**: type inference already provides the
+  types, and every macro adds compile time to applications with hundreds of
+  operations.
+- **Axum extractors as function arguments**: every WebSocket call would have to
+  build an artificial HTTP request.
+- **Choosing validation at the function** (`ValidatedJson<T>` or `Json<T>`):
+  the type already declares its rule, and the choice can be forgotten.
+- **Driving all calls in the connection task**: cheaper, but one CPU-heavy
+  function would delay reads, cancellation and heartbeats.
+
+## Consequences
+
+- `ApiError` codes may be owned strings, `ApiError::new` accepts either form,
+  and errors gain `data` and a private source. Problem documents gain an
+  optional `data` member.
+- `ApiModel` gains `check_model`, filled in by the derive.
+- An application-wide `Authorizer` reads HTTP headers, which a call on an open
+  connection does not have. Such an application must be refused at check time
+  when it exposes protected operations on a connection, never silently skipped.
+- Two calls sent in sequence may run in either order. A client that needs order
+  waits for the first reply.
+- `panic = "abort"` removes panic isolation.

@@ -4,6 +4,8 @@ use axum::{
     Json,
 };
 use serde::Serialize;
+use serde_json::Value;
+use std::{borrow::Cow, error::Error as StdError, fmt};
 
 pub type ApiResult<T> = Result<T, ApiError>;
 
@@ -12,11 +14,37 @@ pub type ApiResult<T> = Result<T, ApiError>;
 /// The managed runtime adds an opaque occurrence URI and request ID without
 /// reading the serialized response body. Outside that runtime this still emits
 /// a standalone RFC 9457 problem document.
-#[derive(Debug)]
+///
+/// An error has two faces. Status, code, detail and [`ApiError::with_data`] are
+/// public. The cause given to [`ApiError::unexpected`] or
+/// [`ApiError::with_source`] is private: no transport serializes it, `Debug`
+/// omits its text, and only application code reading [`ApiError::source`] (for
+/// example an operation observer) can record it.
 pub struct ApiError {
     status: StatusCode,
-    code: &'static str,
-    detail: String,
+    code: Cow<'static, str>,
+    detail: Cow<'static, str>,
+    // Most errors carry neither; keep the ordinary value small.
+    extra: Option<Box<ErrorExtra>>,
+}
+
+#[derive(Default)]
+struct ErrorExtra {
+    data: Option<Value>,
+    source: Option<Box<dyn StdError + Send + Sync>>,
+}
+
+impl fmt::Debug for ApiError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ApiError")
+            .field("status", &self.status)
+            .field("code", &self.code)
+            .field("detail", &self.detail)
+            .field("has_data", &self.data().is_some())
+            .field("has_source", &self.source().is_some())
+            .finish()
+    }
 }
 
 #[derive(Serialize)]
@@ -28,6 +56,8 @@ struct Problem<'a> {
     code: &'a str,
     detail: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
+    data: Option<&'a Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     instance: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     request_id: Option<&'a str>,
@@ -37,8 +67,9 @@ struct Problem<'a> {
 // particular, a rejection body is never parsed, buffered or copied into detail.
 #[derive(Clone, Debug)]
 struct ManagedProblem {
-    code: &'static str,
-    detail: String,
+    code: Cow<'static, str>,
+    detail: Cow<'static, str>,
+    data: Option<Box<Value>>,
 }
 
 /// Built-in responses with an existing public error representation (readiness).
@@ -47,15 +78,54 @@ struct ManagedProblem {
 pub(crate) struct PreserveErrorResponse;
 
 impl ApiError {
-    pub(crate) fn status(&self) -> StatusCode {
+    pub fn status(&self) -> StatusCode {
         self.status
     }
 
-    pub(crate) fn code(&self) -> &'static str {
-        self.code
+    pub fn code(&self) -> &str {
+        &self.code
     }
 
-    pub fn new(status: StatusCode, code: &'static str, detail: impl Into<String>) -> Self {
+    /// Public text, sent to the client.
+    pub fn detail(&self) -> &str {
+        &self.detail
+    }
+
+    /// Public structured data, sent to the client as `data`.
+    pub fn data(&self) -> Option<&Value> {
+        self.extra.as_ref()?.data.as_ref()
+    }
+
+    /// Private cause. Never serialized by any transport.
+    pub fn source(&self) -> Option<&(dyn StdError + Send + Sync + 'static)> {
+        self.extra.as_ref()?.source.as_deref()
+    }
+
+    /// A failure the client did not cause and should not see: the client gets
+    /// the ordinary internal error, the application keeps `source`.
+    ///
+    /// `load().await.map_err(ApiError::unexpected)?`
+    pub fn unexpected(source: impl Into<Box<dyn StdError + Send + Sync>>) -> Self {
+        Self::internal().with_source(source)
+    }
+
+    /// Attach public structured data. Keep it small and free of secrets.
+    pub fn with_data(mut self, data: Value) -> Self {
+        self.extra.get_or_insert_default().data = Some(data);
+        self
+    }
+
+    /// Attach the private cause of this error.
+    pub fn with_source(mut self, source: impl Into<Box<dyn StdError + Send + Sync>>) -> Self {
+        self.extra.get_or_insert_default().source = Some(source.into());
+        self
+    }
+
+    pub fn new(
+        status: StatusCode,
+        code: impl Into<Cow<'static, str>>,
+        detail: impl Into<Cow<'static, str>>,
+    ) -> Self {
         let status = if status.is_client_error() || status.is_server_error() {
             status
         } else {
@@ -63,11 +133,12 @@ impl ApiError {
         };
         Self {
             status,
-            code,
+            code: code.into(),
             detail: detail.into(),
+            extra: None,
         }
     }
-    pub fn invalid(detail: impl Into<String>) -> Self {
+    pub fn invalid(detail: impl Into<Cow<'static, str>>) -> Self {
         Self::new(
             StatusCode::UNPROCESSABLE_ENTITY,
             "validation_failed",
@@ -114,8 +185,9 @@ impl ManagedProblem {
             kind: "about:blank",
             title: status.canonical_reason().unwrap_or("Error"),
             status: status.as_u16(),
-            code: self.code,
+            code: &self.code,
             detail: &self.detail,
+            data: self.data.as_deref(),
             // The request ID is generated by the runtime; this URI never embeds
             // the request path, query string or any client-supplied identifier.
             instance: request_id.map(|id| format!("urn:uuid:{id}")),
@@ -160,8 +232,9 @@ impl ManagedProblem {
             _ => ("http_error", "The request could not be completed."),
         };
         Self {
-            code,
+            code: code.into(),
             detail: detail.into(),
+            data: None,
         }
     }
 }
@@ -171,6 +244,7 @@ impl IntoResponse for ApiError {
         let metadata = ManagedProblem {
             code: self.code,
             detail: self.detail,
+            data: self.extra.and_then(|extra| extra.data).map(Box::new),
         };
         let mut response = metadata.response(self.status, None);
         response.extensions_mut().insert(metadata);
@@ -189,7 +263,7 @@ pub(crate) fn grpc_response(response: Response) -> Response {
     let managed = response
         .extensions()
         .get::<ManagedProblem>()
-        .map(|p| p.code);
+        .map(|p| p.code.as_ref());
     let code = match managed {
         Some("request_cancelled") => Code::Cancelled,
         Some(code) if code.ends_with("deadline_exceeded") => Code::DeadlineExceeded,

@@ -820,6 +820,40 @@ fn expand_model(input: DeriveInput) -> syn::Result<Tokens> {
         .make_where_clause()
         .predicates
         .push(parse_quote!(Self: #facade::JsonSchema));
+    // A concrete type can be asked at expansion whether it implements Validate:
+    // method lookup prefers the by-value impl and falls back one autoref later.
+    // A type parameter cannot, so generic models rely on the attribute alone.
+    let concrete = !generics
+        .params
+        .iter()
+        .any(|parameter| matches!(parameter, syn::GenericParam::Type(_)));
+    let check = if validator.is_some() {
+        Some(quote!(#facade::Validate::validate(self)))
+    } else if concrete {
+        Some(quote! {{
+            struct Probe<'a, T>(&'a T);
+            #[allow(dead_code)]
+            trait Declared { fn check(&self) -> #facade::ApiResult<()>; }
+            impl<T: #facade::Validate> Declared for Probe<'_, T> {
+                fn check(&self) -> #facade::ApiResult<()> {
+                    #facade::Validate::validate(self.0)
+                }
+            }
+            #[allow(dead_code)]
+            trait Undeclared { fn check(&self) -> #facade::ApiResult<()>; }
+            impl<T> Undeclared for &Probe<'_, T> {
+                fn check(&self) -> #facade::ApiResult<()> { ::core::result::Result::Ok(()) }
+            }
+            (&Probe(self)).check()
+        }})
+    } else {
+        None
+    };
+    let check = check.map(|check| {
+        quote! {
+            fn check_model(&self) -> #facade::ApiResult<()> { #check }
+        }
+    });
     let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
     let validate = validator.map(|path| {
         quote! {
@@ -831,7 +865,9 @@ fn expand_model(input: DeriveInput) -> syn::Result<Tokens> {
         }
     });
     Ok(quote! {
-        impl #impl_generics #facade::ApiModel for #name #ty_generics #where_clause {}
+        impl #impl_generics #facade::ApiModel for #name #ty_generics #where_clause {
+            #check
+        }
         #validate
     })
 }

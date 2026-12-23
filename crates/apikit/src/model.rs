@@ -2,8 +2,17 @@
 use schemars::{generate::SchemaSettings, JsonSchema};
 use serde_json::{json, Value};
 
-/// Marker for API models. Validation remains explicit through Validate.
+/// A type that crosses the API boundary, with its schemas and its rule check.
 pub trait ApiModel: JsonSchema {
+    /// The application rule check the framework runs on a decoded operation
+    /// input. The derive forwards it to the type's [`crate::Validate`]
+    /// implementation, whether that came from `#[api_model(validate = path)]`
+    /// or was written by hand, so registering an operation cannot skip a rule
+    /// the type declares. For a generic type the derive only sees the
+    /// attribute. HTTP extractors keep choosing through `ValidatedJson`.
+    fn check_model(&self) -> crate::ApiResult<()> {
+        Ok(())
+    }
     fn request_schema() -> Value {
         request_schema::<Self>()
     }

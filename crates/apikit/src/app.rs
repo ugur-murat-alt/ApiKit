@@ -307,8 +307,26 @@ struct AppStateData {
     outbox: Option<crate::outbox::OutboxHandle>,
     #[cfg(feature = "traffic")]
     traffic: Arc<crate::traffic::TrafficHandles>,
+    #[cfg(feature = "operations")]
+    operations: Option<Arc<crate::operations::Runtime>>,
 }
 impl AppState {
+    #[cfg(feature = "operations")]
+    pub(crate) fn operations_runtime(&self) -> crate::ApiResult<&Arc<crate::operations::Runtime>> {
+        self.inner
+            .operations
+            .as_ref()
+            .ok_or_else(ApiError::internal)
+    }
+    /// The registered operations, callable from any handler or task.
+    #[cfg(feature = "operations")]
+    pub fn operations(&self) -> Option<crate::operations::OperationsHandle> {
+        let runtime = self.inner.operations.clone()?;
+        Some(crate::operations::OperationsHandle {
+            runtime,
+            state: self.clone(),
+        })
+    }
     #[cfg(feature = "outbox")]
     pub fn outbox(&self) -> Option<&crate::outbox::OutboxHandle> {
         self.inner.outbox.as_ref()
@@ -500,6 +518,10 @@ pub struct Api {
     graph: ResourceGraph,
     routes: Vec<Registered>,
     header_registration_error: Option<&'static str>,
+    #[cfg(feature = "operations")]
+    operations: Option<crate::operations::Operations>,
+    #[cfg(feature = "operations")]
+    operation_error: Option<String>,
     authorizer: Option<Arc<dyn Authorizer>>,
     authenticator: Option<Arc<dyn Authenticator>>,
     authenticator_resource: Option<AuthenticatorResource>,
@@ -541,6 +563,10 @@ impl Api {
             graph: ResourceGraph::default(),
             routes: Vec::new(),
             header_registration_error: None,
+            #[cfg(feature = "operations")]
+            operations: None,
+            #[cfg(feature = "operations")]
+            operation_error: None,
             authorizer: None,
             authenticator: None,
             authenticator_resource: None,
@@ -893,6 +919,39 @@ impl Api {
     {
         let router = RegisteredRoute::http(endpoint.method, handler);
         self.register_policy_route(endpoint, policy, router)
+    }
+
+    /// Install the application's typed operations, once. Those declared with
+    /// `Operation::http` also become ordinary managed endpoints here.
+    #[cfg(feature = "operations")]
+    pub fn operations(mut self, mut operations: crate::operations::Operations) -> Self {
+        if self.operations.is_some() {
+            self.operation_error = Some("operations were installed twice".into());
+            return self;
+        }
+        for route in operations.http_routes().collect::<Vec<_>>() {
+            match route {
+                Ok((index, endpoint, policy)) => {
+                    let handler = crate::operations::handler(index, &endpoint);
+                    self = self.route_with_policy(endpoint, &policy, handler);
+                }
+                Err(error) => {
+                    self.operation_error.get_or_insert(error);
+                }
+            }
+        }
+        self.operations = Some(operations);
+        self
+    }
+
+    /// Every registered operation with its input and output schemas. Nothing
+    /// is started.
+    #[cfg(feature = "operations")]
+    pub fn operation_contracts(&self) -> Vec<crate::operations::OperationContract> {
+        self.operations
+            .as_ref()
+            .map(|operations| operations.contracts(&self.config))
+            .unwrap_or_default()
     }
 
     /// Consume upload chunks synchronously without transferring ownership.
@@ -1826,6 +1885,12 @@ impl Api {
             "schemas": crate::discovery::schemas(&document),
             "openapi": document,
         });
+        #[cfg(feature = "operations")]
+        let inventory = {
+            let mut inventory = inventory;
+            inventory["operations"] = json!(self.operation_contracts());
+            inventory
+        };
         #[cfg(feature = "plugins")]
         let inventory = {
             let mut inventory = inventory;
@@ -2013,6 +2078,15 @@ impl Api {
                 return Err(AppError::Invalid("empty or duplicate policy name".into()));
             }
             profile.check(&self.config)?;
+        }
+        #[cfg(feature = "operations")]
+        {
+            if let Some(error) = &self.operation_error {
+                return Err(AppError::Invalid(error.clone()));
+            }
+            if let Some(operations) = &self.operations {
+                operations.check(&self.config, &profiles, self.has_verified_authentication())?;
+            }
         }
         let mut pairs = HashSet::new();
         let mut shapes = HashMap::new();
@@ -2406,6 +2480,14 @@ impl Api {
             observe("routing.not_found", None)?,
             observe("routing.method_not_allowed", None)?,
         ];
+        #[cfg(feature = "operations")]
+        let operations = self
+            .operations
+            .map(|operations| {
+                operations.prepare(&self.config, &profiles, &control, self.metrics.as_ref())
+            })
+            .transpose()?
+            .map(Arc::new);
         // Resolve limits and register the entire finite metric catalog before I/O.
         // Typed resource binding below retains explicit awaited cleanup on error.
         #[cfg(any(feature = "websocket", feature = "sse"))]
@@ -2755,8 +2837,12 @@ impl Api {
                 outbox: resources.outbox.clone(),
                 #[cfg(feature = "traffic")]
                 traffic: traffic_handles.clone(),
+                #[cfg(feature = "operations")]
+                operations,
             }),
         };
+        #[cfg(feature = "operations")]
+        let operations = state.operations();
         router = router
             .route("/health/live", managed_route(RegisteredRoute::http(crate::HttpMethod::Get, || async { Json(json!({"status": "alive"})) }), live_runtime))
             .route("/health/ready", managed_route(RegisteredRoute::http(crate::HttpMethod::Get, move || {
@@ -2788,6 +2874,8 @@ impl Api {
         }
         Ok(RunningApi {
             router,
+            #[cfg(feature = "operations")]
+            operations,
             resources,
             #[cfg(feature = "traffic")]
             traffic: traffic_handles,
@@ -3141,6 +3229,8 @@ impl Drop for OwnedResources {
 #[must_use = "await serve or shutdown to inspect resource cleanup failures"]
 pub struct RunningApi {
     router: Router,
+    #[cfg(feature = "operations")]
+    operations: Option<crate::operations::OperationsHandle>,
     resources: OwnedResources,
     #[cfg(feature = "traffic")]
     traffic: Arc<crate::traffic::TrafficHandles>,
@@ -3191,8 +3281,15 @@ impl RunningApi {
     pub async fn probe_resources(&self) -> Option<Vec<apikit_core::HealthReport>> {
         self.resources.get().health_view().probe().await
     }
+    /// Call the registered operations in process, for tests and local callers.
+    #[cfg(feature = "operations")]
+    pub fn operations(&self) -> Option<&crate::operations::OperationsHandle> {
+        self.operations.as_ref()
+    }
     pub async fn shutdown(self) -> Result<(), AppError> {
         drop(self.router);
+        #[cfg(feature = "operations")]
+        drop(self.operations);
         let failures = self.resources.shutdown().await?;
         if failures.is_empty() {
             Ok(())
@@ -3200,12 +3297,24 @@ impl RunningApi {
             Err(AppError::Shutdown(failures))
         }
     }
+    /// Serve as the owner of this process: Ctrl-C or, on Unix, SIGTERM starts
+    /// the bounded shutdown. A server embedded in a process with its own
+    /// lifecycle uses [`Self::serve_with_shutdown`], which installs no signal
+    /// handler.
     pub async fn serve(self, addr: SocketAddr) -> Result<(), AppError> {
-        self.serve_with_shutdown(addr, CancellationToken::new())
-            .await
+        let shutdown = CancellationToken::new();
+        let serving = self.serve_with_shutdown(addr, shutdown.clone());
+        tokio::pin!(serving);
+        tokio::select! {
+            biased;
+            result = &mut serving => return result,
+            _ = shutdown_signal() => shutdown.cancel(),
+        }
+        serving.await
     }
 
-    /// Serve until the caller's token or an OS shutdown signal is triggered.
+    /// Serve until the caller's token is cancelled. Process signals are left
+    /// to the caller; combine with [`shutdown_signal`] when wanted.
     /// Dropping the waiter also starts the same bounded, owned shutdown.
     pub async fn serve_with_shutdown(
         self,
@@ -3300,7 +3409,9 @@ impl RunningApi {
     }
 }
 
-pub(crate) async fn shutdown_signal() {
+/// Completes on Ctrl-C or, on Unix, SIGTERM. The first call replaces the
+/// process's default reaction to these signals for its remaining lifetime.
+pub async fn shutdown_signal() {
     #[cfg(unix)]
     {
         if let Ok(mut terminate) =

@@ -758,9 +758,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .build()
             .await?;
         println!("LISTEN {address}");
-        running
-            .serve_listener_with_shutdown(listener, apikit::core::CancellationToken::new())
-            .await?;
+        // The runner stops this process with SIGINT and expects a clean drain.
+        let stop = apikit::core::CancellationToken::new();
+        tokio::spawn({
+            let stop = stop.clone();
+            async move {
+                apikit::shutdown_signal().await;
+                stop.cancel();
+            }
+        });
+        running.serve_listener_with_shutdown(listener, stop).await?;
     } else {
         let (stop, stopped) = watch::channel(false);
         let state = NativeState {

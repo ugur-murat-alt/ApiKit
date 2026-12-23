@@ -375,6 +375,7 @@ jobs:
           - opentelemetry
           - "http-client,prometheus,opentelemetry"
           - macros
+          - operations
           - schema-validation
           - "macros,schema-validation"
           - "schema-validation,http-cache,idempotency,cache-memory"

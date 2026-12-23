@@ -57,6 +57,13 @@ impl OperationContext {
         }
     }
 
+    /// Completes when the caller stops waiting. Work driven by [`Self::run`] is
+    /// dropped instead and never needs this; use it to tell work that outlives
+    /// a dropped future, such as a blocking thread or a child process.
+    pub async fn cancelled(&self) {
+        self.cancellation.cancelled().await;
+    }
+
     pub fn check(&self) -> Result<(), OperationError> {
         if self.cancellation.is_cancelled() {
             Err(OperationError::Cancelled)

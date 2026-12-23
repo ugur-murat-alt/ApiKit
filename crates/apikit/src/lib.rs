@@ -30,6 +30,8 @@ pub mod jobs;
 mod model;
 #[cfg(feature = "object-storage")]
 pub mod object_storage;
+#[cfg(feature = "operations")]
+pub mod operations;
 #[cfg(feature = "outbox")]
 pub mod outbox;
 mod pagination;

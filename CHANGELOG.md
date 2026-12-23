@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- Typed operations (`operations` feature, ADR 0036): define an operation once,
+  write one `async fn(Call, Input) -> ApiResult<Output>`, call it in process
+  and expose it as a managed HTTP endpoint.
+- `ApiError` has public `status`, `code`, `detail` and `data` readers, accepts
+  owned codes, and separates a private cause (`ApiError::unexpected`,
+  `with_source`) from what a client sees. Problem documents may carry `data`.
+  `Debug` no longer has access to a cause's text.
+- `ApiModel` gains `check_model`; the derive forwards it to the type's
+  `Validate` implementation.
+- `OperationContext::cancelled` lets work that outlives a dropped future see
+  that its caller stopped waiting.
+- Embedding: only `RunningApi::serve` listens for process signals.
+  `serve_with_shutdown` and `serve_listener_with_shutdown` stop on the caller's
+  token alone; an application that wants signals there cancels the token after
+  `apikit::shutdown_signal()`.
+
 ## 1.0.0-beta — first public release
 
 This is the first public release; no previous APIKit version was

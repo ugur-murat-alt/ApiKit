@@ -1,0 +1,919 @@
+//! Typed operations: one definition and one function, callable over a
+//! persistent connection, as an HTTP endpoint and in process.
+//!
+//! ```
+//! use apikit_rs::{operations::{Call, Operation, Operations}, prelude::*};
+//! use serde::{Deserialize, Serialize};
+//!
+//! #[derive(Deserialize, JsonSchema, ApiModel)]
+//! #[api_model(validate = check_post)]
+//! struct Post { room: u64, text: String }
+//!
+//! fn check_post(post: &Post) -> ApiResult<()> {
+//!     if post.text.is_empty() { Err(ApiError::invalid("text is empty")) } else { Ok(()) }
+//! }
+//!
+//! #[derive(Serialize, JsonSchema)]
+//! struct Posted { id: u64 }
+//!
+//! async fn post(call: Call, input: Post) -> ApiResult<Posted> {
+//!     call.check()?; // still connected, in time and authorized
+//!     Ok(Posted { id: input.room })
+//! }
+//!
+//! let operations = Operations::new()
+//!     .add(Operation::new("messages.post", Access::Public), post);
+//! let api = Api::new("chat").operations(operations);
+//! # api.check().unwrap();
+//! ```
+//!
+//! A cancelled, late or disconnected call has its future dropped at the next
+//! await. That stops the function; it does not undo what it already did.
+use crate::{
+    policy::{resolve_limits, RequestBudget, ResolvedLimits},
+    request::{CallLease, RequestControl},
+    Access, ApiError, ApiResult, AppError, AppState, Config, HttpMethod, PolicyProfile,
+    PrincipalContext, RequestLimits, TenantId,
+};
+use apikit_core::{
+    identity::{AuthorizationPolicy, Permission},
+    metrics::{Metrics, OperationKind, OperationMetrics, OperationObservation, OperationOutcome},
+    OperationContext,
+};
+use axum::http::StatusCode;
+use futures_util::FutureExt;
+use schemars::JsonSchema;
+use serde::{de::DeserializeOwned, Serialize};
+use serde_json::Value;
+use std::{
+    collections::{HashMap, HashSet},
+    future::Future,
+    marker::PhantomData,
+    panic::AssertUnwindSafe,
+    pin::Pin,
+    sync::Arc,
+    time::Duration,
+};
+use tokio::{sync::Semaphore, time::Instant};
+use tokio_util::sync::CancellationToken;
+
+mod http;
+mod input;
+mod output;
+
+pub(crate) use http::handler;
+use http::{endpoint, HttpRoute};
+use input::invalid_input;
+#[doc(hidden)]
+pub use input::Fields;
+pub use input::{OperationInput, RawJson};
+#[cfg(not(feature = "websocket"))]
+use output::Frame;
+pub use output::Output;
+#[cfg(feature = "websocket")]
+pub use output::{Frame, FrameError};
+
+const MAX_NAME_BYTES: usize = 128;
+
+/// An operation served over connections and in process only.
+pub struct Callable;
+/// An operation that is also an HTTP endpoint; see [`Operation::http`].
+pub struct Http;
+
+mod exposure {
+    use super::{input::Fields, OperationInput};
+    pub type FieldsDecoder<I> = fn(Fields) -> Result<I, serde_json::Error>;
+
+    // Assembling input from paths and queries is a second decoder per input
+    // type. The type state compiles it only for operations that ask for HTTP.
+    pub trait Exposure {
+        fn fields<I: OperationInput>() -> Option<FieldsDecoder<I>>;
+    }
+    impl Exposure for super::Callable {
+        fn fields<I: OperationInput>() -> Option<FieldsDecoder<I>> {
+            None
+        }
+    }
+    impl Exposure for super::Http {
+        fn fields<I: OperationInput>() -> Option<FieldsDecoder<I>> {
+            Some(I::decode_fields)
+        }
+    }
+}
+
+/// The definition of one operation. Every transport reads the same one.
+pub struct Operation<T = Callable> {
+    definition: Definition,
+    transport: PhantomData<fn() -> T>,
+}
+
+struct Definition {
+    name: String,
+    summary: Option<String>,
+    access: Access,
+    profile: Option<String>,
+    limits: RequestLimits,
+    authorization: Option<AuthorizationPolicy>,
+    read_only: bool,
+    http: Option<HttpRoute>,
+}
+
+impl Operation {
+    /// `name` is what callers send. Access is explicit: there is no default.
+    pub fn new(name: impl Into<String>, access: Access) -> Self {
+        Self {
+            definition: Definition {
+                name: name.into(),
+                summary: None,
+                access,
+                profile: None,
+                limits: RequestLimits::default(),
+                authorization: None,
+                read_only: false,
+                http: None,
+            },
+            transport: PhantomData,
+        }
+    }
+}
+
+impl<T> Operation<T> {
+    pub fn summary(mut self, summary: impl Into<String>) -> Self {
+        self.definition.summary = Some(summary.into());
+        self
+    }
+
+    /// Tighten the inherited deadline. It covers decoding and the function; it
+    /// cannot exceed the named profile or `Config::request_timeout`.
+    pub fn timeout(mut self, timeout: Duration) -> Self {
+        self.definition.limits.timeout = Some(timeout);
+        self
+    }
+
+    /// At most this many calls of this operation run at once across every
+    /// transport. Further calls are refused, never queued.
+    pub fn concurrency(mut self, calls: usize) -> Self {
+        self.definition.limits.concurrency = Some(calls);
+        self
+    }
+
+    /// Use a [`PolicyProfile`] registered with `Api::policy`.
+    pub fn policy(mut self, profile: impl Into<String>) -> Self {
+        self.definition.profile = Some(profile.into());
+        self
+    }
+
+    /// Add verified role, permission or tenant requirements.
+    pub fn authorization(mut self, policy: AuthorizationPolicy) -> Self {
+        self.definition.authorization = Some(policy);
+        self
+    }
+
+    /// Declare that the operation changes nothing. Connection rules and
+    /// tooling can read it; the framework cannot verify it.
+    pub fn read_only(mut self) -> Self {
+        self.definition.read_only = true;
+        self
+    }
+
+    /// Also serve this operation as an HTTP endpoint. Path captures and, for
+    /// GET and DELETE, query pairs fill input fields of the same name; other
+    /// methods read the remaining fields from a JSON object body.
+    pub fn http(
+        mut self,
+        method: HttpMethod,
+        path: impl Into<String>,
+        success: u16,
+    ) -> Operation<Http> {
+        self.definition.http = Some(HttpRoute::new(method, path.into(), success));
+        Operation {
+            definition: self.definition,
+            transport: PhantomData,
+        }
+    }
+}
+
+impl Operation<Http> {
+    /// Adjust the generated endpoint, for example its version or CSRF header.
+    pub fn endpoint(
+        mut self,
+        configure: impl FnOnce(crate::Endpoint) -> crate::Endpoint + Send + Sync + 'static,
+    ) -> Self {
+        if let Some(route) = &mut self.definition.http {
+            route.configure(configure);
+        }
+        self
+    }
+}
+
+type OperationFuture = Pin<Box<dyn Future<Output = ApiResult<Output>> + Send>>;
+type Invoke = Box<dyn Fn(Call, Input) -> OperationFuture + Send + Sync>;
+
+/// The undecoded input of one call.
+enum Input {
+    Json(InputText),
+    Fields(Fields),
+}
+
+/// Input text and whatever must be released once it has been decoded.
+struct InputText {
+    text: Box<dyn AsRef<str> + Send>,
+}
+
+impl InputText {
+    fn new(text: impl AsRef<str> + Send + 'static) -> Self {
+        Self {
+            text: Box::new(text),
+        }
+    }
+}
+
+struct Registration {
+    definition: Definition,
+    invoke: Invoke,
+    input_schema: fn() -> Option<Value>,
+    output_schema: fn() -> Value,
+}
+
+impl Registration {
+    fn new<T, I, O, F, Fut>(operation: Operation<T>, function: F) -> Self
+    where
+        T: exposure::Exposure,
+        I: OperationInput,
+        O: Serialize + JsonSchema + Send + 'static,
+        F: Fn(Call, I) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = ApiResult<O>> + Send + 'static,
+    {
+        let fields = T::fields::<I>();
+        Self {
+            definition: operation.definition,
+            // Decoding finishes, and frees the raw text, before the function
+            // starts. It stays out of the future so every call state is small.
+            invoke: Box::new(move |call, input| {
+                let decoded = match input {
+                    Input::Json(text) => I::decode((*text.text).as_ref()),
+                    Input::Fields(input) => match fields {
+                        Some(decode) => decode(input),
+                        None => Err(serde::de::Error::custom("operation has no HTTP input")),
+                    },
+                };
+                let ready = decoded.map_err(invalid_input).and_then(|input| {
+                    input.check()?;
+                    Ok(input)
+                });
+                match ready {
+                    Ok(input) => {
+                        let running = function(call, input);
+                        Box::pin(async move { running.await.map(Output::new) })
+                    }
+                    Err(error) => Box::pin(std::future::ready(Err(error))),
+                }
+            }),
+            input_schema: I::schema,
+            output_schema: crate::response_schema::<O>,
+        }
+    }
+}
+
+type Observer = Arc<dyn Fn(&OperationEvent<'_>) + Send + Sync>;
+type Presenter = Arc<dyn Fn(ApiError) -> ApiError + Send + Sync>;
+
+/// The operations of one application, installed with `Api::operations`.
+#[derive(Default)]
+pub struct Operations {
+    registrations: Vec<Registration>,
+    fallback: Option<Registration>,
+    observer: Option<Observer>,
+    presenter: Option<Presenter>,
+}
+
+impl Operations {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Register `async fn(Call, Input) -> ApiResult<Output>`.
+    pub fn add<T, I, O, F, Fut>(mut self, operation: Operation<T>, function: F) -> Self
+    where
+        T: exposure::Exposure,
+        I: OperationInput,
+        O: Serialize + JsonSchema + Send + 'static,
+        F: Fn(Call, I) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = ApiResult<O>> + Send + 'static,
+    {
+        self.registrations
+            .push(Registration::new(operation, function));
+        self
+    }
+
+    /// Serve every name that is not registered, under the access, deadline and
+    /// limits of `operation`; its own name labels metrics. The requested name
+    /// is [`Call::name`]. Take and return [`RawJson`] to pass documents along
+    /// untouched, for example while moving from another server step by step.
+    pub fn fallback<I, O, F, Fut>(mut self, operation: Operation, function: F) -> Self
+    where
+        I: OperationInput,
+        O: Serialize + JsonSchema + Send + 'static,
+        F: Fn(Call, I) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = ApiResult<O>> + Send + 'static,
+    {
+        self.fallback = Some(Registration::new(operation, function));
+        self
+    }
+
+    /// See every finished call once: name, time, outcome and the original
+    /// error with its private cause. Runs on the calling task, so hand slow
+    /// work to a queue. Without an observer no clock is read.
+    pub fn observe(
+        mut self,
+        observer: impl Fn(&OperationEvent<'_>) + Send + Sync + 'static,
+    ) -> Self {
+        self.observer = Some(Arc::new(observer));
+        self
+    }
+
+    /// Decide what callers see of an error, after the observer saw the
+    /// original. Without this, status, code, detail and data are sent as they
+    /// are and the private cause never is.
+    pub fn present_errors(
+        mut self,
+        present: impl Fn(ApiError) -> ApiError + Send + Sync + 'static,
+    ) -> Self {
+        self.presenter = Some(Arc::new(present));
+        self
+    }
+
+    fn all(&self) -> impl Iterator<Item = &Registration> {
+        self.registrations.iter().chain(&self.fallback)
+    }
+
+    pub(crate) fn http_routes(
+        &mut self,
+    ) -> impl Iterator<Item = Result<(usize, crate::Endpoint, crate::RoutePolicy), String>> + '_
+    {
+        self.registrations
+            .iter_mut()
+            .enumerate()
+            .filter_map(|(index, registration)| {
+                let route = registration.definition.http.take()?;
+                Some(
+                    endpoint(registration, route)
+                        .map(|(endpoint, policy)| (index, endpoint, policy)),
+                )
+            })
+    }
+
+    pub(crate) fn contracts(&self, config: &Config) -> Vec<OperationContract> {
+        self.registrations
+            .iter()
+            .map(|registration| {
+                let definition = &registration.definition;
+                OperationContract {
+                    name: definition.name.clone(),
+                    summary: definition.summary.clone(),
+                    access: definition.access.clone(),
+                    policy: definition.profile.clone(),
+                    read_only: definition.read_only,
+                    timeout_ms: definition
+                        .limits
+                        .timeout
+                        .unwrap_or(config.request_timeout)
+                        .as_millis() as u64,
+                    input: (registration.input_schema)(),
+                    output: (registration.output_schema)(),
+                }
+            })
+            .collect()
+    }
+
+    pub(crate) fn check(
+        &self,
+        config: &Config,
+        profiles: &HashMap<&str, &PolicyProfile>,
+        verified_identity: bool,
+    ) -> Result<(), AppError> {
+        let mut names = HashSet::new();
+        for registration in self.all() {
+            let definition = &registration.definition;
+            let name = definition.name.as_str();
+            let invalid =
+                |reason: &str| Err(AppError::Invalid(format!("operation {name}: {reason}")));
+            if name.is_empty()
+                || name.len() > MAX_NAME_BYTES
+                || !name.bytes().all(|byte| {
+                    byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b':' | b'/')
+                })
+            {
+                return invalid("names are 1..=128 letters, digits or . _ - : /");
+            }
+            if !names.insert(name) {
+                return invalid("registered twice");
+            }
+            let profile = match &definition.profile {
+                Some(profile) => match profiles.get(profile.as_str()) {
+                    Some(profile) if profile.access == definition.access => Some(*profile),
+                    Some(_) => return invalid("access differs from its policy profile"),
+                    None => return invalid("unknown policy profile"),
+                },
+                None => None,
+            };
+            resolve_limits(config, profile, definition.limits)?;
+            if let Access::Permission(permission) = &definition.access {
+                if Permission::new(permission.clone()).is_err() {
+                    return invalid("invalid permission");
+                }
+            }
+            if definition.access != Access::Public && !verified_identity {
+                return invalid("protected operations require a verified authenticator");
+            }
+            if let Some(policy) = &definition.authorization {
+                if definition.access == Access::Public {
+                    return invalid("an authorization policy requires protected access");
+                }
+                if policy.requires_resource() {
+                    return invalid("resource rules need the function to load the resource");
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn prepare(
+        self,
+        config: &Config,
+        profiles: &HashMap<String, (PolicyProfile, Arc<Semaphore>)>,
+        control: &RequestControl,
+        metrics: Option<&Metrics>,
+    ) -> Result<Runtime, AppError> {
+        let prepare = |registration: Registration| {
+            let definition = registration.definition;
+            let profile = definition.profile.as_ref().map(|name| &profiles[name]);
+            let limits = resolve_limits(
+                config,
+                profile.map(|(profile, _)| profile),
+                definition.limits,
+            )?;
+            let metrics = metrics
+                .map(|metrics| {
+                    metrics.operation(OperationKind::Inbound, &format!("op {}", definition.name))
+                })
+                .transpose()
+                .map_err(|error| AppError::Invalid(format!("operation metrics: {error}")))?;
+            Ok::<_, AppError>(Arc::new(OperationInfo {
+                name: definition.name.into(),
+                access: definition.access,
+                read_only: definition.read_only,
+                authorization: definition.authorization,
+                limits,
+                budget: RequestBudget::new(
+                    control.permits.clone(),
+                    profile.map(|(_, permits)| permits.clone()),
+                    limits.endpoint_concurrency,
+                ),
+                invoke: registration.invoke,
+                metrics,
+            }))
+        };
+        let list = self
+            .registrations
+            .into_iter()
+            .map(prepare)
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Runtime {
+            by_name: list
+                .iter()
+                .enumerate()
+                .map(|(index, operation)| (operation.name.clone(), index))
+                .collect(),
+            list,
+            fallback: self.fallback.map(prepare).transpose()?,
+            observer: self.observer,
+            presenter: self.presenter,
+            control: control.clone(),
+        })
+    }
+}
+
+/// The public contract of one operation, from the same registration the
+/// runtime dispatches. Schemas are generated when this is read.
+#[derive(Clone, Debug, Serialize)]
+pub struct OperationContract {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    pub access: Access,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub policy: Option<String>,
+    pub read_only: bool,
+    pub timeout_ms: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub input: Option<Value>,
+    pub output: Value,
+}
+
+/// A registered operation as connection rules and observers see it.
+pub struct OperationInfo {
+    name: Arc<str>,
+    access: Access,
+    read_only: bool,
+    authorization: Option<AuthorizationPolicy>,
+    limits: ResolvedLimits,
+    budget: RequestBudget,
+    invoke: Invoke,
+    metrics: Option<OperationMetrics>,
+}
+
+impl OperationInfo {
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+    pub fn access(&self) -> &Access {
+        &self.access
+    }
+    /// As declared by [`Operation::read_only`].
+    pub fn read_only(&self) -> bool {
+        self.read_only
+    }
+
+    fn authorize(&self, principal: Option<&PrincipalContext>) -> ApiResult<()> {
+        if self.access == Access::Public {
+            return Ok(());
+        }
+        let principal = principal.ok_or(crate::auth::AuthorizationError::Unauthenticated)?;
+        principal
+            .check_validity()
+            .map_err(|_| crate::auth::AuthorizationError::Expired)?;
+        if matches!(&self.access, Access::Permission(permission) if !principal.has_permission(permission))
+        {
+            return Err(crate::auth::AuthorizationError::MissingPermission.into());
+        }
+        if let Some(policy) = &self.authorization {
+            policy.authorize(principal, None)?;
+        }
+        Ok(())
+    }
+}
+
+/// The context of one call. Cloning is cheap, and a clone may move to another
+/// thread or task.
+#[derive(Clone)]
+pub struct Call(Arc<CallContext>);
+
+struct CallContext {
+    state: AppState,
+    operation: Arc<OperationInfo>,
+    // Only a fallback serves a name other than its own.
+    requested: Option<Box<str>>,
+    principal: Option<PrincipalContext>,
+    context: OperationContext,
+}
+
+impl Call {
+    /// The name the caller used.
+    pub fn name(&self) -> &str {
+        self.0
+            .requested
+            .as_deref()
+            .unwrap_or(&self.0.operation.name)
+    }
+
+    pub fn state(&self) -> &AppState {
+        &self.0.state
+    }
+
+    /// A typed resource this operation needs; see [`AppState::require`].
+    pub fn require<R: Send + Sync + 'static>(
+        &self,
+        key: &apikit_core::ResourceKey<R>,
+    ) -> ApiResult<Arc<R>> {
+        self.0.state.require(key)
+    }
+
+    /// The verified caller. Always present when access is not public.
+    pub fn principal(&self) -> Option<&PrincipalContext> {
+        self.0.principal.as_ref()
+    }
+
+    pub fn tenant(&self) -> Option<&TenantId> {
+        self.principal()?.tenant()
+    }
+
+    /// Deadline, cancellation and trace context, for adapters that take them
+    /// and for work that outlives a dropped future.
+    pub fn context(&self) -> &OperationContext {
+        &self.0.context
+    }
+
+    /// Ask again whether this call may still act: not cancelled, in time and
+    /// still authorized. Call it right before an effect that cannot be undone.
+    pub fn check(&self) -> ApiResult<()> {
+        self.0.context.check()?;
+        self.0.operation.authorize(self.principal())
+    }
+}
+
+/// One finished call, as given to [`Operations::observe`].
+pub struct OperationEvent<'a> {
+    name: &'a str,
+    operation: Option<&'a OperationInfo>,
+    principal: Option<&'a PrincipalContext>,
+    elapsed: Duration,
+    outcome: OperationOutcome,
+    error: Option<&'a ApiError>,
+}
+
+impl OperationEvent<'_> {
+    /// The requested name. When [`Self::operation`] is `None` or a fallback it
+    /// is caller-supplied text: do not use it as an unbounded metric label.
+    pub fn name(&self) -> &str {
+        self.name
+    }
+    /// `None` when nothing serves the requested name.
+    pub fn operation(&self) -> Option<&OperationInfo> {
+        self.operation
+    }
+    pub fn principal(&self) -> Option<&PrincipalContext> {
+        self.principal
+    }
+    pub fn elapsed(&self) -> Duration {
+        self.elapsed
+    }
+    /// `ServerError` is the application's fault; a wrong input, a refused
+    /// caller or a missing object is `ClientError`; a full limit `Rejected`.
+    pub fn outcome(&self) -> OperationOutcome {
+        self.outcome
+    }
+    /// The error before [`Operations::present_errors`], with its cause.
+    pub fn error(&self) -> Option<&ApiError> {
+        self.error
+    }
+}
+
+fn outcome(error: Option<&ApiError>) -> OperationOutcome {
+    let Some(error) = error else {
+        return OperationOutcome::Success;
+    };
+    match error.code() {
+        "request_cancelled" => OperationOutcome::Cancelled,
+        code if code.ends_with("deadline_exceeded") => OperationOutcome::Deadline,
+        code if code.ends_with("capacity_exceeded") => OperationOutcome::Rejected,
+        _ if error.status().is_server_error() => OperationOutcome::ServerError,
+        _ => OperationOutcome::ClientError,
+    }
+}
+
+// Reports exactly once, also when the call future is dropped midway.
+struct Watch {
+    call: Call,
+    observer: Option<(Observer, Instant)>,
+    metrics: Option<OperationObservation>,
+}
+
+impl Watch {
+    fn start(runtime: &Runtime, call: &Call) -> Option<Self> {
+        let metrics = call.0.operation.metrics.as_ref();
+        if runtime.observer.is_none() && metrics.is_none() {
+            return None;
+        }
+        Some(Self {
+            call: call.clone(),
+            observer: runtime
+                .observer
+                .clone()
+                .map(|observer| (observer, Instant::now())),
+            metrics: metrics.map(OperationMetrics::start),
+        })
+    }
+
+    fn report(&mut self, outcome: OperationOutcome, error: Option<&ApiError>) {
+        if let Some(metrics) = self.metrics.take() {
+            metrics.finish(outcome);
+        }
+        if let Some((observer, started)) = self.observer.take() {
+            notify(
+                &observer,
+                &OperationEvent {
+                    name: self.call.name(),
+                    operation: Some(&self.call.0.operation),
+                    principal: self.call.principal(),
+                    elapsed: started.elapsed(),
+                    outcome,
+                    error,
+                },
+            );
+        }
+    }
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        if self.metrics.is_some() || self.observer.is_some() {
+            let late = Instant::now() >= self.call.0.context.deadline();
+            self.report(
+                if late {
+                    OperationOutcome::Deadline
+                } else {
+                    OperationOutcome::Cancelled
+                },
+                None,
+            );
+        }
+    }
+}
+
+// A broken observer must not change the reply or stop the connection.
+fn notify(observer: &Observer, event: &OperationEvent<'_>) {
+    if std::panic::catch_unwind(AssertUnwindSafe(|| observer(event))).is_err() {
+        tracing::error!("operation_observer_panicked");
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("operation panicked: {0}")]
+struct Panicked(String);
+
+fn panicked(payload: Box<dyn std::any::Any + Send>) -> ApiError {
+    let message = payload
+        .downcast_ref::<&str>()
+        .map(|message| (*message).to_owned())
+        .or_else(|| payload.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "non-text payload".into());
+    ApiError::unexpected(Panicked(message))
+}
+
+/// Operations bound to one running application.
+pub(crate) struct Runtime {
+    by_name: HashMap<Arc<str>, usize>,
+    list: Vec<Arc<OperationInfo>>,
+    fallback: Option<Arc<OperationInfo>>,
+    observer: Option<Observer>,
+    presenter: Option<Presenter>,
+    control: RequestControl,
+}
+
+impl Runtime {
+    fn find(&self, name: &str) -> ApiResult<&Arc<OperationInfo>> {
+        self.by_name
+            .get(name)
+            .map(|index| &self.list[*index])
+            .or(self
+                .fallback
+                .as_ref()
+                .filter(|_| !name.is_empty() && name.len() <= MAX_NAME_BYTES))
+            .ok_or_else(|| {
+                ApiError::new(
+                    StatusCode::NOT_FOUND,
+                    "operation_not_found",
+                    "No operation has this name.",
+                )
+            })
+    }
+
+    fn call(
+        &self,
+        state: AppState,
+        operation: &Arc<OperationInfo>,
+        name: &str,
+        principal: Option<PrincipalContext>,
+        context: OperationContext,
+    ) -> Call {
+        Call(Arc::new(CallContext {
+            state,
+            requested: (name != &*operation.name).then(|| name.into()),
+            operation: operation.clone(),
+            principal,
+            context,
+        }))
+    }
+
+    // Decode, validate and run. Every panic between admission and the last
+    // byte of the reply becomes the ordinary internal error.
+    async fn execute(&self, call: Call, input: Input) -> ApiResult<Output> {
+        guarded(async move { (call.0.operation.clone().invoke)(call, input).await }).await
+    }
+
+    /// The same, for transports that do not already enforce the deadline.
+    async fn execute_within(&self, call: Call, input: Input) -> ApiResult<Output> {
+        let running = call.clone();
+        match running.0.context.run(self.execute(call, input)).await {
+            Ok(result) => result,
+            Err(apikit_core::OperationError::Cancelled) => {
+                Err(apikit_core::OperationError::Cancelled.into())
+            }
+            Err(apikit_core::OperationError::Deadline) => {
+                Err(running.0.operation.limits.deadline_scope.deadline_error())
+            }
+        }
+    }
+
+    fn admit(&self, operation: &OperationInfo) -> ApiResult<CallLease> {
+        self.control.admit_call(&operation.budget)
+    }
+
+    fn present(&self, error: ApiError) -> ApiError {
+        match &self.presenter {
+            Some(present) => std::panic::catch_unwind(AssertUnwindSafe(|| present(error)))
+                .unwrap_or_else(|_| {
+                    tracing::error!("operation_error_presenter_panicked");
+                    ApiError::internal()
+                }),
+            None => error,
+        }
+    }
+
+    // A call refused before it had a context is still one finished call.
+    fn refuse(
+        &self,
+        name: &str,
+        operation: Option<&OperationInfo>,
+        principal: Option<&PrincipalContext>,
+        error: ApiError,
+    ) -> ApiError {
+        let outcome = outcome(Some(&error));
+        if let Some(metrics) = operation.and_then(|operation| operation.metrics.as_ref()) {
+            metrics.start().finish(outcome);
+        }
+        if let Some(observer) = &self.observer {
+            notify(
+                observer,
+                &OperationEvent {
+                    name,
+                    operation,
+                    principal,
+                    elapsed: Duration::ZERO,
+                    outcome,
+                    error: Some(&error),
+                },
+            );
+        }
+        self.present(error)
+    }
+}
+
+async fn guarded<T>(work: impl Future<Output = ApiResult<T>>) -> ApiResult<T> {
+    AssertUnwindSafe(work)
+        .catch_unwind()
+        .await
+        .unwrap_or_else(|payload| Err(panicked(payload)))
+}
+
+/// Call operations of a running application without a transport: the same
+/// decoding, access rules, limits, deadline and error shape. The principal is
+/// taken as given, so this exercises authorization, not authentication.
+#[derive(Clone)]
+pub struct OperationsHandle {
+    pub(crate) runtime: Arc<Runtime>,
+    pub(crate) state: AppState,
+}
+
+impl OperationsHandle {
+    /// Dropping the returned future cancels the call.
+    pub async fn call<O: DeserializeOwned>(
+        &self,
+        name: &str,
+        principal: Option<PrincipalContext>,
+        input: impl Serialize,
+    ) -> ApiResult<O> {
+        let runtime = &self.runtime;
+        let input = serde_json::to_string(&input).map_err(ApiError::unexpected)?;
+        let refuse = |operation: Option<&OperationInfo>, error| {
+            runtime.refuse(name, operation, principal.as_ref(), error)
+        };
+        let operation = runtime.find(name).map_err(|error| refuse(None, error))?;
+        operation
+            .authorize(principal.as_ref())
+            .map_err(|error| refuse(Some(operation), error))?;
+        let _lease = runtime
+            .admit(operation)
+            .map_err(|error| refuse(Some(operation), error))?;
+        let cancellation = CancellationToken::new();
+        let _cancel_on_drop = cancellation.clone().drop_guard();
+        let context = OperationContext::new(
+            Instant::now() + operation.limits.timeout,
+            cancellation.clone(),
+        );
+        let call = runtime.call(
+            self.state.clone(),
+            operation,
+            name,
+            principal.clone(),
+            context,
+        );
+        let mut watch = Watch::start(runtime, &call);
+        let result = guarded(async {
+            let output = runtime
+                .execute_within(call, Input::Json(InputText::new(input)))
+                .await?;
+            let mut frame = Frame::unbounded();
+            frame.output(&output)?;
+            Ok(frame.into_parts().0)
+        })
+        .await;
+        if let Some(watch) = &mut watch {
+            let error = result.as_ref().err();
+            watch.report(outcome(error), error);
+        }
+        let bytes = result.map_err(|error| runtime.present(error))?;
+        serde_json::from_slice(&bytes).map_err(ApiError::unexpected)
+    }
+}
