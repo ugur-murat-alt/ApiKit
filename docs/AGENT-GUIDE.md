@@ -42,6 +42,11 @@ with this workflow, their own build commands and profile-specific boundaries.
 `new` still selects exactly one explicit profile; optional jobs, transports,
 outbox, storage and plugins are not activated by choosing an unrelated profile.
 
+For actions that answer on a WebSocket or on more than one transport, define
+[typed operations](OPERATIONS.md) and call or test them by name. Before a
+release run `preflight --json`: it combines every check and names a remedy and a
+retry for each problem ([guide](CLI-RUNNER.md#before-a-release-preflight)).
+
 ## Managed request data
 
 For a handler or endpoint macro, import `apikit::FromScope` (also in the

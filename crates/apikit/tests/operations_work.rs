@@ -357,7 +357,10 @@ fn most_operations_share_a_default_deadline_below_the_ceiling() {
         .map(|contract| contract.timeout_ms)
         .collect();
     assert_eq!(timeouts, [5_000, 240_000]);
-    assert!(matches!(api(60).check(), Err(AppError::Invalid(_))));
+    assert!(matches!(
+        api(60).check(),
+        Err(AppError::InvalidAt { subject, .. }) if subject.starts_with("operation ")
+    ));
     assert!(Api::new("work")
         .operations(Operations::new().blocking_threads(0))
         .check()

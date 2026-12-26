@@ -1,0 +1,163 @@
+# Typed operations
+
+An operation is one action of the server: a name, an input, a result, an access
+rule and one function. It is written once and then serves
+
+- a WebSocket that answers many calls at the same time,
+- an ordinary managed HTTP endpoint with OpenAPI,
+- calls inside the process,
+- the test runner and the release check, by name,
+- TypeScript types and a small client.
+
+Use it when a server answers requests on a connection (chat, dashboard, market
+data) or when the same action must exist on more than one transport. A plain
+HTTP API needs none of this; `route` and `#[endpoint]` stay the shorter way.
+
+Decisions and rejected alternatives: [ADR 0036](adr/0036-typed-operations.md).
+A complete server: [examples/auction](../examples/auction/src/lib.rs).
+
+```toml
+apikit = { package = "apikit-rs", version = "1.0.0-beta", features = ["operations", "websocket"] }
+apikit-cli = { package = "apikit-rs-cli", version = "1.0.0-beta", features = ["operations", "websocket"] }
+```
+
+## Define and serve
+
+```rust
+#[derive(Deserialize, ApiModel, JsonSchema)]
+struct Bid { lot: String, amount: u64 }
+
+async fn bid(call: Call, bid: Bid) -> ApiResult<Lot> {
+    let lots = call.require(&LOTS)?;
+    // ...
+    Err(ApiError::new(StatusCode::CONFLICT, "bid_too_low", "somebody offers more")
+        .with_data(json!({"price": price})))
+}
+
+let operations = Operations::new().add(
+    Operation::new("lots.bid", Access::Authenticated)
+        .timeout(Duration::from_secs(2))
+        .http(HttpMethod::Post, "/lots/{lot}/bids", 200),   // optional
+    bid,
+);
+
+Api::new("Auction")
+    .operations(operations)
+    .operation_socket(                                       // optional
+        Endpoint::new(HttpMethod::Get, "/live", Access::Authenticated, 101),
+        OperationSocket::new(ConnectionPolicy::default()),
+    )
+```
+
+The function sees no transport. Its future is dropped when the caller cancels,
+disconnects or runs out of time; work that must not stop halfway goes through
+`call.finish(limit, work)`, blocking work through `Operations::add_blocking` or
+`call.blocking(..)`.
+
+`Operation::read_only()` promises that a call changes nothing. The CLI then
+calls it without `--allow-write`.
+
+## Message format
+
+`JsonEnvelope`, the default, sends one JSON object per message:
+
+| Direction | Message |
+|-|-|
+| call | `{"id": 1, "op": "lots.bid", "input": {...}}` |
+| cancel | `{"id": 1, "cancel": true}` |
+| result | `{"id": 1, "result": ...}` |
+| failure | `{"id": 1, "error": {"status": 409, "code": "bid_too_low", "detail": "...", "data": {...}}}` |
+| error of no call | the same `error` without `id` |
+| piece of a long reply | a line `{"id": 1, "part": "more"}` or `"last"`, then raw text; joined, the pieces are the reply |
+
+Replies come in the order the calls finish. A server with existing clients
+keeps its format by implementing `Envelope`.
+
+## Test by name
+
+```sh
+app call lots.list --json                 # in process
+app call lots.list --local --json         # over a real WebSocket
+app test lots.bid --body bid.json --bearer-env TOKEN --allow-write --json
+app test --all --local --allow-write --json
+```
+
+A name stands where `METHOD PATH` would. In a fixture the method is `CALL`:
+
+```rust
+TestFixture::new("bid.too-low", RequestSpec::operation("lots.bid", json!({"lot": "clock", "amount": 1})), 409)
+    .assert_json("/data/price", json!(1000))
+```
+
+```json
+{"id": "bid.too-low", "expected": 409,
+ "request": {"method": "CALL", "path": "lots.bid", "body": {"lot": "clock", "amount": 1},
+             "before": [{"operation": "hello", "input": "me"}]},
+ "checks": {"json": {"/data/price": 1000}}}
+```
+
+- A success has status 200 and the result as its body. A failure has the status
+  of the error and `code`, `detail` and `data` as its body.
+- `before` calls other operations first on the same connection, for example a
+  greeting. Each of them must succeed.
+- Headers are the caller's credentials. In process the application's own
+  authenticator verifies them. With `--local` they belong to the handshake, so
+  a protected socket refuses a call without them even when the operation is
+  public.
+- `test --all` reports an operation without a successful case as missing
+  coverage and does not pass. An operation that also has an HTTP endpoint is
+  covered through that endpoint.
+- `--local` needs a socket with the built-in message format. For another format
+  the case is reported as not run; run it in process, and test the format with
+  a [`RealtimeExchange`](REALTIME.md#executable-example-and-cli-tests).
+
+`discover --section operations --json` lists each name with its access,
+deadline, input and result schemas and the ways to reach it.
+
+## TypeScript
+
+```sh
+app contract typescript --output web/src/api.ts          # write
+app contract typescript --output web/src/api.ts --check  # CI: exit 1 when outdated
+```
+
+No external generator is needed. The file holds a type per model, the
+`Operations` map and, when a socket speaks the built-in format, a client
+without dependencies:
+
+```ts
+const auction = await OperationClient.connect("wss://example.test/live");
+const lot = await auction.call("lots.bid", { lot: "clock", amount: 1500 });
+```
+
+`call` rejects with `OperationError` (`status`, `code`, `data`). An
+`AbortSignal` cancels a call on the server. `--types-only` leaves the client
+out, for an application that has its own. The client does not reconnect: only
+the application knows which calls may be repeated. Browsers cannot set headers
+on a WebSocket, so authenticate them with a cookie, or pass an open socket to
+the constructor.
+
+Integers are `number`; values above 2^53 lose precision in JavaScript, so send
+such identifiers as strings.
+
+The exported OpenAPI document lists the operations of a socket under
+`x-apikit-operations`. `contract snapshot` and `contract breaking` therefore see
+changes that no HTTP endpoint shows.
+
+## Inside another program
+
+The program keeps its own command line, signals and listener. Only `serve()`
+listens for signals.
+
+```rust
+// `server api test --all`, `server api preflight`, ...
+if arguments.peek().is_some_and(|argument| argument == "api") {
+    return apikit_cli::run_with_factory_from(application, suite(), arguments).await.into();
+}
+let running = application().build().await?;
+running.serve_listener_with_shutdown(listener, stop).await?;
+```
+
+`run_with_factory_from` takes the arguments after the program's own; the first
+one stands for the program name. `apikit_cli::run_suite` runs the same cases in
+a Rust test and `apikit_cli::typescript` returns the generated text.

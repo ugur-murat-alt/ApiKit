@@ -23,6 +23,7 @@ jobs = ["apikit/jobs"]
 outbox = ["apikit/outbox"]
 outbox-postgres = ["outbox", "apikit/outbox-postgres"]
 grpc = ["apikit/grpc", "dep:tonic", "dep:tonic-prost", "dep:prost", "dep:prost-types", "dep:futures-util", "hyper/http2"]
+operations = ["apikit/operations"]
 websocket = ["apikit/websocket", "dep:tokio-tungstenite", "dep:futures-util"]
 sse = ["apikit/sse"]
 migrate-sqlite = ["apikit/sqlite", "apikit/sql-migrate"]
@@ -33,7 +34,7 @@ migrate-mysql = ["apikit/mysql", "apikit/sql-migrate"]
 apikit.workspace = true
 clap.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 sha2.workspace = true
 tower.workspace = true
 tokio = { workspace = true, features = ["process", "io-util"] }

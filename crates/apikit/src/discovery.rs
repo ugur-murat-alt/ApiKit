@@ -70,7 +70,15 @@ impl AppError {
                 result.extend(cleanup.diagnostics());
                 result
             }
-            Self::Invalid(message) => vec![configuration_diagnostic(message)],
+            Self::Invalid(message) => vec![configuration_diagnostic(message, false)],
+            // Unlike the message above, both parts are this crate's own words
+            // about a registered name.
+            Self::InvalidAt { subject, reason } => {
+                vec![
+                    configuration_diagnostic(reason, subject.starts_with("operation "))
+                        .subject(format!("{subject}: {reason}")),
+                ]
+            }
             Self::Lifecycle(LifecycleError::InvalidGraph(message)) => {
                 let (code, detail, fix) = if message.starts_with("duplicate resource:") {
                     ("AK_RESOURCE_DUPLICATE", "Resource names must be unique.", "Give each ResourceSpec a unique name and update its dependencies.")
@@ -120,7 +128,9 @@ impl AppError {
     }
 }
 
-fn configuration_diagnostic(message: &str) -> Diagnostic {
+/// `message` may come from an application, so it selects the diagnostic and is
+/// never part of it. `operation` tells that it is about a typed operation.
+fn configuration_diagnostic(message: &str, operation: bool) -> Diagnostic {
     if let Some(code) = message.strip_prefix("plugins: ") {
         return plugin_diagnostic(code);
     }
@@ -175,7 +185,9 @@ fn configuration_diagnostic(message: &str) -> Diagnostic {
             "docs/AUTHENTICATION.md",
             "Make endpoint and profile access agree without weakening the required authorization.",
         )
-    } else if message.starts_with("protected endpoint without authorizer") {
+    } else if message.starts_with("protected endpoint without authorizer")
+        || message.starts_with("protected operations")
+    {
         ("AK_AUTH_PROVIDER", "A protected endpoint has no verifier or authorizer.", "docs/AUTHENTICATION.md", "Install the intended Authenticator or compatible Authorizer; keep the protected Access declaration.")
     } else if message.starts_with("principal policy requires")
         || message.starts_with("resource policy requires")
@@ -196,6 +208,7 @@ fn configuration_diagnostic(message: &str) -> Diagnostic {
     } else if message.contains("schema")
         || message.contains("contract")
         || message.contains("operation")
+        || operation
         || message.contains("deprecation")
         || message.contains("version")
         || message.starts_with("expected success")

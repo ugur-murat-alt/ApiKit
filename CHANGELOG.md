@@ -9,6 +9,15 @@
   at once, answers in the order they finish, cancellation per call, bounded
   memory per connection, long replies in parts, a replaceable message format
   (`Envelope`) and a rule per connection (`OperationSocket::session`).
+- CLI support for operations (`operations` feature of the CLI): `call NAME` and
+  `test NAME`, `CALL` cases in process and over a real WebSocket, operations
+  without a case as missing coverage, a `discover` section, and `contract
+  typescript`, which writes types and a client without an external generator.
+- CLI `preflight` (ADR 0037): every release check with one verdict, a remedy for
+  each problem, and `--fix` for generated files only.
+- `contract snapshot` and `contract breaking` cover the operations of a socket.
+- `AppError::InvalidAt` names the route or operation of an invalid registration;
+  diagnostics carry it as their subject.
 - `Call::finish` completes begun work without its caller, bounded and awaited by
   shutdown. `Operations::add_blocking` and `Call::blocking` run blocking
   functions on bounded threads; both keep the call's concurrency permits until

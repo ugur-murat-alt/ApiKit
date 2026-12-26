@@ -52,6 +52,18 @@ pointers; external references, identifier scopes and dynamic references are
 rejected before tool invocation, conservatively including extension data. This
 does not replace the external tool's OpenAPI/schema validation.
 
+Operations of a WebSocket ([OPERATIONS](OPERATIONS.md)) are part of the snapshot
+under `x-apikit-operations`. For the comparison each one is presented to oasdiff
+as a POST below `/x-apikit-operations/`, so a removed operation or a changed
+input is a finding like any other.
+
+## TypeScript for typed operations
+
+`contract typescript --output FILE` writes the types of the registered
+operations and a client for their WebSocket, without an external tool.
+`--check` compares only and exits 1 when the file is outdated; `--types-only`
+leaves the client out. See [OPERATIONS](OPERATIONS.md#typescript).
+
 ## Rust and TypeScript SDKs
 
 **OpenAPI Generator 7.20.0** supplies `rust` (async reqwest) and

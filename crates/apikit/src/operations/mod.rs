@@ -415,17 +415,21 @@ impl Operations {
 
     pub(crate) fn http_routes(
         &mut self,
-    ) -> impl Iterator<Item = Result<(usize, crate::Endpoint, crate::RoutePolicy), String>> + '_
+    ) -> impl Iterator<Item = Result<(usize, String, crate::Endpoint, crate::RoutePolicy), String>> + '_
     {
         self.registrations
             .iter_mut()
             .enumerate()
             .filter_map(|(index, registration)| {
                 let route = registration.definition.http.take()?;
-                Some(
-                    endpoint(registration, route)
-                        .map(|(endpoint, policy)| (index, endpoint, policy)),
-                )
+                Some(endpoint(registration, route).map(|(endpoint, policy)| {
+                    (
+                        index,
+                        registration.definition.name.clone(),
+                        endpoint,
+                        policy,
+                    )
+                }))
             })
     }
 
@@ -453,6 +457,7 @@ impl Operations {
                         .as_millis() as u64,
                     input: (registration.input_schema)(),
                     output: (registration.output_schema)(),
+                    transports: Vec::new(),
                 }
             })
             .collect()
@@ -476,8 +481,12 @@ impl Operations {
         for registration in self.all() {
             let definition = &registration.definition;
             let name = definition.name.as_str();
-            let invalid =
-                |reason: &str| Err(AppError::Invalid(format!("operation {name}: {reason}")));
+            let invalid = |reason: &str| {
+                Err(AppError::InvalidAt {
+                    subject: format!("operation {name}"),
+                    reason: reason.into(),
+                })
+            };
             if name.is_empty()
                 || name.len() > MAX_NAME_BYTES
                 || !name.bytes().all(|byte| {
@@ -497,7 +506,8 @@ impl Operations {
                 },
                 None => None,
             };
-            resolve_limits(config, profile, definition.limits)?;
+            resolve_limits(config, profile, definition.limits)
+                .map_err(|error| error.at(format!("operation {name}")))?;
             if let Access::Permission(permission) = &definition.access {
                 if Permission::new(permission.clone()).is_err() {
                     return invalid("invalid permission");
@@ -592,6 +602,25 @@ pub struct OperationContract {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub input: Option<Value>,
     pub output: Value,
+    /// Where callers outside this process reach it; empty when nowhere.
+    pub transports: Vec<OperationTransport>,
+}
+
+/// One way callers outside the process reach an operation.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum OperationTransport {
+    Http {
+        method: HttpMethod,
+        path: String,
+        success: u16,
+    },
+    WebSocket {
+        path: String,
+        /// `json` for the built-in message format, `custom` for the
+        /// application's own.
+        format: &'static str,
+    },
 }
 
 /// A registered operation as connection rules and observers see it.

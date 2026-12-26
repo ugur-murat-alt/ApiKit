@@ -76,6 +76,7 @@ pub struct OperationSocket {
     pub(crate) handshake: RoutePolicy,
     long_replies: Option<(usize, usize)>,
     envelope: Arc<dyn Envelope>,
+    pub(crate) format: &'static str,
     session: Option<(Open, Rule)>,
 }
 
@@ -86,6 +87,7 @@ impl OperationSocket {
             handshake: RoutePolicy::default(),
             long_replies: None,
             envelope: Arc::new(JsonEnvelope),
+            format: "json",
             session: None,
         }
     }
@@ -108,6 +110,7 @@ impl OperationSocket {
     /// Speak another message format than [`JsonEnvelope`].
     pub fn envelope(mut self, envelope: impl Envelope) -> Self {
         self.envelope = Arc::new(envelope);
+        self.format = "custom";
         self
     }
 

@@ -335,11 +335,90 @@ where
     run_with_api_services_detailed(factory(), Some(&factory), suite, options, &services).await
 }
 
+/// Everything a request can address: managed endpoints and operations by name.
+pub(crate) struct Catalog {
+    pub http: Vec<Endpoint>,
+    /// Each operation as a contract with its name as the path. GET stands for
+    /// a read-only operation, POST for any other.
+    pub operations: Vec<Endpoint>,
+    /// Positions of the operations no endpoint covers.
+    uncovered: Vec<usize>,
+    pub socket: Option<String>,
+}
+
+pub(crate) fn catalog(api: &Api) -> Catalog {
+    #[allow(unused_mut)]
+    let mut catalog = Catalog {
+        http: api.endpoints(),
+        operations: Vec::new(),
+        uncovered: Vec::new(),
+        socket: None,
+    };
+    #[cfg(feature = "operations")]
+    for (index, operation) in api.operation_contracts().into_iter().enumerate() {
+        use apikit::{operations::OperationTransport, Contract, HttpMethod};
+        let mut over_http = false;
+        for transport in operation.transports {
+            match transport {
+                OperationTransport::Http { .. } => over_http = true,
+                OperationTransport::WebSocket {
+                    path,
+                    format: "json",
+                } => {
+                    catalog.socket.get_or_insert(path);
+                }
+                OperationTransport::WebSocket { .. } => {}
+            }
+        }
+        if !over_http {
+            catalog.uncovered.push(index);
+        }
+        let mut contract = Contract::default().response_json(operation.output);
+        contract.request_schema = operation.input;
+        catalog.operations.push(
+            Endpoint::new(
+                if operation.read_only {
+                    HttpMethod::Get
+                } else {
+                    HttpMethod::Post
+                },
+                operation.name,
+                operation.access,
+                200,
+            )
+            .contract(contract),
+        );
+    }
+    catalog
+}
+
+impl Catalog {
+    /// Tell a prepared call what the registration knows about it.
+    pub(crate) fn bind(&self, request: &mut PreparedRequest) {
+        if let Some(call) = &mut request.call {
+            call.socket = self.socket.clone();
+            call.protected = call.calls.iter().any(|call| {
+                self.operations
+                    .iter()
+                    .find(|operation| operation.path == call.operation)
+                    .is_none_or(|operation| operation.access != Access::Public)
+            });
+        }
+    }
+}
+
 pub(crate) fn find_endpoint<'a>(
-    endpoints: &'a [Endpoint],
+    catalog: &'a Catalog,
     method: &str,
     path: &str,
 ) -> Option<&'a Endpoint> {
+    if method == inputs::CALL {
+        return catalog
+            .operations
+            .iter()
+            .find(|operation| operation.path == path);
+    }
+    let endpoints = &catalog.http;
     // Axum's built-in static health routes outrank any user capture route.
     // They have no Endpoint contract and cannot satisfy its fixture coverage.
     let uri = apikit::origin_uri(path)?;
@@ -371,12 +450,12 @@ pub(crate) fn inventory(
     include_smoke: bool,
 ) -> Result<TestSuite, RunnerError> {
     suite.validate()?;
-    let endpoints = api.endpoints();
+    let endpoints = catalog(api);
     check_suite_credentials(&endpoints, &suite)?;
     if !include_smoke {
         return Ok(suite);
     }
-    for (index, endpoint) in endpoints.iter().enumerate() {
+    for (index, endpoint) in endpoints.http.iter().enumerate() {
         // A negative-only fixture does not silently satisfy positive coverage.
         let covered = suite.cases.iter().any(|case| {
             case.expected == endpoint.success
@@ -412,11 +491,45 @@ pub(crate) fn inventory(
         // Generated cases do not have a proven dependency map.
         suite.dependency_map_complete = false;
     }
+    // An operation that is also an endpoint is covered, or missing, there.
+    for index in &endpoints.uncovered {
+        let operation = &endpoints.operations[*index];
+        if suite.cases.iter().any(|case| {
+            case.request.is_operation()
+                && case.request.path == operation.path
+                && case.expected == operation.success
+        }) {
+            continue;
+        }
+        let mut case = TestFixture::new(
+            format!("smoke.CALL.{}", index + 1),
+            RequestSpec::new(inputs::CALL, &operation.path),
+            operation.success,
+        );
+        if !operation.read_only()
+            || operation.access != Access::Public
+            || operation.contract.request_schema.is_some()
+        {
+            case.skip = Some("no positive case calls this operation".into());
+        }
+        suite.cases.push(case);
+        suite.dependency_map_complete = false;
+    }
     suite.validate()?;
     Ok(suite)
 }
 
-pub(crate) fn request_read_only(endpoints: &[Endpoint], request: &RequestSpec) -> bool {
+pub(crate) fn request_read_only(endpoints: &Catalog, request: &RequestSpec) -> bool {
+    if request.is_operation() {
+        return request
+            .before
+            .iter()
+            .map(|call| &call.operation)
+            .chain([&request.path])
+            .all(|name| {
+                find_endpoint(endpoints, inputs::CALL, name).is_some_and(Endpoint::read_only)
+            });
+    }
     request.read_only()
         && find_endpoint(endpoints, &request.method, &request.path)
             .is_none_or(|endpoint| !endpoint.contract.protocol_transition)
@@ -425,7 +538,7 @@ pub(crate) fn request_read_only(endpoints: &[Endpoint], request: &RequestSpec) -
 /// Contract-selected CSRF headers are credentials even when an application
 /// chooses an unusual name that the generic redaction heuristics do not know.
 pub(crate) fn check_contract_credentials(
-    endpoints: &[Endpoint],
+    endpoints: &Catalog,
     request: &RequestSpec,
 ) -> Result<(), RunnerError> {
     if let Some(header) = find_endpoint(endpoints, &request.method, &request.path)
@@ -443,7 +556,7 @@ pub(crate) fn check_contract_credentials(
 }
 
 pub(crate) fn check_suite_credentials(
-    endpoints: &[Endpoint],
+    endpoints: &Catalog,
     suite: &TestSuite,
 ) -> Result<(), RunnerError> {
     for case in &suite.cases {
@@ -518,7 +631,7 @@ pub(crate) async fn run_with_api_services_detailed(
         ));
     }
     api.check().map_err(|_| RunnerError::configuration())?;
-    let endpoints = api.endpoints();
+    let endpoints = catalog(&api);
     #[cfg(feature = "grpc")]
     let grpc_contracts = api.grpc_contracts();
     #[cfg(feature = "grpc")]
@@ -528,8 +641,8 @@ pub(crate) async fn run_with_api_services_detailed(
     );
     #[cfg(any(feature = "websocket", feature = "sse"))]
     let connections = api.connection_contracts();
-    let expected_inventory =
-        serde_json::to_value(&endpoints).map_err(|_| RunnerError::configuration())?;
+    let expected_inventory = serde_json::to_value((&endpoints.http, &endpoints.operations))
+        .map_err(|_| RunnerError::configuration())?;
     #[cfg(any(feature = "websocket", feature = "sse"))]
     crate::exchange::validate_inventory(&suite, &services.exchanges)?;
     #[cfg(feature = "grpc")]
@@ -537,6 +650,24 @@ pub(crate) async fn run_with_api_services_detailed(
     let suite = inventory(&api, suite, options.include_smoke)?;
     #[cfg(feature = "grpc")]
     let suite = crate::grpc::complete_inventory(&api, suite, services, options.include_smoke)?;
+    let mut suite = suite;
+    // A successful call over the connection exercises its handshake too.
+    if options.local
+        && suite
+            .cases
+            .iter()
+            .any(|case| case.request.is_operation() && case.expected == 200 && case.skip.is_none())
+    {
+        if let Some(index) = endpoints
+            .http
+            .iter()
+            .position(|endpoint| Some(&endpoint.path) == endpoints.socket.as_ref())
+        {
+            let id = format!("smoke.GET.{}", index + 1);
+            suite.cases.retain(|case| case.id != id);
+        }
+    }
+    let suite = suite;
     let inventory_total = suite.cases.len();
     let dependencies = suite
         .cases
@@ -651,6 +782,12 @@ pub(crate) async fn run_with_api_services_detailed(
         if prepared_bytes > MAX_PREPARED_BYTES {
             return Err(RunnerError::usage("prepared fixture byte assertions exceed the 16 MiB suite limit; narrow the selected cases"));
         }
+        let operation = fixture.request.is_operation();
+        if operation && services.live.is_some() {
+            return Err(RunnerError::usage(
+                "operations are called in process or with --local; live targets take HTTP requests",
+            ));
+        }
         let has_steps = !fixture.setup.is_empty() || !fixture.teardown.is_empty();
         if has_steps && (services.live.is_some() || factory.is_none()) {
             return Err(RunnerError::usage("fixture setup/teardown requires a local per-case factory; live and shared modes cannot execute steps"));
@@ -666,8 +803,15 @@ pub(crate) async fn run_with_api_services_detailed(
             .is_some_and(crate::RealtimeExchange::requires_write);
         #[cfg(not(any(feature = "websocket", feature = "sse")))]
         let sends = false;
-        let read_only = fixture.request.read_only() && !protocol_transition && !has_steps && !sends;
+        let harmless = request_read_only(&endpoints, &fixture.request);
+        let read_only = harmless && !has_steps && !sends;
         case.reason = fixture.skip;
+        #[cfg(feature = "operations")]
+        if case.reason.is_none() && operation && options.local && endpoints.socket.is_none() {
+            case.reason = Some(crate::operations::NO_SOCKET.into());
+            case.error_code = Some("operation_socket_unavailable");
+            case.hint = Some("Run this case without --local, or add an operation socket.");
+        }
         #[cfg(feature = "grpc")]
         if case.reason.is_none()
             && grpc_contracts
@@ -714,18 +858,21 @@ pub(crate) async fn run_with_api_services_detailed(
         let request = if case.reason.is_some() {
             None
         } else {
-            Some(
-                fixture
-                    .request
-                    .prepare_with_provider(
-                        api.is_isolated_test(),
-                        options.allow_write,
-                        services.secret_provider.as_ref(),
-                        &credentials,
-                    )
-                    .await
-                    .map_err(RunnerError::usage)?,
-            )
+            // A read-only operation needs no permission to write; its method
+            // alone does not say so.
+            let declared = operation && harmless;
+            let mut request = fixture
+                .request
+                .prepare_with_provider(
+                    declared || api.is_isolated_test(),
+                    declared || options.allow_write,
+                    services.secret_provider.as_ref(),
+                    &credentials,
+                )
+                .await
+                .map_err(RunnerError::usage)?;
+            endpoints.bind(&mut request);
+            Some(request)
         };
         if let Some(request) = &request {
             account_prepared(request, &mut prepared_bytes)?;
@@ -818,7 +965,11 @@ pub(crate) async fn run_with_api_services_detailed(
                 cases.push(plan.case);
                 continue;
             }
-            if serde_json::to_value(case_api.endpoints()).ok().as_ref() != Some(&expected_inventory)
+            let produced = catalog(&case_api);
+            if serde_json::to_value((&produced.http, &produced.operations))
+                .ok()
+                .as_ref()
+                != Some(&expected_inventory)
             {
                 plan.case
                     .runtime_error("application factory changed route contracts between cases");
@@ -1045,6 +1196,19 @@ async fn execute_plan(
     deadline: Duration,
     local_listener: Option<&Arc<tokio::net::TcpListener>>,
 ) {
+    if prepared.call.is_some() {
+        #[cfg(feature = "operations")]
+        {
+            let redactor = prepared.redactor.clone();
+            let result =
+                crate::operations::dispatch(running, prepared, local, deadline, local_listener)
+                    .await;
+            record_response(case, checks, result, &redactor);
+        }
+        #[cfg(not(feature = "operations"))]
+        case.runtime_error("calling operations needs the CLI feature operations");
+        return;
+    }
     let result = if let Some(listener) = local_listener {
         transport::dispatch_local(
             running.router(),
@@ -1136,7 +1300,7 @@ fn account_prepared(prepared: &PreparedRequest, total: &mut usize) -> Result<(),
 
 async fn prepare_steps(
     steps: Vec<FixtureStep>,
-    endpoints: &[Endpoint],
+    endpoints: &Catalog,
     services: &RunnerServices,
     context: &apikit::core::OperationContext,
     total: &mut usize,
@@ -1148,11 +1312,12 @@ async fn prepare_steps(
         let checks = PreparedChecks::for_endpoint(&step.checks, endpoint, step.expected)
             .map_err(RunnerError::usage)?;
         *total = total.saturating_add(checks.byte_assertion_storage());
-        let request = step
+        let mut request = step
             .request
             .prepare_with_provider(true, true, services.secret_provider.as_ref(), context)
             .await
             .map_err(RunnerError::usage)?;
+        endpoints.bind(&mut request);
         account_prepared(&request, total)?;
         plans.push(StepPlan {
             expected: step.expected,

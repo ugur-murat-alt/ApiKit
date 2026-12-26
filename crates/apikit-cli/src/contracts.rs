@@ -22,6 +22,8 @@ pub const OASDIFF_VERSION: &str = "1.42.0";
 pub const GENERATOR_VERSION: &str = "7.20.0";
 const MAX_DOCUMENT: usize = 8 * 1024 * 1024;
 const MAX_TOOL_OUTPUT: usize = 1024 * 1024;
+/// Where the registry lists the operations a connection offers.
+const OPERATIONS: &str = "x-apikit-operations";
 
 #[derive(Args, Debug)]
 pub(crate) struct ContractArgs {
@@ -62,6 +64,21 @@ enum ContractCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Write the TypeScript types of the registered operations, and a client
+    /// when a connection speaks the built-in message format. No external tool.
+    #[cfg(feature = "operations")]
+    Typescript {
+        #[arg(long)]
+        output: PathBuf,
+        /// Read only: a missing or outdated file never passes.
+        #[arg(long)]
+        check: bool,
+        /// Leave the client out.
+        #[arg(long)]
+        types_only: bool,
+        #[arg(long)]
+        json: bool,
+    },
     /// Generate an SDK with pinned OpenAPI Generator into a new directory.
     Sdk {
         #[arg(long, value_enum)]
@@ -84,9 +101,9 @@ enum Language {
 }
 
 #[derive(Debug)]
-struct Failure {
-    exit: u8,
-    kind: &'static str,
+pub(crate) struct Failure {
+    pub exit: u8,
+    pub kind: &'static str,
 }
 
 impl Failure {
@@ -104,6 +121,8 @@ pub(crate) async fn execute(api: Api, args: ContractArgs) -> u8 {
         ContractCommand::Protobuf { json, .. } => (*json, "contract.protobuf"),
         ContractCommand::Snapshot { json, .. } => (*json, "contract.snapshot"),
         ContractCommand::Breaking { json, .. } => (*json, "contract.breaking"),
+        #[cfg(feature = "operations")]
+        ContractCommand::Typescript { json, .. } => (*json, "contract.typescript"),
         ContractCommand::Sdk { json, .. } => (*json, "contract.sdk"),
     };
     let document = match api.openapi() {
@@ -120,6 +139,16 @@ pub(crate) async fn execute(api: Api, args: ContractArgs) -> u8 {
             timeout_ms,
             ..
         } => breaking(&document, &baseline, &tool, timeout_ms).await,
+        #[cfg(feature = "operations")]
+        ContractCommand::Typescript {
+            output,
+            check,
+            types_only,
+            ..
+        } => match crate::typescript(&api, types_only) {
+            Ok(text) => text_artifact(&text, &output, check),
+            Err(error) => return crate::fail(machine, name, error, 2),
+        },
         ContractCommand::Sdk {
             language,
             output,
@@ -315,7 +344,7 @@ fn protobuf_snapshot(sets: &[Vec<u8>], output: &Path, check: bool) -> Result<(u8
     ))
 }
 
-fn sorted(value: &Value) -> Value {
+pub(crate) fn sorted(value: &Value) -> Value {
     match value {
         Value::Object(object) => {
             let ordered: BTreeMap<_, _> =
@@ -327,7 +356,7 @@ fn sorted(value: &Value) -> Value {
     }
 }
 
-fn canonical(document: &Value) -> Result<Vec<u8>, Failure> {
+pub(crate) fn canonical(document: &Value) -> Result<Vec<u8>, Failure> {
     let mut bytes = serde_json::to_vec_pretty(&sorted(document))
         .map_err(|_| Failure::input("invalid_document"))?;
     bytes.push(b'\n');
@@ -337,7 +366,7 @@ fn canonical(document: &Value) -> Result<Vec<u8>, Failure> {
     Ok(bytes)
 }
 
-fn read_document(path: &Path) -> Result<Value, Failure> {
+pub(crate) fn read_document(path: &Path) -> Result<Value, Failure> {
     let file = fs::File::open(path).map_err(|_| Failure::input("snapshot_not_readable"))?;
     if !file
         .metadata()
@@ -408,17 +437,90 @@ fn snapshot(document: &Value, output: &Path, check: bool) -> Result<(u8, Value),
             json!({"mode":"check", "unchanged":unchanged, "bytes":bytes.len()}),
         ));
     }
-    // Overwriting is explicit through this command, but symlinks/directories are
-    // rejected. Write through an owned sibling, then atomically replace on Unix.
+    replace(output, &bytes)?;
+    Ok((0, json!({"mode":"write", "bytes":bytes.len()})))
+}
+
+#[cfg(feature = "operations")]
+fn text_artifact(text: &str, output: &Path, check: bool) -> Result<(u8, Value), Failure> {
+    if check {
+        let previous = read_text(output)?;
+        let unchanged = previous == text;
+        return Ok((
+            u8::from(!unchanged),
+            json!({"mode":"check", "unchanged":unchanged, "bytes":text.len()}),
+        ));
+    }
+    replace(output, text.as_bytes())?;
+    Ok((0, json!({"mode":"write", "bytes":text.len()})))
+}
+
+/// A generated file as committed. A checkout may have changed its line ends.
+pub(crate) fn read_text(path: &Path) -> Result<String, Failure> {
+    let file = fs::File::open(path).map_err(|_| Failure::input("generated_file_not_readable"))?;
+    let mut text = String::new();
+    file.take(MAX_DOCUMENT as u64 + 1)
+        .read_to_string(&mut text)
+        .map_err(|_| Failure::input("generated_file_not_readable"))?;
+    if text.len() > MAX_DOCUMENT {
+        return Err(Failure::input("document_too_large"));
+    }
+    Ok(text.replace("\r\n", "\n"))
+}
+
+/// Overwriting is explicit through the calling command, but symlinks and
+/// directories are rejected. Writes through an owned sibling, then replaces
+/// atomically on Unix.
+pub(crate) fn replace(output: &Path, bytes: &[u8]) -> Result<(), Failure> {
     if fs::symlink_metadata(output).is_ok_and(|meta| !meta.is_file()) {
         return Err(Failure::input("snapshot_target_must_be_a_regular_file"));
     }
     let temporary = Temporary::new(parent(output))?;
     let pending = temporary.path.join("snapshot.json");
-    write_new(&pending, &bytes)?;
-    // Never unlink the old snapshot before the replacement has succeeded.
-    fs::rename(pending, output).map_err(|_| Failure::runtime("snapshot_replace_failed"))?;
-    Ok((0, json!({"mode":"write", "bytes":bytes.len()})))
+    write_new(&pending, bytes)?;
+    // Never unlink the old file before the replacement has succeeded.
+    fs::rename(pending, output).map_err(|_| Failure::runtime("snapshot_replace_failed"))
+}
+
+/// The document as the HTTP-only comparison tool can read it: every operation
+/// of a connection becomes a POST below a reserved path, so removing it or
+/// changing its input or output is judged by the same rules.
+fn comparable(document: &Value) -> Value {
+    let mut document = document.clone();
+    let Some(Value::Object(operations)) = document
+        .as_object_mut()
+        .and_then(|document| document.remove(OPERATIONS))
+    else {
+        return document;
+    };
+    for (name, mut operation) in operations {
+        // Component names allow fewer characters than operation names.
+        let mut safe = String::new();
+        for byte in name.bytes() {
+            if byte.is_ascii_alphanumeric() || b".-".contains(&byte) {
+                safe.push(byte.into());
+            } else {
+                safe.push_str(&format!("_{byte:02x}"));
+            }
+        }
+        let mut item = json!({"responses": {"200": {"description": "OK"}}});
+        for side in ["input", "output"] {
+            let Some(schema) = operation.get_mut(side).map(Value::take) else {
+                continue;
+            };
+            let component = format!("Operation.{safe}.{side}");
+            let to = format!("#/components/schemas/{component}");
+            document["components"]["schemas"][&component] = schema;
+            let content = json!({"application/json": {"schema": {"$ref": to}}});
+            if side == "input" {
+                item["requestBody"] = json!({"required": true, "content": content});
+            } else {
+                item["responses"]["200"]["content"] = content;
+            }
+        }
+        document["paths"][format!("/{OPERATIONS}/{safe}")] = json!({"post": item});
+    }
+    document
 }
 
 fn parent(path: &Path) -> &Path {
@@ -571,7 +673,7 @@ fn validate_version(output: &ToolOutput, expected: &str) -> Result<(), Failure> 
     Ok(())
 }
 
-async fn breaking(
+pub(crate) async fn breaking(
     document: &Value,
     baseline: &Path,
     program: &Path,
@@ -583,8 +685,8 @@ async fn breaking(
     let temporary = Temporary::new(&std::env::temp_dir())?;
     let previous = temporary.path.join("baseline.json");
     let current = temporary.path.join("candidate.json");
-    write_new(&previous, &canonical(&baseline)?)?;
-    write_new(&current, &canonical(document)?)?;
+    write_new(&previous, &canonical(&comparable(&baseline))?)?;
+    write_new(&current, &canonical(&comparable(document))?)?;
     version(program, "--version", OASDIFF_VERSION, deadline).await?;
     let output = tool(
         program,

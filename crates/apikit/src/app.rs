@@ -264,6 +264,9 @@ impl AppTasks {
 pub enum AppError {
     #[error("invalid API configuration: {0}")]
     Invalid(String),
+    /// An invalid registration and the route or operation it belongs to.
+    #[error("invalid API configuration: {subject}: {reason}")]
+    InvalidAt { subject: String, reason: String },
     #[error(transparent)]
     Lifecycle(#[from] LifecycleError),
     #[error(transparent)]
@@ -287,6 +290,16 @@ pub enum AppError {
         initial: Box<AppError>,
         cleanup: Box<AppError>,
     },
+}
+
+impl AppError {
+    /// Name the registration a reason written by this crate belongs to.
+    pub(crate) fn at(self, subject: String) -> Self {
+        match self {
+            Self::Invalid(reason) => Self::InvalidAt { subject, reason },
+            error => error,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -525,9 +538,9 @@ pub struct Api {
     operations: Option<crate::operations::Operations>,
     #[cfg(feature = "operations")]
     operation_error: Option<String>,
-    // Indexes into `routes`, which is append-only.
+    // Operation names by index into `routes`, which is append-only.
     #[cfg(feature = "operations")]
-    operation_routes: HashSet<usize>,
+    operation_routes: HashMap<usize, String>,
     authorizer: Option<Arc<dyn Authorizer>>,
     authenticator: Option<Arc<dyn Authenticator>>,
     authenticator_resource: Option<AuthenticatorResource>,
@@ -574,7 +587,7 @@ impl Api {
             #[cfg(feature = "operations")]
             operation_error: None,
             #[cfg(feature = "operations")]
-            operation_routes: HashSet::new(),
+            operation_routes: HashMap::new(),
             authorizer: None,
             authenticator: None,
             authenticator_resource: None,
@@ -940,9 +953,9 @@ impl Api {
         operations.apply_defaults();
         for route in operations.http_routes().collect::<Vec<_>>() {
             match route {
-                Ok((index, endpoint, policy)) => {
+                Ok((index, name, endpoint, policy)) => {
                     let handler = crate::operations::handler(index, &endpoint);
-                    self.operation_routes.insert(self.routes.len());
+                    self.operation_routes.insert(self.routes.len(), name);
                     self = self.route_with_policy(endpoint, &policy, handler);
                 }
                 Err(error) => {
@@ -1010,10 +1023,37 @@ impl Api {
     /// is started.
     #[cfg(feature = "operations")]
     pub fn operation_contracts(&self) -> Vec<crate::operations::OperationContract> {
-        self.operations
-            .as_ref()
-            .map(|operations| operations.contracts(&self.config))
-            .unwrap_or_default()
+        use crate::operations::OperationTransport;
+        let Some(operations) = &self.operations else {
+            return Vec::new();
+        };
+        let mut contracts = operations.contracts(&self.config);
+        for (index, name) in &self.operation_routes {
+            let endpoint = &self.routes[*index].endpoint;
+            if let Some(contract) = contracts.iter_mut().find(|contract| contract.name == *name) {
+                contract.transports.push(OperationTransport::Http {
+                    method: endpoint.method,
+                    path: endpoint.path.clone(),
+                    success: endpoint.success,
+                });
+            }
+        }
+        #[cfg(feature = "websocket")]
+        for route in &self.routes {
+            let socket = route
+                .connection
+                .as_ref()
+                .and_then(|connection| connection.operations.as_ref());
+            if let Some(socket) = socket {
+                for contract in &mut contracts {
+                    contract.transports.push(OperationTransport::WebSocket {
+                        path: route.endpoint.path.clone(),
+                        format: socket.format,
+                    });
+                }
+            }
+        }
+        contracts
     }
 
     /// Consume upload chunks synchronously without transferring ownership.
@@ -2150,7 +2190,14 @@ impl Api {
         #[cfg(feature = "operations")]
         {
             if let Some(error) = &self.operation_error {
-                return Err(AppError::Invalid(error.clone()));
+                // Written by this crate as "operation NAME: reason".
+                return Err(match error.split_once(": ") {
+                    Some((subject, reason)) => AppError::InvalidAt {
+                        subject: subject.into(),
+                        reason: reason.into(),
+                    },
+                    None => AppError::Invalid(error.clone()),
+                });
             }
             if let Some(operations) = &self.operations {
                 operations.check(&self.config, &profiles, self.has_verified_authentication())?;
@@ -2308,7 +2355,9 @@ impl Api {
             } else {
                 None
             };
-            resolve_limits(&self.config, profile, route.limits)?;
+            let route_name = || format!("{} {}", e.method.as_str(), e.path);
+            resolve_limits(&self.config, profile, route.limits)
+                .map_err(|error| error.at(route_name()))?;
             let shape = route_shape(&e.path)
                 .ok_or_else(|| AppError::Invalid(format!("unsupported route path: {}", e.path)))?;
             if matches!(e.path.as_str(), "/health/live" | "/health/ready") {
@@ -2323,11 +2372,10 @@ impl Api {
                 }
             }
             if !pairs.insert((e.method, &e.path)) {
-                return Err(AppError::Invalid(format!(
-                    "duplicate endpoint: {} {}",
-                    e.method.as_str(),
-                    e.path
-                )));
+                return Err(AppError::InvalidAt {
+                    subject: route_name(),
+                    reason: "duplicate endpoint: the method and path are registered twice".into(),
+                });
             }
             let valid_success = (200..300).contains(&e.success)
                 || (e.contract.redirect && matches!(e.success, 302 | 303));
@@ -2347,10 +2395,10 @@ impl Api {
                 && self.authorizer.is_none()
                 && !self.has_verified_authentication()
             {
-                return Err(AppError::Invalid(format!(
-                    "protected endpoint without authorizer: {}",
-                    e.path
-                )));
+                return Err(AppError::InvalidAt {
+                    subject: route_name(),
+                    reason: "protected endpoint without authorizer".into(),
+                });
             }
             if (e.contract.requires_verified_principal || e.contract.requires_authenticated_context)
                 && (e.access == Access::Public || !self.has_verified_authentication())
@@ -2615,7 +2663,7 @@ impl Api {
                     );
                     #[cfg(feature = "operations")]
                     {
-                        budget.shares_lease = self.operation_routes.contains(&_index);
+                        budget.shares_lease = self.operation_routes.contains_key(&_index);
                     }
                     budget
                 },
@@ -2973,6 +3021,8 @@ impl Api {
             router,
             #[cfg(feature = "operations")]
             operations,
+            #[cfg(feature = "operations")]
+            authenticator: bound_authenticator,
             resources,
             #[cfg(feature = "traffic")]
             traffic: traffic_handles,
@@ -3328,6 +3378,8 @@ pub struct RunningApi {
     router: Router,
     #[cfg(feature = "operations")]
     operations: Option<crate::operations::OperationsHandle>,
+    #[cfg(feature = "operations")]
+    authenticator: Option<Arc<dyn Authenticator>>,
     resources: OwnedResources,
     #[cfg(feature = "traffic")]
     traffic: Arc<crate::traffic::TrafficHandles>,
@@ -3383,10 +3435,32 @@ impl RunningApi {
     pub fn operations(&self) -> Option<&crate::operations::OperationsHandle> {
         self.operations.as_ref()
     }
+    /// Verify the credentials in `headers` with the application's own
+    /// authenticator, as a protected route does, and return the principal an
+    /// in-process operation call takes.
+    #[cfg(feature = "operations")]
+    pub async fn authenticate(
+        &self,
+        headers: &axum::http::HeaderMap,
+        context: &apikit_core::OperationContext,
+    ) -> crate::ApiResult<crate::PrincipalContext> {
+        let authenticator = self
+            .authenticator
+            .as_ref()
+            .ok_or(crate::auth::AuthenticationError::InvalidConfiguration)?;
+        let principal = context
+            .run(authenticator.authenticate(headers, context))
+            .await??;
+        principal
+            .check_validity()
+            .map_err(|_| crate::auth::AuthenticationError::InvalidCredentials)?;
+        Ok(principal)
+    }
+
     pub async fn shutdown(self) -> Result<(), AppError> {
         drop(self.router);
         #[cfg(feature = "operations")]
-        drop(self.operations);
+        drop((self.operations, self.authenticator));
         let failures = self.resources.shutdown().await?;
         if failures.is_empty() {
             Ok(())

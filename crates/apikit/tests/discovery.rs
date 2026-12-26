@@ -183,15 +183,36 @@ fn inventory_rejects_invalid_configuration_without_running_resources() {
         RequestLimits::new().concurrency(0),
         || async { "ok" },
     );
-    assert_eq!(
-        api.inventory().unwrap_err().diagnostics()[0].code,
-        "AK_POLICY_LIMIT"
-    );
+    let diagnostic = &api.inventory().unwrap_err().diagnostics()[0];
+    assert_eq!(diagnostic.code, "AK_POLICY_LIMIT");
+    let subject = diagnostic.subject.as_deref().unwrap();
+    assert!(subject.starts_with("GET /ok: endpoint concurrency"));
     let graph = ResourceGraph::default();
     assert_eq!(
         serde_json::to_value(graph.inventory()).unwrap(),
         Value::Array(vec![])
     );
+}
+
+#[cfg(feature = "operations")]
+#[test]
+fn an_invalid_operation_is_named_with_its_reason() {
+    use apikit_rs::operations::{Operation, Operations};
+    let diagnostic = |operation: Operation| {
+        Api::new("Bad")
+            .operations(Operations::new().add(operation, |_, ()| async { Ok(()) }))
+            .check()
+            .unwrap_err()
+            .diagnostics()
+            .remove(0)
+    };
+    let found = diagnostic(Operation::new("reports.run", Access::Public).concurrency(0));
+    assert_eq!(found.code, "AK_POLICY_LIMIT");
+    let subject = found.subject.unwrap();
+    assert!(subject.starts_with("operation reports.run: endpoint concurrency"));
+    let found = diagnostic(Operation::new("reports.run", Access::Authenticated));
+    assert_eq!(found.code, "AK_AUTH_PROVIDER");
+    assert!(found.subject.unwrap().contains("reports.run"));
 }
 
 #[cfg(feature = "object-storage-s3")]

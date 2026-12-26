@@ -67,10 +67,10 @@ struct MigrationTarget {
 }
 
 #[derive(Debug)]
-struct MigrationError {
-    code: u8,
-    reason: &'static str,
-    message: &'static str,
+pub(crate) struct MigrationError {
+    pub code: u8,
+    pub reason: &'static str,
+    pub message: &'static str,
 }
 
 impl MigrationError {
@@ -211,7 +211,7 @@ pub async fn run(args: MigrationArgs, provider: &dyn SecretProvider) -> u8 {
     code
 }
 
-async fn execute(
+pub(crate) async fn execute(
     args: &MigrationArgs,
     provider: &dyn SecretProvider,
 ) -> Result<Value, MigrationError> {

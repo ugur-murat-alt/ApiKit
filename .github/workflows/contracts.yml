@@ -81,6 +81,24 @@ jobs:
       - name: Exercise unchanged, additive and breaking fixtures with real oasdiff
         if: ${{ !cancelled() && steps.export.outcome == 'success' }}
         run: python3 scripts/contract-tools/check-gate.py --binary target/contract-sdk/quickstart --snapshot target/contract-sdk/contracts/quickstart.openapi.json
+      - name: Exercise every release problem with real oasdiff
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: APIKIT_OASDIFF="$(go env GOPATH)/bin/oasdiff" cargo test --locked -p apikit-auction --features migrations
+      - name: Compile and run the generated operation client
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          AUCTION_KEY: ephemeral-key-for-the-example-server
+        run: |
+          cargo build --locked -p apikit-auction
+          target/debug/auction api contract typescript --output examples/auction/client/auction.ts --check --json
+          target/debug/auction api contract snapshot --output examples/auction/contract/auction.openapi.json --check --json
+          npm ci --prefix tests/sdk/typescript --ignore-scripts --no-audit --no-fund
+          tests/sdk/typescript/node_modules/.bin/tsc --project examples/auction/client/tsconfig.json --typeRoots tests/sdk/typescript/node_modules/@types
+          target/debug/auction 127.0.0.1:18431 &
+          server=$!
+          trap 'kill -TERM "$server"' EXIT
+          timeout 30 bash -c 'until (exec 3<>/dev/tcp/127.0.0.1/18431) 2>/dev/null; do sleep 0.2; done'
+          node examples/auction/client/check.ts http://127.0.0.1:18431
       - name: Build the current generated gRPC registry fixture once
         id: protobuf_build
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}

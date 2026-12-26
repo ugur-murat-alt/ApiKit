@@ -46,6 +46,8 @@ On Windows, use the corresponding `target\debug\quickstart.exe` path and shell q
 | `check --json` | Static application and registered response-check/schema validation; no secret resolution or resource startup |
 | `call METHOD PATH` | Actual status, request ID, duration and bounded/redacted response body; non-2xx exits 1 |
 | `test METHOD PATH` | Inferred success status or explicit `--expect`, plus response assertions; expected 4xx/5xx may pass |
+| `call OPERATION`, `test OPERATION` | The same for a typed operation by name, in process or with `--local` over a real WebSocket; see [OPERATIONS](OPERATIONS.md#test-by-name) |
+| `preflight --json` | Every release check with one verdict; see [below](#before-a-release-preflight) |
 | `trace METHOD PATH` | Actual in-process capture stages; no response body or invented database timings |
 | `doctor --json`, `health --json` | Start, probe once, shut down; unprobed resources are incomplete, not verified healthy |
 | `test --list --json` | Fixture inventory with `executed: false`; listing successfully is not a passing test run |
@@ -61,6 +63,60 @@ The connection retains an application lease until its handler/body future is dro
 In-process mode needs no listening socket. `trace --local` is rejected because remote stage capture is not implemented.
 Absolute request URLs are unsupported. Explicit named live targets are a separate
 transport of the same `test` runner, described below; `call` and `trace` stay local.
+
+## Before a release: preflight
+
+```sh
+app preflight --allow-write           # check everything, change nothing
+app preflight --allow-write --fix     # write the differences shown, check again
+```
+
+`preflight` runs the checks of the other commands, does not stop at the first
+failure and ends with one verdict ([ADR 0037](adr/0037-release-preflight.md)).
+
+| Verdict | Exit | Meaning |
+|-|-|-|
+| `ready` | 0 | Every configured check ran and passed |
+| `not_ready` | 1, or 3 after a process or resource failure | At least one check failed |
+| `partially_verified` | 2 | Nothing failed, but something could not run |
+
+| Check | Uses | Repaired by `--fix` |
+|-|-|-|
+| `source` | Git: the commit and uncommitted changes | no |
+| `application` | `check` | no |
+| `resources` | `doctor` | no |
+| `tests` | `test --all --local` | a case nobody wrote gets an empty one to fill in |
+| `contract` | `contract snapshot --check`, `contract breaking` | the snapshot, unless clients may break |
+| `typescript` | `contract typescript --check` | the generated file |
+| `migrations` | `migrate --status` | no, never applied |
+
+Each problem has `what`, `where`, `fix`, `retry` (arguments for the same program
+that check only this problem) and, when repairable, `diff`.
+
+`apikit.preflight.json` names what belongs to the release. Paths are relative to
+the file; every member except the version is optional:
+
+```json
+{
+  "preflight_version": 1,
+  "fixtures": "tests/cases.json",
+  "contract": {"snapshot": "contracts/api.json", "baseline": "contracts/released.json"},
+  "typescript": {"output": "web/src/api.ts", "types_only": false},
+  "migrations": {"config": "apikit.migrations.json", "targets": ["staging"]},
+  "waived": {"source": "the build image has no Git"}
+}
+```
+
+`baseline` is the contract of the last release: copy the snapshot there when you
+release. Without it the committed snapshot is the baseline. A breaking change
+stops the verdict and prints a digest. When clients are ready for it,
+`--accept-breaking DIGEST` accepts exactly that change; any further change needs
+a new decision. Only `contract` and `source` can be waived, each with a reason
+that every report repeats.
+
+Compatibility needs oasdiff (`--oasdiff PROGRAM` when it is not on `PATH`).
+Without it the contract is `incomplete` and an outdated snapshot is not
+rewritten.
 
 ## Register fixtures and own isolation
 

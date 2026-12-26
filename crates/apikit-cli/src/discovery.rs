@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 #[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum)]
 pub(crate) enum Section {
     Endpoints,
+    Operations,
     Resources,
     Features,
     Policies,
@@ -28,6 +29,7 @@ impl Section {
     fn fields(self) -> &'static [&'static str] {
         match self {
             Self::Endpoints => &["endpoints", "grpc"],
+            Self::Operations => &["operations"],
             Self::Resources => &["resources", "resource_start_order"],
             Self::Features => &["features"],
             Self::Policies => &["policies"],
@@ -95,7 +97,7 @@ pub(crate) fn extend(
     if inventory.invalid_response_checks().is_some() {
         return Err(RunnerError::usage("invalid fixture response checks"));
     }
-    let endpoints = api.endpoints();
+    let endpoints = runner::catalog(api);
     let mut tests = inventory
         .cases
         .iter()
@@ -171,6 +173,7 @@ pub(crate) fn extend(
             {"name": "migrate-mysql", "compiled": cfg!(feature = "migrate-mysql")},
             {"name": "migrate-postgres", "compiled": cfg!(feature = "migrate-postgres")},
             {"name": "migrate-sqlite", "compiled": cfg!(feature = "migrate-sqlite")},
+            {"name": "operations", "compiled": cfg!(feature = "operations")},
             {"name": "websocket", "compiled": cfg!(feature = "websocket")},
             {"name": "byte-streams", "compiled": cfg!(feature = "byte-streams")},
             {"name": "sse", "compiled": cfg!(feature = "sse")},
@@ -204,6 +207,7 @@ fn guides() -> Value {
         {"capability": "sql_fixtures", "guide": "docs/SQL-FIXTURES.md", "related_facade_features": ["postgres", "sqlite"], "related_cli_features": []},
         {"capability": "traffic", "guide": "docs/TRAFFIC.md", "related_facade_features": ["rate-limit", "idempotency", "http-cache"], "related_cli_features": []},
         {"capability": "observability_audit_outbound", "guide": "docs/OBSERVABILITY-OUTBOUND.md", "related_facade_features": ["prometheus", "opentelemetry", "http-client"], "related_cli_features": []},
+        {"capability": "typed_operations", "guide": "docs/OPERATIONS.md", "related_facade_features": ["operations", "websocket"], "related_cli_features": ["operations", "websocket"]},
         {"capability": "realtime", "guide": "docs/REALTIME.md", "related_facade_features": ["websocket", "sse"], "related_cli_features": ["websocket", "sse"]},
         {"capability": "byte-streams", "guide": "docs/E2-BYTE-TOOLING.md", "related_facade_features": ["byte-streams", "websocket"], "related_cli_features": ["byte-streams", "websocket"]},
         {"capability": "grpc", "guide": "docs/GRPC.md", "related_facade_features": ["grpc"], "related_cli_features": ["grpc"]},
@@ -217,10 +221,11 @@ fn guides() -> Value {
 
 pub(crate) fn human(document: &Value) -> String {
     format!(
-        "{} — static inventory v{}\n{} endpoints, {} resources, {} schemas, {} test cases\n{} plugins, events configured: {}, {} webhook declarations\nCompiled features: {}\nTests: {}, isolation attested: {} (no tests executed)\nUse discover --json for complete contracts; check --json before execution.\nGuide: docs/AGENT-GUIDE.md",
+        "{} — static inventory v{}\n{} endpoints, {} operations, {} resources, {} schemas, {} test cases\n{} plugins, events configured: {}, {} webhook declarations\nCompiled features: {}\nTests: {}, isolation attested: {} (no tests executed)\nUse discover --json for complete contracts; check --json before execution.\nGuide: docs/AGENT-GUIDE.md",
         document["api"]["name"].as_str().unwrap_or("API"),
         document["inventory_version"],
         document["endpoints"].as_array().map_or(0, Vec::len),
+        document["operations"].as_array().map_or(0, Vec::len),
         document["resources"].as_array().map_or(0, Vec::len),
         document["schemas"].as_array().map_or(0, Vec::len),
         document["tests"]["total"],

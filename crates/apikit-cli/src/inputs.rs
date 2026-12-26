@@ -167,11 +167,19 @@ impl fmt::Debug for HeaderSource {
 
 /// An origin-form request to the application's real router. Unsafe methods
 /// require two independent opt-ins, including when expecting an error response.
+///
+/// With the method `CALL` it calls the typed operation named by `path` instead:
+/// `body` is its input, `headers` are the credentials of the caller and the
+/// status of a success is 200. See [`RequestSpec::operation`].
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RequestSpec {
     pub method: String,
     pub path: String,
+    /// Operations called first on the same connection, such as a greeting.
+    /// Each must succeed. Only for `CALL`.
+    #[serde(default)]
+    pub before: Vec<OperationCall>,
     #[serde(default, deserialize_with = "present_json")]
     pub body: Option<Value>,
     #[serde(default)]
@@ -182,6 +190,27 @@ pub struct RequestSpec {
     pub headers: BTreeMap<String, HeaderSource>,
     #[serde(default)]
     pub bearer_env: Option<String>,
+}
+
+/// The method of a request that calls a typed operation by name.
+pub const CALL: &str = "CALL";
+
+/// One call of a typed operation.
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OperationCall {
+    pub operation: String,
+    #[serde(default)]
+    pub input: Value,
+}
+
+impl OperationCall {
+    pub fn new(operation: impl Into<String>, input: Value) -> Self {
+        Self {
+            operation: operation.into(),
+            input,
+        }
+    }
 }
 
 fn present_json<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Value>, D::Error> {
@@ -198,6 +227,18 @@ impl fmt::Debug for RequestSpec {
 pub struct PreparedRequest {
     pub request: Request<Body>,
     pub redactor: Redactor,
+    pub(crate) call: Option<PreparedCall>,
+}
+
+/// The calls of a `CALL` request; the last one is the one under test. The
+/// request beside it carries the credentials.
+#[cfg_attr(not(feature = "operations"), allow(dead_code))]
+pub(crate) struct PreparedCall {
+    pub calls: Vec<OperationCall>,
+    /// Whether verified credentials are needed; set from the registration.
+    pub protected: bool,
+    /// The route that speaks the built-in message format, if there is one.
+    pub socket: Option<String>,
 }
 
 impl fmt::Debug for PreparedRequest {
@@ -211,12 +252,31 @@ impl RequestSpec {
         Self {
             method: method.into(),
             path: path.into(),
+            before: Vec::new(),
             body: None,
             raw_body: None,
             byte_body: None,
             headers: BTreeMap::new(),
             bearer_env: None,
         }
+    }
+
+    /// Call the typed operation `name` with `input`: in process, or over a real
+    /// WebSocket when the run is local. The reply is checked like a response:
+    /// 200 with the result as its body, or the status of the error with
+    /// `code`, `detail` and `data`.
+    pub fn operation(name: impl Into<String>, input: Value) -> Self {
+        Self::new(CALL, name).json_body(input)
+    }
+
+    /// Call another operation first on the same connection.
+    pub fn before(mut self, operation: impl Into<String>, input: Value) -> Self {
+        self.before.push(OperationCall::new(operation, input));
+        self
+    }
+
+    pub(crate) fn is_operation(&self) -> bool {
+        self.method == CALL
     }
 
     /// Set the JSON body, including an explicit JSON null. Validation still
@@ -325,7 +385,29 @@ impl RequestSpec {
         allow_write: bool,
         resolve: impl Fn(&str) -> Option<String>,
     ) -> Result<PreparedRequest, String> {
-        if !matches!(
+        let operation = self.is_operation();
+        if operation {
+            let names = self
+                .before
+                .iter()
+                .map(|call| &call.operation)
+                .chain([&self.path]);
+            for name in names {
+                if name.is_empty()
+                    || name.len() > 128
+                    || !name
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || b"._-:/".contains(&byte))
+                {
+                    return Err("invalid operation name".into());
+                }
+            }
+            if self.raw_body.is_some() || self.byte_body.is_some() || self.before.len() > 16 {
+                return Err("an operation takes a JSON body and at most 16 calls before it".into());
+            }
+        } else if !self.before.is_empty() {
+            return Err("calls before a request need the method CALL".into());
+        } else if !matches!(
             self.method.as_str(),
             "GET" | "HEAD" | "OPTIONS" | "POST" | "PUT" | "PATCH" | "DELETE"
         ) {
@@ -337,11 +419,17 @@ impl RequestSpec {
                     .into(),
             );
         }
-        let method: Method = self.method.parse().map_err(|_| "invalid request method")?;
+        let method: Method = if operation {
+            // Only its headers are used, for the handshake or verification.
+            Method::GET
+        } else {
+            self.method.parse().map_err(|_| "invalid request method")?
+        };
         if self.path.len() > MAX_URI {
             return Err("request path exceeds CLI input limit".into());
         }
-        let uri = origin_uri(&self.path).ok_or("only relative origin-form paths are accepted")?;
+        let uri = origin_uri(if operation { "/" } else { &self.path })
+            .ok_or("only relative origin-form paths are accepted")?;
         if self.body.is_some() && self.raw_body.is_some() {
             return Err("JSON body and raw body cannot be combined".into());
         }
@@ -368,7 +456,7 @@ impl RequestSpec {
             return Err("too many request headers".into());
         }
         let mut headers = HeaderMap::new();
-        if self.body.is_some() || self.raw_body.is_some() {
+        if !operation && (self.body.is_some() || self.raw_body.is_some()) {
             headers.insert(
                 header::CONTENT_TYPE,
                 HeaderValue::from_static("application/json"),
@@ -396,6 +484,9 @@ impl RequestSpec {
             .map(|(name, value)| name.as_str().len() + value.as_bytes().len())
             .sum::<usize>();
         let mut redactor = Redactor::default();
+        for call in &self.before {
+            redactor.capture_sensitive_json(&call.input);
+        }
         if let Some(value) = &self.body {
             redactor.capture_sensitive_json(value);
         } else if let Some(raw) = &self.raw_body {
@@ -511,7 +602,24 @@ impl RequestSpec {
             request.extensions_mut().insert(ByteBodyMarker);
         }
         *request.headers_mut() = headers;
-        Ok(PreparedRequest { request, redactor })
+        let call = operation.then(|| PreparedCall {
+            calls: self
+                .before
+                .iter()
+                .cloned()
+                .chain([OperationCall::new(
+                    self.path.clone(),
+                    self.body.clone().unwrap_or_default(),
+                )])
+                .collect(),
+            protected: true,
+            socket: None,
+        });
+        Ok(PreparedRequest {
+            request,
+            redactor,
+            call,
+        })
     }
 }
 

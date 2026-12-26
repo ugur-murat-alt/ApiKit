@@ -13,20 +13,26 @@ pub mod inputs;
 mod jobs;
 pub mod live;
 pub mod migration;
+#[cfg(feature = "operations")]
+mod operations;
 #[cfg(feature = "outbox")]
 mod outbox;
+mod preflight;
 pub mod report;
 pub mod runner;
 pub mod selection;
 mod services;
+mod skeleton;
 mod transport;
+#[cfg(feature = "operations")]
+mod typescript;
 pub mod validation;
 
 #[cfg(any(feature = "websocket", feature = "sse"))]
 pub use exchange::{RealtimeExchange, RealtimeSuite};
 #[cfg(feature = "grpc")]
 pub use grpc::{GrpcExchange, GrpcReport};
-pub use inputs::{ByteBody, HeaderSource, RequestSpec};
+pub use inputs::{ByteBody, HeaderSource, OperationCall, RequestSpec};
 pub use live::LiveTarget;
 pub use report::{
     CaseReport, CaseResult, DetailedTestReport, StepReport, TestReport, REPORT_VERSION,
@@ -36,6 +42,8 @@ pub use runner::{
     FixtureStep, RunOptions, RunnerError, TestFixture, TestSuite, FIXTURE_VERSION,
 };
 pub use services::RunnerServices;
+#[cfg(feature = "operations")]
+pub use typescript::typescript;
 pub use validation::ResponseChecks;
 
 use apikit::{discovery::Diagnostic, Api};
@@ -106,6 +114,9 @@ enum Command {
     /// Discover outbox configuration or read persisted delivery metadata.
     #[cfg(feature = "outbox")]
     Outbox(outbox::OutboxArgs),
+    /// Run every check a release depends on and give one verdict. Repairs
+    /// generated files on request; publishes and deploys nothing.
+    Preflight(preflight::PreflightArgs),
     /// Inspect or explicitly apply configured SQLx migrations.
     Migrate(migration::MigrationArgs),
 }
@@ -137,8 +148,10 @@ struct RequestArgs {
 
 #[derive(Args, Debug)]
 struct CallArgs {
+    /// HTTP method, or the name of an operation when no path follows.
+    #[arg(value_name = "METHOD|OPERATION")]
     method: String,
-    path: String,
+    path: Option<String>,
     #[command(flatten)]
     request: RequestArgs,
     #[arg(long)]
@@ -153,6 +166,8 @@ struct CallArgs {
 
 #[derive(Args, Debug)]
 struct TestArgs {
+    /// HTTP method, or the name of an operation when no path follows.
+    #[arg(value_name = "METHOD|OPERATION")]
     method: Option<String>,
     path: Option<String>,
     #[arg(long)]
@@ -206,7 +221,7 @@ pub async fn run(api: Api) -> u8 {
     run_from(api, std::env::args_os()).await
 }
 
-/// Equivalent to run with explicit arguments, including argv[0].
+/// Equivalent to run with explicit arguments, including `argv[0]`.
 pub async fn run_from<I, T>(api: Api, args: I) -> u8
 where
     I: IntoIterator<Item = T>,
@@ -470,10 +485,10 @@ async fn execute(
                 Ok(suite) => suite,
                 Err(error) => return fail(machine, "routes", error.message, error.exit_code),
             };
-            let endpoints = api.endpoints();
+            let endpoints = runner::catalog(&api);
             // Preserve v1 contract metadata; fixture bodies, header values and
             // credential references are never part of the route inventory.
-            let routes = endpoints.iter().map(|endpoint| {
+            let routes = endpoints.http.iter().map(|endpoint| {
                 let fixtures = inventory.cases.iter().filter(|case| {
                     runner::find_endpoint(&endpoints, &case.request.method, &case.request.path)
                         .is_some_and(|matched| matched.method == endpoint.method && matched.path == endpoint.path)
@@ -487,6 +502,7 @@ async fn execute(
                 })
             }).collect::<Vec<_>>();
             let human = endpoints
+                .http
                 .iter()
                 .map(|endpoint| {
                     format!(
@@ -569,101 +585,16 @@ async fn execute(
         Command::Check {
             json: machine,
             fixtures,
-        } => {
-            if let Err(error) = api.check() {
-                return fail_diagnostics(
-                    machine,
-                    "check",
-                    "invalid application configuration",
-                    1,
-                    error.diagnostics(),
-                );
-            }
-            let (suite, _services) = match merge_fixture_file(suite, fixtures.as_deref(), services)
-            {
-                Ok(parts) => parts,
-                Err(error) => {
-                    return fail_diagnostics(
-                        machine,
-                        "check",
-                        &error.message,
-                        error.exit_code,
-                        vec![fixture_diagnostic()],
-                    )
-                }
-            };
-            if let Err(error) = runner::check_suite_credentials(&api.endpoints(), &suite) {
-                return fail_diagnostics(
-                    machine,
-                    "check",
-                    &error.message,
-                    error.exit_code,
-                    vec![fixture_diagnostic()],
-                );
-            }
-            #[cfg(feature = "grpc")]
-            if let Err(error) = grpc::validate_inventory(&api, &suite, &_services) {
-                return fail_diagnostics(
-                    machine,
-                    "check",
-                    &error.message,
-                    error.exit_code,
-                    vec![fixture_diagnostic()],
-                );
-            }
-            for endpoint in api.endpoints() {
-                if validation::check_endpoint_schemas(&endpoint)
-                    .and_then(|()| {
-                        validation::check_header_schemas(
-                            &api.request_headers(endpoint.method, &endpoint.path),
-                        )
-                    })
-                    .is_err()
-                {
-                    return fail_diagnostics(
-                        machine,
-                        "check",
-                        "invalid or unsupported registered route schema",
-                        2,
-                        vec![Diagnostic::new(
-                            "AK_SCHEMA_UNSUPPORTED", "A registered schema cannot be validated offline.",
-                            "docs/CONTRACT-TOOLING.md",
-                            "Use bounded Draft 2020-12 schemas with local references; external network/filesystem references are not supported.",
-                        ).subject(format!("{} {}", endpoint.method.as_str(), endpoint.path))],
-                    );
-                }
-            }
-            if let Some(id) = suite.invalid_response_checks() {
-                return fail_diagnostics(
-                    machine,
-                    "check",
-                    "invalid fixture response checks",
-                    2,
-                    vec![fixture_diagnostic().subject(id)],
-                );
-            }
-            let payload = json!({"endpoints": api.endpoints().len(), "registered_fixtures": suite.cases.len(), "plugins": api.plugin_inventory(), "diagnostics": []});
-            #[cfg(feature = "grpc")]
-            let payload = {
-                let mut payload = payload;
-                payload["grpc"] = json!(api.grpc_contracts());
-                payload["grpc_exchanges"] = json!(_services.grpc_exchanges.len());
-                payload
-            };
-            #[cfg(any(feature = "websocket", feature = "sse"))]
-            let payload = {
-                let mut payload = payload;
-                payload["connections"] = json!(api.connection_contracts());
-                payload
-            };
-            emit(
+        } => match check(&api, suite, fixtures.as_deref(), services) {
+            Ok(payload) => emit(
                 machine,
                 "check",
                 0,
                 payload,
                 "OK: static resource, plugin, route and response contracts",
-            )
-        }
+            ),
+            Err(refusal) => refusal.report(machine, "check"),
+        },
         Command::Openapi { pretty } => match api.openapi() {
             Ok(value) => {
                 if pretty {
@@ -695,19 +626,130 @@ async fn execute(
         Command::Jobs(args) => jobs::execute(api, factory, args).await,
         #[cfg(feature = "outbox")]
         Command::Outbox(args) => outbox::execute(api, args).await,
+        Command::Preflight(args) => preflight::execute(factory, suite, args, services).await,
         Command::Migrate(args) => migration::run(args, services.secret_provider.as_ref()).await,
     }
 }
 
-async fn doctor(api: Api, machine: bool, command: &str) -> u8 {
+/// Why a command could not give its ordinary report.
+pub(crate) struct Refusal {
+    pub message: String,
+    pub exit: u8,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+impl Refusal {
+    fn new(message: impl AsRef<str>, exit: u8, diagnostics: Vec<Diagnostic>) -> Self {
+        Self {
+            message: message.as_ref().to_owned(),
+            exit,
+            diagnostics,
+        }
+    }
+
+    fn report(self, machine: bool, command: &str) -> u8 {
+        fail_diagnostics(machine, command, &self.message, self.exit, self.diagnostics)
+    }
+}
+
+/// Validate the application and its fixtures without starting anything.
+fn check(
+    api: &Api,
+    suite: TestSuite,
+    fixtures: Option<&std::path::Path>,
+    services: &RunnerServices,
+) -> Result<Value, Refusal> {
     if let Err(error) = api.check() {
-        return fail_diagnostics(
-            machine,
-            command,
+        return Err(Refusal::new(
             "invalid application configuration",
             1,
             error.diagnostics(),
-        );
+        ));
+    }
+    let (suite, _services) = match merge_fixture_file(suite, fixtures, services) {
+        Ok(parts) => parts,
+        Err(error) => {
+            return Err(Refusal::new(
+                &error.message,
+                error.exit_code,
+                vec![fixture_diagnostic()],
+            ))
+        }
+    };
+    if let Err(error) = runner::check_suite_credentials(&runner::catalog(api), &suite) {
+        return Err(Refusal::new(
+            &error.message,
+            error.exit_code,
+            vec![fixture_diagnostic()],
+        ));
+    }
+    #[cfg(feature = "grpc")]
+    if let Err(error) = grpc::validate_inventory(api, &suite, &_services) {
+        return Err(Refusal::new(
+            &error.message,
+            error.exit_code,
+            vec![fixture_diagnostic()],
+        ));
+    }
+    for endpoint in api
+        .endpoints()
+        .into_iter()
+        .chain(runner::catalog(api).operations)
+    {
+        if validation::check_endpoint_schemas(&endpoint)
+            .and_then(|()| {
+                validation::check_header_schemas(
+                    &api.request_headers(endpoint.method, &endpoint.path),
+                )
+            })
+            .is_err()
+        {
+            return Err(Refusal::new("invalid or unsupported registered route schema", 2, vec![Diagnostic::new(
+                            "AK_SCHEMA_UNSUPPORTED", "A registered schema cannot be validated offline.",
+                            "docs/CONTRACT-TOOLING.md",
+                            "Use bounded Draft 2020-12 schemas with local references; external network/filesystem references are not supported.",
+                        ).subject(if endpoint.path.starts_with('/') { format!("{} {}", endpoint.method.as_str(), endpoint.path) } else { format!("operation {}", endpoint.path) })]));
+        }
+    }
+    if let Some(id) = suite.invalid_response_checks() {
+        return Err(Refusal::new(
+            "invalid fixture response checks",
+            2,
+            vec![fixture_diagnostic().subject(id)],
+        ));
+    }
+    let payload = json!({"endpoints": api.endpoints().len(), "registered_fixtures": suite.cases.len(), "plugins": api.plugin_inventory(), "diagnostics": []});
+    #[cfg(feature = "grpc")]
+    let payload = {
+        let mut payload = payload;
+        payload["grpc"] = json!(api.grpc_contracts());
+        payload["grpc_exchanges"] = json!(_services.grpc_exchanges.len());
+        payload
+    };
+    #[cfg(any(feature = "websocket", feature = "sse"))]
+    let payload = {
+        let mut payload = payload;
+        payload["connections"] = json!(api.connection_contracts());
+        payload
+    };
+    Ok(payload)
+}
+
+async fn doctor(api: Api, machine: bool, command: &str) -> u8 {
+    match examine(api).await {
+        Ok((exit, payload, human)) => emit(machine, command, exit, payload, human),
+        Err(refusal) => refusal.report(machine, command),
+    }
+}
+
+/// Start the resources, probe each once and stop them.
+pub(crate) async fn examine(api: Api) -> Result<(u8, Value, String), Refusal> {
+    if let Err(error) = api.check() {
+        return Err(Refusal::new(
+            "invalid application configuration",
+            1,
+            error.diagnostics(),
+        ));
     }
     #[cfg(any(feature = "websocket", feature = "sse"))]
     let connections = api.connection_contracts();
@@ -717,13 +759,11 @@ async fn doctor(api: Api, machine: bool, command: &str) -> u8 {
     let running = match api.build().await {
         Ok(running) => running,
         Err(error) => {
-            return fail_diagnostics(
-                machine,
-                command,
+            return Err(Refusal::new(
                 "application startup failed",
                 3,
                 error.diagnostics(),
-            )
+            ));
         }
     };
     let reports = running.probe_resources().await;
@@ -739,7 +779,7 @@ async fn doctor(api: Api, machine: bool, command: &str) -> u8 {
         if let Some(error) = shutdown_error {
             diagnostics.extend(error.diagnostics());
         }
-        return fail_diagnostics(machine, command, "health probe unavailable", 3, diagnostics);
+        return Err(Refusal::new("health probe unavailable", 3, diagnostics));
     };
     let mut diagnostics = reports
         .iter()
@@ -803,13 +843,19 @@ async fn doctor(api: Api, machine: bool, command: &str) -> u8 {
         payload["grpc_probe_performed"] = json!(false);
         payload
     };
-    emit(
-        machine,
-        command,
+    Ok((
         exit,
         payload,
         format!("{state} ({unprobed} unprobed)\n{human}"),
-    )
+    ))
+}
+
+/// One argument names an operation, two are an HTTP method and path.
+fn target(first: String, path: Option<String>) -> (String, String) {
+    match path {
+        Some(path) => (first, path),
+        None => (inputs::CALL.into(), first),
+    }
 }
 
 fn request_spec(method: String, path: String, args: RequestArgs) -> Result<RequestSpec, String> {
@@ -867,17 +913,34 @@ async fn call(api: Api, args: CallArgs, trace: bool, services: &RunnerServices) 
     if api.check().is_err() {
         return fail(args.json, command, "invalid application configuration", 1);
     }
-    let specification = match request_spec(args.method, args.path, args.request) {
+    let (method, path) = target(args.method, args.path);
+    let specification = match request_spec(method, path, args.request) {
         Ok(request) => request,
         Err(error) => return fail(args.json, command, error, 2),
     };
-    let endpoints = api.endpoints();
+    let endpoints = runner::catalog(&api);
     if let Err(error) = runner::check_contract_credentials(&endpoints, &specification) {
         return fail(args.json, command, error.message, error.exit_code);
     }
-    if !(runner::request_read_only(&endpoints, &specification)
-        || api.is_isolated_test() && args.allow_write)
-    {
+    let operation = specification.is_operation();
+    if operation && trace {
+        return fail(
+            args.json,
+            command,
+            "an operation has no middleware stages to trace; use call",
+            2,
+        );
+    }
+    if operation && runner::find_endpoint(&endpoints, inputs::CALL, &specification.path).is_none() {
+        return fail(
+            args.json,
+            command,
+            "no operation has this name; an HTTP call needs METHOD and PATH",
+            2,
+        );
+    }
+    let harmless = runner::request_read_only(&endpoints, &specification);
+    if !(harmless || api.is_isolated_test() && args.allow_write) {
         return fail(
             args.json,
             command,
@@ -897,10 +960,10 @@ async fn call(api: Api, args: CallArgs, trace: bool, services: &RunnerServices) 
         tokio::time::Instant::now() + Duration::from_millis(args.timeout_ms),
         apikit::core::CancellationToken::new(),
     );
-    let request = match specification
+    let mut request = match specification
         .prepare_with_provider(
-            api.is_isolated_test(),
-            args.allow_write,
+            operation && harmless || api.is_isolated_test(),
+            operation && harmless || args.allow_write,
             services.secret_provider.as_ref(),
             &credentials,
         )
@@ -909,19 +972,31 @@ async fn call(api: Api, args: CallArgs, trace: bool, services: &RunnerServices) 
         Ok(request) => request,
         Err(error) => return fail(args.json, command, error, 2),
     };
+    endpoints.bind(&mut request);
     let running = match api.build().await {
         Ok(running) => running,
         Err(_) => return fail(args.json, command, "application startup failed", 3),
     };
     let running = Arc::new(running);
-    let result = transport::dispatch(
-        running.router(),
-        request.request,
-        args.local,
-        Duration::from_millis(args.timeout_ms),
-        Some(running.clone()),
-    )
-    .await;
+    let deadline = Duration::from_millis(args.timeout_ms);
+    let redactor = request.redactor.clone();
+    let result = if operation {
+        #[cfg(feature = "operations")]
+        {
+            operations::dispatch(&running, request, args.local, deadline, None).await
+        }
+        #[cfg(not(feature = "operations"))]
+        Err("calling operations needs the CLI feature operations".to_owned())
+    } else {
+        transport::dispatch(
+            running.router(),
+            request.request,
+            args.local,
+            deadline,
+            Some(running.clone()),
+        )
+        .await
+    };
     let shutdown_failed = transport::shutdown(running).await.is_err();
     match result {
         Ok(response) => {
@@ -936,7 +1011,7 @@ async fn call(api: Api, args: CallArgs, trace: bool, services: &RunnerServices) 
                 .headers
                 .get("x-request-id")
                 .and_then(|value| value.to_str().ok())
-                .map(|value| request.redactor.redact_str(value));
+                .map(|value| redactor.redact_str(value));
             let mut value = json!({"status": response.status, "duration_ms": response.ms, "request_id": id, "mode": report::mode(args.local), "shutdown_failed": shutdown_failed});
             let human = if trace {
                 value["stages"] = json!(response.trace);
@@ -957,7 +1032,7 @@ async fn call(api: Api, args: CallArgs, trace: bool, services: &RunnerServices) 
                     serde_json::from_slice::<Value>(&response.body).unwrap_or_else(|_| {
                         Value::String(String::from_utf8_lossy(&response.body).into_owned())
                     });
-                request.redactor.sanitize_json(&mut body);
+                redactor.sanitize_json(&mut body);
                 let human = format!(
                     "HTTP {} · {:.2} ms\nrequest-id: {}\n{}",
                     response.status,
@@ -1104,7 +1179,7 @@ async fn test(
                 Ok(suite) => suite,
                 Err(error) => return fail(args.json, "test", error.message, error.exit_code),
             };
-            let endpoints = api.endpoints();
+            let endpoints = runner::catalog(&api);
             let cases = inventory.cases.iter().map(|case| {
                 let entry = json!({
                 "id": case.id, "method": case.request.method,
@@ -1158,27 +1233,25 @@ async fn test(
                 2,
             );
         }
-        let (Some(method), Some(path)) = (args.method, args.path) else {
+        let Some((method, path)) = args.method.map(|first| target(first, args.path)) else {
             return fail(
                 args.json,
                 "test",
-                "use test METHOD PATH, test --all, or test --case ID",
+                "use test METHOD PATH, test OPERATION, test --all, or test --case ID",
                 2,
             );
         };
-        let endpoints = api.endpoints();
+        let endpoints = runner::catalog(&api);
         let expected = match args.expect.or_else(|| {
             runner::find_endpoint(&endpoints, &method, &path).map(|endpoint| endpoint.success)
         }) {
             Some(status) if (100..=599).contains(&status) => status,
-            _ => {
-                return fail(
-                    args.json,
-                    "test",
-                    "no matching endpoint or invalid expected status; specify --expect",
-                    2,
-                )
-            }
+            _ => return fail(
+                args.json,
+                "test",
+                "no matching endpoint or operation, or invalid expected status; specify --expect",
+                2,
+            ),
         };
         let request = match request_spec(method, path, args.request) {
             Ok(request) => request,

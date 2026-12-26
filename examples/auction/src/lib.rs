@@ -1,0 +1,267 @@
+//! A live auction. Every action is defined once and serves HTTP, one
+//! WebSocket, in-process calls, the test runner and the TypeScript types.
+#![forbid(unsafe_code)]
+use apikit::{
+    auth::{
+        api_key::{ApiKeyAuthenticator, ApiKeyCredential},
+        AuthenticationMethod, IssuerId, PrincipalContext, PrincipalId, SubjectId,
+    },
+    operations::{Call, Operation, OperationSocket, Operations},
+    prelude::*,
+    realtime::ConnectionPolicy,
+    secrets::{EnvironmentSecretProvider, SecretRef},
+};
+use apikit_cli::{HeaderSource, RequestSpec, TestFixture, TestSuite};
+use async_trait::async_trait;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::{collections::BTreeMap, sync::Arc, time::Duration};
+use tokio::sync::watch;
+
+/// The environment variable with the key of the example bidder.
+pub const KEY: &str = "AUCTION_KEY";
+
+/// Something for sale.
+#[derive(Clone, Serialize, JsonSchema)]
+#[schemars(crate = "apikit::schemars")]
+pub struct Lot {
+    pub id: String,
+    pub title: String,
+    /// In cents.
+    pub price: u64,
+    /// Nobody yet when absent.
+    pub leader: Option<String>,
+}
+
+#[derive(Deserialize, ApiModel, JsonSchema)]
+#[schemars(crate = "apikit::schemars")]
+#[serde(deny_unknown_fields)]
+#[api_model(validate = Bid::check)]
+pub struct Bid {
+    pub lot: String,
+    /// In cents.
+    pub amount: u64,
+}
+
+impl Bid {
+    fn check(&self) -> ApiResult<()> {
+        if self.amount == 0 {
+            return Err(ApiError::invalid("a bid must be positive"));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Deserialize, ApiModel, JsonSchema)]
+#[schemars(crate = "apikit::schemars")]
+#[serde(deny_unknown_fields)]
+pub struct Above {
+    pub lot: String,
+    pub price: u64,
+}
+
+type Lots = watch::Sender<BTreeMap<String, Lot>>;
+const LOTS: ResourceKey<Lots> = ResourceKey::new("lots");
+
+fn lots(call: &Call) -> ApiResult<Arc<Lots>> {
+    call.require(&LOTS)
+}
+
+fn unknown_lot() -> ApiError {
+    ApiError::new(StatusCode::NOT_FOUND, "unknown_lot", "no such lot")
+}
+
+async fn list(call: Call, (): ()) -> ApiResult<Vec<Lot>> {
+    let lots = lots(&call)?;
+    let all = lots.borrow().values().cloned().collect();
+    Ok(all)
+}
+
+async fn bid(call: Call, bid: Bid) -> ApiResult<Lot> {
+    let bidder = call
+        .principal()
+        .map(|principal| principal.subject().as_str().to_owned())
+        .ok_or_else(ApiError::internal)?;
+    let mut result = Err(unknown_lot());
+    lots(&call)?.send_if_modified(|lots| {
+        let Some(lot) = lots.get_mut(&bid.lot) else {
+            return false;
+        };
+        if bid.amount <= lot.price {
+            result =
+                Err(
+                    ApiError::new(StatusCode::CONFLICT, "bid_too_low", "somebody offers more")
+                        .with_data(json!({"price": lot.price})),
+                );
+            return false;
+        }
+        lot.price = bid.amount;
+        lot.leader = Some(bidder);
+        result = Ok(lot.clone());
+        true
+    });
+    result
+}
+
+/// Waits until the price is higher. A caller who loses interest cancels; the
+/// function needs no code for that.
+async fn outbid(call: Call, above: Above) -> ApiResult<Lot> {
+    let mut lots = lots(&call)?.subscribe();
+    let lots = lots
+        .wait_for(|lots| {
+            lots.get(&above.lot)
+                .is_none_or(|lot| lot.price > above.price)
+        })
+        .await
+        .map_err(ApiError::unexpected)?;
+    lots.get(&above.lot).cloned().ok_or_else(unknown_lot)
+}
+
+pub fn operations() -> Operations {
+    Operations::new()
+        .add(
+            Operation::new("lots.list", Access::Public)
+                .summary("Every lot with its current price")
+                .read_only()
+                .http(HttpMethod::Get, "/lots", 200),
+            list,
+        )
+        .add(
+            Operation::new("lots.bid", Access::Authenticated)
+                .summary("Offer more than the current price")
+                .timeout(Duration::from_secs(2))
+                .http(HttpMethod::Post, "/lots/{lot}/bids", 200),
+            bid,
+        )
+        .add(
+            Operation::new("lots.outbid", Access::Public)
+                .summary("Wait for a price above the given one")
+                .read_only()
+                .concurrency(100),
+            outbid,
+        )
+}
+
+struct LotsResource;
+
+#[async_trait]
+impl Resource for LotsResource {
+    type Handle = Lots;
+
+    async fn start(&self, _: &Registry) -> Result<Lots, ResourceError> {
+        let clock = Lot {
+            id: "clock".into(),
+            title: "Wall clock".into(),
+            price: 1000,
+            leader: None,
+        };
+        Ok(watch::Sender::new(BTreeMap::from([(
+            clock.id.clone(),
+            clock,
+        )])))
+    }
+
+    async fn stop(&self, _: Arc<Lots>) -> Result<(), ResourceError> {
+        Ok(())
+    }
+
+    async fn health(&self, lots: Arc<Lots>) -> Result<Option<()>, ResourceError> {
+        Ok((!lots.borrow().is_empty()).then_some(()))
+    }
+}
+
+fn bidders() -> ApiKeyAuthenticator {
+    let bidder = PrincipalContext::from_verified(
+        PrincipalId::new(
+            IssuerId::new("auction").expect("static issuer"),
+            SubjectId::new("example-bidder").expect("static subject"),
+        ),
+        None,
+        [],
+        [],
+        AuthenticationMethod::ApiKey,
+        None,
+    )
+    .expect("static principal");
+    ApiKeyAuthenticator::new(
+        "x-api-key",
+        Arc::new(EnvironmentSecretProvider),
+        vec![ApiKeyCredential::new(
+            SecretRef::parse(&format!("env:{KEY}")).expect("static secret reference"),
+            bidder,
+        )],
+    )
+    .expect("static key configuration")
+}
+
+pub fn application() -> Api {
+    serve(operations())
+}
+
+/// The server around any set of operations.
+pub fn serve(operations: Operations) -> Api {
+    Api::new("Auction")
+        .version("1.0.0")
+        // The lots live in memory and start afresh, so tests may write.
+        .isolated_test_environment(true)
+        .resource(LOTS.spec(LotsResource))
+        .authenticator(bidders())
+        .operations(operations)
+        .operation_socket(
+            Endpoint::new(HttpMethod::Get, "/live", Access::Authenticated, 101),
+            OperationSocket::new(ConnectionPolicy {
+                max_message_bytes: 16 * 1024,
+                ..ConnectionPolicy::default()
+            }),
+        )
+}
+
+/// The key of the example bidder, read from the environment when a case runs.
+pub fn signed(mut request: RequestSpec) -> RequestSpec {
+    request
+        .headers
+        .insert("x-api-key".into(), HeaderSource::Env { env: KEY.into() });
+    request
+}
+
+pub fn suite() -> TestSuite {
+    TestSuite::new()
+        .case(
+            TestFixture::new("lots.list", RequestSpec::new("GET", "/lots"), 200)
+                .assert_json("/0/id", json!("clock")),
+        )
+        .case(
+            TestFixture::new(
+                "bid.http",
+                signed(
+                    RequestSpec::new("POST", "/lots/clock/bids").json_body(json!({"amount": 1500})),
+                ),
+                200,
+            )
+            .assert_json("/leader", json!("example-bidder")),
+        )
+        .case(
+            TestFixture::new(
+                "bid.too-low",
+                signed(RequestSpec::operation(
+                    "lots.bid",
+                    json!({"lot": "clock", "amount": 1000}),
+                )),
+                409,
+            )
+            .assert_json("/code", json!("bid_too_low"))
+            .assert_json("/data/price", json!(1000)),
+        )
+        .case(
+            // The bid and the question share one connection.
+            TestFixture::new(
+                "outbid",
+                signed(
+                    RequestSpec::operation("lots.outbid", json!({"lot": "clock", "price": 1000}))
+                        .before("lots.bid", json!({"lot": "clock", "amount": 2000})),
+                ),
+                200,
+            )
+            .assert_json("/price", json!(2000)),
+        )
+}

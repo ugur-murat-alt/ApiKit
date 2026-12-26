@@ -93,7 +93,7 @@ pub(crate) async fn shutdown(running: Arc<apikit::RunningApi>) -> Result<(), ()>
 /// This handle owns the only HTTP/1 connection and its handler/body futures.
 /// Aborting an `axum::serve` accept loop would not abort its spawned connections.
 /// A dropped caller therefore aborts this directly-owned connection instead.
-struct OwnedServer(tokio::task::JoinHandle<Result<(), String>>);
+pub(crate) struct OwnedServer(tokio::task::JoinHandle<Result<(), String>>);
 impl Drop for OwnedServer {
     fn drop(&mut self) {
         self.0.abort();
@@ -181,7 +181,7 @@ pub(crate) async fn dispatch_local(
     finish_local_server(server, stop, result).await
 }
 
-fn spawn_local_server(
+pub(crate) fn spawn_local_server(
     router: Router,
     deadline: Duration,
     resources: Option<Arc<apikit::RunningApi>>,
@@ -227,7 +227,7 @@ fn spawn_local_server(
     (server, stop)
 }
 
-async fn finish_local_server<T>(
+pub(crate) async fn finish_local_server<T>(
     mut server: OwnedServer,
     stop: tokio::sync::oneshot::Sender<()>,
     result: Result<T, String>,

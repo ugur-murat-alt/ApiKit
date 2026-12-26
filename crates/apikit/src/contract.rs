@@ -1698,11 +1698,42 @@ impl Api {
                 .expect("path object")
                 .insert(method, Value::Object(operation));
         }
-        Ok(
-            json!({"openapi":"3.1.0", "info":{"title":self.name(),"version":self.api_version()},
+        // OpenAPI cannot describe calls over a connection. Without this member a
+        // snapshot would stay unchanged while a connection contract breaks.
+        #[cfg(all(feature = "operations", feature = "websocket"))]
+        let operations = {
+            use crate::operations::OperationTransport;
+            let mut operations = Map::new();
+            let mut contracts = self.operation_contracts();
+            contracts.retain(|contract| {
+                contract
+                    .transports
+                    .iter()
+                    .any(|transport| matches!(transport, OperationTransport::WebSocket { .. }))
+            });
+            contracts.sort_by(|a, b| a.name.cmp(&b.name));
+            for contract in contracts {
+                let base = format!("/x-apikit-operations/{}", pointer_token(&contract.name));
+                let mut entry = json!({
+                    "access": contract.access, "read_only": contract.read_only,
+                    "output": embedded(&contract.output, &format!("{base}/output"), &mut components)?,
+                });
+                if let Some(input) = &contract.input {
+                    entry["input"] = embedded(input, &format!("{base}/input"), &mut components)?;
+                }
+                operations.insert(contract.name, entry);
+            }
+            operations
+        };
+        #[allow(unused_mut)]
+        let mut document = json!({"openapi":"3.1.0", "info":{"title":self.name(),"version":self.api_version()},
             "paths":paths, "components":{"schemas":components,"securitySchemes":schemes},
-            "x-apikit-contract-status":"registered_metadata_only"}),
-        )
+            "x-apikit-contract-status":"registered_metadata_only"});
+        #[cfg(all(feature = "operations", feature = "websocket"))]
+        if !operations.is_empty() {
+            document["x-apikit-operations"] = Value::Object(operations);
+        }
+        Ok(document)
     }
 }
 
