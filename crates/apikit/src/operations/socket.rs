@@ -9,7 +9,6 @@ use super::{
     output::Subscribed,
     subscriptions::{Step, Subscriptions},
     Call, CallOrigin, Envelope, Frame, FrameError, Incoming, Input, InputText, JsonEnvelope,
-    LargeReplies, OperationInfo, Output, Reply, Runtime, Watch, MAX_NAME_BYTES,
     OperationInfo, Output, Reply, Runtime, Watch, MAX_NAME_BYTES,
 };
 use crate::{
@@ -284,7 +283,6 @@ struct LongReply {
     text: String,
     sent: usize,
     follow: Option<Subscribed>,
-    follow: Option<Subscribed>,
     charge: Option<Charge>,
 }
 
@@ -339,10 +337,8 @@ async fn run(
         long: VecDeque::new(),
         subscriptions,
         shares: Shares::default(),
-        read: Arc::default(),
         peer_closed: false,
         unflushed: false,
-        waited: false,
         waited: false,
         blocked: None,
         fragments: 0,
@@ -458,12 +454,10 @@ struct Driver {
     long: VecDeque<LongReply>,
     subscriptions: Subscriptions,
     shares: Shares,
-    read: Arc<ReadInterest>,
     peer_closed: bool,
     unflushed: bool,
     /// The running calls already had a turn to add their replies.
     waited: bool,
-    blocked_since: Option<Instant>,
     blocked: Option<Blocked>,
     /// Of the wire, when it was last blocked.
     fragments: u64,
@@ -512,11 +506,6 @@ impl Driver {
             }
             // One write to the network costs more than several short calls. Let
             // tasks that are ready run once, then send what they finished.
-            if self.unflushed
-                && !self.waited
-                && self.blocked_since.is_none()
-                && !self.calls.is_empty()
-            {
             if self.unflushed && !self.waited && self.blocked.is_none() && !self.calls.is_empty() {
                 self.waited = true;
                 cx.waker().wake_by_ref();
@@ -555,7 +544,6 @@ impl Driver {
             }
             let ended =
                 self.subscribed(|subscriptions, envelope| subscriptions.shut_down(&**envelope))?;
-            self.refusals.extend(ended);
             self.refusals.extend(ended.into_iter().map(Written::small));
         }
         Ok(())
@@ -585,7 +573,6 @@ impl Driver {
             let cancelled = cancellation.is_cancelled();
             subscriptions.start(id, follow, cancelled, draining, &**envelope)
         })?;
-        self.refusals.extend(ended);
         self.refusals.extend(ended.map(Written::small));
         Ok(())
     }
@@ -603,7 +590,6 @@ impl Driver {
     fn next_deadline(&mut self, now: Instant) -> Result<Instant, ConnectionError> {
         let policy = &self.admission.policy;
         // Following a quiet stream is not idling; the pings find a lost peer.
-        if !self.running.is_empty() || !self.subscriptions.is_empty() {
         // Neither is sending a large message.
         let receiving = self.wire.is_receiving();
         if receiving || !self.running.is_empty() || !self.subscriptions.is_empty() {
@@ -720,7 +706,6 @@ impl Driver {
             let ping = Message::Ping(self.ping.to_be_bytes().to_vec().into());
             return Ok(Some((ping, None)));
         }
-            return Ok(Some(self.sent(text.into())));
         if let Some(Written { text, charge }) = self.refusals.pop_front() {
             return Ok(Some((self.sent(text.into()), charge)));
         }
@@ -731,18 +716,13 @@ impl Driver {
             !self.long.is_empty(),
         ];
         while let Some(kind) = self.shares.next(waiting) {
-            let text = match kind {
             let (text, charge) = match kind {
                 REPLIES => {
-                    let reply = self.ready.take().expect("a waiting reply");
-                    self.replied(&reply.id, reply.follow)?;
-                    reply.text.unwrap_or_default().into()
                     let ready = self.ready.take().expect("a waiting reply");
                     self.replied(&ready.id, ready.follow)?;
                     let reply = ready.reply.ok_or(ConnectionError::Application)?;
                     (reply.text.into(), reply.charge)
                 }
-                PARTS => self.next_part()?.into(),
                 PARTS => {
                     let part = self.next_part()?;
                     (part.text.into(), part.charge)
@@ -752,7 +732,6 @@ impl Driver {
                     match self
                         .subscribed(|subscriptions, envelope| subscriptions.next(envelope, limit))?
                     {
-                        Some(Step::Text(text)) => text,
                         // The feed owns the memory of its events.
                         Some(Step::Text(text)) => (text, None),
                         Some(Step::Close) => return Err(ConnectionError::Backpressure),
@@ -764,7 +743,6 @@ impl Driver {
                 }
             };
             self.shares.sent(kind, text.len());
-            return Ok(Some(self.sent(text)));
             return Ok(Some((self.sent(text), charge)));
         }
         Ok(None)
@@ -779,15 +757,12 @@ impl Driver {
             // Every panic of a function is a reply already. This is one in the
             // envelope or an abort: the client would wait for ever.
             let finished = finished.map_err(|_| ConnectionError::Application)?;
-            match finished.text {
             match finished.reply {
                 None => return Err(ConnectionError::Application),
-                Some(text) if text.len() > PART_BYTES => self.long.push_back(LongReply {
                 Some(reply) if reply.text.len() > PART_BYTES => self.long.push_back(LongReply {
                     id: finished.id,
                     text: reply.text,
                     sent: 0,
-                    follow: finished.follow,
                     follow: finished.follow,
                     charge: reply.charge,
                 }),
@@ -798,7 +773,6 @@ impl Driver {
     }
 
     // Long replies take turns, so a short one of them is not held up either.
-    fn next_part(&mut self) -> Result<String, ConnectionError> {
     fn next_part(&mut self) -> Result<Written, ConnectionError> {
         let mut reply = self.long.pop_front().expect("a waiting long reply");
         let rest = &reply.text[reply.sent..];
@@ -820,12 +794,10 @@ impl Driver {
                 } else {
                     self.long.push_back(reply);
                 }
-                text(frame).ok_or(ConnectionError::Application)
                 Written::new(frame).ok_or(ConnectionError::Application)
             }
             Ok(Ok(false)) => {
                 self.replied(&reply.id, reply.follow)?;
-                Ok(reply.text)
                 Ok(Written {
                     text: reply.text,
                     charge: reply.charge,
@@ -1038,7 +1010,6 @@ impl Driver {
         let Some(running) = self.running.get(id) else {
             let ended =
                 self.subscribed(|subscriptions, envelope| subscriptions.cancel(id, &**envelope))?;
-            self.refusals.extend(ended);
             self.refusals.extend(ended.map(Written::small));
             return Ok(());
         };
@@ -1177,10 +1148,8 @@ impl Shared {
             .execute_within(call.clone(), Input::Json(input))
             .await?;
         let follow = output.follow.take();
-        let follow = output.follow.take();
         let mut frame = self.frame();
         match self.write(id, call.name(), Ok(&output), &mut frame) {
-            Ok(()) => return Ok((frame, follow)),
             Ok(()) => return Ok((frame, follow)),
             Err(error) => {
                 let buffer = frame.into_buffer();
@@ -1222,23 +1191,13 @@ async fn execute(
         let error = result.as_ref().err();
         watch.report(outcome(error), error);
     }
-    let (text, slot, follow) = match result {
-        Ok((frame, follow)) => {
-            (String::from_utf8(bytes).ok(), slot, follow)
     let (reply, follow) = match result {
         Ok((frame, follow)) => (Written::new(frame), follow),
         Err(error) => {
             let error = shared.runtime.present(error);
-            (shared.error(&id, call.name(), &error), None, None)
             (shared.error(&id, call.name(), &error), None)
         }
     };
     drop(lease);
-    Finished {
-        id,
-        text,
-        slot,
-        follow,
-    }
     Finished { id, reply, follow }
 }

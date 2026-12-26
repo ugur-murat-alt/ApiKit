@@ -82,12 +82,8 @@ impl Frame {
         Self(buffer)
     }
 
-    }
-
-    #[cfg(feature = "live")]
     #[cfg(any(feature = "live", feature = "websocket"))]
     pub(super) fn len(&self) -> usize {
-        self.bytes.len()
         self.0.len()
     }
 
@@ -117,7 +113,6 @@ impl Frame {
 
     /// Append the operation's result.
     pub fn output(&mut self, output: &Output) -> Result<(), FrameError> {
-            .value
         let result = output
             .value
             .write(&mut serde_json::Serializer::new(&mut self.0));
