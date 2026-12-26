@@ -306,7 +306,7 @@ where
         request_id = %admission.context.request_id(),
         trace_id = %admission.context.trace.trace_id(),
     );
-    let spawned = tasks.spawn_connection("realtime.websocket", move |task| {
+    let spawned = tasks.spawn_admitted("realtime.websocket", move |task| {
         let cancel_on_drop = admission.context.cancellation.clone().drop_guard();
         async move {
             let _cancel_on_drop = cancel_on_drop;
@@ -583,6 +583,7 @@ where
     close_socket(
         &mut socket,
         result.as_ref().err().copied(),
+        None,
         peer_closed,
         &admission.policy,
     )
@@ -706,6 +707,7 @@ async fn io_budget<T>(
 pub(crate) async fn close_socket(
     socket: &mut Wire,
     error: Option<ConnectionError>,
+    own: Option<CloseReason>,
     peer_closed: bool,
     policy: &ConnectionPolicy,
 ) {
@@ -726,7 +728,7 @@ pub(crate) async fn close_socket(
             Some(ConnectionError::Application | ConnectionError::Serialization) => 1011,
             _ => 1008,
         };
-        let own = error.and_then(|error| policy.close_rule.as_ref()?.choose(error));
+        let own = own.or_else(|| policy.close_rule.as_ref()?.choose(error?));
         let CloseReason { code, text } = own.unwrap_or_else(|| {
             let reason = error.map_or("realtime_complete", ConnectionError::code);
             CloseReason::cut(code, reason.into())

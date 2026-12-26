@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- `OperationSocket::relay` (ADR 0040): calls of names nobody registered go, in the
+  order they arrived, to an object of the application, which is also the one
+  ordered source of what this connection is sent: events, answers and its end.
+  Calls keep their limits, deadline and observation, and may outlive the
+  connection. `examples/chat` uses it.
+- `OperationSocket::max_in_flight`: bound the bytes a client has not confirmed, so
+  that a proxy on a slow line does not collect megabytes ahead of a short reply.
+- `AppTasks::spawn_admitted` owns work that something else bounds, such as a
+  relayed call that is completed without its client.
 - `ConnectionPolicy`: `allowed_origins` takes any scheme (`app://localhost`),
   `origin_rule` decides about origins that are not listed, `close_rule` gives the
   application its own close codes. **Changed:** `max_lifetime` is an `Option`;

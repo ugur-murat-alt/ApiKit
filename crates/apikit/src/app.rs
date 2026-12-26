@@ -160,12 +160,12 @@ impl AppTasks {
             .spawn_named(name, job)
     }
 
-    /// Admission already bounds the connections; background work keeps its own
-    /// capacity.
-    #[cfg(any(feature = "websocket", feature = "sse"))]
-    pub(crate) fn spawn_connection<F, Fut>(
+    /// Own work whose number something else bounds already, such as an admitted
+    /// call that moves into it. It takes no place of
+    /// `LifecycleConfig::max_background_tasks`.
+    pub fn spawn_admitted<F, Fut>(
         &self,
-        name: &'static str,
+        name: impl Into<String>,
         job: F,
     ) -> Result<TaskId, SpawnError>
     where
@@ -1089,6 +1089,18 @@ impl Api {
             traffic: socket.handshake.traffic.clone(),
         });
         self
+    }
+
+    /// What the relays of the sockets are declared with.
+    #[cfg(feature = "operations")]
+    fn relays(&self) -> impl Iterator<Item = &crate::operations::Definition> {
+        #[cfg(feature = "websocket")]
+        return self.routes.iter().filter_map(|route| {
+            let socket = route.connection.as_ref()?.operations.as_ref()?;
+            Some(&*socket.relay.as_ref()?.definition)
+        });
+        #[cfg(not(feature = "websocket"))]
+        std::iter::empty()
     }
 
     // A live operation nobody can call is a mistake, not a choice.
@@ -2330,7 +2342,12 @@ impl Api {
                 });
             }
             if let Some(operations) = &self.operations {
-                operations.check(&self.config, &profiles, self.has_verified_authentication())?;
+                operations.check(
+                    self.relays(),
+                    &self.config,
+                    &profiles,
+                    self.has_verified_authentication(),
+                )?;
                 #[cfg(all(feature = "live", feature = "websocket"))]
                 self.check_event_transports(operations)?;
             }
@@ -2459,7 +2476,10 @@ impl Api {
                     }
                     // It decides from HTTP request headers, which a call on an
                     // open connection does not have.
-                    if self.authorizer.is_some() && operations.any_protected() {
+                    let relay = socket.relay.as_ref();
+                    let protected = operations.any_protected()
+                        || relay.is_some_and(|relay| relay.definition.access != Access::Public);
+                    if self.authorizer.is_some() && protected {
                         return Err(AppError::Invalid(
                             "an application Authorizer cannot judge operations on a connection; use an AuthorizationPolicy".into(),
                         ));
@@ -2780,11 +2800,24 @@ impl Api {
             observe("routing.not_found", None)?,
             observe("routing.method_not_allowed", None)?,
         ];
+        #[cfg(all(feature = "websocket", feature = "operations"))]
+        let sockets: Vec<_> = self
+            .routes
+            .iter()
+            .filter_map(|route| route.connection.as_ref()?.operations.clone())
+            .collect();
         #[cfg(feature = "operations")]
         let operations = self
             .operations
             .map(|operations| {
-                operations.prepare(&self.config, &profiles, &control, self.metrics.as_ref())
+                operations.prepare(
+                    &self.config,
+                    &profiles,
+                    &control,
+                    self.metrics.as_ref(),
+                    #[cfg(feature = "websocket")]
+                    &sockets,
+                )
             })
             .transpose()?
             .map(Arc::new);

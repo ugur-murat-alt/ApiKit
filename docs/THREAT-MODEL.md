@@ -259,6 +259,15 @@ connection was ended. Left to the application: changing the permission first,
 emptying the verifier's cache, a self-contained token that stays valid until it
 expires, and telling its other processes.
 
+A relay (`OperationSocket::relay`) gets a call after the same checks as an
+operation. An answer or message bound to a call is sent only on the connection of
+that call and only until the call is over; one returned elsewhere ends that
+connection unsent. A plain `Outgoing::message` has no such mark: whom it is meant
+for is the application's responsibility, and so is the bound of its queue. A client
+that lets calls run into their deadline can not start others beyond
+`queue_capacity` while the application still holds them. With `max_in_flight` a
+client that confirms pings early only harms itself.
+
 WebSocket messages are not compressed and an offer to do so is declined, so their
 length says nothing about what a secret and an attacker's text have in common
 (CRIME, BREACH). [ADR 0039](adr/0039-websocket-compression.md) states what a

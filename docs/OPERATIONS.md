@@ -141,6 +141,58 @@ const lots = await auction.call("lots.list"); // runs after it, as that caller
 - When access is taken away, [end the open connections](REALTIME.md#verified-identity-and-message-authorization)
   of that caller. In TypeScript `await client.closed` gives the reason.
 
+## Answer calls yourself, in one order
+
+Some names cannot be registered: rooms that exist only at run time, calls a
+gateway passes on, or names an older part of the server still answers. When a
+separate reply to each is enough, use `Operations::fallback`. When replies and
+events have to keep one order, give them to a `Relay`:
+
+```rust
+impl Relay for Member {
+    // Every call, one after another, as it arrived. Must not block.
+    fn call(&mut self, call: RelayedCall, input: &str) {
+        self.room.tell(&words);                       // events into the queues,
+        self.queue.push(call.answer(Ok(number)));     // then the answer
+    }
+    // Asked only when the client can take a message.
+    fn poll_next(&mut self, cx: &mut Context<'_>) -> Poll<Outgoing> {
+        self.queue.poll_pop(cx)
+    }
+}
+
+OperationSocket::new(policy)
+    .relay(Operation::new("rooms", Access::Authenticated), |start| Member::open(start))
+```
+
+- The operation gives access, deadline, limits and the metric label of all these
+  calls. The rule of `session` sees the name the client used.
+- The queue is yours: join or drop what waits, and end a client that is too far
+  behind with `Outgoing::close(reason)`. Bound it; it is not part of
+  `RealtimeCapacity`. Send one text to many clients as clones of `EncodedText`.
+- Answer from any thread: `call.answer(result)` writes the reply in the socket's
+  format, `call.answer_encoded(text, outcome)` passes on one that exists.
+  `call.message(text)` is discarded once the call is over. An answer that gets
+  lost becomes an internal error.
+- `stopped` tells of a cancelled call, which still needs its answer, and of one
+  past its deadline, which has got one.
+- Work that must be completed without the client moves the call into
+  `call.call().state().tasks().spawn_admitted(..)`. A shutdown waits for it.
+- Replies of registered operations, refusals and deadline errors are not part of
+  the order. A connection with a relay is never idle.
+
+A complete server: [examples/chat](../examples/chat/src/lib.rs). Reasons and
+limits: [ADR 0040](adr/0040-ordered-relay.md).
+
+## Slow lines behind a proxy
+
+A proxy or tunnel may accept megabytes for a client on a slow line. A short reply
+then waits behind all of them, and events are old when they arrive.
+`OperationSocket::max_in_flight(256 * 1024)` stops sending while that much is not
+confirmed by the client's end; replies wait and feeds and relays join or drop
+what waits, as for any slow client. One client gets at most one window per round
+trip. The built-in WebSocket pings confirm, so clients need no change.
+
 `--local` prefers a socket without `sign_in`. When there is none, a case calls
 the operation in `before`. A second socket needs a case of its own: an exchange
 of messages, as in the [auction](../examples/auction/src/lib.rs).

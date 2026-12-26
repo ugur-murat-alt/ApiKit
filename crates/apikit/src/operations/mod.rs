@@ -67,6 +67,8 @@ mod input;
 mod live;
 mod output;
 #[cfg(feature = "websocket")]
+mod relay;
+#[cfg(feature = "websocket")]
 pub(crate) mod sign_in;
 #[cfg(feature = "websocket")]
 pub(crate) mod socket;
@@ -74,6 +76,8 @@ pub(crate) mod socket;
 mod sse;
 #[cfg(feature = "websocket")]
 mod subscriptions;
+#[cfg(feature = "websocket")]
+mod window;
 mod work;
 
 #[cfg(all(feature = "live", feature = "websocket"))]
@@ -95,6 +99,7 @@ pub(crate) use sse::handler as sse_handler;
 pub use {
     envelope::{Envelope, Incoming, JsonEnvelope, Reply},
     output::{Frame, FrameError},
+    relay::{CallKey, EncodedText, Outgoing, Relay, RelayStart, RelayedCall, Stopped},
     sign_in::SignIn,
     socket::OperationSocket,
 };
@@ -163,10 +168,10 @@ pub struct Operation<T = Callable> {
     transport: PhantomData<fn() -> T>,
 }
 
-struct Definition {
+pub(crate) struct Definition {
     name: String,
     summary: Option<String>,
-    access: Access,
+    pub(crate) access: Access,
     profile: Option<String>,
     limits: RequestLimits,
     authorization: Option<AuthorizationPolicy>,
@@ -617,8 +622,18 @@ impl Operations {
             .map(|registration| registration.definition.name.as_str())
     }
 
-    pub(crate) fn check(
-        &self,
+    fn limits(&self, definition: &Definition) -> RequestLimits {
+        let mut limits = definition.limits;
+        if definition.profile.is_none() && limits.timeout.is_none() {
+            limits.timeout = self.default_timeout;
+        }
+        limits
+    }
+
+    /// `relays` are the definitions of the sockets that have one.
+    pub(crate) fn check<'a>(
+        &'a self,
+        relays: impl Iterator<Item = &'a Definition>,
         config: &Config,
         profiles: &HashMap<&str, &PolicyProfile>,
         verified_identity: bool,
@@ -632,8 +647,8 @@ impl Operations {
             ));
         }
         let mut names = HashSet::new();
-        for registration in self.all() {
-            let definition = &registration.definition;
+        let own = self.all().map(|registration| &registration.definition);
+        for definition in own.chain(relays) {
             let name = definition.name.as_str();
             let invalid = |reason: &str| {
                 Err(AppError::InvalidAt {
@@ -667,7 +682,7 @@ impl Operations {
                 },
                 None => None,
             };
-            resolve_limits(config, profile, definition.limits)
+            resolve_limits(config, profile, self.limits(definition))
                 .map_err(|error| error.at(format!("operation {name}")))?;
             if let Access::Permission(permission) = &definition.access {
                 if Permission::new(permission.clone()).is_err() {
@@ -690,19 +705,21 @@ impl Operations {
     }
 
     pub(crate) fn prepare(
-        self,
+        mut self,
         config: &Config,
         profiles: &HashMap<String, (PolicyProfile, Arc<Semaphore>)>,
         control: &RequestControl,
         metrics: Option<&Metrics>,
+        #[cfg(feature = "websocket")] sockets: &[Arc<OperationSocket>],
     ) -> Result<Runtime, AppError> {
-        let prepare = |registration: Registration| {
-            let definition = registration.definition;
+        let registrations = std::mem::take(&mut self.registrations);
+        let fallback = self.fallback.take();
+        let prepare = |definition: &Definition, invoke: Invoke, live: bool| {
             let profile = definition.profile.as_ref().map(|name| &profiles[name]);
             let limits = resolve_limits(
                 config,
                 profile.map(|(profile, _)| profile),
-                definition.limits,
+                self.limits(definition),
             )?;
             let metrics = metrics
                 .map(|metrics| {
@@ -711,26 +728,38 @@ impl Operations {
                 .transpose()
                 .map_err(|error| AppError::Invalid(format!("operation metrics: {error}")))?;
             Ok::<_, AppError>(Arc::new(OperationInfo {
-                name: definition.name.into(),
-                access: definition.access,
+                name: definition.name.as_str().into(),
+                access: definition.access.clone(),
                 read_only: definition.read_only,
-                in_order: definition.in_order,
-                authorization: definition.authorization,
+                in_order: definition.in_order.clone(),
+                authorization: definition.authorization.clone(),
                 limits,
                 budget: RequestBudget::new(
                     control.permits.clone(),
                     profile.map(|(_, permits)| permits.clone()),
                     limits.endpoint_concurrency,
                 ),
-                invoke: registration.invoke,
-                live: registration.events_schema.is_some(),
+                invoke,
+                live,
                 metrics,
             }))
         };
-        let list = self
-            .registrations
+        #[cfg(feature = "websocket")]
+        for relay in sockets.iter().filter_map(|socket| socket.relay.as_ref()) {
+            // The relay of the connection gets the calls instead.
+            let invoke: Invoke =
+                Box::new(|_, _| Box::pin(std::future::ready(Err(ApiError::internal()))));
+            let _ = relay
+                .operation
+                .set(prepare(&relay.definition, invoke, false)?);
+        }
+        let registered = |registration: Registration| {
+            let live = registration.events_schema.is_some();
+            prepare(&registration.definition, registration.invoke, live)
+        };
+        let list = registrations
             .into_iter()
-            .map(prepare)
+            .map(registered)
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Runtime {
             by_name: list
@@ -739,7 +768,7 @@ impl Operations {
                 .map(|(index, operation)| (operation.name.clone(), index))
                 .collect(),
             list,
-            fallback: self.fallback.map(prepare).transpose()?,
+            fallback: fallback.map(registered).transpose()?,
             observer: self.observer,
             presenter: self.presenter,
             blocking: Arc::new(Semaphore::new(
@@ -1112,12 +1141,20 @@ pub(crate) struct Runtime {
 
 impl Runtime {
     fn find(&self, name: &str) -> ApiResult<&Arc<OperationInfo>> {
+        self.find_or(name, None)
+    }
+
+    /// With what serves other names here instead of the fallback.
+    fn find_or<'a>(
+        &'a self,
+        name: &str,
+        other: Option<&'a Arc<OperationInfo>>,
+    ) -> ApiResult<&'a Arc<OperationInfo>> {
         self.by_name
             .get(name)
             .map(|index| &self.list[*index])
-            .or(self
-                .fallback
-                .as_ref()
+            .or(other
+                .or(self.fallback.as_ref())
                 .filter(|_| !name.is_empty() && name.len() <= MAX_NAME_BYTES))
             .ok_or_else(|| {
                 ApiError::new(

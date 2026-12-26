@@ -259,6 +259,13 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Wire<S> {
         self.gate().transit.is_some()
     }
 
+    /// The message that is arriving waits for memory. Nothing behind it is read.
+    #[cfg(feature = "operations")]
+    pub(crate) fn is_waiting(&mut self) -> bool {
+        let transit = self.gate().transit.as_ref();
+        transit.is_some_and(|transit| transit.waits.is_some())
+    }
+
     /// Take large messages from now on, charged to `memory`.
     #[cfg(feature = "operations")]
     pub(crate) fn unseal(&mut self, memory: Arc<Memory>) {

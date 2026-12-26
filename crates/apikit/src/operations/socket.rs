@@ -7,10 +7,12 @@
 use super::{
     guarded, outcome,
     output::Subscribed,
+    relay::{EncodedText, Item, Relay, RelayRoute, RelayStart, Relayed, Relaying, Stopped},
     sign_in::{First, SignIn},
     subscriptions::{Step, Subscriptions},
+    window::Window,
     Call, CallOrigin, Envelope, Frame, FrameError, Incoming, Input, InputText, JsonEnvelope,
-    OperationInfo, Output, Reply, Runtime, Watch, MAX_NAME_BYTES,
+    Operation, OperationInfo, Output, Reply, Runtime, Watch, MAX_NAME_BYTES,
 };
 use crate::{
     buffer::Buffer,
@@ -20,8 +22,8 @@ use crate::{
         wire::{
             pace_deadline, Handshake, Message, Received, Utf8Bytes, Wire, WireLimits, FRAME_BYTES,
         },
-        Charge, ConnectionAdmission, ConnectionContext, ConnectionError, ConnectionPolicy, Growth,
-        Limit, Memory, Share, OVERSIZE_BYTES, READ_BYTES, SMALL_BYTES,
+        Charge, CloseReason, ConnectionAdmission, ConnectionContext, ConnectionError,
+        ConnectionPolicy, Growth, Limit, Memory, Share, OVERSIZE_BYTES, READ_BYTES, SMALL_BYTES,
     },
     request::CallLease,
     ApiError, ApiResult, AppError, AppState, RoutePolicy,
@@ -62,7 +64,7 @@ const MAX_REFUSALS: usize = 16;
 /// Small replies that are ready together leave in one write.
 const WRITE_BUFFER_BYTES: usize = 16 * 1024;
 /// Steps of one kind before the other kinds and other tasks get their turn.
-const TURN: usize = 32;
+pub(super) const TURN: usize = 32;
 
 pub(crate) type Session = Arc<dyn Any + Send + Sync>;
 type Open = Arc<dyn Fn(&ConnectionContext) -> Session + Send + Sync>;
@@ -90,6 +92,8 @@ pub struct OperationSocket {
     pub(crate) format: &'static str,
     session: Option<(Open, Rule)>,
     pub(crate) sign_in: Option<SignIn>,
+    pub(crate) relay: Option<RelayRoute>,
+    max_in_flight: Option<usize>,
 }
 
 impl OperationSocket {
@@ -104,6 +108,8 @@ impl OperationSocket {
             format: "json",
             session: None,
             sign_in: None,
+            relay: None,
+            max_in_flight: None,
         }
     }
 
@@ -120,6 +126,25 @@ impl OperationSocket {
     /// `max_buffered_bytes`.
     pub fn long_replies(mut self, count: usize, max_bytes: usize) -> Self {
         self.long_replies = Some((count, max_bytes));
+        self
+    }
+
+    /// Send no further message while this many bytes are on their way that the
+    /// client has not confirmed. Unset, only the operating system's own limit
+    /// holds, which ends at a proxy: behind one that collects, megabytes can be
+    /// ahead of a short reply on a slow line.
+    ///
+    /// Meanwhile replies wait, and feeds and a [`Relay`] do what they do for a
+    /// slow client. The client confirms by answering WebSocket pings, which every
+    /// one does by itself. That proves that its end of the connection read the
+    /// bytes, not that the application handled them. A client that confirms less
+    /// than 16 KiB per second, after a grace of `heartbeat_timeout`, is closed.
+    ///
+    /// One client gets at most this much per round trip: 256 KiB at 200 ms is
+    /// 1.3 MB per second. A message is not divided for it, so the limit may be
+    /// passed by one. Errors of refused calls do not wait. At least 16 KiB.
+    pub fn max_in_flight(mut self, bytes: usize) -> Self {
+        self.max_in_flight = Some(bytes);
         self
     }
 
@@ -205,6 +230,59 @@ impl OperationSocket {
         self
     }
 
+    /// Give every call that names no registered operation to a [`Relay`] of the
+    /// application, which also sends whatever else this connection gets, in one
+    /// order. `open` makes it when the caller is known, after
+    /// [`session`](Self::session).
+    ///
+    /// For a server with a fan-out of its own, a gateway, or one that moves to
+    /// operations name by name. The calls arrive one after another in their
+    /// order, nothing is started for them, and an event the relay returns before
+    /// a reply reaches the client before it. Prefer [`Operations::add_live`] and
+    /// a `Feed` when they fit: they need no code for slow clients.
+    ///
+    /// `operation` holds the access, deadline and limits of all these calls and
+    /// labels their metrics, like that of [`Operations::fallback`], which this
+    /// socket then does not use. The replies of registered operations and
+    /// refused calls are not part of the order. A connection with a relay is not
+    /// closed for being idle.
+    ///
+    /// ```
+    /// # use apikit_rs::{operations::*, prelude::*, realtime::ConnectionPolicy};
+    /// use std::{collections::VecDeque, task::{Context, Poll}};
+    ///
+    /// /// Tells the client what it asked for, then answers.
+    /// #[derive(Default)]
+    /// struct Echo { queue: VecDeque<Outgoing> }
+    ///
+    /// impl Relay for Echo {
+    ///     fn call(&mut self, call: RelayedCall, _input: &str) {
+    ///         let name = call.call().name().to_owned();
+    ///         self.queue.push_back(Outgoing::message(format!(r#"{{"asked":"{name}"}}"#)));
+    ///         self.queue.push_back(call.answer(Ok(name)));
+    ///     }
+    ///     // The queue only grows in `call`, after which this is asked again. A
+    ///     // queue others add to has to wake `cx`.
+    ///     fn poll_next(&mut self, _cx: &mut Context<'_>) -> Poll<Outgoing> {
+    ///         self.queue.pop_front().map_or(Poll::Pending, Poll::Ready)
+    ///     }
+    /// }
+    ///
+    /// OperationSocket::new(ConnectionPolicy::default())
+    ///     .relay(Operation::new("other", Access::Public), |_| Echo::default());
+    /// ```
+    ///
+    /// [`Operations::add_live`]: super::Operations
+    /// [`Operations::fallback`]: super::Operations::fallback
+    pub fn relay<R: Relay>(
+        mut self,
+        operation: Operation,
+        open: impl Fn(&RelayStart<'_>) -> R + Send + Sync + 'static,
+    ) -> Self {
+        self.relay = Some(RelayRoute::new(operation, open));
+        self
+    }
+
     /// The room for long replies and the longest one.
     fn long(&self) -> (usize, usize) {
         match self.long_replies {
@@ -230,6 +308,21 @@ impl OperationSocket {
         if total.is_none_or(|total| total > self.policy.max_buffered_bytes) {
             return Err(AppError::Invalid(
                 "operation socket: the long replies and one of max_message_bytes exceed max_buffered_bytes".into(),
+            ));
+        }
+        if self
+            .relay
+            .as_ref()
+            .is_some_and(|relay| relay.definition.in_order.is_some())
+        {
+            return Err(AppError::Invalid(
+                "operation socket: a relay gets its calls in order; in_order has no meaning there"
+                    .into(),
+            ));
+        }
+        if self.max_in_flight.is_some_and(|bytes| bytes < PART_BYTES) {
+            return Err(AppError::Invalid(
+                "operation socket: max_in_flight must be at least 16 KiB".into(),
             ));
         }
         let (count, bytes) = self.long_replies.unwrap_or((1, 0));
@@ -286,7 +379,7 @@ pub(super) struct Shared {
 
 /// Something written out, and what it is charged with beyond the base.
 pub(super) struct Written {
-    pub(super) text: String,
+    pub(super) text: Utf8Bytes,
     charge: Option<Charge>,
 }
 
@@ -294,12 +387,18 @@ impl Written {
     fn new(frame: Frame) -> Option<Self> {
         let (bytes, charge) = frame.into_buffer().into_parts();
         let text = String::from_utf8(bytes).ok()?;
-        Some(Self { text, charge })
+        Some(Self {
+            text: text.into(),
+            charge,
+        })
     }
 
     /// The end of a stream: always short.
     fn small(text: String) -> Self {
-        Self { text, charge: None }
+        Self {
+            text: text.into(),
+            charge: None,
+        }
     }
 }
 
@@ -313,7 +412,7 @@ struct Finished {
 
 struct LongReply {
     id: Arc<str>,
-    text: String,
+    text: Utf8Bytes,
     sent: usize,
     follow: Option<Subscribed>,
     charge: Option<Charge>,
@@ -361,7 +460,7 @@ async fn run(
             Err(error) => {
                 context.fail(error);
                 let gone = error == ConnectionError::Closed;
-                close_socket(&mut wire, Some(error), gone, &socket.policy).await;
+                close_socket(&mut wire, Some(error), None, gone, &socket.policy).await;
                 return Err(error);
             }
         }
@@ -402,6 +501,13 @@ async fn run(
         ready: None,
         long: VecDeque::new(),
         subscriptions,
+        relay: socket.relay.as_ref().and_then(|route| {
+            let max_bytes = socket.policy.max_message_bytes.max(socket.long().1);
+            Relaying::new(route, &runtime, &socket.envelope, max_bytes)
+        }),
+        relayed_long: None,
+        greeting: None,
+        farewell: None,
         shares: Shares::default(),
         peer_closed: false,
         unflushed: false,
@@ -411,7 +517,10 @@ async fn run(
         active: now,
         next_ping: now + admission.policy.heartbeat_interval,
         ping: 0,
+        heartbeat: 0,
         pong_due: None,
+        window: socket.max_in_flight.map(Window::new),
+        held_back: false,
         ending: Ending::Open,
         stop: Box::pin({
             let task = task.clone();
@@ -430,7 +539,8 @@ async fn run(
         started = driver.receive(text, charge);
         driver.signed_in = socket.sign_in.as_ref().map(|it| it.operation().clone());
         driver.opening = Some(Opening::Running);
-        if driver.running.is_empty() {
+        driver.greeting = driver.running.keys().next().cloned();
+        if driver.greeting.is_none() {
             driver.opened(true);
         }
     }
@@ -460,14 +570,24 @@ async fn run(
         long,
         ready,
         subscriptions,
+        relay,
+        running,
+        farewell,
         ..
     } = driver;
+    for relayed in running.values().filter_map(|it| it.relayed.as_ref()) {
+        relayed.disconnect();
+    }
+    if let Some(mut relay) = relay {
+        relay.end();
+    }
     // Nothing follows any more, so its feeds need not wait for the close.
-    drop((long, ready, subscriptions));
+    drop((long, ready, subscriptions, running));
     tokio::join!(
         close_socket(
             &mut wire,
             result.as_ref().err().copied(),
+            farewell,
             peer_closed,
             &socket.policy,
         ),
@@ -485,19 +605,27 @@ enum Ending {
     Flushing(Instant),
 }
 
-/// Replies, events and the pieces of long replies share the connection by
+/// A call whose reply has not been handed to the socket completely.
+struct Running {
+    cancellation: CancellationToken,
+    /// The application's relay answers it.
+    relayed: Option<Arc<Relayed>>,
+}
+
+/// Replies, events, the pieces of long replies and a relay's messages share the connection by
 /// bytes: whoever has been sent least goes next, so none of them can keep the
 /// others waiting, whatever its number or size.
 #[derive(Default)]
-struct Shares([u64; 3]);
+struct Shares([u64; 4]);
 
 const REPLIES: usize = 0;
 const EVENTS: usize = 1;
 const PARTS: usize = 2;
+const RELAYED: usize = 3;
 
 impl Shares {
-    fn next(&mut self, waiting: [bool; 3]) -> Option<usize> {
-        let next = (0..3)
+    fn next(&mut self, waiting: [bool; 4]) -> Option<usize> {
+        let next = (0..4)
             .filter(|kind| waiting[*kind])
             .min_by_key(|kind| self.0[*kind])?;
         // Having had nothing to send earns no credit for later.
@@ -535,8 +663,7 @@ struct Driver {
     admission: ConnectionAdmission,
     task: CancellationToken,
     calls: JoinSet<Finished>,
-    /// Ids whose reply has not been handed to the socket completely.
-    running: HashMap<Arc<str>, CancellationToken>,
+    running: HashMap<Arc<str>, Running>,
     /// One lock for each name of `Operation::in_order` used here.
     lanes: HashMap<Arc<str>, Arc<Mutex<()>>>,
     refusals: VecDeque<Written>,
@@ -544,6 +671,13 @@ struct Driver {
     ready: Option<Finished>,
     long: VecDeque<LongReply>,
     subscriptions: Subscriptions,
+    relay: Option<Relaying>,
+    /// A long answer of the relay. Its next message waits for the end of it.
+    relayed_long: Option<LongReply>,
+    /// The id of the call that signs in, until its reply has left.
+    greeting: Option<Arc<str>>,
+    /// The relay ends the connection.
+    farewell: Option<CloseReason>,
     shares: Shares,
     peer_closed: bool,
     unflushed: bool,
@@ -554,8 +688,14 @@ struct Driver {
     fragments: u64,
     active: Instant,
     next_ping: Instant,
+    /// The number of the last ping, whatever it was for.
     ping: u64,
+    /// That of the last one which `pong_due` waits for.
+    heartbeat: u64,
     pong_due: Option<Instant>,
+    window: Option<Window>,
+    /// The window kept something from being sent in this turn.
+    held_back: bool,
     ending: Ending,
     stop: Pin<Box<dyn Future<Output = ()> + Send>>,
 }
@@ -577,8 +717,12 @@ impl Driver {
     ) -> Poll<Result<(), ConnectionError>> {
         // Before looking for events: one published from here on wakes the task.
         self.subscriptions.register(cx.waker());
+        if let Some(relay) = &self.relay {
+            relay.register(cx);
+        }
         loop {
             self.poll_stop(cx)?;
+            self.end_relayed()?;
             let mut turns = 0;
             loop {
                 let wrote = self.write_some(cx)?;
@@ -587,6 +731,10 @@ impl Driver {
                     return Poll::Ready(Ok(()));
                 }
                 if !wrote && !read {
+                    if self.held_back && self.wire.is_waiting() {
+                        // It began to wait just now, for what is held back.
+                        continue;
+                    }
                     break;
                 }
                 turns += 1;
@@ -603,7 +751,15 @@ impl Driver {
                 return Poll::Pending;
             }
             self.waited = false;
+            let stuck = self.blocked.is_some();
             self.flush(cx)?;
+            if stuck && self.blocked.is_none() {
+                // Nothing was asked for its next message while it was stuck.
+                continue;
+            }
+            if self.farewell.is_some() && !self.unflushed {
+                return Poll::Ready(Err(ConnectionError::Closed));
+            }
             if self.ending != Ending::Open && self.is_settled() {
                 return Poll::Ready(Err(match self.opening {
                     Some(Opening::Failed) => ConnectionError::Unauthorized,
@@ -624,6 +780,7 @@ impl Driver {
     fn poll_stop(&mut self, cx: &mut Context<'_>) -> Result<(), ConnectionError> {
         while !matches!(self.ending, Ending::Flushing(_)) && self.stop.as_mut().poll(cx).is_ready()
         {
+            let first = self.ending == Ending::Open;
             let task = self.task.clone();
             if task.is_cancelled() {
                 self.ending = self.flushing();
@@ -634,8 +791,84 @@ impl Driver {
             let ended =
                 self.subscribed(|subscriptions, envelope| subscriptions.shut_down(&**envelope))?;
             self.refusals.extend(ended.into_iter().map(Written::small));
+            if let Some(relay) = self.relay.as_mut().filter(|_| first) {
+                relay.draining()?;
+            }
+        }
+        // Others may never stop talking to this client.
+        if self.ending == Ending::Draining && self.running.is_empty() && self.relay_is_open() {
+            self.ending = self.flushing();
         }
         Ok(())
+    }
+
+    fn relay_is_open(&self) -> bool {
+        self.relay.as_ref().is_some_and(Relaying::is_open)
+    }
+
+    // Every connection with a relay has one, whether it was called or not.
+    fn open_relay(&mut self) -> Result<(), ConnectionError> {
+        if let Some(relay) = &mut self.relay {
+            let start = RelayStart {
+                connection: &self.admission.context,
+                state: &self.state,
+                session: self.origin.session.as_deref(),
+            };
+            relay.open(&start, self.ending != Ending::Open)?;
+        }
+        Ok(())
+    }
+
+    /// Answer the relayed calls that will get no answer any more.
+    fn end_relayed(&mut self) -> Result<(), ConnectionError> {
+        let Some(relay) = &mut self.relay else {
+            return Ok(());
+        };
+        let lost = relay.take_lost();
+        let now = relay.due.map(|_| Instant::now());
+        let mut overdue = Vec::new();
+        if relay.due <= now && now.is_some() {
+            let open = |it: &&Arc<Relayed>| it.is_open();
+            let calls = || self.running.values().filter_map(|it| it.relayed.as_ref());
+            overdue.extend(
+                calls()
+                    .filter(open)
+                    .filter(|call| Some(call.deadline()) <= now)
+                    .cloned(),
+            );
+            relay.due = calls()
+                .filter(open)
+                .map(|call| call.deadline())
+                .filter(|deadline| Some(*deadline) > now)
+                .min();
+        }
+        for (key, id) in lost {
+            let call = self.running.get(&id).and_then(|it| it.relayed.as_ref());
+            if call.is_some_and(|call| call.key == key) {
+                tracing::error!("operation_relay_lost_an_answer");
+                self.dismiss(&id, ApiError::internal())?;
+            }
+        }
+        for call in overdue {
+            if let Some(error) = call.expire() {
+                self.dismiss(&call.id, error)?;
+                if let Some(relay) = &mut self.relay {
+                    relay.stopped(call.key, Stopped::Deadline)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// End a relayed call with an error of the framework.
+    fn dismiss(&mut self, id: &str, error: ApiError) -> Result<(), ConnectionError> {
+        let Some((_, running)) = self.forget(id) else {
+            return Ok(());
+        };
+        running.cancellation.cancel();
+        let error = self.shared.runtime.present(error);
+        let name = running.relayed.as_ref().map_or("", |call| call.name());
+        self.refuse(id, name, &error)
     }
 
     // Writing events and their end may run the application's envelope.
@@ -653,8 +886,8 @@ impl Driver {
     /// The whole reply is written: its id is free again, or belongs to the
     /// events that follow.
     fn replied(&mut self, id: &str, follow: Option<Subscribed>) -> Result<(), ConnectionError> {
-        let running = self.running.remove_entry(id);
-        let (Some((id, cancellation)), Some(follow)) = (running, follow) else {
+        let running = self.forget(id);
+        let (Some((id, Running { cancellation, .. })), Some(follow)) = (running, follow) else {
             return Ok(());
         };
         let draining = self.ending != Ending::Open;
@@ -666,12 +899,23 @@ impl Driver {
         Ok(())
     }
 
+    /// Nothing more is sent for this call.
+    fn forget(&mut self, id: &str) -> Option<(Arc<str>, Running)> {
+        self.greeting.take_if(|greeting| **greeting == *id);
+        self.running.remove_entry(id)
+    }
+
     fn is_settled(&self) -> bool {
         self.calls.is_empty()
             && self.refusals.is_empty()
             && self.ready.is_none()
             && self.long.is_empty()
             && self.subscriptions.is_empty()
+            && self.running.is_empty()
+            && self
+                .relay
+                .as_ref()
+                .is_none_or(|relay| relay.idle || !relay.is_open())
             && !self.unflushed
     }
 
@@ -681,12 +925,19 @@ impl Driver {
         // Following a quiet stream is not idling; the pings find a lost peer.
         // Neither is sending a large message.
         let receiving = self.wire.is_receiving();
-        if receiving || !self.running.is_empty() || !self.subscriptions.is_empty() {
+        if receiving
+            || !self.running.is_empty()
+            || !self.subscriptions.is_empty()
+            || self.relay_is_open()
+        {
             self.active = now;
         }
         if receiving || self.opening.is_some() {
             // The pong is behind that message, or not read yet.
             self.pong_due = self.pong_due.map(|_| now + policy.heartbeat_timeout);
+            if let Some(window) = &mut self.window {
+                window.wait(now);
+            }
         }
         let mut next = self.admission.context.deadline;
         let mut limit = |deadline: Option<Instant>, error: ConnectionError| match deadline {
@@ -715,11 +966,20 @@ impl Driver {
             }),
             ConnectionError::Backpressure,
         )?;
-        limit(self.pong_due, ConnectionError::HeartbeatTimeout)?;
+        // Behind much data a pong has the time that data needs.
+        let window = self.window.as_ref();
+        let confirmed = window.and_then(|window| window.deadline(policy.heartbeat_timeout));
+        limit(confirmed, ConnectionError::Backpressure)?;
+        if confirmed.is_none() {
+            limit(self.pong_due, ConnectionError::HeartbeatTimeout)?;
+        }
         limit(
             Some(self.active + policy.idle_timeout),
             ConnectionError::IdleTimeout,
         )?;
+        if let Some(due) = self.relay.as_ref().and_then(|relay| relay.due) {
+            next = next.min(due);
+        }
         // A ping that is due but finds the socket blocked is bounded by the
         // send timeout above; the flush wakes this task.
         if self.pong_due.is_none() && self.next_ping > now {
@@ -731,6 +991,10 @@ impl Driver {
     fn write_some(&mut self, cx: &mut Context<'_>) -> Result<bool, ConnectionError> {
         // While an earlier write is stuck nothing is added behind it, so the
         // send timeout measures one bounded write, not an endless stream.
+        if let Some(relay) = &mut self.relay {
+            relay.idle = false;
+        }
+        self.held_back = false;
         if self.blocked.is_some() {
             self.flush(cx)?;
             if self.blocked.is_some() {
@@ -790,20 +1054,33 @@ impl Driver {
         cx: &mut Context<'_>,
     ) -> Result<Option<(Message, Option<Charge>)>, ConnectionError> {
         if self.pong_due.is_none() && Instant::now() >= self.next_ping {
-            let now = Instant::now();
-            self.ping = self.ping.wrapping_add(1);
-            self.pong_due = Some(now + self.admission.policy.heartbeat_timeout);
-            let ping = Message::Ping(self.ping.to_be_bytes().to_vec().into());
+            self.pong_due = Some(Instant::now() + self.admission.policy.heartbeat_timeout);
+            let ping = self.new_ping();
+            self.heartbeat = self.ping;
             return Ok(Some((ping, None)));
         }
+        if self.window.as_ref().is_some_and(Window::wants_ping) {
+            return Ok(Some((self.new_ping(), None)));
+        }
+        if self.farewell.is_some() {
+            return Ok(None);
+        }
         if let Some(Written { text, charge }) = self.refusals.pop_front() {
-            return Ok(Some((self.sent(text.into()), charge)));
+            return Ok(Some((self.sent(text), charge)));
+        }
+        // Refusals went first: they stop the reading, and so the confirmations.
+        // So does a message that waits for memory, which finished replies hold.
+        let full = self.window.as_ref().is_some_and(Window::is_full);
+        if full && !self.wire.is_waiting() {
+            self.held_back = true;
+            return Ok(None);
         }
         self.collect(cx)?;
         let mut waiting = [
             self.ready.is_some(),
-            self.subscriptions.has_news(),
+            !full && self.subscriptions.has_news(),
             !self.long.is_empty(),
+            !full && (self.relayed_long.is_some() || self.relay_has_next(cx)?),
         ];
         while let Some(kind) = self.shares.next(waiting) {
             let (text, charge) = match kind {
@@ -811,12 +1088,24 @@ impl Driver {
                     let ready = self.ready.take().expect("a waiting reply");
                     self.replied(&ready.id, ready.follow)?;
                     let reply = ready.reply.ok_or(ConnectionError::Application)?;
-                    (reply.text.into(), reply.charge)
+                    (reply.text, reply.charge)
                 }
                 PARTS => {
-                    let part = self.next_part()?;
-                    (part.text.into(), part.charge)
+                    let reply = self.long.pop_front().expect("a waiting long reply");
+                    let (part, rest) = self.next_part(reply)?;
+                    // Long replies take turns, so a short one of them is not
+                    // held up either.
+                    self.long.extend(rest);
+                    (part.text, part.charge)
                 }
+                RELAYED => match self.next_relayed()? {
+                    Some(text) => (text, None),
+                    None if self.farewell.is_some() => return Ok(None),
+                    None => {
+                        waiting[RELAYED] = self.relay_has_next(cx)?;
+                        continue;
+                    }
+                },
                 _ => {
                     let limit = self.admission.policy.max_message_bytes;
                     match self
@@ -836,6 +1125,55 @@ impl Driver {
             return Ok(Some((self.sent(text), charge)));
         }
         Ok(None)
+    }
+
+    fn relay_has_next(&mut self, cx: &mut Context<'_>) -> Result<bool, ConnectionError> {
+        // The first thing a client gets is the answer to its first message.
+        if self.relay.is_none() || self.opening.is_some() || self.greeting.is_some() {
+            return Ok(false);
+        }
+        self.open_relay()?;
+        match &mut self.relay {
+            Some(relay) => relay.has_next(cx),
+            None => Ok(false),
+        }
+    }
+
+    fn next_relayed(&mut self) -> Result<Option<Utf8Bytes>, ConnectionError> {
+        let mut reply = self.relayed_long.take();
+        if reply.is_none() {
+            let item = self.relay.as_mut().and_then(Relaying::next);
+            match item {
+                Some(Item::Message(EncodedText(text))) => return Ok(Some(text)),
+                // It may have been held while the call ended.
+                Some(Item::Of(call, EncodedText(text))) => {
+                    return Ok((!call.is_over()).then_some(text))
+                }
+                Some(Item::Answer(answer)) => {
+                    let id = answer.call().id.clone();
+                    let text = answer.take().ok_or(ConnectionError::Application)?;
+                    if text.len() <= PART_BYTES {
+                        self.replied(&id, None)?;
+                        return Ok(Some(text));
+                    }
+                    reply = Some(LongReply {
+                        id,
+                        text,
+                        sent: 0,
+                        follow: None,
+                        charge: None,
+                    });
+                }
+                Some(Item::Close(reason)) => self.farewell = Some(reason),
+                None => {}
+            }
+        }
+        let Some(reply) = reply else {
+            return Ok(None);
+        };
+        let (part, rest) = self.next_part(reply)?;
+        self.relayed_long = rest;
+        Ok(Some(part.text))
     }
 
     // Takes finished calls until a short reply is ready.
@@ -865,10 +1203,12 @@ impl Driver {
         Ok(())
     }
 
-    // Long replies take turns, so a short one of them is not held up either.
-    fn next_part(&mut self) -> Result<Written, ConnectionError> {
-        let mut reply = self.long.pop_front().expect("a waiting long reply");
-        let rest = &reply.text[reply.sent..];
+    /// The next piece, and the reply again when more of it is left.
+    fn next_part(
+        &mut self,
+        mut reply: LongReply,
+    ) -> Result<(Written, Option<LongReply>), ConnectionError> {
+        let rest = &reply.text.as_str()[reply.sent..];
         let mut end = rest.len().min(PART_BYTES);
         while !rest.is_char_boundary(end) {
             end -= 1;
@@ -882,19 +1222,20 @@ impl Driver {
         match written {
             Ok(Ok(true)) => {
                 reply.sent += end;
-                if last {
-                    self.replied(&reply.id, reply.follow)?;
-                } else {
-                    self.long.push_back(reply);
+                let written = Written::new(frame).ok_or(ConnectionError::Application)?;
+                if !last {
+                    return Ok((written, Some(reply)));
                 }
-                Written::new(frame).ok_or(ConnectionError::Application)
+                self.replied(&reply.id, reply.follow)?;
+                Ok((written, None))
             }
             Ok(Ok(false)) => {
                 self.replied(&reply.id, reply.follow)?;
-                Ok(Written {
+                let written = Written {
                     text: reply.text,
                     charge: reply.charge,
-                })
+                };
+                Ok((written, None))
             }
             _ => Err(ConnectionError::Application),
         }
@@ -912,10 +1253,21 @@ impl Driver {
         Ending::Flushing(Instant::now() + patience.min(Duration::from_secs(1)))
     }
 
+    fn new_ping(&mut self) -> Message {
+        self.ping += 1;
+        if let Some(window) = &mut self.window {
+            window.pinged(self.ping);
+        }
+        Message::Ping(self.ping.to_be_bytes().to_vec().into())
+    }
+
     // Only application messages count as activity: the server's own pings must
     // not keep an idle connection open for ever.
     fn sent(&mut self, text: Utf8Bytes) -> Message {
         self.active = Instant::now();
+        if let Some(window) = &mut self.window {
+            window.sent(text.len());
+        }
         if let Some(metrics) = &self.admission.metrics {
             metrics.sent.start().finish(OperationOutcome::Success);
         }
@@ -927,7 +1279,10 @@ impl Driver {
     fn read_some(&mut self, cx: &mut Context<'_>) -> Result<bool, ConnectionError> {
         let mut read = false;
         for _ in 0..TURN {
-            if self.refusals.len() >= MAX_REFUSALS || self.opening.is_some() {
+            if self.refusals.len() >= MAX_REFUSALS
+                || self.opening.is_some()
+                || self.farewell.is_some()
+            {
                 break;
             }
             let Poll::Ready(message) = self.wire.poll_message(cx) else {
@@ -950,12 +1305,7 @@ impl Driver {
                 Message::Binary(_) => return Err(ConnectionError::InvalidMessage),
                 // The native Pong is queued already and needs a flush.
                 Message::Ping(_) => self.unflushed = true,
-                Message::Pong(payload) => {
-                    if self.pong_due.is_some() && payload.as_ref() == self.ping.to_be_bytes() {
-                        self.pong_due = None;
-                        self.next_ping = Instant::now() + self.admission.policy.heartbeat_interval;
-                    }
-                }
+                Message::Pong(payload) => self.answered(&payload),
                 Message::Close(_) => {
                     self.peer_closed = true;
                     break;
@@ -964,6 +1314,27 @@ impl Driver {
             }
         }
         Ok(read)
+    }
+
+    fn answered(&mut self, payload: &[u8]) {
+        let number = payload.try_into().map(u64::from_be_bytes);
+        let Some(number) = number.ok().filter(|number| *number <= self.ping) else {
+            return;
+        };
+        if let Some(window) = &mut self.window {
+            window.answered(number);
+        }
+        if self.pong_due.is_some() {
+            let now = Instant::now();
+            let policy = &self.admission.policy;
+            if number >= self.heartbeat {
+                self.pong_due = None;
+                self.next_ping = now + policy.heartbeat_interval;
+            } else {
+                // An earlier one: the peer is alive and on its way there.
+                self.pong_due = Some(now + policy.heartbeat_timeout);
+            }
+        }
     }
 
     fn receive(
@@ -1010,6 +1381,22 @@ impl Driver {
                     return self.refuse(&id, name, &error);
                 }
                 match self.admit(&name) {
+                    Ok((operation, lease)) if self.is_relayed(&operation) => {
+                        self.open_relay()?;
+                        let (call, cancellation) =
+                            self.new_call(&name, &operation, &lease, self.origin.clone());
+                        let Some(relay) = &mut self.relay else {
+                            return Err(ConnectionError::Application);
+                        };
+                        let relayed =
+                            relay.call(id.clone(), call, lease, &input, after.as_deref())?;
+                        let running = Running {
+                            cancellation,
+                            relayed: Some(relayed),
+                        };
+                        self.running.insert(id, running);
+                        Ok(())
+                    }
                     Ok((operation, lease)) => {
                         let input = part_of(&message, input, charge);
                         self.start(id, &name, operation, lease, input, after.as_deref());
@@ -1045,11 +1432,17 @@ impl Driver {
         self.running.contains_key(id) || self.subscriptions.contains(id)
     }
 
+    fn is_relayed(&self, operation: &Arc<OperationInfo>) -> bool {
+        let relay = self.relay.as_ref();
+        relay.is_some_and(|relay| Arc::ptr_eq(&relay.operation, operation))
+    }
+
     fn admit(&self, name: &str) -> ApiResult<(Arc<OperationInfo>, Arc<CallLease>)> {
         let runtime = &self.shared.runtime;
         let principal = self.admission.context.principal();
+        let relay = self.relay.as_ref();
         let operation = runtime
-            .find(name)
+            .find_or(name, relay.map(|relay| &relay.operation))
             .map_err(|error| runtime.refuse(bounded_name(name), None, principal, error))?;
         if self.signed_in.as_deref() == Some(operation.name()) {
             let error = ApiError::new(
@@ -1073,7 +1466,8 @@ impl Driver {
                 if operation.live && self.shared.envelope.live().is_none() {
                     return Err(super::events_mismatch(true));
                 }
-                if self.running.len() >= self.admission.policy.queue_capacity {
+                let overdue = relay.map_or(0, Relaying::overdue);
+                if self.running.len() + overdue >= self.admission.policy.queue_capacity {
                     return Err(ApiError::new(
                         StatusCode::SERVICE_UNAVAILABLE,
                         "connection_capacity_exceeded",
@@ -1105,6 +1499,25 @@ impl Driver {
         }
         #[cfg(not(feature = "live"))]
         let _ = (&mut origin, after);
+        let (call, cancellation) = self.new_call(name, &operation, &lease, origin);
+        let running = Running {
+            cancellation,
+            relayed: None,
+        };
+        self.running.insert(id.clone(), running);
+        let turn = operation.in_order.as_ref().map(|lane| self.queue(lane));
+        let span = tracing::info_span!("api_operation", name = operation.name());
+        self.calls
+            .spawn(execute(self.shared.clone(), call, input, id, lease, turn).instrument(span));
+    }
+
+    fn new_call(
+        &self,
+        name: &str,
+        operation: &Arc<OperationInfo>,
+        lease: &Arc<CallLease>,
+        origin: CallOrigin,
+    ) -> (Call, CancellationToken) {
         let connection = &self.admission.context;
         let cancellation = connection.cancellation.child_token();
         let context = OperationContext::new(
@@ -1116,18 +1529,14 @@ impl Driver {
         .with_trace_context(connection.trace_context().clone());
         let call = self.shared.runtime.call(
             self.state.clone(),
-            &operation,
+            operation,
             name,
             connection.principal().cloned(),
             context,
-            &lease,
+            lease,
             origin,
         );
-        self.running.insert(id.clone(), cancellation);
-        let turn = operation.in_order.as_ref().map(|lane| self.queue(lane));
-        let span = tracing::info_span!("api_operation", name = operation.name());
-        self.calls
-            .spawn(execute(self.shared.clone(), call, input, id, lease, turn).instrument(span));
+        (call, cancellation)
     }
 
     fn queue(&mut self, lane: &Arc<str>) -> Turn {
@@ -1149,11 +1558,17 @@ impl Driver {
             self.refusals.extend(ended.map(Written::small));
             return Ok(());
         };
-        running.cancel();
+        running.cancellation.cancel();
+        let relayed = running.relayed.as_ref().filter(|call| call.is_open());
+        if let (Some(call), Some(relay)) = (relayed, &mut self.relay) {
+            return relay.stopped(call.key, Stopped::Cancelled);
+        }
         // A long reply that is already leaving stops here and frees its slot.
-        if let Some(index) = self.long.iter().position(|reply| &*reply.id == id) {
-            self.long.remove(index);
-            self.running.remove(id);
+        let index = self.long.iter().position(|reply| &*reply.id == id);
+        let leaving = index.and_then(|index| self.long.remove(index));
+        let leaving = leaving.or_else(|| self.relayed_long.take_if(|reply| &*reply.id == id));
+        if leaving.is_some() {
+            self.forget(id);
             let error = self
                 .shared
                 .runtime
@@ -1272,16 +1687,7 @@ impl Shared {
     /// The error reply, or the plain internal error when that one cannot be
     /// written. `None` when the envelope can write neither.
     pub(super) fn error(&self, id: &str, name: &str, error: &ApiError) -> Option<Written> {
-        let write = |error: &ApiError| {
-            catch_unwind(AssertUnwindSafe(|| {
-                let mut frame = self.frame();
-                self.write(id, name, Err(error), &mut frame).ok()?;
-                Written::new(frame)
-            }))
-            .ok()
-            .flatten()
-        };
-        write(error).or_else(|| write(&ApiError::internal()))
+        write_error(&*self.envelope, id, name, error, || self.frame()).and_then(Written::new)
     }
 
     async fn reply(
@@ -1323,6 +1729,29 @@ impl Shared {
         self.write(id, call.name(), Ok(&output), &mut frame)?;
         Ok((frame, follow))
     }
+}
+
+/// The error reply, or the plain internal error when that one cannot be written.
+pub(super) fn write_error(
+    envelope: &dyn Envelope,
+    id: &str,
+    name: &str,
+    error: &ApiError,
+    frame: impl Fn() -> Frame,
+) -> Option<Frame> {
+    let write = |error: &ApiError| {
+        catch_unwind(AssertUnwindSafe(|| {
+            let mut frame = frame();
+            let result = Err(error);
+            envelope
+                .reply(&Reply { id, name, result }, &mut frame)
+                .ok()?;
+            Some(frame)
+        }))
+        .ok()
+        .flatten()
+    };
+    write(error).or_else(|| write(&ApiError::internal()))
 }
 
 async fn execute(

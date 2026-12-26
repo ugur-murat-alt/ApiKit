@@ -208,7 +208,7 @@ impl SignIn {
                 metrics.sent.start().finish(OperationOutcome::Success);
             }
             let patience = admission.policy.send_timeout.min(Duration::from_secs(1));
-            let _ = tokio::time::timeout(patience, wire.send(Message::Text(written.into()))).await;
+            let _ = tokio::time::timeout(patience, wire.send(Message::Text(written))).await;
         }
         Err(close)
     }
@@ -346,7 +346,7 @@ impl Refusal {
         }
     }
 
-    fn write(self, shared: &Shared, operation: &str) -> Option<String> {
+    fn write(self, shared: &Shared, operation: &str) -> Option<Utf8Bytes> {
         // Whoever watches the calls sees a failed attempt as well.
         let error = shared.refuse(operation, self.error);
         match self.id {

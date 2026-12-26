@@ -1,0 +1,295 @@
+//! A chat server with a fan-out of its own.
+//!
+//! Rooms come and go while it runs, so a call names one: `garden/say`. No list
+//! of operations can hold such names. A [`Relay`] takes them all, in the order
+//! they were sent, and gives each member one queue. What a slow member misses is
+//! decided here: of "is typing" only the newest counts, spoken words never get
+//! lost, and whoever is too far behind has to come again.
+#![forbid(unsafe_code)]
+use apikit::{
+    auth::{
+        api_key::{ApiKeyAuthenticator, ApiKeyCredential},
+        AuthenticationMethod, IssuerId, PrincipalContext, PrincipalId, SubjectId,
+    },
+    operations::{
+        Call, EncodedText, Operation, OperationSocket, Operations, Outgoing, Relay, RelayStart,
+        RelayedCall, SignIn,
+    },
+    prelude::*,
+    realtime::{CloseReason, CloseRule, ConnectionError, ConnectionPolicy},
+    secrets::{EnvironmentSecretProvider, SecretRef},
+};
+use futures_util::task::AtomicWaker;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::{
+    collections::{BTreeMap, VecDeque},
+    sync::{Arc, Mutex, MutexGuard, Weak},
+    task::{Context, Poll},
+    time::Duration,
+};
+
+/// The members and the environment variables with their keys.
+pub const MEMBERS: [(&str, &str); 2] = [("ada", "CHAT_KEY_ADA"), ("bob", "CHAT_KEY_BOB")];
+
+/// Spoken words that may wait for one member.
+const MAX_BEHIND: usize = 200;
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|error| error.into_inner())
+}
+
+#[derive(Default)]
+struct Room {
+    said: Vec<String>,
+    members: Vec<Weak<Seat>>,
+}
+
+/// All rooms. Whoever speaks holds the lock until every queue has the words, so
+/// all members see one order.
+#[derive(Clone, Default)]
+pub struct Rooms(Arc<Mutex<BTreeMap<String, Room>>>);
+
+impl Rooms {
+    fn tell(room: &mut Room, item: &Item) {
+        room.members.retain(|member| {
+            let member = member.upgrade();
+            member.inspect(|seat| seat.push(item.clone())).is_some()
+        });
+    }
+
+    fn names(&self) -> Vec<String> {
+        lock(&self.0).keys().cloned().collect()
+    }
+}
+
+#[derive(Clone)]
+enum Item {
+    Said(EncodedText),
+    /// Who types where, and the message for it.
+    Typing(Arc<str>, EncodedText),
+}
+
+enum Waiting {
+    Item(Item),
+    Answer(Outgoing),
+}
+
+/// The queue of one connection.
+#[derive(Default)]
+struct Seat {
+    queue: Mutex<VecDeque<Waiting>>,
+    waker: AtomicWaker,
+}
+
+impl Seat {
+    fn push(&self, item: Item) {
+        let mut queue = lock(&self.queue);
+        if let Item::Typing(new, _) = &item {
+            queue.retain(|old| !matches!(old, Waiting::Item(Item::Typing(old, _)) if old == new));
+        }
+        queue.push_back(Waiting::Item(item));
+        drop(queue);
+        self.waker.wake();
+    }
+
+    fn answer(&self, answer: Outgoing) {
+        lock(&self.queue).push_back(Waiting::Answer(answer));
+        self.waker.wake();
+    }
+}
+
+/// One connection. Its seats in the rooms end with it.
+struct Member {
+    name: String,
+    rooms: Rooms,
+    seat: Arc<Seat>,
+}
+
+#[derive(Deserialize)]
+struct Words {
+    text: String,
+}
+
+#[derive(Serialize)]
+struct Said {
+    number: usize,
+}
+
+impl Member {
+    fn open(rooms: &Rooms, start: &RelayStart<'_>) -> Self {
+        let caller = start.connection().principal();
+        Self {
+            name: caller.map_or_else(String::new, |it| it.subject().as_str().to_owned()),
+            rooms: rooms.clone(),
+            seat: Arc::default(),
+        }
+    }
+
+    fn join(&self, room: &str) -> ApiResult<usize> {
+        let mut rooms = lock(&self.rooms.0);
+        let room = rooms.entry(room.to_owned()).or_default();
+        let seat = Arc::downgrade(&self.seat);
+        if !room.members.iter().any(|known| known.ptr_eq(&seat)) {
+            room.members.push(seat);
+        }
+        Ok(room.said.len())
+    }
+
+    /// The speaker hears the words like everybody else, and then the answer.
+    fn say(&self, name: &str, input: &str) -> ApiResult<Said> {
+        let words: Words =
+            serde_json::from_str(input).map_err(|_| ApiError::invalid("say what?"))?;
+        let mut rooms = lock(&self.rooms.0);
+        let room = rooms.get_mut(name).ok_or_else(unknown_room)?;
+        room.said.push(words.text.clone());
+        let number = room.said.len();
+        let message =
+            json!({"room": name, "from": self.name, "said": words.text, "number": number});
+        Rooms::tell(room, &Item::Said(message.to_string().into()));
+        Ok(Said { number })
+    }
+
+    fn typing(&self, name: &str) -> ApiResult<()> {
+        let mut rooms = lock(&self.rooms.0);
+        let room = rooms.get_mut(name).ok_or_else(unknown_room)?;
+        let message = json!({"room": name, "typing": self.name}).to_string();
+        let who = format!("{name}/{}", self.name).into();
+        Rooms::tell(room, &Item::Typing(who, message.into()));
+        Ok(())
+    }
+
+    /// Close a room and count its words. That takes a while and is finished also
+    /// when the member has left: the call moves into a job of the application,
+    /// for which a shutdown waits.
+    fn close(&self, name: &str, call: RelayedCall) {
+        let (rooms, seat, name) = (self.rooms.clone(), self.seat.clone(), name.to_owned());
+        let tasks = call.call().state().tasks().clone();
+        let job = move |_stop| async move {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            let room = lock(&rooms.0).remove(&name).ok_or_else(unknown_room);
+            seat.answer(call.answer(room.map(|room| room.said.len())));
+            Ok(())
+        };
+        // Refused only during a shutdown. The call is dropped with the job then,
+        // which answers it with an error.
+        let _ = tasks.spawn_admitted("chat.close", job);
+    }
+}
+
+fn unknown_room() -> ApiError {
+    ApiError::new(StatusCode::NOT_FOUND, "unknown_room", "no such room")
+}
+
+impl Relay for Member {
+    fn call(&mut self, call: RelayedCall, input: &str) {
+        let name = call.call().name().to_owned();
+        let answer = match name.rsplit_once('/') {
+            Some((room, "join")) => call.answer(self.join(room)),
+            Some((room, "say")) => call.answer(self.say(room, input)),
+            Some((room, "typing")) => call.answer(self.typing(room)),
+            Some((room, "close")) => return self.close(room, call),
+            _ => call.answer::<()>(Err(ApiError::new(
+                StatusCode::NOT_FOUND,
+                "unknown_action",
+                "a call names a room and what to do there",
+            ))),
+        };
+        self.seat.answer(answer);
+    }
+
+    fn poll_next(&mut self, cx: &mut Context<'_>) -> Poll<Outgoing> {
+        // Before looking, or a message in between would not wake anybody.
+        self.seat.waker.register(cx.waker());
+        let mut queue = lock(&self.seat.queue);
+        if queue.len() > MAX_BEHIND {
+            return Poll::Ready(Outgoing::close(
+                CloseReason::new(4008, "too far behind").expect("an application's code"),
+            ));
+        }
+        match queue.pop_front() {
+            Some(Waiting::Item(Item::Said(text) | Item::Typing(_, text))) => {
+                Poll::Ready(Outgoing::message(text))
+            }
+            Some(Waiting::Answer(answer)) => Poll::Ready(answer),
+            None => Poll::Pending,
+        }
+    }
+}
+
+#[derive(Deserialize, ApiModel, JsonSchema)]
+#[schemars(crate = "apikit::schemars")]
+struct Key {
+    key: String,
+}
+
+fn keys() -> ApiKeyAuthenticator {
+    let credential = |(name, variable): (&str, &str)| {
+        let member = PrincipalContext::from_verified(
+            PrincipalId::new(
+                IssuerId::new("chat").expect("static issuer"),
+                SubjectId::new(name).expect("static subject"),
+            ),
+            None,
+            [],
+            [],
+            AuthenticationMethod::ApiKey,
+            None,
+        )
+        .expect("static principal");
+        let secret = SecretRef::parse(&format!("env:{variable}")).expect("static reference");
+        ApiKeyCredential::new(secret, member)
+    };
+    ApiKeyAuthenticator::new(
+        "x-api-key",
+        Arc::new(EnvironmentSecretProvider),
+        MEMBERS.map(credential).into(),
+    )
+    .expect("static key configuration")
+}
+
+pub fn application() -> Api {
+    let rooms = Rooms::default();
+    let known = rooms.clone();
+    let policy = ConnectionPolicy {
+        // The web page and the desktop application.
+        allowed_origins: vec!["https://chat.example".into(), "app://chat".into()],
+        // A conversation has no end of its own.
+        max_lifetime: None,
+        close_rule: Some(CloseRule::new(|error| match error {
+            ConnectionError::Unauthorized | ConnectionError::SignInTimeout => {
+                CloseReason::new(4001, "sign in again")
+            }
+            _ => None,
+        })),
+        ..ConnectionPolicy::default()
+    };
+    Api::new("Chat")
+        .authenticator(keys())
+        .operations(
+            Operations::new()
+                .add(
+                    Operation::new("session.open", Access::Authenticated).read_only(),
+                    |call: Call, _: Key| async move {
+                        let member = call.principal().ok_or_else(ApiError::internal)?;
+                        Ok(member.subject().as_str().to_owned())
+                    },
+                )
+                .add(
+                    Operation::new("rooms.list", Access::Authenticated).read_only(),
+                    move |_: Call, (): ()| std::future::ready(Ok(known.names())),
+                ),
+        )
+        .operation_socket(
+            Endpoint::new(HttpMethod::Get, "/chat", Access::Public, 101),
+            OperationSocket::new(policy)
+                // Programs send the key with the handshake, browsers right after.
+                .sign_in(SignIn::new("session.open", |input: Key| input.key).or_headers())
+                // On a slow line a short answer waits for no more than this.
+                .max_in_flight(64 * 1024)
+                .relay(
+                    Operation::new("rooms", Access::Authenticated),
+                    move |start| Member::open(&rooms, start),
+                ),
+        )
+}

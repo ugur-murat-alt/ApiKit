@@ -81,7 +81,7 @@ where
         request_id = %admission.context.request_id(),
         trace_id = %admission.context.trace.trace_id(),
     );
-    let spawned = tasks.spawn_connection("realtime.sse", move |task| {
+    let spawned = tasks.spawn_admitted("realtime.sse", move |task| {
         // Construct guards before the future: abort-before-first-poll and panic
         // must invalidate escaped senders even while an unpolled body survives.
         let cancel_on_drop = admission.context.cancellation.clone().drop_guard();

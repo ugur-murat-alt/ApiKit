@@ -222,4 +222,5 @@ same values.
   server's own listener keeps that part small; an application that serves
   `running.router()` itself has to set `TCP_NOTSENT_LOWAT`. A second connection
   for large transfers is still somewhat quicker for events on a slow link
-  ([measurement](performance/live-streams/README.md)).
+  ([measurement](performance/live-streams/README.md)). A proxy may hold much
+  more; [`max_in_flight`](OPERATIONS.md#slow-lines-behind-a-proxy) limits that.

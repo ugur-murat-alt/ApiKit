@@ -129,7 +129,7 @@ async fn delivered<T>(receiver: oneshot::Receiver<ApiResult<T>>) -> ApiResult<T>
         .unwrap_or_else(|_| Err(ApiError::unexpected("the runtime dropped handed-over work")))
 }
 
-fn abandoned(runtime: &Runtime, call: &Call, started: Instant, error: &ApiError) {
+pub(super) fn abandoned(runtime: &Runtime, call: &Call, started: Instant, error: &ApiError) {
     match &runtime.observer {
         Some(observer) => notify(
             observer,

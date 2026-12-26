@@ -45,7 +45,9 @@ outbox, storage and plugins are not activated by choosing an unrelated profile.
 For actions that answer on a WebSocket or on more than one transport, define
 [typed operations](OPERATIONS.md) and call or test them by name. To push events to
 many connections, follow a feed from such an operation ([live streams](LIVE.md))
-instead of writing a queue per connection. A browser proves who it is in its
+instead of writing a queue per connection. When names are not known in advance or
+replies and events must keep one order, use a
+[relay](OPERATIONS.md#answer-calls-yourself-in-one-order). A browser proves who it is in its
 [first message](OPERATIONS.md#sign-in-with-the-first-message); when access is
 taken away, `state.connections().end_where(..)` ends what is
 [open](REALTIME.md#verified-identity-and-message-authorization). Before a
