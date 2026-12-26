@@ -250,7 +250,7 @@ async fn read(query: bool, path: RawPathParams, request: Request) -> ApiResult<I
         let Query(pairs) = Query::<Vec<(String, String)>>::try_from_uri(request.uri())
             .map_err(|_| refused(StatusCode::BAD_REQUEST, "The query string is not valid."))?;
         text.extend(pairs);
-        return Fields::new(text, Map::new()).map(Input::Fields);
+        return Fields::new(text, Map::new()).map(|fields| Input::Fields(Box::new(fields)));
     }
     let json = request
         .headers()
@@ -290,5 +290,5 @@ async fn read(query: bool, path: RawPathParams, request: Request) -> ApiResult<I
     } else {
         serde_json::from_slice(&body).map_err(super::invalid_input)?
     };
-    Fields::new(text, body).map(Input::Fields)
+    Fields::new(text, body).map(|fields| Input::Fields(Box::new(fields)))
 }

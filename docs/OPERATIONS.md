@@ -15,6 +15,7 @@ HTTP API needs none of this; `route` and `#[endpoint]` stay the shorter way.
 
 Decisions and rejected alternatives: [ADR 0036](adr/0036-typed-operations.md).
 A complete server: [examples/auction](../examples/auction/src/lib.rs).
+Cost beside a hand-written server: [measurement](performance/typed-operations/README.md).
 
 ```toml
 apikit = { package = "apikit-rs", version = "1.0.0-beta", features = ["operations", "websocket"] }

@@ -1,7 +1,8 @@
 # ADR 0036: Typed operations across transports
 
-- Status: accepted. The function signature, in-process calls, HTTP exposure and
-  the WebSocket transport are implemented. Publishing events to a connection
+- Status: accepted. The function signature, in-process calls, HTTP exposure, the
+  WebSocket transport, the CLI support and the generated TypeScript are
+  implemented; [OPERATIONS](../OPERATIONS.md) is the guide. Publishing events to a connection
   from a function is not part of this decision yet; only its order is fixed.
 - Date: 2026-12-23
 - Baseline: `af76904`.
@@ -121,6 +122,10 @@ limit. It exists for proxies and for moving from another server step by step.
   request up to twice the message bound is still answered; the transport ends
   the connection beyond that. So does a client that stops reading for
   `send_timeout`.
+- Before it writes to the network the connection lets ready calls run once, so
+  short replies that finish together share one write. No timer is involved and a
+  single call is not delayed
+  ([measurement](../performance/typed-operations/README.md)).
 - Replies above an ordinary size share a few large buffers and are sent in
   parts of 64 KiB, so a small reply waits for at most one part. An envelope
   without a part message sends them whole and loses that property.

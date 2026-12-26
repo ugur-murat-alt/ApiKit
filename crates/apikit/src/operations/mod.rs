@@ -229,7 +229,9 @@ type Invoke = Box<dyn Fn(Call, Input) -> OperationFuture + Send + Sync>;
 /// The undecoded input of one call.
 enum Input {
     Json(InputText),
-    Fields(Fields),
+    // Boxed: only some HTTP calls have it, and every call's task reserves
+    // room for the larger of the two.
+    Fields(Box<Fields>),
 }
 
 /// Input text and whatever must be released once it has been decoded.
@@ -270,7 +272,7 @@ impl Registration {
                 let decoded = match input {
                     Input::Json(text) => I::decode((*text.text).as_ref()),
                     Input::Fields(input) => match fields {
-                        Some(decode) => decode(input),
+                        Some(decode) => decode(*input),
                         None => Err(serde::de::Error::custom("operation has no HTTP input")),
                     },
                 };
@@ -948,10 +950,12 @@ impl Runtime {
         }))
     }
 
-    // Decode, validate and run. Every panic between admission and the last
-    // byte of the reply becomes the ordinary internal error.
-    async fn execute(&self, call: Call, input: Input) -> ApiResult<Output> {
-        guarded(async move { (call.0.operation.clone().invoke)(call, input).await }).await
+    // Decode and validate now, run when awaited. Callers wrap this and the
+    // writing of the reply in one `guarded`, so that every panic between
+    // admission and the last byte becomes the ordinary internal error.
+    fn execute(&self, call: Call, input: Input) -> OperationFuture {
+        let operation = call.0.operation.clone();
+        (operation.invoke)(call, input)
     }
 
     /// The same, for transports that do not already enforce the deadline.

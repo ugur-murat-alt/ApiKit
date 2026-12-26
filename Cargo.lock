@@ -131,9 +131,11 @@ dependencies = [
  "apikit-rs",
  "apikit-rs-cli",
  "async-trait",
+ "futures-util",
  "serde",
  "serde_json",
  "tokio",
+ "tokio-tungstenite",
  "uuid",
 ]
 

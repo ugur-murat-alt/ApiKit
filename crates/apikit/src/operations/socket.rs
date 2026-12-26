@@ -286,6 +286,7 @@ async fn run(
         read: Arc::default(),
         peer_closed: false,
         unflushed: false,
+        waited: false,
         blocked_since: None,
         active: now,
         next_ping: now + admission.policy.heartbeat_interval,
@@ -366,6 +367,8 @@ struct Driver {
     read: Arc<ReadInterest>,
     peer_closed: bool,
     unflushed: bool,
+    /// The running calls already had a turn to add their replies.
+    waited: bool,
     blocked_since: Option<Instant>,
     active: Instant,
     next_ping: Instant,
@@ -399,6 +402,18 @@ impl Driver {
                     break;
                 }
             }
+            // One write to the network costs more than several short calls. Let
+            // tasks that are ready run once, then send what they finished.
+            if self.unflushed
+                && !self.waited
+                && self.blocked_since.is_none()
+                && !self.calls.is_empty()
+            {
+                self.waited = true;
+                cx.waker().wake_by_ref();
+                return Poll::Pending;
+            }
+            self.waited = false;
             self.flush(cx)?;
             if self.ending != Ending::Open && self.is_settled() {
                 return Poll::Ready(Err(ConnectionError::Cancelled));
