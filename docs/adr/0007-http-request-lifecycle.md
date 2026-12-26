@@ -21,6 +21,20 @@ Normalize unmanaged error responses without reading their bodies. `ApiError` use
 - Deadlines/cancellation cannot undo a committed side effect. Non-yielding CPU code, detached jobs, network disconnect detection, streaming response lifetimes, dependency pools and server-drain bounds are outside this change. Unknown-length request body limits are enforced as data is consumed, not by eager buffering.
 - Bounded traces and request spans record actual framework decisions with static labels and route patterns. Metrics and distributed-context propagation remain separate work. No performance claim is made without a benchmark.
 
+## Amendment: errors in a form of the application (26 December 2026)
+
+Some answers have a form that others decided (OAuth, S3, published APIs). Two opt-ins
+exist; without them nothing above changes. See the [guide](../ERRORS.md).
+
+- `OwnError` marks one answer of a handler as its own. A switch for a whole route was
+  rejected: text of extractors and libraries, which can quote input, would pass too.
+- `ErrorFormat` turns managed errors into another form, for a route
+  (`Contract::errors`) or all of them (`Api::errors`, the only way to reach unknown
+  paths, 405 and refused hosts). It runs once, as the last step, after normalization,
+  schema validation and the challenge of a 401; at that point the private cause is
+  gone. It gives bytes, not a response, and other statuses are declared as data, so
+  that OpenAPI, the CLI and the answer come from one value.
+
 ## ADR 0016 amendment
 
 The coordinator and restrictive policy ordering above are retained. Completion

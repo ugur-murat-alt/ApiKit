@@ -396,7 +396,7 @@ impl PreparedChecks {
                     let validator = self.schema.as_ref().unwrap_or(registered);
                     let value = if is_json_media(&media) {
                         serde_json::from_slice::<Value>(body).ok()
-                    } else if media == "text/plain" || media == "text/html" {
+                    } else if is_text_media(&media) {
                         std::str::from_utf8(body)
                             .ok()
                             .map(|s| Value::String(s.to_owned()))
@@ -409,8 +409,7 @@ impl PreparedChecks {
                         if !validator.is_valid(&value) {
                             failures.push("response does not match JSON schema".into());
                         }
-                    } else if is_json_media(&media) || media == "text/plain" || media == "text/html"
-                    {
+                    } else if is_json_media(&media) || is_text_media(&media) {
                         failures
                             .push("response body could not be decoded for registered media".into());
                     }
@@ -419,6 +418,13 @@ impl PreparedChecks {
         }
         failures
     }
+}
+
+fn is_text_media(media: &str) -> bool {
+    matches!(
+        media,
+        "text/plain" | "text/html" | "application/xml" | "text/xml"
+    )
 }
 
 fn compile_schema(schema: &Value) -> Result<jsonschema::Validator, String> {
@@ -854,6 +860,38 @@ mod tests {
                 .iter()
                 .any(|failure| failure == "response does not match JSON schema"));
         }
+    }
+
+    /// A case expects what the application sends instead of problem documents.
+    #[test]
+    fn declared_errors_are_checked_in_the_form_of_the_application() {
+        let schema = json!({"type": "string", "pattern": "^<Error>"});
+        let format = apikit::ErrorFormat::new("application/xml", schema, |error, _| {
+            format!("<Error>{}</Error>", error.code())
+        });
+        let endpoint = apikit::Endpoint::new(
+            apikit::HttpMethod::Get,
+            "/items",
+            apikit::Access::Public,
+            200,
+        )
+        .contract(apikit::Contract::default().problem(422));
+        let api = apikit::Api::new("store")
+            .errors(format.status(422, 400))
+            .route(endpoint, || async { "" });
+        let endpoints = api.endpoints();
+        let checks =
+            PreparedChecks::for_endpoint(&ResponseChecks::default(), Some(&endpoints[0]), 400)
+                .unwrap();
+        let xml = HeaderMap::from_iter([(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/xml"),
+        )]);
+        let failures =
+            |headers: &HeaderMap, body: &[u8]| checks.failures(400, 400, headers, body, 1.0).len();
+        assert_eq!(failures(&xml, b"<Error>no</Error>"), 0);
+        assert_eq!(failures(&xml, b"<Other/>"), 1);
+        assert_eq!(failures(&json_headers(), b"{}"), 1);
     }
 
     #[test]

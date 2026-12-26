@@ -66,6 +66,14 @@ error. Unknown commit, rollback and migration outcomes remain distinct from
 ordinary business rejection and never trigger an automatic retry. Native gRPC,
 job, event and storage error contracts remain separate.
 
+An application can answer errors in its own form ([guide](ERRORS.md)). `OwnError`
+sends one answer of a handler unchanged; what is in it is trusted application output,
+like a success body. It does not open the route: answers of extractors and libraries
+are still replaced. An `ErrorFormat` sees only the public side of an error, never the
+cause, and if it panics the client gets the ordinary problem document without the
+text of the panic. `detail` and `data` may repeat input, so a format in XML or HTML
+has to escape them. It cannot turn an error into a success.
+
 Independent productivity-task workspaces and telemetry logs are trusted local
 experiment inputs, not a sandbox for hostile participants or provider-signed
 attestations. Frozen acceptance hashes, input provenance and failed/incomplete

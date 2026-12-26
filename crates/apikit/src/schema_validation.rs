@@ -93,6 +93,8 @@ pub(crate) struct PreparedValidation {
     request_optional: bool,
     responses: BTreeMap<u16, BTreeMap<String, jsonschema::Validator>>,
     problem: Arc<jsonschema::Validator>,
+    /// The route has an [`ErrorFormat`](crate::ErrorFormat).
+    pub(crate) formats_errors: bool,
 }
 
 fn compile(schema: &Value) -> Result<jsonschema::Validator, AppError> {
@@ -164,6 +166,7 @@ impl PreparedValidation {
             request_optional: contract.request_body_optional,
             responses,
             problem,
+            formats_errors: false,
         })
     }
 
@@ -242,6 +245,11 @@ impl PreparedValidation {
             .get::<crate::files::FileReply>()
             .is_some()
         {
+            return response;
+        }
+        // The package made it, and it gets its form only after this. What the route
+        // declares for the status describes that form.
+        if self.formats_errors && crate::error::is_managed(&response) {
             return response;
         }
         let status = response.status();
@@ -356,7 +364,10 @@ fn json_media(media: &str) -> bool {
 }
 
 fn text_media(media: &str) -> bool {
-    matches!(media, "text/plain" | "text/html")
+    matches!(
+        media,
+        "text/plain" | "text/html" | "application/xml" | "text/xml"
+    )
 }
 
 pub(crate) async fn origin_response(

@@ -4,7 +4,10 @@ use apikit_chat::{application, MAX_WRONG_KEYS, MEMBERS};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use std::{net::SocketAddr, time::Duration};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::{TcpListener, TcpStream},
+};
 use tokio_tungstenite::{
     client_async,
     tungstenite::{client::IntoClientRequest, Error, Message},
@@ -63,6 +66,25 @@ impl Server {
             Err(Error::Http(response)) => Err(response.status().as_u16()),
             Err(error) => panic!("{error}"),
         }
+    }
+
+    /// What a program gets that speaks with one request.
+    async fn hook(&self, line: &str, key: &str, body: &str) -> (u16, String, Value) {
+        let request = format!(
+            "{line} HTTP/1.1\r\nhost: x\r\nconnection: close\r\nx-api-key: {key}\r\n\
+             content-type: application/json\r\ncontent-length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        let mut stream = TcpStream::connect(self.address).await.unwrap();
+        let mut answer = String::new();
+        within(async {
+            stream.write_all(request.as_bytes()).await.unwrap();
+            stream.read_to_string(&mut answer).await.unwrap();
+        })
+        .await;
+        let (head, body) = answer.split_once("\r\n\r\n").unwrap();
+        let body = serde_json::from_str(body).unwrap();
+        (head[9..12].parse().unwrap(), head.to_owned(), body)
     }
 
     async fn member(&self, name: &str) -> Member {
@@ -330,5 +352,48 @@ async fn a_member_who_does_not_listen_misses_typing_and_then_has_to_come_again()
         .await;
     assert_eq!(stranger.closed().await, (4001, "sign in again".into()));
     drop(ada);
+    server.stop().await;
+}
+
+/// The programs know one form of answer, also for what the package refuses.
+#[tokio::test]
+async fn a_program_understands_every_answer() {
+    let server = Server::start().await;
+    let mut ada = server.member("ada").await;
+    ada.ask("garden/join", json!(null)).await;
+    let (key, words) = (key("bob"), r#"{"text":"build 7 is done"}"#);
+    let hook = |line: &'static str, key: &str, body: &'static str| {
+        let (server, key) = (&server, key.to_owned());
+        async move { server.hook(line, &key, body).await }
+    };
+
+    let (status, _, body) = hook("POST /hooks/garden", &key, words).await;
+    assert_eq!((status, body), (200, json!({"ok": true})));
+    let said = json!({"room": "garden", "from": "bob", "said": "build 7 is done", "number": 1});
+    assert_eq!(ada.next().await, said);
+
+    let (status, head, body) = hook("POST /hooks/attic", &key, words).await;
+    assert_eq!(status, 404);
+    assert_eq!(
+        body,
+        json!({"ok": false, "error": "unknown_room", "rooms": ["garden"]})
+    );
+    assert!(head.contains("content-type: application/json\r\n"));
+    assert!(head.contains("x-request-id: "));
+
+    for (line, key, body, status, error) in [
+        ("POST /hooks/garden", key.as_str(), "{", 400, "bad_request"),
+        (
+            "POST /hooks/garden",
+            "wrong",
+            words,
+            401,
+            "authentication_required",
+        ),
+    ] {
+        let (got, _, answer) = hook(line, key, body).await;
+        assert_eq!(got, status, "{answer}");
+        assert_eq!(answer, json!({"ok": false, "error": error}));
+    }
     server.stop().await;
 }

@@ -99,6 +99,10 @@ the concurrency of the route applies, so an hour on a slow line keeps nobody out
 | `max_file_transfers` | 256 | files over 64 KiB sent at the same time; more get 503 `file_transfers_busy` with `Retry-After`. Each holds up to 256 KiB, and the HTTP server about 400 KiB more for a client that is slow |
 | `stall_timeout` | 300 s | a client that takes nothing for so long is let go |
 
+If you serve a web interface, do not set `max_file_transfers` lower than the number of
+connections you expect at once. A page can ask for a dozen files over 64 KiB when it
+opens, so with a low limit a few slow visitors take all places and others get 503.
+
 A slow network never counts as nothing. A program that reads slowly can: its system
 says that there is room again only once a good part of its buffer is free, and that
 buffer grows to megabytes when the transfer began fast. With 300 seconds, clients

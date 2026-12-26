@@ -1,11 +1,20 @@
 use axum::{
+    body::{Body, Bytes},
     http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     Json,
 };
 use serde::Serialize;
 use serde_json::Value;
-use std::{borrow::Cow, error::Error as StdError, fmt, time::Duration};
+use std::{
+    borrow::Cow,
+    collections::BTreeMap,
+    error::Error as StdError,
+    fmt,
+    panic::{catch_unwind, AssertUnwindSafe},
+    sync::Arc,
+    time::Duration,
+};
 
 pub type ApiResult<T> = Result<T, ApiError>;
 
@@ -86,10 +95,185 @@ struct ManagedProblem {
     data: Option<Box<Value>>,
 }
 
-/// Built-in responses with an existing public error representation (readiness).
-/// This is a trusted in-process marker, never selected by an HTTP header.
+/// Built-in responses with an existing public error representation (readiness), and
+/// [`OwnError`]. This is a trusted in-process marker, never selected by an HTTP header.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct PreserveErrorResponse;
+
+/// An error answer of the application whose form somebody else decided, such as the
+/// `{"error": "invalid_grant"}` of OAuth. Body, content type and headers go out as they
+/// are. Any other answer of a handler with a status of 4xx or 5xx gets the body of an
+/// [`ApiError`] instead, because it may come from a library and say too much.
+///
+/// ```
+/// # use apikit_rs::{prelude::*, OwnError};
+/// async fn token() -> Result<Json<&'static str>, OwnError<impl axum::response::IntoResponse>> {
+///     let refused = serde_json::json!({"error": "invalid_grant"});
+///     Err(OwnError((StatusCode::BAD_REQUEST, Json(refused))))
+/// }
+/// # use apikit_rs::axum;
+/// ```
+///
+/// It says nothing about errors that the handler did not make: see [`ErrorFormat`].
+/// Around an [`ApiError`] it changes nothing. The application answers for what is in it.
+#[derive(Clone, Copy, Debug)]
+pub struct OwnError<R>(pub R);
+
+impl<R: IntoResponse> IntoResponse for OwnError<R> {
+    fn into_response(self) -> Response {
+        let mut response = self.0.into_response();
+        response.extensions_mut().insert(PreserveErrorResponse);
+        response
+    }
+}
+
+/// The form of the errors that are not the handler's own answer: each [`ApiError`],
+/// input an extractor refused, and what the package refuses itself, such as a missing
+/// credential, a body that is too large, no free place or a deadline.
+///
+/// Give it to one route with [`Contract::errors`](crate::Contract::errors) or to the
+/// whole application with [`Api::errors`](crate::Api::errors). Without one they are
+/// problem documents (RFC 9457).
+///
+/// ```
+/// # use apikit_rs::ErrorFormat;
+/// # use serde_json::json;
+/// let schema = json!({"type": "object", "required": ["error"],
+///     "properties": {"error": {"type": "string"}}});
+/// let format = ErrorFormat::new("application/json", schema, |error, _request_id| {
+///     json!({"error": error.code()}).to_string()
+/// })
+/// .status(422, 400);
+/// ```
+#[derive(Clone)]
+pub struct ErrorFormat {
+    format: Arc<Format>,
+    statuses: BTreeMap<u16, u16>,
+}
+
+type FormatBody = dyn Fn(&ApiError, &str) -> Bytes + Send + Sync;
+
+struct Format {
+    content_type: String,
+    schema: Arc<Value>,
+    body: Box<FormatBody>,
+}
+
+impl ErrorFormat {
+    /// `body` gets what a client may see of the error and the request ID, and gives
+    /// the bytes to send. A private cause ([`ApiError::source`]) is not there any
+    /// more, but `detail` and `data` may repeat input: escape them where the format
+    /// needs it. If `body` panics the client gets the problem document.
+    ///
+    /// `content_type` is sent with it. Together with the JSON Schema it describes the
+    /// body in OpenAPI; a body that is no JSON is a string there. Headers such as
+    /// `Retry-After`, `Allow` and `WWW-Authenticate` are the same as without a format.
+    pub fn new<B: Into<Bytes>>(
+        content_type: impl Into<String>,
+        schema: Value,
+        body: impl Fn(&ApiError, &str) -> B + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            format: Arc::new(Format {
+                content_type: content_type.into(),
+                schema: Arc::new(schema),
+                body: Box::new(move |error, id| body(error, id).into()),
+            }),
+            statuses: BTreeMap::new(),
+        }
+    }
+
+    /// Send `sent` instead of `status`; both are 4xx or 5xx. Uploads and routes that
+    /// answer with files keep theirs, because their clients act on them.
+    pub fn status(mut self, status: u16, sent: u16) -> Self {
+        self.statuses.insert(status, sent);
+        self
+    }
+
+    pub(crate) fn keep_statuses(mut self) -> Self {
+        self.statuses.clear();
+        self
+    }
+
+    pub(crate) fn content_type(&self) -> &str {
+        &self.format.content_type
+    }
+
+    pub(crate) fn schema(&self) -> &Arc<Value> {
+        &self.format.schema
+    }
+
+    pub(crate) fn sent(&self, status: u16) -> u16 {
+        self.statuses.get(&status).copied().unwrap_or(status)
+    }
+
+    pub(crate) fn valid_statuses(&self) -> bool {
+        let mut all = self.statuses.iter().flat_map(|(from, to)| [from, to]);
+        all.all(|status| (400..600).contains(status))
+    }
+
+    /// The last step of an answer: nothing after it knows the error any more.
+    pub(crate) fn apply(&self, response: Response, request_id: &str) -> Response {
+        let Some(problem) = response.extensions().get::<ManagedProblem>() else {
+            return response;
+        };
+        let mut error = ApiError::new(
+            response.status(),
+            problem.code.clone(),
+            problem.detail.clone(),
+        );
+        if let Some(data) = &problem.data {
+            error = error.with_data((**data).clone());
+        }
+        let wait = response.headers().get(header::RETRY_AFTER);
+        if let Some(seconds) = wait.and_then(|wait| wait.to_str().ok()?.parse().ok()) {
+            error = error.with_retry_after(Duration::from_secs(seconds));
+        }
+        let body = catch_unwind(AssertUnwindSafe(|| (self.format.body)(&error, request_id)));
+        let (Ok(body), Ok(content_type), Ok(status)) = (
+            body,
+            header::HeaderValue::from_str(self.content_type()),
+            StatusCode::from_u16(self.sent(response.status().as_u16())),
+        ) else {
+            tracing::error!("error_format_failed");
+            return response;
+        };
+        let (mut parts, _) = response.into_parts();
+        parts.status = status;
+        parts.extensions.remove::<ManagedProblem>();
+        parts.headers.remove(header::CONTENT_LENGTH);
+        parts.headers.insert(header::CONTENT_TYPE, content_type);
+        Response::from_parts(parts, Body::from(body))
+    }
+}
+
+impl fmt::Debug for ErrorFormat {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ErrorFormat")
+            .field("content_type", &self.format.content_type)
+            .field("schema", &self.format.schema)
+            .field("statuses", &self.statuses)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Serialize for ErrorFormat {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let mut format = serializer.serialize_struct("ErrorFormat", 3)?;
+        format.serialize_field("content_type", &self.format.content_type)?;
+        format.serialize_field("schema", &self.format.schema)?;
+        format.serialize_field("statuses", &self.statuses)?;
+        format.end()
+    }
+}
+
+/// The body is one the package made from an error, not one of a handler.
+#[cfg(feature = "schema-validation")]
+pub(crate) fn is_managed(response: &Response) -> bool {
+    response.extensions().get::<ManagedProblem>().is_some()
+}
 
 impl ApiError {
     pub fn status(&self) -> StatusCode {
@@ -384,8 +568,8 @@ fn is_problem_json(headers: &HeaderMap) -> bool {
 
 /// Normalize errors after all managed stages, including Axum/Tower rejections.
 ///
-/// Explicit application/problem+json responses remain app-owned and are not
-/// parsed or modified. Other unmanaged error bodies are replaced with safe
+/// Explicit application/problem+json responses and [`OwnError`] remain app-owned and
+/// are not parsed or modified. Other unmanaged error bodies are replaced with safe
 /// status-based details. Request correlation for preserved bodies is carried
 /// only in the x-request-id header, which the lifecycle manager sets.
 pub(crate) fn normalize_response(mut response: Response, request_id: &str) -> Response {

@@ -470,8 +470,50 @@ pub struct Contract {
     /// checks and OpenAPI. Values and examples are never synthesized.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub response_headers: BTreeMap<u16, BTreeMap<String, Value>>,
+    /// See [`Contract::errors`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub errors: Option<crate::ErrorFormat>,
 }
 impl Contract {
+    /// The form of the errors of this route that are not its handler's own answer,
+    /// instead of [`Api::errors`] or problem documents. An unknown path and a method
+    /// the path does not have belong to no route.
+    ///
+    /// [`Self::problem`] then declares an error in this form. If the handler answers
+    /// with the same status and content type itself, declare that with
+    /// [`Self::response`] and a schema for both.
+    pub fn errors(mut self, format: crate::ErrorFormat) -> Self {
+        self.errors = Some(format);
+        self
+    }
+
+    /// Put what clients get in place of the declared problem documents.
+    pub(crate) fn describe_errors(&mut self) {
+        let Some(format) = &self.errors else {
+            return;
+        };
+        let (problems, mut declared): (Vec<_>, Vec<_>) = std::mem::take(&mut self.responses)
+            .into_iter()
+            .partition(|response| {
+                response.content_type == "application/problem+json"
+                    && response.schema == shared_problem_schema(response.status)
+            });
+        for problem in problems {
+            let (status, content_type) = (format.sent(problem.status), format.content_type());
+            if !declared
+                .iter()
+                .any(|own| own.status == status && own.content_type == content_type)
+            {
+                declared.push(ResponseContract {
+                    status,
+                    content_type: content_type.into(),
+                    schema: format.schema().clone(),
+                });
+            }
+        }
+        self.responses = declared;
+    }
+
     /// Resolve the same security metadata for borrowed validation and exported
     /// endpoints. An incompatible declaration is retained so check rejects it.
     pub(crate) fn effective_security<'a>(
@@ -1407,8 +1449,23 @@ pub(crate) fn check_contracts<'a>(
                 return Err(invalid());
             }
         }
+        if let Some(format) = &contract.errors {
+            check_error_format(format)?;
+        }
     }
     Ok(())
+}
+
+pub(crate) fn check_error_format(format: &crate::ErrorFormat) -> Result<(), AppError> {
+    if valid_media(format.content_type())
+        && schema_shape(format.schema())
+        && format.valid_statuses()
+    {
+        return Ok(());
+    }
+    Err(AppError::Invalid(
+        "invalid content type, schema or status of an error format".into(),
+    ))
 }
 
 impl Api {
@@ -1703,10 +1760,23 @@ impl Api {
                 let same = responses.entry("304").or_insert_with(|| json!({}));
                 same["description"] = json!("The copy the client has is current");
             }
-            let generic_problem = json!({
-                "description":"Other responses; managed errors use application/problem+json",
-                "content":{"application/problem+json":{"schema":problem_schema()}}
-            });
+            let generic_problem = if let Some(format) = &contract.errors {
+                let media = format.content_type();
+                let prefix = format!(
+                    "{base}/responses/default/content/{}/schema",
+                    pointer_token(media)
+                );
+                json!({
+                    "description": "Other responses, and errors in the form of the application",
+                    "content": {media: {
+                        "schema": embedded(format.schema(), &prefix, &mut components)?}}
+                })
+            } else {
+                json!({
+                    "description":"Other responses; managed errors use application/problem+json",
+                    "content":{"application/problem+json":{"schema":problem_schema()}}
+                })
+            };
             if contract.redirect {
                 // A generic default also covers successful redirects. Pinned
                 // SDK generators otherwise infer a Problem success body for

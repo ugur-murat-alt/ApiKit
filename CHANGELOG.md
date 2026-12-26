@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Errors in a form that others decided, such as OAuth or S3: `OwnError` sends one
+  answer of a handler as it is, and `ErrorFormat` gives the errors of the package
+  another form, for a route (`Contract::errors`) or the application (`Api::errors`).
+  OpenAPI and the CLI describe and check what is sent. Without them nothing changes.
+  Schema validation and the CLI can now check XML as text. `Contract` has the new
+  field `errors`. [Guide](docs/ERRORS.md), `examples/chat`.
 - **Changed:** a client that sends no request is let go, so that unfinished ones no
   longer keep others out: `LifecycleConfig::head_timeout` (30 seconds for the head of a
   request) and `idle_timeout` (130 seconds without a request). Both are new fields, on

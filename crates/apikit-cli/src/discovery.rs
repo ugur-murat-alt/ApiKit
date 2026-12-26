@@ -204,6 +204,7 @@ fn guides() -> Value {
         {"capability": "typed_headers", "guide": "docs/AGENT-GUIDE.md", "related_facade_features": [], "related_cli_features": []},
         {"capability": "pagination", "guide": "docs/PAGINATION.md", "related_facade_features": [], "related_cli_features": []},
         {"capability": "errors_and_extractors", "guide": "docs/V0.2-GUIDE.md", "related_facade_features": [], "related_cli_features": []},
+        {"capability": "error_formats", "guide": "docs/ERRORS.md", "related_facade_features": [], "related_cli_features": []},
         {"capability": "validation", "guide": "docs/CONTRACTS.md", "related_facade_features": ["schema-validation"], "related_cli_features": []},
         {"capability": "authentication", "guide": "docs/AUTHENTICATION.md", "related_facade_features": ["auth-api-key", "auth-jwt", "auth-oidc", "auth-oidc-client"], "related_cli_features": []},
         {"capability": "sql_and_data_cache", "guide": "docs/DATA-CACHE.md", "related_facade_features": ["postgres", "sqlite", "mysql", "sql-migrate", "cache-memory", "cache-redis", "cache-layered"], "related_cli_features": ["migrate-postgres", "migrate-sqlite", "migrate-mysql"]},

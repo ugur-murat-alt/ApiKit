@@ -625,6 +625,7 @@ pub struct Api {
     authenticator_resource: Option<AuthenticatorResource>,
     clients: Option<crate::TrustedProxies>,
     hosts: Option<crate::AllowedHosts>,
+    errors: Option<crate::ErrorFormat>,
     cors: Option<InstalledCors>,
     isolated_test: bool,
     policies: Vec<(String, PolicyProfile)>,
@@ -676,6 +677,7 @@ impl Api {
             authenticator_resource: None,
             clients: None,
             hosts: None,
+            errors: None,
             cors: None,
             isolated_test: false,
             policies: Vec::new(),
@@ -753,6 +755,14 @@ impl Api {
     /// [`AllowedHosts::check`](crate::AllowedHosts::check).
     pub fn allowed_hosts(mut self, hosts: crate::AllowedHosts) -> Self {
         self.hosts = Some(hosts);
+        self
+    }
+    /// The form of all errors that are not a handler's own answer, also for unknown
+    /// paths, methods a path does not have and names of [`Self::allowed_hosts`]. A
+    /// route may have [another one](crate::Contract::errors). gRPC and the report of
+    /// readiness keep theirs.
+    pub fn errors(mut self, format: crate::ErrorFormat) -> Self {
+        self.errors = Some(format);
         self
     }
     pub fn lifecycle(mut self, config: LifecycleConfig) -> Self {
@@ -2174,9 +2184,34 @@ impl Api {
                     .contract
                     .effective_security(&route.endpoint.access, actual.as_ref())
                     .cloned();
+                endpoint.contract.errors = self.errors_of(route);
+                endpoint.contract.describe_errors();
                 endpoint
             })
             .collect()
+    }
+
+    /// The form of the errors of a route. gRPC has one of its own.
+    fn errors_of(&self, route: &Registered) -> Option<crate::ErrorFormat> {
+        #[cfg(feature = "grpc")]
+        if route.grpc.is_some() {
+            return None;
+        }
+        let contract = &route.endpoint.contract;
+        let format = contract.errors.as_ref().or(self.errors.as_ref())?.clone();
+        // Clients of these act on the status.
+        let keeps = contract.response_file;
+        #[cfg(feature = "uploads")]
+        let keeps = keeps
+            || self.uploads.iter().any(|(path, _)| {
+                let below = route.endpoint.path.strip_prefix(path.as_str());
+                matches!(below, Some("" | "/{upload}"))
+            });
+        Some(if keeps {
+            format.keep_statuses()
+        } else {
+            format
+        })
     }
 
     pub(crate) fn has_verified_authentication(&self) -> bool {
@@ -2422,6 +2457,9 @@ impl Api {
         self.lifecycle.check()?;
         if let Some(hosts) = &self.hosts {
             hosts.validate()?;
+        }
+        if let Some(format) = &self.errors {
+            crate::contract::check_error_format(format)?;
         }
         #[cfg(feature = "uploads")]
         for (_, wire) in &self.uploads {
@@ -2988,7 +3026,8 @@ impl Api {
                 } else {
                     endpoint
                 };
-                let validation = policy.prepare(endpoint, &mut problem)?;
+                let mut validation = policy.prepare(endpoint, &mut problem)?;
+                validation.formats_errors = self.errors_of(route).is_some();
                 if let Some(prepared) = &mut prepared_validation {
                     prepared.push(Arc::new(validation));
                 }
@@ -3026,6 +3065,8 @@ impl Api {
         }
         #[cfg(feature = "schema-validation")]
         let mut prepared_validation = prepared_validation.into_iter();
+        let forms: Vec<_> = self.routes.iter().map(|r| self.errors_of(r)).collect();
+        let mut forms = forms.into_iter();
         let cors_layer = self
             .cors
             .as_ref()
@@ -3061,6 +3102,7 @@ impl Api {
             observe("routing.not_found", None)?,
             observe("routing.method_not_allowed", None)?,
         ];
+        let errors = self.errors;
         let hosts = match self.hosts {
             Some(hosts) => Some((Arc::new(hosts), observe("routing.host_refused", None)?)),
             None => None,
@@ -3175,6 +3217,7 @@ impl Api {
                 redirect_status: endpoint.contract.redirect.then_some(endpoint.success),
                 protocol_transition: endpoint.contract.protocol_transition,
                 private_no_store: endpoint.contract.private_no_store,
+                errors: forms.next().flatten(),
                 response_headers: (!endpoint.contract.response_headers.is_empty())
                     .then(|| Arc::new(endpoint.contract.response_headers.clone())),
                 #[cfg(feature = "byte-streams")]
@@ -3493,6 +3536,7 @@ impl Api {
             redirect_status: None,
             protocol_transition: false,
             private_no_store: false,
+            errors: errors.clone(),
             response_headers: None,
             metrics,
             deprecation: None,

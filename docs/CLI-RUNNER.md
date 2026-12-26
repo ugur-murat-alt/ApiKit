@@ -276,7 +276,7 @@ Checks evaluate independently, so wrong status does not hide header/body/schema 
 `--max-ms` measures dispatch plus body capture, excluding resource startup and shutdown; it is not a performance benchmark.
 `--timeout-ms` bounds request/body execution separately (default 15000, range 1..3600000).
 
-Registered `Contract.response_schema` retains legacy success-only behavior. New status/media alternatives are selected by expected status and the actual response Content-Type (without parameters); JSON and UTF-8 text/plain are decoded and validated. Unrecognized media decoders fail explicitly. HEAD omits automatic body checks. Negative statuses never inherit a success schema.
+Registered `Contract.response_schema` retains legacy success-only behavior. New status/media alternatives are selected by expected status and the actual response Content-Type (without parameters); JSON and UTF-8 text/plain, text/html and XML are decoded and validated. Unrecognized media decoders fail explicitly. HEAD omits automatic body checks. Negative statuses never inherit a success schema.
 Built-in `/health/live` and `/health/ready` require explicit expected status for single-request tests; they never inherit a user capture route's schema or satisfy that route's positive fixture coverage. CLI assertions see the same runtime-normalized problem bodies and endpoint limits as served requests.
 An explicit `checks.schema` or `--schema` overrides the automatic body schema, including for an error response, but retains declared status/media selection when alternatives exist.
 JSON checks require a JSON Content-Type (`application/json` or `application/*+json`) and valid JSON.

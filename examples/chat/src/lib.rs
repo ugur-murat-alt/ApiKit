@@ -21,12 +21,12 @@ use apikit::{
     prelude::*,
     realtime::{CloseReason, CloseRule, ConnectionError, ConnectionPolicy},
     secrets::{EnvironmentSecretProvider, SecretRef},
-    AppError, TrustedProxies,
+    AppError, ErrorFormat, OwnError, TrustedProxies,
 };
 use async_trait::async_trait;
 use futures_util::task::AtomicWaker;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, HashMap, VecDeque},
     sync::{Arc, Mutex, MutexGuard, Weak},
@@ -65,6 +65,16 @@ impl Rooms {
 
     fn names(&self) -> Vec<String> {
         lock(&self.0).keys().cloned().collect()
+    }
+
+    fn say(&self, name: &str, from: &str, text: String) -> ApiResult<Said> {
+        let mut rooms = lock(&self.0);
+        let room = rooms.get_mut(name).ok_or_else(unknown_room)?;
+        let number = room.said.len() + 1;
+        let message = json!({"room": name, "from": from, "said": text, "number": number});
+        room.said.push(text);
+        Self::tell(room, &Item::Said(message.to_string().into()));
+        Ok(Said { number })
     }
 }
 
@@ -145,14 +155,7 @@ impl Member {
     fn say(&self, name: &str, input: &str) -> ApiResult<Said> {
         let words: Words =
             serde_json::from_str(input).map_err(|_| ApiError::invalid("say what?"))?;
-        let mut rooms = lock(&self.rooms.0);
-        let room = rooms.get_mut(name).ok_or_else(unknown_room)?;
-        room.said.push(words.text.clone());
-        let number = room.said.len();
-        let message =
-            json!({"room": name, "from": self.name, "said": words.text, "number": number});
-        Rooms::tell(room, &Item::Said(message.to_string().into()));
-        Ok(Said { number })
+        self.rooms.say(name, &self.name, words.text)
     }
 
     fn typing(&self, name: &str) -> ApiResult<()> {
@@ -325,6 +328,39 @@ impl Authenticator for Door {
     }
 }
 
+/// Programs such as a build server speak in a room with one request. They were
+/// written for other chats and know one form of answer: `ok`, and `error` with a
+/// short name when it is `false`.
+async fn hook(
+    rooms: Rooms,
+    caller: AuthenticatedRequest,
+    Path(room): Path<String>,
+    Json(words): Json<Words>,
+) -> Result<Json<Value>, OwnError<(StatusCode, Json<Value>)>> {
+    let from = caller.principal.subject().as_str();
+    match rooms.say(&room, from, words.text) {
+        Ok(_) => Ok(Json(json!({"ok": true}))),
+        Err(error) => {
+            let answer = json!({"ok": false, "error": error.code(), "rooms": rooms.names()});
+            Err(OwnError((error.status(), Json(answer))))
+        }
+    }
+}
+
+/// The same answer for what [`hook`] is not asked about, such as a wrong key.
+fn refused() -> ErrorFormat {
+    let schema = json!({
+        "type": "object", "required": ["ok", "error"],
+        "properties": {
+            "ok": {"const": false}, "error": {"type": "string"},
+            "rooms": {"type": "array", "items": {"type": "string"}}
+        }
+    });
+    ErrorFormat::new("application/json", schema, |error, _| {
+        json!({"ok": false, "error": error.code()}).to_string()
+    })
+}
+
 /// An open connection of the member who asks.
 #[derive(Serialize, ApiModel, JsonSchema)]
 #[schemars(crate = "apikit::schemars")]
@@ -395,7 +431,7 @@ async fn disconnect(call: Call, which: Which) -> ApiResult<()> {
 /// `proxies` are those in front of this server, if any.
 pub fn application(proxies: TrustedProxies) -> Api {
     let rooms = Rooms::default();
-    let known = rooms.clone();
+    let (known, hooked) = (rooms.clone(), rooms.clone());
     let policy = ConnectionPolicy {
         // The web page and the desktop application.
         allowed_origins: vec!["https://chat.example".into(), "app://chat".into()],
@@ -439,6 +475,16 @@ pub fn application(proxies: TrustedProxies) -> Api {
                     Operation::new("devices.disconnect", Access::Authenticated),
                     disconnect,
                 ),
+        )
+        .route(
+            Endpoint::new(
+                HttpMethod::Post,
+                "/hooks/{room}",
+                Access::Authenticated,
+                200,
+            )
+            .contract(Contract::default().errors(refused())),
+            move |caller, room, words| hook(hooked.clone(), caller, room, words),
         )
         .operation_socket(
             Endpoint::new(HttpMethod::Get, "/chat", Access::Public, 101),

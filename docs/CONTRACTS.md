@@ -86,14 +86,15 @@ Origin yanıtı cache/idempotency kaydından önce kontrol edilir; cache/replay'
 dönen gövde de mevcut sözleşmeyle kontrol edilir. Kalıcı yanıt politikası olmayan
 route'larda aynı origin gövdesi iki kez okunup doğrulanmaz. Cache'deki tam GET
 temsili, koşullu GET/HEAD gövdeyi çıkarmadan önce denetlenir; eski sözleşmeye ait
-geçersiz bir kayıt 304 ile yeniden geçerli ilan edilemez. Declared JSON, `text/plain` ve
-`text/html` kendi decoder'larıyla denetlenir. Yanlış status/media/gövde, içeriği
+geçersiz bir kayıt 304 ile yeniden geçerli ilan edilemez. Declared JSON, `text/plain`,
+`text/html`, `application/xml` ve `text/xml` kendi decoder'larıyla denetlenir. Yanlış status/media/gövde, içeriği
 ifşa etmeyen `response_contract_violation` kodlu 500 ve `Cache-Control: no-store`
 üretir. Açık gövde şeması olmayan başarı yalnız status sözleşmesidir; otomatik
 şema tahmini yapılmaz. Origin HEAD gövde kontrolü uygulanmaz; cache'de bulunan
 GET temsili kontrol edilir ve GET/HEAD 304 yanıtı protokol gereği gövdesizdir.
 Framework'ün deadline/admission hataları mevcut
-kontrollü RFC 9457 üreticisinden gelir.
+kontrollü RFC 9457 üreticisinden gelir. Hatalar başka bir biçimde gidecekse:
+[hata biçimi](ERRORS.md).
 
 Bütün body okumaları mevcut OperationContext içindedir. Doğrulanan buffer'ın
 istemciye döndürülmesi isteği tamamlamaz: global/profile/endpoint kapasitesi,

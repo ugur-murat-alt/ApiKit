@@ -194,6 +194,7 @@ pub(crate) struct RequestRuntime {
     pub redirect_status: Option<u16>,
     pub protocol_transition: bool,
     pub private_no_store: bool,
+    pub errors: Option<crate::ErrorFormat>,
     pub response_headers: Option<Arc<crate::contract::ResponseHeaderMap>>,
     pub metrics: Option<RequestMetricHandles>,
     pub deprecation: Option<crate::contract::DeprecationHeaders>,
@@ -1032,15 +1033,24 @@ async fn manage(
                 AuthenticationError::InvalidCredentials,
                 authenticator.security_scheme(),
             );
+            // One the application chose for its own answer stays.
+            let own = response
+                .extensions()
+                .get::<crate::error::PreserveErrorResponse>()
+                .and(response.headers().get(axum::http::header::WWW_AUTHENTICATE));
             if let Some(value) = challenge
                 .headers()
                 .get(axum::http::header::WWW_AUTHENTICATE)
+                .filter(|_| own.is_none())
             {
                 response
                     .headers_mut()
                     .insert(axum::http::header::WWW_AUTHENTICATE, value.clone());
             }
         }
+    }
+    if let Some(format) = &runtime.errors {
+        response = format.apply(response, id);
     }
     // Both headers are generated here and share the response lifetime.
     // A single fixed owner keeps either value valid if cloned independently.
@@ -2336,6 +2346,7 @@ mod service_tests {
                 redirect_status: None,
                 protocol_transition: false,
                 private_no_store: false,
+                errors: None,
                 response_headers: None,
                 metrics: None,
                 deprecation: None,
@@ -2405,6 +2416,7 @@ mod service_tests {
             redirect_status: None,
             protocol_transition: false,
             private_no_store: false,
+            errors: None,
             response_headers: None,
             metrics: None,
             deprecation: None,
