@@ -344,6 +344,10 @@ pub(crate) struct Catalog {
     /// Positions of the operations no endpoint covers.
     uncovered: Vec<usize>,
     pub socket: Option<String>,
+    /// Names of the operations that send events.
+    pub live: BTreeSet<String>,
+    /// Paths of their event streams.
+    pub streams: BTreeSet<String>,
 }
 
 pub(crate) fn catalog(api: &Api) -> Catalog {
@@ -353,6 +357,8 @@ pub(crate) fn catalog(api: &Api) -> Catalog {
         operations: Vec::new(),
         uncovered: Vec::new(),
         socket: None,
+        live: BTreeSet::new(),
+        streams: BTreeSet::new(),
     };
     #[cfg(feature = "operations")]
     for (index, operation) in api.operation_contracts().into_iter().enumerate() {
@@ -361,6 +367,10 @@ pub(crate) fn catalog(api: &Api) -> Catalog {
         for transport in operation.transports {
             match transport {
                 OperationTransport::Http { .. } => over_http = true,
+                OperationTransport::Sse { path } => {
+                    over_http = true;
+                    catalog.streams.insert(path);
+                }
                 OperationTransport::WebSocket {
                     path,
                     format: "json",
@@ -373,7 +383,12 @@ pub(crate) fn catalog(api: &Api) -> Catalog {
         if !over_http {
             catalog.uncovered.push(index);
         }
-        let mut contract = Contract::default().response_json(operation.output);
+        let mut output = operation.output;
+        if let Some(events) = operation.events {
+            catalog.live.insert(operation.name.clone());
+            add_events(&mut output, events);
+        }
+        let mut contract = Contract::default().response_json(output);
         contract.request_schema = operation.input;
         catalog.operations.push(
             Endpoint::new(
@@ -392,12 +407,56 @@ pub(crate) fn catalog(api: &Api) -> Catalog {
     catalog
 }
 
+/// A case sees the reply and the events after it as one value.
+#[cfg(feature = "operations")]
+fn add_events(output: &mut serde_json::Value, mut events: serde_json::Value) {
+    use serde_json::{json, Value};
+    // References start at the root of a document, and there is one root now.
+    fn rebase(value: &mut Value) {
+        match value {
+            Value::Object(object) => {
+                if let Some(Value::String(reference)) = object.get_mut("$ref") {
+                    if reference == "#" {
+                        *reference = "#/$defs/event".into();
+                    } else if let Some(name) = reference.strip_prefix("#/$defs/") {
+                        *reference = format!("#/$defs/event.{name}");
+                    }
+                }
+                object.values_mut().for_each(rebase);
+            }
+            Value::Array(values) => values.iter_mut().for_each(rebase),
+            _ => {}
+        }
+    }
+    rebase(&mut events);
+    let inner = events
+        .as_object_mut()
+        .and_then(|events| {
+            events.remove("$schema");
+            events.remove("$defs")
+        })
+        .and_then(|inner| inner.as_object().cloned());
+    for (name, schema) in inner.into_iter().flatten() {
+        output["$defs"][format!("event.{name}")] = schema;
+    }
+    output["$defs"]["event"] = events;
+    output["properties"]["events"] = json!({"type": "array", "items": {"$ref": "#/$defs/event"}});
+}
+
 impl Catalog {
     /// Tell a prepared call what the registration knows about it.
     pub(crate) fn bind(&self, request: &mut PreparedRequest) {
+        let then = &request.then;
         if let Some(call) = &mut request.call {
             call.socket = self.socket.clone();
-            call.protected = call.calls.iter().any(|call| {
+            let (tested, others) = call.calls.split_last().expect("the tested call");
+            call.live = self.live.contains(&tested.operation);
+            call.stray = others
+                .iter()
+                .chain(then)
+                .find(|call| self.live.contains(&call.operation))
+                .map(|call| call.operation.clone());
+            call.protected = call.calls.iter().chain(then).any(|call| {
                 self.operations
                     .iter()
                     .find(|operation| operation.path == call.operation)
@@ -520,17 +579,17 @@ pub(crate) fn inventory(
 }
 
 pub(crate) fn request_read_only(endpoints: &Catalog, request: &RequestSpec) -> bool {
-    if request.is_operation() {
-        return request
-            .before
-            .iter()
-            .map(|call| &call.operation)
-            .chain([&request.path])
-            .all(|name| {
-                find_endpoint(endpoints, inputs::CALL, name).is_some_and(Endpoint::read_only)
-            });
+    let harmless = |name: &String| {
+        find_endpoint(endpoints, inputs::CALL, name).is_some_and(Endpoint::read_only)
+    };
+    let mut others = request.before.iter().chain(&request.then);
+    if !others.all(|call| harmless(&call.operation)) {
+        return false;
     }
-    request.read_only()
+    if request.is_operation() {
+        return harmless(&request.path);
+    }
+    matches!(request.method.as_str(), "GET" | "HEAD" | "OPTIONS")
         && find_endpoint(endpoints, &request.method, &request.path)
             .is_none_or(|endpoint| !endpoint.contract.protocol_transition)
 }
@@ -568,6 +627,10 @@ pub(crate) fn check_suite_credentials(
         }
     }
     Ok(())
+}
+
+fn path_of(endpoint: Option<&Endpoint>) -> String {
+    endpoint.map_or_else(String::new, |endpoint| endpoint.path.clone())
 }
 
 struct Plan {
@@ -783,7 +846,13 @@ pub(crate) async fn run_with_api_services_detailed(
             return Err(RunnerError::usage("prepared fixture byte assertions exceed the 16 MiB suite limit; narrow the selected cases"));
         }
         let operation = fixture.request.is_operation();
-        if operation && services.live.is_some() {
+        let follows = fixture.request.events > 0;
+        if !operation && follows && !endpoints.streams.contains(&path_of(endpoint)) {
+            return Err(RunnerError::usage(
+                "only a live operation and its event stream have events to wait for",
+            ));
+        }
+        if (operation || follows) && services.live.is_some() {
             return Err(RunnerError::usage(
                 "operations are called in process or with --local; live targets take HTTP requests",
             ));
@@ -824,13 +893,20 @@ pub(crate) async fn run_with_api_services_detailed(
             case.hint = Some("Bind a GrpcExchange to this fixture and use --local --allow-write with isolated resources.");
         }
         #[cfg(any(feature = "websocket", feature = "sse"))]
-        if case.reason.is_none() && successful_realtime && exchange.is_none() {
+        if case.reason.is_none() && successful_realtime && exchange.is_none() && !follows {
             case.reason =
                 Some("successful realtime coverage requires an explicit message exchange".into());
             case.error_code = Some("realtime_exchange_required");
             case.hint = Some(
                 "Add a RealtimeExchange for this fixture and run with --local; WebSocket also requires isolated resources and --allow-write.",
             );
+            if endpoint.is_some_and(|endpoint| endpoints.streams.contains(&endpoint.path)) {
+                case.reason = Some("following a live operation needs an event to wait for".into());
+                case.error_code = Some("live_events_required");
+                case.hint = Some(
+                    "Say how many events to wait for in \"events\" and which calls cause them in \"then\".",
+                );
+            }
         }
         if case.reason.is_none()
             && services.live.is_some()
@@ -860,7 +936,7 @@ pub(crate) async fn run_with_api_services_detailed(
         } else {
             // A read-only operation needs no permission to write; its method
             // alone does not say so.
-            let declared = operation && harmless;
+            let declared = (operation || follows) && harmless;
             let mut request = fixture
                 .request
                 .prepare_with_provider(
@@ -1217,7 +1293,7 @@ async fn execute_plan(
     local_listener: Option<&Arc<tokio::net::TcpListener>>,
 ) {
     let sends_credential = prepared.sends_credential;
-    if prepared.call.is_some() {
+    if prepared.call.is_some() || prepared.events > 0 {
         #[cfg(feature = "operations")]
         {
             let redactor = prepared.redactor.clone();

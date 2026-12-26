@@ -46,6 +46,12 @@ impl PrometheusExporter {
             ("apikit_resilience_circuit_state", "gauge", "Disabled=0, closed=1, open=2, half-open=3."),
             ("apikit_resource_state", "gauge", "Registered=0, starting=1, ready=2, degraded=3, failed=4, stopping=5, stopped=6, unhealthy=7, dependency-unavailable=8, recovering=9, stop-failed=10."),
             ("apikit_resource_transitions_total", "counter", "Observed state changes after the initial resource sample."),
+            ("apikit_live_receivers", "gauge", "Followers of the live streams of one name."),
+            ("apikit_live_feeds", "gauge", "Open live streams of one name."),
+            ("apikit_live_kept", "gauge", "Events and bytes kept for followers that are behind or return."),
+            ("apikit_live_pending", "gauge", "Events and bytes the slowest follower has not been sent."),
+            ("apikit_live_events_total", "counter", "Published, delivered and skipped events."),
+            ("apikit_live_ended_total", "counter", "Ended followers by fixed reason."),
             ("apikit_metric_sink_failures_total", "counter", "Rejected or unwinding custom metric sink calls."),
         ];
         let mut groups = std::collections::BTreeMap::<&'static str, String>::new();
@@ -187,6 +193,45 @@ impl PrometheusExporter {
                     sample.circuit as u8
                 );
             }
+            if let Some(live) = operation.live {
+                sample!(
+                    "apikit_live_receivers",
+                    "apikit_live_receivers{{{labels}}} {}",
+                    live.receivers
+                );
+                sample!(
+                    "apikit_live_feeds",
+                    "apikit_live_feeds{{{labels}}} {}",
+                    live.feeds
+                );
+                for (unit, kept, pending) in [
+                    ("events", live.kept_events, live.pending_events),
+                    ("bytes", live.kept_bytes, live.pending_bytes),
+                ] {
+                    sample!(
+                        "apikit_live_kept",
+                        "apikit_live_kept{{{labels},unit=\"{unit}\"}} {kept}"
+                    );
+                    sample!(
+                        "apikit_live_pending",
+                        "apikit_live_pending{{{labels},unit=\"{unit}\"}} {pending}"
+                    );
+                }
+                for (event, count) in live_events(&live) {
+                    sample!(
+                        "apikit_live_events_total",
+                        "apikit_live_events_total{{{labels},event=\"{event}\"}} {count}"
+                    );
+                }
+                for end in LiveEnd::ALL {
+                    sample!(
+                        "apikit_live_ended_total",
+                        "apikit_live_ended_total{{{labels},reason=\"{}\"}} {}",
+                        end.as_str(),
+                        live.ended[end as usize]
+                    );
+                }
+            }
             if let Some(state) = operation.resource_state {
                 sample!(
                     "apikit_resource_state",
@@ -209,6 +254,15 @@ impl PrometheusExporter {
         }
         output
     }
+}
+
+#[cfg(any(feature = "prometheus", feature = "opentelemetry"))]
+fn live_events(live: &LiveSample) -> [(&'static str, u64); 3] {
+    [
+        ("published", live.published),
+        ("delivered", live.delivered),
+        ("skipped", live.skipped),
+    ]
 }
 
 /// Native OpenTelemetry API instruments. The supplied Meter comes from the
@@ -237,6 +291,9 @@ pub struct OpenTelemetryMetrics {
     closed: opentelemetry::metrics::Gauge<u64>,
     resource: opentelemetry::metrics::Gauge<u64>,
     resource_transitions: opentelemetry::metrics::Counter<u64>,
+    live: opentelemetry::metrics::Gauge<u64>,
+    live_events: opentelemetry::metrics::Counter<u64>,
+    live_ended: opentelemetry::metrics::Counter<u64>,
     samples: Mutex<BTreeMap<(OperationKind, String), Arc<GaugeSlot>>>,
 }
 #[cfg(feature = "opentelemetry")]
@@ -262,6 +319,9 @@ impl OpenTelemetryMetrics {
             closed: meter.u64_gauge("apikit.resilience.closed").build(),
             resource: meter.u64_gauge("apikit.resource.state").build(),
             resource_transitions: meter.u64_counter("apikit.resource.transitions").build(),
+            live: meter.u64_gauge("apikit.live.state").build(),
+            live_events: meter.u64_counter("apikit.live.events").build(),
+            live_ended: meter.u64_counter("apikit.live.ended").build(),
             samples: Mutex::new(BTreeMap::new()),
         }
     }
@@ -322,6 +382,25 @@ impl MetricsSink for OpenTelemetryMetrics {
                 }
                 self.record_gauge(kind, name, revision, GaugeValue::Resource(state))?;
             }
+            MetricEvent::Live {
+                sample,
+                added,
+                revision,
+            } => {
+                // Counters add what is new, whether or not the gauges below
+                // are already outdated.
+                for (event, count) in live_events(&added) {
+                    let mut attributes = attributes.to_vec();
+                    attributes.push(KeyValue::new("apikit.event", event));
+                    self.live_events.add(count, &attributes);
+                }
+                for end in LiveEnd::ALL {
+                    let mut attributes = attributes.to_vec();
+                    attributes.push(KeyValue::new("apikit.reason", end.as_str()));
+                    self.live_ended.add(added.ended[end as usize], &attributes);
+                }
+                self.record_gauge(kind, name, revision, GaugeValue::Live(sample))?;
+            }
         }
         Ok(())
     }
@@ -333,6 +412,7 @@ enum GaugeValue {
     Pool(PoolSample),
     Resilience(ResilienceSample),
     Resource(ResourceMetricState),
+    Live(LiveSample),
 }
 #[cfg(feature = "opentelemetry")]
 #[derive(Default)]
@@ -461,6 +541,20 @@ impl OpenTelemetryMetrics {
                 self.closed.record(u64::from(sample.closed), &attributes);
             }
             GaugeValue::Resource(state) => self.resource.record(state as u64, &attributes),
+            GaugeValue::Live(sample) => {
+                for (state, value) in [
+                    ("feeds", sample.feeds),
+                    ("receivers", sample.receivers),
+                    ("kept_events", sample.kept_events),
+                    ("kept_bytes", sample.kept_bytes),
+                    ("pending_events", sample.pending_events),
+                    ("pending_bytes", sample.pending_bytes),
+                ] {
+                    let mut attributes = attributes.to_vec();
+                    attributes.push(KeyValue::new("apikit.live.state", state));
+                    self.live.record(value, &attributes);
+                }
+            }
         }
     }
 }

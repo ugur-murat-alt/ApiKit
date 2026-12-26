@@ -598,6 +598,16 @@ fn comparable(document: &Value) -> Value {
             }
         }
         document["paths"][format!("/{OPERATIONS}/{safe}")] = json!({"post": item});
+        // Clients read events as they read results.
+        if let Some(schema) = operation.get_mut("events").map(Value::take) {
+            let component = format!("Operation.{safe}.events");
+            let to = format!("#/components/schemas/{component}");
+            document["components"]["schemas"][&component] = schema;
+            document["paths"][format!("/{OPERATIONS}/{safe}/events")] = json!({"get": {
+                "responses": {"200": {"description": "OK",
+                    "content": {"application/json": {"schema": {"$ref": to}}}}}
+            }});
+        }
     }
     document
 }

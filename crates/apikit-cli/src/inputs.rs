@@ -26,6 +26,7 @@ use std::{
 };
 
 pub const MAX_INPUT: usize = 2 * 1024 * 1024;
+const MAX_EVENTS: usize = 64;
 const MAX_URI: usize = 8 * 1024;
 const MAX_HEADERS: usize = 64;
 const MAX_HEADER_VALUE: usize = 8 * 1024;
@@ -180,6 +181,14 @@ pub struct RequestSpec {
     /// Each must succeed. Only for `CALL`.
     #[serde(default)]
     pub before: Vec<OperationCall>,
+    /// Operations called once the tested one follows its stream, usually to
+    /// cause the events. Each must succeed. Only for a live operation, called
+    /// with `CALL` or with `GET` on its event stream.
+    #[serde(default)]
+    pub then: Vec<OperationCall>,
+    /// How many events to wait for. They are the member `events` of the reply.
+    #[serde(default)]
+    pub events: usize,
     #[serde(default, deserialize_with = "present_json")]
     pub body: Option<Value>,
     #[serde(default)]
@@ -229,6 +238,9 @@ pub struct PreparedRequest {
     pub redactor: Redactor,
     pub(crate) call: Option<PreparedCall>,
     pub(crate) sends_credential: bool,
+    #[cfg_attr(not(feature = "live"), allow(dead_code))]
+    pub(crate) then: Vec<OperationCall>,
+    pub(crate) events: usize,
 }
 
 /// The calls of a `CALL` request; the last one is the one under test. The
@@ -240,6 +252,10 @@ pub(crate) struct PreparedCall {
     pub protected: bool,
     /// The route that speaks the built-in message format, if there is one.
     pub socket: Option<String>,
+    /// Whether the tested operation sends events.
+    pub live: bool,
+    /// Another call that would send events nobody expects.
+    pub stray: Option<String>,
 }
 
 impl fmt::Debug for PreparedRequest {
@@ -254,6 +270,8 @@ impl RequestSpec {
             method: method.into(),
             path: path.into(),
             before: Vec::new(),
+            then: Vec::new(),
+            events: 0,
             body: None,
             raw_body: None,
             byte_body: None,
@@ -273,6 +291,19 @@ impl RequestSpec {
     /// Call another operation first on the same connection.
     pub fn before(mut self, operation: impl Into<String>, input: Value) -> Self {
         self.before.push(OperationCall::new(operation, input));
+        self
+    }
+
+    /// Call another operation once the tested live one follows its stream.
+    pub fn then(mut self, operation: impl Into<String>, input: Value) -> Self {
+        self.then.push(OperationCall::new(operation, input));
+        self
+    }
+
+    /// Wait for this many events of the tested live operation. Its result then
+    /// has their data as `events`, for assertions such as `/events/0/price`.
+    pub fn events(mut self, count: usize) -> Self {
+        self.events = count;
         self
     }
 
@@ -326,7 +357,7 @@ impl RequestSpec {
     }
 
     pub fn read_only(&self) -> bool {
-        matches!(self.method.as_str(), "GET" | "HEAD" | "OPTIONS")
+        self.then.is_empty() && matches!(self.method.as_str(), "GET" | "HEAD" | "OPTIONS")
     }
 
     /// Validate request structure without reading environment variables or
@@ -403,19 +434,12 @@ impl RequestSpec {
                 .iter()
                 .map(|call| &call.operation)
                 .chain([&self.path]);
-            for name in names {
-                if name.is_empty()
-                    || name.len() > 128
-                    || !name
-                        .bytes()
-                        .all(|byte| byte.is_ascii_alphanumeric() || b"._-:/".contains(&byte))
-                {
-                    return Err("invalid operation name".into());
-                }
-            }
+            check_names(names)?;
             if self.raw_body.is_some() || self.byte_body.is_some() || self.before.len() > 16 {
                 return Err("an operation takes a JSON body and at most 16 calls before it".into());
             }
+        } else if self.events > 0 && self.method != "GET" {
+            return Err("only CALL and GET can wait for events".into());
         } else if !self.before.is_empty() {
             return Err("calls before a request need the method CALL".into());
         } else if !matches!(
@@ -423,6 +447,13 @@ impl RequestSpec {
             "GET" | "HEAD" | "OPTIONS" | "POST" | "PUT" | "PATCH" | "DELETE"
         ) {
             return Err("unsupported request method".into());
+        }
+        check_names(self.then.iter().map(|call| &call.operation))?;
+        if self.then.len() > 16 || self.events > MAX_EVENTS {
+            return Err("a case takes at most 16 calls after it and 64 events".into());
+        }
+        if !self.then.is_empty() && self.events == 0 {
+            return Err("calls after a request need the number of events to wait for".into());
         }
         if !(self.read_only() || isolated && allow_write) {
             return Err(
@@ -495,7 +526,7 @@ impl RequestSpec {
             .map(|(name, value)| name.as_str().len() + value.as_bytes().len())
             .sum::<usize>();
         let mut redactor = Redactor::default();
-        for call in &self.before {
+        for call in self.before.iter().chain(&self.then) {
             redactor.capture_sensitive_json(&call.input);
         }
         if let Some(value) = &self.body {
@@ -625,14 +656,32 @@ impl RequestSpec {
                 .collect(),
             protected: true,
             socket: None,
+            live: false,
+            stray: None,
         });
         Ok(PreparedRequest {
             request,
             redactor,
             call,
             sends_credential: !self.credential_headers().is_empty(),
+            then: self.then.clone(),
+            events: self.events,
         })
     }
+}
+
+fn check_names<'a>(names: impl Iterator<Item = &'a String>) -> Result<(), String> {
+    for name in names {
+        if name.is_empty()
+            || name.len() > 128
+            || !name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"._-:/".contains(&byte))
+        {
+            return Err("invalid operation name".into());
+        }
+    }
+    Ok(())
 }
 
 fn reference_key(reference: &SecretRef) -> String {

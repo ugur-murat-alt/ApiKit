@@ -13,6 +13,29 @@ use std::{
 
 const CLIENT: &str = include_str!("client.ts");
 
+/// The client without what only live operations need, unless there are some.
+fn client(live: bool) -> String {
+    let mut text = String::with_capacity(CLIENT.len());
+    let mut skips = false;
+    for line in CLIENT.lines() {
+        match line.trim() {
+            "// live:begin" => skips = !live,
+            "// live:end" => skips = false,
+            _ if skips => {}
+            _ => {
+                text.push_str(line);
+                text.push('\n');
+            }
+        }
+    }
+    let one_reply = if live {
+        "Exclude<OperationName, LiveOperationName>"
+    } else {
+        "OperationName"
+    };
+    text.replace("OneReply", one_reply)
+}
+
 /// The types of every operation reachable from outside the process and, when a
 /// connection speaks the built-in message format, a small client for it. The
 /// text depends only on the registered operations, so it can be committed and
@@ -37,7 +60,7 @@ fn render(api: &str, contracts: &[OperationContract], types_only: bool) -> Resul
             |transport| matches!(transport, OperationTransport::WebSocket { format, .. } if *format == "json"),
         )
     });
-    let client = !types_only && speaks_json;
+    let with_client = !types_only && speaks_json;
     let mut types = Types::default();
     types.taken.extend(
         [
@@ -46,6 +69,10 @@ fn render(api: &str, contracts: &[OperationContract], types_only: bool) -> Resul
             "OperationError",
             "OperationClient",
             "CallOptions",
+            "LiveOperationName",
+            "FollowOptions",
+            "LiveEvent",
+            "LiveStream",
             // Globals a generated declaration would shadow.
             "Array",
             "Error",
@@ -56,6 +83,7 @@ fn render(api: &str, contracts: &[OperationContract], types_only: bool) -> Resul
         .map(str::to_owned),
     );
     let mut map = String::new();
+    let mut live = false;
     for contract in contracts {
         let failed = |error: String| format!("operation {}: {error}", contract.name);
         let input = match &contract.input {
@@ -63,10 +91,17 @@ fn render(api: &str, contracts: &[OperationContract], types_only: bool) -> Resul
             None => "undefined".into(),
         };
         let output = types.root(&contract.output, "Output").map_err(failed)?;
+        let events = match &contract.events {
+            Some(schema) => {
+                live = true;
+                format!("; events: {}", types.root(schema, "Event").map_err(failed)?)
+            }
+            None => String::new(),
+        };
         comment(&mut map, contract.summary.as_deref(), 1);
         let _ = writeln!(
             map,
-            "  {}: {{ input: {input}; output: {output} }};",
+            "  {}: {{ input: {input}; output: {output}{events} }};",
             quoted(&contract.name)
         );
     }
@@ -82,9 +117,9 @@ fn render(api: &str, contracts: &[OperationContract], types_only: bool) -> Resul
         text,
         "\n/** Every operation: what it takes and what it returns. */\nexport interface Operations {{\n{map}}}\n\nexport type OperationName = keyof Operations;\n"
     );
-    if client {
+    if with_client {
         text.push('\n');
-        text.push_str(CLIENT);
+        text.push_str(&client(live));
     }
     Ok(text)
 }

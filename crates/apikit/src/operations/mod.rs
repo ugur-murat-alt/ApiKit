@@ -63,22 +63,34 @@ use tokio_util::sync::CancellationToken;
 mod envelope;
 mod http;
 mod input;
+#[cfg(feature = "live")]
+mod live;
 mod output;
 #[cfg(feature = "websocket")]
 pub(crate) mod socket;
+#[cfg(feature = "live")]
+mod sse;
+#[cfg(feature = "websocket")]
+mod subscriptions;
 mod work;
 
+#[cfg(all(feature = "live", feature = "websocket"))]
+pub use envelope::{LiveEnvelope, LiveEvent};
 pub(crate) use http::handler;
 use http::{endpoint, HttpRoute};
 use input::invalid_input;
 #[doc(hidden)]
 pub use input::Fields;
 pub use input::{OperationInput, RawJson};
+#[cfg(feature = "live")]
+pub use live::{Follow, Followed, Following, LiveReply, Received, Restart};
 #[cfg(not(feature = "websocket"))]
 use output::Frame;
 #[cfg(feature = "websocket")]
 use output::LargeReplies;
 pub use output::Output;
+#[cfg(feature = "live")]
+pub(crate) use sse::handler as sse_handler;
 #[cfg(feature = "websocket")]
 pub use {
     envelope::{Envelope, Incoming, JsonEnvelope, Reply},
@@ -95,6 +107,10 @@ const MAX_BLOCKING_THREADS: usize = 512;
 pub struct Callable;
 /// An operation that is also an HTTP endpoint; see [`Operation::http`].
 pub struct Http;
+/// A live operation that is also served as server-sent events; see
+/// [`Operation::sse`].
+#[cfg(feature = "live")]
+pub struct EventStream;
 
 mod exposure {
     use super::{input::Fields, OperationInput};
@@ -115,6 +131,29 @@ mod exposure {
             Some(I::decode_fields)
         }
     }
+    /// What an operation with one reply may be exposed as.
+    pub trait Single: Exposure {}
+    impl Single for super::Callable {}
+    impl Single for super::Http {}
+    /// Exposures with an endpoint of their own.
+    pub trait Routed {}
+    impl Routed for super::Http {}
+    #[cfg(feature = "live")]
+    mod live {
+        use super::*;
+        impl Exposure for super::super::EventStream {
+            fn fields<I: OperationInput>() -> Option<FieldsDecoder<I>> {
+                Some(I::decode_fields)
+            }
+        }
+        impl Routed for super::super::EventStream {}
+        /// What an operation with events may be exposed as.
+        pub trait Streaming: Exposure {}
+        impl Streaming for super::super::Callable {}
+        impl Streaming for super::super::EventStream {}
+    }
+    #[cfg(feature = "live")]
+    pub use live::Streaming;
 }
 
 /// The definition of one operation. Every transport reads the same one.
@@ -208,9 +247,26 @@ impl<T> Operation<T> {
             transport: PhantomData,
         }
     }
+
+    /// Also serve this live operation as server-sent events with GET. Path
+    /// captures and query pairs fill input fields of the same name. The first
+    /// event, named `followed`, is the reply; the events of the stream carry
+    /// their position as id, so a browser that reconnects resumes by itself.
+    #[cfg(feature = "live")]
+    pub fn sse(
+        mut self,
+        path: impl Into<String>,
+        policy: crate::realtime::ConnectionPolicy,
+    ) -> Operation<EventStream> {
+        self.definition.http = Some(HttpRoute::stream(path.into(), policy));
+        Operation {
+            definition: self.definition,
+            transport: PhantomData,
+        }
+    }
 }
 
-impl Operation<Http> {
+impl<T: exposure::Routed> Operation<T> {
     /// Adjust the generated endpoint, for example its version or CSRF header.
     pub fn endpoint(
         mut self,
@@ -252,6 +308,8 @@ struct Registration {
     invoke: Invoke,
     input_schema: fn() -> Option<Value>,
     output_schema: fn() -> Value,
+    /// Only a live operation has events.
+    events_schema: Option<fn() -> Value>,
 }
 
 impl Registration {
@@ -260,6 +318,27 @@ impl Registration {
         T: exposure::Exposure,
         I: OperationInput,
         O: Serialize + JsonSchema + Send + 'static,
+        F: Fn(Call, I) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = ApiResult<O>> + Send + 'static,
+    {
+        Self::finishing(
+            operation,
+            function,
+            Output::new,
+            crate::response_schema::<O>,
+        )
+    }
+
+    fn finishing<T, I, O, F, Fut>(
+        operation: Operation<T>,
+        function: F,
+        finish: fn(O) -> Output,
+        output_schema: fn() -> Value,
+    ) -> Self
+    where
+        T: exposure::Exposure,
+        I: OperationInput,
+        O: Send + 'static,
         F: Fn(Call, I) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = ApiResult<O>> + Send + 'static,
     {
@@ -283,13 +362,14 @@ impl Registration {
                 match ready {
                     Ok(input) => {
                         let running = function(call, input);
-                        Box::pin(async move { running.await.map(Output::new) })
+                        Box::pin(async move { running.await.map(finish) })
                     }
                     Err(error) => Box::pin(std::future::ready(Err(error))),
                 }
             }),
             input_schema: I::schema,
-            output_schema: crate::response_schema::<O>,
+            output_schema,
+            events_schema: None,
         }
     }
 }
@@ -316,7 +396,7 @@ impl Operations {
     /// Register `async fn(Call, Input) -> ApiResult<Output>`.
     pub fn add<T, I, O, F, Fut>(mut self, operation: Operation<T>, function: F) -> Self
     where
-        T: exposure::Exposure,
+        T: exposure::Single,
         I: OperationInput,
         O: Serialize + JsonSchema + Send + 'static,
         F: Fn(Call, I) -> Fut + Send + Sync + 'static,
@@ -324,6 +404,31 @@ impl Operations {
     {
         self.registrations
             .push(Registration::new(operation, function));
+        self
+    }
+
+    /// Register a live operation: `async fn(Call, Input) ->
+    /// ApiResult<LiveReply<Snapshot, Event>>`. Its caller gets one reply and
+    /// then the events of the feed the function chose with [`Call::follow`],
+    /// until either side ends it.
+    #[cfg(feature = "live")]
+    pub fn add_live<T, I, S, E, F, Fut>(mut self, operation: Operation<T>, function: F) -> Self
+    where
+        T: exposure::Streaming,
+        I: OperationInput,
+        S: Serialize + JsonSchema + Send + 'static,
+        E: Serialize + JsonSchema + 'static,
+        F: Fn(Call, I) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = ApiResult<LiveReply<S, E>>> + Send + 'static,
+    {
+        let mut registration = Registration::finishing(
+            operation,
+            function,
+            LiveReply::into_output,
+            crate::response_schema::<Followed<S>>,
+        );
+        registration.events_schema = Some(crate::response_schema::<E>);
+        self.registrations.push(registration);
         self
     }
 
@@ -335,7 +440,7 @@ impl Operations {
         function: impl Fn(Call, I) -> ApiResult<O> + Send + Sync + 'static,
     ) -> Self
     where
-        T: exposure::Exposure,
+        T: exposure::Single,
         I: OperationInput,
         O: Serialize + JsonSchema + Send + 'static,
     {
@@ -417,8 +522,7 @@ impl Operations {
 
     pub(crate) fn http_routes(
         &mut self,
-    ) -> impl Iterator<Item = Result<(usize, String, crate::Endpoint, crate::RoutePolicy), String>> + '_
-    {
+    ) -> impl Iterator<Item = Result<OperationRoute, String>> + '_ {
         self.registrations
             .iter_mut()
             .enumerate()
@@ -426,12 +530,21 @@ impl Operations {
                 let route = registration.definition.http.take()?;
                 Some(endpoint(registration, route).map(|(endpoint, policy)| {
                     (
+                #[cfg(feature = "live")]
+                let stream = route.stream.clone();
+                Some(
+                    endpoint(registration, route).map(|(endpoint, policy)| OperationRoute {
                         index,
                         registration.definition.name.clone(),
+                        name: registration.definition.name.clone(),
                         endpoint,
                         policy,
                     )
                 }))
+                        #[cfg(feature = "live")]
+                        stream,
+                    }),
+                )
             })
     }
 
@@ -459,10 +572,18 @@ impl Operations {
                         .as_millis() as u64,
                     input: (registration.input_schema)(),
                     output: (registration.output_schema)(),
+                    events: registration.events_schema.map(|schema| schema()),
                     transports: Vec::new(),
                 }
             })
             .collect()
+    }
+
+    #[cfg(all(feature = "live", feature = "websocket"))]
+    pub(crate) fn live_names(&self) -> impl Iterator<Item = &str> {
+        self.all()
+            .filter(|registration| registration.events_schema.is_some())
+            .map(|registration| registration.definition.name.as_str())
     }
 
     pub(crate) fn check(
@@ -563,6 +684,7 @@ impl Operations {
                     limits.endpoint_concurrency,
                 ),
                 invoke: registration.invoke,
+                live: registration.events_schema.is_some(),
                 metrics,
             }))
         };
@@ -604,6 +726,9 @@ pub struct OperationContract {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub input: Option<Value>,
     pub output: Value,
+    /// What follows the reply of a live operation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub events: Option<Value>,
     /// Where callers outside this process reach it; empty when nowhere.
     pub transports: Vec<OperationTransport>,
 }
@@ -623,6 +748,18 @@ pub enum OperationTransport {
         /// application's own.
         format: &'static str,
     },
+    /// Server-sent events of a live operation.
+    Sse { path: String },
+}
+
+/// An operation's own endpoint.
+pub(crate) struct OperationRoute {
+    pub index: usize,
+    pub name: String,
+    pub endpoint: crate::Endpoint,
+    pub policy: crate::RoutePolicy,
+    #[cfg(feature = "live")]
+    pub stream: Option<crate::realtime::ConnectionPolicy>,
 }
 
 /// A registered operation as connection rules and observers see it.
@@ -634,6 +771,7 @@ pub struct OperationInfo {
     limits: ResolvedLimits,
     budget: RequestBudget,
     invoke: Invoke,
+    live: bool,
     metrics: Option<OperationMetrics>,
 }
 
@@ -647,6 +785,10 @@ impl OperationInfo {
     /// As declared by [`Operation::read_only`].
     pub fn read_only(&self) -> bool {
         self.read_only
+    }
+    /// Whether events follow its reply.
+    pub fn is_live(&self) -> bool {
+        self.live
     }
 
     fn authorize(&self, principal: Option<&PrincipalContext>) -> ApiResult<()> {
@@ -690,8 +832,13 @@ struct CallContext {
 #[derive(Clone, Default)]
 struct CallOrigin {
     session: Option<Arc<dyn Any + Send + Sync>>,
-    #[cfg(feature = "websocket")]
+    #[cfg(any(feature = "websocket", feature = "live"))]
     connection: Option<crate::realtime::ConnectionContext>,
+    #[cfg(feature = "live")]
+    seats: Option<Arc<crate::live::Seats>>,
+    /// Where the caller of a live operation left off.
+    #[cfg(feature = "live")]
+    after: Option<Arc<str>>,
 }
 
 impl Call {
@@ -732,7 +879,7 @@ impl Call {
     }
 
     /// The connection this call arrived on, to identify or close it.
-    #[cfg(feature = "websocket")]
+    #[cfg(any(feature = "websocket", feature = "live"))]
     pub fn connection(&self) -> Option<&crate::realtime::ConnectionContext> {
         self.0.origin.connection.as_ref()
     }
@@ -973,6 +1120,11 @@ impl Runtime {
         self.control.admit_call(&operation.budget).map(Arc::new)
     }
 
+    #[cfg(all(feature = "websocket", feature = "live"))]
+    fn any_live(&self) -> bool {
+        self.list.iter().any(|operation| operation.live)
+    }
+
     fn present(&self, error: ApiError) -> ApiError {
         match &self.presenter {
             Some(present) => std::panic::catch_unwind(AssertUnwindSafe(|| present(error)))
@@ -1048,18 +1200,48 @@ impl OperationsHandle {
         principal: Option<PrincipalContext>,
         input: impl Serialize,
     ) -> ApiResult<O> {
+        let bytes = self
+            .run(
+                name,
+                principal,
+                input,
+                false,
+                CallOrigin::default(),
+                |output| {
+                    let mut frame = Frame::unbounded();
+                    frame.output(&output)?;
+                    Ok(frame.into_parts().0)
+                },
+            )
+            .await?;
+        serde_json::from_slice(&bytes).map_err(ApiError::unexpected)
+    }
+
+    async fn run<R>(
+        &self,
+        name: &str,
+        principal: Option<PrincipalContext>,
+        input: impl Serialize,
+        live: bool,
+        mut origin: CallOrigin,
+        finish: impl FnOnce(Output) -> ApiResult<R>,
+    ) -> ApiResult<R> {
         let runtime = &self.runtime;
         let input = serde_json::to_string(&input).map_err(ApiError::unexpected)?;
         let refuse = |operation: Option<&OperationInfo>, error| {
             runtime.refuse(name, operation, principal.as_ref(), error)
         };
         let operation = runtime.find(name).map_err(|error| refuse(None, error))?;
+        if operation.live != live {
+            return Err(refuse(Some(operation), events_mismatch(operation.live)));
+        }
         operation
             .authorize(principal.as_ref())
             .map_err(|error| refuse(Some(operation), error))?;
         let lease = runtime
             .admit(operation)
             .map_err(|error| refuse(Some(operation), error))?;
+        origin.session = self.session.clone();
         let cancellation = CancellationToken::new();
         let _cancel_on_drop = cancellation.clone().drop_guard();
         let context = OperationContext::new(
@@ -1073,27 +1255,33 @@ impl OperationsHandle {
             principal.clone(),
             context,
             &lease,
-            CallOrigin {
-                session: self.session.clone(),
-                #[cfg(feature = "websocket")]
-                connection: None,
-            },
+            origin,
         );
         let mut watch = Watch::start(runtime, &call);
         let result = guarded(async {
             let output = runtime
                 .execute_within(call, Input::Json(InputText::new(input)))
                 .await?;
-            let mut frame = Frame::unbounded();
-            frame.output(&output)?;
-            Ok(frame.into_parts().0)
+            finish(output)
         })
         .await;
         if let Some(watch) = &mut watch {
             let error = result.as_ref().err();
             watch.report(outcome(error), error);
         }
-        let bytes = result.map_err(|error| runtime.present(error))?;
-        serde_json::from_slice(&bytes).map_err(ApiError::unexpected)
+        result.map_err(|error| runtime.present(error))
     }
+}
+
+/// The caller cannot take what the operation sends, or expects more.
+fn events_mismatch(live: bool) -> ApiError {
+    let (code, detail) = if live {
+        (
+            "events_unsupported",
+            "This operation sends events, which cannot be received this way.",
+        )
+    } else {
+        ("no_events", "This operation sends no events to follow.")
+    };
+    ApiError::new(StatusCode::NOT_IMPLEMENTED, code, detail)
 }

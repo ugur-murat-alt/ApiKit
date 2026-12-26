@@ -522,7 +522,7 @@ fn refused_credentials_are_named(checkout: &Checkout) {
         .into_iter()
         .filter(|problem| problem["code"] == "credential_refused")
         .collect();
-    assert_eq!(refused.len(), 3, "{}", report.body);
+    assert_eq!(refused.len(), 5, "{}", report.body);
     for problem in refused {
         let fix = problem["fix"].as_str().unwrap();
         assert!(fix.contains("x-api-key"), "{fix}");
@@ -745,6 +745,28 @@ fn breaking_changes_need_their_own_approval(checkout: &Checkout) -> bool {
     other["paths"]["/gone"] = other["paths"]["/lots"].clone();
     checkout.write("released.json", &other.to_string());
     assert_eq!(accept(&digest).exit, 1);
+
+    // What follows a reply is as much a promise as the reply.
+    let output = checkout
+        .command(
+            "good",
+            &["contract", "snapshot", "--output", "released.json"],
+        )
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let mut other: Value = serde_json::from_str(&checkout.read("released.json")).unwrap();
+    other["x-apikit-operations"]["lots.follow"]["events"] = json!({
+        "type": "object", "required": ["id", "currency"],
+        "properties": {"id": {"type": "string"}, "currency": {"type": "string"}},
+    });
+    checkout.write("released.json", &other.to_string());
+    let report = checkout.preflight("good", &["--oasdiff", tool]);
+    assert_eq!(report.exit, 1);
+    assert_eq!(
+        report.problem("breaking_change")["where"],
+        "events of operation lots.follow"
+    );
     assert!(Path::new(tool).exists());
     true
 }

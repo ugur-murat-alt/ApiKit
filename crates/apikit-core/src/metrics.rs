@@ -54,6 +54,7 @@ pub enum OperationKind {
     Authentication,
     RateLimit,
     Idempotency,
+    Live,
 }
 impl OperationKind {
     pub const fn as_str(self) -> &'static str {
@@ -68,6 +69,7 @@ impl OperationKind {
             Self::Authentication => "authentication",
             Self::RateLimit => "rate_limit",
             Self::Idempotency => "idempotency",
+            Self::Live => "live",
         }
     }
 }
@@ -252,6 +254,65 @@ pub enum CircuitMetricState {
     HalfOpen,
 }
 
+/// Why a follower of a live stream ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[repr(usize)]
+pub enum LiveEnd {
+    /// The client asked for it.
+    Client,
+    /// The connection ended.
+    Disconnected,
+    /// It was too slow for the events the stream keeps.
+    Behind,
+    /// An event could not be encoded or joined.
+    Lost,
+    /// The application closed the stream or revoked the subscription.
+    Application,
+    Shutdown,
+}
+impl LiveEnd {
+    pub const ALL: [Self; 6] = [
+        Self::Client,
+        Self::Disconnected,
+        Self::Behind,
+        Self::Lost,
+        Self::Application,
+        Self::Shutdown,
+    ];
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Client => "client",
+            Self::Disconnected => "disconnected",
+            Self::Behind => "behind",
+            Self::Lost => "lost",
+            Self::Application => "application",
+            Self::Shutdown => "shutdown",
+        }
+    }
+}
+
+/// The state of all live streams of one name. No automatic polling is installed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct LiveSample {
+    pub feeds: u64,
+    pub receivers: u64,
+    pub kept_events: u64,
+    pub kept_bytes: u64,
+    /// What the slowest follower has not been sent yet.
+    pub pending_events: u64,
+    pub pending_bytes: u64,
+    /// Cumulative, as everything below.
+    pub published: u64,
+    /// Events handed to connections, counted per follower.
+    pub delivered: u64,
+    /// Events a slow follower did not get on their own, because a later one
+    /// replaced them or they were joined.
+    pub skipped: u64,
+    /// Indexed by [`LiveEnd`].
+    pub ended: [u64; LiveEnd::ALL.len()],
+}
+
 impl From<crate::LifecycleState> for ResourceMetricState {
     fn from(value: crate::LifecycleState) -> Self {
         match value {
@@ -330,6 +391,12 @@ pub enum MetricEvent {
     ResourceState {
         state: ResourceMetricState,
         changed: bool,
+        revision: SampleRevision,
+    },
+    Live {
+        sample: LiveSample,
+        /// The cumulative members since the previous sample.
+        added: LiveSample,
         revision: SampleRevision,
     },
 }
@@ -444,6 +511,7 @@ struct SeriesState {
     resilience_state: Option<ResilienceSample>,
     resource_state: Option<ResourceMetricState>,
     resource_transitions: u64,
+    live: Option<LiveSample>,
 }
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|error| error.into_inner())
@@ -523,6 +591,7 @@ impl Series {
             resilience_state: state.resilience_state,
             resource_state: state.resource_state,
             resource_transitions: state.resource_transitions,
+            live: state.live,
         }
     }
 }
@@ -646,6 +715,31 @@ impl OperationMetrics {
         });
         Ok(())
     }
+    /// Cumulative members must not decrease between samples of one source.
+    pub fn record_live(&self, sample: LiveSample) -> Result<(), MetricsError> {
+        self.require_kind(OperationKind::Live)?;
+        let (added, revision) = {
+            let mut state = lock(&self.series.state);
+            let revision = SampleRevision::next()?;
+            let before = state.live.replace(sample).unwrap_or_default();
+            let added = LiveSample {
+                published: sample.published.saturating_sub(before.published),
+                delivered: sample.delivered.saturating_sub(before.delivered),
+                skipped: sample.skipped.saturating_sub(before.skipped),
+                ended: std::array::from_fn(|index| {
+                    sample.ended[index].saturating_sub(before.ended[index])
+                }),
+                ..LiveSample::default()
+            };
+            (added, revision)
+        };
+        self.series.emit(MetricEvent::Live {
+            sample,
+            added,
+            revision,
+        });
+        Ok(())
+    }
     fn require_kind(&self, kind: OperationKind) -> Result<(), MetricsError> {
         if self.series.kind == kind {
             Ok(())
@@ -705,6 +799,8 @@ pub struct OperationSnapshot {
     pub resilience_state: Option<ResilienceSample>,
     pub resource_state: Option<ResourceMetricState>,
     pub resource_transitions: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub live: Option<LiveSample>,
 }
 impl OperationSnapshot {
     pub fn outcome_count(&self, outcome: OperationOutcome) -> u64 {

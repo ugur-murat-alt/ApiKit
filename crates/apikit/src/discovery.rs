@@ -348,6 +348,7 @@ pub fn features() -> Vec<Value> {
         "object-storage-s3",
         "opentelemetry",
         "operations",
+        "live",
         "outbox",
         "outbox-postgres",
         "plugins",

@@ -20,8 +20,8 @@ harness = false
 migrations = ["apikit-cli/migrate-sqlite"]
 
 [dependencies]
-apikit = { workspace = true, features = ["operations", "websocket", "auth-api-key"] }
-apikit-cli = { workspace = true, features = ["operations", "websocket"] }
+apikit = { workspace = true, features = ["live", "websocket", "auth-api-key"] }
+apikit-cli = { workspace = true, features = ["live", "websocket"] }
 async-trait.workspace = true
 serde.workspace = true
 serde_json.workspace = true

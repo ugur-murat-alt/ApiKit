@@ -39,6 +39,7 @@ object-storage-s3 = ["object-storage", "dep:opendal-core", "dep:opendal-service-
 plugins = ["dep:semver"]
 jobs = ["dep:futures-util"]
 operations = ["macros", "dep:futures-util", "serde_json/raw_value"]
+live = ["operations", "sse"]
 events = ["apikit-core/events"]
 outbox = ["events", "dep:futures-util"]
 outbox-postgres = ["outbox", "postgres", "sql-migrate"]

@@ -13,6 +13,9 @@ The native protocols remain Axum WebSocket/SSE. No package publication, event bu
 subscription manager or custom protocol engine is introduced.
 [ADR 0022](adr/0022-realtime-transports.md) records the design.
 
+To send the same events to many connections, with resumption and a rule for slow
+clients, use [live streams](LIVE.md).
+
 ## Small public API
 
 ```rust

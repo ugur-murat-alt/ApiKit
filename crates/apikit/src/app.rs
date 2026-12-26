@@ -953,10 +953,36 @@ impl Api {
         operations.apply_defaults();
         for route in operations.http_routes().collect::<Vec<_>>() {
             match route {
-                Ok((index, name, endpoint, policy)) => {
-                    let handler = crate::operations::handler(index, &endpoint);
-                    self.operation_routes.insert(self.routes.len(), name);
-                    self = self.route_with_policy(endpoint, &policy, handler);
+                Ok(route) => {
+                    self.operation_routes.insert(self.routes.len(), route.name);
+                    #[cfg(feature = "live")]
+                    if let Some(stream) = route.stream {
+                        let handler = crate::operations::sse_handler(route.index);
+                        self.routes.push(Registered {
+                            headers: Vec::new(),
+                            #[cfg(feature = "grpc")]
+                            grpc: None,
+                            router: RegisteredRoute::http(route.endpoint.method, handler),
+                            endpoint: route.endpoint,
+                            limits: route.policy.limits,
+                            authorization: route.policy.authorization.clone(),
+                            connection: Some(ConnectionRegistration {
+                                transport: ConnectionTransport::Sse,
+                                policy: stream,
+                                codec: "operations",
+                                framing: "text/event-stream",
+                                incoming_type: None,
+                                outgoing_type: "apikit_rs::operations::Followed",
+                                #[cfg(feature = "websocket")]
+                                operations: None,
+                            }),
+                            #[cfg(feature = "traffic")]
+                            traffic: route.policy.traffic.clone(),
+                        });
+                        continue;
+                    }
+                    let handler = crate::operations::handler(route.index, &route.endpoint);
+                    self = self.route_with_policy(route.endpoint, &route.policy, handler);
                 }
                 Err(error) => {
                     self.operation_error.get_or_insert(error);
@@ -1019,6 +1045,31 @@ impl Api {
         self
     }
 
+    // A live operation nobody can call is a mistake, not a choice.
+    #[cfg(all(feature = "live", feature = "websocket"))]
+    fn check_event_transports(
+        &self,
+        operations: &crate::operations::Operations,
+    ) -> Result<(), AppError> {
+        let mut sockets = self
+            .routes
+            .iter()
+            .filter_map(|route| route.connection.as_ref()?.operations.as_ref())
+            .peekable();
+        if sockets.peek().is_none() || sockets.any(|socket| socket.carries_events()) {
+            return Ok(());
+        }
+        let served = |name: &str| self.operation_routes.values().any(|known| known == name);
+        match operations.live_names().find(|name| !served(name)) {
+            Some(name) => Err(AppError::InvalidAt {
+                subject: format!("operation {name}"),
+                reason: "it sends events, but the envelope of the operation socket has no `live`"
+                    .into(),
+            }),
+            None => Ok(()),
+        }
+    }
+
     /// Every registered operation with its input and output schemas. Nothing
     /// is started.
     #[cfg(feature = "operations")]
@@ -1029,8 +1080,16 @@ impl Api {
         };
         let mut contracts = operations.contracts(&self.config);
         for (index, name) in &self.operation_routes {
-            let endpoint = &self.routes[*index].endpoint;
+            let route = &self.routes[*index];
+            let endpoint = &route.endpoint;
             if let Some(contract) = contracts.iter_mut().find(|contract| contract.name == *name) {
+                #[cfg(feature = "live")]
+                if route.connection.is_some() {
+                    contract.transports.push(OperationTransport::Sse {
+                        path: endpoint.path.clone(),
+                    });
+                    continue;
+                }
                 contract.transports.push(OperationTransport::Http {
                     method: endpoint.method,
                     path: endpoint.path.clone(),
@@ -1046,6 +1105,10 @@ impl Api {
                 .and_then(|connection| connection.operations.as_ref());
             if let Some(socket) = socket {
                 for contract in &mut contracts {
+                    #[cfg(feature = "live")]
+                    if contract.events.is_some() && !socket.carries_events() {
+                        continue;
+                    }
                     contract.transports.push(OperationTransport::WebSocket {
                         path: route.endpoint.path.clone(),
                         format: socket.format,
@@ -2201,6 +2264,8 @@ impl Api {
             }
             if let Some(operations) = &self.operations {
                 operations.check(&self.config, &profiles, self.has_verified_authentication())?;
+                #[cfg(all(feature = "live", feature = "websocket"))]
+                self.check_event_transports(operations)?;
             }
         }
         let mut pairs = HashSet::new();

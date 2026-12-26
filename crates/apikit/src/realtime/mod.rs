@@ -489,7 +489,7 @@ impl ConnectionRuntime {
                 outcome: Mutex::new(None),
             }),
             context,
-            #[cfg(all(feature = "websocket", feature = "operations"))]
+            #[cfg(any(all(feature = "websocket", feature = "operations"), feature = "live"))]
             drain: self.drain.clone(),
             policy: self.policy.clone(),
             metrics: self.metrics.clone(),
@@ -531,7 +531,7 @@ impl Drop for ConnectionLease {
 pub(crate) struct ConnectionAdmission {
     lease: Arc<ConnectionLease>,
     pub(crate) context: ConnectionContext,
-    #[cfg(all(feature = "websocket", feature = "operations"))]
+    #[cfg(any(all(feature = "websocket", feature = "operations"), feature = "live"))]
     pub(crate) drain: CancellationToken,
     pub(crate) policy: Arc<ConnectionPolicy>,
     pub(crate) metrics: Option<ConnectionMetrics>,
@@ -553,7 +553,7 @@ impl ConnectionAdmission {
         }
     }
 
-    fn finish(&self, result: &Result<(), ConnectionError>) {
+    pub(crate) fn finish(&self, result: &Result<(), ConnectionError>) {
         let result = result.map_err(|error| {
             if error == ConnectionError::Cancelled {
                 self.context.cancellation_error()
@@ -595,7 +595,7 @@ impl Drop for PendingResponse {
 pub(crate) struct Connected(Arc<PendingResponse>);
 
 impl Connected {
-    fn new(admission: &ConnectionAdmission) -> Self {
+    pub(crate) fn new(admission: &ConnectionAdmission) -> Self {
         Self(Arc::new(PendingResponse {
             accepted: admission.accepted.clone(),
             cancellation: admission.context.cancellation.clone(),

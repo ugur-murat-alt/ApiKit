@@ -1,6 +1,37 @@
 {
   "components": {
     "schemas": {
+      "Schema_Lot_0792fa0b4c567f397c1b041777a7f74fd503ee2c36e2b42ca464f27e480fdfb9": {
+        "description": "Something for sale.",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "leader": {
+            "description": "Nobody yet when absent.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "price": {
+            "description": "In cents.",
+            "maximum": 18446744073709551615,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "price",
+          "leader"
+        ],
+        "type": "object"
+      },
       "Schema_Lot_22393a2c1452fef04e46406887a1f48b81187c31387fcf9b22ce5e3d01fa9d64": {
         "description": "Something for sale.",
         "properties": {
@@ -62,6 +93,26 @@
           "leader"
         ],
         "type": "object"
+      },
+      "Schema_Restart_a870ade01af02b7a42aa99b2b85386e4e197379b96b26c245d9bd6669198f108": {
+        "description": "Why a position could not be resumed.",
+        "oneOf": [
+          {
+            "const": "stream_changed",
+            "description": "It belongs to another stream, for example from before a restart.",
+            "type": "string"
+          },
+          {
+            "const": "too_old",
+            "description": "The events after it are no longer kept.",
+            "type": "string"
+          },
+          {
+            "const": "ahead",
+            "description": "The stream has not come that far.",
+            "type": "string"
+          }
+        ]
       }
     },
     "securitySchemes": {
@@ -224,6 +275,82 @@
         "summary": "Every lot with its current price",
         "x-apikit-access": {
           "kind": "public"
+        }
+      }
+    },
+    "/lots/events": {
+      "get": {
+        "operationId": "lots.follow",
+        "responses": {
+          "200": {
+            "description": "Declared success response"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "maximum": 599,
+                      "minimum": 400,
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "code",
+                    "detail"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Other responses; managed errors use application/problem+json"
+          }
+        },
+        "security": [],
+        "summary": "Every lot, then each change of price",
+        "x-apikit-access": {
+          "kind": "public"
+        },
+        "x-apikit-realtime": {
+          "capacity": {
+            "max_active_tenants": 1024,
+            "max_buffered_bytes": 536870912,
+            "max_buffered_bytes_per_tenant": 134217728,
+            "max_connections": 1024,
+            "max_connections_per_tenant": 128
+          },
+          "encoding": "operations",
+          "framing": "text/event-stream",
+          "http_deadline": "handshake_only",
+          "incoming_rust_type": null,
+          "max_buffered_bytes": 4194304,
+          "max_message_bytes": 65536,
+          "message_schemas": "not_exported",
+          "online_revocation": false,
+          "outgoing_rust_type": "apikit_rs::operations::Followed",
+          "transport": "sse"
         }
       }
     },
@@ -552,6 +679,93 @@
         "type": "object"
       },
       "read_only": false
+    },
+    "lots.follow": {
+      "access": {
+        "kind": "public"
+      },
+      "events": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Something for sale.",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "leader": {
+            "description": "Nobody yet when absent.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "price": {
+            "description": "In cents.",
+            "maximum": 18446744073709551615,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "price",
+          "leader"
+        ],
+        "title": "Lot",
+        "type": "object"
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The reply of a live operation as its caller receives it.",
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Schema_Restart_a870ade01af02b7a42aa99b2b85386e4e197379b96b26c245d9bd6669198f108"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the caller could not continue where it left off."
+          },
+          "resumed": {
+            "description": "The caller continues where it left off: nothing is missing or repeated.",
+            "type": "boolean"
+          },
+          "seq": {
+            "description": "The events after this one follow. `stream:seq` is the position to resume\nafter.",
+            "maximum": 18446744073709551615,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "snapshot": {
+            "description": "The state up to `seq`, unless the caller resumed or there is none.",
+            "items": {
+              "$ref": "#/components/schemas/Schema_Lot_0792fa0b4c567f397c1b041777a7f74fd503ee2c36e2b42ca464f27e480fdfb9"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "stream": {
+            "description": "Names the stream. Its events carry the same name; a restarted server or\na reopened stream has another.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stream",
+          "seq",
+          "resumed"
+        ],
+        "title": "Followed",
+        "type": "object"
+      },
+      "read_only": true
     },
     "lots.list": {
       "access": {

@@ -26,6 +26,8 @@ pub mod idempotency;
 pub mod integrations;
 #[cfg(feature = "jobs")]
 pub mod jobs;
+#[cfg(feature = "live")]
+pub mod live;
 #[cfg(feature = "macros")]
 mod model;
 #[cfg(feature = "object-storage")]

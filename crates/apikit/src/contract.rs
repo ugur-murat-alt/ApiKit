@@ -1700,7 +1700,7 @@ impl Api {
         }
         // OpenAPI cannot describe calls over a connection. Without this member a
         // snapshot would stay unchanged while a connection contract breaks.
-        #[cfg(all(feature = "operations", feature = "websocket"))]
+        #[cfg(all(feature = "operations", any(feature = "websocket", feature = "live")))]
         let operations = {
             use crate::operations::OperationTransport;
             let mut operations = Map::new();
@@ -1709,7 +1709,7 @@ impl Api {
                 contract
                     .transports
                     .iter()
-                    .any(|transport| matches!(transport, OperationTransport::WebSocket { .. }))
+                    .any(|transport| !matches!(transport, OperationTransport::Http { .. }))
             });
             contracts.sort_by(|a, b| a.name.cmp(&b.name));
             for contract in contracts {
@@ -1721,6 +1721,9 @@ impl Api {
                 if let Some(input) = &contract.input {
                     entry["input"] = embedded(input, &format!("{base}/input"), &mut components)?;
                 }
+                if let Some(events) = &contract.events {
+                    entry["events"] = embedded(events, &format!("{base}/events"), &mut components)?;
+                }
                 operations.insert(contract.name, entry);
             }
             operations
@@ -1729,7 +1732,7 @@ impl Api {
         let mut document = json!({"openapi":"3.1.0", "info":{"title":self.name(),"version":self.api_version()},
             "paths":paths, "components":{"schemas":components,"securitySchemes":schemes},
             "x-apikit-contract-status":"registered_metadata_only"});
-        #[cfg(all(feature = "operations", feature = "websocket"))]
+        #[cfg(all(feature = "operations", any(feature = "websocket", feature = "live")))]
         if !operations.is_empty() {
             document["x-apikit-operations"] = Value::Object(operations);
         }

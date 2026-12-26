@@ -159,6 +159,7 @@ where
                         .map(|metrics| metrics.sent.start());
                     // Native Axum formats fields. Metadata was bounded and checked
                     // before enqueue; JSON data contains escaped newlines.
+                    #[allow(clippy::infallible_destructuring_match)]
                     let data = match message.data {
                         WireData::Text(data) => data,
                         #[cfg(all(feature = "websocket", feature = "byte-streams"))]

@@ -6,7 +6,8 @@ use apikit::{
         api_key::{ApiKeyAuthenticator, ApiKeyCredential},
         AuthenticationMethod, IssuerId, PrincipalContext, PrincipalId, SubjectId,
     },
-    operations::{Call, Operation, OperationSocket, Operations},
+    live::{Feed, Live, LiveLimits},
+    operations::{Call, LiveReply, Operation, OperationSocket, Operations},
     prelude::*,
     realtime::ConnectionPolicy,
     secrets::{EnvironmentSecretProvider, SecretRef},
@@ -60,7 +61,13 @@ pub struct Above {
     pub price: u64,
 }
 
-type Lots = watch::Sender<BTreeMap<String, Lot>>;
+struct Lots {
+    all: watch::Sender<BTreeMap<String, Lot>>,
+    /// Every changed lot. It is published under the lock of `all`, so a lot
+    /// list and the position read with it belong together.
+    changes: Feed<Lot>,
+}
+
 const LOTS: ResourceKey<Lots> = ResourceKey::new("lots");
 
 fn lots(call: &Call) -> ApiResult<Arc<Lots>> {
@@ -73,7 +80,7 @@ fn unknown_lot() -> ApiError {
 
 async fn list(call: Call, (): ()) -> ApiResult<Vec<Lot>> {
     let lots = lots(&call)?;
-    let all = lots.borrow().values().cloned().collect();
+    let all = lots.all.borrow().values().cloned().collect();
     Ok(all)
 }
 
@@ -83,8 +90,9 @@ async fn bid(call: Call, bid: Bid) -> ApiResult<Lot> {
         .map(|principal| principal.subject().as_str().to_owned())
         .ok_or_else(ApiError::internal)?;
     let mut result = Err(unknown_lot());
-    lots(&call)?.send_if_modified(|lots| {
-        let Some(lot) = lots.get_mut(&bid.lot) else {
+    let lots = lots(&call)?;
+    lots.all.send_if_modified(|all| {
+        let Some(lot) = all.get_mut(&bid.lot) else {
             return false;
         };
         if bid.amount <= lot.price {
@@ -97,6 +105,11 @@ async fn bid(call: Call, bid: Bid) -> ApiResult<Lot> {
         }
         lot.price = bid.amount;
         lot.leader = Some(bidder);
+        // The bid stands either way: followers who miss it are told to start
+        // over from a new list.
+        if let Err(error) = lots.changes.publish(lot) {
+            eprintln!("auction: {error}");
+        }
         result = Ok(lot.clone());
         true
     });
@@ -106,7 +119,7 @@ async fn bid(call: Call, bid: Bid) -> ApiResult<Lot> {
 /// Waits until the price is higher. A caller who loses interest cancels; the
 /// function needs no code for that.
 async fn outbid(call: Call, above: Above) -> ApiResult<Lot> {
-    let mut lots = lots(&call)?.subscribe();
+    let mut lots = lots(&call)?.all.subscribe();
     let lots = lots
         .wait_for(|lots| {
             lots.get(&above.lot)
@@ -115,6 +128,17 @@ async fn outbid(call: Call, above: Above) -> ApiResult<Lot> {
         .await
         .map_err(ApiError::unexpected)?;
     lots.get(&above.lot).cloned().ok_or_else(unknown_lot)
+}
+
+/// Every lot now, and from then on each lot that changes.
+async fn follow(call: Call, (): ()) -> ApiResult<LiveReply<Vec<Lot>, Lot>> {
+    let lots = lots(&call)?;
+    call.follow(&lots.changes)?
+        .or_snapshot(|_| async {
+            let all = lots.all.borrow();
+            Ok((lots.changes.position(), all.values().cloned().collect()))
+        })
+        .await
 }
 
 pub fn operations() -> Operations {
@@ -140,6 +164,13 @@ pub fn operations() -> Operations {
                 .concurrency(100),
             outbid,
         )
+        .add_live(
+            Operation::new("lots.follow", Access::Public)
+                .summary("Every lot, then each change of price")
+                .read_only()
+                .sse("/lots/events", ConnectionPolicy::default()),
+            follow,
+        )
 }
 
 struct LotsResource;
@@ -155,10 +186,18 @@ impl Resource for LotsResource {
             price: 1000,
             leader: None,
         };
-        Ok(watch::Sender::new(BTreeMap::from([(
-            clock.id.clone(),
-            clock,
-        )])))
+        let changes = Live::new(LiveLimits::default())
+            .feed::<Lot>("lots.changes")
+            // Must fit a message of every connection that follows.
+            .max_event_bytes(4 * 1024)
+            // Only the current price of a lot matters to whoever is behind.
+            .latest_by(|lot| lot.id.clone())
+            .open()
+            .map_err(|_| ResourceError)?;
+        Ok(Lots {
+            all: watch::Sender::new(BTreeMap::from([(clock.id.clone(), clock)])),
+            changes,
+        })
     }
 
     async fn stop(&self, _: Arc<Lots>) -> Result<(), ResourceError> {
@@ -166,7 +205,7 @@ impl Resource for LotsResource {
     }
 
     async fn health(&self, lots: Arc<Lots>) -> Result<Option<()>, ResourceError> {
-        Ok((!lots.borrow().is_empty()).then_some(()))
+        Ok((!lots.all.borrow().is_empty()).then_some(()))
     }
 }
 
@@ -264,4 +303,23 @@ pub fn suite() -> TestSuite {
             )
             .assert_json("/price", json!(2000)),
         )
+        .case(follows(
+            "follow",
+            RequestSpec::operation("lots.follow", json!(null)),
+        ))
+        .case(follows(
+            "follow.sse",
+            RequestSpec::new("GET", "/lots/events"),
+        ))
+}
+
+/// Follow, bid, and expect to be told about the bid.
+fn follows(id: &str, request: RequestSpec) -> TestFixture {
+    let request = signed(request)
+        .then("lots.bid", json!({"lot": "clock", "amount": 1200}))
+        .events(1);
+    TestFixture::new(id, request, 200)
+        .assert_json("/snapshot/0/price", json!(1000))
+        .assert_json("/events/0/price", json!(1200))
+        .assert_json("/events/0/leader", json!("example-bidder"))
 }

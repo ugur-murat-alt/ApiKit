@@ -55,7 +55,8 @@ does not replace the external tool's OpenAPI/schema validation.
 Operations of a WebSocket ([OPERATIONS](OPERATIONS.md)) are part of the snapshot
 under `x-apikit-operations`. For the comparison each one is presented to oasdiff
 as a POST below `/x-apikit-operations/`, so a removed operation or a changed
-input is a finding like any other.
+input is a finding like any other. The events of a [live operation](LIVE.md) are
+presented as a GET below the same path.
 
 ## TypeScript for typed operations
 

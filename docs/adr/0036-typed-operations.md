@@ -2,8 +2,8 @@
 
 - Status: accepted. The function signature, in-process calls, HTTP exposure, the
   WebSocket transport, the CLI support and the generated TypeScript are
-  implemented; [OPERATIONS](../OPERATIONS.md) is the guide. Publishing events to a connection
-  from a function is not part of this decision yet; only its order is fixed.
+  implemented; [OPERATIONS](../OPERATIONS.md) is the guide. Events that follow a
+  reply are the subject of [ADR 0038](0038-live-streams.md).
 - Date: 2026-12-23
 - Baseline: `af76904`.
 
@@ -127,7 +127,7 @@ limit. It exists for proxies and for moving from another server step by step.
   single call is not delayed
   ([measurement](../performance/typed-operations/README.md)).
 - Replies above an ordinary size share a few large buffers and are sent in
-  parts of 64 KiB, so a small reply waits for at most one part. An envelope
+  parts of 16 KiB, so a small reply waits for at most one part. An envelope
   without a part message sends them whole and loses that property.
 - A duplicate id in flight produces a connection-level error that does not
   carry the id as a reply id, so it cannot be read as the end of the first call.
@@ -139,8 +139,8 @@ limit. It exists for proxies and for moving from another server step by step.
   `LifecycleConfig::drain_timeout`, then closes with status 1001.
 - The credential of the handshake holds for the connection's life or until it
   expires. Revoking it earlier needs the application to cancel the connection.
-- When a function can publish events to its own connection, an event queued
-  before it returns must arrive before its reply.
+- A function can subscribe its connection to a stream. The reply arrives before
+  the first event ([ADR 0038](0038-live-streams.md)).
 
 ## Alternatives not chosen
 

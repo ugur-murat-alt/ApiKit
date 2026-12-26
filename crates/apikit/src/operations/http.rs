@@ -25,6 +25,8 @@ pub(crate) struct HttpRoute {
     path: String,
     success: u16,
     configure: Option<Configure>,
+    #[cfg(feature = "live")]
+    pub(super) stream: Option<crate::realtime::ConnectionPolicy>,
 }
 
 impl HttpRoute {
@@ -34,7 +36,25 @@ impl HttpRoute {
             path,
             success,
             configure: None,
+            #[cfg(feature = "live")]
+            stream: None,
         }
+    }
+
+    #[cfg(feature = "live")]
+    pub(super) fn stream(path: String, policy: crate::realtime::ConnectionPolicy) -> Self {
+        Self {
+            stream: Some(policy),
+            ..Self::new(HttpMethod::Get, path, 200)
+        }
+    }
+
+    // Its reply is the first event, not an HTTP body.
+    fn is_stream(&self) -> bool {
+        #[cfg(feature = "live")]
+        return self.stream.is_some();
+        #[cfg(not(feature = "live"))]
+        false
     }
 
     pub(super) fn configure(
@@ -115,7 +135,9 @@ pub(super) fn endpoint(
         ));
     }
     let output = (registration.output_schema)();
-    if matches!(route.success, 204 | 205) {
+    if route.is_stream() {
+        // Described with the operation; the transport declares its media type.
+    } else if matches!(route.success, 204 | 205) {
         if output.get("type") != Some(&json!("null")) {
             return Err(format!(
                 "operation {name}: a bodyless status needs a () result"
@@ -166,7 +188,7 @@ impl Shift for Map<String, Value> {
     }
 }
 
-type HandlerFuture = Pin<Box<dyn Future<Output = Response> + Send>>;
+pub(super) type HandlerFuture = Pin<Box<dyn Future<Output = Response> + Send>>;
 
 /// One non-generic handler per route; `index` selects the operation.
 pub(crate) fn handler(
@@ -194,6 +216,33 @@ async fn serve(
     path: RawPathParams,
     request: Request,
 ) -> ApiResult<Response> {
+    let origin = super::CallOrigin::default();
+    run(index, query, &state, path, request, origin, |output| {
+        if success == StatusCode::NO_CONTENT || success == StatusCode::RESET_CONTENT {
+            return Ok(success.into_response());
+        }
+        let mut frame = Frame::unbounded();
+        frame.output(&output)?;
+        let mut response = (success, frame.into_parts().0).into_response();
+        response.headers_mut().insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json"),
+        );
+        Ok(response)
+    })
+    .await
+}
+
+/// Run one operation for an HTTP request the route has already admitted.
+pub(super) async fn run<R>(
+    index: usize,
+    query: bool,
+    state: &AppState,
+    path: RawPathParams,
+    request: Request,
+    origin: super::CallOrigin,
+    finish: impl FnOnce(super::Output) -> ApiResult<R>,
+) -> ApiResult<R> {
     let runtime = state.operations_runtime()?;
     let operation = &runtime.list[index];
     let principal = request.extensions().get::<PrincipalContext>().cloned();
@@ -215,22 +264,12 @@ async fn serve(
         principal.clone(),
         context,
         &lease,
-        super::CallOrigin::default(),
+        origin,
     );
     let mut watch = Watch::start(runtime, &call);
     let result = super::guarded(async {
         let output = runtime.execute(call, input).await?;
-        if success == StatusCode::NO_CONTENT || success == StatusCode::RESET_CONTENT {
-            return Ok(success.into_response());
-        }
-        let mut frame = Frame::unbounded();
-        frame.output(&output)?;
-        let mut response = (success, frame.into_parts().0).into_response();
-        response.headers_mut().insert(
-            header::CONTENT_TYPE,
-            HeaderValue::from_static("application/json"),
-        );
-        Ok(response)
+        finish(output)
     })
     .await;
     if let Some(watch) = &mut watch {

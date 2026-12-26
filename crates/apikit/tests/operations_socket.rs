@@ -784,6 +784,7 @@ impl Envelope for Legacy {
                 id: seq.to_string().into(),
                 name: parsed.kind.to_owned().into(),
                 input: message.into(),
+                after: None,
             },
             None => Incoming::Ignore,
         })

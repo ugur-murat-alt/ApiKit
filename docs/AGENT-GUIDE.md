@@ -43,7 +43,9 @@ with this workflow, their own build commands and profile-specific boundaries.
 outbox, storage and plugins are not activated by choosing an unrelated profile.
 
 For actions that answer on a WebSocket or on more than one transport, define
-[typed operations](OPERATIONS.md) and call or test them by name. Before a
+[typed operations](OPERATIONS.md) and call or test them by name. To push events to
+many connections, follow a feed from such an operation ([live streams](LIVE.md))
+instead of writing a queue per connection. Before a
 release run `preflight --json`: it combines every check and names a remedy and a
 retry for each problem ([guide](CLI-RUNNER.md#before-a-release-preflight)).
 

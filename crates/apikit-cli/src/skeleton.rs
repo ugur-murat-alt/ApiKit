@@ -24,6 +24,11 @@ pub(crate) fn unfilled(case: &TestFixture) -> bool {
         .split('/')
         .any(|segment| segment == PLACEHOLDER)
         || case.request.body.as_ref().is_some_and(within)
+        || case
+            .request
+            .then
+            .iter()
+            .any(|call| call.operation == PLACEHOLDER || within(&call.input))
 }
 
 /// The text of an empty case for the generated case `id`, unless its request
@@ -96,6 +101,18 @@ pub(crate) fn of(id: &str, catalog: &Catalog, taken: &BTreeSet<String>) -> Optio
         let body = serde_json::to_string_pretty(&sample(schema, schema, 0)).ok()?;
         request.push_str(", \"body\": ");
         request.push_str(&body.replace('\n', "\n  "));
+    }
+    let follows = if operation {
+        catalog.live.contains(&endpoint.path)
+    } else {
+        catalog.streams.contains(&endpoint.path)
+    };
+    if follows {
+        // What causes an event is another operation, which only the author knows.
+        request.push_str(&format!(
+            ",\n    \"then\": [{{\"operation\": {0}, \"input\": {0}}}], \"events\": 1",
+            json!(PLACEHOLDER)
+        ));
     }
     request.push_str("},");
     lines.push(request);

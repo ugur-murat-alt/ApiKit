@@ -1182,7 +1182,10 @@ impl Preflight<'_> {
         for finding in findings.iter().take(MAX_FINDINGS) {
             let text = |key: &str| finding[key].as_str().unwrap_or("");
             let place = match text("path").strip_prefix("/x-apikit-operations/") {
-                Some(name) => format!("operation {name}"),
+                Some(name) => match name.strip_suffix("/events") {
+                    Some(name) => format!("events of operation {name}"),
+                    None => format!("operation {name}"),
+                },
                 None => format!("{} {}", text("operation"), text("path")),
             };
             check.add(

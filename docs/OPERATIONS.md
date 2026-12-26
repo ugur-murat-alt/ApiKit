@@ -13,6 +13,8 @@ Use it when a server answers requests on a connection (chat, dashboard, market
 data) or when the same action must exist on more than one transport. A plain
 HTTP API needs none of this; `route` and `#[endpoint]` stay the shorter way.
 
+When events follow the reply, see [LIVE](LIVE.md).
+
 Decisions and rejected alternatives: [ADR 0036](adr/0036-typed-operations.md).
 A complete server: [examples/auction](../examples/auction/src/lib.rs).
 Cost beside a hand-written server: [measurement](performance/typed-operations/README.md).

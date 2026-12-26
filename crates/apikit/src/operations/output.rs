@@ -23,11 +23,25 @@ impl<T: Serialize + Send> ErasedOutput for T {
 }
 
 /// The value an operation returned, not yet encoded.
-pub struct Output(Box<dyn ErasedOutput>);
+pub struct Output {
+    value: Box<dyn ErasedOutput>,
+    #[cfg(any(feature = "live", feature = "websocket"))]
+    pub(super) follow: Option<Subscribed>,
+}
+
+/// The subscription a live operation made. It starts when the reply has left.
+#[cfg(feature = "live")]
+pub(super) type Subscribed = Box<crate::live::Subscription>;
+#[cfg(all(feature = "websocket", not(feature = "live")))]
+pub(super) type Subscribed = ();
 
 impl Output {
     pub(super) fn new(value: impl Serialize + Send + 'static) -> Self {
-        Self(Box::new(value))
+        Self {
+            value: Box::new(value),
+            #[cfg(any(feature = "live", feature = "websocket"))]
+            follow: None,
+        }
     }
 }
 
@@ -108,6 +122,11 @@ impl Frame {
         self.refused
     }
 
+    #[cfg(feature = "live")]
+    pub(super) fn len(&self) -> usize {
+        self.bytes.len()
+    }
+
     pub(super) fn into_parts(self) -> (Vec<u8>, Option<OwnedSemaphorePermit>) {
         (self.bytes, self.permit)
     }
@@ -128,7 +147,9 @@ impl Frame {
 
     /// Append the operation's result.
     pub fn output(&mut self, output: &Output) -> Result<(), FrameError> {
-        let result = output.0.write(&mut serde_json::Serializer::new(&mut *self));
+        let result = output
+            .value
+            .write(&mut serde_json::Serializer::new(&mut *self));
         self.checked(result)
     }
 

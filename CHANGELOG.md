@@ -9,6 +9,15 @@
   at once, answers in the order they finish, cancellation per call, bounded
   memory per connection, long replies in parts, a replaceable message format
   (`Envelope`) and a rule per connection (`OperationSocket::session`).
+- Live streams (`live` feature, ADR 0038): `Feed::publish` encodes an event once
+  for every follower; `Operations::add_live` and `Call::follow` send a reply and
+  then the events, over the operation WebSocket or as server-sent events.
+  Positions resume without a gap or a repetition, slow followers follow the rule
+  of the feed, `Feed::end_where` revokes open subscriptions.
+- `Incoming::Call` has `after`; pieces of long replies are 16 KiB instead of 64,
+  and replies, events and pieces share a connection by bytes.
+- Test cases can follow a live operation (`then`, `events`), and the TypeScript
+  client has `follow` when the application has live operations.
 - CLI support for operations (`operations` feature of the CLI): `call NAME` and
   `test NAME`, `CALL` cases in process and over a real WebSocket, operations
   without a case as missing coverage, a `discover` section, and `contract

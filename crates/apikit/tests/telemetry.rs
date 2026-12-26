@@ -68,6 +68,33 @@ mod prometheus {
             "text/plain; version=0.0.4; charset=utf-8"
         );
     }
+
+    #[cfg(feature = "live")]
+    #[test]
+    fn live_streams_of_one_name_are_one_series() {
+        use apikit_rs::live::{Live, LiveLimits};
+        let live = Live::new(LiveLimits::default());
+        // As many rooms as there are, the label stays "room".
+        let rooms: Vec<_> = (0..3)
+            .map(|_| live.feed::<u64>("room").open().unwrap())
+            .collect();
+        rooms[0].publish(&1).unwrap();
+        rooms[1].publish(&2).unwrap();
+        let metrics = Metrics::new(1).unwrap();
+        live.record(&metrics).unwrap();
+        live.record(&metrics).unwrap();
+        let text = PrometheusExporter::new(metrics).render();
+        let labels = "kind=\"live\",name=\"room\"";
+        for expected in [
+            format!("apikit_live_feeds{{{labels}}} 3\n"),
+            format!("apikit_live_receivers{{{labels}}} 0\n"),
+            format!("apikit_live_kept{{{labels},unit=\"events\"}} 2\n"),
+            format!("apikit_live_events_total{{{labels},event=\"published\"}} 2\n"),
+            format!("apikit_live_ended_total{{{labels},reason=\"behind\"}} 0\n"),
+        ] {
+            assert!(text.contains(&expected), "{expected}{text}");
+        }
+    }
 }
 
 #[cfg(feature = "opentelemetry")]
@@ -266,6 +293,39 @@ mod otel {
                 exposition.contains("apikit_pool_waiting_known{kind=\"sql\",name=\"primary\"} 0\n")
             );
         }
+    }
+
+    #[cfg(feature = "live")]
+    #[test]
+    fn live_counters_receive_only_what_is_new() {
+        use apikit_rs::live::{Live, LiveLimits};
+        let provider = RecordingProvider::default();
+        let sink = OpenTelemetryMetrics::new(Meter::new(Arc::new(provider.clone())));
+        let metrics = Metrics::with_sink(1, Arc::new(sink)).unwrap();
+        let live = Live::new(LiveLimits::default());
+        let feed = live.feed::<u64>("room").open().unwrap();
+        for round in 0..3 {
+            for _ in 0..round {
+                feed.publish(&round).unwrap();
+            }
+            live.record(&metrics).unwrap();
+        }
+        let values = provider.values.lock().unwrap();
+        let of = |name: &str, label: &str| -> Vec<f64> {
+            values
+                .iter()
+                .filter(|value| {
+                    value.name == name
+                        && value
+                            .attributes
+                            .iter()
+                            .any(|attribute| attribute.value.as_str() == label)
+                })
+                .map(|value| value.value)
+                .collect()
+        };
+        assert_eq!(of("apikit.live.events", "published"), [0.0, 1.0, 2.0]);
+        assert_eq!(of("apikit.live.state", "kept_events"), [0.0, 1.0, 3.0]);
     }
 
     #[derive(Default)]

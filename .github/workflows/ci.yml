@@ -377,6 +377,8 @@ jobs:
           - macros
           - operations
           - "operations,websocket"
+          - live
+          - "live,websocket"
           - schema-validation
           - "macros,schema-validation"
           - "schema-validation,http-cache,idempotency,cache-memory"
@@ -403,6 +405,11 @@ jobs:
       - name: Run typed operations without unrelated feature unification
         if: ${{ matrix.features == 'operations' || matrix.features == 'operations,websocket' }}
         run: cargo test --locked -p apikit-rs --no-default-features --features "${{ matrix.features }}" --test operations --test operations_work --test operations_socket
+      - name: Run live streams without unrelated feature unification
+        if: ${{ matrix.features == 'live,websocket' }}
+        run: |
+          cargo test --locked -p apikit-rs --no-default-features --features "${{ matrix.features }}" --lib --test live --test operations_socket
+          cargo test --locked -p apikit-rs-cli --no-default-features --features "${{ matrix.features }}" --test follow --test operations
       - name: Run byte-stream contracts without unrelated feature unification
         if: ${{ contains(matrix.features, 'byte-streams') }}
         run: cargo test --locked -p apikit-rs --no-default-features --features "${{ matrix.features }}" --test byte_streams --test byte_contract --test byte_lifecycle

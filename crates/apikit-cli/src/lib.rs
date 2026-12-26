@@ -6,6 +6,8 @@ mod contracts;
 mod discovery;
 #[cfg(any(feature = "websocket", feature = "sse"))]
 mod exchange;
+#[cfg(feature = "live")]
+mod follow;
 #[cfg(feature = "grpc")]
 mod grpc;
 pub mod inputs;
