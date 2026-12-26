@@ -67,6 +67,10 @@ ends its own caller's connection, such as a sign-out, uses
 release run `preflight --json`: it combines every check and names a remedy and a
 retry for each problem ([guide](CLI-RUNNER.md#before-a-release-preflight)).
 
+Code outside a handler, such as a socket of your own, a timer or a command, gets the
+`AppState` from `running.state()`. With it a program also
+[begins and lists uploads](UPLOADS.md#from-the-program-itself) itself.
+
 ## Managed request data
 
 For a handler or endpoint macro, import `apikit::FromScope` (also in the
