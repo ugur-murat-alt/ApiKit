@@ -609,6 +609,8 @@ async fn manage(
         }),
         finished: false,
         lease: None,
+        #[cfg(feature = "operations")]
+        shared_lease: None,
         #[cfg(feature = "byte-streams")]
         byte_admission: None,
         shutdown: runtime.control.shutdown.clone(),
@@ -657,6 +659,15 @@ async fn manage(
             Ok(lease) => lease,
             Err(error) => return (error.into_response(), "rejected"),
         });
+        #[cfg(feature = "operations")]
+        if runtime.budget.shares_lease {
+            let shared = Arc::new(CallLease::new(
+                lifecycle.lease.take(),
+                runtime.control.shutdown.clone(),
+            ));
+            request.extensions_mut().insert(shared.clone());
+            lifecycle.shared_lease = Some(shared);
+        }
         #[cfg(feature = "traffic")]
         let budget = crate::integrations::OperationBudget::from_context(&operation);
         let dispatch = async {
@@ -1246,6 +1257,7 @@ fn cancelled_error() -> ApiError {
         "request_cancelled",
         "Request was cancelled.",
     )
+    .interrupted(crate::error::Interruption::Cancelled)
 }
 
 /// Owns terminal signalling even if the outer service future is dropped before
@@ -1258,6 +1270,8 @@ struct RequestGuard {
     metrics: Option<OperationObservation>,
     finished: bool,
     lease: Option<BudgetLease>,
+    #[cfg(feature = "operations")]
+    shared_lease: Option<Arc<CallLease>>,
     #[cfg(feature = "byte-streams")]
     byte_admission: Option<crate::byte_streams::ByteAdmission>,
     shutdown: Arc<RequestShutdown>,
@@ -1304,6 +1318,8 @@ impl RequestGuard {
     fn release(&mut self) {
         #[cfg(feature = "byte-streams")]
         drop(self.byte_admission.take());
+        #[cfg(feature = "operations")]
+        drop(self.shared_lease.take());
         drop(self.lease.take());
         // Notify even after rejected partial admission: it may have released
         // the last global permit while a drain caller was already waiting.
@@ -1352,18 +1368,40 @@ impl RequestShutdown {
     }
 }
 
-/// The admission of one operation call outside an HTTP request. It occupies the
-/// same application, profile and operation capacity, and dropping it wakes an
-/// application drain exactly like a finished request.
+/// The admission of one operation call. It occupies the application, profile
+/// and operation capacity until its last holder is gone: the transport while
+/// the function runs, and any work the function handed over. Dropping it wakes
+/// an application drain exactly like a finished request.
 #[cfg(feature = "operations")]
 pub(crate) struct CallLease {
     lease: Option<BudgetLease>,
+    // An HTTP route holds the application and profile permits; the handler
+    // adds the operation's own.
+    operation: std::sync::OnceLock<tokio::sync::OwnedSemaphorePermit>,
     shutdown: Arc<RequestShutdown>,
+}
+
+#[cfg(feature = "operations")]
+impl CallLease {
+    fn new(lease: Option<BudgetLease>, shutdown: Arc<RequestShutdown>) -> Self {
+        Self {
+            lease,
+            operation: std::sync::OnceLock::new(),
+            shutdown,
+        }
+    }
+
+    pub(crate) fn hold(&self, permit: Option<tokio::sync::OwnedSemaphorePermit>) {
+        if let Some(permit) = permit {
+            let _ = self.operation.set(permit);
+        }
+    }
 }
 
 #[cfg(feature = "operations")]
 impl Drop for CallLease {
     fn drop(&mut self) {
+        drop(self.operation.take());
         drop(self.lease.take());
         if self.shutdown.permits.is_closed() {
             self.shutdown.settled.notify_waiters();
@@ -1404,10 +1442,7 @@ impl RequestControl {
     pub(crate) fn admit_call(&self, budget: &RequestBudget) -> ApiResult<CallLease> {
         // Exists before acquisition: a partly admitted, then refused call may
         // return the last permit while a drain is already waiting.
-        let mut admission = CallLease {
-            lease: None,
-            shutdown: self.shutdown.clone(),
-        };
+        let mut admission = CallLease::new(None, self.shutdown.clone());
         admission.lease = Some(budget.try_acquire(None)?);
         Ok(admission)
     }

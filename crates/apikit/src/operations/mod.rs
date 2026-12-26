@@ -30,6 +30,7 @@
 //! A cancelled, late or disconnected call has its future dropped at the next
 //! await. That stops the function; it does not undo what it already did.
 use crate::{
+    error::Interruption,
     policy::{resolve_limits, RequestBudget, ResolvedLimits},
     request::{CallLease, RequestControl},
     Access, ApiError, ApiResult, AppError, AppState, Config, HttpMethod, PolicyProfile,
@@ -51,7 +52,7 @@ use std::{
     marker::PhantomData,
     panic::AssertUnwindSafe,
     pin::Pin,
-    sync::Arc,
+    sync::{Arc, Weak},
     time::Duration,
 };
 use tokio::{sync::Semaphore, time::Instant};
@@ -60,6 +61,7 @@ use tokio_util::sync::CancellationToken;
 mod http;
 mod input;
 mod output;
+mod work;
 
 pub(crate) use http::handler;
 use http::{endpoint, HttpRoute};
@@ -74,6 +76,9 @@ pub use output::Output;
 pub use output::{Frame, FrameError};
 
 const MAX_NAME_BYTES: usize = 128;
+const DEFAULT_BLOCKING_THREADS: usize = 64;
+// Tokio's own ceiling for blocking threads.
+const MAX_BLOCKING_THREADS: usize = 512;
 
 /// An operation served over connections and in process only.
 pub struct Callable;
@@ -143,8 +148,9 @@ impl<T> Operation<T> {
         self
     }
 
-    /// Tighten the inherited deadline. It covers decoding and the function; it
-    /// cannot exceed the named profile or `Config::request_timeout`.
+    /// The deadline of one call, covering decoding and the function. Without it
+    /// [`Operations::default_timeout`] applies. It cannot exceed the named
+    /// profile or `Config::request_timeout`.
     pub fn timeout(mut self, timeout: Duration) -> Self {
         self.definition.limits.timeout = Some(timeout);
         self
@@ -285,6 +291,8 @@ pub struct Operations {
     fallback: Option<Registration>,
     observer: Option<Observer>,
     presenter: Option<Presenter>,
+    default_timeout: Option<Duration>,
+    blocking_threads: Option<usize>,
 }
 
 impl Operations {
@@ -303,6 +311,43 @@ impl Operations {
     {
         self.registrations
             .push(Registration::new(operation, function));
+        self
+    }
+
+    /// Register a blocking `fn(Call, Input) -> ApiResult<Output>`. It runs as
+    /// by [`Call::blocking`]; the async threads never wait for it.
+    pub fn add_blocking<T, I, O>(
+        self,
+        operation: Operation<T>,
+        function: impl Fn(Call, I) -> ApiResult<O> + Send + Sync + 'static,
+    ) -> Self
+    where
+        T: exposure::Exposure,
+        I: OperationInput,
+        O: Serialize + JsonSchema + Send + 'static,
+    {
+        let function = Arc::new(function);
+        self.add(operation, move |call: Call, input: I| {
+            let function = function.clone();
+            async move {
+                let inner = call.clone();
+                call.blocking(move || function(inner, input)).await
+            }
+        })
+    }
+
+    /// The deadline of every operation that names neither a timeout nor a
+    /// profile. Set it when `Config::request_timeout`, the ceiling of all
+    /// deadlines, has to admit a few much longer operations.
+    pub fn default_timeout(mut self, timeout: Duration) -> Self {
+        self.default_timeout = Some(timeout);
+        self
+    }
+
+    /// How many blocking functions run at once, 64 unless set. Further ones
+    /// wait within their call's deadline.
+    pub fn blocking_threads(mut self, threads: usize) -> Self {
+        self.blocking_threads = Some(threads);
         self
     }
 
@@ -345,6 +390,16 @@ impl Operations {
 
     fn all(&self) -> impl Iterator<Item = &Registration> {
         self.registrations.iter().chain(&self.fallback)
+    }
+
+    // Before anything reads the limits: routes, contracts and checks agree.
+    pub(crate) fn apply_defaults(&mut self) {
+        for registration in self.registrations.iter_mut().chain(&mut self.fallback) {
+            let definition = &mut registration.definition;
+            if definition.profile.is_none() && definition.limits.timeout.is_none() {
+                definition.limits.timeout = self.default_timeout;
+            }
+        }
     }
 
     pub(crate) fn http_routes(
@@ -392,6 +447,14 @@ impl Operations {
         profiles: &HashMap<&str, &PolicyProfile>,
         verified_identity: bool,
     ) -> Result<(), AppError> {
+        if self
+            .blocking_threads
+            .is_some_and(|threads| !(1..=MAX_BLOCKING_THREADS).contains(&threads))
+        {
+            return Err(AppError::Invalid(
+                "operations: blocking_threads must be 1..=512".into(),
+            ));
+        }
         let mut names = HashSet::new();
         for registration in self.all() {
             let definition = &registration.definition;
@@ -489,6 +552,9 @@ impl Operations {
             fallback: self.fallback.map(prepare).transpose()?,
             observer: self.observer,
             presenter: self.presenter,
+            blocking: Arc::new(Semaphore::new(
+                self.blocking_threads.unwrap_or(DEFAULT_BLOCKING_THREADS),
+            )),
             control: control.clone(),
         })
     }
@@ -566,6 +632,9 @@ struct CallContext {
     requested: Option<Box<str>>,
     principal: Option<PrincipalContext>,
     context: OperationContext,
+    // The transport owns the admission. A `Call` that outlives its function
+    // must not keep capacity occupied by merely existing.
+    lease: Weak<CallLease>,
 }
 
 impl Call {
@@ -620,6 +689,7 @@ pub struct OperationEvent<'a> {
     elapsed: Duration,
     outcome: OperationOutcome,
     error: Option<&'a ApiError>,
+    abandoned: bool,
 }
 
 impl OperationEvent<'_> {
@@ -638,8 +708,16 @@ impl OperationEvent<'_> {
     pub fn elapsed(&self) -> Duration {
         self.elapsed
     }
+    /// This is not a call but the failure of work it handed over with
+    /// [`Call::finish`] or [`Call::blocking`] and no longer waited for. The
+    /// call itself was reported when it ended; do not count it twice.
+    pub fn abandoned(&self) -> bool {
+        self.abandoned
+    }
     /// `ServerError` is the application's fault; a wrong input, a refused
     /// caller or a missing object is `ClientError`; a full limit `Rejected`.
+    /// Cancelled, late and rejected are what the framework did, never a guess
+    /// from an error's code.
     pub fn outcome(&self) -> OperationOutcome {
         self.outcome
     }
@@ -653,12 +731,12 @@ fn outcome(error: Option<&ApiError>) -> OperationOutcome {
     let Some(error) = error else {
         return OperationOutcome::Success;
     };
-    match error.code() {
-        "request_cancelled" => OperationOutcome::Cancelled,
-        code if code.ends_with("deadline_exceeded") => OperationOutcome::Deadline,
-        code if code.ends_with("capacity_exceeded") => OperationOutcome::Rejected,
-        _ if error.status().is_server_error() => OperationOutcome::ServerError,
-        _ => OperationOutcome::ClientError,
+    match error.interruption() {
+        Some(Interruption::Cancelled) => OperationOutcome::Cancelled,
+        Some(Interruption::Deadline) => OperationOutcome::Deadline,
+        Some(Interruption::Capacity) => OperationOutcome::Rejected,
+        None if error.status().is_server_error() => OperationOutcome::ServerError,
+        None => OperationOutcome::ClientError,
     }
 }
 
@@ -699,6 +777,7 @@ impl Watch {
                     elapsed: started.elapsed(),
                     outcome,
                     error,
+                    abandoned: false,
                 },
             );
         }
@@ -748,6 +827,7 @@ pub(crate) struct Runtime {
     fallback: Option<Arc<OperationInfo>>,
     observer: Option<Observer>,
     presenter: Option<Presenter>,
+    blocking: Arc<Semaphore>,
     control: RequestControl,
 }
 
@@ -776,6 +856,7 @@ impl Runtime {
         name: &str,
         principal: Option<PrincipalContext>,
         context: OperationContext,
+        lease: &Arc<CallLease>,
     ) -> Call {
         Call(Arc::new(CallContext {
             state,
@@ -783,6 +864,7 @@ impl Runtime {
             operation: operation.clone(),
             principal,
             context,
+            lease: Arc::downgrade(lease),
         }))
     }
 
@@ -806,8 +888,8 @@ impl Runtime {
         }
     }
 
-    fn admit(&self, operation: &OperationInfo) -> ApiResult<CallLease> {
-        self.control.admit_call(&operation.budget)
+    fn admit(&self, operation: &OperationInfo) -> ApiResult<Arc<CallLease>> {
+        self.control.admit_call(&operation.budget).map(Arc::new)
     }
 
     fn present(&self, error: ApiError) -> ApiError {
@@ -843,6 +925,7 @@ impl Runtime {
                     elapsed: Duration::ZERO,
                     outcome,
                     error: Some(&error),
+                    abandoned: false,
                 },
             );
         }
@@ -883,7 +966,7 @@ impl OperationsHandle {
         operation
             .authorize(principal.as_ref())
             .map_err(|error| refuse(Some(operation), error))?;
-        let _lease = runtime
+        let lease = runtime
             .admit(operation)
             .map_err(|error| refuse(Some(operation), error))?;
         let cancellation = CancellationToken::new();
@@ -898,6 +981,7 @@ impl OperationsHandle {
             name,
             principal.clone(),
             context,
+            &lease,
         );
         let mut watch = Watch::start(runtime, &call);
         let result = guarded(async {

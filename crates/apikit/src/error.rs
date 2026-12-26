@@ -24,8 +24,18 @@ pub struct ApiError {
     status: StatusCode,
     code: Cow<'static, str>,
     detail: Cow<'static, str>,
+    interruption: Option<Interruption>,
     // Most errors carry neither; keep the ordinary value small.
     extra: Option<Box<ErrorExtra>>,
+}
+
+/// The framework itself ended or refused the work. Only framework code sets
+/// this; an application error whose code merely reads like one stays its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Interruption {
+    Cancelled,
+    Deadline,
+    Capacity,
 }
 
 #[derive(Default)]
@@ -135,9 +145,21 @@ impl ApiError {
             status,
             code: code.into(),
             detail: detail.into(),
+            interruption: None,
             extra: None,
         }
     }
+
+    pub(crate) fn interrupted(mut self, interruption: Interruption) -> Self {
+        self.interruption = Some(interruption);
+        self
+    }
+
+    #[cfg_attr(not(feature = "operations"), allow(dead_code))]
+    pub(crate) fn interruption(&self) -> Option<Interruption> {
+        self.interruption
+    }
+
     pub fn invalid(detail: impl Into<Cow<'static, str>>) -> Self {
         Self::new(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -167,15 +189,19 @@ impl ApiError {
 /// not retry work or imply that a cancelled mutation was rolled back.
 impl From<crate::core::OperationError> for ApiError {
     fn from(error: crate::core::OperationError) -> Self {
-        let (code, detail) = match error {
-            crate::core::OperationError::Cancelled => {
-                ("request_cancelled", "Request was cancelled.")
-            }
-            crate::core::OperationError::Deadline => {
-                ("request_deadline_exceeded", "Request deadline exceeded.")
-            }
+        let (code, detail, interruption) = match error {
+            crate::core::OperationError::Cancelled => (
+                "request_cancelled",
+                "Request was cancelled.",
+                Interruption::Cancelled,
+            ),
+            crate::core::OperationError::Deadline => (
+                "request_deadline_exceeded",
+                "Request deadline exceeded.",
+                Interruption::Deadline,
+            ),
         };
-        Self::new(StatusCode::SERVICE_UNAVAILABLE, code, detail)
+        Self::new(StatusCode::SERVICE_UNAVAILABLE, code, detail).interrupted(interruption)
     }
 }
 

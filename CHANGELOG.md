@@ -5,6 +5,10 @@
 - Typed operations (`operations` feature, ADR 0036): define an operation once,
   write one `async fn(Call, Input) -> ApiResult<Output>`, call it in process
   and expose it as a managed HTTP endpoint.
+- `Call::finish` completes begun work without its caller, bounded and awaited by
+  shutdown. `Operations::add_blocking` and `Call::blocking` run blocking
+  functions on bounded threads; both keep the call's concurrency permits until
+  the work ends. `Operations::default_timeout` covers operations that name none.
 - `ApiError` has public `status`, `code`, `detail` and `data` readers, accepts
   owned codes, and separates a private cause (`ApiError::unexpected`,
   `with_source`) from what a client sees. Problem documents may carry `data`.

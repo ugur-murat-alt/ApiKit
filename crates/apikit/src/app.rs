@@ -522,6 +522,9 @@ pub struct Api {
     operations: Option<crate::operations::Operations>,
     #[cfg(feature = "operations")]
     operation_error: Option<String>,
+    // Indexes into `routes`, which is append-only.
+    #[cfg(feature = "operations")]
+    operation_routes: HashSet<usize>,
     authorizer: Option<Arc<dyn Authorizer>>,
     authenticator: Option<Arc<dyn Authenticator>>,
     authenticator_resource: Option<AuthenticatorResource>,
@@ -567,6 +570,8 @@ impl Api {
             operations: None,
             #[cfg(feature = "operations")]
             operation_error: None,
+            #[cfg(feature = "operations")]
+            operation_routes: HashSet::new(),
             authorizer: None,
             authenticator: None,
             authenticator_resource: None,
@@ -929,10 +934,12 @@ impl Api {
             self.operation_error = Some("operations were installed twice".into());
             return self;
         }
+        operations.apply_defaults();
         for route in operations.http_routes().collect::<Vec<_>>() {
             match route {
                 Ok((index, endpoint, policy)) => {
                     let handler = crate::operations::handler(index, &endpoint);
+                    self.operation_routes.insert(self.routes.len());
                     self = self.route_with_policy(endpoint, &policy, handler);
                 }
                 Err(error) => {
@@ -2503,7 +2510,8 @@ impl Api {
             .byte_capacity
             .map(crate::byte_streams::ByteCapacity::new)
             .map(Arc::new);
-        for route in self.routes {
+        #[cfg_attr(not(feature = "operations"), allow(clippy::unused_enumerate_index))]
+        for (_index, route) in self.routes.into_iter().enumerate() {
             let endpoint = &route.endpoint;
             let profile = endpoint.policy.as_ref().map(|name| &profiles[name]);
             let limits = resolve_limits(
@@ -2521,11 +2529,19 @@ impl Api {
             };
             let runtime = RequestRuntime {
                 limits,
-                budget: RequestBudget::new(
-                    permits.clone(),
-                    profile.map(|(_, permits)| permits.clone()),
-                    limits.endpoint_concurrency,
-                ),
+                budget: {
+                    #[allow(unused_mut)]
+                    let mut budget = RequestBudget::new(
+                        permits.clone(),
+                        profile.map(|(_, permits)| permits.clone()),
+                        limits.endpoint_concurrency,
+                    );
+                    #[cfg(feature = "operations")]
+                    {
+                        budget.shares_lease = self.operation_routes.contains(&_index);
+                    }
+                    budget
+                },
                 control: control.clone(),
                 access: endpoint.access.clone(),
                 authorizer: self.authorizer.clone(),

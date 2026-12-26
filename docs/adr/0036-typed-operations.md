@@ -53,12 +53,46 @@ Operations::new().add(
   `ApiError::unexpected(cause)` shows the client the ordinary internal error and
   keeps the cause for the application. No transport serializes a cause.
 
+### Work that must not stop halfway
+
+Cancellation drops a function at any await, also between two steps that belong
+together. `call.finish(limit, work)` checks the call as `call.check()` does and
+then starts `work` independently of the caller. A lost connection, a cancel or
+the operation's deadline ends the wait, not the work. The work ends on its own,
+at `limit`, or when a shutdown has used up `LifecycleConfig::drain_timeout`; the
+drain waits for it. It keeps the call's concurrency permits until then, so a
+limit of one still means one. An error nobody waits for reaches the observer as
+an `abandoned` event. A caller told "cancelled" or "deadline exceeded" does not
+know whether the effect happened; the function's own idempotency decides that.
+
+Work that must survive a process crash belongs in a job or the outbox.
+
+### Blocking functions
+
+`Operations::add_blocking` registers a plain `fn(Call, Input) -> ApiResult<_>`;
+`call.blocking(..)` runs one blocking step. Both use at most
+`blocking_threads` threads and wait for one within the call's deadline. A
+running blocking function cannot be stopped, so it keeps every permit of its
+call until it returns, whether or not somebody still waits.
+
+### Deadlines of very different lengths
+
+`Config::request_timeout` is the ceiling of every deadline. When most operations
+take seconds and a few take minutes, raise the ceiling to the longest one, give
+the ordinary value to `Operations::default_timeout` and name the long one with
+`Operation::timeout`. Endpoints outside this layer inherit the raised ceiling
+and need their own limit or profile. A long operation should also have a small
+`concurrency`. Work longer than a client can be expected to stay connected is a
+job whose id the operation returns.
+
 ### Observation and presentation
 
 `Operations::observe` sees every finished call once with its name, time,
 outcome and original error. `Operations::present_errors` then decides what the
 client sees. Wrong input, a refused caller, a missing object and a full limit
-are not server errors. Percentiles and slow-call summaries belong to the
+are not server errors. Whether a call was cancelled, late or rejected is a mark
+the framework sets on its own errors; an application code that merely ends in
+`deadline_exceeded` stays an application error. Percentiles and slow-call summaries belong to the
 application. Without an observer or metrics no clock is read for observation.
 
 ### Ownership

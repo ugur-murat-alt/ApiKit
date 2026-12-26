@@ -1,4 +1,4 @@
-use crate::{Access, ApiError, AppError, Config, TraceCapture};
+use crate::{error::Interruption, Access, ApiError, AppError, Config, TraceCapture};
 use axum::http::StatusCode;
 use std::{sync::Arc, time::Duration};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
@@ -140,6 +140,7 @@ impl BudgetScope {
             Self::Endpoint => ("endpoint_deadline_exceeded", "Endpoint deadline exceeded."),
         };
         ApiError::new(StatusCode::SERVICE_UNAVAILABLE, code, detail)
+            .interrupted(Interruption::Deadline)
     }
 
     fn capacity_stage(self) -> &'static str {
@@ -157,6 +158,7 @@ impl BudgetScope {
             Self::Endpoint => ("endpoint_capacity_exceeded", "Endpoint capacity exceeded."),
         };
         ApiError::new(StatusCode::SERVICE_UNAVAILABLE, code, detail)
+            .interrupted(Interruption::Capacity)
     }
 }
 
@@ -228,6 +230,9 @@ pub(crate) struct RequestBudget {
     global: Arc<Semaphore>,
     policy: Option<Arc<Semaphore>>,
     endpoint: Option<Arc<Semaphore>>,
+    /// The route serves an operation, whose work may outlive the request.
+    #[cfg(feature = "operations")]
+    pub(crate) shares_lease: bool,
 }
 
 impl RequestBudget {
@@ -240,6 +245,8 @@ impl RequestBudget {
             global,
             policy,
             endpoint: endpoint_concurrency.map(|count| Arc::new(Semaphore::new(count))),
+            #[cfg(feature = "operations")]
+            shares_lease: false,
         }
     }
 

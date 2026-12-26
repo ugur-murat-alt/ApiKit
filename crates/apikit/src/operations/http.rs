@@ -5,8 +5,8 @@
 //! and running the function are shared with the other transports.
 use super::{input::Fields, outcome, Frame, Input, InputText, Registration, Watch};
 use crate::{
-    Access, ApiError, ApiResult, AppState, Contract, Endpoint, FromScope, HttpMethod,
-    PrincipalContext, RequestLimits, RoutePolicy,
+    request::CallLease, Access, ApiError, ApiResult, AppState, Contract, Endpoint, FromScope,
+    HttpMethod, PrincipalContext, RequestLimits, RoutePolicy,
 };
 use apikit_core::OperationContext;
 use axum::{
@@ -16,7 +16,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde_json::{json, Map, Value};
-use std::{future::Future, pin::Pin};
+use std::{future::Future, pin::Pin, sync::Arc};
 
 type Configure = Box<dyn FnOnce(Endpoint) -> Endpoint + Send + Sync>;
 
@@ -201,7 +201,12 @@ async fn serve(
         |error| runtime.refuse(&operation.name, Some(operation), principal.as_ref(), error);
     let context = FromScope::<OperationContext>::from_extensions(request.extensions())
         .ok_or_else(ApiError::internal)?;
-    let _slot = operation.budget.try_acquire_endpoint().map_err(&refuse)?;
+    let lease = request
+        .extensions()
+        .get::<Arc<CallLease>>()
+        .cloned()
+        .ok_or_else(ApiError::internal)?;
+    lease.hold(operation.budget.try_acquire_endpoint().map_err(&refuse)?);
     let input = read(query, path, request).await.map_err(&refuse)?;
     let call = runtime.call(
         state.clone(),
@@ -209,6 +214,7 @@ async fn serve(
         &operation.name,
         principal.clone(),
         context,
+        &lease,
     );
     let mut watch = Watch::start(runtime, &call);
     let result = super::guarded(async {
