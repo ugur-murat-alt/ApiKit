@@ -111,6 +111,7 @@ long as a connection is open.
   name its address as trusted: whatever comes from there without a header is then
   `Unknown`. **Never grant anything for an address**, not even for loopback.
 - A server that serves `running.router()` itself ([how](OPERATIONS.md#inside-another-program)) passes the address on with
+  `running.make_service(router)`, or without `running.listener(..)` with
   `router.into_make_service_with_connect_info::<SocketAddr>()`, or inserts
   `axum::extract::ConnectInfo<SocketAddr>` into each request. Without that
   `client()` is `None` and a warning is logged once. So it is in tests in process.

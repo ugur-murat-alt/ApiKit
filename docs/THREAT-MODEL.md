@@ -285,9 +285,11 @@ to it. `Api::allowed_hosts` answers DNS rebinding:
   origin list, which is why `with_addresses` does not weaken this. Refused names
   are neither logged nor repeated in the answer.
 
-A connection that sends no complete request head has no timeout in the built-in
-listener, only a place among `max_connections`. Enough of them keep others out;
-the proxy in front has to limit that.
+A connection without a request takes a place among `max_connections` only for a time:
+`LifecycleConfig::head_timeout` for an unfinished head, `idle_timeout` for silence, on
+`serve*` and `RunningApi::make_service`. That bounds what each one costs, not how many
+come again: there is no limit for each address, and whoever opens connections faster
+than they end still keeps others out. A proxy in front has to stop that.
 
 An answer nobody reads is bounded: `LifecycleConfig::stall_timeout` closes a
 connection whose client takes nothing of what waits for it. A client that takes

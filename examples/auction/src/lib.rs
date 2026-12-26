@@ -399,7 +399,7 @@ pub async fn run(
 ) -> Result<(), AppError> {
     let server = axum::serve(
         running.listener(listener),
-        pages(hosts()).merge(running.router()),
+        running.make_service(pages(hosts()).merge(running.router())),
     )
     .with_graceful_shutdown(stop.clone().cancelled_owned());
     let serving = async {

@@ -330,23 +330,25 @@ running.serve_listener_with_shutdown(listener, stop).await?;
 Listening is one question, routes are another. If all routes are the
 application's, `serve_listener_with_shutdown` is enough: it takes a listener the
 program bound and a token the program cancels. A program with pages of its own, or
-with a server of its own, merges `running.router()` and accepts through
-`running.listener(..)`:
+with a server of its own, merges `running.router()`, accepts through
+`running.listener(..)` and answers with `running.make_service(..)`:
 
 ```rust,ignore
-let server = axum::serve(running.listener(listener), pages.merge(running.router()))
+let service = running.make_service(pages.merge(running.router()));
+let server = axum::serve(running.listener(listener), service)
     .with_graceful_shutdown(stop.clone().cancelled_owned());
 let serving = async { let served = server.await; stop.cancel(); served };
 let ending = async { stop.cancelled().await; running.shutdown().await };
 let (served, ended) = tokio::join!(serving, ending);
 ```
 
-| | `serve*` | `router()` and `listener()` | `router()` alone |
+| | `serve*` | `router()`, `listener()` and `make_service()` | `router()` alone |
 |-|-|-|-|
 | `max_connections`, waiting before `accept` | yes | yes, over all its listeners | no limit |
 | no Nagle delay; little unsent data in the kernel (Linux) | yes | yes | set `TCP_NODELAY` and `TCP_NOTSENT_LOWAT` |
 | a client that takes nothing is let go (`stall_timeout`) | yes | yes, the program's own routes too | no limit |
-| address for `client_info` | yes | `into_make_service_with_connect_info::<SocketAddr>()` | the same |
+| a client that sends no request is let go (`head_timeout`, `idle_timeout`) | yes | yes, the program's own routes too | no limit |
+| address for `client_info` | yes | yes | `into_make_service_with_connect_info::<SocketAddr>()` |
 | nobody is accepted after `shutdown` began; what is open after `drain_timeout` is cut off and reported (`DrainTimeout`) | yes | yes, the program's own routes too | requests, WebSockets and event streams of the application only; not reported |
 | resources wait for the last connection, bounded | yes | yes | for the last request |
 | `allowed_hosts` | yes | the application's routes; others ask `AllowedHosts::check` | the same |
@@ -360,9 +362,29 @@ let (served, ended) = tokio::join!(serving, ending);
   off: resources stop `abort_timeout` later all the same, and an error is logged.
 - A loop of your own calls `accept` of the listener (`axum::serve::Listener`) and
   puts `ConnectInfo(address)` into each request.
-- None of these limits how long a client may take to send the head of a request.
-  Such a connection keeps its place among `max_connections`; that timeout belongs
-  to the proxy, or to the HTTP server a program builds itself.
+- Without `make_service`, also in a loop of your own, clients that send no request are
+  **not** let go: the listener alone cannot know whether one is under way. Set the
+  timeouts of your HTTP server then (`header_read_timeout` of Hyper).
+
+### Clients that send no request
+
+Each open connection takes one of `max_connections`, whatever it does with it.
+
+| `LifecycleConfig` | Default | |
+|-|-|-|
+| `head_timeout` | 30 s | from the first byte of a request to the end of its head, also for later requests on the connection. Sending a byte now and then does not extend it |
+| `idle_timeout` | 130 s | without a request: a connection that never sent one, and a kept one after the last answer reached the system |
+
+- Both are on. A server that is reachable needs them, and nothing a client is waiting
+  for ends by them: a request that is worked on, a body in either direction, an event
+  stream and a WebSocket have limits of their own.
+- The connection is closed without an answer, as clients expect of a kept one.
+- A proxy in front has to close its unused connections **first**, or it now and then
+  sends a request into one that is just being closed. 130 seconds is more than the
+  usual 60 to 120; for one that keeps them longer, raise `idle_timeout` above that.
+- Over HTTP/2 not everything that arrives belongs to a request, so only `idle_timeout`
+  holds, for connections without an open stream. Pings do not extend it. Once such a
+  connection carried a WebSocket or a tunnel (`CONNECT`), it is not closed any more.
 
 [examples/auction](../examples/auction/src/lib.rs) serves its page this way.
 

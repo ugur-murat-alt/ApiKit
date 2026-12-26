@@ -1,5 +1,9 @@
 //! Thin ownership adapters around Axum's existing listener and Tokio sockets.
-use crate::{request::RequestControl, AppError, AppTasks, LifecycleConfig};
+use crate::{
+    idle::{Activity, ApiMakeService, Idle},
+    request::RequestControl,
+    AppError, AppTasks, LifecycleConfig,
+};
 use axum::{
     serve::{Listener, ListenerExt, TapIo},
     Router,
@@ -8,7 +12,7 @@ use std::{
     future::{Future, IntoFuture},
     io,
     net::SocketAddr,
-    pin::Pin,
+    pin::{pin, Pin},
     sync::Arc,
     task::{Context, Poll},
     time::Duration,
@@ -46,23 +50,22 @@ pub(crate) struct Sockets {
     unsent: u32,
     /// How long a client may take nothing.
     stall: Duration,
+    head: Duration,
+    idle: Duration,
     /// Every request gets the address of its socket.
     tell_address: bool,
 }
 
 impl Sockets {
-    pub(crate) fn new(
-        max_connections: usize,
-        unsent: Option<u32>,
-        stall: Duration,
-        tell_address: bool,
-    ) -> Self {
-        let capacity = u32::try_from(max_connections).unwrap_or(u32::MAX);
+    pub(crate) fn new(limits: &LifecycleConfig, unsent: Option<u32>, tell_address: bool) -> Self {
+        let capacity = u32::try_from(limits.max_connections).unwrap_or(u32::MAX);
         Self {
             places: Arc::new(Semaphore::new(capacity as usize)),
             capacity,
             unsent: unsent.unwrap_or(UNSENT_ELSEWHERE),
-            stall,
+            stall: limits.stall_timeout,
+            head: limits.head_timeout,
+            idle: limits.idle_timeout,
             tell_address,
         }
     }
@@ -121,20 +124,9 @@ pub(crate) async fn serve(
     let listener = sockets.listen(listener, control.clone());
     let graceful = CancellationToken::new();
     let stop = graceful.clone().cancelled_owned();
-    let mut server: Pin<Box<dyn Future<Output = io::Result<()>> + Send>> = if sockets.tell_address {
-        let connected = router.into_make_service_with_connect_info::<SocketAddr>();
-        Box::pin(
-            axum::serve(listener, connected)
-                .with_graceful_shutdown(stop)
-                .into_future(),
-        )
-    } else {
-        Box::pin(
-            axum::serve(listener, router)
-                .with_graceful_shutdown(stop)
-                .into_future(),
-        )
-    };
+    let service = ApiMakeService::new(router, sockets.tell_address);
+    let server = axum::serve(listener, service).with_graceful_shutdown(stop);
+    let mut server = pin!(server.into_future());
     tokio::select! {
         biased;
         result = &mut server => return result.map_err(AppError::Io),
@@ -248,6 +240,7 @@ async fn accept(
             timer: None,
             waits: false,
         },
+        idle: Idle::new(sockets.head, sockets.idle),
         _permit: permit,
     };
     (connection, addr)
@@ -260,6 +253,7 @@ pub struct ApiConnection {
     stream: TcpStream,
     forced: Pin<Box<dyn Future<Output = ()> + Send>>,
     stall: Stall,
+    idle: Idle,
     _permit: OwnedSemaphorePermit,
 }
 
@@ -303,6 +297,22 @@ impl Stall {
 }
 
 impl ApiConnection {
+    pub(crate) fn activity(&self) -> &Arc<Activity> {
+        self.idle.activity()
+    }
+
+    fn written<T>(
+        &mut self,
+        cx: &mut Context<'_>,
+        written: Poll<io::Result<T>>,
+    ) -> Poll<io::Result<T>> {
+        if self.stall.waits && written.is_ready() {
+            // The client had something to do until now.
+            self.activity().begins_now();
+        }
+        self.stall.check(cx, written)
+    }
+
     fn check(&mut self, cx: &mut Context<'_>) -> io::Result<()> {
         if self.forced.as_mut().poll(cx).is_ready() {
             Err(io::Error::new(
@@ -348,7 +358,15 @@ impl AsyncRead for ApiConnection {
         if let Err(error) = this.check(cx) {
             return Poll::Ready(Err(error));
         }
-        Pin::new(&mut this.stream).poll_read(cx, buffer)
+        let before = buffer.filled().len();
+        let read = Pin::new(&mut this.stream).poll_read(cx, buffer);
+        if read.is_ready() {
+            this.idle.arrived(&buffer.filled()[before..]);
+        } else if this.idle.is_over(cx, this.stall.waits) {
+            // As if the client had closed it: no error, and nothing to answer.
+            return Poll::Ready(Ok(()));
+        }
+        read
     }
 }
 
@@ -364,7 +382,7 @@ impl AsyncWrite for ApiConnection {
         }
         let buffer = ONE_WRITE.map_or(buffer, |most| &buffer[..buffer.len().min(most)]);
         let written = Pin::new(&mut this.stream).poll_write(cx, buffer);
-        this.stall.check(cx, written)
+        this.written(cx, written)
     }
 
     fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
@@ -401,7 +419,7 @@ impl AsyncWrite for ApiConnection {
             Ok(buffers) => stream.poll_write_vectored(cx, buffers),
             Err(start) => stream.poll_write(cx, start),
         };
-        this.stall.check(cx, written)
+        this.written(cx, written)
     }
 }
 
@@ -433,7 +451,11 @@ mod tests {
     async fn accepted_connection_keeps_native_latency_option_and_drain_ownership() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        let sockets = Sockets::new(1, None, Duration::from_secs(60), false);
+        let limits = LifecycleConfig {
+            max_connections: 1,
+            ..LifecycleConfig::default()
+        };
+        let sockets = Sockets::new(&limits, None, false);
         let control = RequestControl::new(1);
         let mut listener = sockets.listen(listener, control.clone());
         let ((mut connection, _), client) =
@@ -466,13 +488,17 @@ mod tests {
             let mut api = Api::new("own-server");
             if socket {
                 let endpoint = Endpoint::new(HttpMethod::Get, "/calls", Access::Public, 101);
+                let policy = ConnectionPolicy {
+                    send_timeout: Duration::from_secs(900),
+                    ..ConnectionPolicy::default()
+                };
                 let calls = Operations::new().add(
                     Operation::new("one", Access::Public),
                     |_: Call, (): ()| async { Ok(1) },
                 );
                 api = api
                     .operations(calls)
-                    .operation_socket(endpoint, OperationSocket::new(ConnectionPolicy::default()));
+                    .operation_socket(endpoint, OperationSocket::new(policy));
             }
             let running = api.build().await.unwrap();
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -482,6 +508,9 @@ mod tests {
                 tokio::join!(listener.accept(), TcpStream::connect(address));
             let _client = client.unwrap();
             assert!(connection.stream.nodelay().unwrap());
+            // A socket with more patience than the application keeps it.
+            let patience = Duration::from_secs(if socket { 900 } else { 300 });
+            assert_eq!(connection.stall.limit, patience);
             let unsent = socket2::SockRef::from(&connection.stream).tcp_notsent_lowat();
             assert_eq!(unsent.unwrap() == UNSENT_BYTES, socket);
             drop(connection);

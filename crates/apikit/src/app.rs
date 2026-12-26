@@ -81,6 +81,16 @@ pub struct LifecycleConfig {
     /// for so long: one that has megabytes of buffer tells only once a good part
     /// is free.
     pub stall_timeout: Duration,
+    /// How long the head of a request may take from its first byte, on connections
+    /// of `serve` and of [`RunningApi::make_service`]. Over HTTP/2, where not every
+    /// byte belongs to a request, `idle_timeout` bounds it.
+    pub head_timeout: Duration,
+    /// How long a connection without a request is kept there, also a new one. What
+    /// is under way does not end by it: a request that is worked on, a body, an
+    /// event stream, a WebSocket. A proxy that keeps connections to this server
+    /// has to give them up sooner, or it will send a request into a closed one:
+    /// many do after 60 to 120 seconds, some only after ten minutes.
+    pub idle_timeout: Duration,
     /// Files larger than 64 KiB that are sent at the same time (feature `files`).
     /// They do not count as requests, so that slow clients do not keep others out.
     pub max_file_transfers: usize,
@@ -98,6 +108,8 @@ impl Default for LifecycleConfig {
             task_abort_timeout: Duration::from_secs(1),
             max_connections: 1024,
             stall_timeout: Duration::from_secs(300),
+            head_timeout: Duration::from_secs(30),
+            idle_timeout: Duration::from_secs(130),
             max_file_transfers: 256,
             max_background_tasks: 64,
         }
@@ -114,6 +126,8 @@ impl LifecycleConfig {
             self.task_grace_timeout,
             self.task_abort_timeout,
             self.stall_timeout,
+            self.head_timeout,
+            self.idle_timeout,
         ]
         .into_iter()
         .any(|value| value.is_zero() || value > Duration::from_secs(3600));
@@ -3098,9 +3112,11 @@ impl Api {
             tasks.clone(),
             control,
             crate::server::Sockets::new(
-                self.lifecycle.max_connections,
+                &LifecycleConfig {
+                    stall_timeout: stall,
+                    ..self.lifecycle
+                },
                 unsent,
-                stall,
                 clients.is_some(),
             ),
             self.lifecycle,
@@ -3829,7 +3845,7 @@ impl RunningApi {
     /// let routes = pages.merge(running.router());
     /// let server = axum::serve(
     ///     running.listener(tcp),
-    ///     routes.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    ///     running.make_service(routes),
     /// )
     /// .with_graceful_shutdown(stop.clone().cancelled_owned());
     /// let serving = async {
@@ -3861,6 +3877,14 @@ impl RunningApi {
     pub fn listener(&self, listener: tokio::net::TcpListener) -> crate::ApiListener {
         let control = self.resources.control.clone();
         self.resources.sockets.listen(listener, control)
+    }
+    /// Answer with `routes`, usually those of a program and of [`Self::router`]
+    /// together, on the connections of [`Self::listener`] and let go of clients that
+    /// send no request ([`LifecycleConfig::head_timeout`],
+    /// [`LifecycleConfig::idle_timeout`]): the listener alone cannot know when one is
+    /// under way. Every request has the `ConnectInfo<SocketAddr>` of its client.
+    pub fn make_service(&self, routes: Router) -> crate::ApiMakeService {
+        crate::ApiMakeService::new(routes, true)
     }
     #[cfg(feature = "traffic")]
     pub fn traffic(&self) -> &crate::traffic::TrafficHandles {

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Changed:** a client that sends no request is let go, so that unfinished ones no
+  longer keep others out: `LifecycleConfig::head_timeout` (30 seconds for the head of a
+  request) and `idle_timeout` (130 seconds without a request). Both are new fields, on
+  by default, and concern `serve*`. A proxy has to close its unused connections sooner
+  than `idle_timeout`. A program with its own server gets both by answering with the
+  new `RunningApi::make_service`.
+  [Guide](docs/OPERATIONS.md#clients-that-send-no-request).
 - Files (feature `files`): a handler returns a `FileReply` for a file or any other
   source that is read by position. Parts, versions, 304, 412, 416 and `HEAD` are
   answered without code of the application; the content is never held as a whole,

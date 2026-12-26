@@ -31,6 +31,7 @@ mod host;
 pub mod http_cache;
 #[cfg(feature = "idempotency")]
 pub mod idempotency;
+mod idle;
 pub mod integrations;
 #[cfg(feature = "jobs")]
 pub mod jobs;
@@ -91,6 +92,7 @@ pub use headers::{
     RequestHeader,
 };
 pub use host::AllowedHosts;
+pub use idle::{ApiMakeService, ApiService};
 pub use pagination::*;
 pub use policy::{PolicyProfile, RequestLimits, RoutePolicy};
 pub use request::{Authorizer, FromScope, RequestCancellation, RequestContext};
