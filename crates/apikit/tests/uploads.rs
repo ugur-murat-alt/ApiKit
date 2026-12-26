@@ -9,7 +9,7 @@ use apikit_rs::{
     axum::http::HeaderMap,
     core::{CancellationToken, OperationContext},
     prelude::*,
-    uploads::{Finished, Upload, UploadLimits, UploadRules, UploadedFile, Uploads},
+    uploads::{Finished, Upload, UploadLimits, UploadOwner, UploadRules, UploadedFile, Uploads},
     AppError, Config, LifecycleConfig,
 };
 use std::{
@@ -99,7 +99,7 @@ impl Drop for Folder {
 /// `Bearer NAME`, or `Bearer NAME brief` for a credential that soon ends.
 struct Names;
 
-#[async_trait::async_trait]
+#[async_trait]
 impl Authenticator for Names {
     fn security_scheme(&self) -> SecurityScheme {
         SecurityScheme::Bearer
@@ -147,7 +147,7 @@ struct Rules {
     cancels: Mutex<Option<Uploads>>,
 }
 
-#[async_trait::async_trait]
+#[async_trait]
 impl UploadRules for Rules {
     async fn begin(
         &self,
@@ -157,6 +157,10 @@ impl UploadRules for Rules {
         reserved: u64,
     ) -> ApiResult<()> {
         self.begun.lock().unwrap().push(reserved);
+        if let Some(uploads) = &*self.cancels.lock().unwrap() {
+            let this = uploads.list_where(|it| it.id() == upload.id());
+            assert!(this.is_empty(), "it is not allowed yet");
+        }
         self.cancel().await;
         if upload.metadata("filename") == Some("../no") {
             return Err(ApiError::invalid("not this name"));
@@ -312,8 +316,7 @@ impl Server {
         let mut stream = TcpStream::connect(self.address).await.unwrap();
         let head = format!("{head}host: x\r\nconnection: close\r\n\r\n");
         stream.write_all(head.as_bytes()).await.unwrap();
-        // One that is refused does not read it.
-        let _ = stream.write_all(body).await;
+        stream.write_all(body).await.unwrap();
         stream
     }
 
@@ -603,7 +606,8 @@ async fn it_goes_on_after_a_restart() {
     let rules = Arc::new(Rules::default());
     let uploads = Uploads::new(&unfinished, limits(), rules);
     let second = Api::new("second").uploads("/files", Access::Public, uploads);
-    assert!(second.build().await.is_err());
+    let error = second.build().await.err().unwrap();
+    assert_eq!(error.part(), Some("uploads /files"));
 }
 
 #[tokio::test]
@@ -899,6 +903,186 @@ async fn an_operation_can_begin_one() {
     assert_eq!(ask(piece(&path, ADA, 0, 3), b"abc").await.status, 204);
     stop.cancel();
     within(serving).await.unwrap().unwrap();
+}
+
+fn caller(name: &str) -> PrincipalContext {
+    PrincipalContext::from_verified(
+        PrincipalId::new(
+            IssuerId::new("tests").unwrap(),
+            SubjectId::new(name).unwrap(),
+        ),
+        None,
+        [],
+        [],
+        AuthenticationMethod::ApiKey,
+        None,
+    )
+    .unwrap()
+}
+
+/// Without any request: from a loop, a timer or a command of the program.
+#[tokio::test]
+async fn a_program_begins_and_lists_them_itself() {
+    let folder = Folder::new();
+    let rules = Arc::new(Rules::default());
+    let uploads = Uploads::new(folder.0.join("unfinished"), limits(), rules.clone());
+    let running = Api::new("uploads")
+        .uploads("/files", Access::Public, uploads.clone())
+        .build()
+        .await
+        .unwrap();
+    let state = running.state().clone();
+    let begin = |name: &str, size: u64| {
+        let (uploads, state, caller) = (uploads.clone(), state.clone(), caller(name));
+        async move {
+            let metadata = BTreeMap::from([("filename".to_owned(), "x".to_owned())]);
+            let upload = uploads.create(&state, Some(&caller), size, metadata).await;
+            upload.map(|upload| upload.id().to_owned())
+        }
+    };
+    let ada = begin("ada", 3).await.unwrap();
+    let bob = begin("bob", 1000).await.unwrap();
+
+    let of = |name: &str| {
+        let owner = UploadOwner::of(&caller(name));
+        uploads.list_where(move |upload| upload.owner() == Some(&owner))
+    };
+    let (all, found) = (uploads.list_where(|_| true), of("bob"));
+    let mut ids = [&*ada, &*bob];
+    ids.sort_unstable();
+    assert_eq!([all[0].upload().id(), all[1].upload().id()], ids);
+    assert_eq!(found.len(), 1);
+    let upload = found[0].upload();
+    assert_eq!((upload.id(), upload.size()), (&*bob, 1000));
+    assert_eq!(upload.metadata("filename"), Some("x"));
+    assert_eq!(found[0].received(), 0);
+    let left = found[0].idle_left().unwrap();
+    assert!(left <= limits().idle_timeout && left > limits().idle_timeout - ms(20_000));
+
+    // The rules may ask, and what is cancelled is gone from the list at once.
+    assert_eq!(uploads.cancel_where(|upload| upload.id() == bob).await, 1);
+    assert_eq!(of("bob").len(), 0);
+
+    // An empty file has arrived, so the application has its say now.
+    let before = *rules.finished.lock().unwrap();
+    begin("ada", 0).await.unwrap();
+    assert_eq!(*rules.finished.lock().unwrap(), before + 1);
+    assert_eq!(std::fs::metadata(folder.0.join("done")).unwrap().len(), 0);
+    *rules.refusals.lock().unwrap() = vec![StatusCode::UNPROCESSABLE_ENTITY];
+    let refused = begin("ada", 0).await.unwrap_err();
+    assert_eq!(
+        (refused.status().as_u16(), refused.code()),
+        (422, "refused")
+    );
+    // Undecided: whoever began it knows its name, and it is finished later.
+    *rules.refusals.lock().unwrap() = vec![StatusCode::SERVICE_UNAVAILABLE];
+    let undecided = begin("ada", 0).await.unwrap();
+    let waiting = uploads.list_where(|upload| upload.size() == 0);
+    assert_eq!((waiting.len(), waiting[0].idle_left()), (1, None));
+    assert_eq!(waiting[0].upload().id(), undecided);
+
+    within(running.shutdown()).await.unwrap();
+    assert_eq!(uploads.list_where(|_| true).len(), 0);
+    let late = begin("ada", 3).await.unwrap_err();
+    assert_eq!(late.code(), "uploads_unavailable");
+}
+
+#[tokio::test]
+async fn the_list_tells_how_much_arrived() {
+    let folder = Folder::new();
+    let server = Server::start(&folder).await;
+    let path = server.begun(1000).await;
+    assert_eq!(server.append(&path, 0, &[7; 300]).await.status, 204);
+    let found = server.uploads.list_where(|_| true);
+    assert_eq!((found.len(), found[0].received()), (1, 300));
+    let half = server.append(&path, 300, &[7; 700]).await;
+    assert_eq!(half.status, 204);
+    assert_eq!(server.uploads.list_where(|_| true).len(), 0);
+    server.stop().await;
+}
+
+/// A client that sends a large piece before it looks at the answer.
+#[tokio::test]
+async fn a_piece_that_is_refused_gets_its_answer() {
+    let folder = Folder::new();
+    let server = Server::start(&folder).await;
+    let bytes = content(LARGE);
+    let path = server.begun(LARGE).await;
+    for (caller, path, offset, status) in [
+        (ADA, &*path, 1, 409),
+        (BOB, &*path, 0, 404),
+        ("tus-resumable: 1.0.0\r\n", &*path, 0, 401),
+        (ADA, "/files", 0, 413),
+    ] {
+        let head = piece(path, caller, offset, LARGE);
+        let answer = server.ask(&head, &bytes).await;
+        assert_eq!(answer.status, status, "{answer:?}");
+        if status == 409 {
+            assert_eq!(answer.offset(), 0);
+        }
+    }
+    server.stop().await;
+}
+
+/// Nor is the answer lost when the server ends while a client sends.
+#[tokio::test]
+async fn a_piece_that_the_end_cuts_off_gets_its_answer() {
+    let folder = Folder::new();
+    let server = Server::start(&folder).await;
+    let bytes = content(LARGE);
+    let path = server.begun(LARGE).await;
+    let (first, rest) = bytes.split_at(LARGE / 2);
+    let mut sending = server.send(&piece(&path, ADA, 0, LARGE), first).await;
+    folder.has_more_than(&path, 0).await;
+    let stopping = tokio::spawn(server.stop());
+    tokio::time::sleep(ms(200)).await;
+    for part in rest.chunks(LARGE / 16) {
+        sending.write_all(part).await.unwrap();
+        tokio::time::sleep(ms(20)).await;
+    }
+    let answer = read(sending).await;
+    assert_eq!(answer.status, 503, "{answer:?}");
+    assert!(answer.body.contains("upload_paused") && answer.offset() > 0);
+    // Without an error: nothing was cut off.
+    within(stopping).await.unwrap();
+}
+
+#[tokio::test]
+async fn an_error_tells_which_part_is_missing() {
+    let folder = Folder::new();
+    let good = || Uploads::new(folder.0.join("good"), limits(), Rules::default());
+    // A file is where the folder should be.
+    std::fs::write(folder.0.join("file"), "").unwrap();
+    let bad = Uploads::new(folder.0.join("file"), limits(), Rules::default());
+    let api = Api::new("parts")
+        .uploads("/a/b", Access::Public, good())
+        .uploads("/a.b", Access::Public, bad);
+    let error = api.build().await.err().unwrap();
+    assert_eq!(error.part(), Some("uploads /a.b"));
+
+    let mut none = limits();
+    none.max_open = 0;
+    let none = Uploads::new(folder.0.join("none"), none, Rules::default());
+    let api = Api::new("parts").uploads("/files", Access::Public, none);
+    let error = api.build().await.err().unwrap();
+    assert_eq!(error.part(), Some("uploads /files"));
+
+    for (path, part) in [("/", "folder /"), ("/web", "folder /web")] {
+        let missing = apikit_rs::files::StaticFolder::new(folder.0.join("missing"));
+        let api = Api::new("parts")
+            .uploads("/files", Access::Public, good())
+            .folder(path, Access::Public, missing);
+        let error = api.build().await.err().unwrap();
+        assert_eq!(error.part(), Some(part));
+        assert!(error.to_string().contains("no such folder"), "{error}");
+    }
+    // What it is not about: the application as a whole.
+    let error = Api::new("")
+        .build()
+        .await
+        .err()
+        .map(|error| error.part().is_none());
+    assert_ne!(error, Some(false));
 }
 
 /// Until the server did what no client waits for.

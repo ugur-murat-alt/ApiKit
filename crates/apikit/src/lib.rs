@@ -73,6 +73,9 @@ pub use apikit_core as core;
 pub use apikit_core::trace_context::TraceContext;
 pub use apikit_core::{audit, metrics, trace_context};
 pub use app::*;
+/// For the traits of this crate with `async` functions, such as [`Authenticator`] and
+/// [`Resource`](core::Resource): `#[async_trait] impl Resource for ..`.
+pub use async_trait::async_trait;
 pub use auth::{
     AuthenticatedContext, AuthenticatedRequest, AuthenticationError, Authenticator,
     PrincipalContext, PrincipalId, SubjectId, TenantId, VerifiedAuthentication,
@@ -123,10 +126,8 @@ pub mod prelude {
     pub use crate::jobs::{Job, JobConfig, JobContext, JobFailure, JobPolicy, Jobs};
     #[cfg(feature = "schema-validation")]
     pub use crate::SchemaValidation;
-    #[cfg(feature = "macros")]
-    pub use crate::{routes, routes_with_policy, ApiModel, JsonSchema};
     pub use crate::{
-        Access, Api, ApiError, ApiResult, ApiVersion, AppState, AuthenticatedContext,
+        async_trait, Access, Api, ApiError, ApiResult, ApiVersion, AppState, AuthenticatedContext,
         AuthenticatedRequest, AuthenticationError, Authenticator, Contract, CorsPolicy,
         CursorCodec, CursorPage, CursorQuery, CursorRequest, CursorToken, Deprecation, Endpoint,
         FilterSet, FromScope, HeaderSpec, HeaderValueError, HttpMethod, Infrastructure,
@@ -135,6 +136,8 @@ pub mod prelude {
         SecurityScheme, Smoke, SortDirection, SortTerm, StableSort, TenantId, TypedFilter,
         Validate, ValidatedJson, ValidatedPath, ValidatedQuery, VerifiedAuthentication,
     };
+    #[cfg(feature = "macros")]
+    pub use crate::{routes, routes_with_policy, ApiModel, JsonSchema};
     #[cfg(feature = "macros")]
     pub use apikit_macros::endpoint;
 }

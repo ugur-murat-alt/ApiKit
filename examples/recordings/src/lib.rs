@@ -24,11 +24,11 @@ use apikit::{
     files::{FileReply, FileSource, ReadLink, ReadLinkLimits, ReadLinks, StaticFolder},
     prelude::*,
     secrets::{EnvironmentSecretProvider, SecretRef},
-    uploads::{Finished, Upload, UploadLimits, UploadRules, UploadedFile, Uploads},
+    uploads::{Finished, Upload, UploadLimits, UploadOwner, UploadRules, UploadedFile, Uploads},
 };
-use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::BTreeMap,
     io,
     path::PathBuf,
     sync::Arc,
@@ -297,6 +297,47 @@ impl UploadRules for Arrivals {
     }
 }
 
+/// What is on its way to the archive.
+#[derive(Serialize, JsonSchema)]
+#[schemars(crate = "apikit::schemars")]
+struct Arriving {
+    name: String,
+    /// From the page. Whoever knows it still needs the key.
+    url: String,
+    received: u64,
+    size: u64,
+}
+
+/// Those of the caller that can go on, also from another device.
+async fn arriving(
+    State(state): State<AppState>,
+    caller: AuthenticatedRequest,
+) -> ApiResult<Json<Vec<Arriving>>> {
+    let owner = UploadOwner::of(&caller.principal);
+    let found = state.require(&UPLOADS)?;
+    let found = found.list_where(|upload| upload.owner() == Some(&owner));
+    let arriving = found.iter().map(|it| Arriving {
+        name: it.upload().metadata("filename").unwrap_or_default().into(),
+        url: format!("uploads/{}", it.upload().id()),
+        received: it.received(),
+        size: it.upload().size(),
+    });
+    Ok(Json(arriving.collect()))
+}
+
+/// Whoever runs the archive makes room for a recording before its member is in the
+/// field. A recorder with that member's key only has to send it, to the address this
+/// gives. No request asks for this: `main` reads it from the terminal.
+pub async fn expect(state: &AppState, member: &str, name: &str, size: u64) -> ApiResult<String> {
+    if !MEMBERS.iter().any(|(known, _)| *known == member) {
+        return Err(ApiError::invalid("no such member"));
+    }
+    let metadata = BTreeMap::from([("filename".to_owned(), name.to_owned())]);
+    let (uploads, member) = (state.require(&UPLOADS)?, principal(member));
+    let upload = uploads.create(state, Some(&member), size, metadata).await?;
+    Ok(format!("uploads/{}", upload.id()))
+}
+
 /// Made while it is sent, from any position.
 struct Wav {
     header: Vec<u8>,
@@ -344,22 +385,26 @@ impl FileSource for Wav {
     }
 }
 
+/// `member` is one of [`MEMBERS`].
+fn principal(member: &str) -> PrincipalContext {
+    PrincipalContext::from_verified(
+        PrincipalId::new(
+            IssuerId::new("recordings").expect("static issuer"),
+            SubjectId::new(member).expect("static subject"),
+        ),
+        None,
+        [],
+        [],
+        AuthenticationMethod::ApiKey,
+        None,
+    )
+    .expect("static principal")
+}
+
 fn keys() -> ApiKeyAuthenticator {
     let credential = |(name, variable): (&str, &str)| {
-        let member = PrincipalContext::from_verified(
-            PrincipalId::new(
-                IssuerId::new("recordings").expect("static issuer"),
-                SubjectId::new(name).expect("static subject"),
-            ),
-            None,
-            [],
-            [],
-            AuthenticationMethod::ApiKey,
-            None,
-        )
-        .expect("static principal");
         let secret = SecretRef::parse(&format!("env:{variable}")).expect("static reference");
-        ApiKeyCredential::new(secret, member)
+        ApiKeyCredential::new(secret, principal(name))
     };
     ApiKeyAuthenticator::new(
         "x-api-key",
@@ -390,18 +435,20 @@ impl Resource for ArchiveResource {
 }
 
 const LINKS: ResourceKey<ReadLinks> = ResourceKey::new("links");
+const UPLOADS: ResourceKey<Uploads> = ResourceKey::new("uploads");
 
-struct LinksResource(ReadLinks);
+/// For handlers; the application itself takes care of it.
+struct Shared<T>(T);
 
 #[async_trait]
-impl Resource for LinksResource {
-    type Handle = ReadLinks;
+impl<T: Clone + Send + Sync + 'static> Resource for Shared<T> {
+    type Handle = T;
 
-    async fn start(&self, _: &Registry) -> Result<ReadLinks, ResourceError> {
+    async fn start(&self, _: &Registry) -> Result<T, ResourceError> {
         Ok(self.0.clone())
     }
 
-    async fn stop(&self, _: Arc<ReadLinks>) -> Result<(), ResourceError> {
+    async fn stop(&self, _: Arc<T>) -> Result<(), ResourceError> {
         Ok(())
     }
 }
@@ -420,18 +467,21 @@ pub fn application(folder: PathBuf) -> Api {
     let file = || Contract::default().response_file();
     let recordings = apikit::schemars::schema_for!(Vec<Recording>);
     let address = apikit::schemars::schema_for!(Listen);
+    let on_the_way = apikit::schemars::schema_for!(Vec<Arriving>);
     // On the same disk as the recordings, so that moving there is one step.
     let unfinished = folder.join("unfinished");
+    let uploads = Uploads::new(unfinished, UploadLimits::default(), Arrivals);
     let links = ReadLinks::new(ReadLinkLimits::default());
     Api::new("Recordings")
         .authenticator(keys())
         .resource(ARCHIVE.spec(ArchiveResource(folder)))
-        .resource(LINKS.spec(LinksResource(links.clone())))
+        .resource(LINKS.spec(Shared(links.clone())))
+        .resource(UPLOADS.spec(Shared(uploads.clone())))
         .folder("/", Access::Public, page())
-        .uploads(
-            "/uploads",
-            Access::Authenticated,
-            Uploads::new(unfinished, UploadLimits::default(), Arrivals),
+        .uploads("/uploads", Access::Authenticated, uploads)
+        .route(
+            get("/arriving").contract(Contract::default().response_json(on_the_way.into())),
+            arriving,
         )
         .read_links("/listen", links, listened)
         .route(

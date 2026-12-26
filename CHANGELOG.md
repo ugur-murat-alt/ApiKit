@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **Changed:** a client that is refused while it still sends the body gets the answer
+  instead of a broken connection: over HTTP/1 the server takes the rest and throws it
+  away, for at most 5 seconds without a byte and 30 in all, much less once the
+  application ends. The connection keeps its place meanwhile.
+  [Guide](docs/OPERATIONS.md#clients-that-are-refused-while-they-send).
+- Uploads from the program itself: `RunningApi::state` gives the `AppState` outside
+  handlers, `Uploads::list_where` lists unfinished uploads, `UploadOwner::of` tells whose
+  they are. **Changed:** `Uploads::create` finishes an empty file at once and may return
+  what `UploadRules::finish` refuses. [Guide](docs/UPLOADS.md#from-the-program-itself),
+  `examples/recordings`.
+- `AppError::part`: which part `Api::build` failed for, such as `uploads /files` or
+  `folder /`. **Changed:** the resource of uploads has that name (before
+  `uploads.files`), and a missing folder is `AppError::InvalidAt`.
+- `async_trait` comes with the crate and its prelude; applications need no dependency
+  of their own for it.
 - Errors in a form that others decided, such as OAuth or S3: `OwnError` sends one
   answer of a handler as it is, and `ErrorFormat` gives the errors of the package
   another form, for a route (`Contract::errors`) or the application (`Api::errors`).

@@ -11,10 +11,11 @@ use axum::{
 use std::{
     future::{Future, IntoFuture},
     io,
+    mem::MaybeUninit,
     net::SocketAddr,
     pin::{pin, Pin},
     sync::Arc,
-    task::{Context, Poll},
+    task::{ready, Context, Poll},
     time::Duration,
 };
 use tokio::{
@@ -23,7 +24,7 @@ use tokio::{
     sync::{OwnedSemaphorePermit, Semaphore},
     time::{Instant, Sleep},
 };
-use tokio_util::sync::CancellationToken;
+use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 
 /// What the kernel may hold unsent on a connection of an application with an
 /// operation socket. Such a socket decides anew before every message what goes
@@ -42,6 +43,14 @@ const UNSENT_ELSEWHERE: u32 = 128 * 1024;
 /// client would seem to take nothing.
 const ONE_WRITE: Option<usize> = if cfg!(windows) { Some(64 * 1024) } else { None };
 
+/// How long a client that was answered before it had sent everything may go on
+/// sending: without a byte, and in all.
+const LINGER_QUIET: Duration = Duration::from_secs(5);
+const LINGER: Duration = Duration::from_secs(30);
+/// The same once the application ends. It does not wait for one that stands still.
+const LINGER_QUIET_AT_END: Duration = Duration::from_millis(300);
+const LINGER_AT_END: Duration = Duration::from_secs(1);
+
 /// The open connections of an application, whoever accepts them.
 #[derive(Clone)]
 pub(crate) struct Sockets {
@@ -52,6 +61,7 @@ pub(crate) struct Sockets {
     stall: Duration,
     head: Duration,
     idle: Duration,
+    linger: LingerLimits,
     /// Every request gets the address of its socket.
     tell_address: bool,
 }
@@ -66,6 +76,12 @@ impl Sockets {
             stall: limits.stall_timeout,
             head: limits.head_timeout,
             idle: limits.idle_timeout,
+            linger: LingerLimits {
+                quiet: LINGER_QUIET.min(limits.idle_timeout),
+                most: LINGER,
+                // Over before the connection would count as cut off.
+                at_end: LINGER_AT_END.min(limits.drain_timeout / 2),
+            },
             tell_address,
         }
     }
@@ -241,6 +257,9 @@ async fn accept(
             waits: false,
         },
         idle: Idle::new(sockets.head, sockets.idle, sockets.stall),
+        linger: None,
+        linger_limits: sockets.linger,
+        draining: control.draining.clone(),
         _permit: permit,
     };
     (connection, addr)
@@ -254,7 +273,75 @@ pub struct ApiConnection {
     forced: Pin<Box<dyn Future<Output = ()> + Send>>,
     stall: Stall,
     idle: Idle,
+    linger: Option<Linger>,
+    linger_limits: LingerLimits,
+    draining: CancellationToken,
     _permit: OwnedSemaphorePermit,
+}
+
+#[derive(Clone, Copy)]
+struct LingerLimits {
+    quiet: Duration,
+    most: Duration,
+    at_end: Duration,
+}
+
+/// The answer is out and nothing more is written, but the client may still be sending
+/// what nobody reads. Closing now would make the system answer that with a reset, which
+/// takes the answer away from a client that did not read it yet. So it is read and
+/// thrown away for a while (RFC 9112, 9.6).
+struct Linger {
+    /// Until the application ends.
+    draining: Option<Pin<Box<WaitForCancellationFutureOwned>>>,
+    limits: LingerLimits,
+    end: Instant,
+    timer: Pin<Box<Sleep>>,
+}
+
+impl Linger {
+    fn new(draining: CancellationToken, limits: LingerLimits) -> Self {
+        let now = Instant::now();
+        let quiet = limits.quiet.min(limits.most);
+        Self {
+            draining: Some(Box::pin(draining.cancelled_owned())),
+            limits,
+            end: now + limits.most,
+            timer: Box::pin(tokio::time::sleep_until(now + quiet)),
+        }
+    }
+
+    /// Until the client has left or had its time.
+    fn poll(&mut self, cx: &mut Context<'_>, stream: &mut (impl AsyncRead + Unpin)) -> Poll<()> {
+        let draining = self.draining.as_mut();
+        if draining.is_some_and(|draining| draining.as_mut().poll(cx).is_ready()) {
+            self.draining = None;
+            self.end = self.end.min(Instant::now() + self.limits.at_end);
+            self.limits.quiet = self.limits.quiet.min(LINGER_QUIET_AT_END);
+            let next = self.timer.deadline();
+            let next = next.min(self.end).min(Instant::now() + self.limits.quiet);
+            self.timer.as_mut().reset(next);
+        }
+        // Asked here as well: a client that is always faster than this uses up what a
+        // task may do at once, and then the timer never says that it is over.
+        if Instant::now() >= self.end {
+            return Poll::Ready(());
+        }
+        let mut arrived = false;
+        loop {
+            let mut bytes = [MaybeUninit::uninit(); 16 * 1024];
+            let mut buffer = ReadBuf::uninit(&mut bytes);
+            match Pin::new(&mut *stream).poll_read(cx, &mut buffer) {
+                Poll::Ready(Ok(())) if !buffer.filled().is_empty() => arrived = true,
+                Poll::Ready(_) => return Poll::Ready(()),
+                Poll::Pending => break,
+            }
+        }
+        if arrived {
+            let next = Instant::now() + self.limits.quiet;
+            self.timer.as_mut().reset(next.min(self.end));
+        }
+        self.timer.as_mut().poll(cx)
+    }
 }
 
 /// Notices a client that takes nothing. A server with something to write does
@@ -398,7 +485,16 @@ impl AsyncWrite for ApiConnection {
         if let Err(error) = this.check(cx) {
             return Poll::Ready(Err(error));
         }
-        Pin::new(&mut this.stream).poll_shutdown(cx)
+        if this.linger.is_none() {
+            ready!(Pin::new(&mut this.stream).poll_shutdown(cx))?;
+            if !this.activity().sends() {
+                return Poll::Ready(Ok(()));
+            }
+            let draining = this.draining.clone();
+            this.linger = Some(Linger::new(draining, this.linger_limits));
+        }
+        let linger = this.linger.as_mut().expect("set above");
+        linger.poll(cx, &mut this.stream).map(Ok)
     }
 
     fn is_write_vectored(&self) -> bool {
@@ -474,6 +570,69 @@ mod tests {
         );
         drop(connection);
         assert_eq!(sockets.open(), 0);
+    }
+
+    /// There is always more to read, so the task never gets to its timer.
+    #[tokio::test]
+    async fn a_client_that_is_faster_than_the_server_has_its_time_too() {
+        let limits = LingerLimits {
+            quiet: Duration::from_millis(100),
+            most: Duration::from_millis(300),
+            at_end: Duration::from_millis(100),
+        };
+        let mut endless = tokio::io::repeat(7);
+        let mut linger = Linger::new(CancellationToken::new(), limits);
+        let began = Instant::now();
+        // Counted here: a timeout around it would not get its turn either.
+        let over = std::future::poll_fn(|cx| {
+            assert!(began.elapsed() < limits.most * 10, "it goes on");
+            linger.poll(cx, &mut endless)
+        });
+        over.await;
+        assert!(began.elapsed() >= limits.most);
+    }
+
+    /// Also of one that never stops sending, slowly or faster than it is read.
+    #[tokio::test]
+    async fn what_nobody_reads_is_taken_for_a_bounded_time() {
+        let limits = LingerLimits {
+            quiet: Duration::from_millis(1200),
+            most: Duration::from_millis(2000),
+            at_end: Duration::from_millis(600),
+        };
+        for (pause, ends, expected) in [
+            (Some(5), false, limits.most),
+            (None, false, limits.most),
+            (Some(5), true, limits.at_end),
+            (Some(60_000), false, limits.quiet),
+            (Some(60_000), true, LINGER_QUIET_AT_END),
+        ] {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+            // Of its own, so that it can be faster than this one.
+            std::thread::spawn(move || {
+                use std::io::Write;
+                let mut client = std::net::TcpStream::connect(address).unwrap();
+                while client.write_all(&[7; 256 * 1024]).is_ok() {
+                    if let Some(pause) = pause {
+                        std::thread::sleep(Duration::from_millis(pause));
+                    }
+                }
+            });
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let draining = CancellationToken::new();
+            let mut linger = Linger::new(draining.clone(), limits);
+            if ends {
+                draining.cancel();
+            }
+            let began = Instant::now();
+            let over = std::future::poll_fn(|cx| linger.poll(cx, &mut stream));
+            let over = tokio::time::timeout(Duration::from_secs(5), over).await;
+            over.expect("bounded");
+            let took = began.elapsed();
+            let late = expected + Duration::from_millis(250);
+            assert!(took >= expected && took < late, "{pause:?} {took:?}");
+        }
     }
 
     #[cfg(all(

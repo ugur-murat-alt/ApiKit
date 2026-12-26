@@ -1,6 +1,6 @@
 //! What a browser and a download program get, over real connections.
-use apikit::core::CancellationToken;
-use apikit_recordings::{application, MEMBERS};
+use apikit::{core::CancellationToken, AppState};
+use apikit_recordings::{application, expect, MEMBERS};
 use std::{
     net::SocketAddr,
     path::PathBuf,
@@ -27,6 +27,7 @@ fn sound(seconds: usize) -> Vec<u8> {
 struct Server {
     folder: PathBuf,
     address: SocketAddr,
+    state: AppState,
     stop: CancellationToken,
     serving: JoinHandle<Result<(), apikit::AppError>>,
 }
@@ -57,11 +58,13 @@ impl Server {
         let running = application(folder.clone()).build().await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
+        let state = running.state().clone();
         let stop = CancellationToken::new();
         let serving = tokio::spawn(running.serve_listener_with_shutdown(listener, stop.clone()));
         Self {
             folder,
             address,
+            state,
             stop,
             serving,
         }
@@ -244,5 +247,53 @@ async fn a_recording_comes_from_the_field_and_is_heard() {
         .header("content-security-policy")
         .starts_with("default-src 'self'"));
     assert_eq!(server.ask("GET /src/lib.rs", "", b"").await.status, 404);
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn room_is_made_before_anybody_is_in_the_field() {
+    let server = Server::start().await;
+    let dawn = sound(10);
+    let size = dawn.len() as u64;
+    let make = |member: &'static str, name: &'static str| {
+        let state = &server.state;
+        async move { expect(state, member, name, size).await }
+    };
+    let address = make("ada", "dawn").await.unwrap();
+    assert_eq!(
+        make("eve", "dawn").await.unwrap_err().code(),
+        "validation_failed"
+    );
+    assert_eq!(
+        make("ada", "../bob").await.unwrap_err().code(),
+        "validation_failed"
+    );
+
+    let listed = |received: usize| {
+        let arriving =
+            format!(r#"[{{"name":"dawn","url":"{address}","received":{received},"size":{size}}}]"#);
+        arriving.into_bytes()
+    };
+    assert_eq!(server.get("ada", "/arriving", "").await.body, listed(0));
+    assert_eq!(server.get("bob", "/arriving", "").await.body, b"[]");
+    let piece = |offset: usize, bytes: &[u8]| {
+        format!(
+            "x-api-key: {}\r\ntus-resumable: 1.0.0\r\ncontent-type: application/offset+octet-stream\r\nupload-offset: {offset}\r\ncontent-length: {}\r\n",
+            key("ada"),
+            bytes.len()
+        )
+    };
+    let line = format!("PATCH /{address}");
+    let (first, rest) = dawn.split_at(100_000);
+    assert_eq!(server.ask(&line, &piece(0, first), first).await.status, 204);
+    assert_eq!(
+        server.get("ada", "/arriving", "").await.body,
+        listed(100_000)
+    );
+    let last = server.ask(&line, &piece(100_000, rest), rest).await;
+    assert_eq!(last.status, 204);
+    assert_eq!(server.get("ada", "/arriving", "").await.body, b"[]");
+    let list = server.get("ada", "/recordings", "").await;
+    assert_eq!(list.body, br#"[{"name":"dawn","seconds":10}]"#);
     server.stop().await;
 }

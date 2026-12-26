@@ -5,6 +5,8 @@ too large to begin again after a broken connection. For small bodies use an ordi
 route, for a stream that is not kept [byte streams](E2-BYTE-STREAMS.md).
 
 ```rust
+use apikit::{prelude::*, uploads::*}; // `async_trait` is in the prelude
+
 struct Photos;
 
 #[async_trait]
@@ -63,8 +65,40 @@ the [CORS policy](AUTHENTICATION.md) and allow POST, PATCH and DELETE. With such
 every `OPTIONS` is answered as a preflight, without the `Tus-*` headers that tell what
 the server can do. The usual clients do not ask for them.
 
-An operation can begin an upload as well: `uploads.create(..)`; the client then sends
-to `/uploads/{id}`.
+**A refused `PATCH` may be answered before all of it was sent.** The server goes on
+taking what comes and throws it away, so that a client that looks at the answer only
+after sending gets it: on HTTP/1 connections of `serve*` or `make_service`, for at most
+5 seconds without a byte and 30 in all
+([details](OPERATIONS.md#clients-that-are-refused-while-they-send)). A client that needs
+longer, or has a proxy in between, may see a broken connection instead. Then, too, ask
+with `HEAD` and go on.
+
+## From the program itself
+
+Keep a clone of the `Uploads`. It works in handlers and operations, and with
+`running.state()` also where no request is: a socket of your own, a timer, a command.
+
+```rust
+let running = api.build().await?;
+let state = running.state().clone(); // before `serve`, which takes `running`
+
+let upload = uploads.create(&state, Some(&caller), size, metadata).await?;
+// The client sends to /uploads/{upload.id()}, as `caller`.
+
+let owner = UploadOwner::of(&caller);
+for it in uploads.list_where(|upload| upload.owner() == Some(&owner)) {
+    println!("{} of {}", it.received(), it.upload().size());
+}
+```
+
+- `create` asks `begin` like a `POST` does. An empty file has arrived already, so it asks
+  `finish` as well: a refusal is the error of `create`. If `finish` could not decide,
+  `create` gives the upload all the same, because it exists and is finished later; a
+  `POST` answers with the error then.
+- `list_where` has every upload that can go on or waits for `finish`, without asking the
+  disk. `received()` is what is on the disk for certain: it does not move while a `PATCH`
+  is under way. `idle_left()` is how long it is kept if nobody continues it.
+- It lists the uploads of everybody. Show a caller their own ones only.
 
 ## What the application decides
 
@@ -108,7 +142,9 @@ A `PATCH` takes no place from other requests and has no deadline, only
 ## The folder, and a restart
 
 One process has the folder at a time; a second one does not start and logs the folder.
-Let the old one end first. Every upload has a file with its bytes and a small record.
+`AppError::part()` is then `uploads /files`, with the path they were given, for a program
+that can go on without them. Let the old one end first. Every upload has a file with its
+bytes and a small record.
 
 When the application ends, running requests are answered with 503 and what they brought
 is kept. The next process continues all uploads for their owners. After a crash at least

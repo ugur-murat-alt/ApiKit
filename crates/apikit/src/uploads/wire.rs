@@ -223,7 +223,7 @@ impl Wire {
             Err(error) => return refuse(error),
         };
         // An empty file has arrived.
-        if let Err(error) = self.finish(&turn, &state).await {
+        if let Err(error) = self.uploads.finish(&turn, &state).await {
             return refuse(error);
         }
         let id = &turn.entry.upload.id;
@@ -253,7 +253,7 @@ impl Wire {
             Err(error) => return refuse(error),
         };
         // With all bytes a client takes it for done, so it has to be.
-        if let Err(error) = self.finish(&turn, &state).await {
+        if let Err(error) = self.uploads.finish(&turn, &state).await {
             return refuse(error);
         }
         let mut response = answer(StatusCode::OK);
@@ -408,16 +408,18 @@ impl Wire {
         });
         work.await.unwrap_or_else(refuse)
     }
+}
 
-    /// If all of it is here. Goes on when the client leaves.
-    async fn finish(&self, turn: &Turn, state: &AppState) -> ApiResult<()> {
+impl Uploads {
+    /// If all of it is here. Goes on when nobody waits for it any more.
+    pub(super) async fn finish(&self, turn: &Turn, state: &AppState) -> ApiResult<()> {
         if !turn.entry.is_complete() {
             return Ok(());
         }
         if let Some(outcome) = turn.entry.outcome() {
             return outcome;
         }
-        let (store, turn, of) = (self.uploads.store.clone(), turn.clone(), state.clone());
+        let (store, turn, of) = (self.store.clone(), turn.clone(), state.clone());
         owned(state, async move { store.finish(&turn, &of).await }).await?
     }
 }

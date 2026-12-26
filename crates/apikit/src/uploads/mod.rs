@@ -12,7 +12,7 @@
 //! # use apikit_rs::{prelude::*, uploads::*};
 //! struct Photos;
 //!
-//! #[async_trait::async_trait]
+//! #[async_trait]
 //! impl UploadRules for Photos {
 //!     async fn begin(
 //!         &self,
@@ -132,7 +132,8 @@ pub struct UploadOwner {
 }
 
 impl UploadOwner {
-    pub(crate) fn of(caller: &PrincipalContext) -> Self {
+    /// Whose uploads are those of this caller: compare it with [`Upload::owner`].
+    pub fn of(caller: &PrincipalContext) -> Self {
         Self {
             issuer: caller.issuer().as_str().to_owned(),
             subject: caller.subject().as_str().to_owned(),
@@ -181,6 +182,32 @@ impl Upload {
     /// no path, and its type may be another.
     pub fn metadata(&self, name: &str) -> Option<&str> {
         self.metadata.get(name).map(String::as_str)
+    }
+}
+
+/// One that [`Uploads::list_where`] found.
+#[derive(Clone, Debug)]
+pub struct UnfinishedUpload {
+    upload: Upload,
+    received: u64,
+    idle_left: Option<Duration>,
+}
+
+impl UnfinishedUpload {
+    pub fn upload(&self) -> &Upload {
+        &self.upload
+    }
+
+    /// Bytes that are on the disk for certain. With a request under way there may be
+    /// more. All of them are there if the application still has to say what becomes of
+    /// the file.
+    pub fn received(&self) -> u64 {
+        self.received
+    }
+
+    /// How long it is kept if nobody continues it. `None` if it is complete.
+    pub fn idle_left(&self) -> Option<Duration> {
+        self.idle_left
     }
 }
 
@@ -330,10 +357,15 @@ impl Uploads {
         self.store.limits.check()
     }
 
-    /// Begin an upload for a caller, from an operation or a handler of the
-    /// application. The client sends the file to the address that ends with its
-    /// [`id`](Upload::id). The rules are asked as always. An empty file is finished
-    /// a little later.
+    /// Begin an upload for a caller, from anywhere in the program; outside a handler
+    /// or an operation [`RunningApi::state`](crate::RunningApi::state) has the state.
+    /// The client sends the file to the address that ends with its
+    /// [`id`](Upload::id). The rules are asked as always.
+    ///
+    /// An empty file has arrived already, so [`finish`](UploadRules::finish) is asked,
+    /// too, and what it refuses is an error here. If it could not decide, the upload is
+    /// there all the same: it is asked again a little later, and until then
+    /// [`list_where`](Self::list_where) has it.
     pub async fn create(
         &self,
         state: &AppState,
@@ -341,8 +373,23 @@ impl Uploads {
         size: u64,
         metadata: BTreeMap<String, String>,
     ) -> ApiResult<Upload> {
-        let begun = self.store.begin(state, caller, size, metadata);
-        Ok(begun.await?.entry.upload.clone())
+        let turn = self.store.begin(state, caller, size, metadata).await?;
+        if let Err(error) = self.finish(&turn, state).await {
+            // Whoever does not get the id begins another one, and has both later.
+            if !turn.entry.is_undecided() {
+                return Err(error);
+            }
+            tracing::warn!(upload = turn.entry.upload.id, "upload_not_finished");
+        }
+        Ok(turn.entry.upload.clone())
+    }
+
+    /// The unfinished uploads that `selects` wants, by their [`id`](Upload::id), such as
+    /// for a view of what is under way or of what somebody can continue. One that
+    /// [`UploadRules::begin`] did not allow yet is not among them, nor one that was
+    /// cancelled or that nobody continued in time.
+    pub fn list_where(&self, selects: impl Fn(&Upload) -> bool) -> Vec<UnfinishedUpload> {
+        self.store.list_where(selects)
     }
 
     /// End unfinished uploads and delete what arrived, for example of somebody

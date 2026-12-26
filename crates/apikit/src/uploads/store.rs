@@ -3,7 +3,9 @@
 //! Each upload has a file with its bytes and a record. The record comes after the
 //! file and goes before it, so a record without a file means one thing: the
 //! application may have taken it. What came of that is written into the record.
-use super::{Finished, Upload, UploadLimits, UploadOwner, UploadRules, UploadedFile};
+use super::{
+    Finished, UnfinishedUpload, Upload, UploadLimits, UploadOwner, UploadRules, UploadedFile,
+};
 use crate::{ApiError, ApiResult, AppState, PrincipalContext};
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
@@ -174,6 +176,12 @@ impl Entry {
             Phase::Ended(outcome) => Some(outcome.result()),
             _ => None,
         }
+    }
+
+    /// Nobody said yet what becomes of it, and it was not cancelled.
+    pub(super) fn is_undecided(&self) -> bool {
+        let status = lock(&self.status);
+        status.unfinished() && !status.cancelled
     }
 
     fn enter(&self, phase: Phase) -> ApiResult<()> {
@@ -768,6 +776,25 @@ impl Store {
         cleared.await.and_then(|cleared| cleared).map_err(broken)
     }
 
+    pub(super) fn list_where(&self, selects: impl Fn(&Upload) -> bool) -> Vec<UnfinishedUpload> {
+        let mut entries: Vec<_> = lock(&self.open).uploads.values().cloned().collect();
+        entries.retain(|entry| {
+            let begun = !matches!(lock(&entry.status).phase, Phase::Beginning);
+            // One whose time is over is gone for its client already.
+            let lives = entry.is_complete() || !self.left(entry).is_zero();
+            begun && lives && entry.is_undecided()
+        });
+        // The application may use the uploads in there.
+        entries.retain(|entry| selects(&entry.upload));
+        entries.sort_unstable_by(|one, other| one.upload.id.cmp(&other.upload.id));
+        let unfinished = entries.iter().map(|entry| UnfinishedUpload {
+            received: entry.offset(),
+            idle_left: (!entry.is_complete()).then(|| self.left(entry)),
+            upload: entry.upload.clone(),
+        });
+        unfinished.collect()
+    }
+
     /// End those that are selected. All of them have ended before the files of the
     /// first are removed.
     pub(super) async fn discard_where(
@@ -949,6 +976,42 @@ mod tests {
         async fn finish(&self, _: &AppState, _: &Upload, _: &UploadedFile) -> ApiResult<Finished> {
             Ok(Finished::Accepted)
         }
+    }
+
+    /// Before the sweeper comes: a client gets 404 for them already.
+    #[tokio::test]
+    async fn the_list_has_only_what_can_go_on() {
+        let folder = std::env::temp_dir().join(format!("apikit-list-{}", uuid::Uuid::new_v4()));
+        let limits = UploadLimits {
+            idle_timeout: Duration::from_secs(60),
+            ..UploadLimits::default()
+        };
+        let store = Arc::new(Store::new(folder.clone(), limits, Arc::new(Anything)));
+        store.start().unwrap();
+        let begin = |size| {
+            let (mut reserved, _) = store.reserve(None, size, BTreeMap::new()).ok().unwrap();
+            reserved.kept = true;
+            reserved.turn.entry.clone()
+        };
+        let listed = || store.list_where(|_| true).len();
+        let (one, empty) = (begin(10), begin(0));
+        assert_eq!(listed(), 0, "the application was not asked yet");
+        one.enter(Phase::Open).unwrap();
+        empty.enter(Phase::Open).unwrap();
+        assert_eq!(listed(), 2);
+        let long_ago = Instant::now().checked_sub(Duration::from_secs(61));
+        for entry in [&one, &empty] {
+            *lock(&entry.touched) = long_ago.unwrap();
+        }
+        // The one that is complete waits for the application, not for a client.
+        let left = store.list_where(|_| true);
+        assert_eq!((left.len(), left[0].upload().size()), (1, 0));
+        assert_eq!(left[0].idle_left(), None);
+        empty.enter(Phase::Finishing).unwrap();
+        assert_eq!(listed(), 1);
+        empty.give_up();
+        assert_eq!(listed(), 0);
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     /// The system says once that bytes were lost, and that all is well when it is

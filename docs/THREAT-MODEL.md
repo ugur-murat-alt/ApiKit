@@ -339,6 +339,12 @@ A folder (`Api::folder`) turns a path of a request into a file:
 - *A page in place of a missing script* would hide mistakes and be cached under its
   name; `page_for_unknown` answers only for pages.
 
+A client that is answered before it sent everything may go on for a while, so that it
+gets the answer; what comes is thrown away. That is bounded, 5 seconds without a byte and
+30 in all, and the connection counts in `max_connections`. It gives nobody a place they
+could not have longer by asking for nothing (`idle_timeout`), but under load refusals
+hold places and bandwidth too; a limit for each address belongs in the proxy.
+
 Uploads (feature `uploads`):
 
 - *Somebody else's upload*: only its owner, issuer, subject and tenant alike, finds it;
@@ -358,6 +364,8 @@ Uploads (feature `uploads`):
   confirmed is never taken back; if it cannot be kept the upload ends.
 - *Access that was taken away* does not stop an upload by itself: the credential is
   asked for each request, and `Uploads::cancel_where` ends the rest.
+- *Lists* (`Uploads::list_where`) have the uploads of everybody, with names clients
+  gave. Whoever shows them picks those of the caller (`UploadOwner::of`).
 - *At rest* unfinished files and their records, with the names clients gave, are plain
   files with the permissions of the process.
 

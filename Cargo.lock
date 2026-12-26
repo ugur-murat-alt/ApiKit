@@ -171,7 +171,6 @@ name = "apikit-recordings"
 version = "1.0.0-beta"
 dependencies = [
  "apikit-rs",
- "async-trait",
  "axum",
  "serde",
  "tokio",

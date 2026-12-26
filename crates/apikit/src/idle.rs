@@ -45,6 +45,8 @@ pub(crate) struct Activity {
     /// It is a WebSocket or a tunnel now, whose limits are its own. Over HTTP/2 that
     /// is one stream of several, and the connection then has none from here.
     upgraded: AtomicBool,
+    /// The last request had a body, over HTTP/1. The client may still be sending it.
+    sends: AtomicBool,
     /// Since when no request is under way, or no piece of an answer left.
     since: Mutex<Instant>,
 }
@@ -52,6 +54,10 @@ pub(crate) struct Activity {
 impl Activity {
     fn since(&self) -> Instant {
         *self.since.lock().unwrap_or_else(|error| error.into_inner())
+    }
+
+    pub(crate) fn sends(&self) -> bool {
+        self.sends.load(Ordering::Acquire) && !self.upgraded.load(Ordering::Acquire)
     }
 
     pub(crate) fn begins_now(&self) {
@@ -136,6 +142,7 @@ impl Idle {
                 requests: AtomicUsize::new(0),
                 unsent: AtomicUsize::new(0),
                 upgraded: AtomicBool::new(false),
+                sends: AtomicBool::new(false),
                 since: Mutex::new(Instant::now()),
             }),
             head,
@@ -211,6 +218,7 @@ impl Idle {
                 } else {
                     tracing::debug!(head = self.begun.is_some(), "connection_idle");
                 }
+                self.activity.sends.store(false, Ordering::Release);
                 return true;
             }
             timer
@@ -282,6 +290,8 @@ impl Service<Request> for ApiService {
         let busy = Some(Busy::new(&self.activity));
         let connects = request.method() == Method::CONNECT;
         let http2 = request.version() == Version::HTTP_2;
+        let sends = !http2 && !request.body().is_end_stream();
+        self.activity.sends.store(sends, Ordering::Release);
         if let Some(address) = self.address {
             request.extensions_mut().insert(ConnectInfo(address));
         }

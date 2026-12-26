@@ -352,6 +352,22 @@ impl AppError {
             error => error,
         }
     }
+
+    /// Which part of the application an error of [`Api::build`] is about, if it is about
+    /// one: `uploads /files`, `folder /`, the name of a resource, a route such as
+    /// `GET /items`, or `operation items.add`. A program that can do without that part
+    /// builds the application again without it. Why the part failed is in the text of
+    /// the error, or in the log if it is a resource. `None` if it is about the
+    /// application as a whole; errors in the configuration of a route do not all tell
+    /// which one it is.
+    pub fn part(&self) -> Option<&str> {
+        match self {
+            Self::InvalidAt { subject, .. } => Some(subject),
+            Self::Lifecycle(LifecycleError::Startup { name, .. }) => Some(name),
+            Self::BuildCleanup { initial, .. } => initial.part(),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -1070,7 +1086,7 @@ impl Api {
             name: path.rsplit('/').next().unwrap_or_default().into(),
             anybody: access == Access::Public,
         };
-        let name = format!("uploads{}", path.replace('/', "."));
+        let name = format!("uploads {path}");
         self.graph.add(ResourceSpec::new(
             name,
             crate::uploads::UploadsResource(uploads),
@@ -2462,8 +2478,9 @@ impl Api {
             crate::contract::check_error_format(format)?;
         }
         #[cfg(feature = "uploads")]
-        for (_, wire) in &self.uploads {
-            wire.uploads.check()?;
+        for (path, wire) in &self.uploads {
+            let checked = wire.uploads.check();
+            checked.map_err(|error| error.at(format!("uploads {path}")))?;
         }
         #[cfg(feature = "files")]
         self.check_folders()?;
@@ -3060,7 +3077,11 @@ impl Api {
         #[cfg(feature = "files")]
         for route in &self.routes {
             if let RegisteredRoute::Folder(folder, _) = &route.router {
-                folder.check()?;
+                let mount = route.endpoint.path.strip_suffix(BELOW_FOLDER);
+                let mount = mount.filter(|mount| !mount.is_empty()).unwrap_or("/");
+                folder
+                    .check()
+                    .map_err(|error| error.at(format!("folder {mount}")))?;
             }
         }
         #[cfg(feature = "schema-validation")]
@@ -3627,6 +3648,7 @@ impl Api {
             // Set after every method has been registered/merged. Axum retains
             // native Allow and HEAD semantics outside our managed fallback.
             .method_not_allowed_fallback(error_fallback(method_not_allowed).layer(request::RequestLayer::new(method_runtime)));
+        let running_state = state.clone();
         let mut router: Router = router.with_state(state.clone());
         if let Some((cors_layer, apply)) = cors_layer {
             // Browser preflights carry no credentials. The CORS layer handles
@@ -3662,6 +3684,7 @@ impl Api {
             authenticator: bound_authenticator,
             #[cfg(any(feature = "websocket", feature = "sse"))]
             connections,
+            state: running_state,
             resources,
             hosts,
             #[cfg(feature = "traffic")]
@@ -4058,6 +4081,7 @@ pub struct RunningApi {
     authenticator: Option<Arc<dyn Authenticator>>,
     #[cfg(any(feature = "websocket", feature = "sse"))]
     connections: crate::realtime::Connections,
+    state: AppState,
     resources: OwnedResources,
     hosts: Option<Arc<crate::AllowedHosts>>,
     #[cfg(feature = "traffic")]
@@ -4065,6 +4089,13 @@ pub struct RunningApi {
 }
 
 impl RunningApi {
+    /// What handlers get as `State<AppState>`, for code of the program that no request
+    /// calls: a loop of its own, a timer, a command. Take a clone before `serve`. Once
+    /// the application ended, what a clone reaches is closed.
+    pub fn state(&self) -> &AppState {
+        &self.state
+    }
+
     /// The same as [`AppState::connections`], for the program around it.
     #[cfg(any(feature = "websocket", feature = "sse"))]
     pub fn connections(&self) -> &crate::realtime::Connections {
@@ -4220,6 +4251,7 @@ impl RunningApi {
         #[cfg(feature = "operations")]
         drop(self.operations);
         drop(self.authenticator);
+        drop(self.state);
         let failures = self.resources.shutdown().await?;
         if failures.is_empty() {
             Ok(())

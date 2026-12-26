@@ -348,6 +348,7 @@ let (served, ended) = tokio::join!(serving, ending);
 | no Nagle delay; little unsent data in the kernel (Linux) | yes | yes | set `TCP_NODELAY` and `TCP_NOTSENT_LOWAT` |
 | a client that takes nothing is let go (`stall_timeout`) | yes | yes, the program's own routes too; a closed HTTP/2 window counts only with `make_service` | no limit |
 | a client that sends no request is let go (`head_timeout`, `idle_timeout`) | yes | yes, the program's own routes too | no limit |
+| a client that is refused while it sends gets the answer | yes | yes, with `make_service` | no |
 | address for `client_info` | yes | yes | `into_make_service_with_connect_info::<SocketAddr>()` |
 | nobody is accepted after `shutdown` began; what is open after `drain_timeout` is cut off and reported (`DrainTimeout`) | yes | yes, the program's own routes too | requests, WebSockets and event streams of the application only; not reported |
 | resources wait for the last connection, bounded | yes | yes | for the last request |
@@ -394,6 +395,27 @@ Each open connection takes one of `max_connections`, whatever it does with it.
   made yet to its end keeps its place among the requests meanwhile.
 - Once an HTTP/2 connection carried a WebSocket or a tunnel (`CONNECT`), none of these
   times closes it any more, only `stall_timeout` while the socket takes nothing.
+
+### Clients that are refused while they send
+
+An answer such as 401, 409 or 413 often comes before the body of the request was sent.
+Closing the connection then makes the system answer the rest with a reset, and many
+clients lose the answer. So after such an answer the server writes nothing more, takes
+what still comes and throws it away (RFC 9112, 9.6):
+
+- until the client closes, for at most 5 seconds without a byte (`idle_timeout` if that
+  is less) and 30 in all. A client that needs longer to send the rest still sees a broken
+  connection;
+- once the application ends, for at most 300 ms without a byte and one second in all,
+  or half of `drain_timeout`;
+- the connection keeps its place in `max_connections` meanwhile, and what it sends costs
+  bandwidth. It happens on HTTP/1 connections that the server closes and whose last
+  request had a body, also one that was read; most clients close at once and end it.
+
+It holds for `serve*` and `make_service`, for all routes. It does not with TLS of the
+program on top of the listener, nor for a request whose head was refused. HTTP/2 does
+not need it. A program that waits for its server to end **before** it calls `shutdown`
+may wait up to those 30 seconds more.
 
 [examples/auction](../examples/auction/src/lib.rs) serves its page this way.
 
