@@ -72,6 +72,8 @@ sizes that are not known (room could not be reserved).
   8 clients, files of 256 KiB came in with 20 to 25 MiB/s, against 78 to 124 for a
   handler written by hand with Axum that only writes and syncs the file. For 1 GiB in
   one request the server needed 0.66 to 0.72 ms of processor time for each MiB, the
-  handler 0.72 to 0.78 (one Linux machine, six rounds in turns, 2026-12-26).
+  handler 0.72 to 0.78. With 8 clients and 64 MiB each it needed more than the handler:
+  2.89 to 3.27 ms against 2.24 to 2.78 (one Linux machine, six rounds in turns,
+  2026-12-26). Throughput of the large files varied too much with the disk to compare.
 - Checked with tus-js-client 4.3.1 through a proxy that cut the line twice. Not checked:
   the clients for iOS and Android.
