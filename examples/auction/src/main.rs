@@ -8,16 +8,21 @@
 //! ```
 #![forbid(unsafe_code)]
 use apikit::core::CancellationToken;
-use apikit_auction::{application, suite};
+use apikit_auction::{application, services, suite};
 use std::process::ExitCode;
 
 #[tokio::main]
 async fn main() -> ExitCode {
     let mut arguments = std::env::args_os().skip(1).peekable();
     if arguments.peek().is_some_and(|argument| argument == "api") {
-        return apikit_cli::run_with_factory_from(application, suite(), arguments)
-            .await
-            .into();
+        return apikit_cli::run_with_factory_services_from(
+            application,
+            suite(),
+            services(),
+            arguments,
+        )
+        .await
+        .into();
     }
     let address = std::env::args().nth(1);
     match serve(address.as_deref().unwrap_or("127.0.0.1:8080")).await {

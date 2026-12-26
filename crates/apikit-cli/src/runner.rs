@@ -364,6 +364,7 @@ pub(crate) fn catalog(api: &Api) -> Catalog {
     for (index, operation) in api.operation_contracts().into_iter().enumerate() {
         use apikit::{operations::OperationTransport, Contract, HttpMethod};
         let mut over_http = false;
+        let mut signs_in = false;
         for transport in operation.transports {
             match transport {
                 OperationTransport::Http { .. } => over_http = true,
@@ -374,8 +375,13 @@ pub(crate) fn catalog(api: &Api) -> Catalog {
                 OperationTransport::WebSocket {
                     path,
                     format: "json",
+                    sign_in,
                 } => {
-                    catalog.socket.get_or_insert(path);
+                    // One that takes the credentials of the case as they are.
+                    if catalog.socket.is_none() || (signs_in && sign_in.is_none()) {
+                        catalog.socket = Some(path);
+                        signs_in = sign_in.is_some();
+                    }
                 }
                 OperationTransport::WebSocket { .. } => {}
             }

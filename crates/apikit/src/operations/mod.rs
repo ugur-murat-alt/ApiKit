@@ -67,6 +67,8 @@ mod input;
 mod live;
 mod output;
 #[cfg(feature = "websocket")]
+mod sign_in;
+#[cfg(feature = "websocket")]
 pub(crate) mod socket;
 #[cfg(feature = "live")]
 mod sse;
@@ -93,6 +95,7 @@ pub(crate) use sse::handler as sse_handler;
 pub use {
     envelope::{Envelope, Incoming, JsonEnvelope, Reply},
     output::{Frame, FrameError},
+    sign_in::SignIn,
     socket::OperationSocket,
 };
 
@@ -562,6 +565,20 @@ impl Operations {
     }
 
     #[cfg(feature = "websocket")]
+    pub(crate) fn contains(&self, name: &str) -> bool {
+        self.registrations
+            .iter()
+            .any(|registration| registration.definition.name.as_str() == name)
+    }
+
+    #[cfg(feature = "websocket")]
+    pub(crate) fn has_http_route(&self, name: &str) -> bool {
+        self.registrations.iter().any(|registration| {
+            registration.definition.name.as_str() == name && registration.definition.http.is_some()
+        })
+    }
+
+    #[cfg(feature = "websocket")]
     pub(crate) fn any_protected(&self) -> bool {
         self.all()
             .any(|registration| registration.definition.access != Access::Public)
@@ -772,6 +789,9 @@ pub enum OperationTransport {
         /// `json` for the built-in message format, `custom` for the
         /// application's own.
         format: &'static str,
+        /// The operation the first message must call; see [`SignIn`].
+        #[serde(skip_serializing_if = "Option::is_none")]
+        sign_in: Option<String>,
     },
     /// Server-sent events of a live operation.
     Sse { path: String },

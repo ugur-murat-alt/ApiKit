@@ -129,6 +129,81 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/browser": {
+      "get": {
+        "responses": {
+          "101": {
+            "description": "Declared success response"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "maximum": 599,
+                      "minimum": 400,
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "code",
+                    "detail"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Other responses; managed errors use application/problem+json"
+          }
+        },
+        "security": [],
+        "x-apikit-access": {
+          "kind": "public"
+        },
+        "x-apikit-realtime": {
+          "capacity": {
+            "max_active_tenants": 1024,
+            "max_buffered_bytes": 536870912,
+            "max_buffered_bytes_per_tenant": 134217728,
+            "max_connections": 1024,
+            "max_connections_per_tenant": 128
+          },
+          "encoding": "operations",
+          "framing": "text-message",
+          "http_deadline": "handshake_only",
+          "incoming_rust_type": "apikit_rs::operations::Incoming",
+          "max_buffered_bytes": 4194304,
+          "max_message_bytes": 16384,
+          "message_schemas": "not_exported",
+          "online_revocation": false,
+          "outgoing_rust_type": "apikit_rs::operations::Reply",
+          "sign_in": "session.open",
+          "transport": "websocket"
+        }
+      }
+    },
     "/live": {
       "get": {
         "responses": {
@@ -838,6 +913,31 @@
         ],
         "title": "Lot",
         "type": "object"
+      },
+      "read_only": true
+    },
+    "session.open": {
+      "access": {
+        "kind": "authenticated"
+      },
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "title": "Key",
+        "type": "object"
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "string",
+        "type": "string"
       },
       "read_only": true
     }

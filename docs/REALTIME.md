@@ -256,8 +256,8 @@ Origin is independent of identity: a supplied value must exactly match the
 allowlist; no Origin supports native clients. CORS remains separate. The
 included API-key example targets native clients and the CLI. Browser
 WebSocket/EventSource cannot set arbitrary headers, so a browser deployment
-needs an explicitly implemented supported authentication flow and its own
-cookie/CSRF policy. This increment adds no browser session flow.
+needs a cookie session with its own CSRF policy or, on an operation socket,
+[a first message that signs in](OPERATIONS.md#sign-in-with-the-first-message).
 
 ## HTTP reuse, validation and observation
 

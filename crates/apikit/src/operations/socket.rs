@@ -7,6 +7,7 @@
 use super::{
     guarded, outcome,
     output::Subscribed,
+    sign_in::{First, SignIn},
     subscriptions::{Step, Subscriptions},
     Call, CallOrigin, Envelope, Frame, FrameError, Incoming, Input, InputText, JsonEnvelope,
     OperationInfo, Output, Reply, Runtime, Watch, MAX_NAME_BYTES,
@@ -21,12 +22,17 @@ use crate::{
         },
         Charge, ConnectionAdmission, ConnectionContext, ConnectionError, ConnectionPolicy, Growth,
         Memory, Share, OVERSIZE_BYTES, READ_BYTES, SMALL_BYTES,
+        Limit, Memory, Share, OVERSIZE_BYTES, READ_BYTES, SMALL_BYTES,
     },
     request::CallLease,
     ApiError, ApiResult, AppError, AppState, RoutePolicy,
 };
 use apikit_core::{metrics::OperationOutcome, OperationContext};
 use axum::{http::StatusCode, response::Response};
+use axum::{
+    http::StatusCode,
+    response::{IntoResponse, Response},
+};
 use futures_util::Sink;
 use std::{
     any::Any,
@@ -41,6 +47,7 @@ use std::{
 };
 use tokio::{
     sync::{Mutex, OwnedMutexGuard},
+    sync::{Mutex, OwnedMutexGuard, OwnedSemaphorePermit},
     task::JoinSet,
     time::{Instant, Sleep},
 };
@@ -84,6 +91,7 @@ pub struct OperationSocket {
     envelope: Arc<dyn Envelope>,
     pub(crate) format: &'static str,
     session: Option<(Open, Rule)>,
+    pub(crate) sign_in: Option<SignIn>,
 }
 
 impl OperationSocket {
@@ -97,6 +105,7 @@ impl OperationSocket {
             envelope: Arc::new(JsonEnvelope),
             format: "json",
             session: None,
+            sign_in: None,
         }
     }
 
@@ -113,6 +122,13 @@ impl OperationSocket {
     /// `max_buffered_bytes`.
     pub fn long_replies(mut self, count: usize, max_bytes: usize) -> Self {
         self.long_replies = Some((count, max_bytes));
+        self
+    }
+
+    /// Learn who is calling from the first message, for clients that cannot send
+    /// headers with the handshake; see [`SignIn`].
+    pub fn sign_in(mut self, sign_in: SignIn) -> Self {
+        self.sign_in = Some(sign_in.prepare(self.policy.max_connections));
         self
     }
 
@@ -146,7 +162,8 @@ impl OperationSocket {
     /// Keep application state per connection and decide from it which
     /// operations may be called now.
     ///
-    /// `open` runs once per connection. Functions reach the value through
+    /// `open` runs once per connection, after [`sign_in`](Self::sign_in).
+    /// Functions reach the value through
     /// [`Call::session`]; it is dropped after the connection and its calls have
     /// ended. `allow` runs before every call, after the operation's own access
     /// was checked: it can narrow that access, never widen it. Calls run
@@ -230,7 +247,13 @@ pub(crate) fn upgrade(
     admission: ConnectionAdmission,
     socket: Arc<OperationSocket>,
 ) -> Response {
+    let place = match socket.sign_in.as_ref().map(SignIn::place) {
+        None => None,
+        Some(Some(place)) => Some(place),
+        Some(None) => return admission.refuse(Limit::Unidentified).into_response(),
+    };
     let limits = WireLimits {
+        sealed: place.is_some(),
         incoming: socket.policy.max_message_bytes + OVERSIZE_BYTES,
         write_buffer: WRITE_BUFFER_BYTES,
         patience: socket.policy.send_timeout,
@@ -240,7 +263,7 @@ pub(crate) fn upgrade(
         state,
         admission,
         limits,
-        move |wire, state, admission, task| run(wire, state, admission, task, socket),
+        move |wire, state, admission, task| run(wire, state, admission, task, socket, place),
     )
 }
 
@@ -248,9 +271,9 @@ pub(crate) fn upgrade(
 type Turn = Pin<Box<dyn Future<Output = OwnedMutexGuard<()>> + Send>>;
 
 /// What every call of one connection shares.
-struct Shared {
+pub(super) struct Shared {
     runtime: Arc<Runtime>,
-    envelope: Arc<dyn Envelope>,
+    pub(super) envelope: Arc<dyn Envelope>,
     memory: Arc<Memory>,
     reply_bytes: usize,
     long_bytes: usize,
@@ -259,6 +282,8 @@ struct Shared {
 /// Something written out, and what it is charged with beyond the base.
 struct Written {
     text: String,
+pub(super) struct Written {
+    pub(super) text: String,
     charge: Option<Charge>,
 }
 
@@ -277,6 +302,7 @@ impl Written {
 
 struct Finished {
     id: Arc<str>,
+    failed: bool,
     // `None`: not even an error could be written in the envelope.
     reply: Option<Written>,
     follow: Option<Subscribed>,
@@ -292,17 +318,54 @@ struct LongReply {
 
 async fn run(
     wire: Wire,
+    mut wire: Wire,
     state: AppState,
-    admission: ConnectionAdmission,
+    mut admission: ConnectionAdmission,
     task: CancellationToken,
     socket: Arc<OperationSocket>,
+    place: Option<OwnedSemaphorePermit>,
 ) -> Result<(), ConnectionError> {
-    let context = admission.context.clone();
-    context.check()?;
+    admission.context.check()?;
     let runtime = state
         .operations_runtime()
         .map_err(|_| ConnectionError::Application)?
         .clone();
+    let shared = |admission: &ConnectionAdmission| Shared {
+        runtime: runtime.clone(),
+        envelope: socket.envelope.clone(),
+        memory: admission.memory().clone(),
+        reply_bytes: socket.policy.max_message_bytes,
+        long_bytes: socket.long().1,
+    };
+    let mut first = None;
+    if let Some(sign_in) = &socket.sign_in {
+        let shared = shared(&admission);
+        let context = &admission.context;
+        let identified = tokio::select! {
+            biased;
+            _ = context.cancellation.cancelled() => Err(context.cancellation_error()),
+            _ = runtime.control.forced_waiter() => Err(ConnectionError::Cancelled),
+            // No work was accepted yet that a drain would have to wait for.
+            _ = admission.drain.cancelled() => Err(ConnectionError::Cancelled),
+            _ = task.cancelled() => Err(ConnectionError::Cancelled),
+            identified = Box::pin(sign_in.identify(&mut wire, &shared, &admission)) => identified,
+        };
+        match identified {
+            Ok((identified, message)) => {
+                admission = identified;
+                wire.unseal(admission.memory().clone());
+                first = Some(message);
+            }
+            Err(error) => {
+                context.fail(error);
+                let gone = error == ConnectionError::Closed;
+                close_socket(&mut wire, Some(error), gone, socket.policy.send_timeout).await;
+                return Err(error);
+            }
+        }
+    }
+    drop(place);
+    let context = admission.context.clone();
     let (session, rule) = match &socket.session {
         Some((open, rule)) => {
             let session = catch_unwind(AssertUnwindSafe(|| open(&context)))
@@ -323,13 +386,11 @@ async fn run(
     origin.session = session;
     origin.connection = Some(context.clone());
     let mut driver = Driver {
-        shared: Arc::new(Shared {
-            runtime: runtime.clone(),
-            envelope: socket.envelope.clone(),
             memory: admission.memory().clone(),
-            reply_bytes: socket.policy.max_message_bytes,
             long_bytes: socket.long().1,
-        }),
+        shared: Arc::new(shared(&admission)),
+        signed_in: None,
+        opening: None,
         origin,
         rule,
         wire,
@@ -364,11 +425,21 @@ async fn run(
         task,
         admission,
     };
+    let mut started = Ok(());
+    if let Some(First { text, charge }) = first {
+        started = driver.receive(text, charge);
+        driver.signed_in = socket.sign_in.as_ref().map(|it| it.operation().clone());
+        driver.opening = Some(Opening::Running);
+        if driver.running.is_empty() {
+            driver.opened(true);
+        }
+    }
     let result = {
         let timer = tokio::time::sleep_until(now);
         tokio::pin!(timer);
         tokio::select! {
             biased;
+            error = std::future::ready(started), if started.is_err() => error,
             _ = context.cancellation.cancelled() => Err(context.cancellation_error()),
             _ = runtime.control.forced_waiter() => Err(ConnectionError::Cancelled),
             result = std::future::poll_fn(|cx| driver.poll(cx, timer.as_mut())) => result,
@@ -442,8 +513,19 @@ impl Shares {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Opening {
+    Running,
+    /// Its reply leaves, then the connection ends.
+    Failed,
+}
+
 struct Driver {
     shared: Arc<Shared>,
+    /// The operation of [`SignIn`], once it was called.
+    signed_in: Option<Arc<str>>,
+    /// Until that call has succeeded nothing further is read.
+    opening: Option<Opening>,
     origin: CallOrigin,
     rule: Option<Rule>,
     wire: Wire,
@@ -521,7 +603,10 @@ impl Driver {
             self.waited = false;
             self.flush(cx)?;
             if self.ending != Ending::Open && self.is_settled() {
-                return Poll::Ready(Err(ConnectionError::Cancelled));
+                return Poll::Ready(Err(match self.opening {
+                    Some(Opening::Failed) => ConnectionError::Unauthorized,
+                    _ => ConnectionError::Cancelled,
+                }));
             }
             let now = Instant::now();
             let next = self.next_deadline(now)?;
@@ -539,12 +624,7 @@ impl Driver {
         {
             let task = self.task.clone();
             if task.is_cancelled() {
-                let grace = self
-                    .admission
-                    .policy
-                    .send_timeout
-                    .min(Duration::from_secs(1));
-                self.ending = Ending::Flushing(Instant::now() + grace);
+                self.ending = self.flushing();
             } else {
                 self.ending = Ending::Draining;
                 self.stop = Box::pin(async move { task.cancelled().await });
@@ -604,6 +684,8 @@ impl Driver {
         }
         if receiving {
             // The pong is behind that message.
+        if receiving || self.opening.is_some() {
+            // The pong is behind that message, or not read yet.
             self.pong_due = self.pong_due.map(|_| now + policy.heartbeat_timeout);
         }
         let mut next = self.admission.context.deadline;
@@ -764,6 +846,9 @@ impl Driver {
             // Every panic of a function is a reply already. This is one in the
             // envelope or an abort: the client would wait for ever.
             let finished = finished.map_err(|_| ConnectionError::Application)?;
+            if self.opening == Some(Opening::Running) {
+                self.opened(finished.failed);
+            }
             match finished.reply {
                 None => return Err(ConnectionError::Application),
                 Some(reply) if reply.text.len() > PART_BYTES => self.long.push_back(LongReply {
@@ -814,6 +899,18 @@ impl Driver {
         }
     }
 
+    fn opened(&mut self, failed: bool) {
+        self.opening = failed.then_some(Opening::Failed);
+        if failed && !matches!(self.ending, Ending::Flushing(_)) {
+            self.ending = self.flushing();
+        }
+    }
+
+    fn flushing(&self) -> Ending {
+        let patience = self.admission.policy.send_timeout;
+        Ending::Flushing(Instant::now() + patience.min(Duration::from_secs(1)))
+    }
+
     // Only application messages count as activity: the server's own pings must
     // not keep an idle connection open for ever.
     fn sent(&mut self, text: Utf8Bytes) -> Message {
@@ -829,7 +926,7 @@ impl Driver {
     fn read_some(&mut self, cx: &mut Context<'_>) -> Result<bool, ConnectionError> {
         let mut read = false;
         for _ in 0..TURN {
-            if self.refusals.len() >= MAX_REFUSALS {
+            if self.refusals.len() >= MAX_REFUSALS || self.opening.is_some() {
                 break;
             }
             let Poll::Ready(message) = self.wire.poll_message(cx) else {
@@ -942,6 +1039,14 @@ impl Driver {
         let operation = runtime
             .find(name)
             .map_err(|error| runtime.refuse(bounded_name(name), None, principal, error))?;
+        if self.signed_in.as_deref() == Some(operation.name()) {
+            let error = ApiError::new(
+                StatusCode::CONFLICT,
+                "already_signed_in",
+                "Who is calling is fixed for a connection; open a new one.",
+            );
+            return Err(runtime.refuse(name, Some(operation), principal, error));
+        }
         let admitted = operation
             .authorize(principal)
             .and_then(|()| match (&self.rule, &self.origin.session) {
@@ -1058,16 +1163,11 @@ impl Driver {
     fn notice(&mut self, error: ApiError) -> Result<(), ConnectionError> {
         let error = self.shared.runtime.present(error);
         let mut frame = self.shared.frame();
-        let envelope = &self.shared.envelope;
-        let written = catch_unwind(AssertUnwindSafe(|| envelope.notice(&error, &mut frame)));
-        match written {
-            Ok(Ok(())) => {
-                self.refusals
                     .push_back(Written::new(frame).ok_or(ConnectionError::Application)?);
-                Ok(())
-            }
-            _ => Err(ConnectionError::Application),
-        }
+        let written = self.shared.notice(&error);
+        self.refusals
+            .push_back(written.ok_or(ConnectionError::Application)?);
+        Ok(())
     }
 }
 
@@ -1141,9 +1241,28 @@ impl Shared {
         Frame::buffer(Buffer::charged(growth, SMALL_BYTES.min(self.reply_bytes)))
     }
 
+    pub(super) fn is_id(&self, id: &str) -> bool {
+        id.len() <= MAX_ID_BYTES
+    }
+
+    /// A call of nobody that was refused.
+    pub(super) fn refuse(&self, name: &str, error: ApiError) -> ApiError {
+        let operation = self.runtime.find(name).ok().map(|operation| &**operation);
+        self.runtime.refuse(name, operation, None, error)
+    }
+
+    pub(super) fn notice(&self, error: &ApiError) -> Option<Written> {
+        let mut frame = self.frame();
+        match catch_unwind(AssertUnwindSafe(|| self.envelope.notice(error, &mut frame))) {
+            Ok(Ok(())) => Written::new(frame),
+            _ => None,
+        }
+    }
+
     /// The error reply, or the plain internal error when that one cannot be
     /// written. `None` when the envelope can write neither.
     fn error(&self, id: &str, name: &str, error: &ApiError) -> Option<Written> {
+    pub(super) fn error(&self, id: &str, name: &str, error: &ApiError) -> Option<Written> {
         let write = |error: &ApiError| {
             catch_unwind(AssertUnwindSafe(|| {
                 let mut frame = self.frame();
@@ -1224,6 +1343,7 @@ async fn execute(
         let error = result.as_ref().err();
         watch.report(outcome(error), error);
     }
+    let failed = result.is_err();
     let (reply, follow) = match result {
         Ok((frame, follow)) => (Written::new(frame), follow),
         Err(error) => {
@@ -1233,4 +1353,10 @@ async fn execute(
     };
     drop(lease);
     Finished { id, reply, follow }
+    Finished {
+        id,
+        failed,
+        reply,
+        follow,
+    }
 }

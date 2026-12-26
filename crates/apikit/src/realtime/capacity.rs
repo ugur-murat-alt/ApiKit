@@ -14,7 +14,7 @@ use apikit_core::{
 use std::{
     collections::HashMap,
     sync::{
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, Mutex, OnceLock,
     },
     time::Instant,
@@ -180,16 +180,22 @@ pub(crate) enum Limit {
     Tenants,
     TenantMemory,
     Memory,
+    #[cfg_attr(
+        not(all(feature = "websocket", feature = "operations")),
+        allow(dead_code)
+    )]
+    Unidentified,
 }
 
 impl Limit {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::RouteConnections,
         Self::Connections,
         Self::TenantConnections,
         Self::Tenants,
         Self::TenantMemory,
         Self::Memory,
+        Self::Unidentified,
     ];
 
     const fn name(self) -> &'static str {
@@ -200,6 +206,7 @@ impl Limit {
             Self::Tenants => "tenants",
             Self::TenantMemory => "tenant_memory",
             Self::Memory => "memory",
+            Self::Unidentified => "unidentified_connections",
         }
     }
 
@@ -212,6 +219,7 @@ impl Limit {
             Self::Tenants => "RealtimeCapacity::max_active_tenants",
             Self::TenantMemory => "RealtimeCapacity::max_buffered_bytes_per_tenant",
             Self::Memory => "RealtimeCapacity::max_buffered_bytes",
+            Self::Unidentified => "SignIn::waiting",
         }
     }
 }
@@ -284,17 +292,17 @@ impl ConnectionCapacity {
         &self,
         metrics: &Metrics,
     ) -> Result<(), apikit_core::metrics::MetricsError> {
-        let [a, b, c, d, e, f] = Limit::ALL.map(|limit| {
+        let [a, b, c, d, e, f, g] = Limit::ALL.map(|limit| {
             metrics.operation(
                 OperationKind::Inbound,
                 &format!("rt.limit {}", limit.name()),
             )
         });
-        let _ = self.reached.metrics.set([a?, b?, c?, d?, e?, f?]);
+        let _ = self.reached.metrics.set([a?, b?, c?, d?, e?, f?, g?]);
         Ok(())
     }
 
-    pub(super) fn note(&self, limit: Limit) {
+    pub(crate) fn note(&self, limit: Limit) {
         let connections = self.lock().connections;
         self.reached.note(limit, connections);
     }
@@ -316,21 +324,82 @@ impl ConnectionCapacity {
         share: &Share,
     ) -> Result<Arc<Memory>, Limit> {
         let base = share.base;
-        let tenant = principal.and_then(|principal| {
-            principal
-                .tenant()
-                .map(|tenant| (principal.issuer().clone(), tenant.clone()))
-        });
+        let base = share.base;
+        let tenant = tenant_of(principal);
         let mut ledger = self.lock();
         if ledger.connections >= self.limits.max_connections {
             return Err(Limit::Connections);
         }
-        let memory = match ledger.tenants.get(&tenant) {
+        let memory = self.room(&ledger, &tenant, base, 0)?;
+        if !take(&self.memory, base) {
+            memory.add_permits(base);
+            return Err(Limit::Memory);
+        }
+        ledger.connections += 1;
+        ledger.join(&tenant, &memory);
+        drop(ledger);
+        Ok(self.memory_of(share, memory, tenant))
+    }
+
+    /// Count an admitted connection for the tenant of its caller, once that is
+    /// known. `old` is no longer counted; what it still holds stays charged
+    /// where it was until it is given back.
+    #[cfg(all(feature = "websocket", feature = "operations"))]
+    pub(super) fn identify(
+        self: &Arc<Self>,
+        old: &Arc<Memory>,
+        principal: &PrincipalContext,
+    ) -> Result<Arc<Memory>, Limit> {
+        let tenant = tenant_of(Some(principal));
+        if tenant == old.key {
+            return Ok(old.clone());
+        }
+        let mut ledger = self.lock();
+        // The place of a tenant that is left behind empty is free.
+        let leaves = ledger
+            .tenants
+            .get(&old.key)
+            .is_some_and(|usage| usage.connections == 1);
+        let memory = self.room(&ledger, &tenant, old.share.base, leaves.into())?;
+        ledger.join(&tenant, &memory);
+        old.tenant.add_permits(old.share.base);
+        ledger.leave(&old.key);
+        old.counted.store(false, Ordering::Relaxed);
+        drop(ledger);
+        Ok(self.memory_of(&old.share, memory, tenant))
+    }
+
+    fn memory_of(
+        self: &Arc<Self>,
+        share: &Share,
+        tenant: Arc<Semaphore>,
+        key: Tenant,
+    ) -> Arc<Memory> {
+        Arc::new(Memory {
+            ordinary: Semaphore::new(share.ordinary),
+            long: Semaphore::new(share.long),
+            tenant,
+            capacity: self.clone(),
+            share: *share,
+            key,
+            counted: AtomicBool::new(true),
+        })
+    }
+
+    /// Takes `base` from the tenant when it may have another connection.
+    fn room(
+        &self,
+        ledger: &Ledger,
+        tenant: &Tenant,
+        base: usize,
+        leaving: usize,
+    ) -> Result<Arc<Semaphore>, Limit> {
+        let memory = match ledger.tenants.get(tenant) {
             Some(usage) if usage.connections >= self.limits.max_connections_per_tenant => {
                 return Err(Limit::TenantConnections)
             }
             Some(usage) => usage.memory.clone(),
-            None if ledger.tenants.len() >= self.limits.max_active_tenants => {
+            None if ledger.tenants.len() - leaving >= self.limits.max_active_tenants => {
                 return Err(Limit::Tenants)
             }
             None => Arc::new(Semaphore::new(self.limits.max_buffered_bytes_per_tenant)),
@@ -338,28 +407,35 @@ impl ConnectionCapacity {
         if !take(&memory, base) {
             return Err(Limit::TenantMemory);
         }
-        if !take(&self.memory, base) {
-            memory.add_permits(base);
-            return Err(Limit::Memory);
-        }
-        ledger.connections += 1;
-        ledger
-            .tenants
+        Ok(memory)
+    }
+}
+
+fn tenant_of(principal: Option<&PrincipalContext>) -> Tenant {
+    let principal = principal?;
+    let tenant = principal.tenant()?;
+    Some((principal.issuer().clone(), tenant.clone()))
+}
+
+impl Ledger {
+    fn join(&mut self, tenant: &Tenant, memory: &Arc<Semaphore>) {
+        self.tenants
             .entry(tenant.clone())
             .or_insert_with(|| Usage {
                 connections: 0,
                 memory: memory.clone(),
             })
             .connections += 1;
-        drop(ledger);
-        Ok(Arc::new(Memory {
             ordinary: Semaphore::new(share.ordinary),
             long: Semaphore::new(share.long),
-            tenant: memory,
-            capacity: self.clone(),
-            base,
-            key: tenant,
-        }))
+    }
+
+    fn leave(&mut self, tenant: &Tenant) {
+        let usage = self.tenants.get_mut(tenant).expect("a counted tenant");
+        usage.connections -= 1;
+        if usage.connections == 0 {
+            self.tenants.remove(tenant);
+        }
     }
 }
 
@@ -384,28 +460,22 @@ pub(crate) struct Memory {
     long: Semaphore,
     tenant: Arc<Semaphore>,
     capacity: Arc<ConnectionCapacity>,
-    base: usize,
+    share: Share,
     key: Tenant,
+    /// Not any more once the connection was counted for another tenant.
+    counted: AtomicBool,
 }
 
 impl Drop for Memory {
     fn drop(&mut self) {
-        self.tenant.add_permits(self.base);
-        self.capacity.memory.add_permits(self.base);
+        if !*self.counted.get_mut() {
+            return;
+        }
+        self.tenant.add_permits(self.share.base);
+        self.capacity.memory.add_permits(self.share.base);
         let mut ledger = self.capacity.lock();
         ledger.connections -= 1;
-        let usage = ledger
-            .tenants
-            .get_mut(&self.key)
-            .expect("owned tenant capacity");
-        usage.connections -= 1;
-        if usage.connections == 0 {
-            debug_assert_eq!(
-                usage.memory.available_permits(),
-                self.capacity.limits.max_buffered_bytes_per_tenant
-            );
-            ledger.tenants.remove(&self.key);
-        }
+        ledger.leave(&self.key);
     }
 }
 
@@ -498,6 +568,11 @@ impl Memory {
             own: 0,
             pooled: 0,
         }
+    }
+
+    #[cfg(all(feature = "websocket", feature = "operations"))]
+    pub(super) fn capacity(&self) -> &Arc<ConnectionCapacity> {
+        &self.capacity
     }
 
     fn pools(&self) -> [(&Semaphore, Limit); 2] {

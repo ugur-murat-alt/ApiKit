@@ -97,7 +97,7 @@ where
                         context: admission.context.clone(),
                         policy: admission.policy.clone(),
                         activity: activity.clone(),
-                        memory: Arc::downgrade(&admission.lease.memory),
+                        memory: Arc::downgrade(&admission.memory),
                         encode: encode_json::<O>,
                         encoded_size: |_| None,
                         wire: text,

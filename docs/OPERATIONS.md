@@ -91,6 +91,52 @@ operation. Without `in_order` nothing is added to a call.
 
 A server with existing clients keeps its format by implementing `Envelope`.
 
+## Sign in with the first message
+
+A browser cannot send headers with a WebSocket. It can send its credential as
+the first call instead:
+
+```rust
+.operation_socket(
+    Endpoint::new(HttpMethod::Get, "/browser", Access::Public, 101),
+    OperationSocket::new(ConnectionPolicy {
+        allowed_origins: vec!["https://auction.example".into()],
+        ..ConnectionPolicy::default()
+    })
+    .sign_in(SignIn::new("session.open", |input: Key| input.key)),
+)
+```
+
+```ts
+const auction = await OperationClient.connect("wss://auction.example/browser");
+auction.call("session.open", { key });       // need not be awaited
+const lots = await auction.call("lots.list"); // runs after it, as that caller
+```
+
+- `session.open` is an ordinary operation. The credential in its input goes to
+  the application's `Authenticator` as the header its `SecurityScheme` names, so
+  verification has one owner. Headers and cookies of the handshake are ignored.
+- Nothing runs before the operation has succeeded. There is one attempt: any
+  other first message, a wrong credential or a failure of the operation gets its
+  error and the connection ends. Close code 1013 means try again later with the
+  same credential, 1008 means it was not accepted.
+- `within` (5 s) bounds the wait for the message and its verification together.
+  The first message has at most 16 KiB. `waiting` bounds the connections of the
+  route without a verified caller, a quarter of `max_connections` unless set.
+  Limits per client address belong in the proxy.
+- From then on the connection counts for the caller's tenant and ends with the
+  credential. The caller of a connection never changes; a second `session.open`
+  is refused with `already_signed_in`.
+- `check` refuses what cannot work: a protected handshake, a cookie scheme, an
+  application `Authorizer`, an HTTP route on the operation. A per-principal
+  request rate does not count the handshake, which has no principal yet.
+- The operation sees the credential in its input. It must not return, log or
+  store it.
+
+`--local` prefers a socket without `sign_in`. When there is none, a case calls
+the operation in `before`. A second socket needs a case of its own: an exchange
+of messages, as in the [auction](../examples/auction/src/lib.rs).
+
 ## Test by name
 
 ```sh
@@ -152,8 +198,8 @@ const lot = await auction.call("lots.bid", { lot: "clock", amount: 1500 });
 `AbortSignal` cancels a call on the server. `--types-only` leaves the client
 out, for an application that has its own. The client does not reconnect: only
 the application knows which calls may be repeated. Browsers cannot set headers
-on a WebSocket, so authenticate them with a cookie, or pass an open socket to
-the constructor.
+on a WebSocket: authenticate them with a cookie or with
+[the first message](#sign-in-with-the-first-message).
 
 Integers are `number`; values above 2^53 lose precision in JavaScript, so send
 such identifiers as strings.

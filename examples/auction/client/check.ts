@@ -102,6 +102,18 @@ await reader.cancel();
 watcher.close();
 bidder.close();
 
+// A page cannot send the key as a header. It says it in its first message, and
+// need not wait for the answer.
+const page = await OperationClient.connect(`${base.replace("http", "ws")}/browser`);
+const name = page.call("session.open", { key: process.env.AUCTION_KEY! });
+const lots = page.call("lots.list");
+assert.equal(await name, "example-bidder");
+assert.equal((await lots)[0]?.price, next);
+page.close();
+const stranger = await OperationClient.connect(`${base.replace("http", "ws")}/browser`);
+assert.equal((await code(stranger.call("lots.list"))).status, 401);
+await stranger.closed;
+
 // Wrong names and inputs do not compile.
 // @ts-expect-error a live operation is followed, not called
 void (() => auction.call("lots.follow"));

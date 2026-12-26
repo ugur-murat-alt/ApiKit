@@ -12,7 +12,7 @@ use apikit_rs::{
     core::{metrics::OperationOutcome, CancellationToken, OperationContext},
     operations::{
         Call, Envelope, Frame, FrameError, Incoming, JsonEnvelope, Operation, OperationSocket,
-        Operations, RawJson, Reply,
+        Operations, RawJson, Reply, SignIn,
     },
     prelude::*,
     realtime::ConnectionPolicy,
@@ -113,6 +113,20 @@ impl Server {
             }
             Err(error) => panic!("{error}"),
         }
+    }
+
+    /// A place is free only once the last connection has ended completely.
+    async fn connect_when_free(&self) -> Client {
+        within(async {
+            loop {
+                match self.connect_as(None).await {
+                    Ok(client) => return client,
+                    Err(status) => assert_eq!(status, 503),
+                }
+                sleep(ms(5)).await;
+            }
+        })
+        .await
     }
 
     async fn stop(self) -> Result<(), AppError> {
@@ -1083,6 +1097,332 @@ impl Authenticator for Header {
             None,
         )
         .map_err(|_| AuthenticationError::InvalidCredentials)
+    }
+}
+
+#[derive(Deserialize, ApiModel, JsonSchema)]
+#[schemars(crate = "apikit_rs::schemars")]
+struct Open {
+    user: String,
+    /// How long the operation itself takes.
+    #[serde(default)]
+    takes: u64,
+    #[serde(default)]
+    fails: bool,
+}
+
+/// Counts verifications and takes its time.
+struct Slow {
+    asked: Arc<AtomicUsize>,
+    takes: Duration,
+}
+
+#[async_trait::async_trait]
+impl Authenticator for Slow {
+    fn security_scheme(&self) -> SecurityScheme {
+        Header.security_scheme()
+    }
+    async fn authenticate(
+        &self,
+        headers: &HeaderMap,
+        context: &OperationContext,
+    ) -> Result<PrincipalContext, AuthenticationError> {
+        self.asked.fetch_add(1, Ordering::SeqCst);
+        assert_eq!(headers.len(), 1, "nothing of the handshake is mixed in");
+        assert!(headers["x-user"].is_sensitive());
+        sleep(self.takes).await;
+        match headers["x-user"].to_str() {
+            Ok("stranger") => Err(AuthenticationError::InvalidCredentials),
+            Ok("broken") => panic!("a failing verifier"),
+            Ok("outage") => Err(AuthenticationError::Unavailable),
+            _ => Header.authenticate(headers, context).await,
+        }
+    }
+}
+
+struct SignedIn {
+    server: Server,
+    /// Every call that ran.
+    ran: Arc<AtomicUsize>,
+    asked: Arc<AtomicUsize>,
+}
+
+async fn signed_in(takes: Duration, sign_in: impl FnOnce(SignIn) -> SignIn) -> SignedIn {
+    let (ran, asked) = (Arc::<AtomicUsize>::default(), Arc::<AtomicUsize>::default());
+    let (opened, called) = (ran.clone(), ran.clone());
+    let api = Api::new("sign-in")
+        .authenticator(Slow {
+            asked: asked.clone(),
+            takes,
+        })
+        .operations(
+            Operations::new()
+                .add(
+                    Operation::new("open", Access::Authenticated),
+                    move |call: Call, open: Open| {
+                        let opened = opened.clone();
+                        async move {
+                            sleep(ms(open.takes)).await;
+                            if open.fails {
+                                return Err(ApiError::invalid("an old client"));
+                            }
+                            opened.fetch_add(1, Ordering::SeqCst);
+                            Ok(call.principal().unwrap().subject().as_str().to_owned())
+                        }
+                    },
+                )
+                .add(public("free"), move |call: Call, input: Value| {
+                    called.fetch_add(1, Ordering::SeqCst);
+                    let known = call.principal().is_some();
+                    std::future::ready(Ok(json!([input, known])))
+                }),
+        )
+        .operation_socket(
+            endpoint(Access::Public),
+            socket().sign_in(sign_in(SignIn::new("open", |open: Open| open.user))),
+        );
+    SignedIn {
+        server: Server::start(api).await,
+        ran,
+        asked,
+    }
+}
+
+#[tokio::test]
+async fn nothing_runs_before_the_first_message_proves_who_is_calling() {
+    let SignedIn { server, ran, asked } = signed_in(ms(50), |sign_in| sign_in).await;
+    // The handshake's own header proves nothing here.
+    let mut client = server.connect_as(Some("ada")).await.unwrap();
+    client.call(1, "free", json!(1)).await;
+    let refused = client.next().await;
+    assert_eq!(
+        (&refused["id"], &refused["error"]["code"]),
+        (&json!(1), &json!("authentication_required"))
+    );
+    assert_eq!(client.close_code().await, Some(CloseCode::Policy));
+    assert_eq!(asked.load(Ordering::SeqCst), 0);
+    for message in ["not json", r#"{"id":1,"op":"open","input":7}"#] {
+        let mut client = server.connect().await;
+        client.send_text(message.into()).await;
+        assert!(client.next().await["error"]["code"].is_string());
+        assert_eq!(client.close_code().await, Some(CloseCode::Policy));
+    }
+    assert_eq!(asked.load(Ordering::SeqCst), 0);
+    for (user, status, close) in [
+        ("stranger", 401, CloseCode::Policy),
+        ("broken", 500, CloseCode::Error),
+        ("outage", 503, CloseCode::Again),
+        ("", 401, CloseCode::Policy),
+        ("a\nb", 401, CloseCode::Policy),
+    ] {
+        let mut client = server.connect().await;
+        client.call(1, "open", json!({"user": user})).await;
+        client.call(2, "free", json!(2)).await;
+        let refused = client.next().await;
+        assert_eq!(
+            (&refused["id"], &refused["error"]["status"]),
+            (&json!(1), &json!(status))
+        );
+        assert_eq!(client.close_code().await, Some(close));
+    }
+    // A caller the operation itself turns away gets no further either.
+    let mut client = server.connect().await;
+    let input = json!({"user": "ada", "takes": 30, "fails": true});
+    client.call(1, "open", input).await;
+    client.call(2, "free", json!(2)).await;
+    assert_eq!(client.next().await["error"]["detail"], "an old client");
+    assert_eq!(client.close_code().await, Some(CloseCode::Policy));
+    assert_eq!(ran.load(Ordering::SeqCst), 0);
+
+    // The calls sent right behind it wait, and then run as that user. A large
+    // one waits too.
+    let mut client = server.connect().await;
+    let large = "x".repeat(40_000);
+    let input = json!({"user": "ada", "takes": 60});
+    client.call(1, "open", input).await;
+    client.call(2, "free", json!(large)).await;
+    client.call(3, "free", json!(3)).await;
+    assert_eq!(client.next().await, json!({"id": 1, "result": "ada"}));
+    let mut replies = HashMap::new();
+    for _ in 0..2 {
+        let reply = client.next().await;
+        replies.insert(reply["id"].as_u64().unwrap(), reply["result"].clone());
+    }
+    assert_eq!(replies[&2], json!([large, true]));
+    assert_eq!(replies[&3], json!([3, true]));
+    // Who it is never changes on an open connection.
+    assert_eq!(
+        client.ask("open", json!({"user": "eve"})).await["error"]["code"],
+        "already_signed_in"
+    );
+    assert_eq!(
+        client.ask("free", json!(4)).await["result"],
+        json!([4, true])
+    );
+    drop(client);
+    server.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn waiting_for_an_identity_is_bounded_in_time_size_and_number() {
+    let limits = |sign_in: SignIn| sign_in.within(ms(200)).waiting(2);
+    let SignedIn { server, ran, asked } = signed_in(ms(0), limits).await;
+    // One says nothing, one too much.
+    let started = Instant::now();
+    let mut silent = server.connect().await;
+    let mut large = server.connect().await;
+    assert_eq!(server.connect_as(None).await.err(), Some(503));
+    large
+        .call(1, "open", json!({"user": "x".repeat(40_000)}))
+        .await;
+    assert_eq!(large.close_code().await, Some(CloseCode::Size));
+    assert!(started.elapsed() < ms(200), "it need not wait for the end");
+    assert_eq!(silent.close_code().await, Some(CloseCode::Policy));
+    assert!(started.elapsed() < ms(2000));
+    assert_eq!(asked.load(Ordering::SeqCst), 0);
+    // Their places are free again, and whoever signed in needs none.
+    let mut known = Vec::new();
+    for _ in 0..4 {
+        let mut client = server.connect_when_free().await;
+        assert_eq!(
+            client.ask("open", json!({"user": "ada"})).await["result"],
+            "ada"
+        );
+        known.push(client);
+    }
+    let pinging = server.connect_when_free().await;
+    let mut pinging = pinging.socket;
+    let ended = within(async {
+        loop {
+            if pinging.send(Message::Ping(vec![1].into())).await.is_err() {
+                return;
+            }
+            sleep(ms(5)).await;
+        }
+    });
+    ended.await;
+    // The time signing in may take says nothing about the connection.
+    sleep(ms(250)).await;
+    for client in &mut known {
+        assert_eq!(
+            client.ask("free", json!(1)).await["result"],
+            json!([1, true])
+        );
+    }
+    drop(known);
+    server.stop().await.unwrap();
+    assert_eq!(ran.load(Ordering::SeqCst), 8);
+
+    // A slow verifier ends with the same deadline, and a shutdown waits for
+    // neither.
+    let SignedIn { server, asked, .. } = signed_in(ms(60_000), limits).await;
+    let mut client = server.connect().await;
+    client.call(1, "open", json!({"user": "ada"})).await;
+    assert_eq!(
+        client.next().await["error"]["code"],
+        "authentication_deadline_exceeded"
+    );
+    assert_eq!(client.close_code().await, Some(CloseCode::Again));
+    let _waiting = server.connect_when_free().await;
+    let mut verified = server.connect_when_free().await;
+    verified.call(1, "open", json!({"user": "ada"})).await;
+    reaches(&asked, 2).await;
+    let started = Instant::now();
+    server.stop().await.unwrap();
+    assert!(started.elapsed() < ms(2000));
+}
+
+#[tokio::test]
+async fn a_credential_that_is_not_taken_is_not_repeated_to_anyone() {
+    const SECRET: &str = "secret-3f9a";
+    let seen = Arc::<Mutex<Vec<String>>>::default();
+    let log = seen.clone();
+    let operations = Operations::new()
+        .add(
+            Operation::new("open", Access::Authenticated),
+            |_, _: Open| async { Ok(()) },
+        )
+        .observe(move |event| {
+            let source = event
+                .error()
+                .map(|error| format!("{error:?} {:?}", error.source()));
+            log.lock()
+                .unwrap()
+                .push(format!("{} {source:?}", event.name()));
+        });
+    let api = Api::new("sign-in")
+        .authenticator(Header)
+        .operations(operations)
+        .operation_socket(
+            endpoint(Access::Public),
+            socket().sign_in(SignIn::new("open", |open: Open| open.user)),
+        );
+    let server = Server::start(api).await;
+    for input in [
+        json!(SECRET),
+        json!({"user": [SECRET]}),
+        json!({"user": "ada", "takes": SECRET}),
+        json!({"user": format!("{SECRET}\n")}),
+    ] {
+        let mut client = server.connect().await;
+        client.call(1, "open", input).await;
+        let reply = client.next().await;
+        assert!(reply["error"]["code"].is_string(), "{reply}");
+        assert!(!reply.to_string().contains(SECRET), "{reply}");
+        assert_eq!(client.close_code().await, Some(CloseCode::Policy));
+    }
+    server.stop().await.unwrap();
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 4, "a failed attempt is seen");
+    assert!(!seen.concat().contains(SECRET), "{seen:?}");
+}
+
+#[tokio::test]
+async fn a_sign_in_that_cannot_work_is_found_before_serving() {
+    let operations = || Operations::new().add(public("open"), echo);
+    let sign_in = || socket().sign_in(SignIn::new("open", |open: Open| open.user));
+    let api = |access, socket| {
+        Api::new("sign-in")
+            .authenticator(Header)
+            .operations(operations())
+            .operation_socket(endpoint(access), socket)
+    };
+    api(Access::Public, sign_in()).check().unwrap();
+    for (api, reason) in [
+        (api(Access::Authenticated, sign_in()), "Access::Public"),
+        (
+            api(
+                Access::Public,
+                socket().sign_in(SignIn::new("other", |open: Open| open.user)),
+            ),
+            "other",
+        ),
+        (
+            api(
+                Access::Public,
+                socket().sign_in(SignIn::new("open", |open: Open| open.user).within(ms(0))),
+            ),
+            "sign_in",
+        ),
+        (
+            Api::new("sign-in")
+                .operations(operations())
+                .operation_socket(endpoint(Access::Public), sign_in()),
+            "authenticator",
+        ),
+        (
+            Api::new("sign-in")
+                .authenticator(Header)
+                .operations(Operations::new().add(
+                    public("open").http(HttpMethod::Post, "/open", 200),
+                    |_, open: Open| async move { Ok(open.takes) },
+                ))
+                .operation_socket(endpoint(Access::Public), sign_in()),
+            "HTTP route",
+        ),
+    ] {
+        let error = api.check().unwrap_err().to_string();
+        assert!(error.contains(reason), "{error}");
     }
 }
 

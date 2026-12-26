@@ -7,11 +7,16 @@
     feature = "byte-streams"
 ))]
 use apikit_rs::{
-    core::{metrics::Metrics, CancellationToken},
-    operations::{Call, Operation, OperationSocket, Operations},
+    auth::{
+        bearer_token, AuthenticationError, AuthenticationMethod, IssuerId, PrincipalContext,
+        PrincipalId, SubjectId,
+    },
+    axum::http::HeaderMap,
+    core::{metrics::Metrics, CancellationToken, OperationContext},
+    operations::{Call, Operation, OperationSocket, Operations, SignIn},
     prelude::*,
     realtime::{ConnectionPolicy, RealtimeCapacity},
-    AppError,
+    AppError, TenantId,
 };
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
@@ -339,6 +344,107 @@ async fn memory_that_stays_in_use_ends_the_waiting_connection_with_try_again() {
     })
     .await;
     client.close(None).await.unwrap();
+    server.stop().await;
+}
+
+/// A token is a tenant and padding.
+struct Tenants;
+
+#[async_trait::async_trait]
+impl Authenticator for Tenants {
+    fn security_scheme(&self) -> SecurityScheme {
+        SecurityScheme::Bearer
+    }
+    async fn authenticate(
+        &self,
+        headers: &HeaderMap,
+        _: &OperationContext,
+    ) -> Result<PrincipalContext, AuthenticationError> {
+        let (tenant, _) = bearer_token(headers)?.split_once('.').unwrap();
+        PrincipalContext::from_verified(
+            PrincipalId::new(
+                IssuerId::new("tests").unwrap(),
+                SubjectId::new("someone").unwrap(),
+            ),
+            Some(TenantId::new(tenant).unwrap()),
+            [],
+            [],
+            AuthenticationMethod::Custom,
+            None,
+        )
+        .map_err(|_| AuthenticationError::InvalidCredentials)
+    }
+}
+
+#[tokio::test]
+async fn a_caller_who_signs_in_counts_for_their_own_tenant() {
+    let operations = Operations::new()
+        .add(Operation::new("open", Access::Authenticated), length)
+        .add(Operation::new("length", Access::Public), length);
+    let policy = ConnectionPolicy {
+        max_message_bytes: MIB,
+        ..ConnectionPolicy::default()
+    };
+    let api = Api::new("tenants")
+        .authenticator(Tenants)
+        .operations(operations)
+        .operation_socket(
+            endpoint("/socket", 101),
+            OperationSocket::new(policy).sign_in(SignIn::new("open", |token: String| token)),
+        )
+        .realtime_capacity(RealtimeCapacity {
+            max_connections_per_tenant: 2,
+            max_active_tenants: 2,
+            ..RealtimeCapacity::default()
+        });
+    let server = Server::start(api).await;
+    // The token is long enough to be charged, and more is right behind it.
+    let sign_in = |tenant: &str| json!(format!("{tenant}.{}", "p".repeat(4000)));
+    let (first, second) = (sign_in("a"), sign_in("b"));
+    let open = async |token: &Value| {
+        let mut client = within(async {
+            loop {
+                match server.connect().await {
+                    Ok(client) => return client,
+                    Err(status) => assert_eq!(status, 503),
+                }
+                sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await;
+        call(&mut client, 1, "open", token.clone()).await;
+        call(&mut client, 2, "length", json!("x".repeat(MIB / 2))).await;
+        let reply = next(&mut client).await;
+        if reply.get("error").is_none() {
+            assert_eq!(next(&mut client).await["result"], MIB / 2);
+        }
+        (client, reply)
+    };
+    for _ in 0..3 {
+        let (one, reply) = open(&first).await;
+        assert_eq!(reply["result"], 4002, "{reply}");
+        // More strangers in turn than may be connected at once: whoever signed
+        // in is no longer counted as one.
+        let (two, reply) = open(&first).await;
+        assert_eq!(reply["result"], 4002, "{reply}");
+        let (_, reply) = open(&first).await;
+        assert_eq!(reply["error"]["code"], "realtime_capacity");
+        let (other, reply) = open(&second).await;
+        assert_eq!(reply["result"], 4002, "the place of the strangers is free");
+        drop((one, two, other));
+        // Everything is given back, to whom it was taken from.
+        within(async {
+            loop {
+                let (_client, reply) = open(&first).await;
+                if reply.get("error").is_none() {
+                    return;
+                }
+            }
+        })
+        .await;
+    }
+    assert!(server.reached("tenant_connections") > 0);
+    assert_eq!(server.reached("memory"), 0);
     server.stop().await;
 }
 

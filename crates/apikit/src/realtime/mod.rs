@@ -22,7 +22,7 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 
 mod capacity;
-use capacity::Limit;
+pub(crate) use capacity::Limit;
 pub use capacity::RealtimeCapacity;
 pub(crate) use capacity::{Charge, ConnectionCapacity, Growth, Memory, Own, Share};
 #[cfg(all(feature = "websocket", feature = "operations"))]
@@ -439,11 +439,7 @@ impl ConnectionRuntime {
             if let Some(observation) = observation {
                 observation.finish(OperationOutcome::Rejected);
             }
-            ApiError::new(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "realtime_capacity",
-                "Connection capacity is unavailable.",
-            )
+            capacity_error()
         };
         if self.drain.is_cancelled() {
             return Err(reject(observation));
@@ -456,12 +452,8 @@ impl ConnectionRuntime {
             }
         };
         let mut deadline = Instant::now() + self.policy.max_lifetime;
-        if let Some(expiry) = principal.as_ref().and_then(PrincipalContext::expires_at) {
-            let remaining = expiry
-                .duration_since(SystemTime::now())
-                .unwrap_or_default()
-                .min(self.policy.max_lifetime);
-            deadline = deadline.min(Instant::now() + remaining);
+        if let Some(remaining) = principal.as_ref().and_then(remaining) {
+            deadline = deadline.min(Instant::now() + remaining.min(self.policy.max_lifetime));
         }
         let context = ConnectionContext {
             principal,
@@ -496,12 +488,14 @@ impl ConnectionRuntime {
         Ok(ConnectionAdmission {
             lease: Arc::new(ConnectionLease {
                 _permit: permit,
-                memory,
                 context: context.clone(),
                 observation: Mutex::new(observation),
                 outcome: Mutex::new(None),
             }),
             context,
+            memory,
+            #[cfg(all(feature = "websocket", feature = "operations"))]
+            authenticator: None,
             #[cfg(any(all(feature = "websocket", feature = "operations"), feature = "live"))]
             drain: self.drain.clone(),
             policy: self.policy.clone(),
@@ -513,9 +507,22 @@ impl ConnectionRuntime {
     }
 }
 
+/// How long the credential of a principal is still valid.
+fn remaining(principal: &PrincipalContext) -> Option<Duration> {
+    let expiry = principal.expires_at()?;
+    Some(expiry.duration_since(SystemTime::now()).unwrap_or_default())
+}
+
+fn capacity_error() -> ApiError {
+    ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "realtime_capacity",
+        "Connection capacity is unavailable.",
+    )
+}
+
 struct ConnectionLease {
     _permit: OwnedSemaphorePermit,
-    memory: Arc<Memory>,
     context: ConnectionContext,
     observation: Mutex<Option<OperationObservation>>,
     outcome: Mutex<Option<OperationOutcome>>,
@@ -544,6 +551,10 @@ impl Drop for ConnectionLease {
 pub(crate) struct ConnectionAdmission {
     lease: Arc<ConnectionLease>,
     pub(crate) context: ConnectionContext,
+    memory: Arc<Memory>,
+    /// For a caller who is known only after the handshake.
+    #[cfg(all(feature = "websocket", feature = "operations"))]
+    pub(crate) authenticator: Option<Arc<dyn crate::auth::Authenticator>>,
     #[cfg(any(all(feature = "websocket", feature = "operations"), feature = "live"))]
     pub(crate) drain: CancellationToken,
     pub(crate) policy: Arc<ConnectionPolicy>,
@@ -557,6 +568,44 @@ impl ConnectionAdmission {
     #[cfg(feature = "websocket")]
     pub(crate) fn memory(&self) -> &Arc<Memory> {
         &self.lease.memory
+        &self.memory
+    }
+
+    #[cfg(all(feature = "websocket", feature = "operations"))]
+    pub(crate) fn verified_by(
+        mut self,
+        authenticator: Option<Arc<dyn crate::auth::Authenticator>>,
+    ) -> Self {
+        self.authenticator = authenticator;
+        self
+    }
+
+    /// The same connection of a caller who is known now.
+    #[cfg(all(feature = "websocket", feature = "operations"))]
+    pub(crate) fn identified(&self, principal: PrincipalContext) -> Result<Self, ApiError> {
+        let mut admission = self.clone();
+        admission.memory = self
+            .memory
+            .capacity()
+            .identify(&self.memory, &principal)
+            .map_err(|limit| {
+                self.memory.capacity().note(limit);
+                capacity_error()
+            })?;
+        if let Some(remaining) = remaining(&principal) {
+            let expiry = Instant::now() + remaining.min(self.policy.max_lifetime);
+            admission.context.deadline = expiry.min(self.context.deadline);
+        }
+        admission.context.principal = Some(principal);
+        Ok(admission)
+    }
+
+    /// Turn an admitted connection away before it is upgraded.
+    #[cfg(all(feature = "websocket", feature = "operations"))]
+    pub(crate) fn refuse(&self, limit: Limit) -> ApiError {
+        self.memory.capacity().note(limit);
+        self.finish(&Err(ConnectionError::Capacity));
+        capacity_error()
     }
 
     async fn wait_accepted(&self, task: &CancellationToken) -> Result<(), ConnectionError> {
@@ -1042,7 +1091,7 @@ mod tests {
             context: admission.context.clone(),
             policy: admission.policy.clone(),
             activity: Activity::new(admission.context.deadline, admission.policy.idle_timeout),
-            memory: Arc::downgrade(&admission.lease.memory),
+            memory: Arc::downgrade(&admission.memory),
             encode: encode_json::<u8>,
             encoded_size: |_| None,
             wire: text,
@@ -1054,7 +1103,6 @@ mod tests {
     async fn cancelled_byte_wait_releases_the_reserved_queue_slot() {
         let (admission, sender, mut receiver) = test_sender();
         let held = admission
-            .lease
             .memory
             .reserve(Own::Ordinary, admission.policy.max_buffered_bytes)
             .await
@@ -1074,7 +1122,6 @@ mod tests {
         let (admission, sender, _receiver) = test_sender();
         let slot = sender.sender.reserve().await.unwrap();
         let _held = admission
-            .lease
             .memory
             .reserve(Own::Ordinary, admission.policy.max_buffered_bytes)
             .await

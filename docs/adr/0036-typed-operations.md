@@ -129,6 +129,18 @@ limit. It exists for proxies and for moving from another server step by step.
   from the input would need the input to be decoded before its turn. A turn
   belongs to the call's lease, so work given to `finish` or a blocking thread
   keeps it.
+- A caller can be identified by the first message (`SignIn`) because browsers
+  send no headers with a WebSocket. A cookie remains the better choice where it
+  is possible; a token in the address would reach logs. The credential goes
+  through the one configured `Authenticator`, in a header map of its own, and
+  the call that carried it then runs as an ordinary operation. The driver, the
+  session and the principal exist only after verification, so there is no
+  "not yet identified" state that a later rule could forget to check. Until then
+  one small message is taken from the network; the rest is held back. Reading
+  goes on when the call has succeeded, so state it sets is there for the calls
+  behind it. A credential cannot be exchanged on an open connection: calls that
+  are running would change their caller. The cost is a new connection when a
+  token is renewed.
 - A full limit answers with an error; it does not close the connection. A
   request up to 16 KiB above the message bound is still answered; the transport
   ends the connection beyond that. So does a client that stops reading for

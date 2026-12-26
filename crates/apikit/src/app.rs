@@ -490,6 +490,9 @@ pub struct ConnectionContract {
     pub capacity: crate::realtime::RealtimeCapacity,
     pub incoming_type: Option<&'static str>,
     pub outgoing_type: &'static str,
+    /// The operation the first message must call; see `SignIn`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sign_in: Option<String>,
 }
 
 // Keep the native CORS service entry point reachable only from explicit
@@ -1144,6 +1147,10 @@ impl Api {
                     contract.transports.push(OperationTransport::WebSocket {
                         path: route.endpoint.path.clone(),
                         format: socket.format,
+                        sign_in: socket
+                            .sign_in
+                            .as_ref()
+                            .map(|sign_in| sign_in.operation().to_string()),
                     });
                 }
             }
@@ -1778,6 +1785,14 @@ impl Api {
                     capacity: self.realtime_capacity.clone(),
                     incoming_type: connection.incoming_type,
                     outgoing_type: connection.outgoing_type,
+                    #[cfg(all(feature = "websocket", feature = "operations"))]
+                    sign_in: connection
+                        .operations
+                        .as_ref()
+                        .and_then(|socket| socket.sign_in.as_ref())
+                        .map(|sign_in| sign_in.operation().to_string()),
+                    #[cfg(not(all(feature = "websocket", feature = "operations")))]
+                    sign_in: None,
                 })
             })
             .collect()
@@ -2392,6 +2407,36 @@ impl Api {
                             "an operation socket needs Api::operations".into(),
                         ));
                     };
+                    if let Some(sign_in) = &socket.sign_in {
+                        sign_in.check(self.authenticator_scheme().as_ref())?;
+                        if e.access != Access::Public {
+                            return Err(AppError::Invalid(
+                                "operation socket: sign_in identifies the caller after the handshake, which must be Access::Public".into(),
+                            ));
+                        }
+                        if !operations.contains(sign_in.operation()) {
+                            return Err(AppError::Invalid(format!(
+                                "operation socket: sign_in names {}, which is not an operation",
+                                sign_in.operation()
+                            )));
+                        }
+                        if self
+                            .operation_routes
+                            .values()
+                            .any(|name| **name == **sign_in.operation())
+                            || operations.has_http_route(sign_in.operation())
+                        {
+                            return Err(AppError::Invalid(format!(
+                                "operation socket: {} takes a credential in its input and must not have an HTTP route",
+                                sign_in.operation()
+                            )));
+                        }
+                        if self.authorizer.is_some() {
+                            return Err(AppError::Invalid(
+                                "an application Authorizer cannot judge a caller who signs in on a connection; use an AuthorizationPolicy".into(),
+                            ));
+                        }
+                    }
                     // It decides from HTTP request headers, which a call on an
                     // open connection does not have.
                     if self.authorizer.is_some() && operations.any_protected() {

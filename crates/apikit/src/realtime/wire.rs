@@ -129,6 +129,8 @@ pub(crate) struct Pending {
 
 /// Native bounds of one upgraded socket.
 pub(crate) struct WireLimits {
+    /// Large messages wait unread until [`Wire::unseal`].
+    pub sealed: bool,
     pub incoming: usize,
     /// Small messages that are ready together leave in one write.
     pub write_buffer: usize,
@@ -211,6 +213,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Wire<S> {
         let gate = Gate {
             io,
             limit: limits.incoming.max(125) as u64,
+            sealed: limits.sealed,
+            kept_out: None,
             memory,
             held: Vec::new(),
             rest: 0,
@@ -253,6 +257,19 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Wire<S> {
     /// peer is alive, and a pong would be behind that message.
     pub(crate) fn is_receiving(&mut self) -> bool {
         self.gate().transit.is_some()
+    }
+
+    /// Take large messages from now on, charged to `memory`.
+    #[cfg(feature = "operations")]
+    pub(crate) fn unseal(&mut self, memory: Arc<Memory>) {
+        let gate = self.gate();
+        gate.sealed = false;
+        gate.memory = memory;
+        if let Some(needed) = gate.kept_out.take() {
+            let charge = gate.memory.receive();
+            gate.wait_for(charge, needed);
+            ArcWake::wake_by_ref(&self.interest);
+        }
     }
 
     /// Only the peer's Close is still of interest.
@@ -298,6 +315,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Wire<S> {
                 Poll::Pending => {}
             }
             self.drained = true;
+            if self.gate().kept_out.is_some() {
+                // Whoever reads while sealed waits for a small message.
+                self.closing = true;
+                return Poll::Ready(Some(Err(ConnectionError::MessageTooLarge)));
+            }
             if self.renew() {
                 continue;
             }
@@ -468,6 +490,9 @@ struct Gate<S> {
     io: S,
     memory: Arc<Memory>,
     limit: u64,
+    sealed: bool,
+    /// What the frame needs that waits because of `sealed`.
+    kept_out: Option<usize>,
     /// Read but not passed on: part of a header, or a frame that waits.
     held: Vec<u8>,
     /// What is still to pass of the current frame, its header included.
@@ -590,18 +615,29 @@ impl<S> Gate<S> {
             bytes: 0,
             waits: None,
         });
+        if self.sealed && self.collected > READ_BYTES {
+            self.charge = None;
+            self.kept_out = Some(needed);
+            self.transit.as_mut().expect("a transfer").waits = Some(now);
+            self.waiting = Some(Box::pin(std::future::pending()));
+            return false;
+        }
         let mut charge = self.charge.take().unwrap_or_else(|| self.memory.receive());
         let more = needed.saturating_sub(charge.bytes());
         if more == 0 || charge.take_shared(more).is_ok() {
             self.charge = Some(charge);
             return true;
         }
-        self.transit.as_mut().expect("a transfer").waits = Some(now);
+        self.wait_for(charge, more);
+        false
+    }
+
+    fn wait_for(&mut self, mut charge: Charge, more: usize) {
+        self.transit.as_mut().expect("a transfer").waits = Some(Instant::now());
         self.waiting = Some(Box::pin(async move {
             let result = charge.wait_shared(more).await;
             (charge, result)
         }));
-        false
     }
 
     fn frame_passed(&mut self) {
@@ -770,6 +806,7 @@ mod tests {
         fn wire(&self, incoming: usize) -> (Wire<DuplexStream>, DuplexStream) {
             let (io, peer) = duplex(64 * 1024);
             let limits = WireLimits {
+                sealed: false,
                 incoming,
                 write_buffer: 0,
                 patience: PATIENCE,

@@ -31,6 +31,10 @@ export type Followed = {
   stream: string;
 };
 
+export type Key = {
+  key: string;
+};
+
 /** Something for sale. */
 export type Lot = {
   id: string;
@@ -54,6 +58,8 @@ export interface Operations {
   "lots.list": { input: undefined; output: Array<Lot> };
   /** Wait for a price above the given one */
   "lots.outbid": { input: Above; output: Lot };
+  /** Say who is bidding, for clients that cannot send headers */
+  "session.open": { input: Key; output: string };
 }
 
 export type OperationName = keyof Operations;

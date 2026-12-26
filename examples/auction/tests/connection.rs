@@ -42,12 +42,17 @@ impl Server {
     }
 
     async fn connect(&self) -> Client {
-        let mut request = format!("ws://{}/live", self.address)
+        self.connect_to("live", Some(SECRET)).await
+    }
+
+    async fn connect_to(&self, path: &str, key: Option<&str>) -> Client {
+        let mut request = format!("ws://{}/{path}", self.address)
             .into_client_request()
             .unwrap();
-        request
-            .headers_mut()
-            .insert("x-api-key", SECRET.parse().unwrap());
+        if let Some(key) = key {
+            let key = key.parse().unwrap();
+            request.headers_mut().insert("x-api-key", key);
+        }
         let stream = TcpStream::connect(self.address).await.unwrap();
         Client(within(client_async(request, stream)).await.unwrap().0)
     }
@@ -77,6 +82,29 @@ impl Client {
         })
         .await
     }
+}
+
+/// The key travels in the first message, and the bids right behind it.
+#[tokio::test]
+async fn a_browser_says_who_it_is_in_its_first_message() {
+    let server = Server::start().await;
+    let bid = json!({"id": 2, "op": "lots.bid", "input": {"lot": "clock", "amount": 1100}});
+    let open = |key: &str| json!({"id": 1, "op": "session.open", "input": {"key": key}});
+    let wrong = "b".repeat(40);
+    for first in [bid.clone(), open(&wrong)] {
+        let mut stranger = server.connect_to("browser", None).await;
+        stranger.send(first).await;
+        stranger.send(bid.clone()).await;
+        assert_eq!(stranger.next().await["error"]["status"], 401);
+    }
+    let mut browser = server.connect_to("browser", None).await;
+    browser.send(open(SECRET)).await;
+    browser.send(bid).await;
+    assert_eq!(browser.next().await["result"], "example-bidder");
+    let reply = browser.next().await;
+    assert_eq!(reply["result"]["leader"], "example-bidder", "{reply}");
+    drop(browser);
+    server.stop().await;
 }
 
 /// Each bid is higher than the one before. If any overtook another, the lower

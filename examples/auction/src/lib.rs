@@ -8,11 +8,14 @@ use apikit::{
     },
     live::{Feed, Live, LiveLimits},
     operations::{Call, LiveReply, Operation, OperationSocket, Operations},
+    operations::{Call, LiveReply, Operation, OperationSocket, Operations, SignIn},
     prelude::*,
     realtime::ConnectionPolicy,
     secrets::{EnvironmentSecretProvider, SecretRef},
 };
-use apikit_cli::{HeaderSource, RequestSpec, TestFixture, TestSuite};
+use apikit_cli::{
+    HeaderSource, RealtimeExchange, RequestSpec, RunnerServices, TestFixture, TestSuite,
+};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -61,6 +64,13 @@ pub struct Above {
     pub price: u64,
 }
 
+#[derive(Deserialize, ApiModel, JsonSchema)]
+#[schemars(crate = "apikit::schemars")]
+#[serde(deny_unknown_fields)]
+pub struct Key {
+    pub key: String,
+}
+
 struct Lots {
     all: watch::Sender<BTreeMap<String, Lot>>,
     /// Every changed lot. It is published under the lock of `all`, so a lot
@@ -76,6 +86,12 @@ fn lots(call: &Call) -> ApiResult<Arc<Lots>> {
 
 fn unknown_lot() -> ApiError {
     ApiError::new(StatusCode::NOT_FOUND, "unknown_lot", "no such lot")
+}
+
+/// Tells the bidder who they are. The key was checked before this runs.
+async fn open(call: Call, _: Key) -> ApiResult<String> {
+    let bidder = call.principal().ok_or_else(ApiError::internal)?;
+    Ok(bidder.subject().as_str().to_owned())
 }
 
 async fn list(call: Call, (): ()) -> ApiResult<Vec<Lot>> {
@@ -173,6 +189,12 @@ pub fn operations() -> Operations {
                 .sse("/lots/events", ConnectionPolicy::default()),
             follow,
         )
+        .add(
+            Operation::new("session.open", Access::Authenticated)
+                .summary("Say who is bidding, for clients that cannot send headers")
+                .read_only(),
+            open,
+        )
 }
 
 struct LotsResource;
@@ -250,11 +272,21 @@ pub fn serve(operations: Operations) -> Api {
         .operations(operations)
         .operation_socket(
             Endpoint::new(HttpMethod::Get, "/live", Access::Authenticated, 101),
-            OperationSocket::new(ConnectionPolicy {
-                max_message_bytes: 16 * 1024,
-                ..ConnectionPolicy::default()
-            }),
+            OperationSocket::new(policy()),
         )
+        // The same for browsers, which send no headers with a WebSocket.
+        .operation_socket(
+            Endpoint::new(HttpMethod::Get, "/browser", Access::Public, 101),
+            OperationSocket::new(policy())
+                .sign_in(SignIn::new("session.open", |input: Key| input.key)),
+        )
+}
+
+fn policy() -> ConnectionPolicy {
+    ConnectionPolicy {
+        max_message_bytes: 16 * 1024,
+        ..ConnectionPolicy::default()
+    }
 }
 
 /// The key of the example bidder, read from the environment when a case runs.
@@ -263,6 +295,23 @@ pub fn signed(mut request: RequestSpec) -> RequestSpec {
         .headers
         .insert("x-api-key".into(), HeaderSource::Env { env: KEY.into() });
     request
+}
+
+const STRANGER: &str = "browser.stranger";
+
+/// The messages of the cases that look at a connection itself.
+pub fn services() -> RunnerServices {
+    let exchange = RealtimeExchange::WebSocket {
+        send: vec![json!({"id": 1, "op": "lots.list"})],
+        receive: vec![json!({"id": 1, "error": {
+            "status": 401,
+            "code": "authentication_required",
+            "detail": "The first message must be the call that signs in.",
+        }})],
+    };
+    RunnerServices::default()
+        .with_realtime_exchange(STRANGER, exchange)
+        .expect("static exchange")
 }
 
 pub fn suite() -> TestSuite {
@@ -281,6 +330,24 @@ pub fn suite() -> TestSuite {
             )
             .assert_json("/leader", json!("example-bidder")),
         )
+        .case(
+            // Over a connection that already knows its caller the key is not
+            // looked at.
+            TestFixture::new(
+                "session.open",
+                signed(RequestSpec::operation(
+                    "session.open",
+                    json!({"key": "not-looked-at"}),
+                )),
+                200,
+            )
+            .assert_json("", json!("example-bidder")),
+        )
+        .case(TestFixture::new(
+            STRANGER,
+            RequestSpec::new("GET", "/browser"),
+            101,
+        ))
         .case(
             TestFixture::new(
                 "bid.too-low",

@@ -799,6 +799,8 @@ async fn manage(
                         Ok(admission) => admission,
                         Err(error) => return error.into_response(),
                     };
+                    #[cfg(all(feature = "websocket", feature = "operations"))]
+                    let admission = admission.verified_by(runtime.authenticator.clone());
                     request.extensions_mut().insert(admission);
                 }
                 if let Some(trace) = &trace {

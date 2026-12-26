@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `OperationSocket::sign_in(SignIn::new(operation, credential))`: a caller that
+  cannot send headers, such as a browser, proves who it is with its first call.
+  Nothing else runs before; time, size, attempts and the number of waiting
+  connections are bounded.
 - `Operation::in_order(lane)`: calls of one connection to the operations of one
   lane run one after another in the order they arrived. The lane is part of the
   contract snapshot; losing it is a breaking change.

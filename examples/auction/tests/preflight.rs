@@ -5,7 +5,7 @@
 //! a variant of the server, otherwise it runs the scenarios in a fresh Git
 //! checkout. Compatibility needs the real oasdiff: name it in `APIKIT_OASDIFF`.
 use apikit::{operations::Operation, prelude::*};
-use apikit_auction::{application, operations, serve, suite, KEY};
+use apikit_auction::{application, operations, serve, services, suite, KEY};
 use apikit_cli::{FixtureStep, HeaderSource, RequestSpec, TestFixture, TestSuite};
 use async_trait::async_trait;
 use serde_json::{json, Value};
@@ -122,7 +122,11 @@ fn main() -> ExitCode {
         let (factory, suite) = variant(&name);
         return tokio::runtime::Runtime::new()
             .expect("runtime")
-            .block_on(apikit_cli::run_with_factory(factory, suite))
+            .block_on(apikit_cli::run_with_factory_services(
+                factory,
+                suite,
+                services(),
+            ))
             .into();
     }
     // The ordinary harness is off; answer its listing call.
@@ -642,6 +646,7 @@ fn refused_credentials_are_named(checkout: &Checkout) {
         .filter(|problem| problem["code"] == "credential_refused")
         .collect();
     assert_eq!(refused.len(), 5, "{}", report.body);
+    assert_eq!(refused.len(), 6, "{}", report.body);
     for problem in refused {
         let fix = problem["fix"].as_str().unwrap();
         assert!(fix.contains("x-api-key"), "{fix}");

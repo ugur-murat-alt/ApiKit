@@ -235,6 +235,15 @@ prevents rejected handshakes from starting domain callbacks. Supervisor factory
 RAII cancellation covers body drop, panic and abort; resources stop after owned
 workers. Fair WS I/O retains cancellation priority without starving heartbeats.
 
+An operation socket may identify its caller by the first message instead of the
+handshake. Anyone can then open such a connection, so the time until a verified
+caller (5 s), the size of the first message (16 KiB), the attempts (one) and the
+number of such connections per route are bounded. Whoever keeps all of these
+places busy keeps others from signing in on that route, not those who are; an
+address limit belongs in the proxy. The Origin allowlist applies as before. The
+credential never reaches errors, observers or logs of the framework; it is part
+of the input the application's own operation receives.
+
 Regression sources cover these feature boundaries on owned loopback; exact
 executed CI evidence remains separate in VERIFICATION. No external endpoint or
 production credentials were probed. Native TLS/proxy/browser-session acceptance,

@@ -266,6 +266,7 @@ where
     Fut: Future<Output = Result<(), ConnectionError>> + Send + 'static,
 {
     let limits = WireLimits {
+        sealed: false,
         incoming: admission.policy.max_message_bytes,
         write_buffer: 0,
         patience: admission.policy.send_timeout,

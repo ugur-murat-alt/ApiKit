@@ -1440,9 +1440,7 @@ impl Api {
                 connection.endpoint.method == endpoint.method
                     && connection.endpoint.path == endpoint.path
             }) {
-                operation.insert(
-                    "x-apikit-realtime".into(),
-                    json!({
+                let mut realtime = json!({
                         "transport": connection.transport,
                         "incoming_rust_type": connection.incoming_type,
                         "outgoing_rust_type": connection.outgoing_type,
@@ -1454,8 +1452,11 @@ impl Api {
                         "online_revocation": false,
                         "http_deadline": "handshake_only",
                         "message_schemas": "not_exported",
-                    }),
-                );
+                });
+                if let Some(sign_in) = &connection.sign_in {
+                    realtime["sign_in"] = json!(sign_in);
+                }
+                operation.insert("x-apikit-realtime".into(), realtime);
             }
             if let Some(policy) = &endpoint.policy {
                 operation.insert("x-apikit-policy".into(), json!(policy));
