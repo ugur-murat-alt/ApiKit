@@ -9,7 +9,6 @@
 //! ```
 #![forbid(unsafe_code)]
 use apikit::core::CancellationToken;
-use apikit_auction::{application, services, suite};
 use apikit_auction::{application, run, services, suite};
 use std::process::ExitCode;
 
