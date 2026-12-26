@@ -33,6 +33,11 @@ pub(crate) const UNSENT_BYTES: u32 = 32 * 1024;
 /// slow client would seem to take nothing for minutes.
 const UNSENT_ELSEWHERE: u32 = 128 * 1024;
 
+/// What the system gets in one write. Linux takes what there is room for. Windows
+/// takes all of it at once and says nothing until all of it has left, so that a slow
+/// client would seem to take nothing.
+const ONE_WRITE: Option<usize> = if cfg!(windows) { Some(64 * 1024) } else { None };
+
 /// The open connections of an application, whoever accepts them.
 #[derive(Clone)]
 pub(crate) struct Sockets {
@@ -310,6 +315,29 @@ impl ApiConnection {
     }
 }
 
+/// The first buffers that have at most `most` bytes together, or the start of the
+/// first one if that alone has more. Never nothing if there is something: that would
+/// look like a closed connection.
+fn fitting<'a, 'b>(
+    buffers: &'b [io::IoSlice<'a>],
+    most: Option<usize>,
+) -> Result<&'b [io::IoSlice<'a>], &'b [u8]> {
+    let Some(most) = most else {
+        return Ok(buffers);
+    };
+    if let Some(large) = buffers.iter().find(|it| !it.is_empty()) {
+        if large.len() > most {
+            return Err(&large[..most]);
+        }
+    }
+    let mut length = 0;
+    let whole = buffers.iter().take_while(|buffer| {
+        length += buffer.len();
+        length <= most
+    });
+    Ok(&buffers[..whole.count()])
+}
+
 impl AsyncRead for ApiConnection {
     fn poll_read(
         self: Pin<&mut Self>,
@@ -334,6 +362,7 @@ impl AsyncWrite for ApiConnection {
         if let Err(error) = this.check(cx) {
             return Poll::Ready(Err(error));
         }
+        let buffer = ONE_WRITE.map_or(buffer, |most| &buffer[..buffer.len().min(most)]);
         let written = Pin::new(&mut this.stream).poll_write(cx, buffer);
         this.stall.check(cx, written)
     }
@@ -367,7 +396,11 @@ impl AsyncWrite for ApiConnection {
         if let Err(error) = this.check(cx) {
             return Poll::Ready(Err(error));
         }
-        let written = Pin::new(&mut this.stream).poll_write_vectored(cx, buffers);
+        let stream = Pin::new(&mut this.stream);
+        let written = match fitting(buffers, ONE_WRITE) {
+            Ok(buffers) => stream.poll_write_vectored(cx, buffers),
+            Err(start) => stream.poll_write(cx, start),
+        };
         this.stall.check(cx, written)
     }
 }
@@ -376,6 +409,25 @@ impl AsyncWrite for ApiConnection {
 mod tests {
     use super::*;
     use tokio::io::AsyncWriteExt;
+
+    #[test]
+    fn one_write_takes_no_more_than_it_may() {
+        let lengths = |sizes: &[usize], most| {
+            let bytes = [7; 9];
+            let slices = sizes.iter().map(|size| io::IoSlice::new(&bytes[..*size]));
+            let slices: Vec<_> = slices.collect();
+            match fitting(&slices, most) {
+                Ok(buffers) => (true, buffers.iter().map(|it| it.len()).sum()),
+                Err(start) => (false, start.len()),
+            }
+        };
+        assert_eq!(lengths(&[], Some(5)), (true, 0));
+        assert_eq!(lengths(&[2, 3, 1], Some(5)), (true, 5));
+        assert_eq!(lengths(&[2, 4], Some(5)), (true, 2));
+        assert_eq!(lengths(&[0, 6], Some(5)), (false, 5));
+        assert_eq!(lengths(&[6, 1], Some(5)), (false, 5));
+        assert_eq!(lengths(&[6, 1], None), (true, 7));
+    }
 
     #[tokio::test]
     async fn accepted_connection_keeps_native_latency_option_and_drain_ownership() {

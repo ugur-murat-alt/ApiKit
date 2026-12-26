@@ -108,7 +108,12 @@ impl Found {
     }
 }
 
-/// Two writes this close together may leave the same time on a file.
+/// The clock for files goes in steps: of up to 16 ms on Windows, less on Linux. Two
+/// writes within one leave the same time.
+const CLOCK_STEP: Duration = Duration::from_millis(20);
+
+/// The same with a margin for file systems whose clock is far coarser, for versions
+/// that clients keep.
 const SETTLED: Duration = Duration::from_secs(2);
 
 impl FileReply {
@@ -150,9 +155,18 @@ impl FileReply {
     }
 
     fn read(file: File) -> io::Result<Self> {
-        let metadata = file.metadata()?;
+        let mut metadata = file.metadata()?;
         if !metadata.is_file() {
             return Err(io::ErrorKind::NotFound.into());
+        }
+        let age = |metadata: &std::fs::Metadata| {
+            let written = metadata.modified().ok()?;
+            SystemTime::now().duration_since(written).ok()
+        };
+        if let Some(rest) = age(&metadata).and_then(|age| CLOCK_STEP.checked_sub(age)) {
+            // From then on every change leaves another time.
+            std::thread::sleep(rest);
+            metadata = file.metadata()?;
         }
         let found = Found::of(&metadata);
         // Restoring a backup or unpacking a release sets the time of writing, and

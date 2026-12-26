@@ -79,8 +79,7 @@ pub struct LifecycleConfig {
     /// [`RunningApi::listener`] accepted. A slow network does not count as
     /// nothing. A program that reads slowly does if its system says nothing of it
     /// for so long: one that has megabytes of buffer tells only once a good part
-    /// is free. Where the server does not run on Linux, its own system may be
-    /// silent as well.
+    /// is free.
     pub stall_timeout: Duration,
     /// Files larger than 64 KiB that are sent at the same time (feature `files`).
     /// They do not count as requests, so that slow clients do not keep others out.

@@ -82,10 +82,12 @@ Replace a file by renaming a new one over it: transfers that run go on with the 
 one. An answer of up to 64 KiB is read before it begins, so an error is a 500 there; a
 longer one is a broken transfer from its first byte on.
 
-Not noticed are a change by somebody who also restores the time of writing, one of the
-same size within the clock step in which the file was opened (some milliseconds), and
-one through a memory mapping, whose time the system may set much later. Files that are
-written like that need a copy, or a `FileSource` that can tell (`unchanged`).
+Not noticed are a change by somebody who also restores the time of writing, and one
+through a memory mapping, whose time the system may set much later. Files that are
+written like that need a copy, or a `FileSource` that can tell (`unchanged`). The clock
+of the file system must have steps of at most 20 milliseconds, as on Linux and Windows
+with their usual file systems; a file written less than that ago is opened when it is
+over. FAT has steps of two seconds.
 
 ## Slow clients and those that stand still
 
@@ -103,8 +105,11 @@ buffer grows to megabytes when the transfer began fast. With 300 seconds, client
 that read 64 MiB fast and then 1 to 16 KiB a second were all still served after 15
 minutes (Linux, one machine, buffers of up to 6 MiB). Slower ones, and those with a
 shorter `stall_timeout`, may be let go. They can continue with `Range`, as players do
-after a long pause. Where the server does not run on Linux its own system may be
-silent for a while as well.
+after a long pause.
+
+On Windows the server gives its system at most 64 KiB in one write, because that says
+nothing until a whole write has left. A client that read 16 KiB a second seemed to take
+nothing for up to 18 seconds there. macOS was not measured.
 
 `stall_timeout` holds for every connection of the application that waits to be
 written to, not only for files. Connections with nothing to send are not concerned.

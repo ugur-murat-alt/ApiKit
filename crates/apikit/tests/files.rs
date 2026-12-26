@@ -730,3 +730,35 @@ async fn a_file_ends_with_any_of_its_tokens() {
         assert_eq!(within(asked).await.unwrap(), expected, "{size} {second}");
     }
 }
+
+/// The clock of a file system goes in steps: a change right after a file was opened
+/// must not leave the time it had.
+#[tokio::test]
+async fn a_change_right_after_opening_is_noticed() {
+    let folder = Folder::new();
+    let path = folder.0.join("file");
+    let endpoint = Endpoint::new(HttpMethod::Get, "/file", Access::Public, 200);
+    let running = Api::new("files")
+        .route(
+            endpoint.contract(Contract::default().response_file()),
+            move || {
+                let path = path.clone();
+                async move {
+                    std::fs::write(&path, b"first").unwrap();
+                    let file = FileReply::open(&path).await;
+                    let mut change = std::fs::File::options().write(true).open(&path).unwrap();
+                    change.write_all(b"other").unwrap();
+                    file
+                }
+            },
+        )
+        .build()
+        .await
+        .unwrap();
+    for _ in 0..100 {
+        let request =
+            apikit_rs::axum::http::Request::get("/file").body(apikit_rs::axum::body::Body::empty());
+        let answer = tower::ServiceExt::oneshot(running.router(), request.unwrap());
+        assert_eq!(answer.await.unwrap().status(), 500);
+    }
+}
