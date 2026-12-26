@@ -71,7 +71,7 @@ impl Merge {
                     }
                     count += 1;
                 }
-                encode(&joined, limit).map(|data| (data, count))
+                encode(&joined, limit, 0).map(|data| (data, count))
             }),
         }
     }
@@ -179,8 +179,13 @@ impl Event {
     }
 }
 
-/// Encode into a buffer with room for the head, exactly as long as needed.
-fn encode<E: Serialize>(event: &E, limit: usize) -> Result<Vec<u8>, PublishError> {
+/// Unused room an event may keep; part of [`EVENT_OVERHEAD`].
+const SLACK: usize = 32;
+
+/// Encode into a buffer with room for the head, about as long as needed.
+/// `expected` is the length of an earlier one: events of a feed resemble each
+/// other, and growing in steps costs more than the encoding.
+fn encode<E: Serialize>(event: &E, limit: usize, expected: usize) -> Result<Vec<u8>, PublishError> {
     struct Bounded {
         bytes: Vec<u8>,
         limit: usize,
@@ -205,7 +210,7 @@ fn encode<E: Serialize>(event: &E, limit: usize) -> Result<Vec<u8>, PublishError
         }
     }
     let mut writer = Bounded {
-        bytes: Vec::with_capacity(HEAD_BYTES + 256),
+        bytes: Vec::with_capacity(expected.max(HEAD_BYTES + 64) + SLACK),
         limit: HEAD_BYTES + limit,
         exceeded: false,
     };
@@ -227,7 +232,9 @@ fn encode<E: Serialize>(event: &E, limit: usize) -> Result<Vec<u8>, PublishError
         *byte = if line_break { b' ' } else { *byte };
     }
     bytes.extend_from_slice(TAIL);
-    bytes.shrink_to_fit();
+    if bytes.capacity() - bytes.len() > SLACK {
+        bytes.shrink_to_fit();
+    }
     Ok(bytes)
 }
 
@@ -305,6 +312,8 @@ pub(super) struct Core {
     limits: Limits,
     merge: Option<Merge>,
     log: Mutex<Log>,
+    /// The length of the last buffer.
+    expected: AtomicUsize,
     receivers: Mutex<Vec<Arc<Receiver>>>,
 }
 
@@ -486,6 +495,7 @@ impl<E: Serialize> Feed<E> {
                     reserved,
                 },
                 merge,
+                expected: AtomicUsize::new(0),
                 log: Mutex::new(Log {
                     charged: reserved,
                     ..Log::default()
@@ -520,7 +530,12 @@ impl<E: Serialize> Feed<E> {
                     Some(Arc::<str>::from(key))
                 }
             };
-            Ok((encode(event, core.limits.event_bytes)?, key))
+            let expected = core.expected.load(Ordering::Relaxed);
+            let buffer = encode(event, core.limits.event_bytes, expected)?;
+            if buffer.len() != expected {
+                core.expected.store(buffer.len(), Ordering::Relaxed);
+            }
+            Ok((buffer, key))
         }))
         .unwrap_or(Err(PublishError::Serialization));
         let result = {

@@ -52,9 +52,40 @@ Load average 2.84 before and 7.51 after.
   -7.9% [-9.1, -7.4] for 1000. For 93 bytes and 1000 receivers it is +0.1%
   [-6.9, +2.3]: there the network writes are nearly all of the cost.
 - **One receiver of large events misses the 15% limit** of
-  [PRODUCT-TARGETS](../../PRODUCT-TARGETS.md). A replay log of 16 events instead
-  of 1024 did not change it. The cause was not found.
+  [PRODUCT-TARGETS](../../PRODUCT-TARGETS.md); see the next section.
 - **`live` uses more memory** in every row. The replay log is part of it.
+
+## Where one receiver's extra cost comes from
+
+Server CPU per event for one receiver of 1721 bytes, median, all runs pinned to
+four cores. These runs use another driver than the table above, so compare only
+within this one. Load average between 0.82 and 4.21.
+
+| Events/s | Condition | `live` us | `shared` us |
+|-|-|-|-|
+| 1000 | four workers | 37.9 | 28.4 |
+| 1000 | one worker | 36.7 | 32.5 |
+| 1000 | four workers, cores kept from sleeping | 29.5 | 23.8 |
+| 4000 | four workers | 14.6 | 14.0 |
+| 10000 | four workers | 9.9 | 10.1 |
+
+- **The work itself costs the same.** At 10000 events per second there is no
+  difference. It appears when the server sleeps between two events and each one
+  starts with cold caches: `live` runs more code and touches more memory per
+  event (number, replay log, limits, access). This is concluded from the rates
+  and the profile, which shows the time spread over `publish` and not in one
+  place.
+- **`shared` has two speeds** at 1000 events per second, about 22 and 32 us,
+  with several workers. With one worker most of the difference is gone, so a
+  part of it is where the scheduler happens to run the receiver.
+- **What could be fixed was fixed.** The encoder now starts with the length of
+  the last event instead of growing its buffer: 39.5 to 37.9 us at 1000 events
+  per second and 15.1 to 14.6 at 4000. `TCP_NODELAY` and a replay log of 16
+  events instead of 1024 changed nothing.
+
+The row for 10000 events per second was measured before that change. With many
+receivers the cost of `publish` is shared: `live` is the cheapest of the three
+in three of the four such rows above.
 
 ## What `publish` costs its caller
 
