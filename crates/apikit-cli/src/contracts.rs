@@ -1070,7 +1070,6 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "grpc")]
     #[test]
     fn a_lost_or_changed_order_of_calls_is_a_removed_path() {
         let paths = |lane: Option<&str>| {
@@ -1093,6 +1092,7 @@ mod tests {
         assert!(paths(None).iter().all(|path| before.contains(path)));
     }
 
+    #[cfg(feature = "grpc")]
     #[test]
     fn protobuf_snapshot_checks_are_read_only_and_drift_is_not_a_compatibility_pass() {
         let directory = Temporary::new(&std::env::temp_dir()).unwrap();

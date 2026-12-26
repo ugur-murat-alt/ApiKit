@@ -48,6 +48,7 @@ uuid.workspace = true
 
 [dependencies.tokio-tungstenite]
 workspace = true
+features = ["connect"]
 optional = true
 
 [dependencies.futures-util]

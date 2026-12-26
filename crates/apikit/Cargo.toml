@@ -76,9 +76,7 @@ optional = true
 # Server role only: the socket is driven directly so that memory is reserved
 # before a large frame is accepted.
 [dependencies.tokio-tungstenite]
-version = "0.29"
-default-features = false
-features = ["handshake"]
+workspace = true
 optional = true
 
 [dependencies.hyper]
@@ -177,7 +175,7 @@ optional = true
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util", "io-util"] }
 futures-util.workspace = true
-tokio-tungstenite.workspace = true
+tokio-tungstenite = { workspace = true, features = ["connect"] }
 trybuild = "1"
 
 [dependencies.sqlx]

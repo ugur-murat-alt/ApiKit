@@ -32,5 +32,5 @@ tokio.workspace = true
 axum = { workspace = true, features = ["ws"] }
 futures-util.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
-tokio-tungstenite.workspace = true
+tokio-tungstenite = { workspace = true, features = ["connect"] }
 uuid.workspace = true
