@@ -645,7 +645,6 @@ fn refused_credentials_are_named(checkout: &Checkout) {
         .into_iter()
         .filter(|problem| problem["code"] == "credential_refused")
         .collect();
-    assert_eq!(refused.len(), 5, "{}", report.body);
     assert_eq!(refused.len(), 6, "{}", report.body);
     for problem in refused {
         let fix = problem["fix"].as_str().unwrap();

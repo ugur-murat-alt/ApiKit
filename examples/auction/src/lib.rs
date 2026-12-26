@@ -7,7 +7,6 @@ use apikit::{
         AuthenticationMethod, IssuerId, PrincipalContext, PrincipalId, SubjectId,
     },
     live::{Feed, Live, LiveLimits},
-    operations::{Call, LiveReply, Operation, OperationSocket, Operations},
     operations::{Call, LiveReply, Operation, OperationSocket, Operations, SignIn},
     prelude::*,
     realtime::ConnectionPolicy,

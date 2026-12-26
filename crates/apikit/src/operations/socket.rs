@@ -21,14 +21,12 @@ use crate::{
             pace_deadline, Handshake, Message, Received, Utf8Bytes, Wire, WireLimits, FRAME_BYTES,
         },
         Charge, ConnectionAdmission, ConnectionContext, ConnectionError, ConnectionPolicy, Growth,
-        Memory, Share, OVERSIZE_BYTES, READ_BYTES, SMALL_BYTES,
         Limit, Memory, Share, OVERSIZE_BYTES, READ_BYTES, SMALL_BYTES,
     },
     request::CallLease,
     ApiError, ApiResult, AppError, AppState, RoutePolicy,
 };
 use apikit_core::{metrics::OperationOutcome, OperationContext};
-use axum::{http::StatusCode, response::Response};
 use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
@@ -46,7 +44,6 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    sync::{Mutex, OwnedMutexGuard},
     sync::{Mutex, OwnedMutexGuard, OwnedSemaphorePermit},
     task::JoinSet,
     time::{Instant, Sleep},
@@ -280,8 +277,6 @@ pub(super) struct Shared {
 }
 
 /// Something written out, and what it is charged with beyond the base.
-struct Written {
-    text: String,
 pub(super) struct Written {
     pub(super) text: String,
     charge: Option<Charge>,
@@ -317,7 +312,6 @@ struct LongReply {
 }
 
 async fn run(
-    wire: Wire,
     mut wire: Wire,
     state: AppState,
     mut admission: ConnectionAdmission,
@@ -386,8 +380,6 @@ async fn run(
     origin.session = session;
     origin.connection = Some(context.clone());
     let mut driver = Driver {
-            memory: admission.memory().clone(),
-            long_bytes: socket.long().1,
         shared: Arc::new(shared(&admission)),
         signed_in: None,
         opening: None,
@@ -682,8 +674,6 @@ impl Driver {
         if receiving || !self.running.is_empty() || !self.subscriptions.is_empty() {
             self.active = now;
         }
-        if receiving {
-            // The pong is behind that message.
         if receiving || self.opening.is_some() {
             // The pong is behind that message, or not read yet.
             self.pong_due = self.pong_due.map(|_| now + policy.heartbeat_timeout);
@@ -1162,8 +1152,6 @@ impl Driver {
 
     fn notice(&mut self, error: ApiError) -> Result<(), ConnectionError> {
         let error = self.shared.runtime.present(error);
-        let mut frame = self.shared.frame();
-                    .push_back(Written::new(frame).ok_or(ConnectionError::Application)?);
         let written = self.shared.notice(&error);
         self.refusals
             .push_back(written.ok_or(ConnectionError::Application)?);
@@ -1261,7 +1249,6 @@ impl Shared {
 
     /// The error reply, or the plain internal error when that one cannot be
     /// written. `None` when the envelope can write neither.
-    fn error(&self, id: &str, name: &str, error: &ApiError) -> Option<Written> {
     pub(super) fn error(&self, id: &str, name: &str, error: &ApiError) -> Option<Written> {
         let write = |error: &ApiError| {
             catch_unwind(AssertUnwindSafe(|| {
@@ -1352,7 +1339,6 @@ async fn execute(
         }
     };
     drop(lease);
-    Finished { id, reply, follow }
     Finished {
         id,
         failed,

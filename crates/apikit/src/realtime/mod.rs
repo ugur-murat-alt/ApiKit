@@ -567,7 +567,6 @@ pub(crate) struct ConnectionAdmission {
 impl ConnectionAdmission {
     #[cfg(feature = "websocket")]
     pub(crate) fn memory(&self) -> &Arc<Memory> {
-        &self.lease.memory
         &self.memory
     }
 
