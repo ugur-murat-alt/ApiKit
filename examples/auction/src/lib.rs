@@ -153,6 +153,8 @@ pub fn operations() -> Operations {
         .add(
             Operation::new("lots.bid", Access::Authenticated)
                 .summary("Offer more than the current price")
+                // A client may raise its bid again before it knows the outcome.
+                .in_order("bids")
                 .timeout(Duration::from_secs(2))
                 .http(HttpMethod::Post, "/lots/{lot}/bids", 200),
             bid,

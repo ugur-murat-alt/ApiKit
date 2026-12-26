@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `Operation::in_order(lane)`: calls of one connection to the operations of one
+  lane run one after another in the order they arrived. The lane is part of the
+  contract snapshot; losing it is a breaking change.
 - Realtime memory is counted as it is used instead of reserved at the handshake.
   A default server accepts all 128 connections of a route instead of 31, and
   `queue_capacity` times `max_message_bytes` is no longer limited to 64 MiB. The

@@ -73,8 +73,23 @@ calls it without `--allow-write`.
 | error of no call | the same `error` without `id` |
 | piece of a long reply | a line `{"id": 1, "part": "more"}` or `"last"`, then raw text; joined, the pieces are the reply |
 
-Replies come in the order the calls finish. A server with existing clients
-keeps its format by implementing `Envelope`.
+Calls of one connection run at the same time, and replies come in the order they
+finish. A client that sends two calls without waiting may see the second one run
+first. Where that would be wrong, the operation says so:
+
+```rust
+Operation::new("draft.save", Access::Authenticated).in_order("draft")
+Operation::new("draft.send", Access::Authenticated).in_order("draft")
+```
+
+Calls of one connection to the operations of one lane then run one after another
+as they arrived; everything else goes on. A call starts when the one before it
+has ended, also when that one failed: order is not a transaction. While it waits
+it counts against its own deadline and the limits of the connection and the
+operation. Without `in_order` nothing is added to a call.
+`contract breaking` reports a removed or renamed lane.
+
+A server with existing clients keeps its format by implementing `Envelope`.
 
 ## Test by name
 

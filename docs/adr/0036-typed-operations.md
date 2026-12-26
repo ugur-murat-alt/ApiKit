@@ -120,6 +120,15 @@ limit. It exists for proxies and for moving from another server step by step.
   have their own room, and the message being received is not held against the
   connection's own limit. A few large inputs that all wait for reply space can
   therefore not stop the reading of a cancel message.
+- Calls overtake each other unless an operation names a lane with `in_order`.
+  Then the calls of a connection to that lane run one after another in their
+  order of arrival. The lane is part of the definition and not of the message:
+  whether an operation depends on order is a property of the operation, and a
+  client that does not know it must not be able to get it wrong. One lane per
+  connection for everything would let one slow call hold up the rest; a key taken
+  from the input would need the input to be decoded before its turn. A turn
+  belongs to the call's lease, so work given to `finish` or a blocking thread
+  keeps it.
 - A full limit answers with an error; it does not close the connection. A
   request up to 16 KiB above the message bound is still answered; the transport
   ends the connection beyond that. So does a client that stops reading for

@@ -36,10 +36,11 @@ use std::{
     panic::{catch_unwind, AssertUnwindSafe},
     pin::Pin,
     sync::Arc,
-    task::{ready, Context, Poll},
+    task::{ready, Context, Poll, Waker},
     time::Duration,
 };
 use tokio::{
+    sync::{Mutex, OwnedMutexGuard},
     task::JoinSet,
     time::{Instant, Sleep},
 };
@@ -243,6 +244,9 @@ pub(crate) fn upgrade(
     )
 }
 
+/// Waits until every earlier call of the same lane has ended.
+type Turn = Pin<Box<dyn Future<Output = OwnedMutexGuard<()>> + Send>>;
+
 /// What every call of one connection shares.
 struct Shared {
     runtime: Arc<Runtime>,
@@ -332,6 +336,7 @@ async fn run(
         state,
         calls: JoinSet::new(),
         running: HashMap::new(),
+        lanes: HashMap::new(),
         refusals: VecDeque::new(),
         ready: None,
         long: VecDeque::new(),
@@ -448,6 +453,8 @@ struct Driver {
     calls: JoinSet<Finished>,
     /// Ids whose reply has not been handed to the socket completely.
     running: HashMap<Arc<str>, CancellationToken>,
+    /// One lock for each name of `Operation::in_order` used here.
+    lanes: HashMap<Arc<str>, Arc<Mutex<()>>>,
     refusals: VecDeque<Written>,
     /// The next short reply.
     ready: Option<Finished>,
@@ -1000,9 +1007,21 @@ impl Driver {
             origin,
         );
         self.running.insert(id.clone(), cancellation);
+        let turn = operation.in_order.as_ref().map(|lane| self.queue(lane));
         let span = tracing::info_span!("api_operation", name = operation.name());
         self.calls
-            .spawn(execute(self.shared.clone(), call, input, id, lease).instrument(span));
+            .spawn(execute(self.shared.clone(), call, input, id, lease, turn).instrument(span));
+    }
+
+    fn queue(&mut self, lane: &Arc<str>) -> Turn {
+        let lane = self.lanes.entry(lane.clone()).or_default().clone();
+        let mut turn: Turn = Box::pin(tokio::task::unconstrained(lane.lock_owned()));
+        // The lock is fair, but a waiter gets its place when it is first polled.
+        // The tasks of two calls may start in any order, so that happens here.
+        match turn.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
+            Poll::Ready(turn) => Box::pin(std::future::ready(turn)),
+            Poll::Pending => turn,
+        }
     }
 
     fn cancel(&mut self, id: &str) -> Result<(), ConnectionError> {
@@ -1184,9 +1203,23 @@ async fn execute(
     input: InputText,
     id: Arc<str>,
     lease: Arc<CallLease>,
+    turn: Option<Turn>,
 ) -> Finished {
     let mut watch = Watch::start(&shared.runtime, &call);
-    let result = guarded(shared.reply(&id, &call, input)).await;
+    let turn = match turn {
+        Some(turn) => call.context().run(turn).await.map(Some),
+        None => Ok(None),
+    };
+    let result = match turn {
+        Ok(turn) => {
+            // The work a call hands over keeps its lease, and so its turn.
+            if let Some(turn) = turn {
+                lease.hold_turn(turn);
+            }
+            guarded(shared.reply(&id, &call, input)).await
+        }
+        Err(error) => Err(call.interrupted(error)),
+    };
     if let Some(watch) = &mut watch {
         let error = result.as_ref().err();
         watch.report(outcome(error), error);

@@ -624,6 +624,7 @@
       "access": {
         "kind": "authenticated"
       },
+      "in_order": "bids",
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,

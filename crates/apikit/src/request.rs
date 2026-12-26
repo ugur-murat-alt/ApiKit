@@ -1378,6 +1378,9 @@ pub(crate) struct CallLease {
     // An HTTP route holds the application and profile permits; the handler
     // adds the operation's own.
     operation: std::sync::OnceLock<tokio::sync::OwnedSemaphorePermit>,
+    /// Its turn among the calls of a connection that run in order.
+    #[cfg(feature = "websocket")]
+    turn: std::sync::OnceLock<tokio::sync::OwnedMutexGuard<()>>,
     shutdown: Arc<RequestShutdown>,
 }
 
@@ -1387,6 +1390,8 @@ impl CallLease {
         Self {
             lease,
             operation: std::sync::OnceLock::new(),
+            #[cfg(feature = "websocket")]
+            turn: std::sync::OnceLock::new(),
             shutdown,
         }
     }
@@ -1395,6 +1400,11 @@ impl CallLease {
         if let Some(permit) = permit {
             let _ = self.operation.set(permit);
         }
+    }
+
+    #[cfg(feature = "websocket")]
+    pub(crate) fn hold_turn(&self, turn: tokio::sync::OwnedMutexGuard<()>) {
+        let _ = self.turn.set(turn);
     }
 }
 

@@ -168,6 +168,7 @@ struct Definition {
     limits: RequestLimits,
     authorization: Option<AuthorizationPolicy>,
     read_only: bool,
+    in_order: Option<Arc<str>>,
     http: Option<HttpRoute>,
 }
 
@@ -183,6 +184,7 @@ impl Operation {
                 limits: RequestLimits::default(),
                 authorization: None,
                 read_only: false,
+                in_order: None,
                 http: None,
             },
             transport: PhantomData,
@@ -227,6 +229,24 @@ impl<T> Operation<T> {
     /// tooling can read it; the framework cannot verify it.
     pub fn read_only(mut self) -> Self {
         self.definition.read_only = true;
+        self
+    }
+
+    /// Run the calls of one connection to all operations of this `lane` one
+    /// after another, in the order they arrived. A client can then send the
+    /// next call without waiting for the reply to the last one. Calls to other
+    /// lanes, to operations without one and on other connections go on.
+    ///
+    /// The next call starts when the one before it has ended, whatever its
+    /// outcome, and so has work it handed to [`Call::finish`] or a blocking
+    /// thread. While it waits it counts against its own deadline and every
+    /// limit, like a running one. The replies name their calls as always; a
+    /// long one can still arrive after a short one behind it.
+    ///
+    /// Calls that arrive on no connection, over HTTP or inside the process, are
+    /// not put in order: their caller waits for the reply instead.
+    pub fn in_order(mut self, lane: impl Into<String>) -> Self {
+        self.definition.in_order = Some(lane.into().into());
         self
     }
 
@@ -558,6 +578,7 @@ impl Operations {
                     access: definition.access.clone(),
                     policy: definition.profile.clone(),
                     read_only: definition.read_only,
+                    in_order: definition.in_order.as_deref().map(str::to_owned),
                     timeout_ms: definition
                         .limits
                         .timeout
@@ -614,6 +635,13 @@ impl Operations {
             if !names.insert(name) {
                 return invalid("registered twice");
             }
+            if definition
+                .in_order
+                .as_ref()
+                .is_some_and(|lane| lane.is_empty() || lane.len() > MAX_NAME_BYTES)
+            {
+                return invalid("the name of an in_order lane is 1..=128 bytes");
+            }
             let profile = match &definition.profile {
                 Some(profile) => match profiles.get(profile.as_str()) {
                     Some(profile) if profile.access == definition.access => Some(*profile),
@@ -669,6 +697,7 @@ impl Operations {
                 name: definition.name.into(),
                 access: definition.access,
                 read_only: definition.read_only,
+                in_order: definition.in_order,
                 authorization: definition.authorization,
                 limits,
                 budget: RequestBudget::new(
@@ -715,6 +744,9 @@ pub struct OperationContract {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub policy: Option<String>,
     pub read_only: bool,
+    /// The lane of [`Operation::in_order`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub in_order: Option<String>,
     pub timeout_ms: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub input: Option<Value>,
@@ -760,6 +792,7 @@ pub struct OperationInfo {
     name: Arc<str>,
     access: Access,
     read_only: bool,
+    in_order: Option<Arc<str>>,
     authorization: Option<AuthorizationPolicy>,
     limits: ResolvedLimits,
     budget: RequestBudget,
@@ -778,6 +811,10 @@ impl OperationInfo {
     /// As declared by [`Operation::read_only`].
     pub fn read_only(&self) -> bool {
         self.read_only
+    }
+    /// The lane of [`Operation::in_order`].
+    pub fn in_order(&self) -> Option<&str> {
+        self.in_order.as_deref()
     }
     /// Whether events follow its reply.
     pub fn is_live(&self) -> bool {

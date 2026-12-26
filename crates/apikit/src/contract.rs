@@ -1718,6 +1718,9 @@ impl Api {
                     "access": contract.access, "read_only": contract.read_only,
                     "output": embedded(&contract.output, &format!("{base}/output"), &mut components)?,
                 });
+                if let Some(lane) = &contract.in_order {
+                    entry["in_order"] = json!(lane);
+                }
                 if let Some(input) = &contract.input {
                     entry["input"] = embedded(input, &format!("{base}/input"), &mut components)?;
                 }

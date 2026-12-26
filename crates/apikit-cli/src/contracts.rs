@@ -608,6 +608,13 @@ fn comparable(document: &Value) -> Value {
             }
         }
         document["paths"][format!("/{OPERATIONS}/{safe}")] = json!({"post": item});
+        // Clients that send without waiting rely on the order. Losing it, or
+        // sharing it with other operations than before, is a removed path.
+        if let Some(lane) = operation.get("in_order").and_then(Value::as_str) {
+            let lane: String = lane.bytes().map(|byte| format!("{byte:02x}")).collect();
+            document["paths"][format!("/{OPERATIONS}/{safe}/in-order/{lane}")] =
+                json!({"get": {"responses": {"200": {"description": "OK"}}}});
+        }
         // Clients read events as they read results.
         if let Some(schema) = operation.get_mut("events").map(Value::take) {
             let component = format!("Operation.{safe}.events");
@@ -1064,6 +1071,28 @@ mod tests {
     }
 
     #[cfg(feature = "grpc")]
+    #[test]
+    fn a_lost_or_changed_order_of_calls_is_a_removed_path() {
+        let paths = |lane: Option<&str>| {
+            let mut operation = json!({"access": "public", "output": {}});
+            if let Some(lane) = lane {
+                operation["in_order"] = json!(lane);
+            }
+            let document = json!({"paths": {}, "components": {"schemas": {}},
+                OPERATIONS: {"save": operation}});
+            let document = comparable(&document);
+            let paths = document["paths"].as_object().unwrap();
+            paths.keys().cloned().collect::<Vec<_>>()
+        };
+        let before = paths(Some("a/b"));
+        assert_eq!(before.len(), 2);
+        assert!(before[1].ends_with("/save/in-order/612f62"), "{before:?}");
+        for after in [None, Some("other")] {
+            assert!(!paths(after).contains(&before[1]));
+        }
+        assert!(paths(None).iter().all(|path| before.contains(path)));
+    }
+
     #[test]
     fn protobuf_snapshot_checks_are_read_only_and_drift_is_not_a_compatibility_pass() {
         let directory = Temporary::new(&std::env::temp_dir()).unwrap();

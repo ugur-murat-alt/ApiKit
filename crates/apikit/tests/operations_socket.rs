@@ -433,6 +433,164 @@ async fn a_repeated_id_is_not_answered_as_the_running_call() {
     server.stop().await.unwrap();
 }
 
+/// Logs when it starts and ends, and sleeps for `input` milliseconds between.
+fn logged(log: &Arc<Mutex<Vec<String>>>) -> impl Fn(Call, Value) -> Logged + Clone {
+    let log = log.clone();
+    move |call, input| {
+        let log = log.clone();
+        Box::pin(async move {
+            let name = call.name().to_owned();
+            log.lock().unwrap().push(format!("{name} {input} starts"));
+            sleep(ms(input.as_u64().unwrap())).await;
+            log.lock().unwrap().push(format!("{name} {input} ends"));
+            Ok(input)
+        })
+    }
+}
+
+type Logged = std::pin::Pin<Box<dyn std::future::Future<Output = ApiResult<Value>> + Send>>;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn operations_that_ask_for_it_run_in_the_order_their_calls_arrived() {
+    let log = Arc::default();
+    let server = Server::public(
+        Operations::new()
+            .add(public("save").in_order("draft"), logged(&log))
+            .add(public("send").in_order("draft"), logged(&log))
+            .add(public("vote").in_order("votes"), logged(&log))
+            .add(public("free"), logged(&log)),
+        socket(),
+    )
+    .await;
+    let mut client = server.connect().await;
+    let mut other = server.connect().await;
+    // The slowest comes first, so anything unordered would overtake it.
+    client.call(1, "save", json!(150)).await;
+    client.call(2, "send", json!(30)).await;
+    client.call(3, "save", json!(1)).await;
+    client.call(4, "vote", json!(2)).await;
+    client.call(5, "free", json!(3)).await;
+    other.call(6, "save", json!(4)).await;
+    assert_eq!(other.next().await["id"], 6);
+    let replies = [client.next().await, client.next().await];
+    let mut free: Vec<_> = replies.iter().map(|reply| reply["id"].clone()).collect();
+    free.sort_by_key(Value::to_string);
+    assert_eq!(free, [4, 5], "other lanes and other operations do not wait");
+    for id in 1..=3 {
+        assert_eq!(client.next().await["id"], id);
+    }
+    let lane: Vec<_> = log
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|line| !line.contains(" 2 ") && !line.contains(" 3 ") && !line.contains(" 4 "))
+        .cloned()
+        .collect();
+    assert_eq!(
+        lane,
+        [
+            "save 150 starts",
+            "save 150 ends",
+            "send 30 starts",
+            "send 30 ends",
+            "save 1 starts",
+            "save 1 ends"
+        ]
+    );
+    // Many at once, on several threads.
+    log.lock().unwrap().clear();
+    for id in 0..30 {
+        client.call(id, "save", json!(id % 3)).await;
+    }
+    for _ in 0..30 {
+        client.next().await;
+    }
+    let expected: Vec<_> = (0..30)
+        .flat_map(|id| ["starts", "ends"].map(|event| format!("save {} {event}", id % 3)))
+        .collect();
+    assert_eq!(*log.lock().unwrap(), expected);
+    drop((client, other));
+    server.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_waiting_call_keeps_its_deadline_and_can_leave_the_queue() {
+    let dropped = Arc::new(AtomicUsize::new(0));
+    let ran = Arc::new(AtomicUsize::new(0));
+    let counted = ran.clone();
+    let released = Arc::new(AtomicBool::new(false));
+    let release = released.clone();
+    let server = Server::public(
+        Operations::new()
+            .add(public("pending").in_order("lane"), pending(&dropped))
+            .add(public("panics").in_order("lane"), |_, _: Value| async {
+                panic!("a failing call must not stop the queue");
+                #[allow(unreachable_code)]
+                Ok(())
+            })
+            .add_blocking(
+                public("blocking").in_order("lane").timeout(ms(60)),
+                move |_, (): ()| {
+                    while !release.load(Ordering::SeqCst) {
+                        std::thread::sleep(ms(1));
+                    }
+                    Ok(())
+                },
+            )
+            .add(
+                public("next").in_order("lane").timeout(ms(150)),
+                move |_, input: Value| {
+                    counted.fetch_add(1, Ordering::SeqCst);
+                    std::future::ready(Ok(input))
+                },
+            ),
+        socket(),
+    )
+    .await;
+    let mut client = server.connect().await;
+    client.call(1, "pending", json!(null)).await;
+    client.call(2, "next", json!(2)).await;
+    client.call(3, "next", json!(3)).await;
+    client.send(json!({"id": 2, "cancel": true})).await;
+    let left = client.next().await;
+    assert_eq!(
+        (&left["id"], &left["error"]["code"]),
+        (&json!(2), &json!("request_cancelled"))
+    );
+    // It leaves; the one behind it still waits for the first, up to its own
+    // deadline.
+    let late = client.next().await;
+    assert_eq!(
+        (&late["id"], &late["error"]["code"]),
+        (&json!(3), &json!("endpoint_deadline_exceeded"))
+    );
+    assert_eq!(ran.load(Ordering::SeqCst), 0);
+    client.call(4, "panics", json!(null)).await;
+    client.call(5, "next", json!(5)).await;
+    client.send(json!({"id": 1, "cancel": true})).await;
+    assert_eq!(client.next().await["id"], 1);
+    assert_eq!(client.next().await["error"]["code"], "internal_error");
+    assert_eq!(client.next().await, json!({"id": 5, "result": 5}));
+    // A blocking function cannot be stopped: the next call waits for its end,
+    // not for the reply that gave up on it.
+    client.call(6, "blocking", json!(null)).await;
+    assert_eq!(client.next().await["id"], 6);
+    client.call(7, "next", json!(7)).await;
+    sleep(ms(30)).await;
+    assert_eq!(ran.load(Ordering::SeqCst), 1);
+    released.store(true, Ordering::SeqCst);
+    assert_eq!(client.next().await, json!({"id": 7, "result": 7}));
+    // Leaving with a full queue starts nothing more.
+    client.call(8, "pending", json!(null)).await;
+    client.call(9, "next", json!(9)).await;
+    reaches(&dropped, 1).await;
+    sleep(ms(30)).await;
+    drop(client);
+    reaches(&dropped, 2).await;
+    server.stop().await.unwrap();
+    assert_eq!(ran.load(Ordering::SeqCst), 2);
+}
+
 #[tokio::test]
 async fn a_full_connection_refuses_one_call_and_lives_on() {
     let dropped = Arc::new(AtomicUsize::new(0));
