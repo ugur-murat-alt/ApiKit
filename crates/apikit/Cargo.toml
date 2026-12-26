@@ -38,7 +38,7 @@ object-storage-s3 = ["object-storage", "dep:opendal-core", "dep:opendal-service-
 
 plugins = ["dep:semver"]
 jobs = ["dep:futures-util"]
-operations = ["macros", "dep:futures-util", "serde_json/raw_value"]
+operations = ["macros", "dep:futures-util", "dep:socket2", "serde_json/raw_value"]
 live = ["operations", "sse"]
 events = ["apikit-core/events"]
 outbox = ["events", "dep:futures-util"]
@@ -173,6 +173,12 @@ optional = true
 [dependencies.libsqlite3-sys]
 version = "0.40"
 default-features = false
+optional = true
+
+# Tokio's own socket layer; only for TCP_NOTSENT_LOWAT.
+[target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies.socket2]
+version = "0.6.5"
+features = ["all"]
 optional = true
 
 [dependencies.moka]

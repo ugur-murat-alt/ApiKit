@@ -43,6 +43,11 @@ A `Feed` is a numbered log of encoded events. A follower is a position in it.
 - **One connection is shared by bytes.** Replies, events and pieces of long
   replies are three classes; the one that has been sent least goes next. Pieces
   are 16 KiB instead of 64.
+- **The kernel may hold only 32 KiB unsent** (`TCP_NOTSENT_LOWAT`) on the
+  connections of an application with an operation socket. Linux otherwise takes
+  up to 4 MB, and sharing decides nothing about bytes the kernel has already.
+  It does not limit what is under way to the client. The option comes from
+  `socket2`, which Tokio uses anyway; systems without it work as before.
 - **Server-sent events need no task.** The response body owns the subscription.
   The function runs within the HTTP request, so a refusal is an ordinary problem
   response.

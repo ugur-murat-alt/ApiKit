@@ -2685,6 +2685,15 @@ impl Api {
             })
             .transpose()?
             .map(Arc::new);
+        #[cfg(all(feature = "websocket", feature = "operations"))]
+        let unsent = self
+            .routes
+            .iter()
+            .filter_map(|route| route.connection.as_ref())
+            .any(|connection| connection.operations.is_some())
+            .then_some(crate::server::UNSENT_BYTES);
+        #[cfg(not(all(feature = "websocket", feature = "operations")))]
+        let unsent = None;
         // Resolve limits and register the entire finite metric catalog before I/O.
         // Typed resource binding below retains explicit awaited cleanup on error.
         #[cfg(any(feature = "websocket", feature = "sse"))]
@@ -3088,6 +3097,7 @@ impl Api {
             operations,
             authenticator: bound_authenticator,
             resources,
+            unsent,
             #[cfg(feature = "traffic")]
             traffic: traffic_handles,
         })
@@ -3444,6 +3454,7 @@ pub struct RunningApi {
     operations: Option<crate::operations::OperationsHandle>,
     authenticator: Option<Arc<dyn Authenticator>>,
     resources: OwnedResources,
+    unsent: Option<u32>,
     #[cfg(feature = "traffic")]
     traffic: Arc<crate::traffic::TrafficHandles>,
 }
@@ -3616,6 +3627,7 @@ impl RunningApi {
             self.resources.control.clone(),
             &self.resources.lifecycle,
             &self.resources.tasks,
+            self.unsent,
             cancellation,
         )
         .await;

@@ -216,6 +216,8 @@ same values.
 - Kept events do not survive a restart. A durable history belongs to the
   application's database.
 - Events are not compressed.
-- What a slow client's kernel and network already hold is sent before anything
-  new. On a slow link, put large transfers on a second connection
+- What the network already holds arrives before anything new. On Linux the
+  server's own listener keeps that part small; an application that serves
+  `running.router()` itself has to set `TCP_NOTSENT_LOWAT`. A second connection
+  for large transfers is still somewhat quicker for events on a slow link
   ([measurement](performance/live-streams/README.md)).

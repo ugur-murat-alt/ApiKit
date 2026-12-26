@@ -15,7 +15,9 @@
   Positions resume without a gap or a repetition, slow followers follow the rule
   of the feed, `Feed::end_where` revokes open subscriptions.
 - `Incoming::Call` has `after`; pieces of long replies are 16 KiB instead of 64,
-  and replies, events and pieces share a connection by bytes.
+  and replies, events and pieces share a connection by bytes. On Linux the
+  kernel holds at most 32 KiB unsent for them, so a short reply no longer waits
+  behind megabytes on a slow link.
 - Test cases can follow a live operation (`then`, `events`), and the TypeScript
   client has `follow` when the application has live operations.
 - CLI support for operations (`operations` feature of the CLI): `call NAME` and

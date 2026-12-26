@@ -509,6 +509,33 @@ async fn short_replies_pass_a_long_one() {
     server.stop().await.unwrap();
 }
 
+/// What the kernel has taken is sent before anything new. It must not take more
+/// than a slow link needs, or a short reply waits for megabytes.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+#[tokio::test]
+async fn a_short_reply_does_not_wait_behind_a_full_kernel_buffer() {
+    let server = Server::public(
+        Operations::new()
+            .add(public("text"), text)
+            .add(public("echo"), echo),
+        OperationSocket::new(ConnectionPolicy {
+            max_buffered_bytes: 32 * 1024 * 1024,
+            ..ConnectionPolicy::default()
+        }),
+    )
+    .await;
+    let mut client = server.connect().await;
+    client.call("long", "text", json!(6 * 1024 * 1024)).await;
+    sleep(ms(300)).await;
+    client.call("short", "echo", json!(1)).await;
+    assert_eq!(client.next().await["id"], "short");
+    // The client's own receive buffer is part of this.
+    let pieces = client.order.len() - 1;
+    assert!(pieces <= 24, "{pieces} pieces of 16 KiB came first");
+    drop(client);
+    server.stop().await.unwrap();
+}
+
 #[tokio::test]
 async fn full_input_and_reply_budgets_cannot_block_each_other() {
     let server = Server::public(

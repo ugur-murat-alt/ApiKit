@@ -16,12 +16,20 @@ use tokio::{
 };
 use tokio_util::sync::CancellationToken;
 
+/// What the kernel may hold unsent on a connection of an application with an
+/// operation socket. Such a socket decides anew before every message what goes
+/// next, and that decision is worth nothing behind megabytes the kernel took
+/// already. What is under way to the client is not limited by it.
+#[cfg(all(feature = "websocket", feature = "operations"))]
+pub(crate) const UNSENT_BYTES: u32 = 32 * 1024;
+
 pub(crate) async fn serve(
     listener: TcpListener,
     router: Router,
     control: RequestControl,
     limits: &LifecycleConfig,
     tasks: &AppTasks,
+    unsent: Option<u32>,
     cancellation: CancellationToken,
 ) -> Result<(), AppError> {
     let connections = Arc::new(Semaphore::new(limits.max_connections));
@@ -29,6 +37,7 @@ pub(crate) async fn serve(
         listener,
         connections: connections.clone(),
         control: control.clone(),
+        unsent,
     };
     let graceful = CancellationToken::new();
     let server = axum::serve(listener, router)
@@ -68,6 +77,24 @@ struct BoundedListener {
     listener: TcpListener,
     connections: Arc<Semaphore>,
     control: RequestControl,
+    unsent: Option<u32>,
+}
+
+/// Not every system has this option. Without it nothing fails; short messages
+/// wait longer behind long ones on a slow link.
+fn limit_unsent(stream: &TcpStream, bytes: u32) {
+    #[cfg(all(
+        feature = "operations",
+        any(target_os = "linux", target_os = "android")
+    ))]
+    if let Err(error) = socket2::SockRef::from(stream).set_tcp_notsent_lowat(bytes) {
+        tracing::trace!(%error, "failed to set TCP_NOTSENT_LOWAT");
+    }
+    #[cfg(not(all(
+        feature = "operations",
+        any(target_os = "linux", target_os = "android")
+    )))]
+    let _ = (stream, bytes);
 }
 
 impl Listener for BoundedListener {
@@ -91,6 +118,9 @@ impl Listener for BoundedListener {
         // frame behind Nagle's acknowledgement-dependent small-write batching.
         if let Err(error) = stream.set_nodelay(true) {
             tracing::trace!(%error, "failed to enable TCP_NODELAY");
+        }
+        if let Some(bytes) = self.unsent {
+            limit_unsent(&stream, bytes);
         }
         (
             OwnedConnection {
@@ -201,6 +231,7 @@ mod tests {
             listener,
             connections: connections.clone(),
             control: control.clone(),
+            unsent: None,
         };
         let ((mut connection, _), client) =
             tokio::join!(listener.accept(), TcpStream::connect(address));
