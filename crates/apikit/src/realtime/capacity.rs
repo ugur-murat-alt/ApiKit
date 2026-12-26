@@ -324,7 +324,6 @@ impl ConnectionCapacity {
         share: &Share,
     ) -> Result<Arc<Memory>, Limit> {
         let base = share.base;
-        let base = share.base;
         let tenant = tenant_of(principal);
         let mut ledger = self.lock();
         if ledger.connections >= self.limits.max_connections {
@@ -426,8 +425,6 @@ impl Ledger {
                 memory: memory.clone(),
             })
             .connections += 1;
-            ordinary: Semaphore::new(share.ordinary),
-            long: Semaphore::new(share.long),
     }
 
     fn leave(&mut self, tenant: &Tenant) {
