@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- `Api::allowed_hosts(AllowedHosts)`: answer only for the names of this server, so
+  that a page whose domain was pointed at it (DNS rebinding) gets nothing. Checked
+  before anything else on routes, unknown paths, preflights and WebSocket
+  handshakes: 421 `host_not_allowed`, 400 `invalid_host`. Off unless asked for.
+  `AllowedHosts::check` does the same for other routes of the program.
+- `RunningApi::listener`: a program that serves `running.router()` with its own
+  server accepts connections as `serve` does (`max_connections`, socket options,
+  end). `shutdown` then waits for these connections, cuts off what is left after
+  `drain_timeout` (`DrainTimeout`) and only then stops the resources. **Changed:**
+  with `serve` it also waits, as long, for a connection that a handler upgraded
+  itself and kept in a task of its own.
+  [What each way gives](docs/OPERATIONS.md#inside-another-program).
 - `Call::end_connection(code, detail)`: an operation ends the connection it was
   called on after its reply, for a sign-out or a removed device. No further call
   starts from then on (`connection_ending`), and a client that does not take the

@@ -2,7 +2,8 @@
 use apikit::axum::{
     body::{to_bytes, Body},
     extract::ConnectInfo,
-    http::{HeaderMap, Request},
+    http::{header, HeaderMap, HeaderValue, Request},
+    middleware::map_request,
     Extension, Router,
 };
 use hyper::body::Body as _;
@@ -26,6 +27,25 @@ pub(crate) struct ResponseData {
     pub trace: Vec<apikit::TraceEvent>,
     #[cfg(any(feature = "websocket", feature = "sse"))]
     pub exchange_failures: Vec<String>,
+}
+
+/// The application's routes for requests made in this process or over loopback.
+/// These reach it by an address of this machine and cannot name a host, so an
+/// application with a list of allowed ones gets a name from that list.
+pub(crate) fn router(running: &apikit::RunningApi) -> Router {
+    let router = running.router();
+    let Some(hosts) = running.allowed_hosts() else {
+        return router;
+    };
+    let host = HeaderValue::from_str(&hosts.example()).expect("a checked host");
+    router.layer(map_request(move |mut request: Request<Body>| {
+        // HTTP/2 names it there.
+        if let Some(path) = request.uri().path_and_query().cloned() {
+            *request.uri_mut() = path.into();
+        }
+        request.headers_mut().insert(header::HOST, host.clone());
+        std::future::ready(request)
+    }))
 }
 
 pub(crate) async fn dispatch(

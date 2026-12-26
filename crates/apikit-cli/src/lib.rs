@@ -1007,7 +1007,7 @@ async fn call(api: Api, args: CallArgs, trace: bool, services: &RunnerServices) 
         Err("calling operations needs the CLI feature operations".to_owned())
     } else {
         transport::dispatch(
-            running.router(),
+            transport::router(&running),
             request.request,
             args.local,
             deadline,

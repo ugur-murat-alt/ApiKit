@@ -3,12 +3,14 @@
 //!
 //! ```sh
 //! AUCTION_KEY=... auction 127.0.0.1:8080         # serve
+//! AUCTION_HOSTS=auction.example AUCTION_KEY=... auction 0.0.0.0:80
 //! AUCTION_KEY=... auction api test --all --local --allow-write
 //! AUCTION_KEY=... auction api preflight --config examples/auction/apikit.preflight.json --allow-write
 //! ```
 #![forbid(unsafe_code)]
 use apikit::core::CancellationToken;
 use apikit_auction::{application, services, suite};
+use apikit_auction::{application, run, services, suite};
 use std::process::ExitCode;
 
 #[tokio::main]
@@ -44,6 +46,6 @@ async fn serve(address: &str) -> Result<(), Box<dyn std::error::Error>> {
         apikit::shutdown_signal().await;
         signal.cancel();
     });
-    running.serve_listener_with_shutdown(listener, stop).await?;
+    run(running, listener, stop).await?;
     Ok(())
 }

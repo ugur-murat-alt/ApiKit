@@ -1,9 +1,8 @@
 //! Thin ownership adapters around Axum's existing listener and Tokio sockets.
 use crate::{request::RequestControl, AppError, AppTasks, LifecycleConfig};
 use axum::{
-    extract::ConnectInfo,
-    serve::{IncomingStream, Listener},
-    Extension, Router,
+    serve::{Listener, ListenerExt, TapIo},
+    Router,
 };
 use std::{
     future::{Future, IntoFuture},
@@ -19,7 +18,6 @@ use tokio::{
     sync::{OwnedSemaphorePermit, Semaphore},
 };
 use tokio_util::sync::CancellationToken;
-use tower::Layer;
 
 /// What the kernel may hold unsent on a connection of an application with an
 /// operation socket. Such a socket decides anew before every message what goes
@@ -28,12 +26,68 @@ use tower::Layer;
 #[cfg(all(feature = "websocket", feature = "operations"))]
 pub(crate) const UNSENT_BYTES: u32 = 32 * 1024;
 
-/// What differs from an ordinary listener.
+/// The open connections of an application, whoever accepts them.
+#[derive(Clone)]
 pub(crate) struct Sockets {
+    places: Arc<Semaphore>,
+    capacity: u32,
     /// See [`UNSENT_BYTES`].
-    pub unsent: Option<u32>,
+    unsent: Option<u32>,
     /// Every request gets the address of its socket.
-    pub tell_address: bool,
+    tell_address: bool,
+}
+
+impl Sockets {
+    pub(crate) fn new(max_connections: usize, unsent: Option<u32>, tell_address: bool) -> Self {
+        let capacity = u32::try_from(max_connections).unwrap_or(u32::MAX);
+        Self {
+            places: Arc::new(Semaphore::new(capacity as usize)),
+            capacity,
+            unsent,
+            tell_address,
+        }
+    }
+
+    pub(crate) fn open(&self) -> usize {
+        (self.capacity as usize).saturating_sub(self.places.available_permits())
+    }
+
+    async fn all_closed(&self) {
+        let _ = self.places.acquire_many(self.capacity).await;
+    }
+
+    /// Nothing accepts any more, and requests and workers have ended. What is
+    /// left waits for a client that asks for nothing or takes nothing. Gives how
+    /// many had to be cut off here; whoever did it earlier has reported that.
+    pub(crate) async fn settle(&self, control: &RequestControl, limits: &LifecycleConfig) -> usize {
+        let (grace, _) = control.begin_drain(limits.drain_timeout, limits.abort_timeout);
+        let mut cut_off = 0;
+        if !control.is_forced() {
+            if tokio::time::timeout_at(grace, self.all_closed())
+                .await
+                .is_ok()
+            {
+                return 0;
+            }
+            cut_off = self.open();
+            control.force();
+        }
+        // The common cutoff may have passed while workers ended.
+        let closed = tokio::time::timeout(limits.abort_timeout, self.all_closed()).await;
+        if closed.is_err() {
+            tracing::error!(connections = self.open(), "connections_outlive_shutdown");
+        }
+        cut_off
+    }
+
+    pub(crate) fn listen(&self, listener: TcpListener, control: RequestControl) -> ApiListener {
+        let bounded = BoundedListener {
+            listener: Some(listener),
+            sockets: self.clone(),
+            control,
+        };
+        bounded.tap_io(|_| {})
+    }
 }
 
 pub(crate) async fn serve(
@@ -42,23 +96,14 @@ pub(crate) async fn serve(
     control: RequestControl,
     limits: &LifecycleConfig,
     tasks: &AppTasks,
-    sockets: Sockets,
+    sockets: &Sockets,
     cancellation: CancellationToken,
 ) -> Result<(), AppError> {
-    let connections = Arc::new(Semaphore::new(limits.max_connections));
-    let listener = BoundedListener {
-        listener,
-        connections: connections.clone(),
-        control: control.clone(),
-        unsent: sockets.unsent,
-    };
+    let listener = sockets.listen(listener, control.clone());
     let graceful = CancellationToken::new();
     let stop = graceful.clone().cancelled_owned();
     let mut server: Pin<Box<dyn Future<Output = io::Result<()>> + Send>> = if sockets.tell_address {
-        let connected = tower::service_fn(move |stream: IncomingStream<'_, BoundedListener>| {
-            let address = Extension(ConnectInfo(*stream.remote_addr()));
-            std::future::ready(Ok(address.layer(router.clone())))
-        });
+        let connected = router.into_make_service_with_connect_info::<SocketAddr>();
         Box::pin(
             axum::serve(listener, connected)
                 .with_graceful_shutdown(stop)
@@ -85,9 +130,7 @@ pub(crate) async fn serve(
     // Dropping Axum's serving future alone does not own/stop its spawned
     // connection futures. Wake every pending read/write and request/body first.
     let active_requests = control.active();
-    let active_connections = limits
-        .max_connections
-        .saturating_sub(connections.available_permits());
+    let active_connections = sockets.open();
     control.force();
     if let Ok(Err(error)) = tokio::time::timeout_at(deadline, &mut server).await {
         tracing::error!(%error, "forced_http_drain_failed");
@@ -100,11 +143,23 @@ pub(crate) async fn serve(
     })
 }
 
-struct BoundedListener {
-    listener: TcpListener,
-    connections: Arc<Semaphore>,
+/// A listener for a program that serves [`RunningApi::router`] itself; see
+/// [`RunningApi::listener`].
+///
+/// It is an [`axum::serve::Listener`]: give it to `axum::serve`, or call
+/// `accept` in a loop of your own.
+///
+/// [`RunningApi::router`]: crate::RunningApi::router
+/// [`RunningApi::listener`]: crate::RunningApi::listener
+// Axum gives the address of a socket to `into_make_service_with_connect_info`
+// only for its own listener types, and this is one.
+pub type ApiListener = TapIo<BoundedListener, fn(&mut ApiConnection)>;
+
+pub struct BoundedListener {
+    /// Until the application ends.
+    listener: Option<TcpListener>,
+    sockets: Sockets,
     control: RequestControl,
-    unsent: Option<u32>,
 }
 
 /// Not every system has this option. Without it nothing fails; short messages
@@ -125,52 +180,73 @@ fn limit_unsent(stream: &TcpStream, bytes: u32) {
 }
 
 impl Listener for BoundedListener {
-    type Io = OwnedConnection;
+    type Io = ApiConnection;
     type Addr = SocketAddr;
 
     async fn accept(&mut self) -> (Self::Io, Self::Addr) {
-        // Backpressure precedes accept: there is no task or reject/spin loop per
-        // queued client. Axum drops this waiter on graceful shutdown. The kernel
-        // listen backlog is outside this application connection bound.
-        let permit = self
-            .connections
-            .clone()
-            .acquire_owned()
-            .await
-            .expect("connection admission semaphore is never closed");
-        // Retain Axum's native accept-error logging/backoff behavior.
-        let (stream, addr) = <TcpListener as Listener>::accept(&mut self.listener).await;
-        // Streaming bodies may discover EOF only after a payload has been
-        // written. Do not delay their final chunk, SSE event or WS control
-        // frame behind Nagle's acknowledgement-dependent small-write batching.
-        if let Err(error) = stream.set_nodelay(true) {
-            tracing::trace!(%error, "failed to enable TCP_NODELAY");
+        if let Some(listener) = &mut self.listener {
+            tokio::select! {
+                biased;
+                _ = self.control.draining.cancelled() => {},
+                accepted = accept(listener, &self.sockets, &self.control) => return accepted,
+            }
         }
-        if let Some(bytes) = self.unsent {
-            limit_unsent(&stream, bytes);
-        }
-        (
-            OwnedConnection {
-                stream,
-                forced: Box::pin(self.control.forced_waiter()),
-                _permit: permit,
-            },
-            addr,
-        )
+        // New clients are refused instead of waiting for nobody.
+        self.listener = None;
+        std::future::pending().await
     }
 
     fn local_addr(&self) -> io::Result<Self::Addr> {
-        self.listener.local_addr()
+        self.listener
+            .as_ref()
+            .ok_or(io::ErrorKind::NotConnected)?
+            .local_addr()
     }
 }
 
-struct OwnedConnection {
+async fn accept(
+    listener: &mut TcpListener,
+    sockets: &Sockets,
+    control: &RequestControl,
+) -> (ApiConnection, SocketAddr) {
+    // Backpressure precedes accept: there is no task or reject/spin loop per
+    // queued client. Axum drops this waiter on graceful shutdown. The kernel
+    // listen backlog is outside this application connection bound.
+    let permit = sockets
+        .places
+        .clone()
+        .acquire_owned()
+        .await
+        .expect("connection admission semaphore is never closed");
+    // Retain Axum's native accept-error logging/backoff behavior.
+    let (stream, addr) = <TcpListener as Listener>::accept(listener).await;
+    // Streaming bodies may discover EOF only after a payload has been
+    // written. Do not delay their final chunk, SSE event or WS control
+    // frame behind Nagle's acknowledgement-dependent small-write batching.
+    if let Err(error) = stream.set_nodelay(true) {
+        tracing::trace!(%error, "failed to enable TCP_NODELAY");
+    }
+    if let Some(bytes) = sockets.unsent {
+        limit_unsent(&stream, bytes);
+    }
+    let connection = ApiConnection {
+        stream,
+        forced: Box::pin(control.forced_waiter()),
+        _permit: permit,
+    };
+    (connection, addr)
+}
+
+/// A connection an [`ApiListener`] accepted. It takes one of
+/// [`LifecycleConfig::max_connections`] until it is dropped, and fails once the
+/// time the application has to end is over.
+pub struct ApiConnection {
     stream: TcpStream,
     forced: Pin<Box<dyn Future<Output = ()> + Send>>,
     _permit: OwnedSemaphorePermit,
 }
 
-impl OwnedConnection {
+impl ApiConnection {
     fn check(&mut self, cx: &mut Context<'_>) -> io::Result<()> {
         if self.forced.as_mut().poll(cx).is_ready() {
             Err(io::Error::new(
@@ -183,7 +259,7 @@ impl OwnedConnection {
     }
 }
 
-impl AsyncRead for OwnedConnection {
+impl AsyncRead for ApiConnection {
     fn poll_read(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
@@ -197,7 +273,7 @@ impl AsyncRead for OwnedConnection {
     }
 }
 
-impl AsyncWrite for OwnedConnection {
+impl AsyncWrite for ApiConnection {
     fn poll_write(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
@@ -252,19 +328,14 @@ mod tests {
     async fn accepted_connection_keeps_native_latency_option_and_drain_ownership() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        let connections = Arc::new(Semaphore::new(1));
+        let sockets = Sockets::new(1, None, false);
         let control = RequestControl::new(1);
-        let mut listener = BoundedListener {
-            listener,
-            connections: connections.clone(),
-            control: control.clone(),
-            unsent: None,
-        };
+        let mut listener = sockets.listen(listener, control.clone());
         let ((mut connection, _), client) =
             tokio::join!(listener.accept(), TcpStream::connect(address));
         let _client = client.unwrap();
         assert!(connection.stream.nodelay().unwrap());
-        assert_eq!(connections.available_permits(), 0);
+        assert_eq!(sockets.open(), 1);
         control.force();
         assert_eq!(
             connection
@@ -275,6 +346,41 @@ mod tests {
             io::ErrorKind::ConnectionAborted
         );
         drop(connection);
-        assert_eq!(connections.available_permits(), 1);
+        assert_eq!(sockets.open(), 0);
+    }
+
+    #[cfg(all(
+        feature = "websocket",
+        feature = "operations",
+        any(target_os = "linux", target_os = "android")
+    ))]
+    #[tokio::test]
+    async fn a_program_with_its_own_server_gets_the_same_sockets() {
+        use crate::{operations::*, realtime::ConnectionPolicy, Access, Api, Endpoint, HttpMethod};
+        for socket in [true, false] {
+            let mut api = Api::new("own-server");
+            if socket {
+                let endpoint = Endpoint::new(HttpMethod::Get, "/calls", Access::Public, 101);
+                let calls = Operations::new().add(
+                    Operation::new("one", Access::Public),
+                    |_: Call, (): ()| async { Ok(1) },
+                );
+                api = api
+                    .operations(calls)
+                    .operation_socket(endpoint, OperationSocket::new(ConnectionPolicy::default()));
+            }
+            let running = api.build().await.unwrap();
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+            let mut listener = running.listener(listener);
+            let ((connection, _), client) =
+                tokio::join!(listener.accept(), TcpStream::connect(address));
+            let _client = client.unwrap();
+            assert!(connection.stream.nodelay().unwrap());
+            let unsent = socket2::SockRef::from(&connection.stream).tcp_notsent_lowat();
+            assert_eq!(unsent.unwrap() == UNSENT_BYTES, socket);
+            drop(connection);
+            running.shutdown().await.unwrap();
+        }
     }
 }

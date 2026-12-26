@@ -1447,8 +1447,7 @@ pub(crate) struct RequestControl {
     pub(crate) permits: Arc<Semaphore>,
     capacity: usize,
     shutdown: Arc<RequestShutdown>,
-    #[cfg(any(feature = "websocket", feature = "sse"))]
-    pub(crate) connection_drain: CancellationToken,
+    pub(crate) draining: CancellationToken,
     deadlines: Arc<Mutex<Option<(tokio::time::Instant, tokio::time::Instant)>>>,
 }
 
@@ -1463,8 +1462,7 @@ impl RequestControl {
             }),
             permits,
             capacity,
-            #[cfg(any(feature = "websocket", feature = "sse"))]
-            connection_drain: CancellationToken::new(),
+            draining: CancellationToken::new(),
             deadlines: Arc::new(Mutex::new(None)),
         }
     }
@@ -1483,6 +1481,10 @@ impl RequestControl {
         self.shutdown.forced.cancel();
     }
 
+    pub(crate) fn is_forced(&self) -> bool {
+        self.shutdown.is_forced()
+    }
+
     pub(crate) fn forced_waiter(&self) -> WaitForCancellationFutureOwned {
         self.shutdown.forced.clone().cancelled_owned()
     }
@@ -1493,8 +1495,7 @@ impl RequestControl {
         abort: Duration,
     ) -> (tokio::time::Instant, tokio::time::Instant) {
         self.permits.close();
-        #[cfg(any(feature = "websocket", feature = "sse"))]
-        self.connection_drain.cancel();
+        self.draining.cancel();
         let mut deadlines = self
             .deadlines
             .lock()
@@ -1523,16 +1524,30 @@ impl RequestControl {
         }
     }
 
-    pub(crate) async fn drain(&self, grace: Duration, abort: Duration) -> bool {
+    /// Gives the requests and connections that were left when the time was over,
+    /// if a client lost its connection by that or a request did not even end
+    /// then. Whoever forced the end earlier has reported the first case.
+    pub(crate) async fn drain(
+        &self,
+        grace: Duration,
+        abort: Duration,
+        connections: impl Fn() -> usize,
+    ) -> Option<(usize, usize)> {
         let (grace, deadline) = self.begin_drain(grace, abort);
         if self.active() == 0 || tokio::time::timeout_at(grace, self.settled()).await.is_ok() {
-            return true;
+            return None;
         }
+        let cut_off = (!self.is_forced()).then(|| (self.active(), connections()));
         self.force();
-        self.active() == 0
+        let settled = self.active() == 0
             || tokio::time::timeout_at(deadline, self.settled())
                 .await
-                .is_ok()
+                .is_ok();
+        match cut_off {
+            Some(left) if !settled || left.1 > 0 => Some(left),
+            None if !settled => Some((self.active(), connections())),
+            _ => None,
+        }
     }
 }
 

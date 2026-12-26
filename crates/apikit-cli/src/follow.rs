@@ -109,8 +109,7 @@ pub(crate) async fn event_stream(
     let late = |_| "operation deadline exceeded".to_owned();
     if !local {
         let work = async {
-            let answer = running
-                .router()
+            let answer = crate::transport::router(running)
                 .oneshot(request)
                 .await
                 .map_err(|_| "router service failure")?;
@@ -139,7 +138,7 @@ pub(crate) async fn event_stream(
         .build()
         .map_err(|_| "could not create local client")?;
     let (server, stop) = crate::transport::spawn_local_server(
-        running.router(),
+        crate::transport::router(running),
         deadline,
         Some(running.clone()),
         listener,

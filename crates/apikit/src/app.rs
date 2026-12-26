@@ -591,6 +591,7 @@ pub struct Api {
     authenticator: Option<Arc<dyn Authenticator>>,
     authenticator_resource: Option<AuthenticatorResource>,
     clients: Option<crate::TrustedProxies>,
+    hosts: Option<crate::AllowedHosts>,
     cors: Option<InstalledCors>,
     isolated_test: bool,
     policies: Vec<(String, PolicyProfile)>,
@@ -639,6 +640,7 @@ impl Api {
             authenticator: None,
             authenticator_resource: None,
             clients: None,
+            hosts: None,
             cors: None,
             isolated_test: false,
             policies: Vec::new(),
@@ -697,6 +699,25 @@ impl Api {
     /// without that nothing is known, and a warning is logged once.
     pub fn client_info(mut self, proxies: crate::TrustedProxies) -> Self {
         self.clients = Some(proxies);
+        self
+    }
+    /// Answer only requests for these names. Without it every name is fine.
+    ///
+    /// A server on a private address or on `127.0.0.1` is reached by the browsers
+    /// next to it. Whoever owns a domain can point it at that address (DNS
+    /// rebinding); to the browser the server then belongs to their page, which
+    /// may read every answer. Such a request still names the foreign domain.
+    ///
+    /// The `Host` of every request is checked before anything else of the
+    /// application, a credential included: on routes, on paths and methods there
+    /// are none for, on health checks, CORS preflights and WebSocket handshakes.
+    /// Another name gets 421 `host_not_allowed`; none, two or a malformed one 400
+    /// `invalid_host`. `X-Forwarded-Host` is never read: list what the proxy in
+    /// front sends as `Host`, and what a health check sends. Routes a program
+    /// merges with [`RunningApi::router`] ask with
+    /// [`AllowedHosts::check`](crate::AllowedHosts::check).
+    pub fn allowed_hosts(mut self, hosts: crate::AllowedHosts) -> Self {
+        self.hosts = Some(hosts);
         self
     }
     pub fn lifecycle(mut self, config: LifecycleConfig) -> Self {
@@ -2147,6 +2168,7 @@ impl Api {
             "runtime_configuration": {
                 "authentication": self.has_verified_authentication(),
                 "client_info": self.clients.is_some(),
+                "allowed_hosts": self.hosts.is_some(),
                 "legacy_authorizer": self.authorizer.is_some(),
                 "cors": self.cors.is_some(), "metrics": self.metrics.is_some(),
                 "health_polling": self.health_polling.is_some(),
@@ -2210,6 +2232,9 @@ impl Api {
             capacity.check()?;
         }
         self.lifecycle.check()?;
+        if let Some(hosts) = &self.hosts {
+            hosts.validate()?;
+        }
         #[cfg(any(feature = "websocket", feature = "sse"))]
         self.realtime_capacity.check()?;
         #[cfg(feature = "jobs")]
@@ -2821,6 +2846,10 @@ impl Api {
             observe("routing.not_found", None)?,
             observe("routing.method_not_allowed", None)?,
         ];
+        let hosts = match self.hosts {
+            Some(hosts) => Some((Arc::new(hosts), observe("routing.host_refused", None)?)),
+            None => None,
+        };
         #[cfg(all(feature = "websocket", feature = "operations"))]
         let sockets: Vec<_> = self
             .routes
@@ -2961,7 +2990,7 @@ impl Api {
                         crate::realtime::ConnectionRuntime::with_capacity(
                             connection.share(),
                             connection.policy.clone(),
-                            control.connection_drain.clone(),
+                            control.draining.clone(),
                             self.metrics.as_ref(),
                             &format!("{} {}", endpoint.method.as_str(), endpoint.path),
                             realtime_capacity
@@ -3037,6 +3066,7 @@ impl Api {
             self.graph.start().await?,
             tasks.clone(),
             control,
+            crate::server::Sockets::new(self.lifecycle.max_connections, unsent, clients.is_some()),
             self.lifecycle,
         );
         // Resource authenticators bind the already-owned handle before workers
@@ -3190,43 +3220,44 @@ impl Api {
             };
             router = router.route(&endpoint.path, managed_route(route.router, runtime));
         }
-        // Only four metric handles cross the resource startup awaits. Construct
+        // Only metric handles cross the resource startup awaits. Construct
         // each complete fallback once, with the final auth and traffic bindings.
-        let [live_runtime, ready_runtime, not_found_runtime, method_runtime] = fallback_metrics
-            .map(|metrics| RequestRuntime {
-                limits: default_limits,
-                clients: clients.clone(),
-                budget: RequestBudget::new(permits.clone(), None, None),
-                control: resources.control.clone(),
-                access: Access::Public,
-                authorizer: None,
-                // Even public/fallback dispatch discards externally supplied identity
-                // when the application has a verified authentication boundary.
-                authenticator: bound_authenticator.clone(),
-                authorization: None,
-                csrf_header: None,
-                redirect_status: None,
-                protocol_transition: false,
-                private_no_store: false,
-                response_headers: None,
-                metrics,
-                deprecation: None,
-                headers: None,
-                #[cfg(feature = "byte-streams")]
-                bytes: None,
-                #[cfg(feature = "grpc")]
-                grpc: None,
-                #[cfg(any(feature = "websocket", feature = "sse"))]
-                connection: None,
-                #[cfg(any(feature = "websocket", feature = "sse"))]
-                connection_success: None,
-                #[cfg(feature = "schema-validation")]
-                schema_validation: None,
-                #[cfg(feature = "traffic")]
-                traffic: traffic
-                    .as_ref()
-                    .map(crate::traffic::TrafficRuntime::fallback),
-            });
+        let fallback_runtime = |metrics| RequestRuntime {
+            limits: default_limits,
+            clients: clients.clone(),
+            budget: RequestBudget::new(permits.clone(), None, None),
+            control: resources.control.clone(),
+            access: Access::Public,
+            authorizer: None,
+            // Even public/fallback dispatch discards externally supplied identity
+            // when the application has a verified authentication boundary.
+            authenticator: bound_authenticator.clone(),
+            authorization: None,
+            csrf_header: None,
+            redirect_status: None,
+            protocol_transition: false,
+            private_no_store: false,
+            response_headers: None,
+            metrics,
+            deprecation: None,
+            headers: None,
+            #[cfg(feature = "byte-streams")]
+            bytes: None,
+            #[cfg(feature = "grpc")]
+            grpc: None,
+            #[cfg(any(feature = "websocket", feature = "sse"))]
+            connection: None,
+            #[cfg(any(feature = "websocket", feature = "sse"))]
+            connection_success: None,
+            #[cfg(feature = "schema-validation")]
+            schema_validation: None,
+            #[cfg(feature = "traffic")]
+            traffic: traffic
+                .as_ref()
+                .map(crate::traffic::TrafficRuntime::fallback),
+        };
+        let [live_runtime, ready_runtime, not_found_runtime, method_runtime] =
+            fallback_metrics.map(fallback_runtime);
         let health = resources.get().health_view();
         #[cfg(feature = "traffic")]
         let traffic_handles = Arc::new(traffic_handles);
@@ -3273,12 +3304,34 @@ impl Api {
             // Set after every method has been registered/merged. Axum retains
             // native Allow and HEAD semantics outside our managed fallback.
             .method_not_allowed_fallback(error_fallback(method_not_allowed).layer(request::RequestLayer::new(method_runtime)));
-        let mut router: Router = router.with_state(state);
+        let mut router: Router = router.with_state(state.clone());
         if let Some((cors_layer, apply)) = cors_layer {
             // Browser preflights carry no credentials. The CORS layer handles
             // them outside protected dispatch; actual requests still verify.
             router = apply(router, cors_layer);
         }
+        let hosts = hosts.map(|(hosts, metrics)| {
+            let refuse = SharedHandler::new(
+                |axum::Extension(refusal): axum::Extension<crate::host::Refusal>| async move {
+                    // Axum adds the methods of a path that exists unless the
+                    // answer says something itself. Every path says the same.
+                    let allow = axum::http::HeaderValue::from_static("");
+                    ([(axum::http::header::ALLOW, allow)], refusal.error())
+                },
+            );
+            let refuse = refuse.layer(request::RequestLayer::new(fallback_runtime(metrics)));
+            let refused: Router = Router::new().fallback(refuse).with_state(state);
+            let gate = hosts.clone();
+            // Outermost: CORS answers a preflight itself.
+            router = std::mem::take(&mut router).layer(tower::layer::layer_fn(move |next| {
+                crate::host::Gate {
+                    next,
+                    hosts: gate.clone(),
+                    refused: refused.clone(),
+                }
+            }));
+            hosts
+        });
         Ok(RunningApi {
             router,
             #[cfg(feature = "operations")]
@@ -3287,8 +3340,7 @@ impl Api {
             #[cfg(any(feature = "websocket", feature = "sse"))]
             connections,
             resources,
-            unsent,
-            knows_clients: clients.is_some(),
+            hosts,
             #[cfg(feature = "traffic")]
             traffic: traffic_handles,
         })
@@ -3462,6 +3514,7 @@ struct OwnedResources {
     runtime: tokio::runtime::Handle,
     tasks: AppTasks,
     control: RequestControl,
+    sockets: crate::server::Sockets,
     lifecycle: LifecycleConfig,
     #[cfg(feature = "jobs")]
     jobs: Option<crate::jobs::JobsHandle>,
@@ -3478,6 +3531,7 @@ impl OwnedResources {
         resources: RunningResources,
         tasks: AppTasks,
         control: RequestControl,
+        sockets: crate::server::Sockets,
         lifecycle: LifecycleConfig,
     ) -> Self {
         Self {
@@ -3485,6 +3539,7 @@ impl OwnedResources {
             runtime: tokio::runtime::Handle::current(),
             tasks,
             control,
+            sockets,
             lifecycle,
             #[cfg(feature = "jobs")]
             jobs: None,
@@ -3527,6 +3582,7 @@ impl OwnedResources {
             resources,
             self.tasks.clone(),
             self.control.clone(),
+            self.sockets.clone(),
             self.lifecycle.clone(),
             #[cfg(feature = "events")]
             self.events.take(),
@@ -3542,6 +3598,7 @@ async fn cleanup_worker(
     resources: RunningResources,
     tasks: AppTasks,
     control: RequestControl,
+    sockets: crate::server::Sockets,
     lifecycle: LifecycleConfig,
     #[cfg(feature = "events")] events: Option<crate::events::LocalEventBus>,
     sender: Option<CleanupSender>,
@@ -3550,6 +3607,7 @@ async fn cleanup_worker(
         resources,
         tasks,
         control,
+        sockets,
         lifecycle,
         #[cfg(feature = "events")]
         events,
@@ -3590,17 +3648,22 @@ async fn cleanup_owned(
     resources: RunningResources,
     tasks: AppTasks,
     control: RequestControl,
+    sockets: crate::server::Sockets,
     lifecycle: LifecycleConfig,
     #[cfg(feature = "events")] events: Option<crate::events::LocalEventBus>,
 ) -> Result<Vec<StopFailure>, AppError> {
     tasks.close_admission();
-    let drained = control
-        .drain(lifecycle.drain_timeout, lifecycle.abort_timeout)
+    let left = control
+        .drain(lifecycle.drain_timeout, lifecycle.abort_timeout, || {
+            sockets.open()
+        })
         .await;
-    let mut error = (!drained).then(|| AppError::DrainTimeout {
-        active_requests: control.active(),
-        active_connections: 0,
-    });
+    let mut error = left.map(
+        |(active_requests, active_connections)| AppError::DrainTimeout {
+            active_requests,
+            active_connections,
+        },
+    );
     // Accepted HTTP handlers may still publish during the existing HTTP drain.
     // Once that finishes, close event admission before cancelling the shared
     // supervisor. Consumers drain accepted events within their own budgets;
@@ -3619,6 +3682,19 @@ async fn cleanup_owned(
         || report.unfinished > 0
     {
         error = Some(combine_shutdown(error, AppError::TaskShutdown(report)));
+    }
+    // Handlers and workers have ended, so what is still open belongs to clients
+    // of a listener this program serves itself.
+    let active_connections = sockets.settle(&control, &lifecycle).await;
+    if active_connections > 0 {
+        let left = AppError::DrainTimeout {
+            active_requests: 0,
+            active_connections,
+        };
+        error = Some(match error {
+            Some(error) => combine_shutdown(Some(error), left),
+            None => left,
+        });
     }
     let failures = resources.shutdown().await;
     if let Some(error) = error {
@@ -3647,8 +3723,7 @@ pub struct RunningApi {
     #[cfg(any(feature = "websocket", feature = "sse"))]
     connections: crate::realtime::Connections,
     resources: OwnedResources,
-    unsent: Option<u32>,
-    knows_clients: bool,
+    hosts: Option<Arc<crate::AllowedHosts>>,
     #[cfg(feature = "traffic")]
     traffic: Arc<crate::traffic::TrafficHandles>,
 }
@@ -3690,9 +3765,64 @@ impl RunningApi {
     pub fn events(&self) -> Option<&crate::events::LocalEventBus> {
         self.resources.events.as_ref()
     }
-    /// A clone for in-process testing. Drop all clones before shutdown.
+    /// The routes, for in-process tests and for a program that serves them with
+    /// its own server, which should accept through [`Self::listener`].
     pub fn router(&self) -> Router {
         self.router.clone()
+    }
+    /// The names of [`Api::allowed_hosts`], if there is such a list. A test that
+    /// calls [`Self::router`] directly has to send one of them, for example
+    /// [`AllowedHosts::example`](crate::AllowedHosts::example).
+    pub fn allowed_hosts(&self) -> Option<&crate::AllowedHosts> {
+        self.hosts.as_deref()
+    }
+    /// Accept connections for a server of your own as the `serve` functions do:
+    /// at most [`LifecycleConfig::max_connections`] at a time, together with all
+    /// other listeners of this application, without Nagle's delay, and on Linux
+    /// with little unsent data in the kernel when there is an operation socket.
+    ///
+    /// ```no_run
+    /// # async fn example(
+    /// #     running: apikit_rs::RunningApi,
+    /// #     pages: axum::Router,
+    /// #     tcp: tokio::net::TcpListener,
+    /// #     stop: apikit_rs::core::CancellationToken,
+    /// # ) -> Result<(), Box<dyn std::error::Error>> {
+    /// let routes = pages.merge(running.router());
+    /// let server = axum::serve(
+    ///     running.listener(tcp),
+    ///     routes.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    /// )
+    /// .with_graceful_shutdown(stop.clone().cancelled_owned());
+    /// let serving = async {
+    ///     let served = server.await;
+    ///     stop.cancel();
+    ///     served
+    /// };
+    /// let ending = async {
+    ///     stop.cancelled().await;
+    ///     running.shutdown().await
+    /// };
+    /// let (served, ended) = tokio::join!(serving, ending);
+    /// # served?;
+    /// # ended?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// Call [`Self::shutdown`] while the server ends, not after it: that is what
+    /// ends WebSockets and event streams, and a server that waits for them first
+    /// waits forever. From then on nobody is accepted. Connections that are open
+    /// when `drain_timeout` is over and the application's workers have ended are
+    /// cut off, those of the program's own routes too, and `shutdown` then says so
+    /// with [`AppError::DrainTimeout`]. Resources stop after the last connection,
+    /// or `abort_timeout` later if one is held by code that does not let go.
+    ///
+    /// If all routes are the application's, use
+    /// [`Self::serve_listener_with_shutdown`], which does all of this.
+    pub fn listener(&self, listener: tokio::net::TcpListener) -> crate::ApiListener {
+        let control = self.resources.control.clone();
+        self.resources.sockets.listen(listener, control)
     }
     #[cfg(feature = "traffic")]
     pub fn traffic(&self) -> &crate::traffic::TrafficHandles {
@@ -3827,10 +3957,7 @@ impl RunningApi {
             self.resources.control.clone(),
             &self.resources.lifecycle,
             &self.resources.tasks,
-            crate::server::Sockets {
-                unsent: self.unsent,
-                tell_address: self.knows_clients,
-            },
+            &self.resources.sockets,
             cancellation,
         )
         .await;

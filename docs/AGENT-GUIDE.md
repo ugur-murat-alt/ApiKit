@@ -51,7 +51,10 @@ replies and events must keep one order, use a
 [first message](OPERATIONS.md#sign-in-with-the-first-message). An authenticator
 can limit attempts by [address](AUTHENTICATION.md#where-a-caller-comes-from) and
 tell a caller [how long to wait](AUTHENTICATION.md#turn-a-caller-away-with-a-reason);
-never read forwarding headers yourself. When access is
+never read forwarding headers yourself. A server on `127.0.0.1` or a private
+address lists its [names](AUTHENTICATION.md#which-names-a-server-answers-for), or
+any web page can reach it. A program with pages or a server of its own accepts
+through [`running.listener(..)`](OPERATIONS.md#inside-another-program). When access is
 taken away, `state.connections().end_where(..)` ends what is
 [open](REALTIME.md#verified-identity-and-message-authorization); an operation that
 ends its own caller's connection, such as a sign-out, uses

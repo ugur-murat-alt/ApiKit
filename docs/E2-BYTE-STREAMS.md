@@ -181,7 +181,8 @@ policy and dedicated TLS/long-soak acceptance remain separate work.
 
 APIKit's owned TCP listener enables native `TCP_NODELAY` so small stream/control
 writes do not wait for Nagle batching. Applications serving `running.router()`
-through their own listener control their own socket options. This changes no
+themselves get the same through
+[`running.listener(..)`](OPERATIONS.md#inside-another-program). This changes no
 framing, buffer limit or producer-EOF requirement.
 
 ## Authorized reference and native acceptance

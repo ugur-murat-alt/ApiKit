@@ -113,6 +113,7 @@ fn descriptor(output: &str) -> Vec<u8> {
 fn api(starts: &Arc<AtomicUsize>, output: &str) -> Api {
     Api::new("gRPC preflight")
         .isolated_test_environment(true)
+        .allowed_hosts(apikit::AllowedHosts::new(["prices.example"]).unwrap())
         .resource(ResourceSpec::new(
             "must-not-start",
             NeverStart(starts.clone()),
@@ -420,6 +421,7 @@ mod jobs_integration {
     fn combined(counts: &Arc<Counts>) -> Api {
         let executed = counts.clone();
         Api::new("combined job and gRPC CLI")
+            .allowed_hosts(apikit::AllowedHosts::new(["prices.example"]).unwrap())
             .isolated_test_environment(true)
             .resource(ResourceSpec::new("owned", OwnedResource(counts.clone())))
             .jobs(Jobs::new(JobConfig::default()).register(

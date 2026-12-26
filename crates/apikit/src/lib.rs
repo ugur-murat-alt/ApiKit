@@ -22,6 +22,7 @@ pub mod events;
 #[cfg(feature = "grpc")]
 pub mod grpc;
 mod headers;
+mod host;
 #[cfg(feature = "http-cache")]
 pub mod http_cache;
 #[cfg(feature = "idempotency")]
@@ -85,6 +86,7 @@ pub use headers::{
     HeaderContract, HeaderRejection, HeaderSpec, HeaderValueError, OptionalRequestHeader,
     RequestHeader,
 };
+pub use host::AllowedHosts;
 pub use pagination::*;
 pub use policy::{PolicyProfile, RequestLimits, RoutePolicy};
 pub use request::{Authorizer, FromScope, RequestCancellation, RequestContext};
@@ -92,6 +94,7 @@ pub use request::{Authorizer, FromScope, RequestCancellation, RequestContext};
 pub use schema_validation::SchemaValidation;
 #[cfg(feature = "macros")]
 pub use schemars::JsonSchema;
+pub use server::{ApiConnection, ApiListener};
 pub use trace::{extract_trace_context, inject_trace_context, TraceCapture, TraceEvent};
 pub use validation::*;
 #[cfg(feature = "macros")]

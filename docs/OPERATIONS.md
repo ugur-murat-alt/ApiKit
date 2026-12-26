@@ -327,6 +327,44 @@ let running = application().build().await?;
 running.serve_listener_with_shutdown(listener, stop).await?;
 ```
 
+Listening is one question, routes are another. If all routes are the
+application's, `serve_listener_with_shutdown` is enough: it takes a listener the
+program bound and a token the program cancels. A program with pages of its own, or
+with a server of its own, merges `running.router()` and accepts through
+`running.listener(..)`:
+
+```rust,ignore
+let server = axum::serve(running.listener(listener), pages.merge(running.router()))
+    .with_graceful_shutdown(stop.clone().cancelled_owned());
+let serving = async { let served = server.await; stop.cancel(); served };
+let ending = async { stop.cancelled().await; running.shutdown().await };
+let (served, ended) = tokio::join!(serving, ending);
+```
+
+| | `serve*` | `router()` and `listener()` | `router()` alone |
+|-|-|-|-|
+| `max_connections`, waiting before `accept` | yes | yes, over all its listeners | no limit |
+| no Nagle delay; little unsent data in the kernel (Linux, with an operation socket) | yes | yes | set `TCP_NODELAY` and `TCP_NOTSENT_LOWAT` |
+| address for `client_info` | yes | `into_make_service_with_connect_info::<SocketAddr>()` | the same |
+| nobody is accepted after `shutdown` began; what is open after `drain_timeout` is cut off and reported (`DrainTimeout`) | yes | yes, the program's own routes too | requests, WebSockets and event streams of the application only; not reported |
+| resources wait for the last connection, bounded | yes | yes | for the last request |
+| `allowed_hosts` | yes | the application's routes; others ask `AllowedHosts::check` | the same |
+| limits of requests, deadlines, sizes, credentials | yes | yes | yes |
+
+- Call `shutdown` **while** the server ends. It is what ends WebSockets and event
+  streams; a server that waits for them before `shutdown` is called waits forever.
+- Without a request of the application under way, connections are cut off once its
+  background tasks have ended as well (`task_grace_timeout`, `task_abort_timeout`).
+  Code that blocks a thread, or keeps a connection without using it, cannot be cut
+  off: resources stop `abort_timeout` later all the same, and an error is logged.
+- A loop of your own calls `accept` of the listener (`axum::serve::Listener`) and
+  puts `ConnectInfo(address)` into each request.
+- None of these limits how long a client may take to send the head of a request.
+  Such a connection keeps its place among `max_connections`; that timeout belongs
+  to the proxy, or to the HTTP server a program builds itself.
+
+[examples/auction](../examples/auction/src/lib.rs) serves its page this way.
+
 `run_with_factory_from` takes the arguments after the program's own; the first
 one stands for the program name. `apikit_cli::run_suite` runs the same cases in
 a Rust test and `apikit_cli::typescript` returns the generated text.

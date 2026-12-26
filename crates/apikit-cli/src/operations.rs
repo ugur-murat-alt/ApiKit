@@ -210,7 +210,7 @@ async fn over_websocket(
         .local_addr()
         .map_err(|_| "could not read loopback listener address")?;
     let (server, stop) = crate::transport::spawn_local_server(
-        running.router(),
+        crate::transport::router(running),
         deadline,
         Some(running.clone()),
         listener,

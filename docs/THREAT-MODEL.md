@@ -268,6 +268,27 @@ limit guesses. Threats and what answers them:
 - *Personal data*: addresses are not logged by the package, and the `Debug` text of
   an operation context says only that there is one.
 
+A server on loopback or a private address is within reach of web pages open next
+to it. `Api::allowed_hosts` answers DNS rebinding:
+
+- *A page whose domain now points here* still names that domain in `Host`, which
+  scripts cannot set. The name is compared before CORS, credentials and handlers,
+  also for unknown paths and WebSocket handshakes. The answer is the same for every
+  path and method, so nothing is learned but that a server is there.
+- *Two readings of one request*: a missing, repeated or malformed `Host`, and a
+  target that names another host than the header, are refused, not interpreted.
+- *A trusted-looking `X-Forwarded-Host`* is not read.
+- *Not covered*: it is off by default; routes a program serves beside the
+  application have to ask themselves; programs on the machine can send any name;
+  whoever controls a listed name, or a name below a listed `*.` one, is let in. A
+  page that uses the plain address is a foreign origin and stopped by CORS and the
+  origin list, which is why `with_addresses` does not weaken this. Refused names
+  are neither logged nor repeated in the answer.
+
+A connection that sends no complete request head has no timeout in the built-in
+listener, only a place among `max_connections`. Enough of them keep others out;
+the proxy in front has to limit that.
+
 An authenticator may give a reason and a time (`AuthenticationRefusal`). Its texts
 are fixed at compile time, so no part of a credential or account gets into them.
 That an account exists can still be told by *which* reason is given; the built-in

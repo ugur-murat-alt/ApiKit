@@ -1212,7 +1212,7 @@ async fn execute_case_plan(
             return;
         };
         match transport::dispatch_grpc(
-            running.router(),
+            transport::router(running),
             request.request,
             deadline,
             running.clone(),
@@ -1254,7 +1254,7 @@ async fn execute_case_plan(
             return;
         };
         let result = transport::dispatch_exchange(
-            running.router(),
+            transport::router(running),
             request.request,
             deadline,
             Some(running.clone()),
@@ -1316,7 +1316,7 @@ async fn execute_plan(
     }
     let result = if let Some(listener) = local_listener {
         transport::dispatch_local(
-            running.router(),
+            transport::router(running),
             prepared.request,
             deadline,
             Some(running.clone()),
@@ -1325,7 +1325,7 @@ async fn execute_plan(
         .await
     } else {
         transport::dispatch(
-            running.router(),
+            transport::router(running),
             prepared.request,
             local,
             deadline,

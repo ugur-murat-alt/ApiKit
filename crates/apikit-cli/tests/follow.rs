@@ -31,6 +31,8 @@ fn api() -> Api {
     let (source, closing) = (feed.clone(), feed.clone());
     let public = |name: &str| Operation::new(name, Access::Public);
     Api::new("notes")
+        // The runner calls it by a name it answers to.
+        .allowed_hosts(apikit::AllowedHosts::new(["notes.example:8443"]).unwrap())
         .isolated_test_environment(true)
         .operations(
             Operations::new()

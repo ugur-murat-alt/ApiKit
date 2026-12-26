@@ -110,11 +110,40 @@ long as a connection is open.
   `proxy_set_header X-Forwarded-For` is set, and so is `ssh -R`. Where one runs,
   name its address as trusted: whatever comes from there without a header is then
   `Unknown`. **Never grant anything for an address**, not even for loopback.
-- A server that serves `running.router()` itself passes the address on with
+- A server that serves `running.router()` itself ([how](OPERATIONS.md#inside-another-program)) passes the address on with
   `router.into_make_service_with_connect_info::<SocketAddr>()`, or inserts
   `axum::extract::ConnectInfo<SocketAddr>` into each request. Without that
   `client()` is `None` and a warning is logged once. So it is in tests in process.
 - Traffic policies (`TRAFFIC.md`) keep ignoring addresses.
+
+## Which names a server answers for
+
+A server on `127.0.0.1` or in a private network is reached by the browsers next to
+it. Whoever owns a domain can let it point there after their page was loaded (DNS
+rebinding). To the browser that server is then part of their page, so neither CORS
+nor the origin of a WebSocket helps. The request still names the foreign domain:
+
+```rust,ignore
+Api::new("auction").allowed_hosts(AllowedHosts::new(["auction.example", "localhost"])?)
+```
+
+- It is off unless asked for, and then applies to everything of the application
+  before a credential is looked at: routes, unknown paths and methods, health
+  checks, preflights and WebSocket handshakes. Another name gets 421
+  `host_not_allowed`; a missing, repeated or malformed one 400 `invalid_host`.
+  Metrics count both as `routing.host_refused`.
+- `localhost:8080` wants this port, `localhost` takes any. `*.shop.example` is
+  every name below that one. `::1` and `[::1]:8080` both work.
+- `with_addresses()` also lets in every address written as such, for a machine
+  whose own changes. A rebound page never sends one: its name is a domain.
+- Behind a proxy list what it sends as `Host`. `X-Forwarded-Host` is never read.
+  A health check of an orchestrator often sends an address.
+- Pages a program merges with `running.router()` ask with `AllowedHosts::check`.
+- The runner of `api test` calls the application by the first name of its list. A
+  test that uses `running.router()` directly sends `AllowedHosts::example()`.
+
+It says for whom the server answers, not who asks: a program on the same machine
+sends any name it likes. Protected routes still need a credential.
 
 ## Turn a caller away with a reason
 

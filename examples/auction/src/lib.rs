@@ -7,14 +7,22 @@ use apikit::{
         AuthenticationError, AuthenticationMethod, CredentialDefect, IssuerId, PrincipalContext,
         PrincipalId, SubjectId,
     },
-    axum::http::HeaderMap,
-    core::OperationContext,
+    axum::{
+        self,
+        extract::Request,
+        http::HeaderMap,
+        middleware::{self, Next},
+        response::Html,
+        routing::get,
+        Router,
+    },
+    core::{CancellationToken, OperationContext},
     live::{Feed, Live, LiveLimits},
     operations::{Call, LiveReply, Operation, OperationSocket, Operations, SignIn},
     prelude::*,
     realtime::ConnectionPolicy,
     secrets::{EnvironmentSecretProvider, SecretRef},
-    AppError,
+    AllowedHosts, AppError, RunningApi,
 };
 use apikit_cli::{
     HeaderSource, RealtimeExchange, RequestSpec, RunnerServices, TestFixture, TestSuite,
@@ -27,10 +35,12 @@ use std::{
     sync::{Arc, Mutex},
     time::Duration,
 };
-use tokio::sync::watch;
+use tokio::{net::TcpListener, sync::watch};
 
 /// The environment variable with the key of the example bidder.
 pub const KEY: &str = "AUCTION_KEY";
+/// Names of this server besides those of the machine it runs on.
+pub const HOSTS: &str = "AUCTION_HOSTS";
 
 /// Something for sale.
 #[derive(Clone, Serialize, JsonSchema)]
@@ -359,10 +369,59 @@ pub fn application() -> Api {
     serve(operations())
 }
 
+/// The names this server answers for. Others are pages of somebody who pointed
+/// their domain at it.
+fn hosts() -> AllowedHosts {
+    let own = std::env::var(HOSTS).unwrap_or_default();
+    let own = own.split(',').map(str::trim).filter(|it| !it.is_empty());
+    AllowedHosts::new(own.chain(["localhost", "127.0.0.1", "::1"])).expect("names of hosts")
+}
+
+/// The page of the auction house, which it had before it had an API.
+fn pages(hosts: AllowedHosts) -> Router {
+    let hosts = Arc::new(hosts);
+    let known = middleware::from_fn(move |request: Request, next: Next| {
+        let hosts = hosts.clone();
+        async move {
+            hosts.check(&request)?;
+            Ok::<_, ApiError>(next.run(request).await)
+        }
+    });
+    let home = || async { Html("<h1>Auction</h1><p><a href=\"/lots\">Lots</a>") };
+    Router::new().route("/", get(home)).layer(known)
+}
+
+/// Serve the pages and the application with one server of this program.
+pub async fn run(
+    running: RunningApi,
+    listener: TcpListener,
+    stop: CancellationToken,
+) -> Result<(), AppError> {
+    let server = axum::serve(
+        running.listener(listener),
+        pages(hosts()).merge(running.router()),
+    )
+    .with_graceful_shutdown(stop.clone().cancelled_owned());
+    let serving = async {
+        let served = server.await;
+        stop.cancel();
+        served
+    };
+    // It ends the open connections, for which the server waits.
+    let ending = async {
+        stop.cancelled().await;
+        running.shutdown().await
+    };
+    let (served, ended) = tokio::join!(serving, ending);
+    served?;
+    ended
+}
+
 /// The server around any set of operations.
 pub fn serve(operations: Operations) -> Api {
     Api::new("Auction")
         .version("1.0.0")
+        .allowed_hosts(hosts())
         // The lots live in memory and start afresh, so tests may write.
         .isolated_test_environment(true)
         .resource(LOTS.spec(LotsResource))

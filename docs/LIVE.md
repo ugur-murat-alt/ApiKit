@@ -219,8 +219,9 @@ same values.
   application's database.
 - Events are not compressed.
 - What the network already holds arrives before anything new. On Linux the
-  server's own listener keeps that part small; an application that serves
-  `running.router()` itself has to set `TCP_NOTSENT_LOWAT`. A second connection
+  server's own listener keeps that part small, and so does
+  [`running.listener(..)`](OPERATIONS.md#inside-another-program) for a program that
+  serves `running.router()` itself. A second connection
   for large transfers is still somewhat quicker for events on a slow link
   ([measurement](performance/live-streams/README.md)). A proxy may hold much
   more; [`max_in_flight`](OPERATIONS.md#slow-lines-behind-a-proxy) limits that.
