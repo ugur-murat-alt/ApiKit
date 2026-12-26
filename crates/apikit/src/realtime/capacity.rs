@@ -472,7 +472,9 @@ impl Memory {
 
     /// The same, waiting for its turn. Dropping the wait returns everything.
     pub(crate) async fn reserve(
+        self: &Arc<Self>,
         own: Own,
+        bytes: usize,
     ) -> Result<Charge, ConnectionError> {
         wait(self.own(own), bytes).await?;
         let mut charge = Charge {

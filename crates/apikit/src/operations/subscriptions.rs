@@ -3,7 +3,6 @@
 #[cfg(feature = "live")]
 use super::Frame;
 use super::{Envelope, FrameError};
-use axum::extract::ws::Utf8Bytes;
 use crate::realtime::wire::Utf8Bytes;
 use std::{sync::Arc, task::Waker};
 

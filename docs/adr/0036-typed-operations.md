@@ -128,7 +128,6 @@ limit. It exists for proxies and for moving from another server step by step.
   short replies that finish together share one write. No timer is involved and a
   single call is not delayed
   ([measurement](../performance/typed-operations/README.md)).
-- Replies above an ordinary size share a few large buffers and are sent in
 - Replies above an ordinary size share the room for long replies and are sent in
   parts of 16 KiB, so a small reply waits for at most one part. An envelope
   without a part message sends them whole and loses that property.
