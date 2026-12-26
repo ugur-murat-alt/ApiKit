@@ -690,7 +690,15 @@ async fn manage(
                         return response;
                     }
                 }
+                // What is revoked while the caller is verified reaches the
+                // connection through this.
+                #[cfg(any(feature = "websocket", feature = "sse"))]
+                let mut ticket = None;
                 if runtime.access != Access::Public {
+                    #[cfg(any(feature = "websocket", feature = "sse"))]
+                    if let Some(connection) = &runtime.connection {
+                        ticket = Some(connection.ticket());
+                    }
                     if let Some(trace) = &trace {
                         trace.record("authorization", "started");
                     }
@@ -792,6 +800,7 @@ async fn manage(
                     let admission = match connection.admit(
                         request.headers(),
                         principal,
+                        ticket.as_ref(),
                         trace_context.clone(),
                         id.to_owned(),
                         deadline,
@@ -802,6 +811,7 @@ async fn manage(
                     #[cfg(all(feature = "websocket", feature = "operations"))]
                     let admission = admission.verified_by(runtime.authenticator.clone());
                     request.extensions_mut().insert(admission);
+                    drop(ticket.take());
                 }
                 if let Some(trace) = &trace {
                     trace.record("dispatch", "started");

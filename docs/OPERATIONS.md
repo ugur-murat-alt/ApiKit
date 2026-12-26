@@ -132,6 +132,8 @@ const lots = await auction.call("lots.list"); // runs after it, as that caller
   request rate does not count the handshake, which has no principal yet.
 - The operation sees the credential in its input. It must not return, log or
   store it.
+- When access is taken away, [end the open connections](REALTIME.md#verified-identity-and-message-authorization)
+  of that caller. In TypeScript `await client.closed` gives the reason.
 
 `--local` prefers a socket without `sign_in`. When there is none, a case calls
 the operation in `before`. A second socket needs a case of its own: an exchange

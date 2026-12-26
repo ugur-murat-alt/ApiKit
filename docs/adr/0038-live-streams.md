@@ -84,8 +84,6 @@ looked since the last announcement is not woken again.
 - A subscription holds no concurrency permit of its operation. The bounds are
   the connection limits and `OperationSocket::subscriptions`.
 - Credentials hold for the connection's life or until they expire, as in ADR
-  0036. `end_where` ends subscriptions, not connections.
-- A real budget for received messages, ordered calls, authentication in the
-  first message and compression are not part of this decision, and nothing here
-  prevents them: positions, replies and events are independent of how a call was
-  admitted.
+  0036. `Feed::end_where` ends subscriptions; `AppState::connections().end_where`
+  ends connections (ADR 0022).
+- Compression is not part of this decision, and nothing here prevents it.

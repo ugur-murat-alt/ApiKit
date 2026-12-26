@@ -134,6 +134,8 @@ room.feed.end_where("access_removed", "You may no longer read this room.", |foll
 ```
 
 With this order a removal at any moment is seen by the check or by `end_where`.
+When the caller must lose the whole connection, use
+[`AppState::connections`](REALTIME.md#verified-identity-and-message-authorization).
 Waiting events are not sent any more; what the network already has cannot be
 recalled.
 

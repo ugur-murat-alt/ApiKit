@@ -726,7 +726,12 @@ pub(crate) async fn close_socket(
             Some(ConnectionError::Application | ConnectionError::Serialization) => 1011,
             _ => 1008,
         };
-        let reason = error.map_or("realtime_complete", ConnectionError::code);
+        let mut reason = error.map_or("realtime_complete", ConnectionError::code);
+        // A control frame has no room for more.
+        while reason.len() > 123 {
+            let end = (0..=123).rev().find(|end| reason.is_char_boundary(*end));
+            reason = &reason[..end.unwrap_or(0)];
+        }
         if socket
             .send(Message::Close(Some(CloseFrame {
                 code: code.into(),
@@ -764,6 +769,7 @@ mod tests {
         .unwrap()
         .admit(
             &HeaderMap::new(),
+            None,
             None,
             TraceContext::new_root(),
             "native-wire-budget".into(),

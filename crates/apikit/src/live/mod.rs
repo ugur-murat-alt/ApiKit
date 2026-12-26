@@ -372,7 +372,7 @@ impl Ended {
         "The event is not of the expected type.",
     );
 
-    fn application(
+    pub(crate) fn application(
         code: impl Into<Cow<'static, str>>,
         detail: impl Into<Cow<'static, str>>,
     ) -> Self {

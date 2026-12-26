@@ -114,6 +114,14 @@ const stranger = await OperationClient.connect(`${base.replace("http", "ws")}/br
 assert.equal((await code(stranger.call("lots.list"))).status, 401);
 await stranger.closed;
 
+// The key has leaked: giving it up ends every connection that used it.
+const leaked = await connect();
+const headers = { "x-api-key": process.env.AUCTION_KEY! };
+const revoked = await fetch(`${base}/key/revocation`, { method: "POST", headers });
+assert.equal(await revoked.json(), 1);
+assert.deepEqual(await leaked.closed, { code: 1008, reason: "key_revoked" });
+await assert.rejects(connect());
+
 // Wrong names and inputs do not compile.
 // @ts-expect-error a live operation is followed, not called
 void (() => auction.call("lots.follow"));

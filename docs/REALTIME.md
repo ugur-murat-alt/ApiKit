@@ -233,8 +233,33 @@ identity. Client headers, path or message data cannot replace the trusted tenant
 
 The context exposes the immutable principal/tenant and request/trace correlation.
 Credential expiry closes even a silent session. An immutable snapshot does not
-discover online revocation or role changes: reconnect or application-driven
-authority checks are necessary where that freshness is required.
+discover a closed account or a changed role by itself; the application ends the
+connections it made wrong:
+
+```rust,ignore
+accounts.close(&account).await?; // first where the authenticator looks
+state.connections().end_where("account_closed", "Your account was closed.", move |connection| {
+    connection.principal().is_some_and(|caller| *caller.identity() == account)
+});
+```
+
+- With this order no connection slips through. One whose caller is just being
+  verified is refused with 403 and the code, at the handshake or in reply to the
+  [first message](OPERATIONS.md#sign-in-with-the-first-message). An authenticator
+  that caches must forget its answer first.
+- Once `end_where` has returned nothing more is sent and no call is started.
+  Running calls are cancelled; work given to `Call::finish` goes on. A caller who
+  ends their own connection gets no reply to that call.
+- A WebSocket closes with status 1008 and the code as its reason, the events of a
+  live operation end with code and detail, a handler sees
+  `ConnectionError::Revoked`. A plain SSE stream just ends: send an event of your
+  own first if the client must know why. A browser's `EventSource` then connects
+  again and is refused by the authenticator.
+- It reaches the connections of this process. Several servers need a message to
+  each other, for example through the event bus. Requests over HTTP are verified
+  one by one; long downloads and gRPC streams are not covered.
+- To take away one stream instead of the connection use
+  [`Feed::end_where`](LIVE.md#access).
 
 For each object/subscription, load authoritative metadata through the same
 AppState resources and call the existing authorization contract:

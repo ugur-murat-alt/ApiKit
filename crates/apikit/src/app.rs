@@ -343,8 +343,16 @@ struct AppStateData {
     traffic: Arc<crate::traffic::TrafficHandles>,
     #[cfg(feature = "operations")]
     operations: Option<Arc<crate::operations::Runtime>>,
+    #[cfg(any(feature = "websocket", feature = "sse"))]
+    connections: crate::realtime::Connections,
 }
 impl AppState {
+    /// The open WebSocket and SSE connections of this process, to end those of
+    /// a caller whose access was taken away.
+    #[cfg(any(feature = "websocket", feature = "sse"))]
+    pub fn connections(&self) -> &crate::realtime::Connections {
+        &self.inner.connections
+    }
     #[cfg(feature = "operations")]
     pub(crate) fn operations_runtime(&self) -> crate::ApiResult<&Arc<crate::operations::Runtime>> {
         self.inner
@@ -2782,6 +2790,11 @@ impl Api {
             .then(|| crate::realtime::ConnectionCapacity::new(self.realtime_capacity).map(Arc::new))
             .transpose()?;
         #[cfg(any(feature = "websocket", feature = "sse"))]
+        let connections = realtime_capacity
+            .as_ref()
+            .map(|capacity| capacity.connections.clone())
+            .unwrap_or_default();
+        #[cfg(any(feature = "websocket", feature = "sse"))]
         if let (Some(capacity), Some(metrics)) = (&realtime_capacity, &self.metrics) {
             capacity
                 .observe(metrics)
@@ -2883,7 +2896,14 @@ impl Api {
                         )
                         .map(|runtime| {
                             #[cfg(all(feature = "websocket", feature = "operations"))]
-                            let runtime = runtime.drains_itself(connection.operations.is_some());
+                            let runtime = runtime
+                                .drains_itself(connection.operations.is_some())
+                                .signs_in(
+                                    connection
+                                        .operations
+                                        .as_ref()
+                                        .is_some_and(|socket| socket.sign_in.is_some()),
+                                );
                             Arc::new(runtime)
                         })
                     })
@@ -3143,6 +3163,8 @@ impl Api {
                 traffic: traffic_handles.clone(),
                 #[cfg(feature = "operations")]
                 operations,
+                #[cfg(any(feature = "websocket", feature = "sse"))]
+                connections: connections.clone(),
             }),
         };
         #[cfg(feature = "operations")]
@@ -3181,6 +3203,8 @@ impl Api {
             #[cfg(feature = "operations")]
             operations,
             authenticator: bound_authenticator,
+            #[cfg(any(feature = "websocket", feature = "sse"))]
+            connections,
             resources,
             unsent,
             #[cfg(feature = "traffic")]
@@ -3538,6 +3562,8 @@ pub struct RunningApi {
     #[cfg(feature = "operations")]
     operations: Option<crate::operations::OperationsHandle>,
     authenticator: Option<Arc<dyn Authenticator>>,
+    #[cfg(any(feature = "websocket", feature = "sse"))]
+    connections: crate::realtime::Connections,
     resources: OwnedResources,
     unsent: Option<u32>,
     #[cfg(feature = "traffic")]
@@ -3545,6 +3571,12 @@ pub struct RunningApi {
 }
 
 impl RunningApi {
+    /// The same as [`AppState::connections`], for the program around it.
+    #[cfg(any(feature = "websocket", feature = "sse"))]
+    pub fn connections(&self) -> &crate::realtime::Connections {
+        &self.connections
+    }
+
     /// Observe retained outbox status. Reading this handle does not activate
     /// workers, claim records or send any event/webhook.
     #[cfg(feature = "outbox")]

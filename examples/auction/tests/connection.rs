@@ -107,6 +107,37 @@ async fn a_browser_says_who_it_is_in_its_first_message() {
     server.stop().await;
 }
 
+/// Whoever holds the leaked key is out at once, not only at the next request.
+#[tokio::test]
+async fn a_revoked_key_ends_its_connections_and_opens_no_more() {
+    let server = Server::start().await;
+    let mut thief = server.connect().await;
+    thief.send(json!({"id": 1, "op": "lots.follow"})).await;
+    assert_eq!(thief.next().await["id"], 1);
+    let mut owner = server.connect_to("browser", None).await;
+    let open = json!({"id": 1, "op": "session.open", "input": {"key": SECRET}});
+    owner.send(open.clone()).await;
+    owner.next().await;
+    owner.send(json!({"id": 2, "op": "key.revoke"})).await;
+    for client in [&mut owner, &mut thief] {
+        let reason = within(async {
+            loop {
+                match client.0.next().await.unwrap().unwrap() {
+                    Message::Close(frame) => return frame.unwrap().reason,
+                    Message::Text(text) => panic!("{text}"),
+                    _ => {}
+                }
+            }
+        });
+        assert_eq!(reason.await, "key_revoked");
+    }
+    let mut again = server.connect_to("browser", None).await;
+    again.send(open).await;
+    assert_eq!(again.next().await["error"]["status"], 401);
+    drop((again, owner, thief));
+    server.stop().await;
+}
+
 /// Each bid is higher than the one before. If any overtook another, the lower
 /// one would be refused as too low.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

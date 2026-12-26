@@ -440,7 +440,9 @@ async fn run(
     // From here on every call sees its cancellation, before the peer is
     // awaited. Joining them keeps the connection's lease until none is left.
     match result {
-        Err(error) => context.fail(error),
+        Err(error) => {
+            context.fail(error);
+        }
         Ok(()) => context.cancel(),
     }
     let Driver {
@@ -739,6 +741,7 @@ impl Driver {
             let Some((message, charge)) = self.next_message(cx)? else {
                 break;
             };
+            self.check_open()?;
             self.wire.start_charged(message, charge)?;
             self.unflushed = true;
             wrote = true;
@@ -960,6 +963,7 @@ impl Driver {
         message: Utf8Bytes,
         charge: Option<Arc<Charge>>,
     ) -> Result<(), ConnectionError> {
+        self.check_open()?;
         let envelope = self.shared.envelope.clone();
         let incoming = catch_unwind(AssertUnwindSafe(|| envelope.read(message.as_str())))
             .map_err(|_| ConnectionError::Application)?;
@@ -1017,6 +1021,16 @@ impl Driver {
             Ok(Incoming::Ignore) => Ok(()),
             Err(error) => self.notice(error),
         }
+    }
+
+    // Whoever ends the connection may publish or change something right after.
+    // It must not reach the client only because this task was busy just then.
+    fn check_open(&self) -> Result<(), ConnectionError> {
+        let context = &self.admission.context;
+        if context.is_ended() {
+            return Err(context.cancellation_error());
+        }
+        Ok(())
     }
 
     fn in_use(&self, id: &str) -> bool {

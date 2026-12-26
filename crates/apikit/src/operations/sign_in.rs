@@ -168,24 +168,26 @@ impl SignIn {
         // The verifier sees the same end as the client that waits for it.
         let operation = OperationContext::new(deadline, context.cancellation.child_token())
             .with_trace_context(context.trace_context().clone());
-        let refusal = match self
-            .verify(shared, admission, &first.text, &operation)
-            .await
-        {
-            Ok(principal) => match admission.identified(principal) {
+        let ticket = admission.ticket();
+        let verified = self.verify(shared, admission, &first.text, &operation);
+        let (close, refusal) = match verified.await {
+            Ok(principal) => match admission.identified(principal, &ticket) {
                 Ok(admission) => return Ok((admission, first)),
-                Err(error) => Refusal::new(&first.text, shared, error),
+                Err((close, error)) => (close, Refusal::new(&first.text, shared, error)),
             },
-            Err(refusal) => refusal,
-        };
-        let close = match refusal.error.status() {
-            // The credential may be good: the client should try again later.
-            StatusCode::SERVICE_UNAVAILABLE | StatusCode::GATEWAY_TIMEOUT => {
-                ConnectionError::Capacity
+            Err(refusal) => {
+                let close = match refusal.error.status() {
+                    // The credential may be good: the client should try again later.
+                    StatusCode::SERVICE_UNAVAILABLE | StatusCode::GATEWAY_TIMEOUT => {
+                        ConnectionError::Capacity
+                    }
+                    status if status.is_server_error() => ConnectionError::Application,
+                    _ => ConnectionError::Unauthorized,
+                };
+                (close, refusal)
             }
-            status if status.is_server_error() => ConnectionError::Application,
-            _ => ConnectionError::Unauthorized,
         };
+        drop(ticket);
         if let Some(written) = refusal.write(shared, &self.operation) {
             if let Some(metrics) = &admission.metrics {
                 metrics.sent.start().finish(OperationOutcome::Success);

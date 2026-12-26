@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `AppState::connections().end_where(code, detail, selects)` ends the open
+  WebSocket and SSE connections of a caller whose access was taken away,
+  including those whose caller is just being verified. The code is the reason of
+  the close; handlers see the new `ConnectionError::Revoked`. **Changed:**
+  `closed` of the TypeScript client gives the close code and reason.
 - `OperationSocket::sign_in(SignIn::new(operation, credential))`: a caller that
   cannot send headers, such as a browser, proves who it is with its first call.
   Nothing else runs before; time, size, attempts and the number of waiting

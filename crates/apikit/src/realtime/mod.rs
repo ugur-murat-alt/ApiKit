@@ -12,7 +12,10 @@ use apikit_core::{
 use axum::http::{header, HeaderMap, StatusCode, Uri};
 use serde::Serialize;
 use std::{
-    sync::{Arc, Mutex, Weak},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex, OnceLock, Weak,
+    },
     time::{Duration, SystemTime},
 };
 use tokio::{
@@ -22,11 +25,14 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 
 mod capacity;
+mod registry;
 pub(crate) use capacity::Limit;
 pub use capacity::RealtimeCapacity;
 pub(crate) use capacity::{Charge, ConnectionCapacity, Growth, Memory, Own, Share};
 #[cfg(all(feature = "websocket", feature = "operations"))]
 pub(crate) use capacity::{OVERSIZE_BYTES, READ_BYTES, SMALL_BYTES};
+pub use registry::Connections;
+pub(crate) use registry::Ticket;
 
 #[cfg(feature = "sse")]
 pub(crate) mod sse;
@@ -160,6 +166,12 @@ pub enum ConnectionError {
     Application,
     #[error("invalid message operation budget")]
     InvalidBudget,
+    /// By [`Connections::end_where`].
+    #[error("connection ended by the application")]
+    Revoked {
+        code: &'static str,
+        detail: &'static str,
+    },
 }
 
 impl ConnectionError {
@@ -179,6 +191,7 @@ impl ConnectionError {
             Self::Protocol => "realtime_protocol",
             Self::Application => "realtime_application",
             Self::InvalidBudget => "realtime_invalid_budget",
+            Self::Revoked { code, .. } => code,
         }
     }
 
@@ -189,7 +202,9 @@ impl ConnectionError {
             Self::Expired | Self::IdleTimeout | Self::HeartbeatTimeout => {
                 OperationOutcome::Deadline
             }
-            Self::Capacity | Self::Backpressure => OperationOutcome::Rejected,
+            Self::Capacity | Self::Backpressure | Self::Revoked { .. } => {
+                OperationOutcome::Rejected
+            }
             Self::MessageTooLarge | Self::InvalidMessage | Self::Unauthorized | Self::Protocol => {
                 OperationOutcome::ClientError
             }
@@ -198,6 +213,24 @@ impl ConnectionError {
             }
         }
     }
+}
+
+impl ConnectionError {
+    /// What a caller is told who is turned away for it.
+    fn refusal(self) -> ApiError {
+        match self {
+            Self::Revoked { code, detail } => ApiError::new(StatusCode::FORBIDDEN, code, detail),
+            _ => capacity_error(),
+        }
+    }
+}
+
+/// Why a connection ended, shared by every handle to it.
+#[derive(Default)]
+struct Terminal {
+    error: Mutex<Option<ConnectionError>>,
+    /// Cheap enough to ask before every message.
+    ended: AtomicBool,
 }
 
 /// Verified identity and correlation, fixed for one connection.
@@ -211,7 +244,7 @@ pub struct ConnectionContext {
     request_id: Arc<str>,
     pub(crate) deadline: Instant,
     pub(crate) cancellation: CancellationToken,
-    terminal: Arc<Mutex<Option<ConnectionError>>>,
+    terminal: Arc<Terminal>,
     last_event_id: Option<Arc<str>>,
 }
 
@@ -238,26 +271,37 @@ impl ConnectionContext {
     }
 
     pub fn cancel(&self) {
+        self.terminal.ended.store(true, Ordering::Release);
         self.cancellation.cancel();
+    }
+
+    /// Nothing may be sent or started any more.
+    pub(crate) fn is_ended(&self) -> bool {
+        self.terminal.ended.load(Ordering::Acquire)
     }
 
     pub(crate) fn cancellation_error(&self) -> ConnectionError {
         self.terminal
+            .error
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .unwrap_or(ConnectionError::Cancelled)
     }
 
-    pub(crate) fn fail(&self, error: ConnectionError) {
+    /// Whether this ended it.
+    pub(crate) fn fail(&self, error: ConnectionError) -> bool {
         let mut terminal = self
             .terminal
+            .error
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        if terminal.is_none() {
+        let first = terminal.is_none();
+        if first {
             *terminal = Some(error);
         }
         drop(terminal);
-        self.cancellation.cancel();
+        self.cancel();
+        first
     }
 
     pub async fn cancelled(&self) {
@@ -322,11 +366,24 @@ pub(crate) struct ConnectionRuntime {
     // An application drain cancels a connection at once unless its driver
     // first lets accepted work finish.
     drains_itself: bool,
+    // The first message says who is calling, not the handshake.
+    signs_in: bool,
     metrics: Option<ConnectionMetrics>,
     route: Arc<str>,
 }
 
 impl ConnectionRuntime {
+    #[cfg(all(feature = "websocket", feature = "operations"))]
+    pub(crate) fn signs_in(mut self, signs_in: bool) -> Self {
+        self.signs_in = signs_in;
+        self
+    }
+
+    /// Before the caller of a connection is verified.
+    pub(crate) fn ticket(&self) -> Ticket {
+        self.capacity.connections.ticket()
+    }
+
     #[cfg(all(feature = "websocket", feature = "operations"))]
     pub(crate) fn drains_itself(mut self, drains_itself: bool) -> Self {
         self.drains_itself = drains_itself;
@@ -380,6 +437,7 @@ impl ConnectionRuntime {
             policy: Arc::new(policy),
             drain,
             drains_itself: false,
+            signs_in: false,
             metrics: metric_handles,
             route: route.into(),
         })
@@ -389,6 +447,7 @@ impl ConnectionRuntime {
         &self,
         headers: &HeaderMap,
         principal: Option<PrincipalContext>,
+        ticket: Option<&Ticket>,
         trace: TraceContext,
         request_id: String,
         handshake_deadline: Instant,
@@ -465,7 +524,7 @@ impl ConnectionRuntime {
             } else {
                 self.drain.child_token()
             },
-            terminal: Arc::new(Mutex::new(None)),
+            terminal: Arc::default(),
             last_event_id,
         };
         if context.check().is_err() {
@@ -485,9 +544,10 @@ impl ConnectionRuntime {
                 return Err(reject(observation));
             }
         };
-        Ok(ConnectionAdmission {
+        let admission = ConnectionAdmission {
             lease: Arc::new(ConnectionLease {
                 _permit: permit,
+                open: OnceLock::new(),
                 context: context.clone(),
                 observation: Mutex::new(observation),
                 outcome: Mutex::new(None),
@@ -503,7 +563,14 @@ impl ConnectionRuntime {
             route: self.route.clone(),
             accepted: CancellationToken::new(),
             handshake_deadline,
-        })
+        };
+        if !self.signs_in {
+            if let Err(error) = admission.open(&self.capacity.connections, ticket) {
+                admission.finish(&Err(error));
+                return Err(error.refusal());
+            }
+        }
+        Ok(admission)
     }
 }
 
@@ -523,6 +590,8 @@ fn capacity_error() -> ApiError {
 
 struct ConnectionLease {
     _permit: OwnedSemaphorePermit,
+    /// Set once the caller is known.
+    open: OnceLock<registry::Open>,
     context: ConnectionContext,
     observation: Mutex<Option<OperationObservation>>,
     outcome: Mutex<Option<OperationOutcome>>,
@@ -579,9 +648,29 @@ impl ConnectionAdmission {
         self
     }
 
-    /// The same connection of a caller who is known now.
+    fn open(
+        &self,
+        connections: &Connections,
+        ticket: Option<&Ticket>,
+    ) -> Result<(), ConnectionError> {
+        let open = connections.open(ticket, &self.context)?;
+        let _ = self.lease.open.set(open);
+        Ok(())
+    }
+
     #[cfg(all(feature = "websocket", feature = "operations"))]
-    pub(crate) fn identified(&self, principal: PrincipalContext) -> Result<Self, ApiError> {
+    pub(crate) fn ticket(&self) -> Ticket {
+        self.memory.capacity().connections.ticket()
+    }
+
+    /// The same connection of a caller who is known now. An error comes with
+    /// what to tell them.
+    #[cfg(all(feature = "websocket", feature = "operations"))]
+    pub(crate) fn identified(
+        &self,
+        principal: PrincipalContext,
+        ticket: &Ticket,
+    ) -> Result<Self, (ConnectionError, ApiError)> {
         let mut admission = self.clone();
         admission.memory = self
             .memory
@@ -589,13 +678,16 @@ impl ConnectionAdmission {
             .identify(&self.memory, &principal)
             .map_err(|limit| {
                 self.memory.capacity().note(limit);
-                capacity_error()
+                (ConnectionError::Capacity, capacity_error())
             })?;
         if let Some(remaining) = remaining(&principal) {
             let expiry = Instant::now() + remaining.min(self.policy.max_lifetime);
             admission.context.deadline = expiry.min(self.context.deadline);
         }
         admission.context.principal = Some(principal);
+        admission
+            .open(&self.memory.capacity().connections, Some(ticket))
+            .map_err(|error| (error, error.refusal()))?;
         Ok(admission)
     }
 
@@ -1023,6 +1115,7 @@ mod tests {
             .admit(
                 &HeaderMap::new(),
                 None,
+                None,
                 TraceContext::new_root(),
                 "accepted".into(),
                 Instant::now() + Duration::from_millis(10),
@@ -1037,6 +1130,7 @@ mod tests {
         let pending = runtime
             .admit(
                 &HeaderMap::new(),
+                None,
                 None,
                 TraceContext::new_root(),
                 "pending".into(),
@@ -1078,6 +1172,7 @@ mod tests {
         let admission = runtime
             .admit(
                 &HeaderMap::new(),
+                None,
                 None,
                 TraceContext::new_root(),
                 "test".into(),

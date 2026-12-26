@@ -204,6 +204,166 @@
         }
       }
     },
+    "/key/revocation": {
+      "post": {
+        "operationId": "key.revoke",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "maximum": 18446744073709551615,
+                  "minimum": 0,
+                  "title": "uint",
+                  "type": "integer"
+                }
+              }
+            },
+            "description": "Declared success response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "const": 401,
+                      "maximum": 599,
+                      "minimum": 400,
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "code",
+                    "detail"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "const": 403,
+                      "maximum": 599,
+                      "minimum": 400,
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "code",
+                    "detail"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "maximum": 599,
+                      "minimum": 400,
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "code",
+                    "detail"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Other responses; managed errors use application/problem+json"
+          }
+        },
+        "security": [
+          {
+            "apiKey_x-api-key": []
+          }
+        ],
+        "summary": "Give up a key that others may know; ends every connection made with it",
+        "x-apikit-access": {
+          "kind": "authenticated"
+        },
+        "x-apikit-protected": true,
+        "x-apikit-verified-principal": true
+      }
+    },
     "/live": {
       "get": {
         "responses": {
@@ -695,6 +855,19 @@
   },
   "x-apikit-contract-status": "registered_metadata_only",
   "x-apikit-operations": {
+    "key.revoke": {
+      "access": {
+        "kind": "authenticated"
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "maximum": 18446744073709551615,
+        "minimum": 0,
+        "title": "uint",
+        "type": "integer"
+      },
+      "read_only": false
+    },
     "lots.bid": {
       "access": {
         "kind": "authenticated"

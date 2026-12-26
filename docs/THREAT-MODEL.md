@@ -228,7 +228,7 @@ Version: c001c292b458a05eda96ca9e6a4959d29339b39d plus the security/release-stab
 The initial WS/SSE slice retains verified handshake identity and typed tenant
 policy, with separate connection lifetime/cancellation and finite queue/native
 buffers. Supplied Origin is checked against an exact configured allowlist.
-Credential expiry closes a silent session; online revocation remains explicit.
+Credential expiry closes a silent session; online revocation is explicit.
 Authoritative per-message resource checks use the existing AuthorizationPolicy.
 HTTP cache/idempotency do not apply automatically. A private committed handoff
 prevents rejected handshakes from starting domain callbacks. Supervisor factory
@@ -243,6 +243,16 @@ places busy keeps others from signing in on that route, not those who are; an
 address limit belongs in the proxy. The Origin allowlist applies as before. The
 credential never reaches errors, observers or logs of the framework; it is part
 of the input the application's own operation receives.
+
+An application can end the open connections of a caller whose access it took
+away (`AppState::connections`). Verification and revocation race: a verifier may
+have read the old permission before the change and finish after it. Revocations
+are therefore kept while any verification that began before them is running, at
+most 1024 of them; a verification that missed one because of this limit is
+refused with 503, never let in. Each send and each call asks again whether the
+connection was ended. Left to the application: changing the permission first,
+emptying the verifier's cache, a self-contained token that stays valid until it
+expires, and telling its other processes.
 
 Regression sources cover these feature boundaries on owned loopback; exact
 executed CI evidence remains separate in VERIFICATION. No external endpoint or

@@ -74,8 +74,8 @@ interface PendingCall {
 export class OperationClient {
   /** Receives errors that belong to no call. */
   onnotice: ((error: OperationError) => void) | null = null;
-  /** Settles when the connection has ended. */
-  readonly closed: Promise<void>;
+  /** Settles when the connection has ended. The server's reason is a code. */
+  readonly closed: Promise<{ code: number; reason: string }>;
   readonly #socket: WebSocket;
   readonly #pending = new Map<number, PendingCall>();
   // live:begin
@@ -100,7 +100,7 @@ export class OperationClient {
     this.#socket = socket;
     socket.addEventListener("message", (event) => this.#receive(String(event.data)));
     this.closed = new Promise((resolve) => {
-      socket.addEventListener("close", () => {
+      socket.addEventListener("close", ({ code, reason }) => {
         for (const id of [...this.#pending.keys()]) {
           this.#take(id)?.reject(connectionClosed());
         }
@@ -108,7 +108,7 @@ export class OperationClient {
         for (const stream of this.#streams.values()) stream.end(connectionClosed());
         this.#streams.clear();
         // live:end
-        resolve();
+        resolve({ code, reason });
       }, { once: true });
     });
   }

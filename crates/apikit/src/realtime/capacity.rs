@@ -267,6 +267,7 @@ struct Ledger {
 }
 
 pub(crate) struct ConnectionCapacity {
+    pub(crate) connections: super::Connections,
     limits: RealtimeCapacity,
     memory: Arc<Semaphore>,
     ledger: Mutex<Ledger>,
@@ -277,6 +278,7 @@ impl ConnectionCapacity {
     pub(crate) fn new(limits: RealtimeCapacity) -> Result<Self, AppError> {
         limits.check()?;
         Ok(Self {
+            connections: super::Connections::default(),
             memory: Arc::new(Semaphore::new(limits.max_buffered_bytes)),
             limits,
             ledger: Mutex::new(Ledger::default()),

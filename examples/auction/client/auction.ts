@@ -50,6 +50,8 @@ export type Restart = "stream_changed" | "too_old" | "ahead";
 
 /** Every operation: what it takes and what it returns. */
 export interface Operations {
+  /** Give up a key that others may know; ends every connection made with it */
+  "key.revoke": { input: undefined; output: number };
   /** Offer more than the current price */
   "lots.bid": { input: Bid; output: Lot };
   /** Every lot, then each change of price */
@@ -136,8 +138,8 @@ interface PendingCall {
 export class OperationClient {
   /** Receives errors that belong to no call. */
   onnotice: ((error: OperationError) => void) | null = null;
-  /** Settles when the connection has ended. */
-  readonly closed: Promise<void>;
+  /** Settles when the connection has ended. The server's reason is a code. */
+  readonly closed: Promise<{ code: number; reason: string }>;
   readonly #socket: WebSocket;
   readonly #pending = new Map<number, PendingCall>();
   readonly #streams = new Map<string, StreamQueue>();
@@ -160,13 +162,13 @@ export class OperationClient {
     this.#socket = socket;
     socket.addEventListener("message", (event) => this.#receive(String(event.data)));
     this.closed = new Promise((resolve) => {
-      socket.addEventListener("close", () => {
+      socket.addEventListener("close", ({ code, reason }) => {
         for (const id of [...this.#pending.keys()]) {
           this.#take(id)?.reject(connectionClosed());
         }
         for (const stream of this.#streams.values()) stream.end(connectionClosed());
         this.#streams.clear();
-        resolve();
+        resolve({ code, reason });
       }, { once: true });
     });
   }

@@ -4,13 +4,17 @@
 use apikit::{
     auth::{
         api_key::{ApiKeyAuthenticator, ApiKeyCredential},
-        AuthenticationMethod, IssuerId, PrincipalContext, PrincipalId, SubjectId,
+        AuthenticationError, AuthenticationMethod, CredentialDefect, IssuerId, PrincipalContext,
+        PrincipalId, SubjectId,
     },
+    axum::http::HeaderMap,
+    core::OperationContext,
     live::{Feed, Live, LiveLimits},
     operations::{Call, LiveReply, Operation, OperationSocket, Operations, SignIn},
     prelude::*,
     realtime::ConnectionPolicy,
     secrets::{EnvironmentSecretProvider, SecretRef},
+    AppError,
 };
 use apikit_cli::{
     HeaderSource, RealtimeExchange, RequestSpec, RunnerServices, TestFixture, TestSuite,
@@ -18,7 +22,11 @@ use apikit_cli::{
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::{collections::BTreeMap, sync::Arc, time::Duration};
+use std::{
+    collections::{BTreeMap, HashSet},
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 use tokio::sync::watch;
 
 /// The environment variable with the key of the example bidder.
@@ -91,6 +99,25 @@ fn unknown_lot() -> ApiError {
 async fn open(call: Call, _: Key) -> ApiResult<String> {
     let bidder = call.principal().ok_or_else(ApiError::internal)?;
     Ok(bidder.subject().as_str().to_owned())
+}
+
+/// Returns how many connections ended. A caller on one of them learns it from
+/// the reason of the close instead.
+async fn revoke_key(call: Call, (): ()) -> ApiResult<usize> {
+    let caller = call.principal().ok_or_else(ApiError::internal)?;
+    let bidder = caller.identity().clone();
+    // First the key, then the connections: one that is just being made is
+    // refused by the authenticator or found here.
+    call.require(&BIDDERS)?.revoke(bidder.clone());
+    Ok(call.state().connections().end_where(
+        "key_revoked",
+        "This key is no longer accepted.",
+        move |connection| {
+            connection
+                .principal()
+                .is_some_and(|caller| *caller.identity() == bidder)
+        },
+    ))
 }
 
 async fn list(call: Call, (): ()) -> ApiResult<Vec<Lot>> {
@@ -194,6 +221,12 @@ pub fn operations() -> Operations {
                 .read_only(),
             open,
         )
+        .add(
+            Operation::new("key.revoke", Access::Authenticated)
+                .summary("Give up a key that others may know; ends every connection made with it")
+                .http(HttpMethod::Post, "/key/revocation", 200),
+            revoke_key,
+        )
 }
 
 struct LotsResource;
@@ -232,7 +265,73 @@ impl Resource for LotsResource {
     }
 }
 
-fn bidders() -> ApiKeyAuthenticator {
+/// The bidders by their keys, except for the keys that were given up.
+struct Bidders {
+    keys: ApiKeyAuthenticator,
+    revoked: Mutex<HashSet<PrincipalId>>,
+}
+
+const BIDDERS: ResourceKey<Bidders> = ResourceKey::new("bidders");
+
+impl Bidders {
+    fn revoke(&self, bidder: PrincipalId) {
+        let mut revoked = self.revoked.lock().unwrap_or_else(|e| e.into_inner());
+        revoked.insert(bidder);
+    }
+}
+
+#[async_trait]
+impl Authenticator for Bidders {
+    async fn authenticate(
+        &self,
+        headers: &HeaderMap,
+        context: &OperationContext,
+    ) -> Result<PrincipalContext, AuthenticationError> {
+        let bidder = self.keys.authenticate(headers, context).await?;
+        let revoked = self.revoked.lock().unwrap_or_else(|e| e.into_inner());
+        if revoked.contains(bidder.identity()) {
+            return Err(AuthenticationError::InvalidCredentials);
+        }
+        drop(revoked);
+        Ok(bidder)
+    }
+
+    fn security_scheme(&self) -> SecurityScheme {
+        self.keys.security_scheme()
+    }
+
+    fn check(&self) -> Result<(), AppError> {
+        self.keys.check()
+    }
+
+    async fn check_credentials(&self, context: &OperationContext) -> Result<(), CredentialDefect> {
+        self.keys.check_credentials(context).await
+    }
+}
+
+struct BiddersResource;
+
+#[async_trait]
+impl Resource for BiddersResource {
+    type Handle = Bidders;
+
+    async fn start(&self, _: &Registry) -> Result<Bidders, ResourceError> {
+        Ok(Bidders {
+            keys: keys(),
+            revoked: Mutex::default(),
+        })
+    }
+
+    async fn stop(&self, _: Arc<Bidders>) -> Result<(), ResourceError> {
+        Ok(())
+    }
+
+    async fn health(&self, _: Arc<Bidders>) -> Result<Option<()>, ResourceError> {
+        Ok(Some(()))
+    }
+}
+
+fn keys() -> ApiKeyAuthenticator {
     let bidder = PrincipalContext::from_verified(
         PrincipalId::new(
             IssuerId::new("auction").expect("static issuer"),
@@ -267,7 +366,8 @@ pub fn serve(operations: Operations) -> Api {
         // The lots live in memory and start afresh, so tests may write.
         .isolated_test_environment(true)
         .resource(LOTS.spec(LotsResource))
-        .authenticator(bidders())
+        .resource(BIDDERS.spec(BiddersResource))
+        .authenticator_resource(&BIDDERS, keys().security_scheme())
         .operations(operations)
         .operation_socket(
             Endpoint::new(HttpMethod::Get, "/live", Access::Authenticated, 101),
@@ -341,6 +441,14 @@ pub fn suite() -> TestSuite {
                 200,
             )
             .assert_json("", json!("example-bidder")),
+        )
+        .case(
+            TestFixture::new(
+                "key.revoke",
+                signed(RequestSpec::new("POST", "/key/revocation")),
+                200,
+            )
+            .assert_json("", json!(0)),
         )
         .case(TestFixture::new(
             STRANGER,

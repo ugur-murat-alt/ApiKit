@@ -146,6 +146,19 @@ impl Events {
         }
     }
 
+    fn cancelled(&mut self) -> Poll<Option<Result<BodyFrame<Bytes>, Infallible>>> {
+        let error = self.admission.context.cancellation_error();
+        let (ended, error) = match error {
+            ConnectionError::Revoked { code, detail } => (Ended::application(code, detail), error),
+            _ if self.admission.drain.is_cancelled() => {
+                (Ended::SHUTDOWN, ConnectionError::Cancelled)
+            }
+            _ => (Ended::CONNECTION, error),
+        };
+        self.subscription.finish(ended.clone());
+        self.end(ended, Err(error))
+    }
+
     fn end(
         &mut self,
         ended: Ended,
@@ -174,14 +187,7 @@ impl HttpBody for Events {
             return Poll::Ready(None);
         }
         if this.cancelled.as_mut().poll(cx).is_ready() {
-            let (ended, error) = if this.admission.drain.is_cancelled() {
-                (Ended::SHUTDOWN, ConnectionError::Cancelled)
-            } else {
-                let error = this.admission.context.cancellation_error();
-                (Ended::CONNECTION, error)
-            };
-            this.subscription.finish(ended.clone());
-            return this.end(ended, Err(error));
+            return this.cancelled();
         }
         if this.in_a_row >= TURN {
             this.in_a_row = 0;
@@ -201,6 +207,8 @@ impl HttpBody for Events {
         }
         this.seats.wake.register(cx.waker());
         match this.subscription.next() {
+            // It may have been published after the connection was ended.
+            Next::Event(_) if this.admission.context.is_ended() => return this.cancelled(),
             Next::Event(event) => {
                 this.sent();
                 return this.send(event.sse());
