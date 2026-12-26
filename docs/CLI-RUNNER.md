@@ -114,14 +114,24 @@ it, because anybody can write a new one:
 |-|-|
 | `{"tags": "v*"}` | the snapshot in the newest matching Git tag before the checked commit |
 | `{"file": PATH}` | a copy of the released contract, renewed by you at each release |
-| `"never"` | nothing: no release exists, so no client can break |
+| `{"first": "v*"}` | nothing, while no matching tag precedes the commit: there are no clients yet |
 | absent | the committed snapshot, but the verdict is at best `partially_verified` |
 
 Tags need no upkeep and cannot be refreshed together with the snapshot. A CI
-checkout must fetch them with the history. A breaking change stops the verdict and prints a digest. When clients are ready for it,
-`--accept-breaking DIGEST` accepts exactly that change; any further change needs
-a new decision. Only `contract` and `source` can be waived, each with a reason
-that every report repeats.
+checkout must fetch them with the history.
+
+`first` is for the first release only. Once a matching tag precedes the checked
+commit, that release is compared and `first_release_over` asks for `tags`; until
+then the verdict is not `ready`. Tags that do not match, such as those of another
+program in the repository, do not matter. A shallow checkout is reported as
+`history_shallow`. A full checkout without its tags looks exactly like one
+before the first release, and so does a pattern that never matched: neither can
+be noticed. With `tags` both are `release_not_found`.
+
+A breaking change stops the verdict and prints a digest. When clients are ready
+for it, `--accept-breaking DIGEST` accepts exactly that change; any further
+change needs a new decision. Only `contract` and `source` can be waived, each
+with a reason that every report repeats.
 
 An unexpected 401 is reported as `credential_refused` or `credential_missing`
 and names the header, because the function never ran. `doctor` finds a

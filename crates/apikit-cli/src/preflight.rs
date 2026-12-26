@@ -81,8 +81,9 @@ struct ContractFiles {
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Released {
-    /// Nothing was released yet, so no client can break.
-    Never,
+    /// Nothing was released yet, so no client can break. The pattern says how
+    /// releases will be tagged; the first such tag ends this state.
+    First(String),
     /// The snapshot in the newest matching tag before the checked commit.
     Tags(String),
     /// A copy of the released contract.
@@ -951,8 +952,10 @@ impl Preflight<'_> {
             .await;
         check.details["released"] = match &files.released {
             None => json!("unknown"),
-            Some(Released::Never) => json!("never"),
-            Some(Released::Tags(_)) => check.details["released"].take(),
+            Some(Released::First(pattern)) if check.details["released"].is_null() => {
+                json!({"first": pattern})
+            }
+            Some(Released::First(_) | Released::Tags(_)) => check.details["released"].take(),
             Some(Released::File(path)) => json!({"file": path}),
         };
 
@@ -1027,23 +1030,44 @@ impl Preflight<'_> {
         snapshot: &Path,
     ) -> Result<Option<Baseline>, Box<Problem>> {
         let (path, tag) = match &files.released {
-            Some(Released::Never) => {
-                check.note = "nothing was released yet, as the configuration says".into();
-                return Ok(None);
-            }
             Some(Released::File(path)) => (self.base.join(path), None),
-            Some(Released::Tags(pattern)) => {
-                let tag = contracts::released_tag(directory(&self.base), pattern)
+            Some(released @ (Released::First(pattern) | Released::Tags(pattern))) => {
+                let first = matches!(released, Released::First(_));
+                let unknown = |kind, what: String, fix: &str| {
+                    let state = State::Incomplete;
+                    Box::new(Problem::new(state, kind, what, DEFAULT_CONFIG, fix))
+                };
+                let found = contracts::released_tag(directory(&self.base), pattern)
                     .await
                     .map_err(|error| {
-                        Box::new(Problem::new(
-                            State::Incomplete,
+                        unknown(
                             error.kind,
-                            format!("No tag \"{pattern}\" precedes this commit, so the last release is unknown."),
-                            DEFAULT_CONFIG,
-                            "Fetch the history with its tags. Before a first release set \"released\" to \"never\".",
-                        ))
+                            "This checkout cannot say which releases precede the commit.".into(),
+                            "Run it in a Git checkout with at least one commit, the whole history and its tags.",
+                        )
                     })?;
+                let Some(tag) = found else {
+                    if first {
+                        check.note = format!(
+                            "nothing was released yet: no tag \"{pattern}\" precedes this commit"
+                        );
+                        return Ok(None);
+                    }
+                    return Err(unknown(
+                        "release_not_found",
+                        format!("No tag \"{pattern}\" precedes this commit, so the last release is unknown."),
+                        &format!("Fetch the tags. Before a first release set \"released\" to {{\"first\": \"{pattern}\"}}."),
+                    ));
+                };
+                if first {
+                    // It is compared all the same. But where the tags are
+                    // missing this setting would claim that nothing can break.
+                    check.add(*unknown(
+                        "first_release_over",
+                        format!("The configuration speaks of a first release, but {tag} precedes this commit."),
+                        &format!("Set \"released\" to {{\"tags\": \"{pattern}\"}}."),
+                    ));
+                }
                 (snapshot.to_owned(), Some(tag))
             }
             None => {
@@ -1053,7 +1077,7 @@ impl Preflight<'_> {
                     "release_unknown",
                     "Nothing says which contract clients were given last. The snapshot can be rewritten, so it proves nothing about them.",
                     DEFAULT_CONFIG,
-                    "Set \"released\" beside the snapshot: {\"tags\": \"v*\"} for tagged releases, {\"file\": PATH} for a copy of the released contract, or \"never\" before the first release.",
+                    "Set \"released\" beside the snapshot: {\"tags\": \"v*\"} for tagged releases, {\"file\": PATH} for a copy of the released contract, or {\"first\": \"v*\"} before the first release.",
                 ));
                 if !snapshot.exists() {
                     return Ok(None);

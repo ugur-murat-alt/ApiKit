@@ -130,6 +130,7 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     an_unknown_release_is_never_ready();
+    a_first_release_is_over_once_it_is_tagged();
     let checkout = Checkout::new();
     a_first_release(&checkout);
     additive_changes_are_repaired(&checkout);
@@ -142,7 +143,7 @@ fn main() -> ExitCode {
     let compatibility = breaking_changes_need_their_own_approval(&checkout);
     println!(
         "preflight scenarios: {} passed",
-        9 + u8::from(compatibility)
+        10 + u8::from(compatibility)
     );
     if !compatibility {
         println!("NOT RUN: breaking_changes_need_their_own_approval needs APIKIT_OASDIFF");
@@ -346,6 +347,70 @@ fn an_unknown_release_is_never_ready() {
     assert!(!note.contains("compatible"), "{note}");
 }
 
+/// A setting that was right for the first release must not hide a break in the
+/// second one.
+fn a_first_release_is_over_once_it_is_tagged() {
+    let checkout = Checkout::new();
+    checkout
+        .configure(json!({"contract": {"snapshot": "contract.json", "released": {"first": "v*"}}}));
+    // Without a commit there is no history to ask.
+    let report = checkout.preflight("good", &["--fix"]);
+    assert_eq!(
+        report.problem("history_not_readable")["state"],
+        "incomplete"
+    );
+    checkout.commit();
+    checkout.preflight("good", &["--fix"]);
+    // Another program of the same repository; its releases are not ours.
+    checkout.release("web-v3.0.0");
+    checkout.preflight("good", &[]).expect("ready", 0, &[]);
+
+    let current = checkout.read("contract.json");
+    let mut released: Value = serde_json::from_str(&current).unwrap();
+    released["paths"]["/gone"] = released["paths"]["/lots"].clone();
+    checkout.write("contract.json", &released.to_string());
+    checkout.release("v1.0.0");
+    checkout.write("contract.json", &current);
+    checkout.commit();
+    let tool = oasdiff().unwrap_or_else(|| "/missing/oasdiff".into());
+    let report = checkout.preflight("good", &["--oasdiff", tool.to_str().unwrap()]);
+    if oasdiff().is_some() {
+        report.expect("not_ready", 1, &["first_release_over", "breaking_change"]);
+    } else {
+        report.expect(
+            "partially_verified",
+            2,
+            &["first_release_over", "tool_not_available"],
+        );
+    }
+    let fix = report.problem("first_release_over")["fix"]
+        .as_str()
+        .unwrap();
+    assert!(fix.contains(r#"{"tags": "v*"}"#), "{fix}");
+
+    // Also when nothing broke: the setting would hide the next break wherever
+    // the tags are missing.
+    checkout.release("v1.1.0");
+    checkout
+        .preflight("good", &[])
+        .expect("partially_verified", 2, &["first_release_over"]);
+
+    // A shortened history cannot say that nothing was released.
+    let short = std::env::temp_dir().join(format!("apikit-preflight-{}", uuid::Uuid::new_v4()));
+    let source = format!("file://{}", checkout.0.display());
+    checkout.git(&[
+        "clone",
+        "--quiet",
+        "--depth=1",
+        "--no-tags",
+        &source,
+        short.to_str().unwrap(),
+    ]);
+    Checkout(short)
+        .preflight("good", &[])
+        .expect("partially_verified", 2, &["history_shallow"]);
+}
+
 fn a_first_release(checkout: &Checkout) {
     // Without a tag nobody knows whether this is the first release.
     checkout.commit();
@@ -354,7 +419,8 @@ fn a_first_release(checkout: &Checkout) {
     assert_eq!(report.problem("snapshot_missing")["repairable"], false);
 
     // Saying so is a separate, explicit state.
-    checkout.configure(json!({"contract": {"snapshot": "contract.json", "released": "never"}}));
+    checkout
+        .configure(json!({"contract": {"snapshot": "contract.json", "released": {"first": "v*"}}}));
     checkout.commit();
     let missing = [
         "fixtures_missing",
@@ -387,7 +453,10 @@ fn a_first_release(checkout: &Checkout) {
     );
     assert!(report.body["build"]["profile"].is_string());
     assert_eq!(report.state("migrations"), "not_configured");
-    assert_eq!(report.check("contract")["details"]["released"], "never");
+    assert_eq!(
+        report.check("contract")["details"]["released"],
+        json!({"first": "v*"})
+    );
 
     checkout.configure(json!({}));
     checkout.release("v1.0.0");

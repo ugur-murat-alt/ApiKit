@@ -41,11 +41,18 @@ first version of this command used it when nothing else was configured and
 called such a change compatible.
 
 `contract.released` therefore names the source: the newest Git tag before the
-checked commit (`{"tags": "v*"}`), a file, or `"never"` before the first
+checked commit (`{"tags": "v*"}`), a file, or `{"first": "v*"}` before the first
 release. Without it the snapshot still shows what is certainly broken, but the
 contract is `incomplete` and the verdict is never `ready`. A tag on the checked
 commit itself is ignored, because it names the release under test. A branch or
 `HEAD` cannot be named: both move with the change that is to be found.
+
+The first form of the last one was `"never"`. It was right for one release and
+then silently wrong: forgotten in the file, it called every later break ready.
+The setting now names the tags the releases will have, so the first of them
+contradicts it. Guessing instead which tags look like a release was rejected:
+in a repository with several programs the guess would stop a first release or
+miss a later one.
 
 ### What is never repaired
 

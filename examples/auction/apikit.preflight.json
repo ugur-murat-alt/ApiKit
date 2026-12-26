@@ -1,5 +1,5 @@
 {
   "preflight_version": 1,
-  "contract": {"snapshot": "contract/auction.openapi.json", "released": "never"},
+  "contract": {"snapshot": "contract/auction.openapi.json", "released": {"first": "v*"}},
   "typescript": {"output": "client/auction.ts"}
 }

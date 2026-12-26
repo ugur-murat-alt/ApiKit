@@ -436,7 +436,11 @@ pub(crate) async fn resolve_revision(directory: &Path, revision: &str) -> Result
 
 /// The newest tag matching `pattern` that is part of the checked history but
 /// not on the checked commit itself: that one would be the release under test.
-pub(crate) async fn released_tag(directory: &Path, pattern: &str) -> Result<String, Failure> {
+/// `None` only when the whole history is there and holds no such tag.
+pub(crate) async fn released_tag(
+    directory: &Path,
+    pattern: &str,
+) -> Result<Option<String>, Failure> {
     let pattern = format!("refs/tags/{pattern}");
     let output = git(
         directory,
@@ -452,10 +456,16 @@ pub(crate) async fn released_tag(directory: &Path, pattern: &str) -> Result<Stri
         ],
     )
     .await?;
-    output
-        .map(|bytes| String::from_utf8_lossy(&bytes).trim().to_owned())
-        .filter(|tag| !tag.is_empty())
-        .ok_or(Failure::input("release_not_found"))
+    let output = output.ok_or(Failure::input("history_not_readable"))?;
+    let tag = String::from_utf8_lossy(&output).trim().to_owned();
+    if !tag.is_empty() {
+        return Ok(Some(tag));
+    }
+    let shallow = git(directory, &["rev-parse", "--is-shallow-repository"]).await?;
+    if shallow.is_none_or(|answer| answer.trim_ascii() != b"false") {
+        return Err(Failure::input("history_shallow"));
+    }
+    Ok(None)
 }
 
 /// The output of a Git command that only reads, or nothing when it refused.
