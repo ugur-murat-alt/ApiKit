@@ -13,6 +13,9 @@ The native protocols remain Axum WebSocket/SSE. No package publication, event bu
 subscription manager or custom protocol engine is introduced.
 [ADR 0022](adr/0022-realtime-transports.md) records the design.
 
+Messages are not compressed; [ADR 0039](adr/0039-websocket-compression.md) says
+why and what the options are.
+
 To send the same events to many connections, with resumption and a rule for slow
 clients, use [live streams](LIVE.md).
 
@@ -299,7 +302,8 @@ JSON message shape; domain validation remains application code.
 diagnostic identities, not exported JSON schemas. Existing OpenAPI generators
 are not claimed to generate realtime client SDKs. Codec/framing, per-message,
 per-connection and aggregate limits are exported from the actual registration.
-These metadata do not assert online revocation or transform support.
+`online_revocation: false` means that the server does not discover a revocation
+by itself: the application ends the connections.
 
 The existing finite Metrics catalog records connection activity/outcome/duration
 and sent/received messages separately from handshake observations. Names derive
@@ -365,7 +369,7 @@ Skipped cases remain incomplete. No second runner is introduced.
 from source presence. Default/all-feature/Linux/Windows/MSRV/dependency/API
 gates remain, with independent WS/SSE feature checks and real CLI exchange.
 
-Production TLS/proxy acceptance, browser credentials, online revocation,
+Production TLS/proxy acceptance, compression,
 HTTP/2 WS, live realtime testing, automatic message schemas/SDKs, replay,
 cross-process messaging and production-duration load/soak remain open.
 Compile-time feature gating is not a measured runtime/binary-size improvement.

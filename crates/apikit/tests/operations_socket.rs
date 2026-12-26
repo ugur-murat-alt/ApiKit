@@ -605,6 +605,49 @@ async fn a_waiting_call_keeps_its_deadline_and_can_leave_the_queue() {
     assert_eq!(ran.load(Ordering::SeqCst), 2);
 }
 
+/// ADR 0039: browsers offer compression with every handshake.
+#[tokio::test]
+async fn an_offer_to_compress_is_declined_and_calls_work() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio_tungstenite::tungstenite::protocol::Role;
+    let server = Server::public(Operations::new().add(public("echo"), echo), socket()).await;
+    let mut clients = Vec::new();
+    for _ in 0..2 {
+        let mut stream = TcpStream::connect(server.address).await.unwrap();
+        let request = format!(
+            "GET /socket HTTP/1.1\r\nHost: {}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\
+             Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
+             Sec-WebSocket-Extensions: permessage-deflate; client_max_window_bits\r\n\r\n",
+            server.address
+        );
+        stream.write_all(request.as_bytes()).await.unwrap();
+        let mut head = String::new();
+        while !head.ends_with("\r\n\r\n") {
+            head.push(within(stream.read_u8()).await.unwrap().into());
+        }
+        assert!(head.starts_with("HTTP/1.1 101"), "{head}");
+        let head = head.to_ascii_lowercase();
+        assert!(!head.contains("sec-websocket-extensions"), "{head}");
+        clients.push(Client {
+            socket: WebSocketStream::from_raw_socket(stream, Role::Client, None).await,
+            parts: HashMap::new(),
+            order: Vec::new(),
+        });
+    }
+    let mut compressing = clients.pop().unwrap();
+    let mut client = clients.pop().unwrap();
+    // A client that compresses nevertheless breaks the protocol.
+    let mut stream = compressing.socket.get_mut();
+    let first_byte_with_rsv1 = [0xc1, 0x82, 0, 0, 0, 0, b'{', b'}'];
+    AsyncWriteExt::write_all(&mut stream, &first_byte_with_rsv1)
+        .await
+        .unwrap();
+    assert_eq!(compressing.close_code().await, Some(CloseCode::Policy));
+    assert_eq!(client.ask("echo", json!(1)).await["result"], 1);
+    drop((client, compressing));
+    server.stop().await.unwrap();
+}
+
 #[tokio::test]
 async fn a_full_connection_refuses_one_call_and_lives_on() {
     let dropped = Arc::new(AtomicUsize::new(0));

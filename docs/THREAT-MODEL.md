@@ -254,6 +254,14 @@ connection was ended. Left to the application: changing the permission first,
 emptying the verifier's cache, a self-contained token that stays valid until it
 expires, and telling its other processes.
 
+WebSocket messages are not compressed and an offer to do so is declined, so their
+length says nothing about what a secret and an attacker's text have in common
+(CRIME, BREACH). [ADR 0039](adr/0039-websocket-compression.md) states what a
+later implementation has to keep: no context between messages, off by default,
+chosen per operation or feed, bounded inflation. A proxy that compresses
+server-sent events or HTTP replies brings the same threat and is the operator's
+choice.
+
 Regression sources cover these feature boundaries on owned loopback; exact
 executed CI evidence remains separate in VERIFICATION. No external endpoint or
 production credentials were probed. Native TLS/proxy/browser-session acceptance,

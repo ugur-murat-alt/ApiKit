@@ -45,7 +45,10 @@ outbox, storage and plugins are not activated by choosing an unrelated profile.
 For actions that answer on a WebSocket or on more than one transport, define
 [typed operations](OPERATIONS.md) and call or test them by name. To push events to
 many connections, follow a feed from such an operation ([live streams](LIVE.md))
-instead of writing a queue per connection. Before a
+instead of writing a queue per connection. A browser proves who it is in its
+[first message](OPERATIONS.md#sign-in-with-the-first-message); when access is
+taken away, `state.connections().end_where(..)` ends what is
+[open](REALTIME.md#verified-identity-and-message-authorization). Before a
 release run `preflight --json`: it combines every check and names a remedy and a
 retry for each problem ([guide](CLI-RUNNER.md#before-a-release-preflight)).
 
