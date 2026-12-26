@@ -67,7 +67,7 @@ mod input;
 mod live;
 mod output;
 #[cfg(feature = "websocket")]
-mod sign_in;
+pub(crate) mod sign_in;
 #[cfg(feature = "websocket")]
 pub(crate) mod socket;
 #[cfg(feature = "live")]
@@ -792,6 +792,9 @@ pub enum OperationTransport {
         /// The operation the first message must call; see [`SignIn`].
         #[serde(skip_serializing_if = "Option::is_none")]
         sign_in: Option<String>,
+        /// A credential in the handshake serves instead of `sign_in`.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        or_headers: bool,
     },
     /// Server-sent events of a live operation.
     Sse { path: String },

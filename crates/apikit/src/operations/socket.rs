@@ -66,7 +66,8 @@ const TURN: usize = 32;
 
 pub(crate) type Session = Arc<dyn Any + Send + Sync>;
 type Open = Arc<dyn Fn(&ConnectionContext) -> Session + Send + Sync>;
-type Rule = Arc<dyn Fn(&(dyn Any + Send + Sync), &OperationInfo) -> ApiResult<()> + Send + Sync>;
+type Rule =
+    Arc<dyn Fn(&(dyn Any + Send + Sync), &str, &OperationInfo) -> ApiResult<()> + Send + Sync>;
 
 /// A WebSocket route that serves the application's operations; install it with
 /// `Api::operation_socket`.
@@ -163,7 +164,9 @@ impl OperationSocket {
     /// Functions reach the value through
     /// [`Call::session`]; it is dropped after the connection and its calls have
     /// ended. `allow` runs before every call, after the operation's own access
-    /// was checked: it can narrow that access, never widen it. Calls run
+    /// was checked: it can narrow that access, never widen it. It gets the name
+    /// the caller used and the operation that would serve it; they differ only
+    /// for a name nobody registered, which a fallback serves. Calls run
     /// concurrently, so a rule such as "nothing before the greeting" holds once
     /// the greeting has been answered, not once it was sent.
     ///
@@ -176,8 +179,8 @@ impl OperationSocket {
     ///
     /// OperationSocket::new(ConnectionPolicy::default()).session(
     ///     |_connection| Session::default(),
-    ///     |session, operation| {
-    ///         if operation.name() == "hello" || session.greeted.get().is_some() {
+    ///     |session, name, _operation| {
+    ///         if name == "hello" || session.greeted.get().is_some() {
     ///             Ok(())
     ///         } else {
     ///             Err(ApiError::invalid("say hello first"))
@@ -188,14 +191,16 @@ impl OperationSocket {
     pub fn session<S: Send + Sync + 'static>(
         mut self,
         open: impl Fn(&ConnectionContext) -> S + Send + Sync + 'static,
-        allow: impl Fn(&S, &OperationInfo) -> ApiResult<()> + Send + Sync + 'static,
+        allow: impl Fn(&S, &str, &OperationInfo) -> ApiResult<()> + Send + Sync + 'static,
     ) -> Self {
         self.session = Some((
             Arc::new(move |connection| Arc::new(open(connection))),
-            Arc::new(move |session, operation| match session.downcast_ref() {
-                Some(session) => allow(session, operation),
-                None => Err(ApiError::internal()),
-            }),
+            Arc::new(
+                move |session, name, operation| match session.downcast_ref() {
+                    Some(session) => allow(session, name, operation),
+                    None => Err(ApiError::internal()),
+                },
+            ),
         ));
         self
     }
@@ -244,7 +249,10 @@ pub(crate) fn upgrade(
     admission: ConnectionAdmission,
     socket: Arc<OperationSocket>,
 ) -> Response {
-    let place = match socket.sign_in.as_ref().map(SignIn::place) {
+    // Whoever came with a credential was verified before the upgrade.
+    let known = admission.context.principal().is_some();
+    let sign_in = socket.sign_in.as_ref().filter(|_| !known);
+    let place = match sign_in.map(SignIn::place) {
         None => None,
         Some(Some(place)) => Some(place),
         Some(None) => return admission.refuse(Limit::Unidentified).into_response(),
@@ -332,7 +340,7 @@ async fn run(
         long_bytes: socket.long().1,
     };
     let mut first = None;
-    if let Some(sign_in) = &socket.sign_in {
+    if let Some(sign_in) = socket.sign_in.as_ref().filter(|_| place.is_some()) {
         let shared = shared(&admission);
         let context = &admission.context;
         let identified = tokio::select! {
@@ -353,7 +361,7 @@ async fn run(
             Err(error) => {
                 context.fail(error);
                 let gone = error == ConnectionError::Closed;
-                close_socket(&mut wire, Some(error), gone, socket.policy.send_timeout).await;
+                close_socket(&mut wire, Some(error), gone, &socket.policy).await;
                 return Err(error);
             }
         }
@@ -461,7 +469,7 @@ async fn run(
             &mut wire,
             result.as_ref().err().copied(),
             peer_closed,
-            socket.policy.send_timeout,
+            &socket.policy,
         ),
         async { while calls.join_next().await.is_some() {} },
     );
@@ -1055,7 +1063,7 @@ impl Driver {
             .authorize(principal)
             .and_then(|()| match (&self.rule, &self.origin.session) {
                 (Some(rule), Some(session)) => {
-                    catch_unwind(AssertUnwindSafe(|| rule(&**session, operation)))
+                    catch_unwind(AssertUnwindSafe(|| rule(&**session, name, operation)))
                         .unwrap_or_else(|panic| Err(super::panicked(panic)))
                 }
                 _ => Ok(()),

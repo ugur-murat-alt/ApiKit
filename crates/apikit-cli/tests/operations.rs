@@ -143,8 +143,8 @@ async fn earlier_calls_share_the_connection_and_must_succeed() {
     fn greeted() -> Api {
         with(socket().session(
             |_| Greeting::default(),
-            |greeting: &Greeting, operation| {
-                if operation.name() == "ping" {
+            |greeting: &Greeting, name, _| {
+                if name == "ping" {
                     let _ = greeting.0.set(());
                 } else if greeting.0.get().is_none() {
                     return Err(ApiError::new(

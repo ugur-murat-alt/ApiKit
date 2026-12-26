@@ -240,7 +240,12 @@ handshake. Anyone can then open such a connection, so the time until a verified
 caller (5 s), the size of the first message (16 KiB), the attempts (one) and the
 number of such connections per route are bounded. Whoever keeps all of these
 places busy keeps others from signing in on that route, not those who are; an
-address limit belongs in the proxy. The Origin allowlist applies as before. The
+address limit belongs in the proxy. The Origin allowlist applies as before. With
+`or_headers` a credential in the handshake is verified instead; a wrong one is
+refused and does not fall back to the first message. Cookies are not accepted
+there, so a foreign page cannot use a signed-in browser. An `origin_rule` of the
+application replaces the allowlist for what it accepts: comparing only the end or
+beginning of an origin lets a foreign page in. The
 credential never reaches errors, observers or logs of the framework; it is part
 of the input the application's own operation receives.
 

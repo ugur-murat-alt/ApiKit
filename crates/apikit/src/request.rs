@@ -694,7 +694,14 @@ async fn manage(
                 // connection through this.
                 #[cfg(any(feature = "websocket", feature = "sse"))]
                 let mut ticket = None;
-                if runtime.access != Access::Public {
+                let verify = runtime.access != Access::Public;
+                #[cfg(any(feature = "websocket", feature = "sse"))]
+                let verify = verify
+                    || runtime
+                        .connection
+                        .as_ref()
+                        .is_some_and(|connection| connection.has_credential(request.headers()));
+                if verify {
                     #[cfg(any(feature = "websocket", feature = "sse"))]
                     if let Some(connection) = &runtime.connection {
                         ticket = Some(connection.ticket());

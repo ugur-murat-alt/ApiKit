@@ -75,7 +75,7 @@ fn policy() -> ConnectionPolicy {
         max_connections: 1,
         queue_capacity: 2,
         max_message_bytes: 32 * 1024,
-        max_lifetime: Duration::from_secs(30),
+        max_lifetime: Some(Duration::from_secs(30)),
         idle_timeout: Duration::from_secs(20),
         send_timeout: Duration::from_millis(250),
         heartbeat_interval: Duration::from_secs(10),

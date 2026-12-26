@@ -12,6 +12,8 @@ use apikit_core::{
 use axum::http::{header, HeaderMap, StatusCode, Uri};
 use serde::Serialize;
 use std::{
+    borrow::Cow,
+    panic::{catch_unwind, AssertUnwindSafe},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex, OnceLock, Weak,
@@ -51,12 +53,14 @@ pub use websocket::{WebSocketCodec, WebSocketConnection};
 ///
 /// Memory is counted as it is used, so a large `max_message_bytes` costs nothing
 /// while messages are small. The bounds cover encoded messages; values the
-/// application owns and operating-system buffers are outside. Origins are exact
-/// allowlisted browser origins. An absent Origin is accepted for native clients.
+/// application owns and operating-system buffers are outside. An absent Origin is
+/// accepted for native clients; any other must be allowed here.
 #[derive(Clone, Debug)]
 pub struct ConnectionPolicy {
     pub max_connections: usize,
-    pub max_lifetime: Duration,
+    /// When a connection ends however busy it is. `None` leaves that to the
+    /// expiry of the credential and to [`Connections::end_where`].
+    pub max_lifetime: Option<Duration>,
     pub idle_timeout: Duration,
     pub heartbeat_interval: Duration,
     /// WebSocket Pong acknowledgement timeout; SSE has no acknowledgement channel.
@@ -69,14 +73,127 @@ pub struct ConnectionPolicy {
     /// Encoded queued and retained bytes of one connection in both directions,
     /// without the message it is receiving.
     pub max_buffered_bytes: usize,
+    /// Exact origins, `https://app.example` or with the scheme of a desktop
+    /// application, `app://localhost`.
     pub allowed_origins: Vec<String>,
+    /// Asked about an origin that is not in the list. Without it none is allowed.
+    pub origin_rule: Option<OriginRule>,
+    /// The application's own WebSocket close codes. SSE has none.
+    pub close_rule: Option<CloseRule>,
+}
+
+/// Decides from the handshake whether an origin may connect, for example when
+/// every tenant has a domain of its own.
+///
+/// The function gets the origin and all headers. It runs on every such handshake
+/// and must not block. Compare whole origins: `https://app.example.evil.test`
+/// begins and `https://evil-app.example` ends like a trusted one. When it panics
+/// the origin is refused.
+#[derive(Clone)]
+pub struct OriginRule(Arc<Allows>);
+
+type Allows = dyn Fn(&str, &HeaderMap) -> bool + Send + Sync;
+
+impl OriginRule {
+    pub fn new(allows: impl Fn(&str, &HeaderMap) -> bool + Send + Sync + 'static) -> Self {
+        Self(Arc::new(allows))
+    }
+
+    fn allows(&self, origin: &str, headers: &HeaderMap) -> bool {
+        catch_unwind(AssertUnwindSafe(|| (self.0)(origin, headers))).unwrap_or_else(|_| {
+            tracing::error!("realtime_origin_rule_panicked");
+            false
+        })
+    }
+}
+
+impl std::fmt::Debug for OriginRule {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OriginRule")
+    }
+}
+
+/// Chooses how a WebSocket is closed for a reason; `None` keeps the usual code.
+///
+/// ```
+/// # use apikit_rs::realtime::{CloseReason, CloseRule, ConnectionError, ConnectionPolicy};
+/// let policy = ConnectionPolicy {
+///     close_rule: Some(CloseRule::new(|error| match error {
+///         ConnectionError::Unauthorized => CloseReason::new(4401, "sign in again"),
+///         ConnectionError::Backpressure => CloseReason::new(4408, "too slow"),
+///         ConnectionError::Revoked { code: "account_closed", .. } => {
+///             CloseReason::new(4403, "this account was closed")
+///         }
+///         _ => None,
+///     })),
+///     ..ConnectionPolicy::default()
+/// };
+/// ```
+#[derive(Clone)]
+pub struct CloseRule(#[cfg_attr(not(feature = "websocket"), allow(dead_code))] Arc<ChoosesClose>);
+
+type ChoosesClose = dyn Fn(ConnectionError) -> Option<CloseReason> + Send + Sync;
+
+impl CloseRule {
+    pub fn new(
+        choose: impl Fn(ConnectionError) -> Option<CloseReason> + Send + Sync + 'static,
+    ) -> Self {
+        Self(Arc::new(choose))
+    }
+
+    #[cfg(feature = "websocket")]
+    fn choose(&self, error: ConnectionError) -> Option<CloseReason> {
+        catch_unwind(AssertUnwindSafe(|| (self.0)(error))).unwrap_or_else(|_| {
+            tracing::error!("realtime_close_rule_panicked");
+            None
+        })
+    }
+}
+
+impl std::fmt::Debug for CloseRule {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("CloseRule")
+    }
+}
+
+/// What the last message of a WebSocket tells the peer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CloseReason {
+    code: u16,
+    text: Cow<'static, str>,
+}
+
+impl CloseReason {
+    /// `None` unless the code is one applications may use: 1000, or 3000 to
+    /// 4999, of which those from 4000 are private. At most 123 bytes of the text
+    /// fit; the rest is cut off.
+    pub fn new(code: u16, text: impl Into<Cow<'static, str>>) -> Option<Self> {
+        (code == 1000 || (3000..=4999).contains(&code)).then(|| Self::cut(code, text.into()))
+    }
+
+    fn cut(code: u16, mut text: Cow<'static, str>) -> Self {
+        const MAX: usize = 123;
+        if text.len() > MAX {
+            let end = (0..=MAX).rev().find(|end| text.is_char_boundary(*end));
+            text.to_mut().truncate(end.unwrap_or(0));
+        }
+        Self { code, text }
+    }
+
+    pub fn code(&self) -> u16 {
+        self.code
+    }
+
+    pub fn text(&self) -> &str {
+        &self.text
+    }
 }
 
 impl Default for ConnectionPolicy {
     fn default() -> Self {
         Self {
             max_connections: 128,
-            max_lifetime: Duration::from_secs(3600),
+            max_lifetime: Some(Duration::from_secs(3600)),
             idle_timeout: Duration::from_secs(60),
             heartbeat_interval: Duration::from_secs(15),
             heartbeat_timeout: Duration::from_secs(10),
@@ -85,6 +202,8 @@ impl Default for ConnectionPolicy {
             max_message_bytes: 64 * 1024,
             max_buffered_bytes: 4 * 1024 * 1024,
             allowed_origins: Vec::new(),
+            origin_rule: None,
+            close_rule: None,
         }
     }
 }
@@ -92,14 +211,16 @@ impl Default for ConnectionPolicy {
 impl ConnectionPolicy {
     pub fn check(&self) -> Result<(), AppError> {
         let invalid_duration = [
-            self.max_lifetime,
             self.idle_timeout,
             self.heartbeat_interval,
             self.heartbeat_timeout,
             self.send_timeout,
         ]
         .into_iter()
-        .any(|value| value.is_zero() || value > Duration::from_secs(86_400));
+        .any(|value| value.is_zero() || value > Duration::from_secs(86_400))
+            || self
+                .max_lifetime
+                .is_some_and(|value| value.is_zero() || value > ENDLESS);
         let invalid_origin = self.allowed_origins.len() > 32
             || self.allowed_origins.iter().any(|origin| {
                 if origin.is_empty() || origin.len() > 512 || origin.contains('@') {
@@ -108,7 +229,7 @@ impl ConnectionPolicy {
                 let Ok(uri) = origin.parse::<Uri>() else {
                     return true;
                 };
-                !matches!(uri.scheme_str(), Some("http" | "https"))
+                uri.scheme().is_none()
                     || uri.authority().is_none()
                     || uri
                         .path_and_query()
@@ -166,6 +287,9 @@ pub enum ConnectionError {
     Application,
     #[error("invalid message operation budget")]
     InvalidBudget,
+    /// The caller did not say who they are in time.
+    #[error("no credential arrived in time")]
+    SignInTimeout,
     /// By [`Connections::end_where`].
     #[error("connection ended by the application")]
     Revoked {
@@ -191,6 +315,7 @@ impl ConnectionError {
             Self::Protocol => "realtime_protocol",
             Self::Application => "realtime_application",
             Self::InvalidBudget => "realtime_invalid_budget",
+            Self::SignInTimeout => "realtime_sign_in_timeout",
             Self::Revoked { code, .. } => code,
         }
     }
@@ -199,7 +324,7 @@ impl ConnectionError {
         match self {
             Self::Closed => OperationOutcome::Success,
             Self::Cancelled => OperationOutcome::Cancelled,
-            Self::Expired | Self::IdleTimeout | Self::HeartbeatTimeout => {
+            Self::Expired | Self::IdleTimeout | Self::HeartbeatTimeout | Self::SignInTimeout => {
                 OperationOutcome::Deadline
             }
             Self::Capacity | Self::Backpressure | Self::Revoked { .. } => {
@@ -368,15 +493,29 @@ pub(crate) struct ConnectionRuntime {
     drains_itself: bool,
     // The first message says who is calling, not the handshake.
     signs_in: bool,
+    // Unless the handshake has this header.
+    credential: Option<header::HeaderName>,
     metrics: Option<ConnectionMetrics>,
     route: Arc<str>,
 }
 
 impl ConnectionRuntime {
     #[cfg(all(feature = "websocket", feature = "operations"))]
-    pub(crate) fn signs_in(mut self, signs_in: bool) -> Self {
+    pub(crate) fn signs_in(
+        mut self,
+        signs_in: bool,
+        credential: Option<header::HeaderName>,
+    ) -> Self {
         self.signs_in = signs_in;
+        self.credential = credential;
         self
+    }
+
+    /// Whether to verify a caller of this public route who need not be known.
+    pub(crate) fn has_credential(&self, headers: &HeaderMap) -> bool {
+        self.credential
+            .as_ref()
+            .is_some_and(|name| headers.contains_key(name))
     }
 
     /// Before the caller of a connection is verified.
@@ -438,6 +577,7 @@ impl ConnectionRuntime {
             drain,
             drains_itself: false,
             signs_in: false,
+            credential: None,
             metrics: metric_handles,
             route: route.into(),
         })
@@ -454,10 +594,14 @@ impl ConnectionRuntime {
     ) -> Result<ConnectionAdmission, ApiError> {
         if headers.get_all(header::ORIGIN).iter().count() > 1
             || headers.get(header::ORIGIN).is_some_and(|value| {
-                value
-                    .to_str()
-                    .ok()
-                    .is_none_or(|origin| !self.policy.allowed_origins.iter().any(|v| v == origin))
+                value.to_str().ok().is_none_or(|origin| {
+                    let policy = &self.policy;
+                    !policy.allowed_origins.iter().any(|known| known == origin)
+                        && !policy
+                            .origin_rule
+                            .as_ref()
+                            .is_some_and(|rule| rule.allows(origin, headers))
+                })
             })
         {
             return Err(ApiError::new(
@@ -510,10 +654,9 @@ impl ConnectionRuntime {
                 return Err(reject(observation));
             }
         };
-        let mut deadline = Instant::now() + self.policy.max_lifetime;
-        if let Some(remaining) = principal.as_ref().and_then(remaining) {
-            deadline = deadline.min(Instant::now() + remaining.min(self.policy.max_lifetime));
-        }
+        let lifetime = self.policy.max_lifetime.unwrap_or(ENDLESS);
+        let remaining = principal.as_ref().and_then(remaining);
+        let deadline = Instant::now() + remaining.map_or(lifetime, |it| it.min(lifetime));
         let context = ConnectionContext {
             principal,
             trace,
@@ -564,7 +707,7 @@ impl ConnectionRuntime {
             accepted: CancellationToken::new(),
             handshake_deadline,
         };
-        if !self.signs_in {
+        if !self.signs_in || admission.context.principal().is_some() {
             if let Err(error) = admission.open(&self.capacity.connections, ticket) {
                 admission.finish(&Err(error));
                 return Err(error.refusal());
@@ -573,6 +716,9 @@ impl ConnectionRuntime {
         Ok(admission)
     }
 }
+
+/// Never, for every clock and timer: 30 years.
+const ENDLESS: Duration = Duration::from_secs(86_400 * 365 * 30);
 
 /// How long the credential of a principal is still valid.
 fn remaining(principal: &PrincipalContext) -> Option<Duration> {
@@ -681,7 +827,7 @@ impl ConnectionAdmission {
                 (ConnectionError::Capacity, capacity_error())
             })?;
         if let Some(remaining) = remaining(&principal) {
-            let expiry = Instant::now() + remaining.min(self.policy.max_lifetime);
+            let expiry = Instant::now() + remaining.min(ENDLESS);
             admission.context.deadline = expiry.min(self.context.deadline);
         }
         admission.context.principal = Some(principal);
@@ -1079,6 +1225,9 @@ mod tests {
             "null",
             "https://example.test/path",
             "https://user@example.test",
+            "localhost",
+            "app://",
+            "app://localhost/index.html",
         ] {
             let policy = ConnectionPolicy {
                 allowed_origins: vec![invalid.into()],
@@ -1087,10 +1236,26 @@ mod tests {
             assert!(policy.check().is_err());
         }
         let policy = ConnectionPolicy {
-            allowed_origins: vec!["https://example.test:443".into()],
+            allowed_origins: vec![
+                "https://example.test:443".into(),
+                "app://localhost".into(),
+                "chrome-extension://abcdefgh".into(),
+            ],
             ..ConnectionPolicy::default()
         };
-        assert!(policy.check().is_ok());
+        policy.check().unwrap();
+    }
+
+    #[test]
+    fn applications_close_with_their_own_codes_only() {
+        for code in [0, 999, 1001, 1008, 2999, 5000] {
+            assert_eq!(CloseReason::new(code, "x"), None, "{code}");
+        }
+        for code in [1000, 3000, 4999] {
+            assert_eq!(CloseReason::new(code, "x").unwrap().code(), code);
+        }
+        let long = CloseReason::new(4000, "ş".repeat(100)).unwrap();
+        assert_eq!(long.text().len(), 122);
     }
 
     #[cfg(feature = "sse")]

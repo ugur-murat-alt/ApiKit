@@ -953,7 +953,7 @@ async fn a_quiet_event_stream_shows_life_until_its_lifetime_ends() {
                 ConnectionPolicy {
                     heartbeat_interval: Duration::from_secs(10),
                     idle_timeout: Duration::from_secs(25),
-                    max_lifetime: Duration::from_secs(65),
+                    max_lifetime: Some(Duration::from_secs(65)),
                     ..policy()
                 },
             ),

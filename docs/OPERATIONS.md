@@ -116,10 +116,16 @@ const lots = await auction.call("lots.list"); // runs after it, as that caller
 - `session.open` is an ordinary operation. The credential in its input goes to
   the application's `Authenticator` as the header its `SecurityScheme` names, so
   verification has one owner. Headers and cookies of the handshake are ignored.
+- `.or_headers()` lets clients that can send the header use the same path. A
+  handshake with it is verified like any request, 401 when that fails, and the
+  caller is known without the first call. When such a client calls
+  `session.open` as well, the credential in its input is not looked at: use
+  `call.principal()`.
 - Nothing runs before the operation has succeeded. There is one attempt: any
   other first message, a wrong credential or a failure of the operation gets its
   error and the connection ends. Close code 1013 means try again later with the
-  same credential, 1008 means it was not accepted.
+  same credential, 1008 means it was not accepted. A
+  [`close_rule`](REALTIME.md#connectionpolicy) can use other codes.
 - `within` (5 s) bounds the wait for the message and its verification together.
   The first message has at most 16 KiB. `waiting` bounds the connections of the
   route without a verified caller, a quarter of `max_connections` unless set.

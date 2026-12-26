@@ -88,6 +88,7 @@ pub struct SignIn {
     within: Duration,
     waiting: Option<usize>,
     places: Arc<Semaphore>,
+    pub(crate) or_headers: bool,
 }
 
 impl SignIn {
@@ -105,7 +106,21 @@ impl SignIn {
             within: DEFAULT_WITHIN,
             waiting: None,
             places: Arc::new(Semaphore::new(0)),
+            or_headers: false,
         }
+    }
+
+    /// Also accept callers who send the credential with the handshake, so that
+    /// one path serves browsers and other clients.
+    ///
+    /// A handshake with the header the authenticator reads is verified like any
+    /// other request; when that fails it is refused, and no first message gets a
+    /// second chance. Such a caller is known at once and may call anything. The
+    /// operation then is an ordinary one that may be called or not: the
+    /// credential in its input is not looked at, `Call::principal` is the caller.
+    pub fn or_headers(mut self) -> Self {
+        self.or_headers = true;
+        self
     }
 
     /// How long a new connection may take until its credential is verified, 5
@@ -164,7 +179,7 @@ impl SignIn {
         let deadline = context.deadline.min(Instant::now() + self.within);
         let first = tokio::time::timeout_at(deadline, first_text(wire, admission))
             .await
-            .map_err(|_| ConnectionError::Expired)??;
+            .map_err(|_| ConnectionError::SignInTimeout)??;
         // The verifier sees the same end as the client that waits for it.
         let operation = OperationContext::new(deadline, context.cancellation.child_token())
             .with_trace_context(context.trace_context().clone());
@@ -249,22 +264,27 @@ impl SignIn {
     }
 }
 
+/// The header a credential of this kind travels in. A cookie shares its header
+/// with others.
+pub(crate) fn credential_header(scheme: &SecurityScheme) -> Option<HeaderName> {
+    match scheme {
+        SecurityScheme::Bearer | SecurityScheme::OpenIdConnect { .. } => {
+            Some(header::AUTHORIZATION)
+        }
+        SecurityScheme::ApiKeyHeader { name } => HeaderName::from_bytes(name.as_bytes()).ok(),
+        SecurityScheme::Cookie { .. } => None,
+    }
+}
+
 /// The credential as a request would carry it, and nothing else.
 fn headers(scheme: &SecurityScheme, credential: &str) -> Result<HeaderMap, AuthenticationError> {
     if credential.is_empty() {
         return Err(AuthenticationError::MissingCredentials);
     }
-    let (name, value) = match scheme {
-        SecurityScheme::Bearer | SecurityScheme::OpenIdConnect { .. } => (
-            header::AUTHORIZATION,
-            HeaderValue::try_from(format!("Bearer {credential}")),
-        ),
-        SecurityScheme::ApiKeyHeader { name } => (
-            HeaderName::from_bytes(name.as_bytes())
-                .map_err(|_| AuthenticationError::InvalidConfiguration)?,
-            HeaderValue::try_from(credential),
-        ),
-        SecurityScheme::Cookie { .. } => return Err(AuthenticationError::InvalidConfiguration),
+    let name = credential_header(scheme).ok_or(AuthenticationError::InvalidConfiguration)?;
+    let value = match scheme {
+        SecurityScheme::ApiKeyHeader { .. } => HeaderValue::try_from(credential),
+        _ => HeaderValue::try_from(format!("Bearer {credential}")),
     };
     let mut value = value.map_err(|_| AuthenticationError::InvalidCredentials)?;
     value.set_sensitive(true);

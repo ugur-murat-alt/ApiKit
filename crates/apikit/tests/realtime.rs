@@ -13,7 +13,7 @@ use tower::ServiceExt;
 fn policy() -> ConnectionPolicy {
     ConnectionPolicy {
         max_connections: 2,
-        max_lifetime: Duration::from_secs(2),
+        max_lifetime: Some(Duration::from_secs(2)),
         idle_timeout: Duration::from_secs(1),
         heartbeat_interval: Duration::from_millis(100),
         heartbeat_timeout: Duration::from_millis(100),
@@ -137,7 +137,7 @@ mod sse {
                 ..policy()
             },
             ConnectionPolicy {
-                max_lifetime: Duration::ZERO,
+                max_lifetime: Some(Duration::ZERO),
                 ..policy()
             },
             ConnectionPolicy {
@@ -166,7 +166,7 @@ mod sse {
                 endpoint("/events", 200),
                 ConnectionPolicy {
                     idle_timeout: Duration::from_secs(10),
-                    max_lifetime: Duration::from_secs(20),
+                    max_lifetime: Some(Duration::from_secs(20)),
                     ..policy()
                 },
                 {
@@ -418,7 +418,7 @@ mod sse {
             .sse::<Value, _, _>(
                 Endpoint::new(HttpMethod::Get, "/events", Access::Authenticated, 200),
                 ConnectionPolicy {
-                    max_lifetime: Duration::from_secs(20),
+                    max_lifetime: Some(Duration::from_secs(20)),
                     idle_timeout: Duration::from_secs(10),
                     ..policy()
                 },

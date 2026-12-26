@@ -376,7 +376,9 @@ pub(crate) fn catalog(api: &Api) -> Catalog {
                     path,
                     format: "json",
                     sign_in,
+                    or_headers,
                 } => {
+                    let sign_in = sign_in.filter(|_| !or_headers);
                     // One that takes the credentials of the case as they are.
                     if catalog.socket.is_none() || (signs_in && sign_in.is_none()) {
                         catalog.socket = Some(path);

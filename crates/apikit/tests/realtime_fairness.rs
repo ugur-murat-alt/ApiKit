@@ -23,7 +23,7 @@ async fn busy_outbound_queue_preserves_inbound_messages_and_heartbeat_progress()
     let policy = ConnectionPolicy {
         heartbeat_interval: Duration::from_millis(20),
         heartbeat_timeout: Duration::from_secs(1),
-        max_lifetime: Duration::from_secs(10),
+        max_lifetime: Some(Duration::from_secs(10)),
         idle_timeout: Duration::from_secs(5),
         send_timeout: Duration::from_secs(1),
         queue_capacity: 4,

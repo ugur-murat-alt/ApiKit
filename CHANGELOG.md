@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- `ConnectionPolicy`: `allowed_origins` takes any scheme (`app://localhost`),
+  `origin_rule` decides about origins that are not listed, `close_rule` gives the
+  application its own close codes. **Changed:** `max_lifetime` is an `Option`;
+  `None` is unlimited, and values above a day are allowed.
+- `SignIn::or_headers`: one path for callers with a credential in the handshake
+  and those who send it with the first message. **Changed:** a connection that
+  did not sign in in time ends with the new `ConnectionError::SignInTimeout`
+  instead of `Expired`; `OperationTransport::WebSocket` and `ConnectionContract`
+  have `or_headers`.
+- **Changed:** the rule of `OperationSocket::session` also gets the name the
+  caller used, `|session, name, operation|`, so that it can judge a name only the
+  fallback serves.
 - `AppState::connections().end_where(code, detail, selects)` ends the open
   WebSocket and SSE connections of a caller whose access was taken away,
   including those whose caller is just being verified. The code is the reason of

@@ -159,7 +159,7 @@ fn api(borrowed: bool, forward: bool) -> apikit::Api {
         Endpoint::new(HttpMethod::Get, "/echo", Access::Public, 101),
         ConnectionPolicy {
             max_connections: SLOTS,
-            max_lifetime: LIFETIME,
+            max_lifetime: Some(LIFETIME),
             idle_timeout: LIFETIME,
             heartbeat_interval: Duration::from_secs(15),
             heartbeat_timeout: LIFETIME,

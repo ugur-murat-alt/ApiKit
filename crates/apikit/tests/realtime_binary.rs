@@ -34,7 +34,7 @@ type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 fn policy() -> ConnectionPolicy {
     ConnectionPolicy {
         max_connections: 8,
-        max_lifetime: Duration::from_secs(10),
+        max_lifetime: Some(Duration::from_secs(10)),
         idle_timeout: Duration::from_secs(5),
         heartbeat_interval: Duration::from_millis(250),
         heartbeat_timeout: Duration::from_secs(2),

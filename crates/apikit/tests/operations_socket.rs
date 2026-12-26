@@ -11,11 +11,11 @@ use apikit_rs::{
     },
     core::{metrics::OperationOutcome, CancellationToken, OperationContext},
     operations::{
-        Call, Envelope, Frame, FrameError, Incoming, JsonEnvelope, Operation, OperationSocket,
-        Operations, RawJson, Reply, SignIn,
+        Call, Envelope, Frame, FrameError, Incoming, JsonEnvelope, Operation, OperationInfo,
+        OperationSocket, Operations, RawJson, Reply, SignIn,
     },
     prelude::*,
-    realtime::ConnectionPolicy,
+    realtime::{CloseReason, CloseRule, ConnectionError, ConnectionPolicy, OriginRule},
     AppError, LifecycleConfig,
 };
 use futures_util::{SinkExt, StreamExt};
@@ -93,13 +93,16 @@ impl Server {
     }
 
     async fn connect_as(&self, user: Option<&str>) -> Result<Client, u16> {
+        let user = user.map(|user| ("x-user", user));
+        self.connect_with(user.as_slice()).await
+    }
+
+    async fn connect_with(&self, headers: &[(&'static str, &str)]) -> Result<Client, u16> {
         let mut request = format!("ws://{}/socket", self.address)
             .into_client_request()
             .unwrap();
-        if let Some(user) = user {
-            request
-                .headers_mut()
-                .insert("x-user", user.parse().unwrap());
+        for (name, value) in headers {
+            request.headers_mut().insert(*name, value.parse().unwrap());
         }
         let stream = TcpStream::connect(self.address).await.unwrap();
         match within(client_async(request, stream)).await {
@@ -192,11 +195,17 @@ impl Client {
     }
 
     async fn close_code(&mut self) -> Option<CloseCode> {
+        self.close_reason().await.map(|(code, _)| code)
+    }
+
+    async fn close_reason(&mut self) -> Option<(CloseCode, String)> {
         // Bounded as a whole: pings may arrive for ever.
         within(async {
             loop {
                 match self.socket.next().await {
-                    Some(Ok(Message::Close(frame))) => return frame.map(|frame| frame.code),
+                    Some(Ok(Message::Close(frame))) => {
+                        return frame.map(|frame| (frame.code, frame.reason.to_string()))
+                    }
                     Some(Ok(_)) => {}
                     Some(Err(_)) | None => return None,
                 }
@@ -942,16 +951,19 @@ async fn the_application_decides_what_a_connection_may_call_now() {
             })
             .add(public("read").read_only(), echo)
             .add(public("write"), echo)
+            .fallback(public("old"), echo)
     };
-    let rule = |session: &Session, operation: &apikit_rs::operations::OperationInfo| {
-        if operation.name() != "hello" && !session.greeted.load(Ordering::SeqCst) {
+    let rule = |session: &Session, name: &str, operation: &OperationInfo| {
+        if name != "hello" && !session.greeted.load(Ordering::SeqCst) {
             return Err(ApiError::new(
                 StatusCode::CONFLICT,
                 "not_greeted",
                 "Say hello.",
             ));
         }
-        if session.viewer.load(Ordering::SeqCst) && !operation.read_only() {
+        // A name nobody registered is judged by itself, not by its fallback.
+        let reads = operation.read_only() || name.ends_with(".list");
+        if session.viewer.load(Ordering::SeqCst) && !reads {
             return Err(ApiError::new(StatusCode::FORBIDDEN, "viewer", "Read only."));
         }
         Ok(())
@@ -980,6 +992,11 @@ async fn the_application_decides_what_a_connection_may_call_now() {
     assert_eq!(viewer.ask("read", json!(1)).await["result"], 1);
     assert_eq!(
         viewer.ask("write", json!(1)).await["error"]["code"],
+        "viewer"
+    );
+    assert_eq!(viewer.ask("rooms.list", json!(1)).await["result"], 1);
+    assert_eq!(
+        viewer.ask("rooms.close", json!(1)).await["error"]["code"],
         "viewer"
     );
     drop(viewer);
@@ -1158,6 +1175,8 @@ struct Open {
 struct Slow {
     asked: Arc<AtomicUsize>,
     takes: Duration,
+    /// Whether a handshake may carry the credential.
+    handshake: bool,
 }
 
 #[async_trait::async_trait]
@@ -1171,8 +1190,10 @@ impl Authenticator for Slow {
         context: &OperationContext,
     ) -> Result<PrincipalContext, AuthenticationError> {
         self.asked.fetch_add(1, Ordering::SeqCst);
-        assert_eq!(headers.len(), 1, "nothing of the handshake is mixed in");
-        assert!(headers["x-user"].is_sensitive());
+        if !(self.handshake && headers.contains_key("upgrade")) {
+            assert_eq!(headers.len(), 1, "nothing of the handshake is mixed in");
+            assert!(headers["x-user"].is_sensitive());
+        }
         sleep(self.takes).await;
         match headers["x-user"].to_str() {
             Ok("stranger") => Err(AuthenticationError::InvalidCredentials),
@@ -1191,12 +1212,21 @@ struct SignedIn {
 }
 
 async fn signed_in(takes: Duration, sign_in: impl FnOnce(SignIn) -> SignIn) -> SignedIn {
+    signed_in_by(takes, false, sign_in).await
+}
+
+async fn signed_in_by(
+    takes: Duration,
+    handshake: bool,
+    sign_in: impl FnOnce(SignIn) -> SignIn,
+) -> SignedIn {
     let (ran, asked) = (Arc::<AtomicUsize>::default(), Arc::<AtomicUsize>::default());
     let (opened, called) = (ran.clone(), ran.clone());
     let api = Api::new("sign-in")
         .authenticator(Slow {
             asked: asked.clone(),
             takes,
+            handshake,
         })
         .operations(
             Operations::new()
@@ -1373,6 +1403,122 @@ async fn waiting_for_an_identity_is_bounded_in_time_size_and_number() {
     let started = Instant::now();
     server.stop().await.unwrap();
     assert!(started.elapsed() < ms(2000));
+}
+
+#[tokio::test]
+async fn one_path_takes_the_credential_in_the_handshake_or_the_first_message() {
+    let SignedIn { server, asked, .. } =
+        signed_in_by(ms(0), true, |sign_in| sign_in.or_headers().waiting(1)).await;
+    // Known at once, without the call that signs in.
+    let mut known = Vec::new();
+    for _ in 0..3 {
+        let mut client = server.connect_as(Some("ada")).await.unwrap();
+        assert_eq!(
+            client.ask("free", json!(1)).await["result"],
+            json!([1, true])
+        );
+        known.push(client);
+    }
+    assert_eq!(asked.load(Ordering::SeqCst), 3);
+    // A client that sends both stays the one of the handshake.
+    assert_eq!(
+        known[0].ask("open", json!({"user": "eve"})).await["result"],
+        "ada"
+    );
+    // They take no place of those who still have to sign in.
+    let mut browser = server.connect().await;
+    assert_eq!(server.connect_as(None).await.err(), Some(503));
+    assert_eq!(
+        browser.ask("open", json!({"user": "bob"})).await["result"],
+        "bob"
+    );
+    let mut stranger = server.connect_when_free().await;
+    assert_eq!(
+        stranger.ask("free", json!(1)).await["error"]["code"],
+        "authentication_required"
+    );
+    // A wrong credential is an answer, not a missing one.
+    assert_eq!(server.connect_as(Some("stranger")).await.err(), Some(401));
+    assert_eq!(server.connect_as(Some("outage")).await.err(), Some(503));
+    drop((known, browser, stranger));
+    server.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn the_application_decides_which_origins_connect_and_how_it_closes() {
+    let policy = ConnectionPolicy {
+        allowed_origins: vec!["app://localhost".into()],
+        origin_rule: Some(OriginRule::new(|origin, headers| {
+            assert!(origin != "https://broken.example", "a broken rule");
+            headers.get("x-tenant").is_some_and(|tenant| {
+                tenant
+                    .to_str()
+                    .is_ok_and(|it| origin == format!("https://{it}.example"))
+            })
+        })),
+        close_rule: Some(CloseRule::new(|error| match error {
+            ConnectionError::SignInTimeout => CloseReason::new(4408, "who are you?"),
+            ConnectionError::Unauthorized => CloseReason::new(4401, "sign in again"),
+            ConnectionError::Revoked { code, .. } => CloseReason::new(4403, code),
+            ConnectionError::MessageTooLarge => panic!("a broken rule"),
+            _ => None,
+        })),
+        // Nothing but the application ends it.
+        max_lifetime: None,
+        ..ConnectionPolicy::default()
+    };
+    let sign_in = SignIn::new("open", |open: Open| open.user).within(ms(300));
+    let api = Api::new("rules")
+        .authenticator(Header)
+        .operations(
+            Operations::new()
+                .add(
+                    Operation::new("open", Access::Authenticated),
+                    |_, _: Open| async { Ok(()) },
+                )
+                .add(
+                    Operation::new("leave", Access::Authenticated),
+                    |call: Call, (): ()| async move {
+                        let connections = call.state().connections();
+                        Ok(connections.end_where("left", "", |_| true))
+                    },
+                ),
+        )
+        .operation_socket(
+            endpoint(Access::Public),
+            OperationSocket::new(policy).sign_in(sign_in),
+        );
+    let server = Server::start(api).await;
+    for (headers, accepted) in [
+        (&[("origin", "app://localhost")][..], true),
+        (&[("origin", "app://elsewhere")], false),
+        (&[("origin", "null")], false),
+        (&[("origin", "https://broken.example")], false),
+        (&[("origin", "https://acme.example")], false),
+        (
+            &[("origin", "https://acme.example"), ("x-tenant", "acme")],
+            true,
+        ),
+    ] {
+        let refused = server.connect_with(headers).await.err();
+        assert_eq!(refused, (!accepted).then_some(403), "{headers:?}");
+    }
+    let own = |code, text: &str| Some((CloseCode::from(code), text.to_owned()));
+    let mut silent = server.connect().await;
+    assert_eq!(silent.close_reason().await, own(4408, "who are you?"));
+    let mut stranger = server.connect().await;
+    stranger.call(1, "open", json!({"user": ""})).await;
+    assert_eq!(stranger.close_reason().await, own(4401, "sign in again"));
+    let mut large = server.connect().await;
+    large
+        .call(1, "open", json!({"user": "x".repeat(40_000)}))
+        .await;
+    assert_eq!(large.close_code().await, Some(CloseCode::Size));
+    let mut client = server.connect().await;
+    client.ask("open", json!({"user": "ada"})).await;
+    client.call(2, "leave", json!(null)).await;
+    assert_eq!(client.close_reason().await, own(4403, "left"));
+    server.stop().await.unwrap();
 }
 
 #[tokio::test]

@@ -100,7 +100,7 @@ pub fn factory() -> Api {
         ByteStreamContract::new(DOWNLOAD_BYTES as u64, CHUNK_BYTES, CHUNK_BYTES * 2);
     let connection = ConnectionPolicy {
         max_connections: 8,
-        max_lifetime: Duration::from_secs(30),
+        max_lifetime: Some(Duration::from_secs(30)),
         idle_timeout: Duration::from_secs(10),
         heartbeat_interval: Duration::from_secs(5),
         heartbeat_timeout: Duration::from_secs(2),

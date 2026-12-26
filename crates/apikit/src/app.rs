@@ -501,6 +501,9 @@ pub struct ConnectionContract {
     /// The operation the first message must call; see `SignIn`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sign_in: Option<String>,
+    /// A credential in the handshake serves instead of `sign_in`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub or_headers: bool,
 }
 
 // Keep the native CORS service entry point reachable only from explicit
@@ -1159,6 +1162,7 @@ impl Api {
                             .sign_in
                             .as_ref()
                             .map(|sign_in| sign_in.operation().to_string()),
+                        or_headers: socket.sign_in.as_ref().is_some_and(|it| it.or_headers),
                     });
                 }
             }
@@ -1801,6 +1805,14 @@ impl Api {
                         .map(|sign_in| sign_in.operation().to_string()),
                     #[cfg(not(all(feature = "websocket", feature = "operations")))]
                     sign_in: None,
+                    #[cfg(all(feature = "websocket", feature = "operations"))]
+                    or_headers: connection
+                        .operations
+                        .as_ref()
+                        .and_then(|socket| socket.sign_in.as_ref())
+                        .is_some_and(|sign_in| sign_in.or_headers),
+                    #[cfg(not(all(feature = "websocket", feature = "operations")))]
+                    or_headers: false,
                 })
             })
             .collect()
@@ -2740,6 +2752,11 @@ impl Api {
             .as_ref()
             .map(|cors| cors.policy.layer().map(|layer| (layer, cors.apply)))
             .transpose()?;
+        #[cfg(all(feature = "websocket", feature = "operations"))]
+        let credential_header = self
+            .authenticator_scheme()
+            .as_ref()
+            .and_then(crate::operations::sign_in::credential_header);
         let default_limits = resolve_limits(&self.config, None, RequestLimits::default())?;
         let control = RequestControl::new(self.config.max_concurrent_requests);
         let permits = control.permits.clone();
@@ -2896,13 +2913,18 @@ impl Api {
                         )
                         .map(|runtime| {
                             #[cfg(all(feature = "websocket", feature = "operations"))]
+                            let sign_in = connection
+                                .operations
+                                .as_ref()
+                                .and_then(|socket| socket.sign_in.as_ref());
+                            #[cfg(all(feature = "websocket", feature = "operations"))]
                             let runtime = runtime
                                 .drains_itself(connection.operations.is_some())
                                 .signs_in(
-                                    connection
-                                        .operations
-                                        .as_ref()
-                                        .is_some_and(|socket| socket.sign_in.is_some()),
+                                    sign_in.is_some(),
+                                    sign_in
+                                        .filter(|sign_in| sign_in.or_headers)
+                                        .and(credential_header.clone()),
                                 );
                             Arc::new(runtime)
                         })

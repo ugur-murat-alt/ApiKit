@@ -141,7 +141,7 @@ cancels the producer. Cooperative workers finish before managed resources stop.
 | Setting | Default | Purpose |
 |---|---:|---|
 | max_connections | 128 | Route connections, including pending handoff |
-| max_lifetime | 1 hour | Absolute cap; credential expiry may shorten it |
+| max_lifetime | 1 hour | Absolute cap; `None` for none. Credential expiry may shorten it |
 | idle_timeout | 60 seconds | Application inactivity |
 | heartbeat_interval | 15 seconds | Native WS ping / SSE comment |
 | heartbeat_timeout | 10 seconds | Outstanding WS ping acknowledgement |
@@ -149,7 +149,22 @@ cancels the producer. Cooperative workers finish before managed resources stop.
 | queue_capacity | 32 | Messages per bounded queue |
 | max_message_bytes | 65,536 | Encoded/native message limit |
 | max_buffered_bytes | 4 MiB | Both directions' queued bytes and retained binary payloads, without the message being received |
-| allowed_origins | Empty | Exact allowlist for supplied Origin headers |
+| allowed_origins | Empty | Exact allowlist for supplied Origin headers, `https://app.example` or `app://localhost` |
+| origin_rule | None | The application's decision about an origin that is not listed |
+| close_rule | None | The application's own WebSocket close codes |
+
+A browser names the page that connects; without a matching entry or rule it is
+refused with 403. When the origins are not known in advance, for example a domain
+per tenant, `OriginRule::new(|origin, headers| ..)` decides. Compare whole
+origins, never a beginning or an end.
+
+`CloseRule::new(|error| ..)` gets the `ConnectionError` that ended the connection
+and may answer `CloseReason::new(code, text)` with 1000 or a code from 3000 to
+4999. `None` keeps the usual one: 1001 when the server shuts down, 1008 for a
+caller or a limit in time, 1013 for a peer that is too slow or a full server,
+1007, 1009 and 1011 for bad messages, large ones and failures. Useful errors to
+rename are `Unauthorized`, `SignInTimeout`, `Expired`, `Backpressure` and
+`Revoked { code, .. }`.
 
 Zero/excessive bounds and malformed allowlists fail before resource startup.
 The queue capacity and the largest message are independent: 64 calls and

@@ -584,7 +584,7 @@ where
         &mut socket,
         result.as_ref().err().copied(),
         peer_closed,
-        admission.policy.send_timeout,
+        &admission.policy,
     )
     .await;
     result
@@ -707,9 +707,9 @@ pub(crate) async fn close_socket(
     socket: &mut Wire,
     error: Option<ConnectionError>,
     peer_closed: bool,
-    timeout: Duration,
+    policy: &ConnectionPolicy,
 ) {
-    let deadline = Instant::now() + timeout.min(Duration::from_secs(1));
+    let deadline = Instant::now() + policy.send_timeout.min(Duration::from_secs(1));
     socket.close();
     let close = async {
         if peer_closed {
@@ -726,16 +726,15 @@ pub(crate) async fn close_socket(
             Some(ConnectionError::Application | ConnectionError::Serialization) => 1011,
             _ => 1008,
         };
-        let mut reason = error.map_or("realtime_complete", ConnectionError::code);
-        // A control frame has no room for more.
-        while reason.len() > 123 {
-            let end = (0..=123).rev().find(|end| reason.is_char_boundary(*end));
-            reason = &reason[..end.unwrap_or(0)];
-        }
+        let own = error.and_then(|error| policy.close_rule.as_ref()?.choose(error));
+        let CloseReason { code, text } = own.unwrap_or_else(|| {
+            let reason = error.map_or("realtime_complete", ConnectionError::code);
+            CloseReason::cut(code, reason.into())
+        });
         if socket
             .send(Message::Close(Some(CloseFrame {
                 code: code.into(),
-                reason: reason.into(),
+                reason: text.as_ref().into(),
             })))
             .await
             .is_ok()
@@ -759,7 +758,7 @@ mod tests {
         ConnectionRuntime::new(
             ConnectionPolicy {
                 send_timeout,
-                max_lifetime: lifetime,
+                max_lifetime: Some(lifetime),
                 ..ConnectionPolicy::default()
             },
             CancellationToken::new(),

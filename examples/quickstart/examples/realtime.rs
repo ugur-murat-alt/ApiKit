@@ -91,7 +91,7 @@ fn factory() -> Api {
     .expect("static API-key configuration");
     let policy = ConnectionPolicy {
         max_connections: 16,
-        max_lifetime: Duration::from_secs(300),
+        max_lifetime: Some(Duration::from_secs(300)),
         idle_timeout: Duration::from_secs(30),
         heartbeat_interval: Duration::from_secs(10),
         heartbeat_timeout: Duration::from_secs(5),
