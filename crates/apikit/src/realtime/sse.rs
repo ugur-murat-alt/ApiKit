@@ -1,10 +1,19 @@
 use super::*;
 use crate::AppState;
-use axum::response::{
-    sse::{Event, KeepAlive},
-    IntoResponse, Response, Sse,
+use axum::{
+    body::{Body, Bytes, HttpBody},
+    response::{
+        sse::{Event, KeepAlive},
+        IntoResponse, Response, Sse,
+    },
 };
-use std::{convert::Infallible, future::Future};
+use http_body::Frame;
+use std::{
+    convert::Infallible,
+    future::Future,
+    pin::Pin,
+    task::{ready, Context, Poll},
+};
 use tracing::Instrument;
 
 /// A typed unidirectional JSON event producer owned by the application supervisor.
@@ -62,6 +71,8 @@ where
     let keep_alive = KeepAlive::new()
         .interval(admission.policy.heartbeat_interval)
         .text("keep-alive");
+    let current = Arc::<Mutex<Option<Charge>>>::default();
+    let handed = current.clone();
     let tasks = state.tasks().clone();
     let span = tracing::info_span!(
         "api_connection",
@@ -70,7 +81,7 @@ where
         request_id = %admission.context.request_id(),
         trace_id = %admission.context.trace.trace_id(),
     );
-    let spawned = tasks.spawn_named("realtime.sse", move |task| {
+    let spawned = tasks.spawn_connection("realtime.sse", move |task| {
         // Construct guards before the future: abort-before-first-poll and panic
         // must invalidate escaped senders even while an unpolled body survives.
         let cancel_on_drop = admission.context.cancellation.clone().drop_guard();
@@ -86,9 +97,10 @@ where
                         context: admission.context.clone(),
                         policy: admission.policy.clone(),
                         activity: activity.clone(),
-                        window: Arc::downgrade(&admission.lease.window),
+                        memory: Arc::downgrade(&admission.lease.memory),
                         encode: encode_json::<O>,
                         encoded_size: |_| None,
+                        wire: text,
                     },
                     context: admission.context.clone(),
                 };
@@ -126,72 +138,77 @@ where
         .instrument(span)
     });
     if spawned.is_err() {
-        return capacity_error().into_response();
+        return closing_error().into_response();
     }
-    let stream = futures_util::stream::unfold(stream_state, |mut state| async move {
-        loop {
-            if state.producer_done.is_cancelled() && !state.draining {
-                state.receiver.close();
-                state.draining = true;
-            }
-            let result = tokio::select! {
-                biased;
-                _ = state.admission.context.cancellation.cancelled() => Err(state.admission.context.cancellation_error()),
-                _ = tokio::time::sleep_until(state.admission.context.deadline) => Err(ConnectionError::Expired),
-                _ = state.activity.idle() => Err(ConnectionError::IdleTimeout),
-                _ = state.producer_done.cancelled(), if !state.draining => {
+    let stream = futures_util::stream::unfold(stream_state, move |mut state| {
+        let handed = handed.clone();
+        async move {
+            loop {
+                if state.producer_done.is_cancelled() && !state.draining {
                     state.receiver.close();
                     state.draining = true;
-                    continue;
-                },
-                message = state.receiver.recv() => Ok(message),
-            };
-            match result {
-                Ok(Some(message)) => {
-                    if let Err(error) = state.admission.context.check() {
+                }
+                let result = tokio::select! {
+                    biased;
+                    _ = state.admission.context.cancellation.cancelled() => Err(state.admission.context.cancellation_error()),
+                    _ = tokio::time::sleep_until(state.admission.context.deadline) => Err(ConnectionError::Expired),
+                    _ = state.activity.idle() => Err(ConnectionError::IdleTimeout),
+                    _ = state.producer_done.cancelled(), if !state.draining => {
+                        state.receiver.close();
+                        state.draining = true;
+                        continue;
+                    },
+                    message = state.receiver.recv() => Ok(message),
+                };
+                match result {
+                    Ok(Some(message)) => {
+                        if let Err(error) = state.admission.context.check() {
+                            state.end(Err(error));
+                            return None;
+                        }
+                        let observation = state
+                            .admission
+                            .metrics
+                            .as_ref()
+                            .map(|metrics| metrics.sent.start());
+                        // Native Axum formats fields. Metadata was bounded and checked
+                        // before enqueue; JSON data contains escaped newlines.
+                        #[allow(clippy::infallible_destructuring_match)]
+                        let data = match message.data {
+                            WireData::Text(data) => data,
+                            #[cfg(all(feature = "websocket", feature = "byte-streams"))]
+                            WireData::Binary(_) => {
+                                state.end(Err(ConnectionError::InvalidMessage));
+                                return None;
+                            }
+                        };
+                        let mut event = Event::default().data(data);
+                        if let Some(name) = message.event {
+                            event = event.event(name);
+                        }
+                        if let Some(id) = message.id {
+                            event = event.id(id);
+                        }
+                        if let Some(observation) = observation {
+                            observation.finish(OperationOutcome::Success);
+                        }
+                        *handed.lock().unwrap_or_else(|error| error.into_inner()) = message.charge;
+                        return Some((Ok::<_, Infallible>(event), state));
+                    }
+                    Ok(None) => {
+                        state.end(Ok(()));
+                        return None;
+                    }
+                    Err(error) => {
                         state.end(Err(error));
                         return None;
                     }
-                    let observation = state
-                        .admission
-                        .metrics
-                        .as_ref()
-                        .map(|metrics| metrics.sent.start());
-                    // Native Axum formats fields. Metadata was bounded and checked
-                    // before enqueue; JSON data contains escaped newlines.
-                    #[allow(clippy::infallible_destructuring_match)]
-                    let data = match message.data {
-                        WireData::Text(data) => data,
-                        #[cfg(all(feature = "websocket", feature = "byte-streams"))]
-                        WireData::Binary(_) => {
-                            state.end(Err(ConnectionError::InvalidMessage));
-                            return None;
-                        }
-                    };
-                    let mut event = Event::default().data(data);
-                    if let Some(name) = message.event {
-                        event = event.event(name);
-                    }
-                    if let Some(id) = message.id {
-                        event = event.id(id);
-                    }
-                    if let Some(observation) = observation {
-                        observation.finish(OperationOutcome::Success);
-                    }
-                    return Some((Ok::<_, Infallible>(event), state));
-                }
-                Ok(None) => {
-                    state.end(Ok(()));
-                    return None;
-                }
-                Err(error) => {
-                    state.end(Err(error));
-                    return None;
                 }
             }
         }
     });
-    let mut response = Sse::new(stream).keep_alive(keep_alive).into_response();
+    let response = Sse::new(stream).keep_alive(keep_alive).into_response();
+    let mut response = response.map(|body| Body::new(ChargedBody { body, current }));
     response.extensions_mut().insert(marker);
     response.headers_mut().insert(
         header::CACHE_CONTROL,
@@ -202,6 +219,48 @@ where
         axum::http::HeaderValue::from_static("no"),
     );
     response
+}
+
+/// An event is paid for until the HTTP connection has written its bytes, not
+/// only until it was handed over.
+struct ChargedBody {
+    body: Body,
+    /// The charge of the event `body` just returned.
+    current: Arc<Mutex<Option<Charge>>>,
+}
+
+struct ChargedBytes(Bytes, #[allow(dead_code)] Charge);
+
+impl AsRef<[u8]> for ChargedBytes {
+    fn as_ref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl HttpBody for ChargedBody {
+    type Data = Bytes;
+    type Error = axum::Error;
+
+    fn poll_frame(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, axum::Error>>> {
+        let this = self.get_mut();
+        let frame = ready!(Pin::new(&mut this.body).poll_frame(cx));
+        let charge = this
+            .current
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .take();
+        Poll::Ready(match (frame, charge) {
+            (Some(Ok(frame)), Some(charge)) => {
+                Some(Ok(frame.map_data(|data| {
+                    Bytes::from_owner(ChargedBytes(data, charge))
+                })))
+            }
+            (frame, _) => frame,
+        })
+    }
 }
 
 struct StreamState {

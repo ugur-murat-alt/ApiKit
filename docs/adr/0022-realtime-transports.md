@@ -90,6 +90,32 @@ error/termination result. Native WebSocket frame, message and write buffers are
 also bounded. Invalid JSON/binary input, missed heartbeat, idle, credential
 expiry and slow consumers close with categorical reasons.
 
+Memory is counted as it is used (2026-12-26). Before, every connection reserved
+its complete configured window at the handshake, 4.1 MiB with the defaults, so a
+default server refused the 32nd connection while it held almost nothing, and a
+second limit of 64 background tasks was hidden behind the first. Now a connection
+reserves a base for the native buffers and every message is charged while it is
+held, against the connection, its tenant and the application, always in this
+order. The application's total stays exact.
+
+- Tungstenite reserves room for a frame once it has read the header. Axum's
+  WebSocket leaves no place before that, so the upgrade is done with
+  `tokio-tungstenite` directly and the header of a large frame is held back until
+  its bytes are charged. The protocol stays with the library.
+- The library keeps the block of the largest message it has read. The connection
+  exchanges it for a new one between two messages, and only then gives the bytes
+  back.
+- Whoever holds a complete message never waits for another one, so waiting ends.
+  A message in fragments may hold a part and wait for more; the send timeout ends
+  that. The whole length is not known before the last fragment, and reserving the
+  largest possible one would bring the old problem back.
+- A minimum pace of 16 KiB per second bounds how long an unfinished message can
+  hold memory.
+- The refusal names its limit in the log and in a metric, not to the client.
+
+Rejected: raising the defaults, which only moves the contradiction; and counting
+connections alone, which gives up the exact total.
+
 `send` acknowledges admission to the local queue, not remote delivery.
 Successful producer completion drains already admitted messages within the
 remaining connection/send budgets. There is no silent overflow dropping,

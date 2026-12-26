@@ -4,6 +4,7 @@
 use super::Frame;
 use super::{Envelope, FrameError};
 use axum::extract::ws::Utf8Bytes;
+use crate::realtime::wire::Utf8Bytes;
 use std::{sync::Arc, task::Waker};
 
 #[cfg_attr(not(feature = "live"), allow(dead_code))]
@@ -175,7 +176,7 @@ mod enabled {
         // the server, so its address names the format.
         let owner = Arc::as_ptr(envelope).cast::<()>() as usize;
         follower.custom(event, owner, || {
-            let mut frame = Frame::bounded(max_bytes, None);
+            let mut frame = Frame::bounded(max_bytes);
             live(&**envelope)?.event(
                 &LiveEvent {
                     stream: follower.stream(),
@@ -195,13 +196,13 @@ mod enabled {
     }
 
     fn end(envelope: &dyn Envelope, stream: &str, ended: &Ended) -> Result<String, FrameError> {
-        let mut frame = Frame::bounded(16 * 1024, None);
+        let mut frame = Frame::bounded(16 * 1024);
         live(envelope)?.ended(stream, ended, &mut frame)?;
         text(frame)
     }
 
     fn text(frame: Frame) -> Result<String, FrameError> {
-        String::from_utf8(frame.into_parts().0)
+        String::from_utf8(frame.into_bytes())
             .map_err(|error| FrameError::Serialization(serde::ser::Error::custom(error)))
     }
 }

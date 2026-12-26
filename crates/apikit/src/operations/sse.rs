@@ -86,7 +86,7 @@ async fn serve(
             ))?;
             let start = frame.len();
             frame.output(&output)?;
-            let mut text = frame.into_parts().0;
+            let mut text = frame.into_bytes();
             for byte in &mut text[start..] {
                 if matches!(*byte, b'\n' | b'\r') {
                     *byte = b' ';

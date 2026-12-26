@@ -227,7 +227,7 @@ impl OperationsHandle {
                 let subscription = output.follow.take().ok_or_else(|| events_mismatch(false))?;
                 let mut frame = Frame::unbounded();
                 frame.output(&output)?;
-                Ok((frame.into_parts().0, subscription))
+                Ok((frame.into_bytes(), subscription))
             })
             .await?;
         Ok(Following {

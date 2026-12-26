@@ -1,0 +1,996 @@
+//! The native WebSocket of one connection, with its memory counted.
+//!
+//! Tungstenite owns the protocol. It reserves room for a frame as soon as it
+//! has seen the header, so the header of a large one is held back here until the
+//! bytes are charged; meanwhile TCP slows the sender down. Large messages leave
+//! in native fragments, so the write buffer stays small.
+use super::{
+    capacity::{Charge, Memory, READ_BLOCK_BYTES, READ_BYTES, SMALL_BYTES},
+    ConnectionError,
+};
+use crate::ApiError;
+use axum::{
+    body::{Body, Bytes},
+    extract::FromRequestParts,
+    http::{header, request::Parts, HeaderValue, Request, StatusCode},
+    response::{IntoResponse, Response},
+};
+use futures_util::{
+    task::{waker_ref, ArcWake, AtomicWaker},
+    FutureExt, Sink, Stream,
+};
+use hyper::upgrade::{OnUpgrade, Upgraded};
+use hyper_util::rt::TokioIo;
+use std::{
+    collections::VecDeque,
+    future::Future,
+    io::{self, Cursor},
+    pin::Pin,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    task::{ready, Context, Poll},
+    time::Duration,
+};
+use tokio::{
+    io::{AsyncRead, AsyncWrite, ReadBuf},
+    time::{Instant, Sleep},
+};
+#[cfg(feature = "operations")]
+pub(crate) use tokio_tungstenite::tungstenite::Utf8Bytes;
+pub(crate) use tokio_tungstenite::tungstenite::{protocol::CloseFrame, Message};
+use tokio_tungstenite::{
+    tungstenite::{
+        handshake::server::create_response_with_body,
+        protocol::{
+            frame::{
+                coding::{Data, OpCode},
+                Frame, FrameHeader,
+            },
+            Role, WebSocketConfig,
+        },
+    },
+    WebSocketStream,
+};
+
+/// The longest frame sent; one piece of a long reply fits.
+pub(crate) const FRAME_BYTES: usize = 17 * 1024;
+/// A large message that is slower than this on average is given up, or a client
+/// could hold the memory of a message it never finishes.
+pub(crate) const MIN_BYTES_PER_SECOND: u64 = 16 * 1024;
+
+/// When a transfer that began at `since` and moved `bytes` is too slow.
+pub(crate) fn pace_deadline(since: Instant, bytes: u64, grace: Duration) -> Instant {
+    since + grace + Duration::from_millis(bytes * 1000 / MIN_BYTES_PER_SECOND)
+}
+
+/// A checked WebSocket handshake.
+pub(crate) struct Handshake {
+    on_upgrade: OnUpgrade,
+    response: Response,
+}
+
+impl<S: Send + Sync> FromRequestParts<S> for Handshake {
+    type Rejection = Response;
+
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Response> {
+        let mut request = Request::new(());
+        *request.method_mut() = parts.method.clone();
+        *request.version_mut() = parts.version;
+        *request.headers_mut() = parts.headers.clone();
+        if parts
+            .headers
+            .get(header::SEC_WEBSOCKET_VERSION)
+            .is_some_and(|version| version != "13")
+        {
+            let mut response = ApiError::new(
+                StatusCode::UPGRADE_REQUIRED,
+                "websocket_version_unsupported",
+                "Only WebSocket version 13 is supported.",
+            )
+            .into_response();
+            response.headers_mut().insert(
+                header::SEC_WEBSOCKET_VERSION,
+                HeaderValue::from_static("13"),
+            );
+            return Err(response);
+        }
+        let response = create_response_with_body(&request, Body::empty).map_err(|error| {
+            ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "invalid_websocket_handshake",
+                "The request is not a WebSocket handshake.",
+            )
+            .with_source(error)
+            .into_response()
+        })?;
+        let on_upgrade = parts.extensions.remove::<OnUpgrade>().ok_or_else(|| {
+            ApiError::new(
+                StatusCode::UPGRADE_REQUIRED,
+                "websocket_upgrade_unavailable",
+                "This connection cannot be upgraded.",
+            )
+            .into_response()
+        })?;
+        Ok(Self {
+            on_upgrade,
+            response,
+        })
+    }
+}
+
+/// The socket once the response has left.
+pub(crate) struct Pending {
+    on_upgrade: OnUpgrade,
+    limits: WireLimits,
+    memory: Arc<Memory>,
+}
+
+/// Native bounds of one upgraded socket.
+pub(crate) struct WireLimits {
+    pub incoming: usize,
+    /// Small messages that are ready together leave in one write.
+    pub write_buffer: usize,
+    /// How long memory for a message is waited for.
+    pub patience: Duration,
+}
+
+impl Handshake {
+    pub(crate) fn accept(self, limits: WireLimits, memory: Arc<Memory>) -> (Response, Pending) {
+        let pending = Pending {
+            on_upgrade: self.on_upgrade,
+            limits,
+            memory,
+        };
+        (self.response, pending)
+    }
+}
+
+impl Pending {
+    pub(crate) async fn connect(self) -> Result<Wire, ConnectionError> {
+        let io = self.on_upgrade.await.map_err(|_| ConnectionError::Closed)?;
+        Ok(Wire::new(TokioIo::new(io), self.limits, self.memory))
+    }
+}
+
+// A pending socket read needs another poll only when its own waker fires.
+// Queue and timer activity otherwise re-enters the native frame decoder
+// and clears a read buffer even when no new network input has arrived.
+#[derive(Default)]
+struct ReadInterest {
+    waiting: AtomicBool,
+    parent: AtomicWaker,
+}
+
+impl ArcWake for ReadInterest {
+    fn wake_by_ref(this: &Arc<Self>) {
+        this.waiting.store(false, Ordering::Release);
+        this.parent.wake();
+    }
+}
+
+/// One message and what it is charged with. Small ones belong to the base.
+pub(crate) struct Received {
+    pub message: Message,
+    pub charge: Option<Arc<Charge>>,
+}
+
+pub(crate) struct Wire<S = TokioIo<Upgraded>> {
+    // Absent only while it is being renewed.
+    socket: Option<WebSocketStream<Gate<S>>>,
+    config: WebSocketConfig,
+    patience: Duration,
+    interest: Arc<ReadInterest>,
+    /// The library keeps the block of the largest message it has read.
+    retained: Option<Arc<Charge>>,
+    /// The last read found nothing more.
+    drained: bool,
+    unflushed: bool,
+    closing: bool,
+    timer: Option<Pin<Box<Sleep>>>,
+    sending: Option<Sending>,
+    /// Fragments handed over, so that a slow large message is seen to move.
+    pub(crate) fragments: u64,
+}
+
+struct Sending {
+    rest: Bytes,
+    opcode: Data,
+    _charge: Option<Charge>,
+}
+
+impl<S: AsyncRead + AsyncWrite + Unpin> Wire<S> {
+    pub(crate) fn new(io: S, limits: WireLimits, memory: Arc<Memory>) -> Self {
+        let config = WebSocketConfig::default()
+            .read_buffer_size(READ_BYTES)
+            .write_buffer_size(limits.write_buffer)
+            .max_write_buffer_size(limits.write_buffer + 2 * FRAME_BYTES)
+            .max_message_size(Some(limits.incoming))
+            .max_frame_size(Some(limits.incoming.max(125)));
+        let gate = Gate {
+            io,
+            limit: limits.incoming.max(125) as u64,
+            memory,
+            held: Vec::new(),
+            rest: 0,
+            frame: Kind::Control,
+            first: false,
+            collected: 0,
+            fragmented: false,
+            block: READ_BLOCK_BYTES,
+            charge: None,
+            waiting: None,
+            transit: None,
+            complete: VecDeque::new(),
+            closing: false,
+            ended: false,
+        };
+        Self {
+            socket: Some(native(gate, config)),
+            config,
+            patience: limits.patience,
+            interest: Arc::default(),
+            retained: None,
+            drained: false,
+            unflushed: false,
+            closing: false,
+            timer: None,
+            sending: None,
+            fragments: 0,
+        }
+    }
+
+    fn socket(&mut self) -> &mut WebSocketStream<Gate<S>> {
+        self.socket.as_mut().expect("a socket")
+    }
+
+    fn gate(&mut self) -> &mut Gate<S> {
+        self.socket().get_mut()
+    }
+
+    /// A large message is arriving, at least at the slowest accepted pace. The
+    /// peer is alive, and a pong would be behind that message.
+    pub(crate) fn is_receiving(&mut self) -> bool {
+        self.gate().transit.is_some()
+    }
+
+    /// Only the peer's Close is still of interest.
+    pub(crate) fn close(&mut self) {
+        self.closing = true;
+        self.sending = None;
+        self.gate().closing = true;
+        ArcWake::wake_by_ref(&self.interest);
+    }
+
+    pub(crate) fn poll_message(
+        &mut self,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Received, ConnectionError>>> {
+        self.interest.parent.register(cx.waker());
+        if self.interest.waiting.swap(true, Ordering::AcqRel) {
+            return Poll::Pending;
+        }
+        let interest = self.interest.clone();
+        let waker = waker_ref(&interest);
+        let result = self.read(&mut Context::from_waker(&waker));
+        if result.is_ready() {
+            // The next frame might already be buffered in the codec.
+            interest.waiting.store(false, Ordering::Release);
+        }
+        result
+    }
+
+    pub(crate) async fn receive(&mut self) -> Option<Result<Received, ConnectionError>> {
+        std::future::poll_fn(|cx| self.poll_message(cx)).await
+    }
+
+    fn read(&mut self, cx: &mut Context<'_>) -> Poll<Option<Result<Received, ConnectionError>>> {
+        loop {
+            self.drained = false;
+            match Pin::new(self.socket()).poll_next(cx) {
+                Poll::Ready(Some(Ok(message))) => return Poll::Ready(Some(Ok(self.took(message)))),
+                Poll::Ready(Some(Err(_))) => {
+                    self.closing = true;
+                    return Poll::Ready(Some(Err(ConnectionError::Protocol)));
+                }
+                Poll::Ready(None) => return Poll::Ready(None),
+                Poll::Pending => {}
+            }
+            self.drained = true;
+            if self.renew() {
+                continue;
+            }
+            let patience = self.patience;
+            let Some((deadline, error)) = self.gate().deadline(patience) else {
+                return Poll::Pending;
+            };
+            if deadline <= Instant::now() {
+                self.closing = true;
+                return Poll::Ready(Some(Err(error)));
+            }
+            // The deadline mostly moves later; then the timer fires early once.
+            let timer = self
+                .timer
+                .get_or_insert_with(|| Box::pin(tokio::time::sleep_until(deadline)));
+            if timer.is_elapsed() || deadline < timer.deadline() {
+                timer.as_mut().reset(deadline);
+            }
+            ready!(timer.as_mut().poll(cx));
+        }
+    }
+
+    fn took(&mut self, message: Message) -> Received {
+        let bytes = match &message {
+            Message::Text(text) => text.len(),
+            Message::Binary(bytes) => bytes.len(),
+            // The library answers it with the next read or flush.
+            Message::Ping(_) => {
+                self.unflushed = true;
+                0
+            }
+            Message::Close(_) => {
+                self.closing = true;
+                0
+            }
+            _ => 0,
+        };
+        let charge = (bytes > SMALL_BYTES)
+            .then(|| self.gate().complete.pop_front())
+            .flatten()
+            .map(Arc::new);
+        if charge.is_some() && self.gate().block > READ_BLOCK_BYTES {
+            self.retained.clone_from(&charge);
+        }
+        Received { message, charge }
+    }
+
+    /// Give up the block a large message left in the library. Nothing is lost:
+    /// it has parsed all it was given, up to the end of a message, and has
+    /// nothing left to write.
+    fn renew(&mut self) -> bool {
+        if self.retained.is_none()
+            || !self.drained
+            || self.unflushed
+            || self.closing
+            || self.sending.is_some()
+            || !self.gate().is_between_messages()
+        {
+            return false;
+        }
+        let mut gate = self.socket.take().expect("a socket").into_inner();
+        gate.block = READ_BLOCK_BYTES;
+        self.socket = Some(native(gate, self.config));
+        self.retained = None;
+        true
+    }
+
+    /// Send a message that holds `charge` until the last of it is handed over.
+    pub(crate) fn start_charged(
+        &mut self,
+        message: Message,
+        charge: Option<Charge>,
+    ) -> Result<(), ConnectionError> {
+        let (rest, opcode) = match message {
+            Message::Text(text) if text.len() > FRAME_BYTES => (Bytes::from(text), Data::Text),
+            Message::Binary(bytes) if bytes.len() > FRAME_BYTES => (bytes, Data::Binary),
+            message => {
+                self.unflushed = true;
+                return Pin::new(self.socket())
+                    .start_send(message)
+                    .map_err(|_| ConnectionError::Closed);
+            }
+        };
+        self.sending = Some(Sending {
+            rest,
+            opcode,
+            _charge: charge,
+        });
+        Ok(())
+    }
+
+    // Only control frames may come between the fragments of a message, so
+    // whoever sends a large one whole keeps the connection for its duration.
+    fn send_fragments(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), ConnectionError>> {
+        while let Some(sending) = &mut self.sending {
+            let socket = self.socket.as_mut().expect("a socket");
+            ready!(Pin::new(&mut *socket).poll_ready(cx)).map_err(|_| ConnectionError::Closed)?;
+            let part = sending.rest.split_to(sending.rest.len().min(FRAME_BYTES));
+            let last = sending.rest.is_empty();
+            let frame = Frame::message(part, OpCode::Data(sending.opcode), last);
+            sending.opcode = Data::Continue;
+            self.unflushed = true;
+            self.fragments += 1;
+            Pin::new(socket)
+                .start_send(Message::Frame(frame))
+                .map_err(|_| ConnectionError::Closed)?;
+            if last {
+                self.sending = None;
+            }
+        }
+        Poll::Ready(Ok(()))
+    }
+}
+
+fn native<S: AsyncRead + AsyncWrite + Unpin>(
+    gate: Gate<S>,
+    config: WebSocketConfig,
+) -> WebSocketStream<Gate<S>> {
+    WebSocketStream::from_raw_socket(gate, Role::Server, Some(config))
+        .now_or_never()
+        .expect("no handshake to wait for")
+}
+
+impl<S: AsyncRead + AsyncWrite + Unpin> Sink<Message> for Wire<S> {
+    type Error = ConnectionError;
+
+    fn poll_ready(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        let this = self.get_mut();
+        ready!(this.send_fragments(cx))?;
+        Pin::new(this.socket())
+            .poll_ready(cx)
+            .map_err(|_| ConnectionError::Closed)
+    }
+
+    fn start_send(self: Pin<&mut Self>, message: Message) -> Result<(), Self::Error> {
+        self.get_mut().start_charged(message, None)
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        let this = self.get_mut();
+        ready!(this.send_fragments(cx))?;
+        ready!(Pin::new(this.socket()).poll_flush(cx)).map_err(|_| ConnectionError::Closed)?;
+        this.unflushed = false;
+        if this.renew() {
+            // The new one has not registered for reading yet.
+            ArcWake::wake_by_ref(&this.interest);
+        }
+        Poll::Ready(Ok(()))
+    }
+
+    fn poll_close(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        self.poll_flush(cx)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Control,
+    /// A frame after which its message continues.
+    Part,
+    Last,
+}
+
+type Wait = Pin<Box<dyn Future<Output = (Charge, Result<(), ConnectionError>)> + Send>>;
+
+/// Passes whole frames on and charges the large ones first.
+struct Gate<S> {
+    io: S,
+    memory: Arc<Memory>,
+    limit: u64,
+    /// Read but not passed on: part of a header, or a frame that waits.
+    held: Vec<u8>,
+    /// What is still to pass of the current frame, its header included.
+    rest: u64,
+    frame: Kind,
+    /// The current data frame begins a message.
+    first: bool,
+    /// Payload bytes of the current message so far.
+    collected: usize,
+    fragmented: bool,
+    /// An upper bound of the block the library reads into.
+    block: usize,
+    charge: Option<Charge>,
+    waiting: Option<Wait>,
+    transit: Option<Transit>,
+    /// The charges of complete messages, in their order.
+    complete: VecDeque<Charge>,
+    closing: bool,
+    /// The rest of the input is given up.
+    ended: bool,
+}
+
+struct Transit {
+    since: Instant,
+    bytes: u64,
+    waits: Option<Instant>,
+}
+
+impl<S> Gate<S> {
+    fn is_between_messages(&self) -> bool {
+        // A frame that waits has not reached the library yet.
+        if self.waiting.is_some() {
+            self.first
+        } else {
+            self.rest == 0 && !self.fragmented
+        }
+    }
+
+    fn deadline(&self, patience: Duration) -> Option<(Instant, ConnectionError)> {
+        let transit = self.transit.as_ref()?;
+        Some(match transit.waits {
+            Some(since) => (since + patience, ConnectionError::Capacity),
+            None => (
+                pace_deadline(transit.since, transit.bytes, patience),
+                ConnectionError::IdleTimeout,
+            ),
+        })
+    }
+
+    /// How much of `bytes`, which begin where the last ones ended, may pass.
+    fn scan(&mut self, bytes: &[u8]) -> usize {
+        let mut at = 0;
+        while at < bytes.len() {
+            if self.rest > 0 {
+                let passed = self.rest.min((bytes.len() - at) as u64);
+                at += passed as usize;
+                self.rest -= passed;
+                if let Some(transit) = &mut self.transit {
+                    transit.bytes += passed;
+                }
+                if self.rest == 0 {
+                    self.frame_passed();
+                }
+                continue;
+            }
+            let mut cursor = Cursor::new(&bytes[at..]);
+            match FrameHeader::parse(&mut cursor) {
+                Ok(None) => break,
+                Ok(Some((header, length))) if length <= self.limit => {
+                    let frame = cursor.position() + length;
+                    let passes = self.admit(&header, length as usize);
+                    self.rest = frame;
+                    if !passes {
+                        break;
+                    }
+                }
+                // The library refuses it without reserving anything.
+                _ => {
+                    self.rest = u64::MAX;
+                }
+            }
+        }
+        at
+    }
+
+    /// Whether the frame may pass now; otherwise its wait has begun.
+    fn admit(&mut self, header: &FrameHeader, length: usize) -> bool {
+        let OpCode::Data(data) = header.opcode else {
+            self.frame = Kind::Control;
+            return true;
+        };
+        self.first = data != Data::Continue;
+        let single = header.is_final && self.first;
+        self.frame = if header.is_final {
+            Kind::Last
+        } else {
+            Kind::Part
+        };
+        self.fragmented = !single;
+        self.collected = self.collected.saturating_add(length);
+        if self.collected <= SMALL_BYTES {
+            return true;
+        }
+        if length > READ_BYTES {
+            self.block = grown(self.block, length);
+        }
+        let needed = if single && length <= READ_BYTES {
+            // It stays in the block of the base, and whoever keeps it copies it.
+            length
+        } else if single {
+            self.block
+        } else {
+            // Joining fragments doubles a buffer, for a moment beside the old
+            // one, while the last fragment is still in the block.
+            3 * self.collected + (self.block - READ_BLOCK_BYTES)
+        };
+        let now = Instant::now();
+        self.transit.get_or_insert(Transit {
+            since: now,
+            bytes: 0,
+            waits: None,
+        });
+        let mut charge = self.charge.take().unwrap_or_else(|| self.memory.receive());
+        let more = needed.saturating_sub(charge.bytes());
+        if more == 0 || charge.take_shared(more).is_ok() {
+            self.charge = Some(charge);
+            return true;
+        }
+        self.transit.as_mut().expect("a transfer").waits = Some(now);
+        self.waiting = Some(Box::pin(async move {
+            let result = charge.wait_shared(more).await;
+            (charge, result)
+        }));
+        false
+    }
+
+    fn frame_passed(&mut self) {
+        if self.frame != Kind::Last {
+            return;
+        }
+        let bytes = std::mem::take(&mut self.collected);
+        let fragmented = std::mem::take(&mut self.fragmented);
+        self.transit = None;
+        if let Some(mut charge) = self.charge.take() {
+            if fragmented {
+                // The joined message keeps the spare room it grew with.
+                charge.shrink_to(2 * bytes + (self.block - READ_BLOCK_BYTES));
+            }
+            self.complete.push_back(charge);
+        }
+    }
+
+    fn poll_waiting(&mut self, cx: &mut Context<'_>) -> Poll<()> {
+        let Some(waiting) = &mut self.waiting else {
+            return Poll::Ready(());
+        };
+        let (charge, _) = ready!(waiting.as_mut().poll(cx));
+        self.waiting = None;
+        self.charge = Some(charge);
+        if let Some(transit) = &mut self.transit {
+            // Waiting was not the client's fault.
+            if let Some(since) = transit.waits.take() {
+                transit.since += since.elapsed();
+            }
+        }
+        Poll::Ready(())
+    }
+}
+
+/// The largest block `BytesMut` may have after room for a frame of `length` was
+/// reserved in one of `block`. At most two reads precede the frame in it.
+fn grown(block: usize, length: usize) -> usize {
+    if block >= length + 2 * READ_BYTES {
+        block
+    } else {
+        block + block.max(length)
+    }
+}
+
+impl<S: AsyncRead + Unpin> AsyncRead for Gate<S> {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        out: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        let this = self.get_mut();
+        loop {
+            if this.closing && this.waiting.is_some() {
+                // Nobody will read this message, so nothing is reserved for it.
+                this.waiting = None;
+                this.ended = true;
+            }
+            if this.ended {
+                return Poll::Ready(Ok(()));
+            }
+            ready!(this.poll_waiting(cx));
+            let start = out.filled().len();
+            // Continue with what was held back before reading more.
+            let again = this.held.len().min(out.remaining());
+            out.put_slice(&this.held[..again]);
+            this.held.drain(..again);
+            if this.held.is_empty() {
+                this.held = Vec::new();
+            }
+            // A frame that has waited is complete enough to go on at once.
+            if (again == 0 || this.rest == 0) && this.held.is_empty() && out.remaining() > 0 {
+                let before = out.filled().len();
+                match Pin::new(&mut this.io).poll_read(cx, out) {
+                    Poll::Ready(Ok(())) if out.filled().len() == before => {
+                        // The peer is gone; let the library judge the rest.
+                        return Poll::Ready(Ok(()));
+                    }
+                    Poll::Ready(Ok(())) => {}
+                    other => {
+                        this.held = out.filled()[start..].to_vec();
+                        out.set_filled(start);
+                        return other;
+                    }
+                }
+            }
+            let passed = this.scan(&out.filled()[start..]);
+            let back = start + passed;
+            if back < out.filled().len() {
+                let mut held = out.filled()[back..].to_vec();
+                held.append(&mut this.held);
+                this.held = held;
+                out.set_filled(back);
+            }
+            if passed > 0 || out.remaining() == 0 {
+                return Poll::Ready(Ok(()));
+            }
+        }
+    }
+}
+
+impl<S: AsyncWrite + Unpin> AsyncWrite for Gate<S> {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        bytes: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        Pin::new(&mut self.get_mut().io).poll_write(cx, bytes)
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.get_mut().io).poll_flush(cx)
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.get_mut().io).poll_shutdown(cx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        super::{capacity::ConnectionCapacity, ConnectionPolicy, RealtimeCapacity, Share},
+        *,
+    };
+    use futures_util::{poll, SinkExt, StreamExt};
+    use std::pin::pin;
+    use tokio::io::{duplex, AsyncWriteExt, DuplexStream};
+
+    const PATIENCE: Duration = Duration::from_secs(5);
+
+    struct Server {
+        capacity: Arc<ConnectionCapacity>,
+        memory: Arc<Memory>,
+        /// Free once the connection has its base.
+        free: usize,
+    }
+
+    fn server(free: usize) -> Server {
+        let share = Share::queues(&ConnectionPolicy {
+            max_buffered_bytes: free,
+            ..ConnectionPolicy::default()
+        });
+        let bytes = share.base() + free;
+        let capacity = Arc::new(
+            ConnectionCapacity::new(RealtimeCapacity {
+                max_buffered_bytes: bytes,
+                max_buffered_bytes_per_tenant: bytes,
+                ..RealtimeCapacity::default()
+            })
+            .unwrap(),
+        );
+        let memory = capacity.admit(None, &share).ok().unwrap();
+        Server {
+            capacity,
+            memory,
+            free,
+        }
+    }
+
+    impl Server {
+        fn used(&self) -> usize {
+            self.free - self.capacity.free()
+        }
+
+        fn wire(&self, incoming: usize) -> (Wire<DuplexStream>, DuplexStream) {
+            let (io, peer) = duplex(64 * 1024);
+            let limits = WireLimits {
+                incoming,
+                write_buffer: 0,
+                patience: PATIENCE,
+            };
+            (Wire::new(io, limits, self.memory.clone()), peer)
+        }
+    }
+
+    fn frame(opcode: u8, last: bool, payload: &[u8]) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        FrameHeader {
+            is_final: last,
+            opcode: OpCode::from(opcode),
+            mask: Some([0; 4]),
+            ..FrameHeader::default()
+        }
+        .format(payload.len() as u64, &mut bytes)
+        .unwrap();
+        bytes.extend_from_slice(payload);
+        bytes
+    }
+
+    async fn text(wire: &mut Wire<DuplexStream>) -> (String, Option<Arc<Charge>>) {
+        let received = wire.receive().await.unwrap().unwrap();
+        let Message::Text(text) = received.message else {
+            panic!("{:?}", received.message);
+        };
+        (text.to_string(), received.charge)
+    }
+
+    #[tokio::test]
+    async fn a_large_message_waits_for_memory_before_the_library_makes_room() {
+        let server = server(600_000);
+        let (mut wire, mut peer) = server.wire(400_000);
+        let others = server
+            .memory
+            .try_reserve(super::super::Own::Ordinary, 590_000);
+        let content = "x".repeat(300_000);
+        let sent = frame(1, true, content.as_bytes());
+        let sending = tokio::spawn(async move {
+            peer.write_all(&sent).await.unwrap();
+            peer
+        });
+        {
+            let mut receiving = pin!(wire.receive());
+            for _ in 0..10 {
+                assert!(poll!(receiving.as_mut()).is_pending());
+                tokio::task::yield_now().await;
+            }
+        }
+        // Nothing was given to the library, and the sender is held up.
+        assert_eq!(server.used(), 590_000);
+        assert!(wire.is_receiving() && !sending.is_finished());
+        drop(others);
+        let (received, charge) = text(&mut wire).await;
+        assert!(received == content);
+        assert!(server.used() >= content.len());
+        // The library still has the block until it is read from again.
+        drop((received, charge));
+        assert!(server.used() >= content.len());
+        assert!(poll!(pin!(wire.receive())).is_pending());
+        assert_eq!(server.used(), 0);
+        let mut peer = sending.await.unwrap();
+        peer.write_all(&frame(1, true, b"after")).await.unwrap();
+        let (received, charge) = text(&mut wire).await;
+        assert!(received == "after" && charge.is_none());
+        assert_eq!(server.used(), 0);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn neither_waiting_nor_sending_slowly_holds_memory_for_ever() {
+        let server = server(600_000);
+        let (mut wire, mut peer) = server.wire(400_000);
+        let others = server
+            .memory
+            .try_reserve(super::super::Own::Ordinary, 590_000);
+        let header = &frame(1, true, &[b'x'; 300_000])[..1000];
+        peer.write_all(header).await.unwrap();
+        let since = Instant::now();
+        let error = wire.receive().await.unwrap().err().unwrap();
+        assert_eq!(error, ConnectionError::Capacity);
+        assert_eq!(since.elapsed().as_secs(), PATIENCE.as_secs());
+        drop((others, wire));
+        assert_eq!(server.used(), 0);
+
+        let (mut wire, mut peer) = server.wire(400_000);
+        peer.write_all(header).await.unwrap();
+        let slow = tokio::spawn(async move {
+            while peer.write_all(&[b'x'; 1000]).await.is_ok() {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+        });
+        let since = Instant::now();
+        let error = wire.receive().await.unwrap().err().unwrap();
+        assert_eq!(error, ConnectionError::IdleTimeout);
+        assert!((5..8).contains(&since.elapsed().as_secs()));
+        drop(wire);
+        slow.await.unwrap();
+        assert_eq!(server.used(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_message_nobody_will_read_is_not_admitted_while_closing() {
+        let server = server(600_000);
+        let (mut wire, mut peer) = server.wire(400_000);
+        let others = server
+            .memory
+            .try_reserve(super::super::Own::Ordinary, 590_000);
+        let part = &frame(1, true, &[b'x'; 300_000])[..1000];
+        peer.write_all(part).await.unwrap();
+        assert!(poll!(pin!(wire.receive())).is_pending());
+        wire.close();
+        assert!(!matches!(wire.receive().await, Some(Ok(_))));
+        assert_eq!(server.used(), 590_000);
+        drop((others, wire));
+        assert_eq!(server.used(), 0);
+    }
+
+    /// However the network cuts them, messages arrive as they were sent and
+    /// everything charged for them is given back.
+    #[tokio::test]
+    async fn any_mix_of_messages_arrives_whole_and_leaves_nothing_charged() {
+        let mut random = 7_u64;
+        let mut next = move |below: usize| {
+            random = random
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (random >> 33) as usize % below
+        };
+        let lengths = [0, 5, 900, 1025, 5000, 16_384, 17_000, 40_000, 90_000];
+        let server = server(2_000_000);
+        let (mut wire, mut peer) = server.wire(100_000);
+        let mut sent = Vec::new();
+        let mut bytes = Vec::new();
+        for index in 0..300 {
+            let length = lengths[next(lengths.len())];
+            let content = char::from(b'a' + (index % 26) as u8)
+                .to_string()
+                .repeat(length);
+            if next(3) == 0 {
+                let (first, rest) = content.split_at(next(length + 1));
+                bytes.extend(frame(1, false, first.as_bytes()));
+                bytes.extend(frame(9, true, b"between"));
+                let (second, last) = rest.split_at(next(rest.len() + 1));
+                bytes.extend(frame(0, false, second.as_bytes()));
+                bytes.extend(frame(0, true, last.as_bytes()));
+            } else {
+                bytes.extend(frame(1, true, content.as_bytes()));
+            }
+            sent.push(content);
+        }
+        let mut cuts = Vec::new();
+        let mut at = 0;
+        while at < bytes.len() {
+            let most = if next(4) == 0 { 20 } else { 30_000 };
+            let end = (at + 1 + next(most)).min(bytes.len());
+            cuts.push(at..end);
+            at = end;
+        }
+        let writing = tokio::spawn(async move {
+            for cut in cuts {
+                peer.write_all(&bytes[cut]).await.unwrap();
+                tokio::task::yield_now().await;
+            }
+            // The pongs are read so that the server can go on writing.
+            peer
+        });
+        let mut kept = VecDeque::new();
+        for content in sent {
+            let (received, charge) = loop {
+                let received = wire.receive().await.unwrap().unwrap();
+                match received.message {
+                    Message::Text(text) => break (text, received.charge),
+                    _ => wire.flush().await.unwrap(),
+                }
+            };
+            assert!(received.as_str() == content, "{} bytes", content.len());
+            assert_eq!(charge.is_some(), content.len() > SMALL_BYTES);
+            if let Some(charge) = &charge {
+                assert!(charge.bytes() >= content.len());
+            }
+            kept.push_back((received, charge));
+            if kept.len() > 3 {
+                kept.pop_front();
+            }
+        }
+        let _peer = writing.await.unwrap();
+        kept.clear();
+        assert!(poll!(pin!(wire.receive())).is_pending());
+        assert_eq!(server.used(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_large_message_leaves_in_pieces_and_stays_charged_until_the_last() {
+        let server = server(1_000_000);
+        let (mut wire, peer) = server.wire(1000);
+        let mut client = WebSocketStream::from_raw_socket(peer, Role::Client, None).await;
+        let content = "y".repeat(500_000);
+        let charge = server
+            .memory
+            .try_reserve(super::super::Own::Ordinary, content.len())
+            .ok()
+            .unwrap();
+        wire.start_charged(Message::Text(content.clone().into()), Some(charge))
+            .unwrap();
+        assert!(poll!(wire.flush()).is_pending());
+        assert_eq!(server.used(), content.len());
+        assert!(wire.fragments > 1 && wire.fragments < 10);
+        let (flushed, message) = tokio::join!(wire.flush(), client.next());
+        flushed.unwrap();
+        assert!(message.unwrap().unwrap().into_text().unwrap().as_str() == content);
+        assert_eq!(server.used(), 0);
+    }
+
+    #[test]
+    fn waking_is_not_lost_and_unrelated_wakes_do_not_read() {
+        let interest = Arc::new(ReadInterest::default());
+        assert!(!interest.waiting.swap(true, Ordering::AcqRel));
+        // The read is parked; only its own waker lets the next one through.
+        assert!(interest.waiting.swap(true, Ordering::AcqRel));
+        waker_ref(&interest).wake_by_ref();
+        assert!(!interest.waiting.load(Ordering::Acquire));
+    }
+}

@@ -114,19 +114,22 @@ limit. It exists for proxies and for moving from another server step by step.
 
 - Calls on one connection run concurrently in tasks owned by the supervised
   connection task and are joined before resources stop.
-- A connection reserves one ordinary message for each call it may run
-  (`queue_capacity`), and the long replies come on top. With one shared budget,
-  a few large inputs that all wait for reply space would deadlock, and a cancel
-  message would find no room.
+- Memory is charged as it is used (ADR 0022), so the number of calls and the
+  largest message are independent. Three allowances keep them from blocking each
+  other: small requests and replies belong to the connection's base, long replies
+  have their own room, and the message being received is not held against the
+  connection's own limit. A few large inputs that all wait for reply space can
+  therefore not stop the reading of a cancel message.
 - A full limit answers with an error; it does not close the connection. A
-  request up to twice the message bound is still answered; the transport ends
-  the connection beyond that. So does a client that stops reading for
+  request up to 16 KiB above the message bound is still answered; the transport
+  ends the connection beyond that. So does a client that stops reading for
   `send_timeout`.
 - Before it writes to the network the connection lets ready calls run once, so
   short replies that finish together share one write. No timer is involved and a
   single call is not delayed
   ([measurement](../performance/typed-operations/README.md)).
 - Replies above an ordinary size share a few large buffers and are sent in
+- Replies above an ordinary size share the room for long replies and are sent in
   parts of 16 KiB, so a small reply waits for at most one part. An envelope
   without a part message sends them whole and loses that property.
 - A duplicate id in flight produces a connection-level error that does not

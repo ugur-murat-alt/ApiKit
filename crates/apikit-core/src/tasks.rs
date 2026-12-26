@@ -21,6 +21,8 @@ pub struct TaskSupervisor {
     cancellation: CancellationToken,
     owner: String,
     capacity: usize,
+    /// Jobs that use the capacity.
+    counted: usize,
     next_id: u64,
     closed: bool,
     failure_policy: TaskFailurePolicy,
@@ -68,6 +70,7 @@ pub struct TaskCompletion {
 struct TaskMetadata {
     id: TaskId,
     name: String,
+    counted: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -137,6 +140,7 @@ impl TaskSupervisor {
             cancellation: CancellationToken::new(),
             owner,
             capacity,
+            counted: 0,
             next_id: 1,
             closed: false,
             failure_policy,
@@ -187,6 +191,7 @@ impl TaskSupervisor {
             ),
         };
         let metadata = self.metadata.remove(&id).expect("owned task metadata");
+        self.counted -= usize::from(metadata.counted);
         self.record_completion(metadata, outcome);
     }
 
@@ -206,6 +211,11 @@ impl TaskSupervisor {
             )
         {
             self.cancel();
+        }
+        if !metadata.counted && outcome == TaskOutcome::Completed {
+            // Their number is not bounded by the capacity: a busy server's
+            // finished connections would evict every other detail.
+            return;
         }
         if self.completions.len() == self.capacity {
             self.completions.pop_front();
@@ -257,7 +267,23 @@ impl TaskSupervisor {
         F: FnOnce(CancellationToken) -> Fut,
         Fut: Future<Output = Result<(), TaskFailure>> + Send + 'static,
     {
-        self.spawn_inner(name.into(), None, job)
+        self.spawn_inner(name.into(), None, true, job)
+    }
+
+    /// Own a job whose number something else bounds already, such as admitted
+    /// connections. It does not use the capacity and is otherwise like any
+    /// other: counted in the report, cancelled and joined on shutdown. Its
+    /// details are kept only when it did not complete.
+    pub fn spawn_admitted<F, Fut>(
+        &mut self,
+        name: impl Into<String>,
+        job: F,
+    ) -> Result<TaskId, SpawnError>
+    where
+        F: FnOnce(CancellationToken) -> Fut,
+        Fut: Future<Output = Result<(), TaskFailure>> + Send + 'static,
+    {
+        self.spawn_inner(name.into(), None, false, job)
     }
 
     /// The deadline includes scheduler delay. An already expired deadline is
@@ -274,13 +300,14 @@ impl TaskSupervisor {
         F: FnOnce(CancellationToken) -> Fut,
         Fut: Future<Output = Result<(), TaskFailure>> + Send + 'static,
     {
-        self.spawn_inner(name.into(), Some(deadline), job)
+        self.spawn_inner(name.into(), Some(deadline), true, job)
     }
 
     fn spawn_inner<F, Fut>(
         &mut self,
         name: String,
         deadline: Option<Instant>,
+        counted: bool,
         job: F,
     ) -> Result<TaskId, SpawnError>
     where
@@ -292,7 +319,7 @@ impl TaskSupervisor {
             return Err(SpawnError::Closed);
         }
         Self::validate_name(&name)?;
-        if self.tasks.len() >= self.capacity {
+        if counted && self.counted >= self.capacity {
             return Err(SpawnError::Capacity);
         }
         if deadline.is_some_and(|deadline| deadline <= Instant::now()) {
@@ -307,6 +334,7 @@ impl TaskSupervisor {
         let metadata = TaskMetadata {
             id: TaskId(self.next_id),
             name,
+            counted,
         };
         self.next_id = next_id;
         let token = self.cancellation.child_token();
@@ -364,6 +392,7 @@ impl TaskSupervisor {
             &runtime,
         );
         let id = metadata.id;
+        self.counted += usize::from(counted);
         self.metadata.insert(handle.id(), metadata);
         Ok(id)
     }
@@ -454,6 +483,35 @@ mod tests {
             .await;
         assert_eq!(report.completed, 1);
         assert_eq!(report.unfinished, 0);
+    }
+
+    #[tokio::test]
+    async fn admitted_jobs_are_owned_but_do_not_use_the_capacity() {
+        let mut supervisor = TaskSupervisor::new(1).unwrap();
+        let wait = |token: CancellationToken| async move {
+            token.cancelled().await;
+            Ok(())
+        };
+        for _ in 0..3 {
+            supervisor.spawn_admitted("connection", wait).unwrap();
+        }
+        supervisor.spawn_named("worker", wait).unwrap();
+        assert!(matches!(
+            supervisor.spawn_named("another", wait),
+            Err(SpawnError::Capacity)
+        ));
+        supervisor
+            .spawn_admitted("failing", |_| async { Err(TaskFailure) })
+            .unwrap();
+        assert_eq!(supervisor.reap().unfinished, 5);
+        let deadline = Instant::now() + Duration::from_secs(1);
+        let report = supervisor.shutdown_until(deadline, deadline).await;
+        assert_eq!((report.completed, report.failed), (4, 1));
+        assert_eq!(report.unfinished, 0);
+        let details = supervisor.take_completions();
+        assert!(details.iter().all(|detail| detail.name != "connection"));
+        assert!(supervisor.closed);
+        assert_eq!(supervisor.counted, 0);
     }
 
     #[tokio::test(start_paused = true)]

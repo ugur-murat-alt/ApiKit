@@ -10,22 +10,24 @@ use super::{
     subscriptions::{Step, Subscriptions},
     Call, CallOrigin, Envelope, Frame, FrameError, Incoming, Input, InputText, JsonEnvelope,
     LargeReplies, OperationInfo, Output, Reply, Runtime, Watch, MAX_NAME_BYTES,
+    OperationInfo, Output, Reply, Runtime, Watch, MAX_NAME_BYTES,
 };
 use crate::{
+    buffer::Buffer,
     error::Interruption,
     realtime::{
-        websocket::{close_socket, supervise, ReadInterest, WireLimits},
-        ConnectionAdmission, ConnectionContext, ConnectionError, ConnectionPolicy,
+        websocket::{close_socket, supervise},
+        wire::{
+            pace_deadline, Handshake, Message, Received, Utf8Bytes, Wire, WireLimits, FRAME_BYTES,
+        },
+        Charge, ConnectionAdmission, ConnectionContext, ConnectionError, ConnectionPolicy, Growth,
+        Memory, Share, OVERSIZE_BYTES, READ_BYTES, SMALL_BYTES,
     },
     request::CallLease,
     ApiError, ApiResult, AppError, AppState, RoutePolicy,
 };
 use apikit_core::{metrics::OperationOutcome, OperationContext};
-use axum::{
-    extract::ws::{Message, Utf8Bytes, WebSocket, WebSocketUpgrade},
-    http::StatusCode,
-    response::Response,
-};
+use axum::{http::StatusCode, response::Response};
 use futures_util::Sink;
 use std::{
     any::Any,
@@ -39,7 +41,6 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    sync::{OwnedSemaphorePermit, Semaphore},
     task::JoinSet,
     time::{Instant, Sleep},
 };
@@ -68,10 +69,11 @@ type Rule = Arc<dyn Fn(&(dyn Any + Send + Sync), &OperationInfo) -> ApiResult<()
 ///
 /// The [`ConnectionPolicy`] keeps its meaning. `queue_capacity` is the number of
 /// calls one connection may have running; `max_message_bytes` bounds a request
-/// and an ordinary reply. Both, and the long replies, fit in
-/// `max_buffered_bytes`. A full limit answers a call with an error; it does not
-/// close the connection. A client that stops reading is closed after
-/// `send_timeout`.
+/// and an ordinary reply. Finished replies that have not left yet fit in
+/// `max_buffered_bytes`; a call whose reply does not fit waits within its
+/// deadline. Only bytes in use count, so many calls and large messages can both
+/// be allowed. A full limit answers a call with an error; it does not close the
+/// connection. A client that stops reading is closed after `send_timeout`.
 #[derive(Clone)]
 pub struct OperationSocket {
     pub(crate) policy: ConnectionPolicy,
@@ -104,10 +106,11 @@ impl OperationSocket {
         self
     }
 
-    /// Allow `count` replies at once per connection to be larger than
-    /// `max_message_bytes`, up to `max_bytes` each. Further ones wait their
-    /// turn within their call's deadline. Unless set, one may use whatever
-    /// `max_buffered_bytes` leaves over.
+    /// Set apart room for `count` replies of `max_bytes`, for all those that
+    /// are larger than `max_message_bytes`. Smaller ones among them share it.
+    /// Further ones wait their turn within their call's deadline, and ordinary
+    /// replies never wait behind them. Unless set, it is one reply of half of
+    /// `max_buffered_bytes`.
     pub fn long_replies(mut self, count: usize, max_bytes: usize) -> Self {
         self.long_replies = Some((count, max_bytes));
         self
@@ -183,32 +186,34 @@ impl OperationSocket {
         self
     }
 
-    fn calls_bytes(&self) -> usize {
-        self.policy
-            .queue_capacity
-            .saturating_mul(self.policy.max_message_bytes)
+    /// The room for long replies and the longest one.
+    fn long(&self) -> (usize, usize) {
+        match self.long_replies {
+            Some((count, bytes)) => (count.saturating_mul(bytes), bytes),
+            None => {
+                let half = self.policy.max_buffered_bytes / 2;
+                let long = if half > self.policy.max_message_bytes {
+                    half
+                } else {
+                    0
+                };
+                (long, long)
+            }
+        }
     }
 
-    fn long(&self) -> (usize, usize) {
-        self.long_replies.unwrap_or_else(|| {
-            let rest = self
-                .policy
-                .max_buffered_bytes
-                .saturating_sub(self.calls_bytes());
-            (usize::from(rest > self.policy.max_message_bytes), rest)
-        })
+    pub(crate) fn share(&self) -> Share {
+        Share::calls(&self.policy, self.long().0)
     }
 
     pub(crate) fn check(&self) -> Result<(), AppError> {
-        let (count, bytes) = self.long();
-        let total = count
-            .checked_mul(bytes)
-            .and_then(|long| long.checked_add(self.calls_bytes()));
+        let total = self.long().0.checked_add(self.policy.max_message_bytes);
         if total.is_none_or(|total| total > self.policy.max_buffered_bytes) {
             return Err(AppError::Invalid(
-                "operation socket: queue_capacity * max_message_bytes plus the long replies exceeds max_buffered_bytes".into(),
+                "operation socket: the long replies and one of max_message_bytes exceed max_buffered_bytes".into(),
             ));
         }
+        let (count, bytes) = self.long_replies.unwrap_or((1, 0));
         if self.long_replies.is_some() && (count == 0 || bytes <= self.policy.max_message_bytes) {
             return Err(AppError::Invalid(
                 "operation socket: long_replies needs a count and more than max_message_bytes"
@@ -220,17 +225,15 @@ impl OperationSocket {
 }
 
 pub(crate) fn upgrade(
-    upgrade: WebSocketUpgrade,
+    upgrade: Handshake,
     state: AppState,
     admission: ConnectionAdmission,
     socket: Arc<OperationSocket>,
 ) -> Response {
     let limits = WireLimits {
-        // Twice the bound, so that a somewhat too large request can still be
-        // answered. Far beyond it the transport ends the connection.
-        incoming: socket.policy.max_message_bytes.saturating_mul(2),
+        incoming: socket.policy.max_message_bytes + OVERSIZE_BYTES,
         write_buffer: WRITE_BUFFER_BYTES,
-        outgoing: socket.long().1.max(socket.policy.max_message_bytes),
+        patience: socket.policy.send_timeout,
     };
     supervise(
         upgrade,
@@ -245,15 +248,34 @@ pub(crate) fn upgrade(
 struct Shared {
     runtime: Arc<Runtime>,
     envelope: Arc<dyn Envelope>,
-    long: LargeReplies,
+    memory: Arc<Memory>,
     reply_bytes: usize,
+    long_bytes: usize,
+}
+
+/// Something written out, and what it is charged with beyond the base.
+struct Written {
+    text: String,
+    charge: Option<Charge>,
+}
+
+impl Written {
+    fn new(frame: Frame) -> Option<Self> {
+        let (bytes, charge) = frame.into_buffer().into_parts();
+        let text = String::from_utf8(bytes).ok()?;
+        Some(Self { text, charge })
+    }
+
+    /// The end of a stream: always short.
+    fn small(text: String) -> Self {
+        Self { text, charge: None }
+    }
 }
 
 struct Finished {
     id: Arc<str>,
     // `None`: not even an error could be written in the envelope.
-    text: Option<String>,
-    slot: Option<OwnedSemaphorePermit>,
+    reply: Option<Written>,
     follow: Option<Subscribed>,
 }
 
@@ -262,11 +284,12 @@ struct LongReply {
     text: String,
     sent: usize,
     follow: Option<Subscribed>,
-    _slot: Option<OwnedSemaphorePermit>,
+    follow: Option<Subscribed>,
+    charge: Option<Charge>,
 }
 
 async fn run(
-    wire: WebSocket,
+    wire: Wire,
     state: AppState,
     admission: ConnectionAdmission,
     task: CancellationToken,
@@ -286,7 +309,6 @@ async fn run(
         }
         None => (None, None),
     };
-    let (count, max_bytes) = socket.long();
     let now = Instant::now();
     let drain = admission.drain.clone();
     let subscriptions = Subscriptions::new(
@@ -302,11 +324,9 @@ async fn run(
         shared: Arc::new(Shared {
             runtime: runtime.clone(),
             envelope: socket.envelope.clone(),
-            long: LargeReplies {
-                slots: Arc::new(Semaphore::new(count)),
-                max_bytes: max_bytes.max(socket.policy.max_message_bytes),
-            },
+            memory: admission.memory().clone(),
             reply_bytes: socket.policy.max_message_bytes,
+            long_bytes: socket.long().1,
         }),
         origin,
         rule,
@@ -323,7 +343,9 @@ async fn run(
         peer_closed: false,
         unflushed: false,
         waited: false,
-        blocked_since: None,
+        waited: false,
+        blocked: None,
+        fragments: 0,
         active: now,
         next_ping: now + admission.policy.heartbeat_interval,
         ping: 0,
@@ -423,14 +445,14 @@ struct Driver {
     shared: Arc<Shared>,
     origin: CallOrigin,
     rule: Option<Rule>,
-    wire: WebSocket,
+    wire: Wire,
     state: AppState,
     admission: ConnectionAdmission,
     task: CancellationToken,
     calls: JoinSet<Finished>,
     /// Ids whose reply has not been handed to the socket completely.
     running: HashMap<Arc<str>, CancellationToken>,
-    refusals: VecDeque<String>,
+    refusals: VecDeque<Written>,
     /// The next short reply.
     ready: Option<Finished>,
     long: VecDeque<LongReply>,
@@ -442,12 +464,24 @@ struct Driver {
     /// The running calls already had a turn to add their replies.
     waited: bool,
     blocked_since: Option<Instant>,
+    blocked: Option<Blocked>,
+    /// Of the wire, when it was last blocked.
+    fragments: u64,
     active: Instant,
     next_ping: Instant,
     ping: u64,
     pong_due: Option<Instant>,
     ending: Ending,
     stop: Pin<Box<dyn Future<Output = ()> + Send>>,
+}
+
+/// The client has not taken what was written.
+#[derive(Clone, Copy)]
+struct Blocked {
+    since: Instant,
+    /// When a message that leaves in fragments last moved, and how far it was.
+    moved: Instant,
+    fragments: u64,
 }
 
 impl Driver {
@@ -483,6 +517,7 @@ impl Driver {
                 && self.blocked_since.is_none()
                 && !self.calls.is_empty()
             {
+            if self.unflushed && !self.waited && self.blocked.is_none() && !self.calls.is_empty() {
                 self.waited = true;
                 cx.waker().wake_by_ref();
                 return Poll::Pending;
@@ -521,6 +556,7 @@ impl Driver {
             let ended =
                 self.subscribed(|subscriptions, envelope| subscriptions.shut_down(&**envelope))?;
             self.refusals.extend(ended);
+            self.refusals.extend(ended.into_iter().map(Written::small));
         }
         Ok(())
     }
@@ -550,6 +586,7 @@ impl Driver {
             subscriptions.start(id, follow, cancelled, draining, &**envelope)
         })?;
         self.refusals.extend(ended);
+        self.refusals.extend(ended.map(Written::small));
         Ok(())
     }
 
@@ -567,7 +604,14 @@ impl Driver {
         let policy = &self.admission.policy;
         // Following a quiet stream is not idling; the pings find a lost peer.
         if !self.running.is_empty() || !self.subscriptions.is_empty() {
+        // Neither is sending a large message.
+        let receiving = self.wire.is_receiving();
+        if receiving || !self.running.is_empty() || !self.subscriptions.is_empty() {
             self.active = now;
+        }
+        if receiving {
+            // The pong is behind that message.
+            self.pong_due = self.pong_due.map(|_| now + policy.heartbeat_timeout);
         }
         let mut next = self.admission.context.deadline;
         let mut limit = |deadline: Option<Instant>, error: ConnectionError| match deadline {
@@ -586,7 +630,14 @@ impl Driver {
             limit(Some(deadline), ConnectionError::Cancelled)?;
         }
         limit(
-            self.blocked_since.map(|since| since + policy.send_timeout),
+            self.blocked.map(|blocked| {
+                let sent = self.wire.fragments - blocked.fragments;
+                (blocked.moved + policy.send_timeout).min(pace_deadline(
+                    blocked.since,
+                    sent * FRAME_BYTES as u64,
+                    policy.send_timeout,
+                ))
+            }),
             ConnectionError::Backpressure,
         )?;
         limit(self.pong_due, ConnectionError::HeartbeatTimeout)?;
@@ -605,27 +656,25 @@ impl Driver {
     fn write_some(&mut self, cx: &mut Context<'_>) -> Result<bool, ConnectionError> {
         // While an earlier write is stuck nothing is added behind it, so the
         // send timeout measures one bounded write, not an endless stream.
-        if self.blocked_since.is_some() {
+        if self.blocked.is_some() {
             self.flush(cx)?;
-            if self.blocked_since.is_some() {
+            if self.blocked.is_some() {
                 return Ok(false);
             }
         }
         let mut wrote = false;
         for _ in 0..TURN {
             match Pin::new(&mut self.wire).poll_ready(cx) {
-                Poll::Ready(result) => result.map_err(|_| ConnectionError::Closed)?,
+                Poll::Ready(result) => result?,
                 Poll::Pending => {
-                    self.blocked_since = Some(Instant::now());
+                    self.block();
                     break;
                 }
             }
-            let Some(message) = self.next_message(cx)? else {
+            let Some((message, charge)) = self.next_message(cx)? else {
                 break;
             };
-            Pin::new(&mut self.wire)
-                .start_send(message)
-                .map_err(|_| ConnectionError::Closed)?;
+            self.wire.start_charged(message, charge)?;
             self.unflushed = true;
             wrote = true;
         }
@@ -633,30 +682,47 @@ impl Driver {
     }
 
     fn flush(&mut self, cx: &mut Context<'_>) -> Result<(), ConnectionError> {
-        if self.unflushed || self.blocked_since.is_some() {
+        if self.unflushed || self.blocked.is_some() {
             match Pin::new(&mut self.wire).poll_flush(cx) {
                 Poll::Ready(result) => {
-                    result.map_err(|_| ConnectionError::Closed)?;
+                    result?;
                     self.unflushed = false;
-                    self.blocked_since = None;
+                    self.blocked = None;
                 }
-                Poll::Pending => {
-                    self.blocked_since.get_or_insert_with(Instant::now);
-                }
+                Poll::Pending => self.block(),
             }
         }
         Ok(())
     }
 
-    fn next_message(&mut self, cx: &mut Context<'_>) -> Result<Option<Message>, ConnectionError> {
+    fn block(&mut self) {
+        let fragments = self.wire.fragments;
+        let now = Instant::now();
+        let blocked = self.blocked.get_or_insert(Blocked {
+            since: now,
+            moved: now,
+            fragments,
+        });
+        if fragments != self.fragments {
+            self.fragments = fragments;
+            blocked.moved = now;
+        }
+    }
+
+    fn next_message(
+        &mut self,
+        cx: &mut Context<'_>,
+    ) -> Result<Option<(Message, Option<Charge>)>, ConnectionError> {
         if self.pong_due.is_none() && Instant::now() >= self.next_ping {
             let now = Instant::now();
             self.ping = self.ping.wrapping_add(1);
             self.pong_due = Some(now + self.admission.policy.heartbeat_timeout);
-            return Ok(Some(Message::Ping(self.ping.to_be_bytes().to_vec().into())));
+            let ping = Message::Ping(self.ping.to_be_bytes().to_vec().into());
+            return Ok(Some((ping, None)));
         }
-        if let Some(text) = self.refusals.pop_front() {
             return Ok(Some(self.sent(text.into())));
+        if let Some(Written { text, charge }) = self.refusals.pop_front() {
+            return Ok(Some((self.sent(text.into()), charge)));
         }
         self.collect(cx)?;
         let mut waiting = [
@@ -666,18 +732,29 @@ impl Driver {
         ];
         while let Some(kind) = self.shares.next(waiting) {
             let text = match kind {
+            let (text, charge) = match kind {
                 REPLIES => {
                     let reply = self.ready.take().expect("a waiting reply");
                     self.replied(&reply.id, reply.follow)?;
                     reply.text.unwrap_or_default().into()
+                    let ready = self.ready.take().expect("a waiting reply");
+                    self.replied(&ready.id, ready.follow)?;
+                    let reply = ready.reply.ok_or(ConnectionError::Application)?;
+                    (reply.text.into(), reply.charge)
                 }
                 PARTS => self.next_part()?.into(),
+                PARTS => {
+                    let part = self.next_part()?;
+                    (part.text.into(), part.charge)
+                }
                 _ => {
                     let limit = self.admission.policy.max_message_bytes;
                     match self
                         .subscribed(|subscriptions, envelope| subscriptions.next(envelope, limit))?
                     {
                         Some(Step::Text(text)) => text,
+                        // The feed owns the memory of its events.
+                        Some(Step::Text(text)) => (text, None),
                         Some(Step::Close) => return Err(ConnectionError::Backpressure),
                         None => {
                             waiting[EVENTS] = false;
@@ -688,6 +765,7 @@ impl Driver {
             };
             self.shares.sent(kind, text.len());
             return Ok(Some(self.sent(text)));
+            return Ok(Some((self.sent(text), charge)));
         }
         Ok(None)
     }
@@ -702,13 +780,16 @@ impl Driver {
             // envelope or an abort: the client would wait for ever.
             let finished = finished.map_err(|_| ConnectionError::Application)?;
             match finished.text {
+            match finished.reply {
                 None => return Err(ConnectionError::Application),
                 Some(text) if text.len() > PART_BYTES => self.long.push_back(LongReply {
+                Some(reply) if reply.text.len() > PART_BYTES => self.long.push_back(LongReply {
                     id: finished.id,
-                    text,
+                    text: reply.text,
                     sent: 0,
                     follow: finished.follow,
-                    _slot: finished.slot,
+                    follow: finished.follow,
+                    charge: reply.charge,
                 }),
                 Some(_) => self.ready = Some(finished),
             }
@@ -718,6 +799,7 @@ impl Driver {
 
     // Long replies take turns, so a short one of them is not held up either.
     fn next_part(&mut self) -> Result<String, ConnectionError> {
+    fn next_part(&mut self) -> Result<Written, ConnectionError> {
         let mut reply = self.long.pop_front().expect("a waiting long reply");
         let rest = &reply.text[reply.sent..];
         let mut end = rest.len().min(PART_BYTES);
@@ -725,7 +807,7 @@ impl Driver {
             end -= 1;
         }
         let last = end == rest.len();
-        let mut frame = Frame::bounded(PART_BYTES + 1024, None);
+        let mut frame = Frame::bounded(PART_BYTES + 1024);
         let envelope = &self.shared.envelope;
         let written = catch_unwind(AssertUnwindSafe(|| {
             envelope.part(&reply.id, &rest[..end], last, &mut frame)
@@ -739,10 +821,15 @@ impl Driver {
                     self.long.push_back(reply);
                 }
                 text(frame).ok_or(ConnectionError::Application)
+                Written::new(frame).ok_or(ConnectionError::Application)
             }
             Ok(Ok(false)) => {
                 self.replied(&reply.id, reply.follow)?;
                 Ok(reply.text)
+                Ok(Written {
+                    text: reply.text,
+                    charge: reply.charge,
+                })
             }
             _ => Err(ConnectionError::Application),
         }
@@ -766,7 +853,7 @@ impl Driver {
             if self.refusals.len() >= MAX_REFUSALS {
                 break;
             }
-            let Poll::Ready(message) = self.read.poll(&mut self.wire, cx) else {
+            let Poll::Ready(message) = self.wire.poll_message(cx) else {
                 break;
             };
             read = true;
@@ -774,13 +861,14 @@ impl Driver {
                 self.peer_closed = true;
                 break;
             };
-            match message.map_err(|_| ConnectionError::Protocol)? {
+            let Received { message, charge } = message?;
+            match message {
                 Message::Text(text) => {
                     if let Some(metrics) = &self.admission.metrics {
                         metrics.received.start().finish(OperationOutcome::Success);
                     }
                     self.active = Instant::now();
-                    self.receive(text)?;
+                    self.receive(text, charge)?;
                 }
                 Message::Binary(_) => return Err(ConnectionError::InvalidMessage),
                 // The native Pong is queued already and needs a flush.
@@ -795,12 +883,17 @@ impl Driver {
                     self.peer_closed = true;
                     break;
                 }
+                Message::Frame(_) => {}
             }
         }
         Ok(read)
     }
 
-    fn receive(&mut self, message: Utf8Bytes) -> Result<(), ConnectionError> {
+    fn receive(
+        &mut self,
+        message: Utf8Bytes,
+        charge: Option<Arc<Charge>>,
+    ) -> Result<(), ConnectionError> {
         let envelope = self.shared.envelope.clone();
         let incoming = catch_unwind(AssertUnwindSafe(|| envelope.read(message.as_str())))
             .map_err(|_| ConnectionError::Application)?;
@@ -840,7 +933,7 @@ impl Driver {
                 }
                 match self.admit(&name) {
                     Ok((operation, lease)) => {
-                        let input = part_of(&message, input);
+                        let input = part_of(&message, input, charge);
                         self.start(id, &name, operation, lease, input, after.as_deref());
                         Ok(())
                     }
@@ -946,6 +1039,7 @@ impl Driver {
             let ended =
                 self.subscribed(|subscriptions, envelope| subscriptions.cancel(id, &**envelope))?;
             self.refusals.extend(ended);
+            self.refusals.extend(ended.map(Written::small));
             return Ok(());
         };
         running.cancel();
@@ -963,23 +1057,23 @@ impl Driver {
     }
 
     fn refuse(&mut self, id: &str, name: &str, error: &ApiError) -> Result<(), ConnectionError> {
-        let text = self
+        let written = self
             .shared
             .error(id, name, error)
             .ok_or(ConnectionError::Application)?;
-        self.refusals.push_back(text);
+        self.refusals.push_back(written);
         Ok(())
     }
 
     fn notice(&mut self, error: ApiError) -> Result<(), ConnectionError> {
         let error = self.shared.runtime.present(error);
-        let mut frame = Frame::bounded(self.shared.reply_bytes, None);
+        let mut frame = self.shared.frame();
         let envelope = &self.shared.envelope;
         let written = catch_unwind(AssertUnwindSafe(|| envelope.notice(&error, &mut frame)));
         match written {
             Ok(Ok(())) => {
                 self.refusals
-                    .push_back(text(frame).ok_or(ConnectionError::Application)?);
+                    .push_back(Written::new(frame).ok_or(ConnectionError::Application)?);
                 Ok(())
             }
             _ => Err(ConnectionError::Application),
@@ -1000,13 +1094,10 @@ fn bounded_name(name: &str) -> &str {
     &name[..end]
 }
 
-fn text(frame: Frame) -> Option<String> {
-    String::from_utf8(frame.into_parts().0).ok()
-}
-
 /// Input the call reads in place: the message moves to the call's task instead
 /// of being copied.
 struct Part {
+    _charge: Option<Arc<Charge>>,
     message: Utf8Bytes,
     start: usize,
     end: usize,
@@ -1018,20 +1109,30 @@ impl AsRef<str> for Part {
     }
 }
 
-fn part_of(message: &Utf8Bytes, input: Cow<'_, str>) -> InputText {
-    if let Cow::Borrowed(input) = &input {
+struct Copied(String, #[allow(dead_code)] Option<Arc<Charge>>);
+
+impl AsRef<str> for Copied {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
+fn part_of(message: &Utf8Bytes, input: Cow<'_, str>, charge: Option<Arc<Charge>>) -> InputText {
+    // A shorter message shares its block with others and would keep all of it.
+    if let (Cow::Borrowed(input), true) = (&input, message.len() > READ_BYTES) {
         // Text borrowed from elsewhere, such as a literal, is not inside.
         let start = (input.as_ptr() as usize).wrapping_sub(message.as_str().as_ptr() as usize);
         let end = start.saturating_add(input.len());
         if message.as_str().get(start..end).is_some() {
             return InputText::new(Part {
+                _charge: charge,
                 message: message.clone(),
                 start,
                 end,
             });
         }
     }
-    InputText::new(input.into_owned())
+    InputText::new(Copied(input.into_owned(), charge))
 }
 
 impl Shared {
@@ -1045,14 +1146,19 @@ impl Shared {
         self.envelope.reply(&Reply { id, name, result }, frame)
     }
 
+    fn frame(&self) -> Frame {
+        let growth = Growth::new(self.memory.clone(), self.reply_bytes, self.long_bytes);
+        Frame::buffer(Buffer::charged(growth, SMALL_BYTES.min(self.reply_bytes)))
+    }
+
     /// The error reply, or the plain internal error when that one cannot be
     /// written. `None` when the envelope can write neither.
-    fn error(&self, id: &str, name: &str, error: &ApiError) -> Option<String> {
+    fn error(&self, id: &str, name: &str, error: &ApiError) -> Option<Written> {
         let write = |error: &ApiError| {
             catch_unwind(AssertUnwindSafe(|| {
-                let mut frame = Frame::bounded(self.reply_bytes, None);
+                let mut frame = self.frame();
                 self.write(id, name, Err(error), &mut frame).ok()?;
-                text(frame)
+                Written::new(frame)
             }))
             .ok()
             .flatten()
@@ -1071,21 +1177,33 @@ impl Shared {
             .execute_within(call.clone(), Input::Json(input))
             .await?;
         let follow = output.follow.take();
-        let mut frame = Frame::bounded(self.reply_bytes, Some(self.long.clone()));
+        let follow = output.follow.take();
+        let mut frame = self.frame();
         match self.write(id, call.name(), Ok(&output), &mut frame) {
             Ok(()) => return Ok((frame, follow)),
-            Err(error) if !frame.needs_slot() => return Err(error.into()),
-            Err(_) => drop(frame),
+            Ok(()) => return Ok((frame, follow)),
+            Err(error) => {
+                let buffer = frame.into_buffer();
+                if !buffer.wants_memory() {
+                    return Err(error.into());
+                }
+            }
         }
-        // The slots are taken by replies that are leaving, which needs nothing
-        // from this call. Waiting here cannot block them.
-        let slot = call
+        // The memory is held by replies that are leaving and messages that are
+        // arriving, which need nothing from this call. Waiting here cannot
+        // block them. Now that waiting is needed anyway, learn the exact size.
+        let growth = Growth::new(self.memory.clone(), self.reply_bytes, self.long_bytes);
+        let mut frame = Frame::buffer(Buffer::counting(self.reply_bytes.max(self.long_bytes)));
+        self.write(id, call.name(), Ok(&output), &mut frame)?;
+        let length = frame.len();
+        let (own, _) = growth.own(length).ok_or(FrameError::TooLarge)?;
+        let charge = call
             .context()
-            .run(self.long.slots.clone().acquire_owned())
+            .run(self.memory.reserve(own, length))
             .await
             .map_err(|error| call.interrupted(error))?
             .map_err(ApiError::unexpected)?;
-        let mut frame = Frame::with_slot(self.long.max_bytes, slot);
+        let mut frame = Frame::buffer(Buffer::held(length, charge));
         self.write(id, call.name(), Ok(&output), &mut frame)?;
         Ok((frame, follow))
     }
@@ -1106,12 +1224,13 @@ async fn execute(
     }
     let (text, slot, follow) = match result {
         Ok((frame, follow)) => {
-            let (bytes, slot) = frame.into_parts();
             (String::from_utf8(bytes).ok(), slot, follow)
-        }
+    let (reply, follow) = match result {
+        Ok((frame, follow)) => (Written::new(frame), follow),
         Err(error) => {
             let error = shared.runtime.present(error);
             (shared.error(&id, call.name(), &error), None, None)
+            (shared.error(&id, call.name(), &error), None)
         }
     };
     drop(lease);
@@ -1121,4 +1240,5 @@ async fn execute(
         slot,
         follow,
     }
+    Finished { id, reply, follow }
 }

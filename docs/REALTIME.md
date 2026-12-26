@@ -142,17 +142,17 @@ cancels the producer. Cooperative workers finish before managed resources stop.
 | idle_timeout | 60 seconds | Application inactivity |
 | heartbeat_interval | 15 seconds | Native WS ping / SSE comment |
 | heartbeat_timeout | 10 seconds | Outstanding WS ping acknowledgement |
-| send_timeout | 5 seconds | Queue/native-write/slow-consumer wait |
+| send_timeout | 5 seconds | Queue/native-write/slow-consumer wait; wait for shared memory |
 | queue_capacity | 32 | Messages per bounded queue |
 | max_message_bytes | 65,536 | Encoded/native message limit |
-| max_buffered_bytes | 4 MiB | Both directions' queued bytes and retained binary payloads |
+| max_buffered_bytes | 4 MiB | Both directions' queued bytes and retained binary payloads, without the message being received |
 | allowed_origins | Empty | Exact allowlist for supplied Origin headers |
 
 Zero/excessive bounds and malformed allowlists fail before resource startup.
-Queue capacity times maximum message bytes cannot exceed 64 MiB per configured
-queue. Producers reserve a slot and byte allowance before bounded JSON
-serialization or binary copying. JSON reserves the maximum encoding work unit
-then returns unused allowance; binary reserves its known length. Native WS
+The queue capacity and the largest message are independent: 64 calls and
+messages of 16 MiB can be allowed together, because only bytes in use count. A
+producer reserves a slot, and its bytes are charged before the buffer grows; when
+memory is short the message is measured, waited for and then encoded. Native WS
 frame, message and write buffers are bounded too. Full queues do not silently
 drop output; slow consumers encounter an explicit bounded error/closure.
 
@@ -162,22 +162,46 @@ from the HTTP-byte pool and native server connection/task limits:
 
 | Shared setting | Default | Scope |
 |---|---:|---|
-| max_connections | 1,024 | Admitted realtime windows across routes |
+| max_connections | 1,024 | Admitted connections across routes |
 | max_connections_per_tenant | 128 | One verified issuer/tenant scope |
-| max_buffered_bytes | 512 MiB | Sum of complete admitted windows |
-| max_buffered_bytes_per_tenant | 128 MiB | Sum for one verified issuer/tenant scope |
+| max_buffered_bytes | 512 MiB | Message bytes held by all connections now |
+| max_buffered_bytes_per_tenant | 128 MiB | The same for one verified issuer/tenant scope |
 | max_active_tenants | 1,024 | Bounded live scope registry |
 
-Admission reserves `max_buffered_bytes + 2 * max_message_bytes + 17 KiB` for
-the connection queue and native working buffers before upgrade/codec work.
-An individually impossible window fails `check`/`build` before resource startup;
-aggregate exhaustion returns HTTP 503 before upgrade. Actual admission is the
-intersection of every configured connection, byte, task and native socket
-limit. Routes cannot each consume the full global budget independently.
+A connection reserves only a base when it is admitted: 144 KiB for the native
+buffers, and on an operation socket 2 KiB more for every call it may run, which
+pays for a request and a reply of up to 1 KiB. Every byte above that is charged
+while it is received, queued, processed or sent, and the sum never exceeds the
+two limits:
+
+- The header of a large WebSocket frame is held back until its bytes are
+  charged, so the library cannot make room for it first. TCP slows the sender
+  meanwhile. A message in fragments is charged for the buffer that joins it.
+- A message that finds the shared memory in use waits up to `send_timeout`. Then
+  the connection ends with status 1013 (try again later).
+- A large message has to arrive, and has to be taken, at 16 KiB per second on
+  average after a grace of `send_timeout`. Otherwise a client could hold memory
+  for a message it never finishes.
+- Small messages need nothing from the shared memory and go on while it is full.
+
+Limits that contradict each other fail `check`/`build`: when the connections
+that are allowed would not fit with their base alone, or when the largest message
+of one connection would not. With the defaults every one of the 128 connections
+of a route is accepted. Routes share the global budget.
+
+A refused handshake is an HTTP 503 that does not say which limit was reached.
+The operator sees it: the metric `rt.limit NAME` counts it, and at most once a
+second for each limit a warning `realtime_limit_reached` names the setting to
+raise. `NAME` is `route_connections`, `connections`, `tenant_connections`,
+`tenants`, `tenant_memory` or `memory`. The last two also count messages that had
+to wait. The tenant itself appears in neither.
+
+Connections run under the application's task supervisor but do not use
+`LifecycleConfig::max_background_tasks`: admission bounds their number already.
 
 The scope comes only from verified `IssuerId` and `TenantId`; no request header
 can substitute it. Connections without a verified tenant share one unscoped
-bucket. The registry removes entries when their final window drops. Retained
+bucket. The registry removes entries when their final connection drops. Retained
 binary payloads intentionally retain their window (including its aggregate
 connection charge) until the final clone/slice drops. Escaped sender/context
 handles alone do not keep a closed connection's capacity reserved and cannot
@@ -192,8 +216,7 @@ ADR 0034 verifies this with a real slow reader over a native TLS proxy hop,
 plus deterministic timeout/cancellation regressions.
 
 SSE heartbeat comments do not renew application idle. SSE has no client pong
-channel. Global LifecycleConfig connection/task capacity remains applicable;
-a route policy does not bypass a full application supervisor.
+channel. The global LifecycleConfig connection limit remains applicable.
 
 These are cooperative logical limits. Custom serialization/deserialization,
 application JSON values after `recv`, blocking work, allocator overhead, OS

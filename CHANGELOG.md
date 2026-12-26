@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Realtime memory is counted as it is used instead of reserved at the handshake.
+  A default server accepts all 128 connections of a route instead of 31, and
+  `queue_capacity` times `max_message_bytes` is no longer limited to 64 MiB. The
+  totals stay exact. A refusal names its limit in the log
+  (`realtime_limit_reached`) and in the metric `rt.limit NAME`. Limits that
+  contradict each other fail `check`. **Changed:** WebSocket and SSE connections
+  no longer use `LifecycleConfig::max_background_tasks`;
+  `OperationSocket::long_replies` sets bytes apart that smaller long replies
+  share; a request more than 16 KiB above the bound ends the connection (before:
+  more than twice the bound); large messages need 16 KiB per second.
+- `TaskSupervisor::spawn_admitted` owns jobs that something else bounds.
 - Typed operations (`operations` feature, ADR 0036): define an operation once,
   write one `async fn(Call, Input) -> ApiResult<Output>`, call it in process
   and expose it as a managed HTTP endpoint.

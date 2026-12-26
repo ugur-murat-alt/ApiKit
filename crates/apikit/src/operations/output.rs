@@ -1,14 +1,10 @@
 //! One bounded serializer for every operation result and every transport.
-use crate::ApiError;
+use crate::{buffer::Buffer, ApiError};
 use axum::http::StatusCode;
 use serde::Serialize;
-use std::{
-    io::{self, Write},
-    sync::Arc,
-};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use std::io::{self, Write};
 
-type FrameSerializer<'a> = serde_json::Serializer<&'a mut Frame>;
+type FrameSerializer<'a> = serde_json::Serializer<&'a mut Buffer>;
 
 // Only one serializer type exists, so each result type is compiled once no
 // matter how many transports or envelopes can carry it.
@@ -69,87 +65,62 @@ impl From<FrameError> for ApiError {
 }
 
 /// The bounded buffer one reply is written into.
-pub struct Frame {
-    bytes: Vec<u8>,
-    limit: usize,
-    large: Option<LargeReplies>,
-    permit: Option<OwnedSemaphorePermit>,
-    refused: bool,
-}
-
-/// Replies above the ordinary bound share a fixed number of large buffers.
-#[derive(Clone)]
-pub(super) struct LargeReplies {
-    pub slots: Arc<Semaphore>,
-    pub max_bytes: usize,
-}
+pub struct Frame(Buffer);
 
 impl Frame {
     pub(super) fn unbounded() -> Self {
-        Self {
-            bytes: Vec::with_capacity(128),
-            limit: usize::MAX,
-            large: None,
-            permit: None,
-            refused: false,
-        }
+        Self(Buffer::unbounded())
     }
 
-    /// Starts within `limit` and takes a large slot, when one is free, the
-    /// moment the reply outgrows it.
-    #[cfg(any(test, feature = "websocket"))]
-    pub(super) fn bounded(limit: usize, large: Option<LargeReplies>) -> Self {
-        Self {
-            limit,
-            large,
-            ..Self::unbounded()
-        }
-    }
-
-    /// Starts with a large slot the caller already waited for.
     #[cfg(feature = "websocket")]
-    pub(super) fn with_slot(max_bytes: usize, permit: OwnedSemaphorePermit) -> Self {
-        Self {
-            limit: max_bytes,
-            permit: Some(permit),
-            ..Self::unbounded()
-        }
+    pub(super) fn bounded(limit: usize) -> Self {
+        Self(Buffer::bounded(limit))
     }
 
-    /// The reply needed a large slot and none was free: wait, then encode again.
-    #[cfg(any(test, feature = "websocket"))]
-    pub(super) fn needs_slot(&self) -> bool {
-        self.refused
+    #[cfg(feature = "websocket")]
+    pub(super) fn buffer(buffer: Buffer) -> Self {
+        Self(buffer)
+    }
+
     }
 
     #[cfg(feature = "live")]
+    #[cfg(any(feature = "live", feature = "websocket"))]
     pub(super) fn len(&self) -> usize {
         self.bytes.len()
+        self.0.len()
     }
 
-    pub(super) fn into_parts(self) -> (Vec<u8>, Option<OwnedSemaphorePermit>) {
-        (self.bytes, self.permit)
+    pub(super) fn into_bytes(self) -> Vec<u8> {
+        self.0.into_bytes()
+    }
+
+    #[cfg(feature = "websocket")]
+    pub(super) fn into_buffer(self) -> Buffer {
+        self.0
     }
 
     /// Append literal envelope text.
     #[cfg_attr(not(feature = "websocket"), allow(dead_code))]
     pub fn text(&mut self, text: &str) -> Result<(), FrameError> {
-        self.write_all(text.as_bytes())
+        self.0
+            .write_all(text.as_bytes())
             .map_err(|_| FrameError::TooLarge)
     }
 
     /// Append any serializable envelope field, such as an error code.
     #[cfg_attr(not(feature = "websocket"), allow(dead_code))]
     pub fn json(&mut self, value: &(impl Serialize + ?Sized)) -> Result<(), FrameError> {
-        let result = value.serialize(&mut serde_json::Serializer::new(&mut *self));
+        let result = value.serialize(&mut serde_json::Serializer::new(&mut self.0));
         self.checked(result)
     }
 
     /// Append the operation's result.
     pub fn output(&mut self, output: &Output) -> Result<(), FrameError> {
+            .value
         let result = output
             .value
-            .write(&mut serde_json::Serializer::new(&mut *self));
+            .write(&mut serde_json::Serializer::new(&mut self.0));
         self.checked(result)
     }
 
@@ -166,73 +137,14 @@ impl Frame {
 
 impl Write for Frame {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.write_all(bytes)?;
-        Ok(bytes.len())
+        self.0.write(bytes)
     }
 
-    #[inline]
     fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
-        if bytes.len() > self.limit - self.bytes.len() {
-            self.grow(bytes.len())?;
-        }
-        self.bytes.extend_from_slice(bytes);
-        Ok(())
+        self.0.write_all(bytes)
     }
 
     fn flush(&mut self) -> io::Result<()> {
         Ok(())
-    }
-}
-
-impl Frame {
-    #[cold]
-    fn grow(&mut self, needed: usize) -> io::Result<()> {
-        if let Some(large) = self.large.take() {
-            match large.slots.try_acquire_owned() {
-                Ok(permit) => {
-                    self.permit = Some(permit);
-                    self.limit = large.max_bytes;
-                    if needed <= self.limit - self.bytes.len() {
-                        return Ok(());
-                    }
-                }
-                Err(_) => self.refused = true,
-            }
-        }
-        Err(io::ErrorKind::FileTooLarge.into())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_reply_takes_a_large_slot_only_when_it_outgrows_the_ordinary_bound() {
-        let slots = Arc::new(Semaphore::new(1));
-        let large = LargeReplies {
-            slots: slots.clone(),
-            max_bytes: 32,
-        };
-        let mut small = Frame::bounded(8, Some(large.clone()));
-        small.json("12345").unwrap();
-        assert_eq!(slots.available_permits(), 1);
-
-        let mut first = Frame::bounded(8, Some(large.clone()));
-        first.output(&Output::new("x".repeat(20))).unwrap();
-        assert_eq!(slots.available_permits(), 0);
-
-        let mut second = Frame::bounded(8, Some(large.clone()));
-        assert!(second.output(&Output::new("x".repeat(20))).is_err());
-        assert!(second.needs_slot());
-
-        drop(first.into_parts());
-        assert_eq!(slots.available_permits(), 1);
-        let mut oversized = Frame::bounded(8, Some(large));
-        assert!(matches!(
-            oversized.output(&Output::new("x".repeat(40))),
-            Err(FrameError::TooLarge)
-        ));
-        assert!(!oversized.needs_slot());
     }
 }

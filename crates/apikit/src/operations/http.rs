@@ -224,6 +224,7 @@ async fn serve(
         let mut frame = Frame::unbounded();
         frame.output(&output)?;
         let mut response = (success, frame.into_parts().0).into_response();
+        let mut response = (success, frame.into_bytes()).into_response();
         response.headers_mut().insert(
             header::CONTENT_TYPE,
             HeaderValue::from_static("application/json"),

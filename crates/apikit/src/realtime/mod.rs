@@ -3,7 +3,7 @@
 //! HTTP policy authorizes the handshake. Connection lifetime and per-message
 //! operations then use their own budget; no request cancellation token is retained.
 //! Sending accepts a message into a bounded queue, not a remote delivery guarantee.
-use crate::{ApiError, AppError, PrincipalContext, TenantId, TraceContext};
+use crate::{buffer::Buffer, ApiError, AppError, PrincipalContext, TenantId, TraceContext};
 use apikit_core::{
     identity::{AuthorizationPolicy, ResourceContext},
     metrics::{Metrics, OperationKind, OperationMetrics, OperationObservation, OperationOutcome},
@@ -12,7 +12,6 @@ use apikit_core::{
 use axum::http::{header, HeaderMap, StatusCode, Uri};
 use serde::Serialize;
 use std::{
-    io::{self, Write},
     sync::{Arc, Mutex, Weak},
     time::{Duration, SystemTime},
 };
@@ -23,14 +22,18 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 
 mod capacity;
-pub(crate) use capacity::ConnectionCapacity;
+use capacity::Limit;
 pub use capacity::RealtimeCapacity;
-use capacity::{ByteReservation, ByteWindow};
+pub(crate) use capacity::{Charge, ConnectionCapacity, Growth, Memory, Own, Share};
+#[cfg(all(feature = "websocket", feature = "operations"))]
+pub(crate) use capacity::{OVERSIZE_BYTES, READ_BYTES, SMALL_BYTES};
 
 #[cfg(feature = "sse")]
 pub(crate) mod sse;
 #[cfg(feature = "websocket")]
 pub(crate) mod websocket;
+#[cfg(feature = "websocket")]
+pub(crate) mod wire;
 #[cfg(feature = "sse")]
 pub use sse::SseConnection;
 #[cfg(all(feature = "websocket", feature = "byte-streams"))]
@@ -40,8 +43,9 @@ pub use websocket::{WebSocketCodec, WebSocketConnection};
 
 /// Independent bounds for a registered realtime route.
 ///
-/// The queue bound covers encoded application messages; application-owned values
-/// and operating-system buffers are not a process-memory quota. Origins are exact
+/// Memory is counted as it is used, so a large `max_message_bytes` costs nothing
+/// while messages are small. The bounds cover encoded messages; values the
+/// application owns and operating-system buffers are outside. Origins are exact
 /// allowlisted browser origins. An absent Origin is accepted for native clients.
 #[derive(Clone, Debug)]
 pub struct ConnectionPolicy {
@@ -51,10 +55,13 @@ pub struct ConnectionPolicy {
     pub heartbeat_interval: Duration,
     /// WebSocket Pong acknowledgement timeout; SSE has no acknowledgement channel.
     pub heartbeat_timeout: Duration,
+    /// How long a peer may not take what is sent, and how long a message may
+    /// wait for memory other connections use.
     pub send_timeout: Duration,
     pub queue_capacity: usize,
     pub max_message_bytes: usize,
-    /// Encoded queued/retained bytes shared by both directions of one connection.
+    /// Encoded queued and retained bytes of one connection in both directions,
+    /// without the message it is receiving.
     pub max_buffered_bytes: usize,
     pub allowed_origins: Vec<String>,
 }
@@ -111,10 +118,6 @@ impl ConnectionPolicy {
             || self.max_message_bytes > 16 * 1024 * 1024
             || self.max_buffered_bytes < self.max_message_bytes
             || self.max_buffered_bytes > 64 * 1024 * 1024
-            || self
-                .queue_capacity
-                .checked_mul(self.max_message_bytes)
-                .is_none_or(|bytes| bytes > 64 * 1024 * 1024)
             || invalid_origin
         {
             return Err(AppError::Invalid(
@@ -313,6 +316,7 @@ pub(crate) struct ConnectionMetrics {
 pub(crate) struct ConnectionRuntime {
     policy: Arc<ConnectionPolicy>,
     slots: Arc<Semaphore>,
+    share: Share,
     capacity: Arc<ConnectionCapacity>,
     drain: CancellationToken,
     // An application drain cancels a connection at once unless its driver
@@ -337,6 +341,7 @@ impl ConnectionRuntime {
         route: &str,
     ) -> Result<Self, AppError> {
         Self::with_capacity(
+            Share::queues(&policy),
             policy,
             drain,
             metrics,
@@ -346,6 +351,7 @@ impl ConnectionRuntime {
     }
 
     pub(crate) fn with_capacity(
+        share: Share,
         policy: ConnectionPolicy,
         drain: CancellationToken,
         metrics: Option<&Metrics>,
@@ -369,6 +375,7 @@ impl ConnectionRuntime {
             .map_err(|error| AppError::Invalid(format!("realtime metrics: {error}")))?;
         Ok(Self {
             slots: Arc::new(Semaphore::new(policy.max_connections)),
+            share,
             capacity,
             policy: Arc::new(policy),
             drain,
@@ -443,7 +450,10 @@ impl ConnectionRuntime {
         }
         let permit = match self.slots.clone().try_acquire_owned() {
             Ok(permit) => permit,
-            Err(_) => return Err(reject(observation)),
+            Err(_) => {
+                self.capacity.note(Limit::RouteConnections);
+                return Err(reject(observation));
+            }
         };
         let mut deadline = Instant::now() + self.policy.max_lifetime;
         if let Some(expiry) = principal.as_ref().and_then(PrincipalContext::expires_at) {
@@ -476,14 +486,17 @@ impl ConnectionRuntime {
                 "The connection credential has expired.",
             ));
         }
-        let window = match self.capacity.admit(context.principal(), &self.policy) {
-            Ok(window) => window,
-            Err(_) => return Err(reject(observation)),
+        let memory = match self.capacity.admit(context.principal(), &self.share) {
+            Ok(memory) => memory,
+            Err(limit) => {
+                self.capacity.note(limit);
+                return Err(reject(observation));
+            }
         };
         Ok(ConnectionAdmission {
             lease: Arc::new(ConnectionLease {
                 _permit: permit,
-                window,
+                memory,
                 context: context.clone(),
                 observation: Mutex::new(observation),
                 outcome: Mutex::new(None),
@@ -502,7 +515,7 @@ impl ConnectionRuntime {
 
 struct ConnectionLease {
     _permit: OwnedSemaphorePermit,
-    window: Arc<ByteWindow>,
+    memory: Arc<Memory>,
     context: ConnectionContext,
     observation: Mutex<Option<OperationObservation>>,
     outcome: Mutex<Option<OperationOutcome>>,
@@ -541,6 +554,11 @@ pub(crate) struct ConnectionAdmission {
 }
 
 impl ConnectionAdmission {
+    #[cfg(feature = "websocket")]
+    pub(crate) fn memory(&self) -> &Arc<Memory> {
+        &self.lease.memory
+    }
+
     async fn wait_accepted(&self, task: &CancellationToken) -> Result<(), ConnectionError> {
         tokio::select! {
             biased;
@@ -613,21 +631,11 @@ enum WireData {
     Binary(axum::body::Bytes),
 }
 
-impl WireData {
-    fn len(&self) -> usize {
-        match self {
-            Self::Text(data) => data.len(),
-            #[cfg(all(feature = "websocket", feature = "byte-streams"))]
-            Self::Binary(data) => data.len(),
-        }
-    }
-}
-
 struct Outbound {
     data: WireData,
     event: Option<String>,
     id: Option<String>,
-    _reservation: ByteReservation,
+    charge: Option<Charge>,
 }
 
 #[derive(Clone)]
@@ -674,16 +682,18 @@ impl Activity {
 
 /// Cloneable typed bounded enqueue handle. Success means queued, not delivered.
 ///
-/// Capacity is reserved before serialization. Timeout/full-queue failures cancel
+/// Memory is charged while the value is serialized. Timeout/full-queue failures cancel
 /// the connection, so a slow consumer cannot accumulate framework-owned work.
 pub struct MessageSender<T> {
     sender: mpsc::Sender<Outbound>,
     context: ConnectionContext,
     policy: Arc<ConnectionPolicy>,
     activity: Activity,
-    window: Weak<ByteWindow>,
-    encode: fn(&T, usize) -> Result<WireData, ConnectionError>,
+    memory: Weak<Memory>,
+    encode: fn(&T, &mut Buffer) -> Result<(), ConnectionError>,
+    /// Set when it is known without encoding.
     encoded_size: fn(&T) -> Option<usize>,
+    wire: fn(Vec<u8>) -> Result<WireData, ConnectionError>,
 }
 
 impl<T> Clone for MessageSender<T> {
@@ -693,9 +703,10 @@ impl<T> Clone for MessageSender<T> {
             context: self.context.clone(),
             policy: self.policy.clone(),
             activity: self.activity.clone(),
-            window: self.window.clone(),
+            memory: self.memory.clone(),
             encode: self.encode,
             encoded_size: self.encoded_size,
+            wire: self.wire,
         }
     }
 }
@@ -772,23 +783,47 @@ impl<T: Send> MessageSender<T> {
             .max_message_bytes
             .checked_sub(overhead)
             .ok_or(ConnectionError::MessageTooLarge)?;
-        let reserved_bytes = match (self.encoded_size)(&value) {
-            Some(bytes) if bytes > limit => return Err(ConnectionError::MessageTooLarge),
-            Some(bytes) => bytes + overhead,
-            None => self.policy.max_message_bytes,
+        let memory = self.memory.upgrade().ok_or(ConnectionError::Closed)?;
+        let mut size = (self.encoded_size)(&value);
+        let mut buffer = None;
+        if size.is_none() {
+            let growth = Growth::new(memory.clone(), limit, 0).besides(overhead);
+            let mut growing = Buffer::charged(growth, 0);
+            match (self.encode)(&value, &mut growing) {
+                Ok(()) => buffer = Some(growing),
+                Err(_) if growing.wants_memory() => {
+                    drop(growing);
+                    let mut counting = Buffer::counting(limit);
+                    (self.encode)(&value, &mut counting)?;
+                    size = Some(counting.len());
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        let buffer = match (buffer, size) {
+            (Some(buffer), _) => buffer,
+            (None, Some(size)) if size <= limit => {
+                let charge = self
+                    .reserve_within(deadline, memory.reserve(Own::Ordinary, size + overhead))
+                    .await?;
+                let mut buffer = Buffer::held(size, charge);
+                (self.encode)(&value, &mut buffer)?;
+                buffer
+            }
+            _ => return Err(ConnectionError::MessageTooLarge),
         };
-        let window = self.window.upgrade().ok_or(ConnectionError::Closed)?;
-        let mut reservation = self
-            .reserve_within(deadline, window.reserve(reserved_bytes))
-            .await?;
-        let data = (self.encode)(&value, limit)?;
-        reservation.shrink_to(data.len() + overhead);
+        let (mut bytes, mut charge) = buffer.into_parts();
+        bytes.shrink_to_fit();
+        if let Some(charge) = &mut charge {
+            charge.shrink_to(bytes.len() + overhead);
+        }
+        let data = (self.wire)(bytes)?;
         self.context.check()?;
         permit.send(Outbound {
             data,
             event,
             id,
-            _reservation: reservation,
+            charge,
         });
         self.activity.touch();
         Ok(())
@@ -840,49 +875,28 @@ fn valid_metadata(value: &str, max: usize) -> bool {
     value.len() <= max && !value.chars().any(char::is_control)
 }
 
-fn encode(value: &impl Serialize, limit: usize) -> Result<String, ConnectionError> {
-    struct BoundedWriter {
-        bytes: Vec<u8>,
-        limit: usize,
-        exceeded: bool,
-    }
-    impl Write for BoundedWriter {
-        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-            if bytes.len() > self.limit.saturating_sub(self.bytes.len()) {
-                self.exceeded = true;
-                return Err(io::Error::other("message limit"));
-            }
-            self.bytes.extend_from_slice(bytes);
-            Ok(bytes.len())
-        }
-        fn flush(&mut self) -> io::Result<()> {
-            Ok(())
-        }
-    }
-    let mut writer = BoundedWriter {
-        bytes: Vec::with_capacity(limit.min(4096)),
-        limit,
-        exceeded: false,
-    };
-    if serde_json::to_writer(&mut writer, value).is_err() {
-        return Err(if writer.exceeded {
+fn encode_json<T: Serialize>(value: &T, buffer: &mut Buffer) -> Result<(), ConnectionError> {
+    serde_json::to_writer(buffer, value).map_err(|error| {
+        if error.is_io() {
             ConnectionError::MessageTooLarge
         } else {
             ConnectionError::Serialization
-        });
-    }
-    String::from_utf8(writer.bytes).map_err(|_| ConnectionError::Serialization)
+        }
+    })
 }
 
-fn encode_json<T: Serialize>(value: &T, limit: usize) -> Result<WireData, ConnectionError> {
-    encode(value, limit).map(WireData::Text)
+fn text(bytes: Vec<u8>) -> Result<WireData, ConnectionError> {
+    String::from_utf8(bytes)
+        .map(WireData::Text)
+        .map_err(|_| ConnectionError::Serialization)
 }
 
-fn capacity_error() -> ApiError {
+/// The application is closing and starts nothing new.
+fn closing_error() -> ApiError {
     ApiError::new(
         StatusCode::SERVICE_UNAVAILABLE,
-        "realtime_task_capacity",
-        "Connection task capacity is unavailable.",
+        "realtime_closing",
+        "The server is closing.",
     )
 }
 
@@ -892,12 +906,18 @@ mod tests {
 
     #[test]
     fn encoding_is_bounded_during_serialization_and_preserves_json() {
-        assert_eq!(encode(&"hello", 7).unwrap(), "\"hello\"");
-        assert_eq!(encode(&"hello", 6), Err(ConnectionError::MessageTooLarge));
-        assert_eq!(
-            encode(&vec![0_u8; 1024], 32),
-            Err(ConnectionError::MessageTooLarge)
-        );
+        let mut buffer = Buffer::bounded(7);
+        encode_json(&"hello", &mut buffer).unwrap();
+        assert_eq!(buffer.into_bytes(), b"\"hello\"");
+        for mut buffer in [Buffer::bounded(6), Buffer::counting(6)] {
+            assert_eq!(
+                encode_json(&"hello", &mut buffer),
+                Err(ConnectionError::MessageTooLarge)
+            );
+        }
+        let mut counted = Buffer::counting(32);
+        encode_json(&vec![0_u8; 4], &mut counted).unwrap();
+        assert_eq!(counted.len(), "[0,0,0,0]".len());
     }
 
     #[test]
@@ -1022,9 +1042,10 @@ mod tests {
             context: admission.context.clone(),
             policy: admission.policy.clone(),
             activity: Activity::new(admission.context.deadline, admission.policy.idle_timeout),
-            window: Arc::downgrade(&admission.lease.window),
+            memory: Arc::downgrade(&admission.lease.memory),
             encode: encode_json::<u8>,
             encoded_size: |_| None,
+            wire: text,
         };
         (admission, sender, receiver)
     }
@@ -1034,8 +1055,8 @@ mod tests {
         let (admission, sender, mut receiver) = test_sender();
         let held = admission
             .lease
-            .window
-            .reserve(admission.policy.max_buffered_bytes)
+            .memory
+            .reserve(Own::Ordinary, admission.policy.max_buffered_bytes)
             .await
             .unwrap();
         let mut pending = std::pin::pin!(sender.send(1));
@@ -1054,8 +1075,8 @@ mod tests {
         let slot = sender.sender.reserve().await.unwrap();
         let _held = admission
             .lease
-            .window
-            .reserve(admission.policy.max_buffered_bytes)
+            .memory
+            .reserve(Own::Ordinary, admission.policy.max_buffered_bytes)
             .await
             .unwrap();
         let mut pending = std::pin::pin!(sender.send(1));

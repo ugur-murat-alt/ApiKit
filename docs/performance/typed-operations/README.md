@@ -82,6 +82,32 @@ In `check` and a debug build nearly all of the extra time belongs to the
 schemas. In a release build the layer itself is the larger part: every function
 gets its own decoding, input check and future behind one erased interface.
 
+## Connections of a default server
+
+[connections](../../../examples/auction/examples/connections.rs) opens
+WebSockets to the unchanged auction example until one is refused. "Before" is
+commit `f926691`, where each connection reserved its whole window at the
+handshake. Three alternating runs each; the figures are the median. Load average
+5.87 before the first run.
+
+| | Before | Now |
+|-|-|-|
+| Accepted connections | 31 | 128 |
+| Refused by | bytes per tenant | connections of the route |
+| Resident memory per idle connection | 38 KiB | 31 KiB |
+| Resident memory per connection after a message of 15 KB on each | 69 KiB | 57 KiB |
+
+Counting memory as it is used costs a call nothing measurable. Server CPU per
+call, old and new build beside each other, twelve rounds of two seconds, load
+average 8.75 before and 12.87 after:
+
+| | Before | Now | Change |
+|-|-|-|-|
+| 16 calls in flight | 7.61 us | 7.34 us | -1.8% [-10.5, +4.9] |
+| One call at a time | 22.92 us | 22.78 us | -1.8% [-14.4, +8.8] |
+
+The machine was busy, so a difference of a few percent would not be visible.
+
 ## Limits of this evidence
 
 - One machine and short messages. No TLS, proxy, slow clients or long run.

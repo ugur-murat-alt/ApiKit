@@ -5,6 +5,8 @@ extern crate self as apikit_rs;
 
 mod app;
 pub mod auth;
+#[cfg(any(feature = "operations", feature = "websocket", feature = "sse"))]
+mod buffer;
 #[cfg(feature = "byte-streams")]
 pub mod byte_streams;
 mod composition;

@@ -86,8 +86,6 @@ pub use input::{OperationInput, RawJson};
 pub use live::{Follow, Followed, Following, LiveReply, Received, Restart};
 #[cfg(not(feature = "websocket"))]
 use output::Frame;
-#[cfg(feature = "websocket")]
-use output::LargeReplies;
 pub use output::Output;
 #[cfg(feature = "live")]
 pub(crate) use sse::handler as sse_handler;
@@ -1205,7 +1203,7 @@ impl OperationsHandle {
                 |output| {
                     let mut frame = Frame::unbounded();
                     frame.output(&output)?;
-                    Ok(frame.into_parts().0)
+                    Ok(frame.into_bytes())
                 },
             )
             .await?;

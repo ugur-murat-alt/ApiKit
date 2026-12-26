@@ -160,6 +160,27 @@ impl AppTasks {
             .spawn_named(name, job)
     }
 
+    /// Admission already bounds the connections; background work keeps its own
+    /// capacity.
+    #[cfg(any(feature = "websocket", feature = "sse"))]
+    pub(crate) fn spawn_connection<F, Fut>(
+        &self,
+        name: &'static str,
+        job: F,
+    ) -> Result<TaskId, SpawnError>
+    where
+        F: FnOnce(CancellationToken) -> Fut,
+        Fut: Future<Output = Result<(), TaskFailure>> + Send + 'static,
+    {
+        self.inner
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .supervisor
+            .as_mut()
+            .ok_or(SpawnError::Closed)?
+            .spawn_admitted(name, job)
+    }
+
     pub fn spawn_until<F, Fut>(
         &self,
         name: impl Into<String>,
@@ -442,6 +463,17 @@ struct ConnectionRegistration {
     outgoing_type: &'static str,
     #[cfg(all(feature = "websocket", feature = "operations"))]
     operations: Option<Arc<crate::operations::OperationSocket>>,
+}
+
+#[cfg(any(feature = "websocket", feature = "sse"))]
+impl ConnectionRegistration {
+    fn share(&self) -> crate::realtime::Share {
+        #[cfg(all(feature = "websocket", feature = "operations"))]
+        if let Some(socket) = &self.operations {
+            return socket.share();
+        }
+        crate::realtime::Share::queues(&self.policy)
+    }
 }
 
 /// Connection metadata from the same canonical route registry as HTTP endpoints.
@@ -1018,7 +1050,7 @@ impl Api {
                             axum::Extension(admission): axum::Extension<
             crate::realtime::ConnectionAdmission,
         >,
-                            upgrade: axum::extract::ws::WebSocketUpgrade| {
+                            upgrade: crate::realtime::wire::Handshake| {
             let socket = serve.clone();
             async move { crate::operations::socket::upgrade(upgrade, state, admission, socket) }
         };
@@ -1434,7 +1466,7 @@ impl Api {
                             axum::Extension(admission): axum::Extension<
             crate::realtime::ConnectionAdmission,
         >,
-                            upgrade: axum::extract::ws::WebSocketUpgrade| {
+                            upgrade: crate::realtime::wire::Handshake| {
             let callback = callback.clone();
             async move {
                 crate::realtime::websocket::upgrade::<I, O, F, Fut>(
@@ -1548,7 +1580,7 @@ impl Api {
                             axum::Extension(admission): axum::Extension<
             crate::realtime::ConnectionAdmission,
         >,
-                            upgrade: axum::extract::ws::WebSocketUpgrade| {
+                            upgrade: crate::realtime::wire::Handshake| {
             let callback = callback.clone();
             async move {
                 crate::realtime::websocket::upgrade_binary(upgrade, state, admission, callback)
@@ -2350,7 +2382,8 @@ impl Api {
             #[cfg(any(feature = "websocket", feature = "sse"))]
             if let Some(connection) = &route.connection {
                 connection.policy.check()?;
-                self.realtime_capacity.check_policy(&connection.policy)?;
+                self.realtime_capacity
+                    .check_policy(&connection.policy, &connection.share())?;
                 #[cfg(all(feature = "websocket", feature = "operations"))]
                 if let Some(socket) = &connection.operations {
                     socket.check()?;
@@ -2703,6 +2736,12 @@ impl Api {
             .any(|route| route.connection.is_some())
             .then(|| crate::realtime::ConnectionCapacity::new(self.realtime_capacity).map(Arc::new))
             .transpose()?;
+        #[cfg(any(feature = "websocket", feature = "sse"))]
+        if let (Some(capacity), Some(metrics)) = (&realtime_capacity, &self.metrics) {
+            capacity
+                .observe(metrics)
+                .map_err(|error| AppError::Invalid(format!("realtime metrics: {error}")))?;
+        }
         let mut prepared = Vec::with_capacity(self.routes.len());
         #[cfg(feature = "byte-streams")]
         let byte_capacity = self
@@ -2787,6 +2826,7 @@ impl Api {
                     .as_ref()
                     .map(|connection| {
                         crate::realtime::ConnectionRuntime::with_capacity(
+                            connection.share(),
                             connection.policy.clone(),
                             control.connection_drain.clone(),
                             self.metrics.as_ref(),

@@ -1,21 +1,12 @@
-use super::*;
+use super::{
+    wire::{pace_deadline, CloseFrame, Handshake, Message, Received, Wire, WireLimits},
+    *,
+};
 use crate::AppState;
-use axum::{
-    extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade},
-    response::{IntoResponse, Response},
-};
-use futures_util::{
-    task::{waker_ref, ArcWake, AtomicWaker},
-    SinkExt, Stream,
-};
+use axum::response::{IntoResponse, Response};
+use futures_util::SinkExt;
 use serde::de::DeserializeOwned;
-use std::future::Future;
-use std::{
-    pin::Pin,
-    sync::atomic::{AtomicBool, Ordering},
-    task::{Context, Poll},
-};
-use tokio::sync::oneshot;
+use std::{future::Future, task::Poll};
 use tracing::Instrument;
 
 /// Declared application-message encoding. Native control frames remain native.
@@ -56,32 +47,33 @@ impl WebSocketCodec {
 
 struct Incoming<T> {
     value: T,
-    reservation: ByteReservation,
+    charge: Charge,
 }
 
 struct Codec<I, O> {
     kind: WebSocketCodec,
     expose: fn(Incoming<I>) -> I,
-    decode: fn(Message, ByteReservation) -> Result<Incoming<I>, ConnectionError>,
-    encode: fn(&O, usize) -> Result<WireData, ConnectionError>,
+    decode: fn(Message, Charge) -> Result<Incoming<I>, ConnectionError>,
+    encode: fn(&O, &mut Buffer) -> Result<(), ConnectionError>,
     encoded_size: fn(&O) -> Option<usize>,
+    wire: fn(Vec<u8>) -> Result<WireData, ConnectionError>,
 }
 
 fn decode_json<I: DeserializeOwned>(
     message: Message,
-    reservation: ByteReservation,
+    charge: Charge,
 ) -> Result<Incoming<I>, ConnectionError> {
     let Message::Text(text) = message else {
         return Err(ConnectionError::InvalidMessage);
     };
     let value = serde_json::from_str(text.as_str()).map_err(|_| ConnectionError::InvalidMessage)?;
-    Ok(Incoming { value, reservation })
+    Ok(Incoming { value, charge })
 }
 
 #[cfg(feature = "byte-streams")]
 fn decode_binary(
     message: Message,
-    reservation: ByteReservation,
+    charge: Charge,
 ) -> Result<Incoming<axum::body::Bytes>, ConnectionError> {
     let Message::Binary(bytes) = message else {
         return Err(ConnectionError::InvalidMessage);
@@ -90,18 +82,15 @@ fn decode_binary(
         // Compact the untrusted native backing allocation once. Keep
         // ownership separate until a caller actually requests cloneable Bytes.
         value: axum::body::Bytes::copy_from_slice(&bytes),
-        reservation,
+        charge,
     })
 }
 
 #[cfg(feature = "byte-streams")]
-fn encode_binary(bytes: &axum::body::Bytes, limit: usize) -> Result<WireData, ConnectionError> {
-    if bytes.len() > limit {
-        return Err(ConnectionError::MessageTooLarge);
-    }
+fn encode_binary(bytes: &axum::body::Bytes, buffer: &mut Buffer) -> Result<(), ConnectionError> {
     // A copied, right-sized backing buffer avoids retaining an unaccounted
     // allocation via a short application-provided Bytes slice.
-    Ok(WireData::Binary(axum::body::Bytes::copy_from_slice(bytes)))
+    std::io::Write::write_all(buffer, bytes).map_err(|_| ConnectionError::MessageTooLarge)
 }
 
 /// Typed JSON messages over an owned native Axum WebSocket.
@@ -147,7 +136,7 @@ impl BinaryMessage<'_> {
             data: WireData::Binary(self.message.value),
             event: None,
             id: None,
-            _reservation: self.message.reservation,
+            charge: Some(self.message.charge),
         });
         self.sender.activity.touch();
         Ok(())
@@ -206,7 +195,7 @@ impl<I: Send, O: Send> WebSocketConnection<I, O> {
 }
 
 pub(crate) fn upgrade<I, O, F, Fut>(
-    upgrade: WebSocketUpgrade,
+    upgrade: Handshake,
     state: AppState,
     admission: ConnectionAdmission,
     handler: F,
@@ -225,19 +214,20 @@ where
         Codec {
             kind: WebSocketCodec::Json,
             decode: decode_json::<I>,
-            expose: |Incoming { value, reservation }| {
-                drop(reservation);
+            expose: |Incoming { value, charge }| {
+                drop(charge);
                 value
             },
             encode: encode_json::<O>,
             encoded_size: |_| None,
+            wire: text,
         },
     )
 }
 
 #[cfg(feature = "byte-streams")]
 pub(crate) fn upgrade_binary<F, Fut>(
-    upgrade: WebSocketUpgrade,
+    upgrade: Handshake,
     state: AppState,
     admission: ConnectionAdmission,
     handler: F,
@@ -254,15 +244,16 @@ where
         Codec {
             kind: WebSocketCodec::OpaqueBinary,
             decode: decode_binary,
-            expose: |message| capacity::retained_bytes(message.value, message.reservation),
+            expose: |message| capacity::retained_bytes(message.value, message.charge),
             encode: encode_binary,
             encoded_size: |bytes| Some(bytes.len()),
+            wire: |bytes| Ok(WireData::Binary(bytes.into())),
         },
     )
 }
 
 fn upgrade_codec<I, O, F, Fut>(
-    upgrade: WebSocketUpgrade,
+    upgrade: Handshake,
     state: AppState,
     admission: ConnectionAdmission,
     handler: F,
@@ -277,7 +268,7 @@ where
     let limits = WireLimits {
         incoming: admission.policy.max_message_bytes,
         write_buffer: 0,
-        outgoing: admission.policy.max_message_bytes,
+        patience: admission.policy.send_timeout,
     };
     supervise(
         upgrade,
@@ -290,30 +281,22 @@ where
     )
 }
 
-/// Native buffer bounds of one upgraded socket.
-pub(crate) struct WireLimits {
-    pub incoming: usize,
-    pub write_buffer: usize,
-    pub outgoing: usize,
-}
-
 /// Hand the upgraded socket to `drive` inside one supervised task. The task owns
 /// the admission, the pending handoff and the terminal outcome of every kind of
 /// WebSocket route.
 pub(crate) fn supervise<F, Fut>(
-    upgrade: WebSocketUpgrade,
+    upgrade: Handshake,
     state: AppState,
     admission: ConnectionAdmission,
     limits: WireLimits,
     drive: F,
 ) -> Response
 where
-    F: FnOnce(WebSocket, AppState, ConnectionAdmission, CancellationToken) -> Fut + Send + 'static,
+    F: FnOnce(Wire, AppState, ConnectionAdmission, CancellationToken) -> Fut + Send + 'static,
     Fut: Future<Output = Result<(), ConnectionError>> + Send + 'static,
 {
     let marker = Connected::new(&admission);
-    let failed = admission.context.cancellation.clone();
-    let (sender, receiver) = oneshot::channel::<WebSocket>();
+    let (mut response, pending) = upgrade.accept(limits, admission.memory().clone());
     let tasks = state.tasks().clone();
     let span = tracing::info_span!(
         "api_connection",
@@ -322,7 +305,7 @@ where
         request_id = %admission.context.request_id(),
         trace_id = %admission.context.trace.trace_id(),
     );
-    let spawned = tasks.spawn_named("realtime.websocket", move |task| {
+    let spawned = tasks.spawn_connection("realtime.websocket", move |task| {
         let cancel_on_drop = admission.context.cancellation.clone().drop_guard();
         async move {
             let _cancel_on_drop = cancel_on_drop;
@@ -338,7 +321,7 @@ where
                     biased;
                     _ = admission.context.cancellation.cancelled() => return Err(admission.context.cancellation_error()),
                     _ = task.cancelled() => return Err(ConnectionError::Cancelled),
-                    socket = receiver => socket.map_err(|_| ConnectionError::Closed)?,
+                    socket = pending.connect() => socket?,
                     _ = tokio::time::sleep_until(upgrade_deadline) => return Err(ConnectionError::Expired),
                 };
                 drive(socket, state, admission.clone(), task).await
@@ -353,20 +336,8 @@ where
         .instrument(span)
     });
     if spawned.is_err() {
-        return capacity_error().into_response();
+        return closing_error().into_response();
     }
-    let mut response = upgrade
-        .read_buffer_size(limits.incoming.min(16 * 1024))
-        .write_buffer_size(limits.write_buffer)
-        .max_write_buffer_size(limits.write_buffer + limits.outgoing + 1024)
-        .max_message_size(limits.incoming)
-        .max_frame_size(limits.incoming.max(125))
-        .on_failed_upgrade(move |_| failed.cancel())
-        .on_upgrade(move |socket| async move {
-            // The supervisor already owns the bounded pending handoff. Axum's
-            // callback only transfers the native socket and returns immediately.
-            let _ = sender.send(socket);
-        });
     response.extensions_mut().insert(marker);
     response.headers_mut().insert(
         header::CACHE_CONTROL,
@@ -375,44 +346,8 @@ where
     response
 }
 
-// A pending socket read needs another poll only when its own waker fires.
-// Queue and timer activity otherwise re-enters the native frame decoder
-// and clears a read buffer even when no new network input has arrived.
-#[derive(Default)]
-pub(crate) struct ReadInterest {
-    waiting: AtomicBool,
-    parent: AtomicWaker,
-}
-
-impl ArcWake for ReadInterest {
-    fn wake_by_ref(this: &Arc<Self>) {
-        this.waiting.store(false, Ordering::Release);
-        this.parent.wake();
-    }
-}
-
-impl ReadInterest {
-    pub(crate) fn poll<S: Stream + Unpin>(
-        self: &Arc<Self>,
-        stream: &mut S,
-        cx: &mut Context<'_>,
-    ) -> Poll<Option<S::Item>> {
-        self.parent.register(cx.waker());
-        if self.waiting.swap(true, Ordering::AcqRel) {
-            return Poll::Pending;
-        }
-        let waker = waker_ref(self);
-        let result = Pin::new(stream).poll_next(&mut Context::from_waker(&waker));
-        if result.is_ready() {
-            // The next frame might already be buffered in the codec.
-            self.waiting.store(false, Ordering::Release);
-        }
-        result
-    }
-}
-
 async fn run<I, O, F, Fut>(
-    mut socket: WebSocket,
+    mut socket: Wire,
     state: AppState,
     admission: &ConnectionAdmission,
     task: &CancellationToken,
@@ -439,9 +374,10 @@ where
             context: admission.context.clone(),
             policy: admission.policy.clone(),
             activity: activity.clone(),
-            window: Arc::downgrade(&admission.lease.window),
+            memory: Arc::downgrade(admission.memory()),
             encode: codec.encode,
             encoded_size: codec.encoded_size,
+            wire: codec.wire,
         },
         context: admission.context.clone(),
     };
@@ -455,11 +391,10 @@ where
     let mut sequence = 0_u64;
     let mut pending_pong: Option<(u64, Instant)> = None;
     let mut peer_closed = false;
-    let read = Arc::new(ReadInterest::default());
     enum SocketEvent {
         Application(Result<(), ConnectionError>),
         Outbound(Option<Outbound>),
-        Incoming(Option<Result<Message, axum::Error>>),
+        Incoming(Option<Result<Received, ConnectionError>>),
         Heartbeat,
     }
     let drive = async {
@@ -481,15 +416,26 @@ where
                 _ = async { tokio::time::sleep_until(drain_deadline.expect("draining")).await }, if drain_deadline.is_some() => {
                     return Err(ConnectionError::Backpressure);
                 },
-                _ = &mut idle => return Err(ConnectionError::IdleTimeout),
+                _ = &mut idle => {
+                    if !socket.is_receiving() {
+                        return Err(ConnectionError::IdleTimeout);
+                    }
+                    activity.touch();
+                    idle.set(activity.idle());
+                    continue;
+                },
                 _ = async { tokio::time::sleep_until(pending_pong.expect("awaiting pong").1).await }, if pending_pong.is_some() => {
-                    return Err(ConnectionError::HeartbeatTimeout);
+                    if !socket.is_receiving() {
+                        return Err(ConnectionError::HeartbeatTimeout);
+                    }
+                    pending_pong = pending_pong.map(|(nonce, _)| (nonce, Instant::now() + admission.policy.heartbeat_timeout));
+                    continue;
                 },
                 event = async {
                     tokio::select! {
                         result = async { application.as_mut().expect("enabled application").as_mut().await }, if application.is_some() => SocketEvent::Application(result),
                         outbound = outgoing.recv() => SocketEvent::Outbound(outbound),
-                        incoming = std::future::poll_fn(|cx| read.poll(&mut socket, cx)) => SocketEvent::Incoming(incoming),
+                        incoming = std::future::poll_fn(|cx| socket.poll_message(cx)) => SocketEvent::Incoming(incoming),
                         _ = heartbeat.tick(), if pending_pong.is_none() => SocketEvent::Heartbeat,
                     }
                 } => event,
@@ -515,7 +461,8 @@ where
                         #[cfg(feature = "byte-streams")]
                         WireData::Binary(bytes) => Message::Binary(bytes),
                     };
-                    let result = write(&mut socket, message, admission, task).await;
+                    let result =
+                        write_charged(&mut socket, message, outbound.charge, admission, task).await;
                     if let Some(observation) = observation {
                         observation.finish(
                             result.map_or_else(ConnectionError::outcome, |_| {
@@ -530,7 +477,8 @@ where
                     let Some(message) = message else {
                         return Ok(());
                     };
-                    match message.map_err(|_| ConnectionError::Protocol)? {
+                    let Received { message, charge } = message?;
+                    match message {
                         message @ (Message::Text(_) | Message::Binary(_)) => {
                             if !codec.kind.accepts(&message) {
                                 return Err(ConnectionError::InvalidMessage);
@@ -547,14 +495,15 @@ where
                                 Message::Binary(bytes) => bytes.len(),
                                 _ => unreachable!("application message"),
                             };
-                            let decoded =
-                                if bytes > admission.policy.max_message_bytes {
-                                    Err(ConnectionError::MessageTooLarge)
-                                } else {
-                                    admission.lease.window.try_reserve(bytes).and_then(
-                                        |reservation| (codec.decode)(message, reservation),
-                                    )
-                                };
+                            let decoded = if bytes > admission.policy.max_message_bytes {
+                                Err(ConnectionError::MessageTooLarge)
+                            } else {
+                                match reserve_queued(bytes, admission, task).await {
+                                    Ok(charge) => (codec.decode)(message, charge),
+                                    Err(error) => Err(error),
+                                }
+                            };
+                            drop(charge);
                             let accepted = decoded.and_then(|decoded| {
                                 incoming.try_send(decoded).map_err(|error| match error {
                                     mpsc::error::TrySendError::Full(_) => {
@@ -589,6 +538,7 @@ where
                             peer_closed = true;
                             return Ok(());
                         }
+                        Message::Frame(_) => {}
                     }
                 }
                 SocketEvent::Heartbeat => {
@@ -640,19 +590,78 @@ where
 }
 
 async fn write(
-    socket: &mut WebSocket,
+    socket: &mut Wire,
     message: Message,
     admission: &ConnectionAdmission,
     task: &CancellationToken,
 ) -> Result<(), ConnectionError> {
-    io_budget(socket.send(message), admission, task).await
+    write_charged(socket, message, None, admission, task).await
 }
 
-async fn io_budget(
-    operation: impl Future<Output = Result<(), axum::Error>>,
+/// A message longer than one frame has the send timeout for every piece, and
+/// for the whole of it the time of the slowest accepted pace.
+async fn write_charged(
+    socket: &mut Wire,
+    message: Message,
+    charge: Option<Charge>,
     admission: &ConnectionAdmission,
     task: &CancellationToken,
 ) -> Result<(), ConnectionError> {
+    let send_timeout = admission.policy.send_timeout;
+    let bytes = message.len() as u64;
+    let since = Instant::now();
+    io_budget(
+        std::future::poll_fn(|cx| socket.poll_ready_unpin(cx)),
+        admission,
+        task,
+    )
+    .await?;
+    socket.start_charged(message, charge)?;
+    let mut sent = socket.fragments;
+    loop {
+        // Moves on whenever a piece has left; the last call ends with the flush.
+        let progress = std::future::poll_fn(|cx| {
+            let flushed = socket.poll_flush_unpin(cx);
+            if flushed.is_pending() && socket.fragments != sent {
+                sent = socket.fragments;
+                return Poll::Ready(Ok(false));
+            }
+            flushed.map_ok(|()| true)
+        });
+        if io_budget(progress, admission, task).await? {
+            return Ok(());
+        }
+        if Instant::now() >= pace_deadline(since, bytes, send_timeout) {
+            admission.context.fail(ConnectionError::Backpressure);
+            return Err(ConnectionError::Backpressure);
+        }
+    }
+}
+
+/// The connection's own limit is met by closing it; memory that others use is
+/// waited for.
+async fn reserve_queued(
+    bytes: usize,
+    admission: &ConnectionAdmission,
+    task: &CancellationToken,
+) -> Result<Charge, ConnectionError> {
+    let mut charge = admission.memory().claim(Own::Ordinary, bytes)?;
+    if charge.take_shared(bytes).is_err() {
+        io_budget(charge.wait_shared(bytes), admission, task)
+            .await
+            .map_err(|error| match error {
+                ConnectionError::Backpressure => ConnectionError::Capacity,
+                error => error,
+            })?;
+    }
+    Ok(charge)
+}
+
+async fn io_budget<T>(
+    operation: impl Future<Output = Result<T, ConnectionError>>,
+    admission: &ConnectionAdmission,
+    task: &CancellationToken,
+) -> Result<T, ConnectionError> {
     admission.context.check()?;
     let deadline = admission
         .context
@@ -665,8 +674,8 @@ async fn io_budget(
     // A ready write never parks. Register cancellation and timeouts only
     // for a pending operation, using the original absolute deadline.
     if let Poll::Ready(result) = futures_util::poll!(operation.as_mut()) {
-        result.map_err(|_| ConnectionError::Closed)?;
-        return admission.context.check();
+        let value = result?;
+        return admission.context.check().map(|()| value);
     }
     tokio::select! {
         biased;
@@ -674,8 +683,8 @@ async fn io_budget(
         _ = task.cancelled() => Err(ConnectionError::Cancelled),
         result = tokio::time::timeout_at(deadline, operation) => {
             match result {
-                Ok(Ok(())) => admission.context.check(),
-                Ok(Err(_)) => Err(ConnectionError::Closed),
+                Ok(Ok(value)) => admission.context.check().map(|()| value),
+                Ok(Err(error)) => Err(error),
                 Err(_) => {
                     let error = if Instant::now() >= admission.context.deadline {
                         ConnectionError::Expired
@@ -694,12 +703,13 @@ async fn io_budget(
 }
 
 pub(crate) async fn close_socket(
-    socket: &mut WebSocket,
+    socket: &mut Wire,
     error: Option<ConnectionError>,
     peer_closed: bool,
     timeout: Duration,
 ) {
     let deadline = Instant::now() + timeout.min(Duration::from_secs(1));
+    socket.close();
     let close = async {
         if peer_closed {
             // Reading Close queues the native reply. Flush it before dropping IO.
@@ -711,21 +721,21 @@ pub(crate) async fn close_socket(
             Some(ConnectionError::Cancelled) => 1001,
             Some(ConnectionError::MessageTooLarge) => 1009,
             Some(ConnectionError::InvalidMessage) => 1007,
-            Some(ConnectionError::Backpressure) => 1013,
+            Some(ConnectionError::Backpressure | ConnectionError::Capacity) => 1013,
             Some(ConnectionError::Application | ConnectionError::Serialization) => 1011,
             _ => 1008,
         };
         let reason = error.map_or("realtime_complete", ConnectionError::code);
         if socket
             .send(Message::Close(Some(CloseFrame {
-                code,
+                code: code.into(),
                 reason: reason.into(),
             })))
             .await
             .is_ok()
         {
-            while let Some(Ok(message)) = socket.recv().await {
-                if matches!(message, Message::Close(_)) {
+            while let Some(Ok(received)) = socket.receive().await {
+                if matches!(received.message, Message::Close(_)) {
                     break;
                 }
             }
@@ -761,58 +771,13 @@ mod tests {
         .unwrap()
     }
 
-    #[test]
-    fn pending_read_sleeps_through_unrelated_wakes_and_drains_buffered_frames() {
-        use std::cell::Cell;
-        use std::task::Waker;
-
-        let calls = Cell::new(0);
-        let wake = Cell::new(None);
-        let mut source = futures_util::stream::poll_fn(|cx| {
-            calls.set(calls.get() + 1);
-            match calls.get() {
-                1 => {
-                    wake.set(Some(cx.waker().clone()));
-                    Poll::Pending
-                }
-                2 | 3 => Poll::Ready(Some(calls.get())),
-                _ => Poll::Ready(None),
-            }
-        });
-        let read = Arc::new(ReadInterest::default());
-        let mut cx = Context::from_waker(Waker::noop());
-        assert!(read.poll(&mut source, &mut cx).is_pending());
-        assert!(read.poll(&mut source, &mut cx).is_pending());
-        assert_eq!(calls.get(), 1);
-        wake.take().unwrap().wake();
-        assert_eq!(read.poll(&mut source, &mut cx), Poll::Ready(Some(2)));
-        assert_eq!(read.poll(&mut source, &mut cx), Poll::Ready(Some(3)));
-        assert_eq!(read.poll(&mut source, &mut cx), Poll::Ready(None));
-    }
-
-    #[test]
-    fn read_waking_inside_pending_poll_is_not_lost() {
-        let mut first = true;
-        let mut source = futures_util::stream::poll_fn(|cx| {
-            if std::mem::take(&mut first) {
-                cx.waker().wake_by_ref();
-                Poll::Pending
-            } else {
-                Poll::Ready(Some(7))
-            }
-        });
-        let read = Arc::new(ReadInterest::default());
-        let mut cx = Context::from_waker(std::task::Waker::noop());
-        assert!(read.poll(&mut source, &mut cx).is_pending());
-        assert_eq!(read.poll(&mut source, &mut cx), Poll::Ready(Some(7)));
-    }
-
     #[tokio::test]
     async fn cancelled_task_does_not_poll_ready_wire_write() {
         let admission = admission(Duration::from_secs(1), Duration::from_secs(2));
         let task = CancellationToken::new();
         task.cancel();
         let write = async { panic!("a cancelled task must not start a write") };
+        let write: std::pin::Pin<Box<dyn Future<Output = Result<(), _>>>> = Box::pin(write);
         assert_eq!(
             io_budget(write, &admission, &task).await,
             Err(ConnectionError::Cancelled)
@@ -842,7 +807,12 @@ mod tests {
     async fn native_io_send_timeout_retains_backpressure_for_escaped_context() {
         let admission = admission(Duration::from_millis(10), Duration::from_secs(1));
         let escaped = admission.context.clone();
-        let result = io_budget(pending(), &admission, &CancellationToken::new()).await;
+        let result = io_budget(
+            pending::<Result<(), _>>(),
+            &admission,
+            &CancellationToken::new(),
+        )
+        .await;
         assert_eq!(result, Err(ConnectionError::Backpressure));
         admission.context.cancel();
         assert_eq!(escaped.check(), Err(ConnectionError::Backpressure));
@@ -852,7 +822,12 @@ mod tests {
     async fn native_io_connection_deadline_retains_expiry_instead_of_backpressure() {
         let admission = admission(Duration::from_secs(1), Duration::from_millis(10));
         let escaped = admission.context.clone();
-        let result = io_budget(pending(), &admission, &CancellationToken::new()).await;
+        let result = io_budget(
+            pending::<Result<(), _>>(),
+            &admission,
+            &CancellationToken::new(),
+        )
+        .await;
         assert_eq!(result, Err(ConnectionError::Expired));
         admission.context.cancel();
         assert_eq!(escaped.check(), Err(ConnectionError::Expired));
@@ -871,7 +846,7 @@ mod tests {
         });
         let operation = async move {
             entered.notify_one();
-            pending().await
+            pending::<Result<(), _>>().await
         };
         let result = io_budget(operation, &admission, &CancellationToken::new()).await;
         cancel.await.unwrap();

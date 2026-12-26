@@ -93,10 +93,9 @@ allocations remain application responsibilities; these quotas are not hard
 process-RSS limits or zero-copy claims. Native socket buffers, allocator
 retention, metadata and OS mappings are measured separately.
 
-For WebSocket, admission reserves the full connection window:
-`max_buffered_bytes + 2 * max_message_bytes + 17 KiB`, including the native
-working/control allowance. Existing item queues and the byte budget apply
-together. Binary messages retain reservations through received `Bytes` clones
+For WebSocket, admission reserves a small base for the native buffers, and every
+message is charged while it is held. Existing item queues and the byte budget
+apply together. Binary messages retain their charge through received `Bytes` clones
 and slices. See [the realtime contract](REALTIME.md) for exact default limits,
 codec rejection and terminal outcomes.
 

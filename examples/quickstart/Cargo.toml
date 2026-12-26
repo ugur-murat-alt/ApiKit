@@ -33,7 +33,7 @@ uuid.workspace = true
 tower.workspace = true
 
 [features]
-byte-streams = ["apikit/byte-streams", "apikit/websocket", "apikit/auth-api-key", "apikit-cli/byte-streams", "apikit-cli/websocket", "dep:axum", "dep:futures-util", "dep:hyper", "dep:hyper-util", "dep:http-body-util", "dep:tokio-tungstenite", "dep:sha2"]
+byte-streams = ["apikit/byte-streams", "apikit/websocket", "apikit/auth-api-key", "apikit-cli/byte-streams", "apikit-cli/websocket", "dep:axum", "axum/ws", "dep:futures-util", "dep:hyper", "dep:hyper-util", "dep:http-body-util", "dep:tokio-tungstenite", "dep:sha2"]
 realtime = ["apikit/websocket", "apikit/sse", "apikit/auth-api-key", "apikit-cli/websocket", "apikit-cli/sse"]
 jobs = ["apikit/jobs", "apikit-cli/jobs"]
 outbox-postgres = ["apikit/outbox-postgres", "apikit-cli/outbox-postgres"]

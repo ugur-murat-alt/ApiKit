@@ -94,10 +94,10 @@ pub(crate) struct Event {
     data: Range<usize>,
     key: Option<Arc<str>>,
     #[cfg(feature = "websocket")]
-    frame: OnceLock<axum::extract::ws::Utf8Bytes>,
+    frame: OnceLock<crate::realtime::wire::Utf8Bytes>,
     /// The form of the first other message format that asked, and its owner.
     #[cfg(feature = "websocket")]
-    custom: OnceLock<(usize, axum::extract::ws::Utf8Bytes)>,
+    custom: OnceLock<(usize, crate::realtime::wire::Utf8Bytes)>,
     extra: AtomicUsize,
 }
 
@@ -160,7 +160,7 @@ impl Event {
 
     /// The JSON object, sharing the one buffer.
     #[cfg(feature = "websocket")]
-    pub(crate) fn frame(&self) -> axum::extract::ws::Utf8Bytes {
+    pub(crate) fn frame(&self) -> crate::realtime::wire::Utf8Bytes {
         self.frame
             .get_or_init(|| {
                 let object = self.text.slice(self.message..self.text.len() - 2);
@@ -985,8 +985,8 @@ impl Subscription {
         &self,
         event: &Arc<Event>,
         owner: usize,
-        write: impl Fn() -> Result<axum::extract::ws::Utf8Bytes, X>,
-    ) -> Result<axum::extract::ws::Utf8Bytes, X> {
+        write: impl Fn() -> Result<crate::realtime::wire::Utf8Bytes, X>,
+    ) -> Result<crate::realtime::wire::Utf8Bytes, X> {
         if let Some((known, text)) = event.custom.get() {
             return if *known == owner {
                 Ok(text.clone())

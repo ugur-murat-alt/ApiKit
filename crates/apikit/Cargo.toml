@@ -45,7 +45,7 @@ outbox = ["events", "dep:futures-util"]
 outbox-postgres = ["outbox", "postgres", "sql-migrate"]
 webhooks = ["events", "http-client", "dep:standardwebhooks"]
 grpc = ["dep:tonic", "dep:prost", "dep:prost-types", "dep:futures-util", "axum/http2"]
-websocket = ["axum/ws", "dep:futures-util", "futures-util/sink"]
+websocket = ["dep:tokio-tungstenite", "dep:hyper", "dep:hyper-util", "dep:futures-util", "futures-util/sink"]
 sse = ["dep:futures-util"]
 macros = ["dep:apikit-macros", "dep:schemars"]
 schema-validation = ["dep:jsonschema"]
@@ -70,6 +70,22 @@ prometheus = []
 opentelemetry = ["dep:opentelemetry"]
 
 [dependencies.futures-util]
+workspace = true
+optional = true
+
+# Server role only: the socket is driven directly so that memory is reserved
+# before a large frame is accepted.
+[dependencies.tokio-tungstenite]
+version = "0.29"
+default-features = false
+features = ["handshake"]
+optional = true
+
+[dependencies.hyper]
+workspace = true
+optional = true
+
+[dependencies.hyper-util]
 workspace = true
 optional = true
 

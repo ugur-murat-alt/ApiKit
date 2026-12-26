@@ -131,9 +131,8 @@ async fn shutdown_drops_pending_sse_producer_before_stopping_its_resource() {
 }
 
 #[tokio::test]
-async fn task_capacity_rejection_releases_the_connection_slot_without_running_callback() {
+async fn connections_and_background_jobs_do_not_take_each_others_capacity() {
     let callbacks = Arc::new(AtomicUsize::new(0));
-    let started = Arc::new(Notify::new());
     let running = Api::new("realtime-task-capacity")
         .lifecycle(LifecycleConfig {
             max_background_tasks: 1,
@@ -142,18 +141,15 @@ async fn task_capacity_rejection_releases_the_connection_slot_without_running_ca
         .sse::<Value, _, _>(
             Endpoint::new(HttpMethod::Get, "/events", Access::Public, 200),
             ConnectionPolicy {
-                max_connections: 1,
+                max_connections: 3,
                 ..ConnectionPolicy::default()
             },
             {
                 let callbacks = callbacks.clone();
-                let started = started.clone();
                 move |_, connection| {
                     callbacks.fetch_add(1, Ordering::SeqCst);
-                    let started = started.clone();
                     async move {
                         let _connection = connection;
-                        started.notify_one();
                         pending::<Result<(), ConnectionError>>().await
                     }
                 }
@@ -165,42 +161,38 @@ async fn task_capacity_rejection_releases_the_connection_slot_without_running_ca
     let tasks = running.tasks().clone();
     let (release, wait) = oneshot::channel();
     tasks
-        .spawn_named("capacity-blocker", |_| async move {
+        .spawn_named("worker", |_| async move {
             wait.await.unwrap();
             Ok(())
         })
         .unwrap();
-
+    let mut responses = Vec::new();
+    for _ in 0..3 {
+        let response = within(running.router().oneshot(request())).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        responses.push(response);
+    }
+    within(async {
+        while callbacks.load(Ordering::SeqCst) != 3 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await;
+    // Three connections did not use up the one place, and the worker did.
+    assert_eq!(tasks.report().unfinished, 4);
+    assert!(tasks.spawn_named("second", |_| async { Ok(()) }).is_err());
     let rejected = within(running.router().oneshot(request())).await.unwrap();
     assert_eq!(rejected.status(), StatusCode::SERVICE_UNAVAILABLE);
     let problem: Value =
         serde_json::from_slice(&within(to_bytes(rejected.into_body(), 4096)).await.unwrap())
             .unwrap();
-    assert_eq!(problem["code"], "realtime_task_capacity");
-    assert_eq!(callbacks.load(Ordering::SeqCst), 0);
-    assert_eq!(tasks.report().unfinished, 1);
-
+    assert_eq!(problem["code"], "realtime_capacity");
     release.send(()).unwrap();
-    within(async {
-        while tasks.report().unfinished != 0 {
-            tokio::task::yield_now().await;
-        }
-    })
-    .await;
-
-    // The route has only one connection permit. A successful retry proves
-    // that failed task admission released the earlier connection reservation.
-    let response = within(running.router().oneshot(request())).await.unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    within(started.notified()).await;
-    assert_eq!(callbacks.load(Ordering::SeqCst), 1);
-    assert_eq!(tasks.report().unfinished, 1);
     within(running.shutdown()).await.unwrap();
     let report = tasks.report();
-    assert_eq!(report.unfinished, 0);
-    assert_eq!(report.completed, 2);
+    assert_eq!((report.unfinished, report.completed), (0, 4));
     assert_eq!(report.failed + report.panicked + report.cancelled, 0);
-    drop(response);
+    drop(responses);
 }
 
 #[tokio::test]
