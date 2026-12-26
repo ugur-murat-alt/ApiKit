@@ -376,6 +376,7 @@ jobs:
           - "http-client,prometheus,opentelemetry"
           - macros
           - operations
+          - "operations,websocket"
           - schema-validation
           - "macros,schema-validation"
           - "schema-validation,http-cache,idempotency,cache-memory"
@@ -399,6 +400,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo check --locked -p apikit-rs --all-targets --no-default-features --features "${{ matrix.features }}"
+      - name: Run typed operations without unrelated feature unification
+        if: ${{ matrix.features == 'operations' || matrix.features == 'operations,websocket' }}
+        run: cargo test --locked -p apikit-rs --no-default-features --features "${{ matrix.features }}" --test operations --test operations_work --test operations_socket
       - name: Run byte-stream contracts without unrelated feature unification
         if: ${{ contains(matrix.features, 'byte-streams') }}
         run: cargo test --locked -p apikit-rs --no-default-features --features "${{ matrix.features }}" --test byte_streams --test byte_contract --test byte_lifecycle

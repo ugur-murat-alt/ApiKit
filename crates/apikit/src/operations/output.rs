@@ -83,7 +83,7 @@ impl Frame {
 
     /// Starts within `limit` and takes a large slot, when one is free, the
     /// moment the reply outgrows it.
-    #[allow(dead_code)] // For the connection transport of ADR 0036.
+    #[cfg(any(test, feature = "websocket"))]
     pub(super) fn bounded(limit: usize, large: Option<LargeReplies>) -> Self {
         Self {
             limit,
@@ -93,7 +93,7 @@ impl Frame {
     }
 
     /// Starts with a large slot the caller already waited for.
-    #[allow(dead_code)] // For the connection transport of ADR 0036.
+    #[cfg(feature = "websocket")]
     pub(super) fn with_slot(max_bytes: usize, permit: OwnedSemaphorePermit) -> Self {
         Self {
             limit: max_bytes,
@@ -103,7 +103,7 @@ impl Frame {
     }
 
     /// The reply needed a large slot and none was free: wait, then encode again.
-    #[allow(dead_code)] // For the connection transport of ADR 0036.
+    #[cfg(any(test, feature = "websocket"))]
     pub(super) fn needs_slot(&self) -> bool {
         self.refused
     }

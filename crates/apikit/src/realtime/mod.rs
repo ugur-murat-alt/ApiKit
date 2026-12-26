@@ -206,8 +206,8 @@ pub struct ConnectionContext {
     principal: Option<PrincipalContext>,
     trace: TraceContext,
     request_id: Arc<str>,
-    deadline: Instant,
-    cancellation: CancellationToken,
+    pub(crate) deadline: Instant,
+    pub(crate) cancellation: CancellationToken,
     terminal: Arc<Mutex<Option<ConnectionError>>>,
     last_event_id: Option<Arc<str>>,
 }
@@ -238,14 +238,14 @@ impl ConnectionContext {
         self.cancellation.cancel();
     }
 
-    fn cancellation_error(&self) -> ConnectionError {
+    pub(crate) fn cancellation_error(&self) -> ConnectionError {
         self.terminal
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .unwrap_or(ConnectionError::Cancelled)
     }
 
-    fn fail(&self, error: ConnectionError) {
+    pub(crate) fn fail(&self, error: ConnectionError) {
         let mut terminal = self
             .terminal
             .lock()
@@ -303,11 +303,11 @@ impl ConnectionContext {
 }
 
 #[derive(Clone)]
-struct ConnectionMetrics {
+pub(crate) struct ConnectionMetrics {
     connection: OperationMetrics,
     #[cfg(feature = "websocket")]
-    received: OperationMetrics,
-    sent: OperationMetrics,
+    pub(crate) received: OperationMetrics,
+    pub(crate) sent: OperationMetrics,
 }
 
 pub(crate) struct ConnectionRuntime {
@@ -315,11 +315,20 @@ pub(crate) struct ConnectionRuntime {
     slots: Arc<Semaphore>,
     capacity: Arc<ConnectionCapacity>,
     drain: CancellationToken,
+    // An application drain cancels a connection at once unless its driver
+    // first lets accepted work finish.
+    drains_itself: bool,
     metrics: Option<ConnectionMetrics>,
     route: Arc<str>,
 }
 
 impl ConnectionRuntime {
+    #[cfg(all(feature = "websocket", feature = "operations"))]
+    pub(crate) fn drains_itself(mut self, drains_itself: bool) -> Self {
+        self.drains_itself = drains_itself;
+        self
+    }
+
     #[cfg(test)]
     pub(crate) fn new(
         policy: ConnectionPolicy,
@@ -363,6 +372,7 @@ impl ConnectionRuntime {
             capacity,
             policy: Arc::new(policy),
             drain,
+            drains_itself: false,
             metrics: metric_handles,
             route: route.into(),
         })
@@ -448,7 +458,11 @@ impl ConnectionRuntime {
             trace,
             request_id: request_id.into(),
             deadline,
-            cancellation: self.drain.child_token(),
+            cancellation: if self.drains_itself {
+                CancellationToken::new()
+            } else {
+                self.drain.child_token()
+            },
             terminal: Arc::new(Mutex::new(None)),
             last_event_id,
         };
@@ -475,6 +489,8 @@ impl ConnectionRuntime {
                 outcome: Mutex::new(None),
             }),
             context,
+            #[cfg(all(feature = "websocket", feature = "operations"))]
+            drain: self.drain.clone(),
             policy: self.policy.clone(),
             metrics: self.metrics.clone(),
             route: self.route.clone(),
@@ -514,9 +530,11 @@ impl Drop for ConnectionLease {
 #[derive(Clone)]
 pub(crate) struct ConnectionAdmission {
     lease: Arc<ConnectionLease>,
-    context: ConnectionContext,
-    policy: Arc<ConnectionPolicy>,
-    metrics: Option<ConnectionMetrics>,
+    pub(crate) context: ConnectionContext,
+    #[cfg(all(feature = "websocket", feature = "operations"))]
+    pub(crate) drain: CancellationToken,
+    pub(crate) policy: Arc<ConnectionPolicy>,
+    pub(crate) metrics: Option<ConnectionMetrics>,
     route: Arc<str>,
     accepted: CancellationToken,
     handshake_deadline: Instant,

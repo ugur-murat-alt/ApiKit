@@ -1,0 +1,1045 @@
+//! Operations over a real WebSocket: order, limits, cancellation and shutdown.
+#![cfg(all(feature = "operations", feature = "websocket"))]
+use apikit_rs::{
+    auth::{
+        AuthenticationError, AuthenticationMethod, IssuerId, Permission, PrincipalContext,
+        PrincipalId, SubjectId,
+    },
+    axum::{
+        body::{to_bytes, Body},
+        http::{HeaderMap, Request, StatusCode},
+    },
+    core::{metrics::OperationOutcome, CancellationToken, OperationContext},
+    operations::{
+        Call, Envelope, Frame, FrameError, Incoming, JsonEnvelope, Operation, OperationSocket,
+        Operations, RawJson, Reply,
+    },
+    prelude::*,
+    realtime::ConnectionPolicy,
+    AppError, LifecycleConfig,
+};
+use futures_util::{SinkExt, StreamExt};
+use serde::{Deserialize, Serialize, Serializer};
+use serde_json::{json, Value};
+use std::{
+    collections::HashMap,
+    net::SocketAddr,
+    sync::{
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+        Arc, Mutex,
+    },
+    time::Duration,
+};
+use tokio::{
+    net::{TcpListener, TcpStream},
+    time::{sleep, timeout, Instant},
+};
+use tokio_tungstenite::{
+    client_async,
+    tungstenite::{client::IntoClientRequest, protocol::frame::coding::CloseCode, Message},
+    WebSocketStream,
+};
+use tower::ServiceExt;
+
+const fn ms(value: u64) -> Duration {
+    Duration::from_millis(value)
+}
+
+async fn within<T>(work: impl std::future::Future<Output = T>) -> T {
+    timeout(Duration::from_secs(20), work)
+        .await
+        .expect("bounded test")
+}
+
+fn public(name: &str) -> Operation {
+    Operation::new(name, Access::Public)
+}
+
+fn endpoint(access: Access) -> Endpoint {
+    Endpoint::new(HttpMethod::Get, "/socket", access, 101)
+}
+
+struct Server {
+    address: SocketAddr,
+    stop: CancellationToken,
+    serving: tokio::task::JoinHandle<Result<(), AppError>>,
+}
+
+impl Server {
+    async fn start(api: Api) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let stop = CancellationToken::new();
+        let running = api.build().await.unwrap();
+        let serving = tokio::spawn(running.serve_listener_with_shutdown(listener, stop.clone()));
+        Self {
+            address,
+            stop,
+            serving,
+        }
+    }
+
+    async fn public(operations: Operations, socket: OperationSocket) -> Self {
+        Self::start(
+            Api::new("socket")
+                .operations(operations)
+                .operation_socket(endpoint(Access::Public), socket),
+        )
+        .await
+    }
+
+    async fn connect(&self) -> Client {
+        self.connect_as(None).await.unwrap()
+    }
+
+    async fn connect_as(&self, user: Option<&str>) -> Result<Client, u16> {
+        let mut request = format!("ws://{}/socket", self.address)
+            .into_client_request()
+            .unwrap();
+        if let Some(user) = user {
+            request
+                .headers_mut()
+                .insert("x-user", user.parse().unwrap());
+        }
+        let stream = TcpStream::connect(self.address).await.unwrap();
+        match within(client_async(request, stream)).await {
+            Ok((socket, _)) => Ok(Client {
+                socket,
+                parts: HashMap::new(),
+                order: Vec::new(),
+            }),
+            Err(tokio_tungstenite::tungstenite::Error::Http(response)) => {
+                Err(response.status().as_u16())
+            }
+            Err(error) => panic!("{error}"),
+        }
+    }
+
+    async fn stop(self) -> Result<(), AppError> {
+        self.stop.cancel();
+        within(self.serving).await.unwrap()
+    }
+}
+
+struct Client {
+    socket: WebSocketStream<TcpStream>,
+    parts: HashMap<String, String>,
+    /// Every message as it arrived: the id and whether it was a piece.
+    order: Vec<(Value, bool)>,
+}
+
+impl Client {
+    async fn send(&mut self, message: Value) {
+        self.send_text(message.to_string()).await;
+    }
+
+    async fn send_text(&mut self, text: String) {
+        within(self.socket.send(Message::Text(text.into())))
+            .await
+            .unwrap();
+    }
+
+    async fn call(&mut self, id: impl Serialize, op: &str, input: Value) {
+        self.send(json!({"id": id, "op": op, "input": input})).await;
+    }
+
+    /// The next complete message; pieces of long replies are joined.
+    async fn next(&mut self) -> Value {
+        loop {
+            let message = within(self.socket.next()).await.unwrap().unwrap();
+            let Message::Text(text) = message else {
+                assert!(
+                    matches!(message, Message::Ping(_) | Message::Pong(_)),
+                    "{message:?}"
+                );
+                continue;
+            };
+            let Some((header, piece)) = text.split_once('\n') else {
+                let value: Value = serde_json::from_str(&text).unwrap();
+                self.order.push((value["id"].clone(), false));
+                return value;
+            };
+            let header: Value = serde_json::from_str(header).unwrap();
+            self.order.push((header["id"].clone(), true));
+            let id = header["id"].to_string();
+            let whole = self.parts.entry(id.clone()).or_default();
+            whole.push_str(piece);
+            if header["part"] == "last" {
+                return serde_json::from_str(&self.parts.remove(&id).unwrap()).unwrap();
+            }
+        }
+    }
+
+    async fn ask(&mut self, op: &str, input: Value) -> Value {
+        self.call("ask", op, input).await;
+        let reply = self.next().await;
+        assert_eq!(reply["id"], "ask", "{reply}");
+        reply
+    }
+
+    async fn close_code(&mut self) -> Option<CloseCode> {
+        // Bounded as a whole: pings may arrive for ever.
+        within(async {
+            loop {
+                match self.socket.next().await {
+                    Some(Ok(Message::Close(frame))) => return frame.map(|frame| frame.code),
+                    Some(Ok(_)) => {}
+                    Some(Err(_)) | None => return None,
+                }
+            }
+        })
+        .await
+    }
+}
+
+/// Says when a function's future was dropped.
+struct OnDrop(Arc<AtomicUsize>);
+
+impl Drop for OnDrop {
+    fn drop(&mut self) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+async fn reaches(counter: &AtomicUsize, expected: usize) {
+    within(async {
+        while counter.load(Ordering::SeqCst) < expected {
+            sleep(ms(2)).await;
+        }
+    })
+    .await;
+}
+
+fn echo(_: Call, input: Value) -> std::future::Ready<ApiResult<Value>> {
+    std::future::ready(Ok(input))
+}
+
+async fn wait(_: Call, input: Value) -> ApiResult<Value> {
+    sleep(ms(input.as_u64().unwrap())).await;
+    Ok(input)
+}
+
+fn pending(dropped: &Arc<AtomicUsize>) -> impl Fn(Call, ()) -> Pending + Clone {
+    let dropped = dropped.clone();
+    move |_, ()| {
+        let guard = OnDrop(dropped.clone());
+        Box::pin(async move {
+            let _guard = guard;
+            std::future::pending().await
+        })
+    }
+}
+
+type Pending = std::pin::Pin<Box<dyn std::future::Future<Output = ApiResult<()>> + Send>>;
+
+fn text(_: Call, length: Value) -> std::future::Ready<ApiResult<String>> {
+    // Two-byte characters: pieces must not cut one in half.
+    std::future::ready(Ok("ü".repeat(length.as_u64().unwrap() as usize)))
+}
+
+fn socket() -> OperationSocket {
+    OperationSocket::new(ConnectionPolicy::default())
+}
+
+#[tokio::test]
+async fn calls_run_together_and_answer_when_they_finish() {
+    let server = Server::public(
+        Operations::new()
+            .add(public("wait"), wait)
+            .add(public("echo"), echo),
+        socket(),
+    )
+    .await;
+    let mut client = server.connect().await;
+    client.call(1, "wait", json!(150)).await;
+    client.call("b", "wait", json!(40)).await;
+    client.call(-3, "echo", json!({"n": [1, null]})).await;
+    assert_eq!(
+        client.next().await,
+        json!({"id": -3, "result": {"n": [1, null]}})
+    );
+    assert_eq!(client.next().await, json!({"id": "b", "result": 40}));
+    assert_eq!(client.next().await, json!({"id": 1, "result": 150}));
+    // An answered id is free again.
+    assert_eq!(client.ask("echo", json!(1)).await["result"], 1);
+    assert_eq!(client.ask("echo", json!(2)).await["result"], 2);
+    drop(client);
+    server.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn cancelling_and_leaving_drop_the_function() {
+    let dropped = Arc::new(AtomicUsize::new(0));
+    let server = Server::public(
+        Operations::new()
+            .add(public("pending"), pending(&dropped))
+            .add(public("echo"), echo),
+        socket(),
+    )
+    .await;
+    let mut client = server.connect().await;
+    client.send(json!({"id": 9, "cancel": true})).await;
+    client.call(1, "pending", json!(null)).await;
+    client.call(2, "pending", json!(null)).await;
+    // Answered after both have started: a call cancelled earlier never runs.
+    client.ask("echo", json!(0)).await;
+    client.send(json!({"id": 1, "cancel": true})).await;
+    let reply = client.next().await;
+    assert_eq!(
+        (&reply["id"], &reply["error"]["code"]),
+        (&json!(1), &json!("request_cancelled"))
+    );
+    assert_eq!(dropped.load(Ordering::SeqCst), 1);
+    assert_eq!(client.ask("echo", json!(1)).await["result"], 1);
+    drop(client);
+    reaches(&dropped, 2).await;
+    server.stop().await.unwrap();
+}
+
+struct Unwritable(bool);
+
+impl Serialize for Unwritable {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        if self.0 {
+            panic!("secret panic");
+        }
+        let _ = serializer;
+        Err(serde::ser::Error::custom("secret reason"))
+    }
+}
+
+impl JsonSchema for Unwritable {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "Unwritable".into()
+    }
+    fn json_schema(_: &mut apikit_rs::schemars::SchemaGenerator) -> apikit_rs::schemars::Schema {
+        true.into()
+    }
+}
+
+#[derive(Deserialize, JsonSchema, ApiModel)]
+struct Named {
+    #[allow(dead_code)]
+    name: String,
+}
+
+#[tokio::test]
+async fn no_request_error_ends_the_connection() {
+    let seen: Arc<Mutex<Vec<(String, OperationOutcome)>>> = Arc::default();
+    let observer = seen.clone();
+    let server = Server::public(
+        Operations::new()
+            .add(public("echo"), echo)
+            .add(public("named"), |_, _: Named| async { Ok(()) })
+            .add(public("late").timeout(ms(20)), |_, ()| {
+                std::future::pending::<ApiResult<()>>()
+            })
+            .add(public("own"), |_, ()| async {
+                Err::<(), _>(
+                    ApiError::new(StatusCode::CONFLICT, "taken", "Taken.")
+                        .with_data(json!({"by": 4})),
+                )
+            })
+            .add(public("panic"), |_, ()| async {
+                if true {
+                    panic!("secret panic");
+                }
+                Ok(())
+            })
+            // The future is not even created.
+            .add(public("panic.early"), |_, ()| {
+                if true {
+                    panic!("secret panic");
+                }
+                std::future::ready(Ok(()))
+            })
+            .add(public("unwritable"), |_, panics: Value| async move {
+                Ok(Unwritable(panics.as_bool().unwrap()))
+            })
+            .add(public("huge"), text)
+            .observe(move |event| {
+                observer
+                    .lock()
+                    .unwrap()
+                    .push((event.name().into(), event.outcome()));
+            }),
+        OperationSocket::new(ConnectionPolicy {
+            queue_capacity: 4,
+            max_message_bytes: 1024,
+            max_buffered_bytes: 16 * 1024,
+            ..ConnectionPolicy::default()
+        }),
+    )
+    .await;
+    let mut client = server.connect().await;
+    for (op, input, status, code) in [
+        ("nothing", json!(null), 404, "operation_not_found"),
+        ("named", json!({"name": 5}), 422, "invalid_input"),
+        ("late", json!(null), 503, "endpoint_deadline_exceeded"),
+        ("own", json!(null), 409, "taken"),
+        ("panic", json!(null), 500, "internal_error"),
+        ("panic.early", json!(null), 500, "internal_error"),
+        ("unwritable", json!(true), 500, "internal_error"),
+        ("unwritable", json!(false), 500, "internal_error"),
+        ("huge", json!(60_000), 500, "reply_too_large"),
+        ("echo", json!("x".repeat(1100)), 413, "message_too_large"),
+        ("", json!(null), 400, "invalid_message"),
+    ] {
+        let reply = client.ask(op, input).await;
+        assert_eq!(
+            (&reply["error"]["status"], &reply["error"]["code"]),
+            (&json!(status), &json!(code)),
+            "{op}: {reply}"
+        );
+        assert!(!reply.to_string().contains("secret"), "{reply}");
+        if op == "own" {
+            assert_eq!(reply["error"]["data"], json!({"by": 4}));
+        }
+    }
+    let long_id = "i".repeat(200);
+    for text in [
+        "{".to_owned(),
+        "[1]".into(),
+        r#"{"op":"echo"}"#.into(),
+        json!({"id": long_id, "op": "echo"}).to_string(),
+    ] {
+        client.send_text(text).await;
+        let notice = client.next().await;
+        assert_eq!(notice["error"]["code"], "invalid_message");
+        assert!(notice.get("id").is_none());
+    }
+    assert_eq!(client.ask("echo", json!(7)).await["result"], 7);
+    drop(client);
+    server.stop().await.unwrap();
+    let seen = seen.lock().unwrap();
+    let outcome = |name: &str| seen.iter().find(|seen| seen.0 == name).unwrap().1;
+    assert_eq!(outcome("nothing"), OperationOutcome::ClientError);
+    assert_eq!(outcome("late"), OperationOutcome::Deadline);
+    assert_eq!(outcome("panic.early"), OperationOutcome::ServerError);
+    assert_eq!(seen.iter().filter(|seen| seen.0 == "unwritable").count(), 2);
+}
+
+#[tokio::test]
+async fn a_repeated_id_is_not_answered_as_the_running_call() {
+    let server = Server::public(Operations::new().add(public("wait"), wait), socket()).await;
+    let mut client = server.connect().await;
+    client.call(1, "wait", json!(100)).await;
+    client.call(1, "wait", json!(0)).await;
+    let notice = client.next().await;
+    assert_eq!(notice["error"]["code"], "duplicate_id");
+    assert!(notice.get("id").is_none());
+    assert_eq!(client.next().await, json!({"id": 1, "result": 100}));
+    drop(client);
+    server.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_full_connection_refuses_one_call_and_lives_on() {
+    let dropped = Arc::new(AtomicUsize::new(0));
+    let server = Server::public(
+        Operations::new().add(public("pending"), pending(&dropped)),
+        OperationSocket::new(ConnectionPolicy {
+            queue_capacity: 2,
+            ..ConnectionPolicy::default()
+        }),
+    )
+    .await;
+    let mut client = server.connect().await;
+    let mut other = server.connect().await;
+    for id in 1..=3 {
+        client.call(id, "pending", json!(null)).await;
+    }
+    let reply = client.next().await;
+    assert_eq!(
+        (&reply["id"], &reply["error"]["code"]),
+        (&json!(3), &json!("connection_capacity_exceeded"))
+    );
+    // The limit belongs to one connection.
+    other.call(1, "pending", json!(null)).await;
+    client.send(json!({"id": 2, "cancel": true})).await;
+    assert_eq!(client.next().await["id"], 2);
+    client.call(3, "pending", json!(null)).await;
+    client.send(json!({"id": 3, "cancel": true})).await;
+    assert_eq!(client.next().await["error"]["code"], "request_cancelled");
+    drop((client, other));
+    server.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn short_replies_pass_a_long_one() {
+    const LENGTH: usize = 6 * 1024 * 1024;
+    let server = Server::public(
+        Operations::new()
+            .add(public("text"), text)
+            .add(public("echo"), echo),
+        OperationSocket::new(ConnectionPolicy {
+            max_buffered_bytes: 32 * 1024 * 1024,
+            ..ConnectionPolicy::default()
+        }),
+    )
+    .await;
+    let mut client = server.connect().await;
+    client.call("long", "text", json!(LENGTH)).await;
+    // Wait until it is leaving; the unread rest exceeds the socket buffers.
+    sleep(ms(300)).await;
+    client.call("short", "echo", json!(1)).await;
+    assert_eq!(client.next().await["id"], "short");
+    let long = client.next().await;
+    assert_eq!(long["result"].as_str().unwrap().chars().count(), LENGTH);
+    let short = client
+        .order
+        .iter()
+        .position(|(id, _)| id == "short")
+        .unwrap();
+    assert!(client.order[short + 1..].iter().all(|(_, piece)| *piece));
+    // Stopping a long reply on its way frees its slot.
+    client.call("long", "text", json!(LENGTH)).await;
+    sleep(ms(200)).await;
+    client.send(json!({"id": "long", "cancel": true})).await;
+    client.call("next", "text", json!(200_000)).await;
+    let replies = [client.next().await, client.next().await];
+    assert_eq!(replies[0]["error"]["code"], "request_cancelled");
+    assert_eq!(
+        replies[1]["result"]
+            .as_str()
+            .map(|text| text.chars().count()),
+        Some(200_000)
+    );
+    drop(client);
+    server.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn full_input_and_reply_budgets_cannot_block_each_other() {
+    let server = Server::public(
+        Operations::new()
+            .add(public("grow"), |_, input: String2| async move {
+                Ok(input.text.repeat(20))
+            })
+            .add(public("echo"), echo),
+        OperationSocket::new(ConnectionPolicy {
+            queue_capacity: 8,
+            max_message_bytes: 64 * 1024,
+            max_buffered_bytes: 3 * 1024 * 1024,
+            ..ConnectionPolicy::default()
+        })
+        .long_replies(2, 1_250_000),
+    )
+    .await;
+    let mut client = server.connect().await;
+    let input = "x".repeat(60_000);
+    for id in 0..8 {
+        client.call(id, "grow", json!({"text": input})).await;
+    }
+    // Nobody has read anything yet: every slot is in use.
+    sleep(ms(200)).await;
+    client.send(json!({"id": 7, "cancel": true})).await;
+    let mut finished = 0;
+    let mut cancelled = 0;
+    for _ in 0..8 {
+        let reply = client.next().await;
+        match reply["result"].as_str() {
+            Some(text) => {
+                assert_eq!(text.len(), 1_200_000);
+                finished += 1;
+            }
+            None => {
+                assert_eq!(reply["id"], 7);
+                cancelled += 1;
+            }
+        }
+    }
+    assert_eq!(finished + cancelled, 8);
+    assert!(finished >= 7);
+    assert_eq!(client.ask("echo", json!(1)).await["result"], 1);
+    drop(client);
+    server.stop().await.unwrap();
+}
+
+#[derive(Deserialize, JsonSchema, ApiModel)]
+struct String2 {
+    text: String,
+}
+
+#[tokio::test]
+async fn a_client_that_never_reads_is_closed_instead_of_collected() {
+    let server = Server::public(
+        Operations::new().add(public("echo"), echo),
+        OperationSocket::new(ConnectionPolicy {
+            send_timeout: ms(200),
+            ..ConnectionPolicy::default()
+        }),
+    )
+    .await;
+    let mut client = server.connect().await;
+    let ended = within(async {
+        loop {
+            // Each is answered with a notice nobody reads.
+            let text = format!("[{}]", "1,".repeat(200) + "1");
+            if client
+                .socket
+                .send(Message::Text(text.into()))
+                .await
+                .is_err()
+            {
+                break;
+            }
+        }
+    });
+    ended.await;
+    let mut healthy = server.connect().await;
+    assert_eq!(healthy.ask("echo", json!(1)).await["result"], 1);
+    drop((client, healthy));
+    server.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn control_frames_and_idle_time_do_not_disturb_calls() {
+    let server = Server::public(
+        Operations::new()
+            .add(public("wait"), wait)
+            .add(public("echo"), echo),
+        OperationSocket::new(ConnectionPolicy {
+            idle_timeout: ms(150),
+            heartbeat_interval: ms(40),
+            heartbeat_timeout: ms(500),
+            ..ConnectionPolicy::default()
+        }),
+    )
+    .await;
+    let mut client = server.connect().await;
+    for _ in 0..100 {
+        client
+            .socket
+            .feed(Message::Ping(vec![1].into()))
+            .await
+            .unwrap();
+    }
+    client.call(1, "echo", json!(1)).await;
+    assert_eq!(client.next().await["result"], 1);
+    // A running call keeps an otherwise silent connection open.
+    client.call(2, "wait", json!(400)).await;
+    assert_eq!(client.next().await["result"], 400);
+    let started = Instant::now();
+    assert_eq!(client.close_code().await, Some(CloseCode::Policy));
+    assert!(started.elapsed() >= ms(100));
+    server.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn shutdown_lets_running_calls_answer_and_refuses_new_ones() {
+    let server = Server::public(
+        Operations::new()
+            .add(public("wait"), wait)
+            .add(public("echo"), echo),
+        socket(),
+    )
+    .await;
+    let mut client = server.connect().await;
+    let mut idle = server.connect().await;
+    client.call(1, "wait", json!(200)).await;
+    client.ask("echo", json!(0)).await;
+    let started = Instant::now();
+    server.stop.cancel();
+    sleep(ms(50)).await;
+    client.call(2, "echo", json!(1)).await;
+    let refused = client.next().await;
+    assert_eq!(
+        (&refused["id"], &refused["error"]["code"]),
+        (&json!(2), &json!("capacity_exceeded"))
+    );
+    assert_eq!(client.next().await, json!({"id": 1, "result": 200}));
+    assert_eq!(client.close_code().await, Some(CloseCode::Away));
+    assert_eq!(idle.close_code().await, Some(CloseCode::Away));
+    within(server.serving).await.unwrap().unwrap();
+    // The last permit was a call's: its return ended the drain at once.
+    assert!(started.elapsed() < Duration::from_secs(2));
+}
+
+#[tokio::test]
+async fn an_exhausted_drain_drops_what_still_runs() {
+    let dropped = Arc::new(AtomicUsize::new(0));
+    let server = Server::start(
+        Api::new("socket")
+            .lifecycle(LifecycleConfig {
+                drain_timeout: ms(100),
+                ..LifecycleConfig::default()
+            })
+            .operations(Operations::new().add(public("pending"), pending(&dropped)))
+            .operation_socket(endpoint(Access::Public), socket()),
+    )
+    .await;
+    let mut client = server.connect().await;
+    client.call(1, "pending", json!(null)).await;
+    sleep(ms(50)).await;
+    let started = Instant::now();
+    let _ = server.stop().await;
+    assert!(started.elapsed() < Duration::from_secs(3));
+    assert_eq!(dropped.load(Ordering::SeqCst), 1);
+}
+
+#[derive(Default)]
+struct Session {
+    greeted: AtomicBool,
+    viewer: AtomicBool,
+    _ended: Option<OnDrop>,
+}
+
+#[tokio::test]
+async fn the_application_decides_what_a_connection_may_call_now() {
+    let ended = Arc::new(AtomicUsize::new(0));
+    let operations = || {
+        Operations::new()
+            .add(public("hello"), |call: Call, viewer: Value| async move {
+                let session = call.session::<Session>().ok_or_else(ApiError::internal)?;
+                session
+                    .viewer
+                    .store(viewer == json!("viewer"), Ordering::SeqCst);
+                session.greeted.store(true, Ordering::SeqCst);
+                Ok(call.connection().is_some())
+            })
+            .add(public("read").read_only(), echo)
+            .add(public("write"), echo)
+    };
+    let rule = |session: &Session, operation: &apikit_rs::operations::OperationInfo| {
+        if operation.name() != "hello" && !session.greeted.load(Ordering::SeqCst) {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "not_greeted",
+                "Say hello.",
+            ));
+        }
+        if session.viewer.load(Ordering::SeqCst) && !operation.read_only() {
+            return Err(ApiError::new(StatusCode::FORBIDDEN, "viewer", "Read only."));
+        }
+        Ok(())
+    };
+    let counter = ended.clone();
+    let server = Server::public(
+        operations(),
+        socket().session(
+            move |_| Session {
+                _ended: Some(OnDrop(counter.clone())),
+                ..Session::default()
+            },
+            rule,
+        ),
+    )
+    .await;
+    let mut editor = server.connect().await;
+    let mut viewer = server.connect().await;
+    assert_eq!(
+        editor.ask("read", json!(1)).await["error"]["code"],
+        "not_greeted"
+    );
+    assert_eq!(editor.ask("hello", json!("editor")).await["result"], true);
+    assert_eq!(viewer.ask("hello", json!("viewer")).await["result"], true);
+    assert_eq!(editor.ask("write", json!(1)).await["result"], 1);
+    assert_eq!(viewer.ask("read", json!(1)).await["result"], 1);
+    assert_eq!(
+        viewer.ask("write", json!(1)).await["error"]["code"],
+        "viewer"
+    );
+    drop(viewer);
+    reaches(&ended, 1).await;
+    drop(editor);
+    reaches(&ended, 2).await;
+    server.stop().await.unwrap();
+
+    // The same function without a connection, for a test of its own.
+    let running = Api::new("session")
+        .operations(operations())
+        .build()
+        .await
+        .unwrap();
+    let handle = running.operations().unwrap();
+    assert!(handle.call::<bool>("hello", None, json!(1)).await.is_err());
+    let connected: bool = handle
+        .with_session(Session::default())
+        .call("hello", None, json!(1))
+        .await
+        .unwrap();
+    assert!(!connected);
+}
+
+/// An older protocol with its own names, kept for its existing clients.
+struct Legacy {
+    fails: bool,
+}
+
+#[derive(Deserialize)]
+struct LegacyMessage<'a> {
+    #[serde(rename = "type")]
+    kind: &'a str,
+    seq: Option<u32>,
+}
+
+impl Envelope for Legacy {
+    fn read<'a>(&self, message: &'a str) -> ApiResult<Incoming<'a>> {
+        let parsed: LegacyMessage =
+            serde_json::from_str(message).map_err(|_| ApiError::invalid("unreadable"))?;
+        Ok(match parsed.seq {
+            // This format has no separate input: the message is the input.
+            Some(seq) => Incoming::Call {
+                id: seq.to_string().into(),
+                name: parsed.kind.to_owned().into(),
+                input: message.into(),
+            },
+            None => Incoming::Ignore,
+        })
+    }
+
+    fn reply(&self, reply: &Reply<'_>, frame: &mut Frame) -> Result<(), FrameError> {
+        assert!(!self.fails, "a broken envelope");
+        frame.text("{\"type\":")?;
+        frame.json(&format!("{}.reply", reply.name))?;
+        frame.text(",\"seq\":")?;
+        frame.text(reply.id)?;
+        match reply.result {
+            Ok(output) => {
+                frame.text(",\"ok\":")?;
+                frame.output(output)?;
+            }
+            Err(error) => {
+                frame.text(",\"failed\":")?;
+                frame.json(error.code())?;
+            }
+        }
+        frame.text("}")
+    }
+
+    fn notice(&self, error: &ApiError, frame: &mut Frame) -> Result<(), FrameError> {
+        frame.json(&json!({"type": "problem", "code": error.code()}))
+    }
+}
+
+#[tokio::test]
+async fn an_existing_message_format_can_be_kept() {
+    let operations = || {
+        Operations::new()
+            .add(public("size"), |_, input: Value| async move {
+                Ok("y".repeat(input["size"].as_u64().unwrap() as usize))
+            })
+            .fallback(public("old"), |call: Call, input: RawJson| async move {
+                Ok(json!([call.name(), input.get().len()]))
+            })
+    };
+    let server = Server::public(operations(), socket().envelope(Legacy { fails: false })).await;
+    let mut client = server.connect().await;
+    client.send(json!({"type": "keepalive"})).await;
+    client.send_text("nonsense".into()).await;
+    assert_eq!(
+        client.next().await,
+        json!({"type": "problem", "code": "validation_failed"})
+    );
+    // Too long for one ordinary message and sent whole: no pieces here.
+    client
+        .send(json!({"type": "size", "seq": 4, "size": 500_000}))
+        .await;
+    let reply = client.next().await;
+    assert_eq!(
+        (&reply["type"], &reply["seq"]),
+        (&json!("size.reply"), &json!(4))
+    );
+    assert_eq!(reply["ok"].as_str().unwrap().len(), 500_000);
+    client
+        .send(json!({"type": "size", "seq": 5, "size": 9_000_000}))
+        .await;
+    assert_eq!(client.next().await["failed"], "reply_too_large");
+    let old = json!({"type": "not.moved", "seq": 6});
+    client.send(old.clone()).await;
+    assert_eq!(
+        client.next().await["ok"],
+        json!(["not.moved", old.to_string().len()])
+    );
+    drop(client);
+    server.stop().await.unwrap();
+
+    // Without any way to answer, the client must not be left waiting.
+    let server = Server::public(operations(), socket().envelope(Legacy { fails: true })).await;
+    let mut client = server.connect().await;
+    client
+        .send(json!({"type": "size", "seq": 1, "size": 1}))
+        .await;
+    assert_eq!(client.close_code().await, Some(CloseCode::Error));
+    server.stop().await.unwrap();
+}
+
+struct Header;
+
+#[async_trait::async_trait]
+impl Authenticator for Header {
+    fn security_scheme(&self) -> SecurityScheme {
+        SecurityScheme::ApiKeyHeader {
+            name: "x-user".into(),
+        }
+    }
+    async fn authenticate(
+        &self,
+        headers: &HeaderMap,
+        _: &OperationContext,
+    ) -> Result<PrincipalContext, AuthenticationError> {
+        let name = headers
+            .get("x-user")
+            .and_then(|value| value.to_str().ok())
+            .ok_or(AuthenticationError::MissingCredentials)?;
+        PrincipalContext::from_verified(
+            PrincipalId::new(
+                IssuerId::new("tests").unwrap(),
+                SubjectId::new(name).unwrap(),
+            ),
+            None,
+            name.contains("admin")
+                .then(|| apikit_rs::auth::Role::new("admin").unwrap()),
+            name.contains("writer")
+                .then(|| Permission::new("write").unwrap()),
+            AuthenticationMethod::ApiKey,
+            None,
+        )
+        .map_err(|_| AuthenticationError::InvalidCredentials)
+    }
+}
+
+#[tokio::test]
+async fn http_and_socket_decide_alike() {
+    use apikit_rs::auth::{AuthorizationPolicy, Role};
+    let admin = || AuthorizationPolicy::authenticated().require_role(Role::new("admin").unwrap());
+    let whoami = |call: Call, ()| async move {
+        Ok(call
+            .principal()
+            .map(|principal| principal.subject().as_str().to_owned()))
+    };
+    let names = ["open", "signed", "write", "admin", "both"];
+    let api = || {
+        Api::new("policy")
+            .authenticator(Header)
+            .operations(
+                Operations::new()
+                    .add(public("open").http(HttpMethod::Post, "/open", 200), whoami)
+                    .add(
+                        Operation::new("signed", Access::Authenticated).http(
+                            HttpMethod::Post,
+                            "/signed",
+                            200,
+                        ),
+                        whoami,
+                    )
+                    .add(
+                        Operation::new("write", Access::Permission("write".into())).http(
+                            HttpMethod::Post,
+                            "/write",
+                            200,
+                        ),
+                        whoami,
+                    )
+                    .add(
+                        Operation::new("admin", Access::Authenticated)
+                            .authorization(admin())
+                            .http(HttpMethod::Post, "/admin", 200),
+                        whoami,
+                    )
+                    .add(
+                        Operation::new("both", Access::Permission("write".into()))
+                            .authorization(admin())
+                            .http(HttpMethod::Post, "/both", 200),
+                        whoami,
+                    ),
+            )
+            .operation_socket(endpoint(Access::Authenticated), socket())
+    };
+    let running = api().build().await.unwrap();
+    let server = Server::start(api()).await;
+    assert_eq!(server.connect_as(None).await.err(), Some(401));
+    for user in ["reader", "writer", "admin", "writer-admin"] {
+        let mut client = server.connect_as(Some(user)).await.unwrap();
+        for name in names {
+            let request = Request::post(format!("/{name}"))
+                .header("x-user", user)
+                .body(Body::empty())
+                .unwrap();
+            let response = running.router().oneshot(request).await.unwrap();
+            let status = response.status().as_u16();
+            let body = to_bytes(response.into_body(), 65536).await.unwrap();
+            let body: Value = serde_json::from_slice(&body).unwrap();
+            let reply = client.ask(name, json!(null)).await;
+            if status == 200 {
+                assert!(reply.get("error").is_none(), "{user} {name}: {reply}");
+                // A public HTTP route does not authenticate; a connection has.
+                if name != "open" {
+                    assert_eq!(reply["result"], body, "{user} {name}");
+                }
+            } else {
+                assert_eq!(reply["error"]["status"], status, "{user} {name}");
+                assert_eq!(reply["error"]["code"], body["code"], "{user} {name}");
+            }
+        }
+    }
+    server.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn begun_work_survives_a_lost_connection() {
+    let steps = Arc::new(AtomicUsize::new(0));
+    let counter = steps.clone();
+    let server = Server::public(
+        Operations::new().add(public("transfer"), move |call: Call, ()| {
+            let steps = counter.clone();
+            async move {
+                call.finish(Duration::from_secs(5), async move {
+                    steps.fetch_add(1, Ordering::SeqCst);
+                    sleep(ms(150)).await;
+                    steps.fetch_add(1, Ordering::SeqCst);
+                    Ok(())
+                })
+                .await
+            }
+        }),
+        socket(),
+    )
+    .await;
+    let mut client = server.connect().await;
+    client.call(1, "transfer", json!(null)).await;
+    reaches(&steps, 1).await;
+    drop(client);
+    // Shutdown waits for the second step.
+    server.stop().await.unwrap();
+    assert_eq!(steps.load(Ordering::SeqCst), 2);
+}
+
+struct ByHeader;
+
+#[async_trait::async_trait]
+impl apikit_rs::Authorizer for ByHeader {
+    async fn authorize(&self, _: &HeaderMap, _: &Access) -> Result<(), ApiError> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_socket_is_checked_before_anything_starts() {
+    let refused = |api: Api, reason: &str| {
+        let error = api.check().unwrap_err().to_string();
+        assert!(error.contains(reason), "{error}");
+    };
+    let route = |api: Api, socket| api.operation_socket(endpoint(Access::Public), socket);
+    refused(route(Api::new("a"), socket()), "needs Api::operations");
+    let api = || Api::new("a").operations(Operations::new().add(public("echo"), echo));
+    for (count, bytes) in [(0, 200_000), (1, 1024), (4, 2 * 1024 * 1024)] {
+        refused(
+            route(api(), socket().long_replies(count, bytes)),
+            "operation socket",
+        );
+    }
+    let protected = Operations::new().add(Operation::new("echo", Access::Authenticated), echo);
+    refused(
+        route(
+            Api::new("a")
+                .authenticator(Header)
+                .authorizer(ByHeader)
+                .operations(protected),
+            socket(),
+        ),
+        "Authorizer",
+    );
+    let _ = JsonEnvelope;
+}

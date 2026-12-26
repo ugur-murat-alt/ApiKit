@@ -325,6 +325,7 @@ impl AppState {
         Some(crate::operations::OperationsHandle {
             runtime,
             state: self.clone(),
+            session: None,
         })
     }
     #[cfg(feature = "outbox")]
@@ -426,6 +427,8 @@ struct ConnectionRegistration {
     framing: &'static str,
     incoming_type: Option<&'static str>,
     outgoing_type: &'static str,
+    #[cfg(all(feature = "websocket", feature = "operations"))]
+    operations: Option<Arc<crate::operations::OperationSocket>>,
 }
 
 /// Connection metadata from the same canonical route registry as HTTP endpoints.
@@ -951,6 +954,58 @@ impl Api {
         self
     }
 
+    /// Serve the installed operations over a WebSocket route. The endpoint is a
+    /// GET with success status 101; its access guards the handshake and every
+    /// operation still checks its own.
+    ///
+    /// ```
+    /// # use apikit_rs::{operations::{Operations, OperationSocket}, prelude::*, realtime::ConnectionPolicy};
+    /// # let operations = Operations::new();
+    /// let api = Api::new("chat").operations(operations).operation_socket(
+    ///     Endpoint::new(HttpMethod::Get, "/socket", Access::Public, 101),
+    ///     OperationSocket::new(ConnectionPolicy::default()),
+    /// );
+    /// # api.check().unwrap();
+    /// ```
+    #[cfg(all(feature = "websocket", feature = "operations"))]
+    pub fn operation_socket(
+        mut self,
+        endpoint: Endpoint,
+        socket: crate::operations::OperationSocket,
+    ) -> Self {
+        let socket = Arc::new(socket);
+        let serve = socket.clone();
+        let handler = move |axum::extract::State(state): axum::extract::State<AppState>,
+                            axum::Extension(admission): axum::Extension<
+            crate::realtime::ConnectionAdmission,
+        >,
+                            upgrade: axum::extract::ws::WebSocketUpgrade| {
+            let socket = serve.clone();
+            async move { crate::operations::socket::upgrade(upgrade, state, admission, socket) }
+        };
+        self.routes.push(Registered {
+            headers: Vec::new(),
+            #[cfg(feature = "grpc")]
+            grpc: None,
+            router: RegisteredRoute::http(endpoint.method, handler),
+            endpoint,
+            limits: socket.handshake.limits,
+            authorization: socket.handshake.authorization.clone(),
+            connection: Some(ConnectionRegistration {
+                transport: ConnectionTransport::WebSocket,
+                policy: socket.policy.clone(),
+                codec: "operations",
+                framing: crate::realtime::WebSocketCodec::Json.framing(),
+                incoming_type: Some("apikit_rs::operations::Incoming"),
+                outgoing_type: "apikit_rs::operations::Reply",
+                operations: Some(socket.clone()),
+            }),
+            #[cfg(feature = "traffic")]
+            traffic: socket.handshake.traffic.clone(),
+        });
+        self
+    }
+
     /// Every registered operation with its input and output schemas. Nothing
     /// is started.
     #[cfg(feature = "operations")]
@@ -1299,6 +1354,8 @@ impl Api {
                 framing: crate::realtime::WebSocketCodec::Json.framing(),
                 incoming_type: Some(std::any::type_name::<I>()),
                 outgoing_type: std::any::type_name::<O>(),
+                #[cfg(all(feature = "websocket", feature = "operations"))]
+                operations: None,
             }),
             #[cfg(feature = "traffic")]
             traffic: crate::traffic::TrafficPolicy::default(),
@@ -1409,6 +1466,8 @@ impl Api {
                 framing: crate::realtime::WebSocketCodec::OpaqueBinary.framing(),
                 incoming_type: Some(std::any::type_name::<axum::body::Bytes>()),
                 outgoing_type: std::any::type_name::<axum::body::Bytes>(),
+                #[cfg(all(feature = "websocket", feature = "operations"))]
+                operations: None,
             }),
             #[cfg(feature = "traffic")]
             traffic: crate::traffic::TrafficPolicy::default(),
@@ -1506,6 +1565,8 @@ impl Api {
                 framing: "text/event-stream",
                 incoming_type: None,
                 outgoing_type: std::any::type_name::<O>(),
+                #[cfg(all(feature = "websocket", feature = "operations"))]
+                operations: None,
             }),
             #[cfg(feature = "traffic")]
             traffic: crate::traffic::TrafficPolicy::default(),
@@ -2178,6 +2239,22 @@ impl Api {
             if let Some(connection) = &route.connection {
                 connection.policy.check()?;
                 self.realtime_capacity.check_policy(&connection.policy)?;
+                #[cfg(all(feature = "websocket", feature = "operations"))]
+                if let Some(socket) = &connection.operations {
+                    socket.check()?;
+                    let Some(operations) = &self.operations else {
+                        return Err(AppError::Invalid(
+                            "an operation socket needs Api::operations".into(),
+                        ));
+                    };
+                    // It decides from HTTP request headers, which a call on an
+                    // open connection does not have.
+                    if self.authorizer.is_some() && operations.any_protected() {
+                        return Err(AppError::Invalid(
+                            "an application Authorizer cannot judge operations on a connection; use an AuthorizationPolicy".into(),
+                        ));
+                    }
+                }
                 if e.method != crate::HttpMethod::Get || e.success != connection.transport.success()
                 {
                     return Err(AppError::Invalid(
@@ -2597,7 +2674,11 @@ impl Api {
                                 .expect("realtime route capacity")
                                 .clone(),
                         )
-                        .map(Arc::new)
+                        .map(|runtime| {
+                            #[cfg(all(feature = "websocket", feature = "operations"))]
+                            let runtime = runtime.drains_itself(connection.operations.is_some());
+                            Arc::new(runtime)
+                        })
                     })
                     .transpose()?,
                 #[cfg(any(feature = "websocket", feature = "sse"))]

@@ -215,6 +215,7 @@ async fn serve(
         principal.clone(),
         context,
         &lease,
+        super::CallOrigin::default(),
     );
     let mut watch = Watch::start(runtime, &call);
     let result = super::guarded(async {

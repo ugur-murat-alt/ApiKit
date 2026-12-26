@@ -5,6 +5,10 @@
 - Typed operations (`operations` feature, ADR 0036): define an operation once,
   write one `async fn(Call, Input) -> ApiResult<Output>`, call it in process
   and expose it as a managed HTTP endpoint.
+- `Api::operation_socket` serves the same operations over a WebSocket: many calls
+  at once, answers in the order they finish, cancellation per call, bounded
+  memory per connection, long replies in parts, a replaceable message format
+  (`Envelope`) and a rule per connection (`OperationSocket::session`).
 - `Call::finish` completes begun work without its caller, bounded and awaited by
   shutdown. `Operations::add_blocking` and `Call::blocking` run blocking
   functions on bounded threads; both keep the call's concurrency permits until

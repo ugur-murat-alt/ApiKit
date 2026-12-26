@@ -1,0 +1,931 @@
+//! Calls over one WebSocket: many at once, answered in the order they finish.
+//!
+//! One supervised task owns the socket, the calls and every buffer. Calls run
+//! in its `JoinSet`, so a busy function never delays reading, cancelling or
+//! heartbeats, and none survives the connection. A finished reply stays in the
+//! set until the socket can take it; that bounds memory without a queue.
+use super::{
+    guarded, outcome, Call, CallOrigin, Envelope, Frame, FrameError, Incoming, Input, InputText,
+    JsonEnvelope, LargeReplies, OperationInfo, Output, Reply, Runtime, Watch, MAX_NAME_BYTES,
+};
+use crate::{
+    error::Interruption,
+    realtime::{
+        websocket::{close_socket, supervise, ReadInterest, WireLimits},
+        ConnectionAdmission, ConnectionContext, ConnectionError, ConnectionPolicy,
+    },
+    request::CallLease,
+    ApiError, ApiResult, AppError, AppState, RoutePolicy,
+};
+use apikit_core::{metrics::OperationOutcome, OperationContext};
+use axum::{
+    extract::ws::{Message, Utf8Bytes, WebSocket, WebSocketUpgrade},
+    http::StatusCode,
+    response::Response,
+};
+use futures_util::Sink;
+use std::{
+    any::Any,
+    borrow::Cow,
+    collections::{HashMap, VecDeque},
+    future::Future,
+    panic::{catch_unwind, AssertUnwindSafe},
+    pin::Pin,
+    sync::Arc,
+    task::{ready, Context, Poll},
+    time::Duration,
+};
+use tokio::{
+    sync::{OwnedSemaphorePermit, Semaphore},
+    task::JoinSet,
+    time::{Instant, Sleep},
+};
+use tokio_util::sync::CancellationToken;
+use tracing::Instrument;
+
+const MAX_ID_BYTES: usize = 128;
+/// The size of one piece of a long reply, and so the longest a short reply
+/// waits behind one.
+const PART_BYTES: usize = 64 * 1024;
+/// Short replies written in a row before a waiting long one gets a piece.
+const REPLIES_PER_PART: usize = 16;
+/// Replies written without a call having run. Reading stops at this many: a
+/// client that sends but does not read must not make the server collect them.
+const MAX_REFUSALS: usize = 16;
+/// Small replies that are ready together leave in one write.
+const WRITE_BUFFER_BYTES: usize = 16 * 1024;
+/// Steps of one kind before the other kinds and other tasks get their turn.
+const TURN: usize = 32;
+
+pub(crate) type Session = Arc<dyn Any + Send + Sync>;
+type Open = Arc<dyn Fn(&ConnectionContext) -> Session + Send + Sync>;
+type Rule = Arc<dyn Fn(&(dyn Any + Send + Sync), &OperationInfo) -> ApiResult<()> + Send + Sync>;
+
+/// A WebSocket route that serves the application's operations; install it with
+/// `Api::operation_socket`.
+///
+/// The [`ConnectionPolicy`] keeps its meaning. `queue_capacity` is the number of
+/// calls one connection may have running; `max_message_bytes` bounds a request
+/// and an ordinary reply. Both, and the long replies, fit in
+/// `max_buffered_bytes`. A full limit answers a call with an error; it does not
+/// close the connection. A client that stops reading is closed after
+/// `send_timeout`.
+#[derive(Clone)]
+pub struct OperationSocket {
+    pub(crate) policy: ConnectionPolicy,
+    pub(crate) handshake: RoutePolicy,
+    long_replies: Option<(usize, usize)>,
+    envelope: Arc<dyn Envelope>,
+    session: Option<(Open, Rule)>,
+}
+
+impl OperationSocket {
+    pub fn new(policy: ConnectionPolicy) -> Self {
+        Self {
+            policy,
+            handshake: RoutePolicy::default(),
+            long_replies: None,
+            envelope: Arc::new(JsonEnvelope),
+            session: None,
+        }
+    }
+
+    /// Limits and authorization of the HTTP handshake.
+    pub fn handshake(mut self, policy: RoutePolicy) -> Self {
+        self.handshake = policy;
+        self
+    }
+
+    /// Allow `count` replies at once per connection to be larger than
+    /// `max_message_bytes`, up to `max_bytes` each. Further ones wait their
+    /// turn within their call's deadline. Unless set, one may use whatever
+    /// `max_buffered_bytes` leaves over.
+    pub fn long_replies(mut self, count: usize, max_bytes: usize) -> Self {
+        self.long_replies = Some((count, max_bytes));
+        self
+    }
+
+    /// Speak another message format than [`JsonEnvelope`].
+    pub fn envelope(mut self, envelope: impl Envelope) -> Self {
+        self.envelope = Arc::new(envelope);
+        self
+    }
+
+    /// Keep application state per connection and decide from it which
+    /// operations may be called now.
+    ///
+    /// `open` runs once per connection. Functions reach the value through
+    /// [`Call::session`]; it is dropped after the connection and its calls have
+    /// ended. `allow` runs before every call, after the operation's own access
+    /// was checked: it can narrow that access, never widen it. Calls run
+    /// concurrently, so a rule such as "nothing before the greeting" holds once
+    /// the greeting has been answered, not once it was sent.
+    ///
+    /// ```
+    /// # use apikit_rs::{operations::OperationSocket, prelude::*, realtime::ConnectionPolicy};
+    /// use std::sync::OnceLock;
+    ///
+    /// #[derive(Default)]
+    /// struct Session { greeted: OnceLock<()> }
+    ///
+    /// OperationSocket::new(ConnectionPolicy::default()).session(
+    ///     |_connection| Session::default(),
+    ///     |session, operation| {
+    ///         if operation.name() == "hello" || session.greeted.get().is_some() {
+    ///             Ok(())
+    ///         } else {
+    ///             Err(ApiError::invalid("say hello first"))
+    ///         }
+    ///     },
+    /// );
+    /// ```
+    pub fn session<S: Send + Sync + 'static>(
+        mut self,
+        open: impl Fn(&ConnectionContext) -> S + Send + Sync + 'static,
+        allow: impl Fn(&S, &OperationInfo) -> ApiResult<()> + Send + Sync + 'static,
+    ) -> Self {
+        self.session = Some((
+            Arc::new(move |connection| Arc::new(open(connection))),
+            Arc::new(move |session, operation| match session.downcast_ref() {
+                Some(session) => allow(session, operation),
+                None => Err(ApiError::internal()),
+            }),
+        ));
+        self
+    }
+
+    fn calls_bytes(&self) -> usize {
+        self.policy
+            .queue_capacity
+            .saturating_mul(self.policy.max_message_bytes)
+    }
+
+    fn long(&self) -> (usize, usize) {
+        self.long_replies.unwrap_or_else(|| {
+            let rest = self
+                .policy
+                .max_buffered_bytes
+                .saturating_sub(self.calls_bytes());
+            (usize::from(rest > self.policy.max_message_bytes), rest)
+        })
+    }
+
+    pub(crate) fn check(&self) -> Result<(), AppError> {
+        let (count, bytes) = self.long();
+        let total = count
+            .checked_mul(bytes)
+            .and_then(|long| long.checked_add(self.calls_bytes()));
+        if total.is_none_or(|total| total > self.policy.max_buffered_bytes) {
+            return Err(AppError::Invalid(
+                "operation socket: queue_capacity * max_message_bytes plus the long replies exceeds max_buffered_bytes".into(),
+            ));
+        }
+        if self.long_replies.is_some() && (count == 0 || bytes <= self.policy.max_message_bytes) {
+            return Err(AppError::Invalid(
+                "operation socket: long_replies needs a count and more than max_message_bytes"
+                    .into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn upgrade(
+    upgrade: WebSocketUpgrade,
+    state: AppState,
+    admission: ConnectionAdmission,
+    socket: Arc<OperationSocket>,
+) -> Response {
+    let limits = WireLimits {
+        // Twice the bound, so that a somewhat too large request can still be
+        // answered. Far beyond it the transport ends the connection.
+        incoming: socket.policy.max_message_bytes.saturating_mul(2),
+        write_buffer: WRITE_BUFFER_BYTES,
+        outgoing: socket.long().1.max(socket.policy.max_message_bytes),
+    };
+    supervise(
+        upgrade,
+        state,
+        admission,
+        limits,
+        move |wire, state, admission, task| run(wire, state, admission, task, socket),
+    )
+}
+
+/// What every call of one connection shares.
+struct Shared {
+    runtime: Arc<Runtime>,
+    envelope: Arc<dyn Envelope>,
+    long: LargeReplies,
+    reply_bytes: usize,
+}
+
+struct Finished {
+    id: Arc<str>,
+    // `None`: not even an error could be written in the envelope.
+    text: Option<String>,
+    slot: Option<OwnedSemaphorePermit>,
+}
+
+struct LongReply {
+    id: Arc<str>,
+    text: String,
+    sent: usize,
+    _slot: Option<OwnedSemaphorePermit>,
+}
+
+async fn run(
+    wire: WebSocket,
+    state: AppState,
+    admission: ConnectionAdmission,
+    task: CancellationToken,
+    socket: Arc<OperationSocket>,
+) -> Result<(), ConnectionError> {
+    let context = admission.context.clone();
+    context.check()?;
+    let runtime = state
+        .operations_runtime()
+        .map_err(|_| ConnectionError::Application)?
+        .clone();
+    let (session, rule) = match &socket.session {
+        Some((open, rule)) => {
+            let session = catch_unwind(AssertUnwindSafe(|| open(&context)))
+                .map_err(|_| ConnectionError::Application)?;
+            (Some(session), Some(rule.clone()))
+        }
+        None => (None, None),
+    };
+    let (count, max_bytes) = socket.long();
+    let now = Instant::now();
+    let drain = admission.drain.clone();
+    let mut driver = Driver {
+        shared: Arc::new(Shared {
+            runtime: runtime.clone(),
+            envelope: socket.envelope.clone(),
+            long: LargeReplies {
+                slots: Arc::new(Semaphore::new(count)),
+                max_bytes: max_bytes.max(socket.policy.max_message_bytes),
+            },
+            reply_bytes: socket.policy.max_message_bytes,
+        }),
+        origin: CallOrigin {
+            session,
+            connection: Some(context.clone()),
+        },
+        rule,
+        wire,
+        state,
+        calls: JoinSet::new(),
+        running: HashMap::new(),
+        refusals: VecDeque::new(),
+        long: VecDeque::new(),
+        since_part: 0,
+        read: Arc::default(),
+        peer_closed: false,
+        unflushed: false,
+        blocked_since: None,
+        active: now,
+        next_ping: now + admission.policy.heartbeat_interval,
+        ping: 0,
+        pong_due: None,
+        ending: Ending::Open,
+        stop: Box::pin({
+            let task = task.clone();
+            async move {
+                tokio::select! {
+                    _ = drain.cancelled() => {},
+                    _ = task.cancelled() => {},
+                }
+            }
+        }),
+        task,
+        admission,
+    };
+    let result = {
+        let timer = tokio::time::sleep_until(now);
+        tokio::pin!(timer);
+        tokio::select! {
+            biased;
+            _ = context.cancellation.cancelled() => Err(context.cancellation_error()),
+            _ = runtime.control.forced_waiter() => Err(ConnectionError::Cancelled),
+            result = std::future::poll_fn(|cx| driver.poll(cx, timer.as_mut())) => result,
+        }
+    };
+    // From here on every call sees its cancellation, before the peer is
+    // awaited. Joining them keeps the connection's lease until none is left.
+    match result {
+        Err(error) => context.fail(error),
+        Ok(()) => context.cancel(),
+    }
+    let Driver {
+        mut wire,
+        mut calls,
+        peer_closed,
+        long,
+        ..
+    } = driver;
+    drop(long);
+    tokio::join!(
+        close_socket(
+            &mut wire,
+            result.as_ref().err().copied(),
+            peer_closed,
+            socket.policy.send_timeout,
+        ),
+        async { while calls.join_next().await.is_some() {} },
+    );
+    result
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Ending {
+    Open,
+    /// The application drains: running calls finish, new ones are refused.
+    Draining,
+    /// Its drain is over: only what is already written out may still leave.
+    Flushing(Instant),
+}
+
+struct Driver {
+    shared: Arc<Shared>,
+    origin: CallOrigin,
+    rule: Option<Rule>,
+    wire: WebSocket,
+    state: AppState,
+    admission: ConnectionAdmission,
+    task: CancellationToken,
+    calls: JoinSet<Finished>,
+    /// Ids whose reply has not been handed to the socket completely.
+    running: HashMap<Arc<str>, CancellationToken>,
+    refusals: VecDeque<String>,
+    long: VecDeque<LongReply>,
+    since_part: usize,
+    read: Arc<ReadInterest>,
+    peer_closed: bool,
+    unflushed: bool,
+    blocked_since: Option<Instant>,
+    active: Instant,
+    next_ping: Instant,
+    ping: u64,
+    pong_due: Option<Instant>,
+    ending: Ending,
+    stop: Pin<Box<dyn Future<Output = ()> + Send>>,
+}
+
+impl Driver {
+    fn poll(
+        &mut self,
+        cx: &mut Context<'_>,
+        mut timer: Pin<&mut Sleep>,
+    ) -> Poll<Result<(), ConnectionError>> {
+        loop {
+            self.poll_stop(cx);
+            let mut turns = 0;
+            loop {
+                let wrote = self.write_some(cx)?;
+                let read = self.read_some(cx)?;
+                if self.peer_closed {
+                    return Poll::Ready(Ok(()));
+                }
+                if !wrote && !read {
+                    break;
+                }
+                turns += 1;
+                if turns == TURN {
+                    cx.waker().wake_by_ref();
+                    break;
+                }
+            }
+            self.flush(cx)?;
+            if self.ending != Ending::Open && self.is_settled() {
+                return Poll::Ready(Err(ConnectionError::Cancelled));
+            }
+            let now = Instant::now();
+            let next = self.next_deadline(now)?;
+            // Deadlines mostly move later; the timer then fires early once and
+            // is set again, instead of being reset for every message.
+            if timer.is_elapsed() || next < timer.deadline() {
+                timer.as_mut().reset(next);
+            }
+            ready!(timer.as_mut().poll(cx));
+        }
+    }
+
+    fn poll_stop(&mut self, cx: &mut Context<'_>) {
+        while !matches!(self.ending, Ending::Flushing(_)) && self.stop.as_mut().poll(cx).is_ready()
+        {
+            let task = self.task.clone();
+            if task.is_cancelled() {
+                let grace = self
+                    .admission
+                    .policy
+                    .send_timeout
+                    .min(Duration::from_secs(1));
+                self.ending = Ending::Flushing(Instant::now() + grace);
+            } else {
+                self.ending = Ending::Draining;
+                self.stop = Box::pin(async move { task.cancelled().await });
+            }
+        }
+    }
+
+    fn is_settled(&self) -> bool {
+        self.calls.is_empty() && self.refusals.is_empty() && self.long.is_empty() && !self.unflushed
+    }
+
+    // Fails when a deadline has passed, otherwise says when to look again.
+    fn next_deadline(&mut self, now: Instant) -> Result<Instant, ConnectionError> {
+        let policy = &self.admission.policy;
+        if !self.running.is_empty() {
+            self.active = now;
+        }
+        let mut next = self.admission.context.deadline;
+        let mut limit = |deadline: Option<Instant>, error: ConnectionError| match deadline {
+            Some(deadline) if deadline <= now => Err(error),
+            Some(deadline) => {
+                next = next.min(deadline);
+                Ok(())
+            }
+            None => Ok(()),
+        };
+        limit(
+            Some(self.admission.context.deadline),
+            ConnectionError::Expired,
+        )?;
+        if let Ending::Flushing(deadline) = self.ending {
+            limit(Some(deadline), ConnectionError::Cancelled)?;
+        }
+        limit(
+            self.blocked_since.map(|since| since + policy.send_timeout),
+            ConnectionError::Backpressure,
+        )?;
+        limit(self.pong_due, ConnectionError::HeartbeatTimeout)?;
+        limit(
+            Some(self.active + policy.idle_timeout),
+            ConnectionError::IdleTimeout,
+        )?;
+        // A ping that is due but finds the socket blocked is bounded by the
+        // send timeout above; the flush wakes this task.
+        if self.pong_due.is_none() && self.next_ping > now {
+            next = next.min(self.next_ping);
+        }
+        Ok(next)
+    }
+
+    fn write_some(&mut self, cx: &mut Context<'_>) -> Result<bool, ConnectionError> {
+        // While an earlier write is stuck nothing is added behind it, so the
+        // send timeout measures one bounded write, not an endless stream.
+        if self.blocked_since.is_some() {
+            self.flush(cx)?;
+            if self.blocked_since.is_some() {
+                return Ok(false);
+            }
+        }
+        let mut wrote = false;
+        for _ in 0..TURN {
+            match Pin::new(&mut self.wire).poll_ready(cx) {
+                Poll::Ready(result) => result.map_err(|_| ConnectionError::Closed)?,
+                Poll::Pending => {
+                    self.blocked_since = Some(Instant::now());
+                    break;
+                }
+            }
+            let Some(message) = self.next_message(cx)? else {
+                break;
+            };
+            Pin::new(&mut self.wire)
+                .start_send(message)
+                .map_err(|_| ConnectionError::Closed)?;
+            self.unflushed = true;
+            wrote = true;
+        }
+        Ok(wrote)
+    }
+
+    fn flush(&mut self, cx: &mut Context<'_>) -> Result<(), ConnectionError> {
+        if self.unflushed || self.blocked_since.is_some() {
+            match Pin::new(&mut self.wire).poll_flush(cx) {
+                Poll::Ready(result) => {
+                    result.map_err(|_| ConnectionError::Closed)?;
+                    self.unflushed = false;
+                    self.blocked_since = None;
+                }
+                Poll::Pending => {
+                    self.blocked_since.get_or_insert_with(Instant::now);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn next_message(&mut self, cx: &mut Context<'_>) -> Result<Option<Message>, ConnectionError> {
+        if self.pong_due.is_none() && Instant::now() >= self.next_ping {
+            let now = Instant::now();
+            self.ping = self.ping.wrapping_add(1);
+            self.pong_due = Some(now + self.admission.policy.heartbeat_timeout);
+            return Ok(Some(Message::Ping(self.ping.to_be_bytes().to_vec().into())));
+        }
+        if let Some(text) = self.refusals.pop_front() {
+            return Ok(Some(self.sent(text)));
+        }
+        if !self.long.is_empty() && self.since_part >= REPLIES_PER_PART {
+            return self.next_part().map(Some);
+        }
+        while let Poll::Ready(Some(finished)) = self.calls.poll_join_next(cx) {
+            // Every panic of a function is a reply already. This is one in the
+            // envelope or an abort: the client would wait for ever.
+            let finished = finished.map_err(|_| ConnectionError::Application)?;
+            let text = finished.text.ok_or(ConnectionError::Application)?;
+            if text.len() > PART_BYTES {
+                self.long.push_back(LongReply {
+                    id: finished.id,
+                    text,
+                    sent: 0,
+                    _slot: finished.slot,
+                });
+                continue;
+            }
+            self.running.remove(&finished.id);
+            self.since_part += 1;
+            return Ok(Some(self.sent(text)));
+        }
+        if self.long.is_empty() {
+            Ok(None)
+        } else {
+            self.next_part().map(Some)
+        }
+    }
+
+    // Long replies take turns, so a short one of them is not held up either.
+    fn next_part(&mut self) -> Result<Message, ConnectionError> {
+        self.since_part = 0;
+        let mut reply = self.long.pop_front().expect("a waiting long reply");
+        let rest = &reply.text[reply.sent..];
+        let mut end = rest.len().min(PART_BYTES);
+        while !rest.is_char_boundary(end) {
+            end -= 1;
+        }
+        let last = end == rest.len();
+        let mut frame = Frame::bounded(PART_BYTES + 1024, None);
+        let envelope = &self.shared.envelope;
+        let written = catch_unwind(AssertUnwindSafe(|| {
+            envelope.part(&reply.id, &rest[..end], last, &mut frame)
+        }));
+        let text = match written {
+            Ok(Ok(true)) => {
+                reply.sent += end;
+                if last {
+                    self.running.remove(&reply.id);
+                } else {
+                    self.long.push_back(reply);
+                }
+                text(frame).ok_or(ConnectionError::Application)?
+            }
+            Ok(Ok(false)) => {
+                self.running.remove(&reply.id);
+                reply.text
+            }
+            _ => return Err(ConnectionError::Application),
+        };
+        Ok(self.sent(text))
+    }
+
+    // Only application messages count as activity: the server's own pings must
+    // not keep an idle connection open for ever.
+    fn sent(&mut self, text: String) -> Message {
+        self.active = Instant::now();
+        if let Some(metrics) = &self.admission.metrics {
+            metrics.sent.start().finish(OperationOutcome::Success);
+        }
+        Message::Text(text.into())
+    }
+
+    // Every message read counts as progress, or a run of pings would end the
+    // turn with no one left to wake this task. Only text counts as activity.
+    fn read_some(&mut self, cx: &mut Context<'_>) -> Result<bool, ConnectionError> {
+        let mut read = false;
+        for _ in 0..TURN {
+            if self.refusals.len() >= MAX_REFUSALS {
+                break;
+            }
+            let Poll::Ready(message) = self.read.poll(&mut self.wire, cx) else {
+                break;
+            };
+            read = true;
+            let Some(message) = message else {
+                self.peer_closed = true;
+                break;
+            };
+            match message.map_err(|_| ConnectionError::Protocol)? {
+                Message::Text(text) => {
+                    if let Some(metrics) = &self.admission.metrics {
+                        metrics.received.start().finish(OperationOutcome::Success);
+                    }
+                    self.active = Instant::now();
+                    self.receive(text)?;
+                }
+                Message::Binary(_) => return Err(ConnectionError::InvalidMessage),
+                // The native Pong is queued already and needs a flush.
+                Message::Ping(_) => self.unflushed = true,
+                Message::Pong(payload) => {
+                    if self.pong_due.is_some() && payload.as_ref() == self.ping.to_be_bytes() {
+                        self.pong_due = None;
+                        self.next_ping = Instant::now() + self.admission.policy.heartbeat_interval;
+                    }
+                }
+                Message::Close(_) => {
+                    self.peer_closed = true;
+                    break;
+                }
+            }
+        }
+        Ok(read)
+    }
+
+    fn receive(&mut self, message: Utf8Bytes) -> Result<(), ConnectionError> {
+        let envelope = self.shared.envelope.clone();
+        let incoming = catch_unwind(AssertUnwindSafe(|| envelope.read(message.as_str())))
+            .map_err(|_| ConnectionError::Application)?;
+        match incoming {
+            Ok(Incoming::Call { id, name, input }) => {
+                if id.len() > MAX_ID_BYTES {
+                    return self.notice(invalid("The id of the call is too long."));
+                }
+                if self.running.contains_key(&*id) {
+                    // Answering under this id would look like the end of the
+                    // call that is still running.
+                    return self.notice(ApiError::new(
+                        StatusCode::CONFLICT,
+                        "duplicate_id",
+                        "A running call already uses this id.",
+                    ));
+                }
+                let id: Arc<str> = id.as_ref().into();
+                if message.len() > self.admission.policy.max_message_bytes {
+                    let name = bounded_name(&name);
+                    let error = self.shared.runtime.refuse(
+                        name,
+                        None,
+                        self.admission.context.principal(),
+                        ApiError::new(
+                            StatusCode::PAYLOAD_TOO_LARGE,
+                            "message_too_large",
+                            "The message exceeds the configured limit.",
+                        ),
+                    );
+                    return self.refuse(&id, name, &error);
+                }
+                match self.admit(&name) {
+                    Ok((operation, lease)) => {
+                        let input = part_of(&message, input);
+                        self.start(id, &name, operation, lease, input);
+                        Ok(())
+                    }
+                    Err(error) => self.refuse(&id, &name, &error),
+                }
+            }
+            Ok(Incoming::Cancel { id }) => self.cancel(&id),
+            Ok(Incoming::Refused { id, error }) => {
+                if self.running.contains_key(&*id) || id.len() > MAX_ID_BYTES {
+                    return self.notice(error);
+                }
+                let error = self.shared.runtime.present(error);
+                self.refuse(&id, "", &error)
+            }
+            Ok(Incoming::Ignore) => Ok(()),
+            Err(error) => self.notice(error),
+        }
+    }
+
+    fn admit(&self, name: &str) -> ApiResult<(Arc<OperationInfo>, Arc<CallLease>)> {
+        let runtime = &self.shared.runtime;
+        let principal = self.admission.context.principal();
+        let operation = runtime
+            .find(name)
+            .map_err(|error| runtime.refuse(bounded_name(name), None, principal, error))?;
+        let admitted = operation
+            .authorize(principal)
+            .and_then(|()| match (&self.rule, &self.origin.session) {
+                (Some(rule), Some(session)) => {
+                    catch_unwind(AssertUnwindSafe(|| rule(&**session, operation)))
+                        .unwrap_or_else(|panic| Err(super::panicked(panic)))
+                }
+                _ => Ok(()),
+            })
+            .and_then(|()| {
+                if self.running.len() >= self.admission.policy.queue_capacity {
+                    return Err(ApiError::new(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "connection_capacity_exceeded",
+                        "This connection has too many running calls.",
+                    )
+                    .interrupted(Interruption::Capacity));
+                }
+                runtime.admit(operation)
+            });
+        match admitted {
+            Ok(lease) => Ok((operation.clone(), lease)),
+            Err(error) => Err(runtime.refuse(name, Some(operation), principal, error)),
+        }
+    }
+
+    fn start(
+        &mut self,
+        id: Arc<str>,
+        name: &str,
+        operation: Arc<OperationInfo>,
+        lease: Arc<CallLease>,
+        input: InputText,
+    ) {
+        let connection = &self.admission.context;
+        let cancellation = connection.cancellation.child_token();
+        let context = OperationContext::new(
+            connection
+                .deadline
+                .min(Instant::now() + operation.limits.timeout),
+            cancellation.clone(),
+        )
+        .with_trace_context(connection.trace_context().clone());
+        let call = self.shared.runtime.call(
+            self.state.clone(),
+            &operation,
+            name,
+            connection.principal().cloned(),
+            context,
+            &lease,
+            self.origin.clone(),
+        );
+        self.running.insert(id.clone(), cancellation);
+        let span = tracing::info_span!("api_operation", name = operation.name());
+        self.calls
+            .spawn(execute(self.shared.clone(), call, input, id, lease).instrument(span));
+    }
+
+    fn cancel(&mut self, id: &str) -> Result<(), ConnectionError> {
+        // Unknown ids are ordinary: the reply and the cancellation crossed.
+        let Some(running) = self.running.get(id) else {
+            return Ok(());
+        };
+        running.cancel();
+        // A long reply that is already leaving stops here and frees its slot.
+        if let Some(index) = self.long.iter().position(|reply| &*reply.id == id) {
+            self.long.remove(index);
+            self.running.remove(id);
+            let error = self
+                .shared
+                .runtime
+                .present(apikit_core::OperationError::Cancelled.into());
+            return self.refuse(id, "", &error);
+        }
+        Ok(())
+    }
+
+    fn refuse(&mut self, id: &str, name: &str, error: &ApiError) -> Result<(), ConnectionError> {
+        let text = self
+            .shared
+            .error(id, name, error)
+            .ok_or(ConnectionError::Application)?;
+        self.refusals.push_back(text);
+        Ok(())
+    }
+
+    fn notice(&mut self, error: ApiError) -> Result<(), ConnectionError> {
+        let error = self.shared.runtime.present(error);
+        let mut frame = Frame::bounded(self.shared.reply_bytes, None);
+        let envelope = &self.shared.envelope;
+        let written = catch_unwind(AssertUnwindSafe(|| envelope.notice(&error, &mut frame)));
+        match written {
+            Ok(Ok(())) => {
+                self.refusals
+                    .push_back(text(frame).ok_or(ConnectionError::Application)?);
+                Ok(())
+            }
+            _ => Err(ConnectionError::Application),
+        }
+    }
+}
+
+fn invalid(detail: &'static str) -> ApiError {
+    ApiError::new(StatusCode::BAD_REQUEST, "invalid_message", detail)
+}
+
+// An unknown name is the caller's text; an observer gets a bounded part of it.
+fn bounded_name(name: &str) -> &str {
+    let mut end = name.len().min(MAX_NAME_BYTES);
+    while !name.is_char_boundary(end) {
+        end -= 1;
+    }
+    &name[..end]
+}
+
+fn text(frame: Frame) -> Option<String> {
+    String::from_utf8(frame.into_parts().0).ok()
+}
+
+/// Input the call reads in place: the message moves to the call's task instead
+/// of being copied.
+struct Part {
+    message: Utf8Bytes,
+    start: usize,
+    end: usize,
+}
+
+impl AsRef<str> for Part {
+    fn as_ref(&self) -> &str {
+        &self.message.as_str()[self.start..self.end]
+    }
+}
+
+fn part_of(message: &Utf8Bytes, input: Cow<'_, str>) -> InputText {
+    if let Cow::Borrowed(input) = &input {
+        // Text borrowed from elsewhere, such as a literal, is not inside.
+        let start = (input.as_ptr() as usize).wrapping_sub(message.as_str().as_ptr() as usize);
+        let end = start.saturating_add(input.len());
+        if message.as_str().get(start..end).is_some() {
+            return InputText::new(Part {
+                message: message.clone(),
+                start,
+                end,
+            });
+        }
+    }
+    InputText::new(input.into_owned())
+}
+
+impl Shared {
+    fn write(
+        &self,
+        id: &str,
+        name: &str,
+        result: Result<&Output, &ApiError>,
+        frame: &mut Frame,
+    ) -> Result<(), FrameError> {
+        self.envelope.reply(&Reply { id, name, result }, frame)
+    }
+
+    /// The error reply, or the plain internal error when that one cannot be
+    /// written. `None` when the envelope can write neither.
+    fn error(&self, id: &str, name: &str, error: &ApiError) -> Option<String> {
+        let write = |error: &ApiError| {
+            catch_unwind(AssertUnwindSafe(|| {
+                let mut frame = Frame::bounded(self.reply_bytes, None);
+                self.write(id, name, Err(error), &mut frame).ok()?;
+                text(frame)
+            }))
+            .ok()
+            .flatten()
+        };
+        write(error).or_else(|| write(&ApiError::internal()))
+    }
+
+    async fn reply(&self, id: &str, call: &Call, input: InputText) -> ApiResult<Frame> {
+        let output = self
+            .runtime
+            .execute_within(call.clone(), Input::Json(input))
+            .await?;
+        let mut frame = Frame::bounded(self.reply_bytes, Some(self.long.clone()));
+        match self.write(id, call.name(), Ok(&output), &mut frame) {
+            Ok(()) => return Ok(frame),
+            Err(error) if !frame.needs_slot() => return Err(error.into()),
+            Err(_) => drop(frame),
+        }
+        // The slots are taken by replies that are leaving, which needs nothing
+        // from this call. Waiting here cannot block them.
+        let slot = call
+            .context()
+            .run(self.long.slots.clone().acquire_owned())
+            .await
+            .map_err(|error| call.interrupted(error))?
+            .map_err(ApiError::unexpected)?;
+        let mut frame = Frame::with_slot(self.long.max_bytes, slot);
+        self.write(id, call.name(), Ok(&output), &mut frame)?;
+        Ok(frame)
+    }
+}
+
+async fn execute(
+    shared: Arc<Shared>,
+    call: Call,
+    input: InputText,
+    id: Arc<str>,
+    lease: Arc<CallLease>,
+) -> Finished {
+    let mut watch = Watch::start(&shared.runtime, &call);
+    let result = guarded(shared.reply(&id, &call, input)).await;
+    if let Some(watch) = &mut watch {
+        let error = result.as_ref().err();
+        watch.report(outcome(error), error);
+    }
+    let (text, slot) = match result {
+        Ok(frame) => {
+            let (bytes, slot) = frame.into_parts();
+            (String::from_utf8(bytes).ok(), slot)
+        }
+        Err(error) => {
+            let error = shared.runtime.present(error);
+            (shared.error(&id, call.name(), &error), None)
+        }
+    };
+    drop(lease);
+    Finished { id, text, slot }
+}

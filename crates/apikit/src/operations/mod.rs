@@ -47,6 +47,7 @@ use schemars::JsonSchema;
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::Value;
 use std::{
+    any::Any,
     collections::{HashMap, HashSet},
     future::Future,
     marker::PhantomData,
@@ -58,9 +59,13 @@ use std::{
 use tokio::{sync::Semaphore, time::Instant};
 use tokio_util::sync::CancellationToken;
 
+#[cfg(feature = "websocket")]
+mod envelope;
 mod http;
 mod input;
 mod output;
+#[cfg(feature = "websocket")]
+pub(crate) mod socket;
 mod work;
 
 pub(crate) use http::handler;
@@ -71,9 +76,15 @@ pub use input::Fields;
 pub use input::{OperationInput, RawJson};
 #[cfg(not(feature = "websocket"))]
 use output::Frame;
+#[cfg(feature = "websocket")]
+use output::LargeReplies;
 pub use output::Output;
 #[cfg(feature = "websocket")]
-pub use output::{Frame, FrameError};
+pub use {
+    envelope::{Envelope, Incoming, JsonEnvelope, Reply},
+    output::{Frame, FrameError},
+    socket::OperationSocket,
+};
 
 const MAX_NAME_BYTES: usize = 128;
 const DEFAULT_BLOCKING_THREADS: usize = 64;
@@ -418,6 +429,12 @@ impl Operations {
             })
     }
 
+    #[cfg(feature = "websocket")]
+    pub(crate) fn any_protected(&self) -> bool {
+        self.all()
+            .any(|registration| registration.definition.access != Access::Public)
+    }
+
     pub(crate) fn contracts(&self, config: &Config) -> Vec<OperationContract> {
         self.registrations
             .iter()
@@ -635,6 +652,15 @@ struct CallContext {
     // The transport owns the admission. A `Call` that outlives its function
     // must not keep capacity occupied by merely existing.
     lease: Weak<CallLease>,
+    origin: CallOrigin,
+}
+
+/// What a call takes from the connection it arrived on.
+#[derive(Clone, Default)]
+struct CallOrigin {
+    session: Option<Arc<dyn Any + Send + Sync>>,
+    #[cfg(feature = "websocket")]
+    connection: Option<crate::realtime::ConnectionContext>,
 }
 
 impl Call {
@@ -665,6 +691,28 @@ impl Call {
 
     pub fn tenant(&self) -> Option<&TenantId> {
         self.principal()?.tenant()
+    }
+
+    /// The state the application keeps for this connection; see
+    /// `OperationSocket::session`. `None` when the call did not arrive on a
+    /// connection with a session of this type, for example over HTTP.
+    pub fn session<S: Send + Sync + 'static>(&self) -> Option<&S> {
+        self.0.origin.session.as_deref()?.downcast_ref()
+    }
+
+    /// The connection this call arrived on, to identify or close it.
+    #[cfg(feature = "websocket")]
+    pub fn connection(&self) -> Option<&crate::realtime::ConnectionContext> {
+        self.0.origin.connection.as_ref()
+    }
+
+    fn interrupted(&self, error: apikit_core::OperationError) -> ApiError {
+        match error {
+            apikit_core::OperationError::Cancelled => error.into(),
+            apikit_core::OperationError::Deadline => {
+                self.0.operation.limits.deadline_scope.deadline_error()
+            }
+        }
     }
 
     /// Deadline, cancellation and trace context, for adapters that take them
@@ -849,6 +897,7 @@ impl Runtime {
             })
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn call(
         &self,
         state: AppState,
@@ -857,6 +906,7 @@ impl Runtime {
         principal: Option<PrincipalContext>,
         context: OperationContext,
         lease: &Arc<CallLease>,
+        origin: CallOrigin,
     ) -> Call {
         Call(Arc::new(CallContext {
             state,
@@ -865,6 +915,7 @@ impl Runtime {
             principal,
             context,
             lease: Arc::downgrade(lease),
+            origin,
         }))
     }
 
@@ -877,15 +928,12 @@ impl Runtime {
     /// The same, for transports that do not already enforce the deadline.
     async fn execute_within(&self, call: Call, input: Input) -> ApiResult<Output> {
         let running = call.clone();
-        match running.0.context.run(self.execute(call, input)).await {
-            Ok(result) => result,
-            Err(apikit_core::OperationError::Cancelled) => {
-                Err(apikit_core::OperationError::Cancelled.into())
-            }
-            Err(apikit_core::OperationError::Deadline) => {
-                Err(running.0.operation.limits.deadline_scope.deadline_error())
-            }
-        }
+        running
+            .0
+            .context
+            .run(self.execute(call, input))
+            .await
+            .unwrap_or_else(|error| Err(running.interrupted(error)))
     }
 
     fn admit(&self, operation: &OperationInfo) -> ApiResult<Arc<CallLease>> {
@@ -947,9 +995,19 @@ async fn guarded<T>(work: impl Future<Output = ApiResult<T>>) -> ApiResult<T> {
 pub struct OperationsHandle {
     pub(crate) runtime: Arc<Runtime>,
     pub(crate) state: AppState,
+    pub(crate) session: Option<Arc<dyn Any + Send + Sync>>,
 }
 
 impl OperationsHandle {
+    /// Calls made through the returned handle see `session` as
+    /// [`Call::session`]. The rule of an `OperationSocket` is not applied.
+    pub fn with_session<S: Send + Sync + 'static>(&self, session: S) -> Self {
+        Self {
+            session: Some(Arc::new(session)),
+            ..self.clone()
+        }
+    }
+
     /// Dropping the returned future cancels the call.
     pub async fn call<O: DeserializeOwned>(
         &self,
@@ -982,6 +1040,11 @@ impl OperationsHandle {
             principal.clone(),
             context,
             &lease,
+            CallOrigin {
+                session: self.session.clone(),
+                #[cfg(feature = "websocket")]
+                connection: None,
+            },
         );
         let mut watch = Watch::start(runtime, &call);
         let result = guarded(async {

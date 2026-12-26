@@ -1,8 +1,8 @@
 # ADR 0036: Typed operations across transports
 
-- Status: accepted. The function signature, in-process calls and HTTP exposure
-  are implemented. The WebSocket transport section is an accepted design and is
-  not implemented until this line says so.
+- Status: accepted. The function signature, in-process calls, HTTP exposure and
+  the WebSocket transport are implemented. Publishing events to a connection
+  from a function is not part of this decision yet; only its order is fixed.
 - Date: 2026-12-23
 - Baseline: `af76904`.
 
@@ -107,23 +107,35 @@ admission permits and wake its drain.
 `Operations::fallback` serves unregistered names under one access, deadline and
 limit. It exists for proxies and for moving from another server step by step.
 
-### WebSocket transport (design)
+### WebSocket transport
+
+`Api::operation_socket` adds a WebSocket route that serves the operations.
 
 - Calls on one connection run concurrently in tasks owned by the supervised
   connection task and are joined before resources stop.
-- Input, reply and control budgets are separate. With one shared budget, a few
-  large inputs that all wait for reply space would deadlock, and a cancel
+- A connection reserves one ordinary message for each call it may run
+  (`queue_capacity`), and the long replies come on top. With one shared budget,
+  a few large inputs that all wait for reply space would deadlock, and a cancel
   message would find no room.
-- A full limit answers with an error; it never closes the connection.
+- A full limit answers with an error; it does not close the connection. A
+  request up to twice the message bound is still answered; the transport ends
+  the connection beyond that. So does a client that stops reading for
+  `send_timeout`.
 - Replies above an ordinary size share a few large buffers and are sent in
-  parts, so a small reply waits for at most one part.
+  parts of 64 KiB, so a small reply waits for at most one part. An envelope
+  without a part message sends them whole and loses that property.
 - A duplicate id in flight produces a connection-level error that does not
   carry the id as a reply id, so it cannot be read as the end of the first call.
-- The application may supply a rule that decides per connection state which
-  operations are allowed, for example nothing before a handshake operation.
+- `OperationSocket::session` keeps application state per connection and decides
+  from it which operations may be called now, for example nothing before a
+  greeting. It narrows the operation's own access and cannot widen it.
 - The message envelope is a trait, so an existing protocol can keep its format.
-- An event a function queues on its own connection before returning is ordered
-  before its reply.
+- A shutdown refuses new calls, lets running ones answer within
+  `LifecycleConfig::drain_timeout`, then closes with status 1001.
+- The credential of the handshake holds for the connection's life or until it
+  expires. Revoking it earlier needs the application to cancel the connection.
+- When a function can publish events to its own connection, an event queued
+  before it returns must arrive before its reply.
 
 ## Alternatives not chosen
 
@@ -146,8 +158,7 @@ limit. It exists for proxies and for moving from another server step by step.
   optional `data` member.
 - `ApiModel` gains `check_model`, filled in by the derive.
 - An application-wide `Authorizer` reads HTTP headers, which a call on an open
-  connection does not have. Such an application must be refused at check time
-  when it exposes protected operations on a connection, never silently skipped.
+  connection does not have. `Api::check` refuses such an application when it exposes protected operations on a connection, never silently skipped.
 - Two calls sent in sequence may run in either order. A client that needs order
   waits for the first reply.
 - `panic = "abort"` removes panic isolation.

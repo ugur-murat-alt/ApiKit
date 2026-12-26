@@ -274,7 +274,43 @@ where
     F: Fn(AppState, WebSocketConnection<I, O>) -> Fut + Clone + Send + Sync + 'static,
     Fut: Future<Output = Result<(), ConnectionError>> + Send + 'static,
 {
-    let policy = admission.policy.clone();
+    let limits = WireLimits {
+        incoming: admission.policy.max_message_bytes,
+        write_buffer: 0,
+        outgoing: admission.policy.max_message_bytes,
+    };
+    supervise(
+        upgrade,
+        state,
+        admission,
+        limits,
+        move |socket, state, admission, task| async move {
+            run(socket, state, &admission, &task, handler, codec).await
+        },
+    )
+}
+
+/// Native buffer bounds of one upgraded socket.
+pub(crate) struct WireLimits {
+    pub incoming: usize,
+    pub write_buffer: usize,
+    pub outgoing: usize,
+}
+
+/// Hand the upgraded socket to `drive` inside one supervised task. The task owns
+/// the admission, the pending handoff and the terminal outcome of every kind of
+/// WebSocket route.
+pub(crate) fn supervise<F, Fut>(
+    upgrade: WebSocketUpgrade,
+    state: AppState,
+    admission: ConnectionAdmission,
+    limits: WireLimits,
+    drive: F,
+) -> Response
+where
+    F: FnOnce(WebSocket, AppState, ConnectionAdmission, CancellationToken) -> Fut + Send + 'static,
+    Fut: Future<Output = Result<(), ConnectionError>> + Send + 'static,
+{
     let marker = Connected::new(&admission);
     let failed = admission.context.cancellation.clone();
     let (sender, receiver) = oneshot::channel::<WebSocket>();
@@ -305,7 +341,7 @@ where
                     socket = receiver => socket.map_err(|_| ConnectionError::Closed)?,
                     _ = tokio::time::sleep_until(upgrade_deadline) => return Err(ConnectionError::Expired),
                 };
-                run(socket, state, &admission, &task, handler, codec).await
+                drive(socket, state, admission.clone(), task).await
             }
             .await;
             admission.finish(&result);
@@ -320,11 +356,11 @@ where
         return capacity_error().into_response();
     }
     let mut response = upgrade
-        .read_buffer_size(policy.max_message_bytes.min(16 * 1024))
-        .write_buffer_size(0)
-        .max_write_buffer_size(policy.max_message_bytes + 1024)
-        .max_message_size(policy.max_message_bytes)
-        .max_frame_size(policy.max_message_bytes.max(125))
+        .read_buffer_size(limits.incoming.min(16 * 1024))
+        .write_buffer_size(limits.write_buffer)
+        .max_write_buffer_size(limits.write_buffer + limits.outgoing + 1024)
+        .max_message_size(limits.incoming)
+        .max_frame_size(limits.incoming.max(125))
         .on_failed_upgrade(move |_| failed.cancel())
         .on_upgrade(move |socket| async move {
             // The supervisor already owns the bounded pending handoff. Axum's
@@ -343,7 +379,7 @@ where
 // Queue and timer activity otherwise re-enters the native frame decoder
 // and clears a read buffer even when no new network input has arrived.
 #[derive(Default)]
-struct ReadInterest {
+pub(crate) struct ReadInterest {
     waiting: AtomicBool,
     parent: AtomicWaker,
 }
@@ -356,7 +392,7 @@ impl ArcWake for ReadInterest {
 }
 
 impl ReadInterest {
-    fn poll<S: Stream + Unpin>(
+    pub(crate) fn poll<S: Stream + Unpin>(
         self: &Arc<Self>,
         stream: &mut S,
         cx: &mut Context<'_>,
@@ -657,7 +693,7 @@ async fn io_budget(
     }
 }
 
-async fn close_socket(
+pub(crate) async fn close_socket(
     socket: &mut WebSocket,
     error: Option<ConnectionError>,
     peer_closed: bool,
