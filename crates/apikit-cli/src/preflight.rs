@@ -74,12 +74,10 @@ struct ContractFiles {
     snapshot: PathBuf,
     /// What clients were given last. The snapshot cannot say it: anybody can
     /// write a new one. Without this setting compatibility stays unknown.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "released")]
     released: Option<Released>,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "snake_case")]
 enum Released {
     /// Nothing was released yet, so no client can break. The pattern says how
     /// releases will be tagged; the first such tag ends this state.
@@ -89,6 +87,23 @@ enum Released {
     /// A copy of the released contract.
     File(PathBuf),
 }
+
+/// The derived message would name neither the setting nor the forms it takes.
+fn released<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<Released>, D::Error> {
+    let value = Value::deserialize(input)?;
+    let only = value.as_object().filter(|fields| fields.len() == 1);
+    let field = only.and_then(|fields| fields.iter().next());
+    match field.and_then(|(name, text)| Some((name.as_str(), text.as_str()?))) {
+        Some(("first", pattern)) => Ok(Some(Released::First(pattern.into()))),
+        Some(("tags", pattern)) => Ok(Some(Released::Tags(pattern.into()))),
+        Some(("file", path)) => Ok(Some(Released::File(path.into()))),
+        _ => Err(serde::de::Error::custom(format!(
+            "contract.released is {value}; it takes {RELEASED_FORMS}"
+        ))),
+    }
+}
+
+const RELEASED_FORMS: &str = r#"{"tags": "v*"} for tagged releases, {"file": PATH} for a copy of the released contract, or {"first": "v*"} before the first release"#;
 
 /// The contract to compare with, where it is and how to compare it again.
 struct Baseline {
@@ -331,17 +346,22 @@ fn load(path: Option<&Path>) -> Result<(Config, PathBuf), String> {
         return Ok((Config::default(), PathBuf::new()));
     }
     let bytes = crate::inputs::read_bounded(path)?;
-    let config: Config = serde_json::from_slice(&bytes)
-        .map_err(|_| "invalid preflight configuration or unknown field")?;
+    let wrong = |what: &dyn std::fmt::Display| format!("{}: {what}", path.display());
+    let config: Config = serde_json::from_slice(&bytes).map_err(|error| wrong(&error))?;
     if config.preflight_version != 1 {
-        return Err("unsupported preflight_version; expected 1".into());
+        return Err(wrong(&"unsupported preflight_version; expected 1"));
     }
     for (name, reason) in &config.waived {
         if !WAIVABLE.contains(&name.as_str()) {
-            return Err(format!("only {} can be waived", WAIVABLE.join(" and ")));
+            return Err(wrong(&format!(
+                "waived.{name}: only {} can be waived",
+                WAIVABLE.join(" and ")
+            )));
         }
         if reason.trim().is_empty() || reason.len() > 256 || reason.chars().any(char::is_control) {
-            return Err("a waived check needs a reason of one line".into());
+            return Err(wrong(&format!(
+                "waived.{name}: a waived check needs a reason of one line"
+            )));
         }
     }
     Ok((config, path.parent().unwrap_or(Path::new("")).to_owned()))
@@ -1077,7 +1097,7 @@ impl Preflight<'_> {
                     "release_unknown",
                     "Nothing says which contract clients were given last. The snapshot can be rewritten, so it proves nothing about them.",
                     DEFAULT_CONFIG,
-                    "Set \"released\" beside the snapshot: {\"tags\": \"v*\"} for tagged releases, {\"file\": PATH} for a copy of the released contract, or {\"first\": \"v*\"} before the first release.",
+                    format!("Set \"released\" beside the snapshot: {RELEASED_FORMS}."),
                 ));
                 if !snapshot.exists() {
                     return Ok(None);

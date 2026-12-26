@@ -129,6 +129,7 @@ fn main() -> ExitCode {
     if std::env::args().any(|argument| argument == "--list") {
         return ExitCode::SUCCESS;
     }
+    a_wrong_setting_is_named();
     an_unknown_release_is_never_ready();
     a_first_release_is_over_once_it_is_tagged();
     let checkout = Checkout::new();
@@ -143,7 +144,7 @@ fn main() -> ExitCode {
     let compatibility = breaking_changes_need_their_own_approval(&checkout);
     println!(
         "preflight scenarios: {} passed",
-        10 + u8::from(compatibility)
+        11 + u8::from(compatibility)
     );
     if !compatibility {
         println!("NOT RUN: breaking_changes_need_their_own_approval needs APIKIT_OASDIFF");
@@ -325,6 +326,55 @@ impl Report {
 
 fn oasdiff() -> Option<PathBuf> {
     std::env::var_os("APIKIT_OASDIFF").map(PathBuf::from)
+}
+
+/// The report names the setting and what it may say.
+fn a_wrong_setting_is_named() {
+    let checkout = Checkout::new();
+    let forms = [
+        r#"{"tags": "v*"}"#,
+        r#"{"first": "v*"}"#,
+        r#"{"file": PATH}"#,
+    ];
+    let released = |value: Value| json!({"contract": {"snapshot": "c.json", "released": value}});
+    for (extra, expected) in [
+        (
+            released(json!("never")),
+            [&["contract.released", "\"never\""][..], &forms].concat(),
+        ),
+        (
+            released(json!({"tag": "v*"})),
+            [&["contract.released", "tag"][..], &forms].concat(),
+        ),
+        (
+            released(json!({"tags": 1})),
+            [&["contract.released"][..], &forms].concat(),
+        ),
+        (
+            json!({"contarct": {}}),
+            vec!["`contarct`", "`contract`", "`waived`"],
+        ),
+        (
+            json!({"contract": {"snapshots": "c.json"}}),
+            vec!["`snapshots`", "`snapshot`", "`released`"],
+        ),
+        (
+            json!({"preflight_version": 2}),
+            vec!["preflight_version", "1"],
+        ),
+    ] {
+        checkout.configure(extra);
+        let output = checkout
+            .command("good", &["preflight", "--json"])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let text = report["error"].as_str().unwrap();
+        for part in ["apikit.preflight.json"].iter().chain(&expected) {
+            assert!(text.contains(part), "{part} is missing in {text}");
+        }
+    }
 }
 
 /// A snapshot anybody can rewrite does not say what clients were given.
