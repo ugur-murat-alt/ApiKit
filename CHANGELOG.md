@@ -9,13 +9,19 @@
   than `idle_timeout`. A program with its own server gets both by answering with the
   new `RunningApi::make_service`.
   [Guide](docs/OPERATIONS.md#clients-that-send-no-request).
+- Uploads that go on where they stopped (feature `uploads`): `Api::uploads` speaks
+  tus 1.0, for which browsers and phones have clients. Bytes go to disk, belong to
+  their owner, have reserved room, one writer at a time and an end; a restart keeps
+  them. `UploadRules` of the application say who may begin and where the file goes.
+  [Guide](docs/UPLOADS.md), [ADR 0041](docs/adr/0041-resumable-uploads.md).
 - `Api::folder(path, access, StaticFolder)`: a built web interface, with headers by
   file, long caching for names with a hash and, if asked for, one page for all.
   [Guide](docs/FILES.md#a-folder-such-as-a-web-interface).
 - `Api::read_links` and `ReadLinks`: a short-lived address for one file, for `<img>`
   and `<video>`. The application decides again on each use and can revoke it, also
   while the file is sent.
-  [Guide](docs/FILES.md#an-address-for-img-and-video).
+  [Guide](docs/FILES.md#an-address-for-img-and-video). `examples/recordings` uses all
+  three.
 - Files (feature `files`): a handler returns a `FileReply` for a file or any other
   source that is read by position. Parts, versions, 304, 412, 416 and `HEAD` are
   answered without code of the application; the content is never held as a whole,

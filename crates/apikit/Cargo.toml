@@ -34,6 +34,7 @@ httpdate = "1.0.3"
 default = []
 byte-streams = []
 files = []
+uploads = ["files"]
 object-storage = ["dep:futures-util", "tokio/io-util"]
 object-storage-s3 = ["object-storage", "dep:opendal-core", "dep:opendal-service-s3", "dep:opendal-http-transport-reqwest", "dep:reqsign-core", "dep:reqsign-aws-v4", "dep:reqwest013", "dep:rustls", "dep:webpki-roots"]
 

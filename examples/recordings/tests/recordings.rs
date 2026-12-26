@@ -68,13 +68,16 @@ impl Server {
     }
 
     async fn get(&self, member: &str, path: &str, headers: &str) -> Answer {
-        let request = format!(
-            "GET {path} HTTP/1.1\r\nhost: x\r\nconnection: close\r\nx-api-key: {}\r\n{headers}\r\n",
-            key(member)
-        );
+        let headers = format!("x-api-key: {}\r\n{headers}", key(member));
+        self.ask(&format!("GET {path}"), &headers, b"").await
+    }
+
+    async fn ask(&self, line: &str, headers: &str, body: &[u8]) -> Answer {
+        let request = format!("{line} HTTP/1.1\r\nhost: x\r\nconnection: close\r\n{headers}\r\n");
         let exchange = async {
             let mut stream = TcpStream::connect(self.address).await.unwrap();
             stream.write_all(request.as_bytes()).await.unwrap();
+            stream.write_all(body).await.unwrap();
             let mut answer = Vec::new();
             stream.read_to_end(&mut answer).await.unwrap();
             answer
@@ -167,5 +170,79 @@ async fn others_get_nothing() {
             assert!(matches!(status, 400 | 404), "{path}: {status}");
         }
     }
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn a_recording_comes_from_the_field_and_is_heard() {
+    let server = Server::start().await;
+    let dawn = sound(10);
+    let ada = format!("x-api-key: {}\r\ntus-resumable: 1.0.0\r\n", key("ada"));
+    let begin = |name: &str| {
+        // `dawn` or `Dawn` in Base64.
+        let headers = format!(
+            "upload-length: {}\r\nupload-metadata: filename {name}\r\n",
+            dawn.len()
+        );
+        format!("{ada}{headers}content-length: 0\r\n")
+    };
+    let wrong = server.ask("POST /uploads", &begin("RGF3bg=="), b"").await;
+    assert_eq!(wrong.status, 422);
+    let begun = server.ask("POST /uploads", &begin("ZGF3bg=="), b"").await;
+    let twin = server.ask("POST /uploads", &begin("ZGF3bg=="), b"").await;
+    assert_eq!((begun.status, twin.status), (201, 201));
+    let piece = |offset: usize, bytes: &[u8]| {
+        format!(
+            "{ada}content-type: application/offset+octet-stream\r\nupload-offset: {offset}\r\ncontent-length: {}\r\n",
+            bytes.len()
+        )
+    };
+    let line = format!("PATCH /{}", begun.header("location"));
+    let (first, rest) = dawn.split_at(100_001);
+    let half = server.ask(&line, &piece(0, first), first).await;
+    assert_eq!((half.status, half.header("upload-offset")), (204, "100001"));
+    assert_eq!(server.get("ada", "/recordings", "").await.body, b"[]");
+    assert_eq!(
+        server.ask(&line, &piece(100_001, rest), rest).await.status,
+        204
+    );
+    let list = server.get("ada", "/recordings", "").await;
+    assert_eq!(list.body, br#"[{"name":"dawn","seconds":10}]"#);
+    // The name is gone, for one that began in time and for a new one.
+    let line = format!("PATCH /{}", twin.header("location"));
+    assert_eq!(server.ask(&line, &piece(0, &dawn), &dawn).await.status, 409);
+    assert_eq!(
+        server
+            .ask("POST /uploads", &begin("ZGF3bg=="), b"")
+            .await
+            .status,
+        409
+    );
+
+    let empty = |member: &str| format!("x-api-key: {}\r\ncontent-length: 0\r\n", key(member));
+    let line = "POST /recordings/dawn/listen";
+    assert_eq!(server.ask(line, &empty("bob"), b"").await.status, 404);
+    let address = server.ask(line, &empty("ada"), b"").await.body;
+    let address = String::from_utf8(address).unwrap();
+    let address = address
+        .strip_prefix("{\"url\":\"")
+        .unwrap()
+        .strip_suffix("\"}")
+        .unwrap();
+    let heard = server
+        .ask(&format!("GET /{address}"), "range: bytes=44-\r\n", b"")
+        .await;
+    assert_eq!(
+        (heard.status, heard.header("content-type")),
+        (206, "audio/wav")
+    );
+    assert!(heard.body == dawn);
+
+    let page = server.ask("GET /", "", b"").await;
+    assert_eq!(page.header("content-type"), "text/html; charset=utf-8");
+    assert!(page
+        .header("content-security-policy")
+        .starts_with("default-src 'self'"));
+    assert_eq!(server.ask("GET /src/lib.rs", "", b"").await.status, 404);
     server.stop().await;
 }

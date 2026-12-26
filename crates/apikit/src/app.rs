@@ -608,6 +608,8 @@ pub struct Api {
     health_polling: Option<InstalledHealthPolling>,
     graph: ResourceGraph,
     routes: Vec<Registered>,
+    #[cfg(feature = "uploads")]
+    uploads: Vec<(String, crate::uploads::Wire)>,
     header_registration_error: Option<&'static str>,
     #[cfg(feature = "operations")]
     operations: Option<crate::operations::Operations>,
@@ -658,6 +660,8 @@ impl Api {
             health_polling: None,
             graph: ResourceGraph::default(),
             routes: Vec::new(),
+            #[cfg(feature = "uploads")]
+            uploads: Vec::new(),
             header_registration_error: None,
             #[cfg(feature = "operations")]
             operations: None,
@@ -1021,6 +1025,65 @@ impl Api {
     pub fn schema_validation(mut self, policy: crate::SchemaValidation) -> Self {
         self.schema_validation = Some(crate::schema_validation::InstalledValidation::new(policy));
         self
+    }
+    /// Take uploads that go on where they stopped at `path`: `POST` begins one,
+    /// `HEAD`, `PATCH` and `DELETE` below it ask for, continue and cancel it. With
+    /// [`Access::Public`] whoever knows the address of an upload may do all of
+    /// that; otherwise only its owner. See [`crate::uploads`].
+    #[cfg(feature = "uploads")]
+    pub fn uploads(mut self, path: &str, access: Access, uploads: crate::uploads::Uploads) -> Self {
+        use crate::HttpMethod::{Delete, Get, Patch, Post};
+        let contract = |summary: &str| {
+            let contract = crate::Contract {
+                summary: Some(summary.into()),
+                ..crate::Contract::default().version_of(path)
+            };
+            match uploads.csrf() {
+                Some(header) => contract.csrf(header),
+                None => contract,
+            }
+        };
+        let below = format!("{path}/{{upload}}");
+        let endpoint = |method, path: &str, success, summary: &str| {
+            Endpoint::new(method, path, access.clone(), success).contract(contract(summary))
+        };
+        let begin = endpoint(Post, path, 201, "Begin an upload (tus 1.0)");
+        let append = endpoint(Patch, &below, 204, "Continue an upload (tus 1.0)");
+        let cancel = endpoint(Delete, &below, 204, "Cancel an upload (tus 1.0)");
+        let mut status = endpoint(Get, &below, 200, "How much of an upload arrived (tus 1.0)");
+        // Nothing but a question.
+        status.contract.csrf_header = None;
+        let wire = crate::uploads::Wire {
+            uploads: uploads.clone(),
+            name: path.rsplit('/').next().unwrap_or_default().into(),
+            anybody: access == Access::Public,
+        };
+        let name = format!("uploads{}", path.replace('/', "."));
+        self.graph.add(ResourceSpec::new(
+            name,
+            crate::uploads::UploadsResource(uploads),
+        ));
+        self.uploads.push((path.to_owned(), wire.clone()));
+        let (created, asked, cancelled) = (wire.clone(), wire.clone(), wire.clone());
+        self = self
+            .route(begin, move |state, caller, headers| {
+                created.clone().create(state, caller, headers)
+            })
+            .route(status, move |state, caller, id, headers| {
+                asked.clone().status(state, caller, id, headers)
+            })
+            .route(cancel, move |state, caller, id, headers| {
+                cancelled.clone().cancel(state, caller, id, headers)
+            });
+        self.register_policy_route(
+            append,
+            &crate::RoutePolicy::new(),
+            RegisteredRoute::Receives(SharedHandler::new(
+                move |state, caller, id, request: axum::extract::Request| {
+                    wire.clone().append(state, caller, id, request)
+                },
+            )),
+        )
     }
 
     /// Answer for the addresses that `links` gave out, at `path` and one more part.
@@ -2358,6 +2421,10 @@ impl Api {
         if let Some(hosts) = &self.hosts {
             hosts.validate()?;
         }
+        #[cfg(feature = "uploads")]
+        for (_, wire) in &self.uploads {
+            wire.uploads.check()?;
+        }
         #[cfg(feature = "files")]
         self.check_folders()?;
         #[cfg(any(feature = "websocket", feature = "sse"))]
@@ -3126,6 +3193,8 @@ impl Api {
                     .contract
                     .response_file
                     .then(|| crate::files::Limits::new(limits.timeout, stall)),
+                #[cfg(feature = "uploads")]
+                receives: matches!(route.router, RegisteredRoute::Receives(_)).then_some(stall),
                 #[cfg(feature = "grpc")]
                 grpc: route
                     .grpc
@@ -3430,6 +3499,8 @@ impl Api {
             bytes: None,
             #[cfg(feature = "files")]
             files: None,
+            #[cfg(feature = "uploads")]
+            receives: None,
             #[cfg(feature = "grpc")]
             grpc: None,
             #[cfg(any(feature = "websocket", feature = "sse"))]
@@ -3443,6 +3514,15 @@ impl Api {
                 .as_ref()
                 .map(crate::traffic::TrafficRuntime::fallback),
         };
+        #[cfg(feature = "uploads")]
+        let mut swept = Vec::new();
+        #[cfg(feature = "uploads")]
+        for (path, wire) in self.uploads {
+            swept.push(wire.uploads.clone());
+            let options = SharedHandler::new(move || std::future::ready(wire.options()));
+            let options = options.layer(request::RequestLayer::new(fallback_runtime(None)));
+            router = router.route(&path, on(axum::routing::MethodFilter::OPTIONS, options));
+        }
         let [live_runtime, ready_runtime, not_found_runtime, method_runtime] =
             fallback_metrics.map(fallback_runtime);
         let health = resources.get().health_view();
@@ -3466,6 +3546,16 @@ impl Api {
                 connections: connections.clone(),
             }),
         };
+        #[cfg(feature = "uploads")]
+        for uploads in swept {
+            let of = state.clone();
+            let sweep = move |stop| async move {
+                uploads.sweep(of, stop).await;
+                Ok(())
+            };
+            let started = state.tasks().spawn_admitted("uploads.sweep", sweep);
+            started.expect("tasks of a new application");
+        }
         #[cfg(feature = "operations")]
         let operations = state.operations();
         router = router
@@ -3611,6 +3701,9 @@ enum RegisteredRoute {
     Http(crate::HttpMethod, SharedHandler),
     #[cfg(feature = "files")]
     Folder(Arc<crate::files::StaticFolder>, SharedHandler),
+    /// A PATCH that takes as long as its client sends.
+    #[cfg(feature = "uploads")]
+    Receives(SharedHandler),
     #[cfg(feature = "byte-streams")]
     Upload(crate::HttpMethod, SharedHandler),
     #[cfg(feature = "grpc")]
@@ -3628,6 +3721,8 @@ fn managed_route(router: RegisteredRoute, runtime: RequestRuntime) -> MethodRout
         RegisteredRoute::Http(method, handler) => (method.filter(), handler),
         #[cfg(feature = "files")]
         RegisteredRoute::Folder(_, handler) => (crate::HttpMethod::Get.filter(), handler),
+        #[cfg(feature = "uploads")]
+        RegisteredRoute::Receives(handler) => (crate::HttpMethod::Patch.filter(), handler),
         #[cfg(feature = "byte-streams")]
         RegisteredRoute::Upload(method, handler) => (method.filter(), handler),
         #[cfg(feature = "grpc")]

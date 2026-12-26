@@ -203,6 +203,9 @@ pub(crate) struct RequestRuntime {
     /// The route answers with files.
     #[cfg(feature = "files")]
     pub files: Option<crate::files::Limits>,
+    /// The route takes as long as the client sends, up to this without anything.
+    #[cfg(feature = "uploads")]
+    pub receives: Option<Duration>,
     #[cfg(feature = "grpc")]
     pub grpc: Option<crate::grpc::RpcMetadata>,
     #[cfg(any(feature = "websocket", feature = "sse"))]
@@ -244,6 +247,9 @@ impl RequestLayer {
         // Tonic owns per-message limits for streaming RPCs.
         #[cfg(feature = "grpc")]
         let limit = limit.filter(|_| runtime.grpc.is_none());
+        // An upload knows how much may arrive.
+        #[cfg(feature = "uploads")]
+        let limit = limit.filter(|_| runtime.receives.is_none());
         let extractor_limit = limit;
         // The sealed adapter passes only parts and a bounded reader to
         // the handler. No body extractor can consume the Axum extension.
@@ -958,6 +964,17 @@ async fn manage(
     .instrument(span)
     .await;
 
+    #[cfg(feature = "uploads")]
+    let mut response = response;
+    #[cfg(feature = "uploads")]
+    if let Some(receiving) = response
+        .extensions_mut()
+        .remove::<crate::uploads::Receiving>()
+    {
+        let received = receive(runtime, receiving, &mut lifecycle, principal_expiry);
+        response = Box::pin(received).await;
+        deadline = far_future();
+    }
     #[cfg(feature = "grpc")]
     let response = if runtime.grpc.is_some() {
         crate::error::grpc_response(response)
@@ -1140,6 +1157,44 @@ async fn manage(
             ManagedBody::wrap(body, lifecycle, status, deadline, is_head, protocol)
         })
     })
+}
+
+/// Let the client send what it has for as long as it goes on. Others need the
+/// place of the request.
+#[cfg(feature = "uploads")]
+async fn receive(
+    runtime: &RequestRuntime,
+    receiving: crate::uploads::Receiving,
+    lifecycle: &mut RequestGuard,
+    expiry: Option<std::time::SystemTime>,
+) -> Response {
+    let Some(stall) = runtime.receives else {
+        return ApiError::internal().into_response();
+    };
+    let place = runtime.control.transfer(None);
+    lifecycle.release();
+    let terms = crate::uploads::Terms {
+        place,
+        stall,
+        draining: runtime.control.draining.clone(),
+    };
+    let left = expiry.map(|expiry| {
+        expiry
+            .duration_since(std::time::SystemTime::now())
+            .unwrap_or_default()
+    });
+    let received = async {
+        tokio::select! {
+            biased;
+            () = tokio::time::sleep(left.unwrap_or_default()), if left.is_some() => {
+                Ok(ApiError::from(crate::auth::AuthorizationError::Expired).into_response())
+            }
+            response = receiving.run(terms) => Ok(response),
+        }
+    };
+    until_forced(&runtime.control.shutdown, received)
+        .await
+        .unwrap_or_else(|_| cancelled_error().into_response())
 }
 
 #[cfg(feature = "files")]
@@ -2289,6 +2344,8 @@ mod service_tests {
                 bytes: None,
                 #[cfg(feature = "files")]
                 files: None,
+                #[cfg(feature = "uploads")]
+                receives: None,
                 #[cfg(feature = "grpc")]
                 grpc: None,
                 #[cfg(any(feature = "websocket", feature = "sse"))]
@@ -2356,6 +2413,8 @@ mod service_tests {
             bytes: None,
             #[cfg(feature = "files")]
             files: None,
+            #[cfg(feature = "uploads")]
+            receives: None,
             #[cfg(feature = "grpc")]
             grpc: None,
             #[cfg(any(feature = "websocket", feature = "sse"))]

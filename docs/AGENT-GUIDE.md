@@ -57,7 +57,8 @@ any web page can reach it. A program with pages or a server of its own accepts
 through [`running.listener(..)`](OPERATIONS.md#inside-another-program). A handler that
 gives out a file returns a [`FileReply`](FILES.md); do not read it into memory or
 parse `Range` yourself. The same guide has web interfaces (`Api::folder`) and
-addresses for `<img>` (`Api::read_links`). When access is
+addresses for `<img>` (`Api::read_links`); large files come in with
+[`Api::uploads`](UPLOADS.md). When access is
 taken away, `state.connections().end_where(..)` ends what is
 [open](REALTIME.md#verified-identity-and-message-authorization); an operation that
 ends its own caller's connection, such as a sign-out, uses

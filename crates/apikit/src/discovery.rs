@@ -361,6 +361,7 @@ pub fn features() -> Vec<Value> {
         "sqlite",
         "traffic",
         "sse",
+        "uploads",
         "websocket",
         "webhooks",
     )

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Field recordings</title>
+    <link rel="stylesheet" href="page.css" />
+    <script type="module" src="page.js"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Field recordings</h1>
+      <form id="enter">
+        <label for="key">Your key</label>
+        <input id="key" type="password" autocomplete="current-password" required />
+        <button>Open</button>
+      </form>
+      <section id="archive" hidden>
+        <label for="file">Add a recording (raw samples, 16 bit, 16 kHz, mono)</label>
+        <input id="file" type="file" />
+        <progress id="progress" max="1" value="0" hidden></progress>
+        <ul id="recordings"></ul>
+        <audio id="player" controls hidden></audio>
+      </section>
+      <p id="message" role="status"></p>
+    </main>
+  </body>
+</html>

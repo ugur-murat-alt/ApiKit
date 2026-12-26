@@ -376,7 +376,8 @@ jobs:
           - "http-client,prometheus,opentelemetry"
           - macros
           - files
-          - "files,http-cache,schema-validation,sse"
+          - uploads
+          - "uploads,http-cache,schema-validation,sse"
           - operations
           - "operations,websocket"
           - live
@@ -415,6 +416,9 @@ jobs:
       - name: Run files without unrelated feature unification
         if: ${{ matrix.features == 'files' }}
         run: cargo test --locked -p apikit-rs --no-default-features --features files --lib --test files --test static_folder --test read_links
+      - name: Run uploads without unrelated feature unification
+        if: ${{ matrix.features == 'uploads' }}
+        run: cargo test --locked -p apikit-rs --no-default-features --features uploads --lib --test uploads
       - name: Run byte-stream contracts without unrelated feature unification
         if: ${{ contains(matrix.features, 'byte-streams') }}
         run: cargo test --locked -p apikit-rs --no-default-features --features "${{ matrix.features }}" --test byte_streams --test byte_contract --test byte_lifecycle

@@ -329,6 +329,28 @@ A folder (`Api::folder`) turns a path of a request into a file:
 - *A page in place of a missing script* would hide mistakes and be cached under its
   name; `page_for_unknown` answers only for pages.
 
+Uploads (feature `uploads`):
+
+- *Somebody else's upload*: only its owner, issuer, subject and tenant alike, finds it;
+  for others it does not exist. With `Access::Public` the address is all there is to
+  it, 122 random bits; use that only where nobody has an identity.
+- *A full disk*: sizes are declared and reserved before the first byte, for all uploads
+  together, for each owner and by the application's own quota. More than was declared
+  is refused. The free space of the disk is not asked, nor are the records counted, a
+  few KiB for each upload and less once it ended.
+- *Endless uploads*: a silent client is cut off after `stall_timeout`, an idle upload
+  is removed after `idle_timeout`, and requests that bring bytes have a limit of their
+  own. A client that sends a little now and then keeps one of these.
+- *Two writers*: the later request stops the earlier one and waits for it. Whoever may
+  use an upload can also disturb it; nobody else can.
+- *Names and types* come from the client and are only handed on. They are no path.
+- *Bytes that were lost*: nothing is confirmed before the disk has it. What was
+  confirmed is never taken back; if it cannot be kept the upload ends.
+- *Access that was taken away* does not stop an upload by itself: the credential is
+  asked for each request, and `Uploads::cancel_where` ends the rest.
+- *At rest* unfinished files and their records, with the names clients gave, are plain
+  files with the permissions of the process.
+
 Read addresses (`Api::read_links`) are a credential in a URL:
 
 - *Leaks* by `Referer`, caches and the logs of this package are closed; the browser's

@@ -11,7 +11,7 @@ name = "recordings"
 path = "src/main.rs"
 
 [dependencies]
-apikit = { workspace = true, features = ["files", "macros", "auth-api-key"] }
+apikit = { workspace = true, features = ["uploads", "macros", "auth-api-key"] }
 async-trait.workspace = true
 serde.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util"] }

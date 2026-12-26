@@ -63,6 +63,8 @@ pub mod telemetry;
 mod trace;
 #[cfg(feature = "traffic")]
 pub mod traffic;
+#[cfg(feature = "uploads")]
+pub mod uploads;
 mod validation;
 #[cfg(feature = "webhooks")]
 pub mod webhooks;
