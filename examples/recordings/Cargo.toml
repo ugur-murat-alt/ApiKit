@@ -1,0 +1,22 @@
+[package]
+name = "apikit-recordings"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "recordings"
+path = "src/main.rs"
+
+[dependencies]
+apikit = { workspace = true, features = ["files", "macros", "auth-api-key"] }
+async-trait.workspace = true
+serde.workspace = true
+tokio = { workspace = true, features = ["fs", "io-util"] }
+
+[dev-dependencies]
+# The server written by hand that the measurement compares with.
+axum.workspace = true
+tower-http = { workspace = true, features = ["fs"] }

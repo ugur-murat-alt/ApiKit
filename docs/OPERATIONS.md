@@ -344,7 +344,8 @@ let (served, ended) = tokio::join!(serving, ending);
 | | `serve*` | `router()` and `listener()` | `router()` alone |
 |-|-|-|-|
 | `max_connections`, waiting before `accept` | yes | yes, over all its listeners | no limit |
-| no Nagle delay; little unsent data in the kernel (Linux, with an operation socket) | yes | yes | set `TCP_NODELAY` and `TCP_NOTSENT_LOWAT` |
+| no Nagle delay; little unsent data in the kernel (Linux) | yes | yes | set `TCP_NODELAY` and `TCP_NOTSENT_LOWAT` |
+| a client that takes nothing is let go (`stall_timeout`) | yes | yes, the program's own routes too | no limit |
 | address for `client_info` | yes | `into_make_service_with_connect_info::<SocketAddr>()` | the same |
 | nobody is accepted after `shutdown` began; what is open after `drain_timeout` is cut off and reported (`DrainTimeout`) | yes | yes, the program's own routes too | requests, WebSockets and event streams of the application only; not reported |
 | resources wait for the last connection, bounded | yes | yes | for the last request |

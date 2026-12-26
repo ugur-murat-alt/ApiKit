@@ -74,6 +74,16 @@ pub struct LifecycleConfig {
     pub task_grace_timeout: Duration,
     pub task_abort_timeout: Duration,
     pub max_connections: usize,
+    /// How long a client may take nothing of what is ready for it before its
+    /// connection is closed, on every connection that `serve` or
+    /// [`RunningApi::listener`] accepted. A slow client that goes on taking
+    /// something is never closed by it; on Linux that is one of about 1 KiB per
+    /// second or more. Elsewhere the kernel may take megabytes at once and say
+    /// nothing for a while, so allow more time for slow clients there.
+    pub stall_timeout: Duration,
+    /// Files larger than 64 KiB that are sent at the same time (feature `files`).
+    /// They do not count as requests, so that slow clients do not keep others out.
+    pub max_file_transfers: usize,
     pub max_background_tasks: usize,
 }
 
@@ -87,6 +97,8 @@ impl Default for LifecycleConfig {
             task_grace_timeout: Duration::from_secs(5),
             task_abort_timeout: Duration::from_secs(1),
             max_connections: 1024,
+            stall_timeout: Duration::from_secs(120),
+            max_file_transfers: 256,
             max_background_tasks: 64,
         }
     }
@@ -101,12 +113,15 @@ impl LifecycleConfig {
             self.abort_timeout,
             self.task_grace_timeout,
             self.task_abort_timeout,
+            self.stall_timeout,
         ]
         .into_iter()
         .any(|value| value.is_zero() || value > Duration::from_secs(3600));
         if invalid_duration
             || self.max_connections == 0
             || self.max_connections > Semaphore::MAX_PERMITS
+            || self.max_file_transfers == 0
+            || self.max_file_transfers > Semaphore::MAX_PERMITS
             || self.max_background_tasks == 0
             || self.max_background_tasks > TaskSupervisor::MAX_CAPACITY
         {
@@ -2825,6 +2840,8 @@ impl Api {
             .and_then(crate::operations::sign_in::credential_header);
         let default_limits = resolve_limits(&self.config, None, RequestLimits::default())?;
         let control = RequestControl::new(self.config.max_concurrent_requests);
+        #[cfg(feature = "files")]
+        let control = control.with_transfers(self.lifecycle.max_file_transfers);
         let permits = control.permits.clone();
         let profiles: HashMap<_, _> = self
             .policies
@@ -2880,6 +2897,15 @@ impl Api {
             .then_some(crate::server::UNSENT_BYTES);
         #[cfg(not(all(feature = "websocket", feature = "operations")))]
         let unsent = None;
+        let stall = self.lifecycle.stall_timeout;
+        // A connection with more patience of its own keeps it.
+        #[cfg(any(feature = "websocket", feature = "sse"))]
+        let stall = self
+            .routes
+            .iter()
+            .filter_map(|route| route.connection.as_ref())
+            .map(|it| it.policy.send_timeout.max(it.policy.heartbeat_timeout))
+            .fold(stall, Duration::max);
         let clients = self
             .clients
             .map(|proxies| Arc::new(crate::client::Clients::new(proxies)));
@@ -2966,6 +2992,11 @@ impl Api {
                         success: endpoint.success,
                     }
                 }),
+                #[cfg(feature = "files")]
+                files: endpoint
+                    .contract
+                    .response_file
+                    .then(|| crate::files::Limits::new(limits.timeout, stall)),
                 #[cfg(feature = "grpc")]
                 grpc: route
                     .grpc
@@ -3066,7 +3097,12 @@ impl Api {
             self.graph.start().await?,
             tasks.clone(),
             control,
-            crate::server::Sockets::new(self.lifecycle.max_connections, unsent, clients.is_some()),
+            crate::server::Sockets::new(
+                self.lifecycle.max_connections,
+                unsent,
+                stall,
+                clients.is_some(),
+            ),
             self.lifecycle,
         );
         // Resource authenticators bind the already-owned handle before workers
@@ -3243,6 +3279,8 @@ impl Api {
             headers: None,
             #[cfg(feature = "byte-streams")]
             bytes: None,
+            #[cfg(feature = "files")]
+            files: None,
             #[cfg(feature = "grpc")]
             grpc: None,
             #[cfg(any(feature = "websocket", feature = "sse"))]

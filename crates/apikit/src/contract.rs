@@ -428,6 +428,9 @@ pub struct Contract {
     pub response_schema: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub response_bytes: Option<ByteStreamContract>,
+    /// See [`Contract::response_file`].
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub response_file: bool,
     pub path_parameters: BTreeMap<String, Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path_schema: Option<Value>,
@@ -560,6 +563,14 @@ impl Contract {
     /// Declare an opaque response at the endpoint's success status.
     pub fn response_bytes(mut self, limits: ByteStreamContract) -> Self {
         self.response_bytes = Some(limits);
+        self
+    }
+
+    /// The route is a GET that answers with a
+    /// [`FileReply`](crate::files::FileReply): with 200, or as the request asks
+    /// with 206, 304, 412 or 416. Needs the feature `files`.
+    pub fn response_file(mut self) -> Self {
+        self.response_file = true;
         self
     }
 
@@ -1224,6 +1235,28 @@ pub(crate) fn check_contracts<'a>(
                 ));
             }
         }
+        if contract.response_file {
+            if !cfg!(feature = "files") {
+                return Err(AppError::Invalid(
+                    "a file route requires the feature files".into(),
+                ));
+            }
+            if endpoint.method != crate::HttpMethod::Get
+                || endpoint.success != 200
+                || contract.response_schema.is_some()
+                || contract.has_byte_streams()
+                || contract.redirect
+                || contract
+                    .responses
+                    .iter()
+                    .any(|response| matches!(response.status, 200 | 206 | 304))
+            {
+                return Err(AppError::Invalid(format!(
+                    "file route {} must be a GET with success 200 and no other representation",
+                    endpoint.path
+                )));
+            }
+        }
         let invalid =
             || AppError::Invalid(format!("invalid contract schema for {}", endpoint.path));
         if let Some(id) = &contract.operation_id {
@@ -1649,6 +1682,18 @@ impl Api {
                         existing[name] = json!({"required":true, "schema":embedded(&schema, &prefix, &mut components)?, "x-apikit-single-value":true});
                     }
                 }
+            }
+            if contract.response_file {
+                let file = json!({"*/*": {"schema": {"type": "string", "format": "binary"}}});
+                responses["200"]["content"] = file.clone();
+                responses.insert(
+                    "206".into(),
+                    json!({"description": "The part the request asks for", "content": file}),
+                );
+                responses.insert(
+                    "304".into(),
+                    json!({"description": "The copy the client has is current"}),
+                );
             }
             let generic_problem = json!({
                 "description":"Other responses; managed errors use application/problem+json",

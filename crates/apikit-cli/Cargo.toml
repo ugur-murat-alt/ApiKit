@@ -18,6 +18,7 @@ path = "src/bin/apikit.rs"
 [features]
 default = []
 byte-streams = ["apikit/byte-streams"]
+files = ["apikit/files"]
 plugins = ["apikit/plugins"]
 jobs = ["apikit/jobs"]
 outbox = ["apikit/outbox"]

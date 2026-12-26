@@ -200,6 +200,9 @@ pub(crate) struct RequestRuntime {
     pub headers: Option<Arc<[crate::headers::HeaderValidator]>>,
     #[cfg(feature = "byte-streams")]
     pub bytes: Option<crate::byte_streams::ByteRouteRuntime>,
+    /// The route answers with files.
+    #[cfg(feature = "files")]
+    pub files: Option<crate::files::Limits>,
     #[cfg(feature = "grpc")]
     pub grpc: Option<crate::grpc::RpcMetadata>,
     #[cfg(any(feature = "websocket", feature = "sse"))]
@@ -550,6 +553,10 @@ async fn manage(
             .remove::<crate::traffic::TrustedScope>();
     }
     let is_head = request.method() == axum::http::Method::HEAD;
+    #[cfg(feature = "files")]
+    let asked = runtime
+        .files
+        .map(|limits| (Box::new(crate::files::Asked::of(&request)), limits));
     // One clock for admission, operation and body deadlines: OperationContext
     // and ManagedBody check the Tokio clock, so the budget starts on it too.
     let started = tokio::time::Instant::now();
@@ -638,7 +645,8 @@ async fn manage(
 
     let mut principal_expiry = None;
 
-    let (response, outcome) = async {
+    #[cfg_attr(not(feature = "files"), allow(unused_mut))]
+    let (response, mut outcome) = async {
         #[cfg(feature = "grpc")]
         if let Some(Err(status)) = grpc_timeout {
             return (crate::grpc::status_response(status), "completed");
@@ -953,6 +961,28 @@ async fn manage(
     #[cfg(not(feature = "grpc"))]
     let response = normalize_response(response, id);
     let mut response = response;
+    #[cfg(feature = "files")]
+    let mut sends_file = false;
+    #[cfg(feature = "files")]
+    if let Some(file) = response
+        .extensions_mut()
+        .remove::<crate::files::FileReply>()
+    {
+        let answered = file_response(runtime, file, asked, response, deadline, id);
+        let ended;
+        (response, ended) = Box::pin(answered).await;
+        match ended {
+            FileOutcome::Sends => {
+                // It has a place of its own and may take hours. Others need this one.
+                sends_file = true;
+                lifecycle.release();
+            }
+            FileOutcome::Late => outcome = "deadline_exceeded",
+            FileOutcome::Answered => {}
+        }
+        // What was read is in memory. A client may take its time for it.
+        deadline = far_future();
+    }
     if runtime.private_no_store {
         response.headers_mut().insert(
             axum::http::header::CACHE_CONTROL,
@@ -1030,7 +1060,7 @@ async fn manage(
     } else {
         None
     };
-    #[cfg(any(feature = "grpc", feature = "byte-streams"))]
+    #[cfg(any(feature = "grpc", feature = "byte-streams", feature = "files"))]
     let body_expiry = {
         let mut credential_bound = false;
         #[cfg(feature = "grpc")]
@@ -1040,6 +1070,10 @@ async fn manage(
         #[cfg(feature = "byte-streams")]
         {
             credential_bound |= runtime.bytes.is_some() && status.is_success();
+        }
+        #[cfg(feature = "files")]
+        {
+            credential_bound |= sends_file;
         }
         if credential_bound {
             principal_expiry
@@ -1059,7 +1093,7 @@ async fn manage(
     } else {
         response.map(|body| {
             let protocol = {
-                #[cfg(any(feature = "grpc", feature = "byte-streams"))]
+                #[cfg(any(feature = "grpc", feature = "byte-streams", feature = "files"))]
                 {
                     BodyProtocol {
                         #[cfg(feature = "grpc")]
@@ -1073,7 +1107,7 @@ async fn manage(
                         }),
                     }
                 }
-                #[cfg(not(any(feature = "grpc", feature = "byte-streams")))]
+                #[cfg(not(any(feature = "grpc", feature = "byte-streams", feature = "files")))]
                 {
                     BodyProtocol
                 }
@@ -1093,6 +1127,58 @@ async fn manage(
             ManagedBody::wrap(body, lifecycle, status, deadline, is_head, protocol)
         })
     })
+}
+
+/// What Tokio takes for never, too.
+#[cfg(feature = "files")]
+fn far_future() -> tokio::time::Instant {
+    tokio::time::Instant::now() + Duration::from_secs(86400 * 365 * 30)
+}
+
+#[cfg(feature = "files")]
+enum FileOutcome {
+    Answered,
+    /// By a task of its own.
+    Sends,
+    /// Reading took longer than the request may.
+    Late,
+}
+
+/// Answer what the request asks of the file a handler chose, and tell whether it
+/// is sent by the limits of files from here on.
+#[cfg(feature = "files")]
+async fn file_response(
+    runtime: &RequestRuntime,
+    file: crate::files::FileReply,
+    asked: Option<(Box<crate::files::Asked>, crate::files::Limits)>,
+    response: Response,
+    deadline: tokio::time::Instant,
+    id: &str,
+) -> (Response, FileOutcome) {
+    let Some((asked, limits)) = asked.filter(|_| response.status() == StatusCode::OK) else {
+        tracing::error!("file_contract_violation: declare Contract::response_file for the route");
+        return (
+            normalize_response(ApiError::internal().into_response(), id),
+            FileOutcome::Answered,
+        );
+    };
+    let size = file.size();
+    let answer = crate::files::answer(file, &asked, response, &runtime.control, limits);
+    let mut outcome = FileOutcome::Answered;
+    let error = match tokio::time::timeout_at(deadline, answer).await {
+        Ok(Ok((response, true))) => return (response, FileOutcome::Sends),
+        Ok(Ok((response, false))) => return (response, FileOutcome::Answered),
+        Ok(Err(error)) => error,
+        Err(_) => {
+            outcome = FileOutcome::Late;
+            runtime.limits.deadline_scope.deadline_error()
+        }
+    };
+    let mut response = normalize_response(error.into_response(), id);
+    if response.status() == StatusCode::RANGE_NOT_SATISFIABLE {
+        crate::files::unsatisfiable(size, response.headers_mut());
+    }
+    (response, outcome)
 }
 
 fn check_principal_expiry(expiry: Option<std::time::SystemTime>) -> ApiResult<()> {
@@ -1440,6 +1526,24 @@ impl Drop for CallLease {
     }
 }
 
+/// A file on its way to a client, which an ending application waits for as for a
+/// request.
+#[cfg(feature = "files")]
+pub(crate) struct TransferPlace {
+    permit: Option<tokio::sync::OwnedSemaphorePermit>,
+    shutdown: Arc<RequestShutdown>,
+}
+
+#[cfg(feature = "files")]
+impl Drop for TransferPlace {
+    fn drop(&mut self) {
+        drop(self.permit.take());
+        if self.shutdown.permits.is_closed() {
+            self.shutdown.settled.notify_waiters();
+        }
+    }
+}
+
 /// The existing global admission semaphore also owns in-flight response bodies.
 /// All drain callers share the first absolute cutoff; no caller renews it.
 #[derive(Clone)]
@@ -1448,6 +1552,10 @@ pub(crate) struct RequestControl {
     capacity: usize,
     shutdown: Arc<RequestShutdown>,
     pub(crate) draining: CancellationToken,
+    #[cfg(feature = "files")]
+    transfers: Arc<Semaphore>,
+    #[cfg(feature = "files")]
+    max_transfers: usize,
     deadlines: Arc<Mutex<Option<(tokio::time::Instant, tokio::time::Instant)>>>,
 }
 
@@ -1463,6 +1571,10 @@ impl RequestControl {
             permits,
             capacity,
             draining: CancellationToken::new(),
+            #[cfg(feature = "files")]
+            transfers: Arc::new(Semaphore::new(0)),
+            #[cfg(feature = "files")]
+            max_transfers: 0,
             deadlines: Arc::new(Mutex::new(None)),
         }
     }
@@ -1507,9 +1619,35 @@ impl RequestControl {
         })
     }
 
+    #[cfg(feature = "files")]
+    pub(crate) fn with_transfers(mut self, count: usize) -> Self {
+        self.transfers = Arc::new(Semaphore::new(count));
+        self.max_transfers = count;
+        self
+    }
+
+    /// A place among the files that are sent. A request takes it before it gives
+    /// its own back, and may still do so while the application ends.
+    #[cfg(feature = "files")]
+    pub(crate) fn try_transfer(&self) -> Option<TransferPlace> {
+        Some(TransferPlace {
+            permit: Some(self.transfers.clone().try_acquire_owned().ok()?),
+            shutdown: self.shutdown.clone(),
+        })
+    }
+
     pub(crate) fn active(&self) -> usize {
-        self.capacity
-            .saturating_sub(self.permits.available_permits())
+        // Requests first: one that becomes a transfer in between counts twice,
+        // not never.
+        let requests = self
+            .capacity
+            .saturating_sub(self.permits.available_permits());
+        #[cfg(feature = "files")]
+        let requests = requests
+            + self
+                .max_transfers
+                .saturating_sub(self.transfers.available_permits());
+        requests
     }
 
     async fn settled(&self) {
@@ -1551,7 +1689,7 @@ impl RequestControl {
     }
 }
 
-#[cfg(any(feature = "grpc", feature = "byte-streams"))]
+#[cfg(any(feature = "grpc", feature = "byte-streams", feature = "files"))]
 struct BodyProtocol {
     #[cfg(feature = "grpc")]
     grpc: bool,
@@ -1559,7 +1697,7 @@ struct BodyProtocol {
 }
 
 // No protocol field storage or work without either optional feature.
-#[cfg(not(any(feature = "grpc", feature = "byte-streams")))]
+#[cfg(not(any(feature = "grpc", feature = "byte-streams", feature = "files")))]
 struct BodyProtocol;
 
 pin_project! {
@@ -1623,7 +1761,7 @@ impl<B> ManagedBody<B> {
         register: bool,
     ) -> Option<(&'static str, std::io::ErrorKind)> {
         let mut this = self.project();
-        #[cfg(any(feature = "grpc", feature = "byte-streams"))]
+        #[cfg(any(feature = "grpc", feature = "byte-streams", feature = "files"))]
         if let Some(expiry) = this.protocol.credential_expiry.as_mut() {
             if expiry.as_mut().poll(cx).is_ready() {
                 return Some(("credentials_expired", std::io::ErrorKind::PermissionDenied));
@@ -2086,6 +2224,8 @@ mod service_tests {
                 headers: None,
                 #[cfg(feature = "byte-streams")]
                 bytes: None,
+                #[cfg(feature = "files")]
+                files: None,
                 #[cfg(feature = "grpc")]
                 grpc: None,
                 #[cfg(any(feature = "websocket", feature = "sse"))]
@@ -2151,6 +2291,8 @@ mod service_tests {
             headers: None,
             #[cfg(feature = "byte-streams")]
             bytes: None,
+            #[cfg(feature = "files")]
+            files: None,
             #[cfg(feature = "grpc")]
             grpc: None,
             #[cfg(any(feature = "websocket", feature = "sse"))]

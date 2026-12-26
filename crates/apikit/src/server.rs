@@ -11,11 +11,13 @@ use std::{
     pin::Pin,
     sync::Arc,
     task::{Context, Poll},
+    time::Duration,
 };
 use tokio::{
     io::{AsyncRead, AsyncWrite, ReadBuf},
     net::{TcpListener, TcpStream},
     sync::{OwnedSemaphorePermit, Semaphore},
+    time::{Instant, Sleep},
 };
 use tokio_util::sync::CancellationToken;
 
@@ -26,24 +28,36 @@ use tokio_util::sync::CancellationToken;
 #[cfg(all(feature = "websocket", feature = "operations"))]
 pub(crate) const UNSENT_BYTES: u32 = 32 * 1024;
 
+/// Without such a socket. The kernel says that there is room again only once this
+/// little waits, or once a good part of the megabytes it may take has left: a
+/// slow client would seem to take nothing for minutes.
+const UNSENT_ELSEWHERE: u32 = 128 * 1024;
+
 /// The open connections of an application, whoever accepts them.
 #[derive(Clone)]
 pub(crate) struct Sockets {
     places: Arc<Semaphore>,
     capacity: u32,
-    /// See [`UNSENT_BYTES`].
-    unsent: Option<u32>,
+    unsent: u32,
+    /// How long a client may take nothing.
+    stall: Duration,
     /// Every request gets the address of its socket.
     tell_address: bool,
 }
 
 impl Sockets {
-    pub(crate) fn new(max_connections: usize, unsent: Option<u32>, tell_address: bool) -> Self {
+    pub(crate) fn new(
+        max_connections: usize,
+        unsent: Option<u32>,
+        stall: Duration,
+        tell_address: bool,
+    ) -> Self {
         let capacity = u32::try_from(max_connections).unwrap_or(u32::MAX);
         Self {
             places: Arc::new(Semaphore::new(capacity as usize)),
             capacity,
-            unsent,
+            unsent: unsent.unwrap_or(UNSENT_ELSEWHERE),
+            stall,
             tell_address,
         }
     }
@@ -165,17 +179,11 @@ pub struct BoundedListener {
 /// Not every system has this option. Without it nothing fails; short messages
 /// wait longer behind long ones on a slow link.
 fn limit_unsent(stream: &TcpStream, bytes: u32) {
-    #[cfg(all(
-        feature = "operations",
-        any(target_os = "linux", target_os = "android")
-    ))]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     if let Err(error) = socket2::SockRef::from(stream).set_tcp_notsent_lowat(bytes) {
         tracing::trace!(%error, "failed to set TCP_NOTSENT_LOWAT");
     }
-    #[cfg(not(all(
-        feature = "operations",
-        any(target_os = "linux", target_os = "android")
-    )))]
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
     let _ = (stream, bytes);
 }
 
@@ -226,12 +234,15 @@ async fn accept(
     if let Err(error) = stream.set_nodelay(true) {
         tracing::trace!(%error, "failed to enable TCP_NODELAY");
     }
-    if let Some(bytes) = sockets.unsent {
-        limit_unsent(&stream, bytes);
-    }
+    limit_unsent(&stream, sockets.unsent);
     let connection = ApiConnection {
         stream,
         forced: Box::pin(control.forced_waiter()),
+        stall: Stall {
+            limit: sockets.stall,
+            timer: None,
+            waits: false,
+        },
         _permit: permit,
     };
     (connection, addr)
@@ -243,7 +254,47 @@ async fn accept(
 pub struct ApiConnection {
     stream: TcpStream,
     forced: Pin<Box<dyn Future<Output = ()> + Send>>,
+    stall: Stall,
     _permit: OwnedSemaphorePermit,
+}
+
+/// Notices a client that takes nothing. A server with something to write does
+/// nothing else for that connection, so nobody but the socket can.
+struct Stall {
+    limit: Duration,
+    /// Only for connections that ever waited.
+    timer: Option<Pin<Box<Sleep>>>,
+    waits: bool,
+}
+
+impl Stall {
+    fn check<T>(
+        &mut self,
+        cx: &mut Context<'_>,
+        written: Poll<io::Result<T>>,
+    ) -> Poll<io::Result<T>> {
+        if written.is_ready() {
+            self.waits = false;
+            return written;
+        }
+        let limit = self.limit;
+        let timer = self
+            .timer
+            .get_or_insert_with(|| Box::pin(tokio::time::sleep(limit)));
+        if !self.waits {
+            self.waits = true;
+            timer.as_mut().reset(Instant::now() + limit);
+        }
+        if timer.as_mut().poll(cx).is_pending() {
+            return Poll::Pending;
+        }
+        self.waits = false;
+        tracing::debug!("connection_stalled");
+        Poll::Ready(Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "the client takes nothing",
+        )))
+    }
 }
 
 impl ApiConnection {
@@ -283,7 +334,8 @@ impl AsyncWrite for ApiConnection {
         if let Err(error) = this.check(cx) {
             return Poll::Ready(Err(error));
         }
-        Pin::new(&mut this.stream).poll_write(cx, buffer)
+        let written = Pin::new(&mut this.stream).poll_write(cx, buffer);
+        this.stall.check(cx, written)
     }
 
     fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
@@ -315,7 +367,8 @@ impl AsyncWrite for ApiConnection {
         if let Err(error) = this.check(cx) {
             return Poll::Ready(Err(error));
         }
-        Pin::new(&mut this.stream).poll_write_vectored(cx, buffers)
+        let written = Pin::new(&mut this.stream).poll_write_vectored(cx, buffers);
+        this.stall.check(cx, written)
     }
 }
 
@@ -328,7 +381,7 @@ mod tests {
     async fn accepted_connection_keeps_native_latency_option_and_drain_ownership() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        let sockets = Sockets::new(1, None, false);
+        let sockets = Sockets::new(1, None, Duration::from_secs(60), false);
         let control = RequestControl::new(1);
         let mut listener = sockets.listen(listener, control.clone());
         let ((mut connection, _), client) =

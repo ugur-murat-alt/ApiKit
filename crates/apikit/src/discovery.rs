@@ -337,6 +337,7 @@ pub fn features() -> Vec<Value> {
         "cache-redis",
         "default",
         "events",
+        "files",
         "grpc",
         "http-cache",
         "http-client",

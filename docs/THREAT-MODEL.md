@@ -289,6 +289,30 @@ A connection that sends no complete request head has no timeout in the built-in
 listener, only a place among `max_connections`. Enough of them keep others out;
 the proxy in front has to limit that.
 
+An answer nobody reads is bounded: `LifecycleConfig::stall_timeout` closes a
+connection whose client takes nothing of what waits for it. A client that takes
+about 1 KiB a second keeps its place, on purpose; `max_connections` and
+`max_file_transfers` bound how many can.
+
+Files (feature `files`):
+
+- *Reaching other files*: the package opens the path the handler gives and follows
+  links, as any program does. Building it from a request is the application's
+  mistake to make; the guide and the example show names that cannot.
+- *One range too many*: only a single range is answered, so a small request cannot
+  ask for many overlapping parts. Numbers beyond any size are cut to the size.
+- *Access by parts*: the handler and the access policy run for every request, also
+  for 304, `HEAD` and each part. A credential that expires ends a running
+  transfer; one that is *revoked* meanwhile does not.
+- *A mixture of two versions* never ends as a complete answer, as far as size and
+  time of writing tell. `If-Range` continues only the exact version.
+- *Content that somebody uploaded*: the declared type is binding for browsers
+  (`nosniff`), but which type is safe is the application's decision.
+- *Exhaustion*: transfers have a bounded number and a bounded queue; a read that
+  hangs in the kernel keeps its place, so that it cannot take ever more threads.
+- *Names in logs*: failures are logged without a path. The `ETag` tells size and
+  times of a file; set one yourself where these are secret.
+
 An authenticator may give a reason and a time (`AuthenticationRefusal`). Its texts
 are fixed at compile time, so no part of a credential or account gets into them.
 That an account exists can still be told by *which* reason is given; the built-in
@@ -313,8 +337,9 @@ nothing, confirming nothing or sending all the time: one deadline, which nothing
 it does can move, holds for the last reply and the close. What it still sends is
 read and thrown away without memory. Server-sent events are different: while a
 client does not read its HTTP response, neither this end nor `end_where` nor
-`max_lifetime` can free its place, although nothing new is sent to it. A proxy or
-`LifecycleConfig::max_connections` has to bound such clients.
+`max_lifetime` can free its place, although nothing new is sent to it.
+`LifecycleConfig::stall_timeout` does, once the client has taken nothing for so
+long; one that takes a little now and then keeps it.
 Calls that already run beside it go on until it has finished. Where that matters
 they belong into one lane (`Operation::in_order`). The change comes before the
 request to end, or a failure in between tells a caller of an end that did not

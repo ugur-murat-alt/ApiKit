@@ -495,6 +495,20 @@ impl TrafficPolicy {
                 ));
             }
         }
+        if endpoint.contract.response_file {
+            #[cfg(feature = "idempotency")]
+            if self.idempotency.is_some() {
+                return Err(AppError::Invalid(
+                    "files cannot use buffering HTTP idempotency".into(),
+                ));
+            }
+            #[cfg(feature = "http-cache")]
+            if self.cache.is_some() {
+                return Err(AppError::Invalid(
+                    "files cannot use the buffering HTTP response cache; browsers and proxies cache them by their ETag".into(),
+                ));
+            }
+        }
         #[cfg(feature = "rate-limit")]
         if let Some(rule) = &self.rate {
             rule.check(resources)?;

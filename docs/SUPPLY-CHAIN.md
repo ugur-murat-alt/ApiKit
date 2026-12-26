@@ -184,8 +184,8 @@ selections have current contract or validation uses. Cargo-deny rejects unused
 workspace dependency declarations and duplicate constraints. The existing
 independent feature matrix checks optional-adapter boundaries.
 
-`operations` declares `socket2` directly on Linux and Android, for one socket
-option (`TCP_NOTSENT_LOWAT`, ADR 0038). Tokio already brings the same locked
+`socket2` is declared directly on Linux and Android, for one socket option
+(`TCP_NOTSENT_LOWAT`, ADR 0038). Tokio already brings the same locked
 version, so no package was added.
 
 Multiple upstream crypto/platform versions remain visible warnings: APIKit and

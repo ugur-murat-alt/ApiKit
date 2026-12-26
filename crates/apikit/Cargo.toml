@@ -33,12 +33,13 @@ httpdate = "1.0.3"
 [features]
 default = []
 byte-streams = []
+files = []
 object-storage = ["dep:futures-util", "tokio/io-util"]
 object-storage-s3 = ["object-storage", "dep:opendal-core", "dep:opendal-service-s3", "dep:opendal-http-transport-reqwest", "dep:reqsign-core", "dep:reqsign-aws-v4", "dep:reqwest013", "dep:rustls", "dep:webpki-roots"]
 
 plugins = ["dep:semver"]
 jobs = ["dep:futures-util"]
-operations = ["macros", "dep:futures-util", "dep:socket2", "serde_json/raw_value"]
+operations = ["macros", "dep:futures-util", "serde_json/raw_value"]
 live = ["operations", "sse"]
 events = ["apikit-core/events"]
 outbox = ["events", "dep:futures-util"]
@@ -193,7 +194,6 @@ optional = true
 [target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies.socket2]
 version = "0.6.5"
 features = ["all"]
-optional = true
 
 [dependencies.moka]
 workspace = true

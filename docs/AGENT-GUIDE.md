@@ -54,7 +54,9 @@ tell a caller [how long to wait](AUTHENTICATION.md#turn-a-caller-away-with-a-rea
 never read forwarding headers yourself. A server on `127.0.0.1` or a private
 address lists its [names](AUTHENTICATION.md#which-names-a-server-answers-for), or
 any web page can reach it. A program with pages or a server of its own accepts
-through [`running.listener(..)`](OPERATIONS.md#inside-another-program). When access is
+through [`running.listener(..)`](OPERATIONS.md#inside-another-program). A handler that
+gives out a file returns a [`FileReply`](FILES.md); do not read it into memory or
+parse `Range` yourself. When access is
 taken away, `state.connections().end_where(..)` ends what is
 [open](REALTIME.md#verified-identity-and-message-authorization); an operation that
 ends its own caller's connection, such as a sign-out, uses

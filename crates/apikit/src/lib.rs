@@ -17,8 +17,12 @@ mod cors;
 pub mod discovery;
 mod endpoint;
 mod error;
+#[cfg(any(feature = "files", feature = "http-cache"))]
+mod etag;
 #[cfg(feature = "events")]
 pub mod events;
+#[cfg(feature = "files")]
+pub mod files;
 #[cfg(feature = "grpc")]
 pub mod grpc;
 mod headers;

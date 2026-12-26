@@ -5,6 +5,7 @@
 //! cache, a revalidation client, or an authorization mechanism. The caller must
 //! authorize first and derive the [`ScopedKey`] from trusted identity and the
 //! [`HttpCache::variant`] digest. Only requests with an empty body are eligible.
+use crate::etag::{entity_tag, entity_tags, Tags};
 use crate::integrations::{
     cache::{CacheAside, CacheError, CacheStore, CacheValue, FailurePolicy, ScopedKey},
     OperationBudget,
@@ -383,7 +384,8 @@ impl HttpCache {
                 return false;
             }
         }
-        !(headers.contains_key(header::IF_NONE_MATCH) && parse_conditions(headers).is_none())
+        !(headers.contains_key(header::IF_NONE_MATCH)
+            && entity_tags(headers, header::IF_NONE_MATCH, false).is_none())
     }
 
     async fn prepare(
@@ -770,12 +772,14 @@ fn decode(value: &[u8], policy: &HttpCachePolicy) -> Result<StoredResponse, Cach
 
 fn conditional(mut response: Response, headers: &HeaderMap, head: bool) -> Response {
     let matches = response.headers().get(header::ETAG).is_some_and(|etag| {
-        parse_conditions(headers).is_some_and(|condition| match condition {
-            Conditions::Any => true,
-            Conditions::Tags(tags) => {
-                entity_tag(etag.as_bytes()).is_some_and(|tag| tags.contains(&tag))
-            }
-        })
+        entity_tags(headers, header::IF_NONE_MATCH, false).is_some_and(
+            |condition| match condition {
+                Tags::Any => true,
+                Tags::These(tags) => {
+                    entity_tag(etag.as_bytes()).is_some_and(|tag| tags.contains(&tag))
+                }
+            },
+        )
     });
     if matches {
         *response.status_mut() = StatusCode::NOT_MODIFIED;
@@ -800,95 +804,6 @@ fn conditional(mut response: Response, headers: &HeaderMap, head: bool) -> Respo
         *response.body_mut() = Body::empty();
     }
     response
-}
-
-enum Conditions<'a> {
-    Any,
-    Tags(Vec<&'a [u8]>),
-}
-
-fn parse_conditions(headers: &HeaderMap) -> Option<Conditions<'_>> {
-    let mut tags = Vec::new();
-    let mut any = false;
-    let mut found = false;
-    for value in headers.get_all(header::IF_NONE_MATCH).iter() {
-        if any {
-            return None;
-        }
-        found = true;
-        let mut input = value.as_bytes();
-        while !input.is_empty() {
-            input = trim_ascii(input);
-            if input == b"*" {
-                any = true;
-                break;
-            }
-            if any {
-                return None;
-            }
-            let start = input;
-            if input.starts_with(b"W/") {
-                input = &input[2..];
-            }
-            if input.first() != Some(&b'"') {
-                return None;
-            }
-            let end = input[1..].iter().position(|byte| *byte == b'"')? + 1;
-            let tag_len = end + 1;
-            let consumed = start.len() - input.len() + tag_len;
-            let tag = entity_tag(&start[..consumed])?;
-            tags.push(tag);
-            input = trim_ascii(&input[tag_len..]);
-            if input.is_empty() {
-                break;
-            }
-            if input.first() != Some(&b',') {
-                return None;
-            }
-            input = &input[1..];
-            if trim_ascii(input).is_empty() {
-                return None;
-            }
-        }
-    }
-    if !found || (any && !tags.is_empty()) {
-        None
-    } else if any {
-        Some(Conditions::Any)
-    } else if tags.is_empty() {
-        None
-    } else {
-        Some(Conditions::Tags(tags))
-    }
-}
-
-fn entity_tag(mut input: &[u8]) -> Option<&[u8]> {
-    if input.starts_with(b"W/") {
-        input = &input[2..];
-    }
-    if input.len() < 2 || input.first() != Some(&b'"') || input.last() != Some(&b'"') {
-        return None;
-    }
-    input[1..input.len() - 1]
-        .iter()
-        .all(|byte| *byte == 0x21 || (0x23..=0x7e).contains(byte) || *byte >= 0x80)
-        .then_some(input)
-}
-
-fn trim_ascii(mut input: &[u8]) -> &[u8] {
-    while input
-        .first()
-        .is_some_and(|byte| matches!(byte, b' ' | b'\t'))
-    {
-        input = &input[1..];
-    }
-    while input
-        .last()
-        .is_some_and(|byte| matches!(byte, b' ' | b'\t'))
-    {
-        input = &input[..input.len() - 1];
-    }
-    input
 }
 
 fn cache_miss_response() -> Response {
@@ -1027,7 +942,7 @@ mod tests {
             header::IF_NONE_MATCH,
             HeaderValue::from_static("W/\"a,b\", \"next\""),
         );
-        let Some(Conditions::Tags(tags)) = parse_conditions(&headers) else {
+        let Some(Tags::These(tags)) = entity_tags(&headers, header::IF_NONE_MATCH, false) else {
             panic!("valid tags");
         };
         assert_eq!(tags, vec![&b"\"a,b\""[..], &b"\"next\""[..]]);
@@ -1042,10 +957,13 @@ mod tests {
                 header::IF_NONE_MATCH,
                 HeaderValue::from_str(invalid).unwrap(),
             );
-            assert!(parse_conditions(&headers).is_none());
+            assert!(entity_tags(&headers, header::IF_NONE_MATCH, false).is_none());
         }
         headers.insert(header::IF_NONE_MATCH, HeaderValue::from_static("*"));
-        assert!(matches!(parse_conditions(&headers), Some(Conditions::Any)));
+        assert!(matches!(
+            entity_tags(&headers, header::IF_NONE_MATCH, false),
+            Some(Tags::Any)
+        ));
     }
 
     #[test]

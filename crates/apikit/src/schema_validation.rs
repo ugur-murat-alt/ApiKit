@@ -235,6 +235,15 @@ impl PreparedValidation {
     }
 
     pub(crate) async fn response(&self, method: &Method, response: Response) -> Response {
+        // The coordinator writes the answer and checks that the route declares it.
+        #[cfg(feature = "files")]
+        if response
+            .extensions()
+            .get::<crate::files::FileReply>()
+            .is_some()
+        {
+            return response;
+        }
         let status = response.status();
         if self.byte_success == Some(status.as_u16()) {
             #[cfg(feature = "byte-streams")]

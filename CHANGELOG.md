@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Files (feature `files`): a handler returns a `FileReply` for a file or any other
+  source that is read by position. Parts, versions, 304, 412, 416 and `HEAD` are
+  answered without code of the application; the content is never held as a whole,
+  and a file that changes meanwhile is a broken transfer, not a wrong one.
+  Transfers have their own limit (`LifecycleConfig::max_file_transfers`) and take no
+  place from requests. [Guide](docs/FILES.md), `examples/recordings`.
+- **Changed:** a connection whose client takes nothing of what is ready for it is
+  closed after `LifecycleConfig::stall_timeout`, 120 seconds unless set. Before, it
+  was kept until the end of the application. A slow client that goes on reading is
+  not concerned, nor is a connection with nothing to send. On Linux at most 128 KiB
+  that were not sent yet wait in the kernel for each connection. `LifecycleConfig`
+  has the new fields `stall_timeout` and `max_file_transfers`.
 - `Api::allowed_hosts(AllowedHosts)`: answer only for the names of this server, so
   that a page whose domain was pointed at it (DNS rebinding) gets nothing. Checked
   before anything else on routes, unknown paths, preflights and WebSocket
