@@ -3021,7 +3021,6 @@ impl Api {
             router,
             #[cfg(feature = "operations")]
             operations,
-            #[cfg(feature = "operations")]
             authenticator: bound_authenticator,
             resources,
             #[cfg(feature = "traffic")]
@@ -3378,7 +3377,6 @@ pub struct RunningApi {
     router: Router,
     #[cfg(feature = "operations")]
     operations: Option<crate::operations::OperationsHandle>,
-    #[cfg(feature = "operations")]
     authenticator: Option<Arc<dyn Authenticator>>,
     resources: OwnedResources,
     #[cfg(feature = "traffic")]
@@ -3430,6 +3428,16 @@ impl RunningApi {
     pub async fn probe_resources(&self) -> Option<Vec<apikit_core::HealthReport>> {
         self.resources.get().health_view().probe().await
     }
+    /// Ask the authenticator whether its configured credentials can be used.
+    pub async fn check_credentials(
+        &self,
+        context: &apikit_core::OperationContext,
+    ) -> Result<(), crate::auth::CredentialDefect> {
+        match &self.authenticator {
+            Some(authenticator) => authenticator.check_credentials(context).await,
+            None => Ok(()),
+        }
+    }
     /// Call the registered operations in process, for tests and local callers.
     #[cfg(feature = "operations")]
     pub fn operations(&self) -> Option<&crate::operations::OperationsHandle> {
@@ -3460,7 +3468,8 @@ impl RunningApi {
     pub async fn shutdown(self) -> Result<(), AppError> {
         drop(self.router);
         #[cfg(feature = "operations")]
-        drop((self.operations, self.authenticator));
+        drop(self.operations);
+        drop(self.authenticator);
         let failures = self.resources.shutdown().await?;
         if failures.is_empty() {
             Ok(())

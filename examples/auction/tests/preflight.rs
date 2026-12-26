@@ -6,7 +6,7 @@
 //! checkout. Compatibility needs the real oasdiff: name it in `APIKIT_OASDIFF`.
 use apikit::{operations::Operation, prelude::*};
 use apikit_auction::{application, operations, serve, suite, KEY};
-use apikit_cli::{RequestSpec, TestFixture, TestSuite};
+use apikit_cli::{FixtureStep, HeaderSource, RequestSpec, TestFixture, TestSuite};
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use std::{
@@ -18,6 +18,10 @@ use std::{
 
 const VARIANT: &str = "AUCTION_VARIANT";
 const SECRET: &str = "a-key-that-must-not-be-printed-anywhere";
+const OTHER: &str = "OTHER_KEY";
+const OTHER_SECRET: &str = "another-key-that-must-not-be-printed";
+/// Too short for the authenticator.
+const SHORT_SECRET: &str = "short-secret-key";
 
 #[derive(serde::Deserialize, ApiModel, JsonSchema)]
 #[schemars(crate = "apikit::schemars")]
@@ -45,6 +49,11 @@ impl Resource for Extra {
     }
 }
 
+fn stranger() -> RequestSpec {
+    RequestSpec::operation("lots.bid", json!({"lot": "clock", "amount": 1500}))
+        .header("x-api-key", HeaderSource::Env { env: OTHER.into() })
+}
+
 fn variant(name: &str) -> (fn() -> Api, TestSuite) {
     match name {
         "good" => (application, suite()),
@@ -69,6 +78,23 @@ fn variant(name: &str) -> (fn() -> Api, TestSuite) {
                 TestFixture::new("wrong", RequestSpec::new("GET", "/lots"), 200)
                     .assert_json("/0/price", json!(1)),
             ),
+        ),
+        // Well formed, but no key the server knows; and no key at all.
+        "stranger" => (
+            application,
+            suite()
+                .case(TestFixture::new("stranger", stranger(), 200))
+                .case({
+                    let list = RequestSpec::new("GET", "/lots");
+                    let mut case = TestFixture::new("prepared", list, 200);
+                    case.setup.push(FixtureStep::new(stranger(), 200));
+                    case
+                })
+                .case(TestFixture::new(
+                    "anonymous",
+                    RequestSpec::operation("lots.bid", json!({"lot": "clock", "amount": 1500})),
+                    200,
+                )),
         ),
         "invalid" => (
             || {
@@ -103,18 +129,20 @@ fn main() -> ExitCode {
     if std::env::args().any(|argument| argument == "--list") {
         return ExitCode::SUCCESS;
     }
+    an_unknown_release_is_never_ready();
     let checkout = Checkout::new();
     a_first_release(&checkout);
     additive_changes_are_repaired(&checkout);
     skeletons_do_not_count_until_filled(&checkout);
     tests_are_never_adjusted(&checkout);
+    refused_credentials_are_named(&checkout);
     broken_applications_are_reported_completely(&checkout);
     unread_inputs_are_not_green(&checkout);
     migrations_are_only_read(&checkout);
     let compatibility = breaking_changes_need_their_own_approval(&checkout);
     println!(
         "preflight scenarios: {} passed",
-        7 + u8::from(compatibility)
+        9 + u8::from(compatibility)
     );
     if !compatibility {
         println!("NOT RUN: breaking_changes_need_their_own_approval needs APIKIT_OASDIFF");
@@ -161,11 +189,18 @@ impl Checkout {
         self.git(&["commit", "--quiet", "--allow-empty", "-m", "state"]);
     }
 
+    /// Release the committed state and go on working.
+    fn release(&self, tag: &str) {
+        self.commit();
+        self.git(&["tag", tag]);
+        self.commit();
+    }
+
     fn configure(&self, extra: Value) {
         let mut config = json!({
             "preflight_version": 1,
             "fixtures": "cases.json",
-            "contract": {"snapshot": "contract.json"},
+            "contract": {"snapshot": "contract.json", "released": {"tags": "v*"}},
             "typescript": {"output": "auction.ts"},
         });
         for (key, value) in extra.as_object().unwrap() {
@@ -190,6 +225,7 @@ impl Checkout {
             .args(arguments)
             .current_dir(&self.0)
             .env(VARIANT, variant)
+            .env(OTHER, OTHER_SECRET)
             .env(KEY, SECRET);
         command
     }
@@ -198,7 +234,9 @@ impl Checkout {
         let output = command.arg("--json").output().unwrap();
         let text = String::from_utf8(output.stdout).unwrap();
         let log = String::from_utf8_lossy(&output.stderr);
-        assert!(!text.contains(SECRET) && !log.contains(SECRET));
+        for secret in [SECRET, OTHER_SECRET, SHORT_SECRET] {
+            assert!(!text.contains(secret) && !log.contains(secret));
+        }
         let body: Value = serde_json::from_str(&text)
             .unwrap_or_else(|_| panic!("no report\nstdout: {text}\nstderr: {log}"));
         let exit = output.status.code().unwrap();
@@ -288,7 +326,35 @@ fn oasdiff() -> Option<PathBuf> {
     std::env::var_os("APIKIT_OASDIFF").map(PathBuf::from)
 }
 
+/// A snapshot anybody can rewrite does not say what clients were given.
+fn an_unknown_release_is_never_ready() {
+    let checkout = Checkout::new();
+    checkout.configure(json!({"contract": {"snapshot": "contract.json"}}));
+    let snapshot = ["contract", "snapshot", "--output", "contract.json"];
+    checkout.preflight("good", &["--fix"]);
+    let mut released: Value = serde_json::from_str(&checkout.read("contract.json")).unwrap();
+    released["paths"]["/gone"] = released["paths"]["/lots"].clone();
+    checkout.write("contract.json", &released.to_string());
+    checkout.commit();
+    // Refreshing the snapshot removes the only trace of the lost route.
+    let output = checkout.command("good", &snapshot).output().unwrap();
+    assert!(output.status.success());
+    checkout.commit();
+    let report = checkout.preflight("good", &[]);
+    report.expect("partially_verified", 2, &["release_unknown"]);
+    let note = report.check("contract")["note"].as_str().unwrap();
+    assert!(!note.contains("compatible"), "{note}");
+}
+
 fn a_first_release(checkout: &Checkout) {
+    // Without a tag nobody knows whether this is the first release.
+    checkout.commit();
+    let report = checkout.preflight("good", &[]);
+    assert_eq!(report.problem("release_not_found")["state"], "incomplete");
+    assert_eq!(report.problem("snapshot_missing")["repairable"], false);
+
+    // Saying so is a separate, explicit state.
+    checkout.configure(json!({"contract": {"snapshot": "contract.json", "released": "never"}}));
     checkout.commit();
     let missing = [
         "fixtures_missing",
@@ -321,6 +387,15 @@ fn a_first_release(checkout: &Checkout) {
     );
     assert!(report.body["build"]["profile"].is_string());
     assert_eq!(report.state("migrations"), "not_configured");
+    assert_eq!(report.check("contract")["details"]["released"], "never");
+
+    checkout.configure(json!({}));
+    checkout.release("v1.0.0");
+    let report = checkout.preflight("good", &[]);
+    report.expect("ready", 0, &[]);
+    let released = &report.check("contract")["details"]["released"];
+    assert_eq!(released["tag"], "v1.0.0");
+    assert_eq!(released["commit"].as_str().unwrap().len(), 40);
 }
 
 fn additive_changes_are_repaired(checkout: &Checkout) {
@@ -429,6 +504,51 @@ fn tests_are_never_adjusted(checkout: &Checkout) {
     assert_eq!(report.body["repairs"], json!([]));
 }
 
+fn refused_credentials_are_named(checkout: &Checkout) {
+    // A key this server can never accept: found before any case runs.
+    let with_short_key = |arguments: &[&str]| {
+        let mut command = checkout.command("good", arguments);
+        command.env(KEY, SHORT_SECRET);
+        checkout.run(command)
+    };
+    let report = with_short_key(&["preflight", "--allow-write"]);
+    assert_eq!(report.exit, 1);
+    let problem = report.problem("AK_CREDENTIAL_UNUSABLE");
+    let place = problem["where"].as_str().unwrap();
+    assert!(place.contains("x-api-key: not 32 to 4096"), "{place}");
+    assert_eq!(with_short_key(&["doctor"]).exit, 1);
+    let refused: Vec<_> = report
+        .problems()
+        .into_iter()
+        .filter(|problem| problem["code"] == "credential_refused")
+        .collect();
+    assert_eq!(refused.len(), 3, "{}", report.body);
+    for problem in refused {
+        let fix = problem["fix"].as_str().unwrap();
+        assert!(fix.contains("x-api-key"), "{fix}");
+        assert!(!fix.contains("function"), "{fix}");
+    }
+
+    let report = checkout.preflight("stranger", &[]);
+    report.expect(
+        "not_ready",
+        1,
+        &[
+            "credential_refused",
+            "credential_refused",
+            "credential_missing",
+        ],
+    );
+    assert_eq!(report.state("resources"), "passed");
+    let missing = report.problem("credential_missing");
+    assert!(missing["fix"].as_str().unwrap().contains("no credential"));
+    // The test command alone gives the same advice.
+    let report = checkout
+        .run(checkout.command("stranger", &["test", "--case", "stranger", "--allow-write"]));
+    let hint = report.body["cases"][0]["hint"].as_str().unwrap();
+    assert!(hint.contains("credential"), "{hint}");
+}
+
 fn broken_applications_are_reported_completely(checkout: &Checkout) {
     let report = checkout.preflight("invalid", &["--fix"]);
     assert_eq!(report.exit, 1);
@@ -449,7 +569,11 @@ fn unread_inputs_are_not_green(checkout: &Checkout) {
     let mut command = checkout.command("good", &["preflight", "--allow-write"]);
     command.env_remove(KEY);
     let report = checkout.run(command);
-    report.expect("partially_verified", 2, &["tests_not_run"]);
+    report.expect(
+        "partially_verified",
+        2,
+        &["AK_CREDENTIAL_UNAVAILABLE", "tests_not_run"],
+    );
 
     let report = checkout.run(checkout.command("good", &["preflight"]));
     assert_eq!(report.exit, 2);
@@ -458,11 +582,22 @@ fn unread_inputs_are_not_green(checkout: &Checkout) {
         .iter()
         .all(|code| *code == "write_not_enabled"));
 
+    // The tag still knows the released contract, so a damaged snapshot is only
+    // a derived file. A damaged copy of the release is not.
+    let snapshot = checkout.read("contract.json");
     checkout.write("contract.json", "{");
     let report = checkout.preflight("good", &["--fix"]);
+    report.expect("ready", 0, &[]);
+    assert_eq!(checkout.read("contract.json"), snapshot);
+    checkout.write("released.json", "{");
+    checkout.configure(json!({
+        "contract": {"snapshot": "contract.json", "released": {"file": "released.json"}}
+    }));
+    let report = checkout.preflight("good", &["--fix"]);
     assert_eq!(report.state("contract"), "failed");
-    assert_eq!(checkout.read("contract.json"), "{");
+    assert_eq!(checkout.read("released.json"), "{");
     checkout.git(&["checkout", "--quiet", "."]);
+    fs::remove_file(checkout.path("released.json")).unwrap();
 
     let recorded = checkout.read("apikit.preflight.json");
     checkout.write("apikit.preflight.json", r#"{"preflight_version": 1}"#);
@@ -555,10 +690,7 @@ fn breaking_changes_need_their_own_approval(checkout: &Checkout) -> bool {
     };
     // The last release had an operation this version lacks.
     released(checkout, "contract.json");
-    released(checkout, "released.json");
-    checkout
-        .configure(json!({"contract": {"snapshot": "contract.json", "baseline": "released.json"}}));
-    checkout.commit();
+    checkout.release("v1.1.0");
     let before = checkout.read("contract.json");
     let report = checkout.preflight("good", &["--fix", "--oasdiff", tool]);
     report.expect("not_ready", 1, &["breaking_change", "snapshot_outdated"]);
@@ -596,6 +728,18 @@ fn breaking_changes_need_their_own_approval(checkout: &Checkout) -> bool {
         report.check("contract")["details"]["accepted_breaking"],
         json!(digest)
     );
+    // The tag on the checked commit is the release under test, not the last one.
+    checkout.git(&["tag", "v2.0.0"]);
+    let report = checkout.preflight("good", &["--oasdiff", tool]);
+    report.expect("not_ready", 1, &["breaking_change"]);
+
+    // A copy of the released contract serves projects without release tags.
+    released(checkout, "released.json");
+    checkout.configure(json!({
+        "contract": {"snapshot": "contract.json", "released": {"file": "released.json"}}
+    }));
+    checkout.commit();
+    accept(&digest).expect("ready", 0, &[]);
     // The approval is for that change only.
     let mut other: Value = serde_json::from_str(&checkout.read("released.json")).unwrap();
     other["paths"]["/gone"] = other["paths"]["/lots"].clone();

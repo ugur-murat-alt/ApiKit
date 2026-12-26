@@ -7,8 +7,8 @@
 use crate::{
     contracts, examine,
     migration::{self, MigrationArgs},
-    report::{CaseReport, CaseResult},
-    runner::{self, Catalog, RunOptions},
+    report::{CaseReport, CaseResult, StepReport},
+    runner::{self, Catalog, FixtureStep, RunOptions, TestFixture},
     skeleton, RunnerServices, TestSuite,
 };
 use apikit::Api;
@@ -72,10 +72,28 @@ struct Config {
 #[serde(deny_unknown_fields)]
 struct ContractFiles {
     snapshot: PathBuf,
-    /// The contract of the last release. Without it the committed snapshot is
-    /// the only record of what clients rely on.
+    /// What clients were given last. The snapshot cannot say it: anybody can
+    /// write a new one. Without this setting compatibility stays unknown.
     #[serde(default)]
-    baseline: Option<PathBuf>,
+    released: Option<Released>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Released {
+    /// Nothing was released yet, so no client can break.
+    Never,
+    /// The snapshot in the newest matching tag before the checked commit.
+    Tags(String),
+    /// A copy of the released contract.
+    File(PathBuf),
+}
+
+/// The contract to compare with, where it is and how to compare it again.
+struct Baseline {
+    document: Value,
+    place: String,
+    retry: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -336,6 +354,50 @@ fn apply(repair: &Repair) -> Result<(), String> {
         .map_err(|error| format!("the file could not be written: {}", error.kind))
 }
 
+/// The credential headers of the first request that got an unexpected 401.
+fn unauthenticated<'a>(case: &CaseReport, suite: &'a TestSuite) -> Option<Vec<&'a str>> {
+    let fixture = suite.cases.iter().find(|fixture| fixture.id == case.id);
+    let refused = |reports: &[StepReport], steps: fn(&TestFixture) -> &[FixtureStep]| {
+        let step = reports
+            .iter()
+            .find(|step| runner::unauthenticated(step.expected, step.actual))?;
+        Some(&steps(fixture?).get(step.index - 1)?.request)
+    };
+    let request = refused(&case.setup, |fixture| &fixture.setup)
+        .or_else(|| refused(&case.teardown, |fixture| &fixture.teardown));
+    match request {
+        Some(request) => Some(request.credential_headers()),
+        // A generated case is in no suite and sends none.
+        None => runner::unauthenticated(case.expected, case.actual)
+            .then(|| fixture.map_or_else(Vec::new, |fixture| fixture.request.credential_headers())),
+    }
+}
+
+/// What to look at after an unexpected 401. Header names only, never values.
+fn refused_credential(headers: &[&str], what: String, place: String) -> Problem {
+    let (code, fix) = if headers.is_empty() {
+        ("credential_missing", runner::SENDS_NO_CREDENTIAL.to_owned())
+    } else {
+        (
+            "credential_refused",
+            format!(
+                "Check the value behind the header {}: it was sent and refused. Run doctor to check the credentials the application itself is configured with.",
+                headers.join(", ")
+            ),
+        )
+    };
+    Problem::new(State::Failed, code, what, place, fix)
+}
+
+/// `base` is empty when the configuration is in the current directory.
+fn directory(base: &Path) -> &Path {
+    if base.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        base
+    }
+}
+
 /// The content of a file, or nothing when it does not exist.
 fn existing(path: &Path) -> Result<Option<String>, String> {
     match std::fs::symlink_metadata(path) {
@@ -476,10 +538,13 @@ impl Preflight<'_> {
                 check.note = format!("{resources} resources started, probed and stopped");
                 for diagnostic in payload["diagnostics"].as_array().into_iter().flatten() {
                     let text = |key: &str| diagnostic[key].as_str().unwrap_or("").to_owned();
-                    let unprobed = text("code") == "AK_HEALTH_UNPROBED";
+                    let unknown = matches!(
+                        text("code").as_str(),
+                        "AK_HEALTH_UNPROBED" | "AK_CREDENTIAL_UNAVAILABLE"
+                    );
                     check.add(
                         Problem::new(
-                            if unprobed {
+                            if unknown {
                                 State::Incomplete
                             } else {
                                 State::Failed
@@ -594,12 +659,14 @@ impl Preflight<'_> {
                 return check;
             }
         };
-        self.without_connection(&mut cases, suite, options, &services)
+        self.without_connection(&mut cases, suite.clone(), options, &services)
             .await;
         let mut missing = Vec::new();
         for case in &cases {
-            if let Some(problem) = self.case_problem(case, &registered, &unfilled, &catalog) {
-                check.runtime |= case.result == CaseResult::RuntimeError;
+            if let Some(problem) = self.case_problem(case, &suite, &registered, &unfilled, &catalog)
+            {
+                // A refused credential in a setup step is no process failure.
+                check.runtime |= problem.code == "case_error";
                 if problem.code == "case_missing" {
                     missing.push((case, check.problems.len()));
                 }
@@ -668,6 +735,7 @@ impl Preflight<'_> {
     fn case_problem(
         &self,
         case: &CaseReport,
+        suite: &TestSuite,
         registered: &BTreeSet<String>,
         unfilled: &BTreeSet<String>,
         catalog: &Catalog,
@@ -678,6 +746,7 @@ impl Preflight<'_> {
             format!("{} {}", case.method, case.path)
         };
         let place = format!("case {} ({subject})", case.id);
+        let unauthenticated = unauthenticated(case, suite);
         let mut problem = match case.result {
             CaseResult::Passed => return None,
             CaseResult::Failed => {
@@ -693,14 +762,23 @@ impl Preflight<'_> {
                 if let Some(actual) = case.actual.filter(|actual| *actual != case.expected) {
                     what.push_str(&format!(" (expected {}, got {actual})", case.expected));
                 }
-                Problem::new(
-                    State::Failed,
-                    "case_failed",
-                    what,
-                    place,
-                    "Correct the function. Change the expectation yourself only when the new behaviour is intended.",
-                )
+                match unauthenticated {
+                    // The function never ran, so it is not the first suspect.
+                    Some(headers) => refused_credential(&headers, what, place),
+                    None => Problem::new(
+                        State::Failed,
+                        "case_failed",
+                        what,
+                        place,
+                        "Correct the function. Change the expectation yourself only when the new behaviour is intended.",
+                    ),
+                }
             }
+            CaseResult::RuntimeError if unauthenticated.is_some() => refused_credential(
+                &unauthenticated.unwrap_or_default(),
+                case.reason.clone().unwrap_or_default(),
+                place,
+            ),
             CaseResult::RuntimeError => Problem::new(
                 State::Failed,
                 "case_error",
@@ -871,6 +949,12 @@ impl Preflight<'_> {
         let compatible = self
             .compatibility(&mut check, files, &snapshot, &document, &current)
             .await;
+        check.details["released"] = match &files.released {
+            None => json!("unknown"),
+            Some(Released::Never) => json!("never"),
+            Some(Released::Tags(_)) => check.details["released"].take(),
+            Some(Released::File(path)) => json!({"file": path}),
+        };
 
         let retry = [
             "contract",
@@ -903,7 +987,7 @@ impl Preflight<'_> {
             .is_some_and(|text| text == current.as_bytes());
         if same {
             if check.note.is_empty() {
-                check.note = "the committed contract is current and compatible".into();
+                check.note = "the committed contract is current and the released one".into();
             }
             return check;
         }
@@ -935,6 +1019,97 @@ impl Preflight<'_> {
         check
     }
 
+    /// The contract clients rely on, or nothing when there is none to compare.
+    async fn baseline(
+        &self,
+        check: &mut Check,
+        files: &ContractFiles,
+        snapshot: &Path,
+    ) -> Result<Option<Baseline>, Box<Problem>> {
+        let (path, tag) = match &files.released {
+            Some(Released::Never) => {
+                check.note = "nothing was released yet, as the configuration says".into();
+                return Ok(None);
+            }
+            Some(Released::File(path)) => (self.base.join(path), None),
+            Some(Released::Tags(pattern)) => {
+                let tag = contracts::released_tag(directory(&self.base), pattern)
+                    .await
+                    .map_err(|error| {
+                        Box::new(Problem::new(
+                            State::Incomplete,
+                            error.kind,
+                            format!("No tag \"{pattern}\" precedes this commit, so the last release is unknown."),
+                            DEFAULT_CONFIG,
+                            "Fetch the history with its tags. Before a first release set \"released\" to \"never\".",
+                        ))
+                    })?;
+                (snapshot.to_owned(), Some(tag))
+            }
+            None => {
+                check.note = "the last release is unknown".into();
+                check.add(Problem::new(
+                    State::Incomplete,
+                    "release_unknown",
+                    "Nothing says which contract clients were given last. The snapshot can be rewritten, so it proves nothing about them.",
+                    DEFAULT_CONFIG,
+                    "Set \"released\" beside the snapshot: {\"tags\": \"v*\"} for tagged releases, {\"file\": PATH} for a copy of the released contract, or \"never\" before the first release.",
+                ));
+                if !snapshot.exists() {
+                    return Ok(None);
+                }
+                // The second best record: what it shows as broken is broken.
+                (snapshot.to_owned(), None)
+            }
+        };
+        let mut place = path.display().to_string();
+        let mut retry = vec![
+            "contract".to_owned(),
+            "breaking".into(),
+            "--baseline".into(),
+            place.clone(),
+        ];
+        let mut revision = None;
+        if let Some(tag) = tag {
+            let name = format!("refs/tags/{tag}");
+            retry.extend(["--revision".into(), name.clone()]);
+            place = format!("{place} in {tag}");
+            let commit = contracts::resolve_revision(directory(&self.base), &name).await;
+            check.details = json!({"released": {"tag": tag, "commit": commit.ok()}});
+            revision = Some(name);
+        }
+        if self.args.oasdiff != Path::new("oasdiff") {
+            retry.extend(["--tool".into(), self.args.oasdiff.display().to_string()]);
+        }
+        match contracts::read_baseline(&path, revision.as_deref()).await {
+            Ok(document) => Ok(Some(Baseline {
+                document,
+                place,
+                retry,
+            })),
+            Err(error) => {
+                let absent = revision.is_some() || !path.exists();
+                let mut problem = Problem::new(
+                    if absent {
+                        State::Incomplete
+                    } else {
+                        State::Failed
+                    },
+                    error.kind,
+                    "The contract of the last release cannot be read, so compatibility is unknown.",
+                    place,
+                    if revision.is_some() {
+                        "If that release recorded no snapshot, write one with its own program and name the copy as {\"file\": PATH}."
+                    } else {
+                        "Restore the file from version control."
+                    },
+                );
+                problem.retry = retry;
+                Err(Box::new(problem))
+            }
+        }
+    }
+
     /// Whether clients of the last contract keep working, or somebody accepted
     /// exactly this change.
     async fn compatibility(
@@ -945,51 +1120,27 @@ impl Preflight<'_> {
         document: &Value,
         current: &str,
     ) -> bool {
-        let released = files.baseline.as_ref().map(|path| self.base.join(path));
-        let baseline = released.as_deref().unwrap_or(snapshot);
-        let place = baseline.display().to_string();
-        let tool = self.args.oasdiff.display().to_string();
-        let mut retry = vec!["contract", "breaking", "--baseline", &place];
-        if tool != "oasdiff" {
-            retry.extend(["--tool", &tool]);
-        }
-        if !baseline.exists() {
-            if released.is_some() {
-                check.add(
-                    Problem::new(
-                        State::Incomplete,
-                        "baseline_missing",
-                        "The contract of the last release is missing, so compatibility is unknown.",
-                        &place,
-                        "Restore it from the release. Before a first release leave \"baseline\" out of the configuration.",
-                    )
-                    .retry(&retry),
-                );
-            }
-            // A first snapshot has no earlier clients to break.
-            return released.is_none();
-        }
-        let previous = match contracts::read_document(baseline) {
-            Ok(previous) => contracts::canonical(&previous).unwrap_or_default(),
-            Err(error) => {
-                check.add(
-                    Problem::new(
-                        State::Failed,
-                        error.kind,
-                        "The recorded contract cannot be read, so compatibility is unknown.",
-                        &place,
-                        "Restore the file from version control.",
-                    )
-                    .retry(&retry),
-                );
+        let Baseline {
+            document: baseline,
+            place,
+            retry,
+        } = match self.baseline(check, files, snapshot).await {
+            Ok(Some(baseline)) => baseline,
+            Ok(None) => return true,
+            Err(problem) => {
+                check.note = "compatibility is unknown".into();
+                check.add(*problem);
                 return false;
             }
         };
+        let retry: Vec<_> = retry.iter().map(String::as_str).collect();
+        let tool = self.args.oasdiff.display().to_string();
+        let previous = contracts::canonical(&baseline).unwrap_or_default();
         if previous == current.as_bytes() {
             return true;
         }
         let digest = digest(&[&previous, current.as_bytes()]);
-        let result = contracts::breaking(document, baseline, &self.args.oasdiff, 60_000).await;
+        let result = contracts::breaking(document, &baseline, &self.args.oasdiff, 60_000).await;
         let (exit, report) = match result {
             Ok(result) => result,
             Err(error) => {
@@ -1011,7 +1162,9 @@ impl Preflight<'_> {
             }
         };
         if exit == 0 {
-            check.note = "changed without breaking clients".into();
+            if check.note.is_empty() {
+                check.note = format!("changed without breaking clients of {place}");
+            }
             return true;
         }
         let findings: Vec<_> = report["findings"]
@@ -1022,7 +1175,8 @@ impl Preflight<'_> {
             .collect();
         if self.args.accept_breaking.as_deref() == Some(&digest) {
             check.note = format!("{} breaking changes were accepted", findings.len());
-            check.details = json!({"accepted_breaking": digest, "findings": findings});
+            check.details["accepted_breaking"] = json!(digest);
+            check.details["findings"] = json!(findings);
             return true;
         }
         for finding in findings.iter().take(MAX_FINDINGS) {
@@ -1055,7 +1209,8 @@ impl Preflight<'_> {
             );
         }
         check.note = format!("{} breaking changes", findings.len().max(1));
-        check.details = json!({"breaking_digest": digest, "findings": findings.len()});
+        check.details["breaking_digest"] = json!(digest);
+        check.details["findings"] = json!(findings.len());
         false
     }
 

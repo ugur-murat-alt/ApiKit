@@ -319,6 +319,37 @@ async fn provider_failure_or_duplicate_key_material_never_selects_a_partial_iden
     ));
 }
 
+#[tokio::test]
+async fn configured_keys_are_checked_without_a_request_and_without_naming_them() {
+    let provider = Arc::new(Provider::default());
+    let verifier = ApiKeyAuthenticator::new(
+        "x-api-key",
+        provider.clone(),
+        vec![
+            record("test:FIRST", principal(None)),
+            record("test:SECOND", principal(None)),
+        ],
+    )
+    .unwrap();
+    provider.put("FIRST", OLD_KEY);
+    let unread = verifier.check_credentials(&budget()).await.unwrap_err();
+    assert!(unread.unavailable, "{unread}");
+    for second in [
+        "short-key",
+        "a key with spaces that is long enough",
+        OLD_KEY,
+    ] {
+        provider.put("SECOND", second);
+        let defect = verifier.check_credentials(&budget()).await.unwrap_err();
+        assert!(!defect.unavailable);
+        let text = format!("{defect} {defect:?}");
+        assert!(text.contains("API key 2 of 2 for header x-api-key"));
+        assert!(!text.contains(second) && !text.contains("SECOND"), "{text}");
+    }
+    provider.put("SECOND", NEW_KEY);
+    assert_eq!(verifier.check_credentials(&budget()).await, Ok(()));
+}
+
 struct PendingProvider;
 #[async_trait]
 impl SecretProvider for PendingProvider {

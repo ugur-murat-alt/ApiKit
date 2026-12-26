@@ -303,6 +303,20 @@ pub fn health_diagnostic(status: ProbeStatus) -> Option<Diagnostic> {
     ))
 }
 
+/// A configured credential that `Authenticator::check_credentials` refused.
+pub fn credential_diagnostic(defect: &crate::auth::CredentialDefect) -> Diagnostic {
+    let (code, message, fix) = if defect.unavailable {
+        (
+            "AK_CREDENTIAL_UNAVAILABLE",
+            "A configured credential cannot be read, so it is unchecked.",
+            "Provide the secret in this environment, then rerun doctor.",
+        )
+    } else {
+        ("AK_CREDENTIAL_UNUSABLE", "No request can succeed with a configured credential.", "Correct the value behind the credential in its secret provider, then rerun doctor. The code is not the cause.")
+    };
+    Diagnostic::new(code, message, "docs/AUTHENTICATION.md", fix).subject(defect.to_string())
+}
+
 /// Complete Cargo feature names, checked against the manifest by a regression.
 /// `compiled` reflects Cargo feature unification in the current application.
 pub fn features() -> Vec<Value> {

@@ -318,6 +318,27 @@ pub trait Authenticator: Send + Sync + 'static {
     fn check(&self) -> Result<(), AppError> {
         Ok(())
     }
+
+    /// Whether requests can succeed with the credentials configured right now.
+    /// `doctor` asks after startup, so this may read a secret provider; serving
+    /// never calls it. The default knows of nothing to check.
+    async fn check_credentials(&self, _context: &OperationContext) -> Result<(), CredentialDefect> {
+        Ok(())
+    }
+}
+
+/// A configured credential no request can succeed with.
+///
+/// It is printed. `subject` says which credential is meant, for example its
+/// position and header, never a value, its length or a secret reference.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("{subject}: {reason}")]
+pub struct CredentialDefect {
+    pub subject: String,
+    pub reason: &'static str,
+    /// The value could not be read here, so nothing is known about it. This
+    /// environment may simply not hold it.
+    pub unavailable: bool,
 }
 
 /// Extract a single bounded bearer credential, without interpreting any claims.

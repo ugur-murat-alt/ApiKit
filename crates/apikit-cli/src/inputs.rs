@@ -228,6 +228,7 @@ pub struct PreparedRequest {
     pub request: Request<Body>,
     pub redactor: Redactor,
     pub(crate) call: Option<PreparedCall>,
+    pub(crate) sends_credential: bool,
 }
 
 /// The calls of a `CALL` request; the last one is the one under test. The
@@ -273,6 +274,16 @@ impl RequestSpec {
     pub fn before(mut self, operation: impl Into<String>, input: Value) -> Self {
         self.before.push(OperationCall::new(operation, input));
         self
+    }
+
+    /// The names of the headers whose value comes from a secret.
+    pub(crate) fn credential_headers(&self) -> Vec<&str> {
+        self.headers
+            .iter()
+            .filter(|(_, source)| !matches!(source, HeaderSource::Literal(_)))
+            .map(|(name, _)| name.as_str())
+            .chain(self.bearer_env.as_ref().map(|_| "authorization"))
+            .collect()
     }
 
     pub(crate) fn is_operation(&self) -> bool {
@@ -619,6 +630,7 @@ impl RequestSpec {
             request,
             redactor,
             call,
+            sends_credential: !self.credential_headers().is_empty(),
         })
     }
 }

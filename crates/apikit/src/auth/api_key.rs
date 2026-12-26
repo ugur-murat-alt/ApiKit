@@ -5,7 +5,9 @@
 //! Each request resolves the configured references again, so provider rotation
 //! is visible without a separate credential cache or background task.
 
-use super::{single_header, AuthenticationError, Authenticator, PrincipalContext};
+use super::{
+    single_header, AuthenticationError, Authenticator, CredentialDefect, PrincipalContext,
+};
 use crate::{
     core::OperationContext,
     secrets::{resolve_secret, SecretProvider, SecretRef},
@@ -131,6 +133,40 @@ impl Authenticator for ApiKeyAuthenticator {
         SecurityScheme::ApiKeyHeader {
             name: self.header.as_str().into(),
         }
+    }
+
+    async fn check_credentials(&self, context: &OperationContext) -> Result<(), CredentialDefect> {
+        let mut known = Vec::with_capacity(self.credentials.len());
+        for (index, credential) in self.credentials.iter().enumerate() {
+            let defect = |reason, unavailable| CredentialDefect {
+                subject: format!(
+                    "API key {} of {} for header {}",
+                    index + 1,
+                    self.credentials.len(),
+                    self.header
+                ),
+                reason,
+                unavailable,
+            };
+            let key = resolve_secret(self.provider.as_ref(), &credential.reference, context)
+                .await
+                .map_err(|_| defect("its secret cannot be read here", true))?;
+            if !valid_key(key.expose()) {
+                return Err(defect(
+                    "not 32 to 4096 printable characters without spaces or commas",
+                    false,
+                ));
+            }
+            let digest = Sha256::digest(key.expose().as_bytes());
+            if known.contains(&digest) {
+                return Err(defect("the same key as an earlier one", false));
+            }
+            known.push(digest);
+            if credential.principal.check_validity().is_err() {
+                return Err(defect("its identity has expired", false));
+            }
+        }
+        Ok(())
     }
 
     async fn authenticate(

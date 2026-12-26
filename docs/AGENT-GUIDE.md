@@ -227,6 +227,7 @@ The legacy top-level `error_code` and `hint` keep their meanings.
 |---|---|
 | `AK_POLICY_MISSING`, `AK_POLICY_ACCESS`, `AK_POLICY_LIMIT` | Correct registration/access or tighten invalid budgets; preserve authorization |
 | `AK_AUTH_PROVIDER`, `AK_AUTH_CONTRACT` | Install the correct verifier and align runtime security declarations |
+| `AK_CREDENTIAL_UNUSABLE`, `AK_CREDENTIAL_UNAVAILABLE` | Correct or provide the configured secret; the code is not the cause |
 | `AK_RESOURCE_DUPLICATE`, `AK_RESOURCE_DEPENDENCY`, `AK_RESOURCE_CYCLE` | Correct the existing resource DAG |
 | `AK_HEADER_CONTRACT`, `AK_CONTRACT_INVALID`, `AK_SCHEMA_UNSUPPORTED` | Correct the declared contract or unsupported schema shape |
 | `AK_FIXTURE_INVALID`, `AK_FIXTURE_ROUTE` | Correct fixture version/IDs/checks or the concrete route selection |

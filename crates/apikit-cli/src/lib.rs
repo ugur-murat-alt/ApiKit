@@ -767,6 +767,13 @@ pub(crate) async fn examine(api: Api) -> Result<(u8, Value, String), Refusal> {
         }
     };
     let reports = running.probe_resources().await;
+    let credentials = running
+        .check_credentials(&apikit::core::OperationContext::new(
+            tokio::time::Instant::now() + Duration::from_secs(10),
+            apikit::core::CancellationToken::new(),
+        ))
+        .await
+        .err();
     let shutdown_error = running.shutdown().await.err();
     let shutdown_failed = shutdown_error.is_some();
     let Some(reports) = reports else {
@@ -788,10 +795,19 @@ pub(crate) async fn examine(api: Api) -> Result<(u8, Value, String), Refusal> {
                 .map(|diagnostic| diagnostic.subject(report.name.clone()))
         })
         .collect::<Vec<_>>();
+    diagnostics.extend(
+        credentials
+            .as_ref()
+            .map(apikit::discovery::credential_diagnostic),
+    );
     if let Some(error) = shutdown_error {
         diagnostics.extend(error.diagnostics());
     }
-    let degraded = reports.iter().any(|report| !report.available());
+    let unread = credentials
+        .as_ref()
+        .is_some_and(|defect| defect.unavailable);
+    let degraded =
+        reports.iter().any(|report| !report.available()) || credentials.is_some() && !unread;
     let unprobed = reports
         .iter()
         .filter(|report| report.status == apikit::core::ProbeStatus::Unprobed)
@@ -800,7 +816,7 @@ pub(crate) async fn examine(api: Api) -> Result<(u8, Value, String), Refusal> {
         3
     } else if degraded {
         1
-    } else if unprobed > 0 {
+    } else if unprobed > 0 || unread {
         2
     } else {
         0
@@ -809,7 +825,7 @@ pub(crate) async fn examine(api: Api) -> Result<(u8, Value, String), Refusal> {
         "CLEANUP FAILED"
     } else if degraded {
         "DEGRADED"
-    } else if unprobed > 0 {
+    } else if unprobed > 0 || unread {
         "INCOMPLETE"
     } else {
         "READY"

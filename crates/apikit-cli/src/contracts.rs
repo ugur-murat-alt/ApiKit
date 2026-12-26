@@ -22,6 +22,7 @@ pub const OASDIFF_VERSION: &str = "1.42.0";
 pub const GENERATOR_VERSION: &str = "7.20.0";
 const MAX_DOCUMENT: usize = 8 * 1024 * 1024;
 const MAX_TOOL_OUTPUT: usize = 1024 * 1024;
+const GIT_TIMEOUT: Duration = Duration::from_secs(20);
 /// Where the registry lists the operations a connection offers.
 const OPERATIONS: &str = "x-apikit-operations";
 
@@ -57,6 +58,10 @@ enum ContractCommand {
     Breaking {
         #[arg(long)]
         baseline: PathBuf,
+        /// Read the baseline as this Git revision holds it, for example the tag
+        /// of the last release, instead of from the working tree.
+        #[arg(long, value_name = "REVISION")]
+        revision: Option<String>,
         #[arg(long, default_value = "oasdiff")]
         tool: PathBuf,
         #[arg(long, default_value_t = 60_000)]
@@ -135,10 +140,14 @@ pub(crate) async fn execute(api: Api, args: ContractArgs) -> u8 {
         ContractCommand::Snapshot { output, check, .. } => snapshot(&document, &output, check),
         ContractCommand::Breaking {
             baseline,
+            revision,
             tool,
             timeout_ms,
             ..
-        } => breaking(&document, &baseline, &tool, timeout_ms).await,
+        } => match read_baseline(&baseline, revision.as_deref()).await {
+            Ok(baseline) => breaking(&document, &baseline, &tool, timeout_ms).await,
+            Err(failure) => Err(failure),
+        },
         #[cfg(feature = "operations")]
         ContractCommand::Typescript {
             output,
@@ -379,13 +388,83 @@ pub(crate) fn read_document(path: &Path) -> Result<Value, Failure> {
     file.take(MAX_DOCUMENT as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| Failure::input("snapshot_not_readable"))?;
+    parse_document(&bytes)
+}
+
+fn parse_document(bytes: &[u8]) -> Result<Value, Failure> {
     if bytes.len() > MAX_DOCUMENT {
         return Err(Failure::input("document_too_large"));
     }
     let document: Value =
-        serde_json::from_slice(&bytes).map_err(|_| Failure::input("snapshot_not_valid_json"))?;
+        serde_json::from_slice(bytes).map_err(|_| Failure::input("snapshot_not_valid_json"))?;
     validate_local_document(&document)?;
     Ok(document)
+}
+
+/// A recorded contract from the working tree or, with `revision`, from Git.
+pub(crate) async fn read_baseline(path: &Path, revision: Option<&str>) -> Result<Value, Failure> {
+    let Some(revision) = revision else {
+        return read_document(path);
+    };
+    let unreadable = || Failure::input("revision_not_readable");
+    let directory = match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    };
+    let name = path.file_name().and_then(|name| name.to_str());
+    let name = name.ok_or_else(unreadable)?;
+    let commit = resolve_revision(directory, revision).await?;
+    // "./" is relative to the directory, not to the top of the checkout.
+    let output = git(directory, &["show", &format!("{commit}:./{name}")]).await?;
+    parse_document(&output.ok_or_else(unreadable)?)
+}
+
+/// The commit a tag, branch or other revision names in this checkout.
+pub(crate) async fn resolve_revision(directory: &Path, revision: &str) -> Result<String, Failure> {
+    let unknown = || Failure::input("revision_not_found");
+    // An argument that Git would read as an option is not a revision.
+    if revision.is_empty() || revision.starts_with('-') {
+        return Err(unknown());
+    }
+    let revision = format!("{revision}^{{commit}}");
+    let output = git(directory, &["rev-parse", "--verify", "--quiet", &revision]).await?;
+    let commit = output.map(|bytes| String::from_utf8_lossy(&bytes).trim().to_owned());
+    commit
+        .filter(|commit| !commit.is_empty())
+        .ok_or_else(unknown)
+}
+
+/// The newest tag matching `pattern` that is part of the checked history but
+/// not on the checked commit itself: that one would be the release under test.
+pub(crate) async fn released_tag(directory: &Path, pattern: &str) -> Result<String, Failure> {
+    let pattern = format!("refs/tags/{pattern}");
+    let output = git(
+        directory,
+        &[
+            "for-each-ref",
+            "--merged=HEAD",
+            "--no-contains=HEAD",
+            "--count=1",
+            "--sort=-version:refname",
+            "--sort=-creatordate",
+            "--format=%(refname:strip=2)",
+            &pattern,
+        ],
+    )
+    .await?;
+    output
+        .map(|bytes| String::from_utf8_lossy(&bytes).trim().to_owned())
+        .filter(|tag| !tag.is_empty())
+        .ok_or(Failure::input("release_not_found"))
+}
+
+/// The output of a Git command that only reads, or nothing when it refused.
+async fn git(directory: &Path, arguments: &[&str]) -> Result<Option<Vec<u8>>, Failure> {
+    let mut all: Vec<OsString> = vec!["-C".into(), directory.into()];
+    all.extend(arguments.iter().map(Into::into));
+    let deadline = tokio::time::Instant::now() + GIT_TIMEOUT;
+    let output = limited(Path::new("git"), &all, deadline, MAX_DOCUMENT).await?;
+    Ok(output.status.success().then_some(output.stdout))
 }
 
 /// Conservative transport boundary for external tools, not an OpenAPI validator.
@@ -582,6 +661,15 @@ async fn tool(
     arguments: &[OsString],
     deadline: tokio::time::Instant,
 ) -> Result<ToolOutput, Failure> {
+    limited(program, arguments, deadline, MAX_TOOL_OUTPUT).await
+}
+
+async fn limited(
+    program: &Path,
+    arguments: &[OsString],
+    deadline: tokio::time::Instant,
+    limit: usize,
+) -> Result<ToolOutput, Failure> {
     // Preparation and every tool invocation consume the same command budget.
     // In particular, never start the second process after slow file I/O or a
     // version probe has already exhausted it. timeout_at checks only after the
@@ -599,14 +687,17 @@ async fn tool(
         .map_err(|_| Failure::runtime("tool_not_available"))?;
     let stdout = child.stdout.take().expect("piped stdout");
     let stderr = child.stderr.take().expect("piped stderr");
-    async fn collect(reader: impl tokio::io::AsyncRead + Unpin) -> Result<Vec<u8>, Failure> {
+    async fn collect(
+        reader: impl tokio::io::AsyncRead + Unpin,
+        limit: usize,
+    ) -> Result<Vec<u8>, Failure> {
         let mut bytes = Vec::new();
         reader
-            .take(MAX_TOOL_OUTPUT as u64 + 1)
+            .take(limit as u64 + 1)
             .read_to_end(&mut bytes)
             .await
             .map_err(|_| Failure::runtime("tool_output_failed"))?;
-        if bytes.len() > MAX_TOOL_OUTPUT {
+        if bytes.len() > limit {
             return Err(Failure::runtime("tool_output_exceeded_limit"));
         }
         Ok(bytes)
@@ -619,8 +710,8 @@ async fn tool(
                     .await
                     .map_err(|_| Failure::runtime("tool_wait_failed"))
             },
-            collect(stdout),
-            collect(stderr),
+            collect(stdout, limit),
+            collect(stderr, limit),
         )
     })
     .await;
@@ -675,17 +766,16 @@ fn validate_version(output: &ToolOutput, expected: &str) -> Result<(), Failure> 
 
 pub(crate) async fn breaking(
     document: &Value,
-    baseline: &Path,
+    baseline: &Value,
     program: &Path,
     timeout_ms: u64,
 ) -> Result<(u8, Value), Failure> {
     let deadline = tokio::time::Instant::now() + timeout(timeout_ms)?;
     validate_local_document(document)?;
-    let baseline = read_document(baseline)?;
     let temporary = Temporary::new(&std::env::temp_dir())?;
     let previous = temporary.path.join("baseline.json");
     let current = temporary.path.join("candidate.json");
-    write_new(&previous, &canonical(&comparable(&baseline))?)?;
+    write_new(&previous, &canonical(&comparable(baseline))?)?;
     write_new(&current, &canonical(&comparable(document))?)?;
     version(program, "--version", OASDIFF_VERSION, deadline).await?;
     let output = tool(

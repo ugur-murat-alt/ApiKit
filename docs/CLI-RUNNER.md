@@ -100,19 +100,32 @@ the file; every member except the version is optional:
 {
   "preflight_version": 1,
   "fixtures": "tests/cases.json",
-  "contract": {"snapshot": "contracts/api.json", "baseline": "contracts/released.json"},
+  "contract": {"snapshot": "contracts/api.json", "released": {"tags": "v*"}},
   "typescript": {"output": "web/src/api.ts", "types_only": false},
   "migrations": {"config": "apikit.migrations.json", "targets": ["staging"]},
   "waived": {"source": "the build image has no Git"}
 }
 ```
 
-`baseline` is the contract of the last release: copy the snapshot there when you
-release. Without it the committed snapshot is the baseline. A breaking change
-stops the verdict and prints a digest. When clients are ready for it,
+`released` says which contract clients were given last. The snapshot cannot say
+it, because anybody can write a new one:
+
+| `released` | Compared with |
+|-|-|
+| `{"tags": "v*"}` | the snapshot in the newest matching Git tag before the checked commit |
+| `{"file": PATH}` | a copy of the released contract, renewed by you at each release |
+| `"never"` | nothing: no release exists, so no client can break |
+| absent | the committed snapshot, but the verdict is at best `partially_verified` |
+
+Tags need no upkeep and cannot be refreshed together with the snapshot. A CI
+checkout must fetch them with the history. A breaking change stops the verdict and prints a digest. When clients are ready for it,
 `--accept-breaking DIGEST` accepts exactly that change; any further change needs
 a new decision. Only `contract` and `source` can be waived, each with a reason
 that every report repeats.
+
+An unexpected 401 is reported as `credential_refused` or `credential_missing`
+and names the header, because the function never ran. `doctor` finds a
+configured key that no request can succeed with before any case does.
 
 Compatibility needs oasdiff (`--oasdiff PROGRAM` when it is not on `PATH`).
 Without it the contract is `incomplete` and an outdated snapshot is not

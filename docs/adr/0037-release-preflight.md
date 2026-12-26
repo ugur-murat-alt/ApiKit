@@ -32,6 +32,21 @@ of the existing command.
   differences first. After writing, the check runs again; only that proves the
   repair.
 
+### Which contract was released
+
+Compatibility is a statement about clients that exist, so the comparison needs
+the contract of the last release. The committed snapshot is not that: after a
+refresh it describes the current code, and a lost route compares as equal. The
+first version of this command used it when nothing else was configured and
+called such a change compatible.
+
+`contract.released` therefore names the source: the newest Git tag before the
+checked commit (`{"tags": "v*"}`), a file, or `"never"` before the first
+release. Without it the snapshot still shows what is certainly broken, but the
+contract is `incomplete` and the verdict is never `ready`. A tag on the checked
+commit itself is ignored, because it names the release under test. A branch or
+`HEAD` cannot be named: both move with the change that is to be found.
+
 ### What is never repaired
 
 | Situation | Why |

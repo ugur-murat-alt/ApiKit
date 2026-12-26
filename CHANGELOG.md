@@ -14,7 +14,11 @@
   without a case as missing coverage, a `discover` section, and `contract
   typescript`, which writes types and a client without an external generator.
 - CLI `preflight` (ADR 0037): every release check with one verdict, a remedy for
-  each problem, and `--fix` for generated files only.
+  each problem, and `--fix` for generated files only. `contract.released` names
+  the contract clients were given last; without it the verdict is never `ready`.
+- `contract breaking --revision` reads the baseline from a Git revision.
+- `Authenticator::check_credentials` lets `doctor` find a configured key that no
+  request can succeed with. Unexpected 401 responses point at the credential.
 - `contract snapshot` and `contract breaking` cover the operations of a socket.
 - `AppError::InvalidAt` names the route or operation of an invalid registration;
   diagnostics carry it as their subject.

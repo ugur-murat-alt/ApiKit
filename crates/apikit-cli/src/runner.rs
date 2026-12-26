@@ -946,7 +946,13 @@ pub(crate) async fn run_with_api_services_detailed(
         for mut plan in plans {
             if let Some(request) = plan.request.take() {
                 let result = target.dispatch(request.request, deadline).await;
-                record_response(&mut plan.case, &plan.checks, result, &request.redactor);
+                record_response(
+                    &mut plan.case,
+                    &plan.checks,
+                    result,
+                    &request.redactor,
+                    request.sends_credential,
+                );
             }
             cases.push(plan.case);
         }
@@ -1172,7 +1178,13 @@ async fn execute_case_plan(
             exchange,
         )
         .await;
-        record_response(&mut plan.case, &plan.checks, result, &request.redactor);
+        record_response(
+            &mut plan.case,
+            &plan.checks,
+            result,
+            &request.redactor,
+            request.sends_credential,
+        );
         return;
     }
     execute_plan(
@@ -1187,6 +1199,14 @@ async fn execute_case_plan(
     .await;
 }
 
+/// An unexpected 401 says something about the request, not about the function.
+pub(crate) fn unauthenticated(expected: u16, actual: Option<u16>) -> bool {
+    actual == Some(401) && expected != 401
+}
+
+pub(crate) const SENDS_NO_CREDENTIAL: &str = "The case sends no credential. Name the header the authenticator reads, with its value from an environment variable or a secret.";
+const CREDENTIAL_REFUSED: &str = "The credential was refused. Check the value behind it first; doctor checks the application's own credentials.";
+
 async fn execute_plan(
     case: &mut CaseReport,
     checks: &PreparedChecks,
@@ -1196,6 +1216,7 @@ async fn execute_plan(
     deadline: Duration,
     local_listener: Option<&Arc<tokio::net::TcpListener>>,
 ) {
+    let sends_credential = prepared.sends_credential;
     if prepared.call.is_some() {
         #[cfg(feature = "operations")]
         {
@@ -1203,7 +1224,7 @@ async fn execute_plan(
             let result =
                 crate::operations::dispatch(running, prepared, local, deadline, local_listener)
                     .await;
-            record_response(case, checks, result, &redactor);
+            record_response(case, checks, result, &redactor, sends_credential);
         }
         #[cfg(not(feature = "operations"))]
         case.runtime_error("calling operations needs the CLI feature operations");
@@ -1228,7 +1249,7 @@ async fn execute_plan(
         )
         .await
     };
-    record_response(case, checks, result, &prepared.redactor);
+    record_response(case, checks, result, &prepared.redactor, sends_credential);
 }
 
 fn record_response(
@@ -1236,6 +1257,7 @@ fn record_response(
     checks: &PreparedChecks,
     result: Result<transport::ResponseData, String>,
     redactor: &inputs::Redactor,
+    sends_credential: bool,
 ) {
     match result {
         Ok(response) => {
@@ -1267,6 +1289,13 @@ fn record_response(
             if !case.failures.is_empty() {
                 case.error_code = Some("assertion_failed");
                 case.hint = Some("Review expected status/schema/assertions; status success alone does not prove business behavior.");
+                if unauthenticated(case.expected, case.actual) {
+                    case.hint = Some(if sends_credential {
+                        CREDENTIAL_REFUSED
+                    } else {
+                        SENDS_NO_CREDENTIAL
+                    });
+                }
             }
             case.reason = case.failures.first().cloned();
             case.trace = response.trace;
@@ -1368,9 +1397,11 @@ async fn execute_steps(
                 } else {
                     "fixture_teardown_failed"
                 });
-                parent.hint = Some(
-                    "Inspect setup/teardown step results; resource shutdown is still attempted.",
-                );
+                parent.hint = if unauthenticated(case.expected, case.actual) {
+                    case.hint
+                } else {
+                    Some("Inspect setup/teardown step results; resource shutdown is still attempted.")
+                };
             }
         } else {
             case.reason = Some("earlier setup step failed".into());

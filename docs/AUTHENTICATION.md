@@ -103,6 +103,8 @@ let verifier = ApiKeyAuthenticator::new(
 
 Set the secret outside code/fixtures/CLI arguments. Use externally generated high-entropy keys of 32..=4096 printable non-comma bytes; the length rule does not prove randomness. This is not a password verifier or key issuer. References map to trusted identity and cannot be selected as tenants through a header. At most 64 unique references are resolved sequentially per request with the original deadline. The adapter has no provider-result cache; custom providers may implement their own documented freshness policy. Provider-side replacement is observed on the next resolution. Overlapping rotation can use distinct references/keys for the same principal; duplicate matching material is an unavailable configuration, not an arbitrary identity choice. An unavailable reference fails the whole attempt even if another matched. Optional principal expiry can retire a credential assignment.
 
+`doctor` and `preflight` call `Authenticator::check_credentials` once after startup. The API-key adapter then reports a configured key that no request can succeed with: too short, malformed, duplicated or expired (`AK_CREDENTIAL_UNUSABLE`), or a secret this environment does not hold (`AK_CREDENTIAL_UNAVAILABLE`, incomplete). The report names the position and the header, never the value or its reference. Serving never calls it. Custom authenticators may implement it; the default checks nothing.
+
 The existing SecretValue owns zeroizing storage; copies in header maps, providers or drivers are not guaranteed erased. SHA-256 and fixed-size comparison are supplied by sha2/subtle. The complete request/provider I/O path is not claimed constant-time.
 
 ## JWT access tokens
