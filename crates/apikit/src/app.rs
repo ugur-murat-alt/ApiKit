@@ -1022,6 +1022,100 @@ impl Api {
         self.schema_validation = Some(crate::schema_validation::InstalledValidation::new(policy));
         self
     }
+
+    /// Answer for the addresses that `links` gave out, at `path` and one more part.
+    /// Nobody proves who they are here, the address is enough: a browser can show
+    /// it in `<img>` and `<video>`. `open` gets who asked for the address and what
+    /// it is for, and has to **decide again** whether they may still read it. See
+    /// [`ReadLinks`](crate::files::ReadLinks).
+    #[cfg(feature = "files")]
+    pub fn read_links<F, R>(
+        self,
+        path: &str,
+        links: crate::files::ReadLinks,
+        open: impl Fn(AppState, crate::files::ReadLink) -> F + Clone + Send + Sync + 'static,
+    ) -> Self
+    where
+        F: Future<Output = crate::ApiResult<R>> + Send + 'static,
+        R: IntoResponse + 'static,
+    {
+        let path = format!("{path}/{{link}}");
+        let contract = crate::Contract::default()
+            .response_file()
+            .private_no_store()
+            .version_of(&path);
+        let endpoint =
+            Endpoint::new(crate::HttpMethod::Get, path, Access::Public, 200).contract(contract);
+        let answer =
+            move |axum::extract::State(state): axum::extract::State<AppState>,
+                  axum::extract::Path(link): axum::extract::Path<String>| {
+                let (links, open) = (links.clone(), open.clone());
+                async move { links.answer(&link, |link| open(state, link)).await }
+            };
+        self.route(endpoint, answer)
+    }
+
+    /// Serve the files of a folder at `path` and below it, such as a built web
+    /// interface at `/`. Routes of the application go before it. A path that is
+    /// neither is 404, or 401 where `access` asks for a caller. The folder has to
+    /// be there when the application is built. It is not part of the OpenAPI
+    /// document, which cannot describe it.
+    #[cfg(feature = "files")]
+    pub fn folder(
+        mut self,
+        path: &str,
+        access: Access,
+        folder: crate::files::StaticFolder,
+    ) -> Self {
+        let mount = if path == "/" { "" } else { path };
+        let below = format!("{mount}{BELOW_FOLDER}");
+        let public = access == Access::Public;
+        let folder = Arc::new(folder);
+        let (files, mount) = (folder.clone(), Arc::<str>::from(mount));
+        let handler = move |uri: axum::http::Uri, headers: axum::http::HeaderMap| {
+            let (files, mount) = (files.clone(), mount.clone());
+            async move { files.answer(&mount, public, &uri, &headers).await }
+        };
+        self.routes.push(Registered {
+            headers: Vec::new(),
+            #[cfg(feature = "grpc")]
+            grpc: None,
+            router: RegisteredRoute::Folder(folder, SharedHandler::new(handler)),
+            #[cfg(any(feature = "websocket", feature = "sse"))]
+            connection: None,
+            endpoint: Endpoint::new(crate::HttpMethod::Get, below, access, 200)
+                .contract(crate::Contract::default().response_file()),
+            limits: RequestLimits::default(),
+            authorization: None,
+            #[cfg(feature = "traffic")]
+            traffic: crate::traffic::TrafficPolicy::default(),
+        });
+        self
+    }
+
+    /// The router cannot tell a capture from what is in a folder at the same place.
+    #[cfg(feature = "files")]
+    fn check_folders(&self) -> Result<(), AppError> {
+        for folder in &self.routes {
+            if !matches!(folder.router, RegisteredRoute::Folder(..)) {
+                continue;
+            }
+            let folder = &folder.endpoint.path;
+            let mount = folder.strip_suffix(BELOW_FOLDER).unwrap_or(folder);
+            let beside = self.routes.iter().map(|route| &route.endpoint.path);
+            let captures = |path: &&String| {
+                let below = path.strip_prefix(mount).unwrap_or_default();
+                *path != folder && below.starts_with("/{")
+            };
+            if let Some(path) = beside.into_iter().find(captures) {
+                return Err(AppError::Invalid(format!(
+                    "{path} could be a file of the folder at {mount}/; give one of them another path"
+                )));
+            }
+        }
+        Ok(())
+    }
+
     pub fn route<H, T>(mut self, endpoint: Endpoint, handler: H) -> Self
     where
         H: Handler<T, AppState>,
@@ -2264,6 +2358,8 @@ impl Api {
         if let Some(hosts) = &self.hosts {
             hosts.validate()?;
         }
+        #[cfg(feature = "files")]
+        self.check_folders()?;
         #[cfg(any(feature = "websocket", feature = "sse"))]
         self.realtime_capacity.check()?;
         #[cfg(feature = "jobs")]
@@ -2616,7 +2712,15 @@ impl Api {
             let route_name = || format!("{} {}", e.method.as_str(), e.path);
             resolve_limits(&self.config, profile, route.limits)
                 .map_err(|error| error.at(route_name()))?;
-            let shape = route_shape(&e.path)
+            #[cfg(feature = "files")]
+            let shape = if matches!(route.router, RegisteredRoute::Folder(..)) {
+                crate::endpoint::folder_shape(&e.path)
+            } else {
+                route_shape(&e.path)
+            };
+            #[cfg(not(feature = "files"))]
+            let shape = route_shape(&e.path);
+            let shape = shape
                 .ok_or_else(|| AppError::Invalid(format!("unsupported route path: {}", e.path)))?;
             if matches!(e.path.as_str(), "/health/live" | "/health/ready") {
                 return Err(AppError::Invalid(format!("reserved route: {}", e.path)));
@@ -2772,6 +2876,11 @@ impl Api {
                 if route.grpc.is_some() {
                     return false;
                 }
+                // An interface has no version for those who call it.
+                #[cfg(feature = "files")]
+                if matches!(route.router, RegisteredRoute::Folder(..)) {
+                    return false;
+                }
                 route.endpoint.contract.api_version.is_none()
             })
         {
@@ -2840,6 +2949,12 @@ impl Api {
             #[cfg(feature = "schema-validation")]
             Some(&mut prepared_validation),
         )?;
+        #[cfg(feature = "files")]
+        for route in &self.routes {
+            if let RegisteredRoute::Folder(folder, _) = &route.router {
+                folder.check()?;
+            }
+        }
         #[cfg(feature = "schema-validation")]
         let mut prepared_validation = prepared_validation.into_iter();
         let cors_layer = self
@@ -3236,6 +3351,12 @@ impl Api {
             Err(error) => return Err(build_failure(resources, error).await),
         };
         let mut router = Router::<AppState>::new();
+        #[cfg(feature = "files")]
+        let own_pages: std::collections::HashSet<_> = prepared
+            .iter()
+            .filter(|(route, _)| route.endpoint.method == crate::HttpMethod::Get)
+            .map(|(route, _)| route.endpoint.path.clone())
+            .collect();
         #[cfg(feature = "traffic")]
         let mut traffic_handles = crate::traffic::TrafficHandles::default();
         for (route, runtime) in prepared {
@@ -3270,7 +3391,19 @@ impl Api {
                     ..runtime
                 }
             };
-            router = router.route(&endpoint.path, managed_route(route.router, runtime));
+            #[cfg(feature = "files")]
+            let folder = matches!(route.router, RegisteredRoute::Folder(..));
+            let service = managed_route(route.router, runtime);
+            #[cfg(feature = "files")]
+            if let Some(mount) = endpoint.path.strip_suffix(BELOW_FOLDER).filter(|_| folder) {
+                // What is below a path does not include the path itself.
+                for path in [mount.to_owned(), format!("{mount}/")] {
+                    if !path.is_empty() && !own_pages.contains(&path) {
+                        router = router.route(&path, service.clone());
+                    }
+                }
+            }
+            router = router.route(&endpoint.path, service);
         }
         // Only metric handles cross the resource startup awaits. Construct
         // each complete fallback once, with the final auth and traffic bindings.
@@ -3470,8 +3603,14 @@ impl Handler<(), AppState> for SharedHandler {
     }
 }
 
+/// The end of the route of a folder.
+#[cfg(feature = "files")]
+const BELOW_FOLDER: &str = "/{*file}";
+
 enum RegisteredRoute {
     Http(crate::HttpMethod, SharedHandler),
+    #[cfg(feature = "files")]
+    Folder(Arc<crate::files::StaticFolder>, SharedHandler),
     #[cfg(feature = "byte-streams")]
     Upload(crate::HttpMethod, SharedHandler),
     #[cfg(feature = "grpc")]
@@ -3487,6 +3626,8 @@ impl RegisteredRoute {
 fn managed_route(router: RegisteredRoute, runtime: RequestRuntime) -> MethodRouter<AppState> {
     let (method, handler) = match router {
         RegisteredRoute::Http(method, handler) => (method.filter(), handler),
+        #[cfg(feature = "files")]
+        RegisteredRoute::Folder(_, handler) => (crate::HttpMethod::Get.filter(), handler),
         #[cfg(feature = "byte-streams")]
         RegisteredRoute::Upload(method, handler) => (method.filter(), handler),
         #[cfg(feature = "grpc")]
@@ -3537,7 +3678,7 @@ fn error_fallback(error: fn() -> ApiError) -> SharedHandler {
     SharedHandler::new(move || async move { error() })
 }
 
-fn not_found() -> ApiError {
+pub(crate) fn not_found() -> ApiError {
     ApiError::new(StatusCode::NOT_FOUND, "not_found", "No matching route.")
 }
 

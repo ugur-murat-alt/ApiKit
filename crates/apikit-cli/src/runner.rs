@@ -493,12 +493,7 @@ pub(crate) fn find_endpoint<'a>(
         return None;
     }
     let method = if method == "HEAD" { "GET" } else { method };
-    let priority = |pattern: &str| {
-        pattern
-            .split('/')
-            .map(|segment| !segment.starts_with('{'))
-            .collect::<Vec<_>>()
-    };
+    let priority = apikit::route_priority;
     let best = endpoints
         .iter()
         .filter(|endpoint| apikit::matches_path(&endpoint.path, path))

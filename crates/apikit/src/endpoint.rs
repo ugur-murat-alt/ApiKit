@@ -174,6 +174,14 @@ pub(crate) fn route_shape(path: &str) -> Option<std::borrow::Cow<'_, str>> {
     Some(shape.map_or(std::borrow::Cow::Borrowed(path), std::borrow::Cow::Owned))
 }
 
+/// Of everything below a path without captures, `/app/{*file}`.
+#[cfg(feature = "files")]
+pub(crate) fn folder_shape(path: &str) -> Option<std::borrow::Cow<'_, str>> {
+    let mount = path.strip_suffix("/{*file}")?;
+    let plain = mount.is_empty() || (!mount.contains('{') && route_shape(mount).is_some());
+    plain.then_some(path.into())
+}
+
 pub fn origin_uri(value: &str) -> Option<Uri> {
     if !value.starts_with('/') || value.starts_with("//") || value.contains('#') {
         return None;
@@ -194,6 +202,8 @@ pub fn matches_path(pattern: &str, concrete: &str) -> bool {
     loop {
         match (pattern.next(), actual.next()) {
             (None, None) => return true,
+            // Everything below: the last segment of the route of a folder.
+            (Some(p), Some(_)) if p.starts_with("{*") => return true,
             (Some(p), Some(a))
                 if p == a || (p.starts_with('{') && p.ends_with('}') && !a.is_empty()) => {}
             _ => return false,
@@ -201,11 +211,15 @@ pub fn matches_path(pattern: &str, concrete: &str) -> bool {
     }
 }
 
-/// Static segments outrank capture segments at the first differing position.
-/// Only compare routes that match the same concrete URI.
-pub(crate) fn route_priority(pattern: &str) -> Vec<bool> {
-    pattern
-        .split('/')
-        .map(|segment| !segment.starts_with('{'))
-        .collect()
+/// Static segments outrank capture segments at the first differing position, and
+/// both what is below a folder. Only compare routes that match the same concrete
+/// URI.
+#[doc(hidden)]
+pub fn route_priority(pattern: &str) -> Vec<u8> {
+    let rank = |segment: &str| match segment {
+        below if below.starts_with("{*") => 0,
+        capture if capture.starts_with('{') => 1,
+        _ => 2,
+    };
+    pattern.split('/').map(rank).collect()
 }

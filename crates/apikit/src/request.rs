@@ -1515,6 +1515,9 @@ struct RequestShutdown {
     permits: Arc<Semaphore>,
     settled: Notify,
     forced: CancellationToken,
+    /// Files under way in either direction.
+    #[cfg(feature = "files")]
+    transfers: std::sync::atomic::AtomicUsize,
 }
 
 impl RequestShutdown {
@@ -1586,6 +1589,8 @@ pub(crate) struct TransferPlace {
 impl Drop for TransferPlace {
     fn drop(&mut self) {
         drop(self.permit.take());
+        let counted = &self.shutdown.transfers;
+        counted.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
         if self.shutdown.permits.is_closed() {
             self.shutdown.settled.notify_waiters();
         }
@@ -1602,8 +1607,6 @@ pub(crate) struct RequestControl {
     pub(crate) draining: CancellationToken,
     #[cfg(feature = "files")]
     transfers: Arc<Semaphore>,
-    #[cfg(feature = "files")]
-    max_transfers: usize,
     deadlines: Arc<Mutex<Option<(tokio::time::Instant, tokio::time::Instant)>>>,
 }
 
@@ -1615,14 +1618,14 @@ impl RequestControl {
                 permits: permits.clone(),
                 settled: Notify::new(),
                 forced: CancellationToken::new(),
+                #[cfg(feature = "files")]
+                transfers: Default::default(),
             }),
             permits,
             capacity,
             draining: CancellationToken::new(),
             #[cfg(feature = "files")]
             transfers: Arc::new(Semaphore::new(0)),
-            #[cfg(feature = "files")]
-            max_transfers: 0,
             deadlines: Arc::new(Mutex::new(None)),
         }
     }
@@ -1670,7 +1673,6 @@ impl RequestControl {
     #[cfg(feature = "files")]
     pub(crate) fn with_transfers(mut self, count: usize) -> Self {
         self.transfers = Arc::new(Semaphore::new(count));
-        self.max_transfers = count;
         self
     }
 
@@ -1678,10 +1680,22 @@ impl RequestControl {
     /// its own back, and may still do so while the application ends.
     #[cfg(feature = "files")]
     pub(crate) fn try_transfer(&self) -> Option<TransferPlace> {
-        Some(TransferPlace {
-            permit: Some(self.transfers.clone().try_acquire_owned().ok()?),
+        let permit = self.transfers.clone().try_acquire_owned().ok()?;
+        Some(self.transfer(Some(permit)))
+    }
+
+    /// One whose number something else bounds.
+    #[cfg(feature = "files")]
+    pub(crate) fn transfer(
+        &self,
+        permit: Option<tokio::sync::OwnedSemaphorePermit>,
+    ) -> TransferPlace {
+        let counted = &self.shutdown.transfers;
+        counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        TransferPlace {
+            permit,
             shutdown: self.shutdown.clone(),
-        })
+        }
     }
 
     pub(crate) fn active(&self) -> usize {
@@ -1693,8 +1707,9 @@ impl RequestControl {
         #[cfg(feature = "files")]
         let requests = requests
             + self
-                .max_transfers
-                .saturating_sub(self.transfers.available_permits());
+                .shutdown
+                .transfers
+                .load(std::sync::atomic::Ordering::SeqCst);
         requests
     }
 

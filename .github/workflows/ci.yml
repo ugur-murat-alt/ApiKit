@@ -414,7 +414,7 @@ jobs:
           cargo test --locked -p apikit-rs-cli --no-default-features --features "${{ matrix.features }}" --test follow --test operations
       - name: Run files without unrelated feature unification
         if: ${{ matrix.features == 'files' }}
-        run: cargo test --locked -p apikit-rs --no-default-features --features files --lib --test files
+        run: cargo test --locked -p apikit-rs --no-default-features --features files --lib --test files --test static_folder --test read_links
       - name: Run byte-stream contracts without unrelated feature unification
         if: ${{ contains(matrix.features, 'byte-streams') }}
         run: cargo test --locked -p apikit-rs --no-default-features --features "${{ matrix.features }}" --test byte_streams --test byte_contract --test byte_lifecycle

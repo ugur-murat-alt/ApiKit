@@ -634,6 +634,14 @@ impl Contract {
         self.api_version = Some(version);
         self
     }
+    /// The version that the path begins with, for routes the package makes itself.
+    #[cfg(feature = "files")]
+    pub(crate) fn version_of(mut self, path: &str) -> Self {
+        let first = path.strip_prefix("/v").and_then(|it| it.split('/').next());
+        let version = first.and_then(|it| ApiVersion::new(it.parse().ok()?).ok());
+        self.api_version = version.filter(|version| version.matches(path));
+        self
+    }
     pub fn deprecation(mut self, policy: Deprecation) -> Self {
         self.deprecated = true;
         self.deprecation = Some(policy);
@@ -1414,6 +1422,8 @@ impl Api {
         let mut endpoints = self.endpoints();
         #[cfg(feature = "grpc")]
         endpoints.retain(|endpoint| !self.is_grpc(endpoint));
+        // Folders: a path has no way to say "and everything below".
+        endpoints.retain(|endpoint| !endpoint.path.contains("{*"));
         endpoints.sort_by(|a, b| (&a.path, a.method.as_str()).cmp(&(&b.path, b.method.as_str())));
         for endpoint in endpoints {
             let contract = &endpoint.contract;

@@ -316,6 +316,31 @@ Files (feature `files`):
 - *Names in logs*: failures are logged without a path. The `ETag` tells size and
   times of a file; set one yourself where these are secret.
 
+A folder (`Api::folder`) turns a path of a request into a file:
+
+- *Leaving the folder*: each segment is decoded once and by itself, then refused if
+  it is empty, begins with a dot or has a separator, `:` or a control character. What
+  is left has to be the real path of the file below the real folder, so links, short
+  names of Windows and other spellings do not count.
+- *Between that and opening it* somebody who can write to the folder could put a link
+  there. Whoever can do that can change the page itself; let nobody.
+- *Files that should not be there*, such as source maps or a backup with an ordinary
+  name, are served. The folder is what is public.
+- *A page in place of a missing script* would hide mistakes and be cached under its
+  name; `page_for_unknown` answers only for pages.
+
+Read addresses (`Api::read_links`) are a credential in a URL:
+
+- *Leaks* by `Referer`, caches and the logs of this package are closed; the browser's
+  history, a proxy's log and a person who passes it on are not. That is why it is for
+  one thing, short, and why the application decides again on each use.
+- *Guessing*: 122 random bits; an unknown, expired and revoked one answer alike.
+- *Access of yesterday*: the address keeps who its owner is, not their roles. A
+  sign-out or a deleted key ends it only if the application asks for that when it
+  decides, or calls `revoke_where`.
+- *Use as a signature*: it is none. Nothing about the thing or the owner is in it, so
+  there is no key to lose, and no other process can check it.
+
 An authenticator may give a reason and a time (`AuthenticationRefusal`). Its texts
 are fixed at compile time, so no part of a credential or account gets into them.
 That an account exists can still be told by *which* reason is given; the built-in

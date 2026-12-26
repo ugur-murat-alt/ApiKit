@@ -124,7 +124,9 @@ pub(crate) async fn answer(
         // Its end drops the queue, which is a broken transfer. The body is not
         // asked for more while the server still holds some of it.
         let over = over(file.ended, file.expires);
+        let kept = file.kept;
         let work = async move {
+            let _kept = kept;
             tokio::select! {
                 biased;
                 _ = over => {},

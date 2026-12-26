@@ -124,6 +124,78 @@ or it does not hold. A transfer nobody asks to go on ends by itself after about
 five minutes more than `stall_timeout`; over HTTP/2, where one stream can stand
 still while the connection does not, that is the only limit.
 
+## A folder, such as a web interface
+
+```rust
+let web = StaticFolder::new("/srv/shop/web")
+    .immutable_under("assets")
+    .headers(|name, headers| {
+        let policy = if name == "embed.html" { "sandbox allow-scripts" } else { "default-src 'self'" };
+        headers.insert(CONTENT_SECURITY_POLICY, HeaderValue::from_static(policy));
+    });
+let api = Api::new("Shop").folder("/", Access::Public, web);
+```
+
+- Routes of the application go first, whatever the order of registration. A path that
+  is neither is 404 `not_found` for `GET`, and 405 for other methods.
+- A path of the application with a capture directly below the folder, such as
+  `/{slug}` beside a folder at `/`, could be a file as well. That is an error when the
+  application is checked. A route that has only `POST` hides a file of the same path.
+- Only a file with exactly the name in the path is served. Links below the folder are
+  not followed, wherever they lead. `..`, names that begin with a dot, `\\`, `:`,
+  encoded separators and other spellings of a name are 404. The folder itself may be
+  a link: point it at a new release and the next request gets that.
+- Browsers ask for each file whether it is still current (`no-cache`, answered with
+  304), except below `immutable_under`: those they keep for a year without asking.
+  Use it only for names that contain a hash of the content.
+- `/docs/` is `docs/index.html`; `/docs` is 404. A folder at `/app` redirects `/app`
+  to `/app/`.
+- `page_for_unknown("index.html")` is for interfaces that make their pages
+  themselves, and off unless asked for. It answers only when a browser opens a page
+  (`Sec-Fetch-Mode: navigate`, or `Accept: text/html` from older ones). A missing
+  script or an unknown path of the API stays 404.
+- The folder has to exist when the application is built, not for `check` or for making
+  the contract. It is not part of the OpenAPI document.
+
+## An address for `<img>` and `<video>`
+
+These elements cannot send a credential. An authorized call makes an address that is
+good for one thing and a short time:
+
+```rust
+let links = ReadLinks::new(ReadLinkLimits::default());
+// In a handler or an operation, after deciding that the caller may read it:
+let link = links.create(&caller.principal, "clip-17", Duration::from_secs(600))?;
+let url = format!("shown/{}", link.expose());
+
+let api = api.read_links("/shown", links, |state, link: ReadLink| async move {
+    may_read(&state, link.owner(), link.target()).await?; // as it is now
+    FileReply::open(path_of(link.target())).await
+});
+```
+
+- `target` is what the application calls the thing. It is not in the address, which
+  has 122 random bits.
+- The function runs for every request and part. It gets who asked for the address,
+  not what they were allowed then: **decide again**, and the address is of no use
+  while they may not read the thing.
+- `links.revoke_where(..)` ends addresses for good and at once, also transfers under
+  way. Call it when somebody signs out or loses access: the package learns of neither.
+  It knows only the time at which the credential of the owner expires, and ends the
+  address and its transfers then.
+- The time of the address itself is asked when a request begins; a transfer that runs
+  goes on, and can still be revoked.
+- All answers are `private, no-store`, files also `Referrer-Policy: no-referrer`. A
+  `Content-Security-Policy` keeps an uploaded page or picture that is opened by itself
+  from running scripts; set your own to change it.
+- The address is in no log and no error of the package. A proxy in front may log
+  paths: exclude this one.
+- One process knows its addresses, and only while it runs. A client whose address is
+  404 asks for a new one. `ReadLinkLimits` bounds them for all and for each owner; a
+  full list refuses new ones (429) and gives up none that are in use.
+
+For files in object storage use its [presigned URLs](OBJECT-STORAGE.md).
+
 ## Limits
 
 - One part in each answer, no `multipart/byteranges`.

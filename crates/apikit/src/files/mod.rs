@@ -36,10 +36,14 @@ use std::{
 use tokio::sync::Semaphore;
 
 mod conditions;
+mod folder;
+mod links;
 mod media;
 mod transfer;
 
 pub(crate) use conditions::Asked;
+pub use folder::StaticFolder;
+pub use links::{ReadLink, ReadLinkLimits, ReadLinks};
 pub(crate) use transfer::{answer, unsatisfiable, Limits};
 
 /// Something of a known size that is read by position, such as an object in a
@@ -77,6 +81,8 @@ pub struct FileReply {
     modified: Option<SystemTime>,
     ended: Vec<CancellationToken>,
     expires: Option<SystemTime>,
+    /// Until it was sent.
+    kept: Option<ReadLink>,
 }
 
 #[derive(Clone)]
@@ -151,6 +157,7 @@ impl FileReply {
             modified: None,
             ended: Vec::new(),
             expires: None,
+            kept: None,
         }
     }
 
@@ -205,6 +212,7 @@ impl FileReply {
             source: Source::Disk(Arc::new(DiskFile { file, found })),
             ended: Vec::new(),
             expires: None,
+            kept: None,
         })
     }
 
@@ -241,6 +249,11 @@ impl FileReply {
     /// When the credential of the caller ends.
     pub(crate) fn expires(mut self, expires: Option<SystemTime>) -> Self {
         self.expires = expires;
+        self
+    }
+
+    fn keeps(mut self, link: ReadLink) -> Self {
+        self.kept = Some(link);
         self
     }
 
