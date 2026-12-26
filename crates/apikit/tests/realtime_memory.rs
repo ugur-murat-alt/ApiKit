@@ -244,11 +244,15 @@ async fn large_messages_beyond_the_total_wait_for_each_other() {
         ..RealtimeCapacity::default()
     });
     let server = Arc::new(Server::start(api).await);
-    let clients: Vec<_> = (0..24)
-        .map(|_| {
-            let server = server.clone();
+    // First: one that comes while the memory is full is refused.
+    let mut connected = Vec::new();
+    for _ in 0..24 {
+        connected.push(server.connect().await.unwrap());
+    }
+    let clients: Vec<_> = connected
+        .into_iter()
+        .map(|mut client| {
             tokio::spawn(async move {
-                let mut client = server.connect().await.unwrap();
                 let large = "x".repeat(2 * MIB - 100);
                 for id in 0..4 {
                     call(&mut client, id, "length", json!(large)).await;

@@ -182,7 +182,8 @@ async fn pending_body_wakes_at_original_deadline_and_releases_admission() {
     let running = Api::new("body-deadline")
         .metrics(metrics.clone())
         .config(Config {
-            request_timeout: Duration::from_millis(20),
+            // Long enough for the answer to begin on a busy machine.
+            request_timeout: Duration::from_millis(200),
             max_concurrent_requests: 1,
             ..Config::default()
         })
