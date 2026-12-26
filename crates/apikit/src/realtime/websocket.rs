@@ -1,5 +1,7 @@
 use super::{
-    wire::{pace_deadline, CloseFrame, Handshake, Message, Received, Wire, WireLimits},
+    wire::{
+        pace_deadline, CloseFrame, Handshake, Message, PongDeadline, Received, Wire, WireLimits,
+    },
     *,
 };
 use crate::AppState;
@@ -390,7 +392,7 @@ where
     );
     heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut sequence = 0_u64;
-    let mut pending_pong: Option<(u64, Instant)> = None;
+    let mut pong = PongDeadline::new(admission.policy.heartbeat_timeout);
     let mut peer_closed = false;
     enum SocketEvent {
         Application(Result<(), ConnectionError>),
@@ -425,19 +427,26 @@ where
                     idle.set(activity.idle());
                     continue;
                 },
-                _ = async { tokio::time::sleep_until(pending_pong.expect("awaiting pong").1).await }, if pending_pong.is_some() => {
-                    if !socket.is_receiving() {
-                        return Err(ConnectionError::HeartbeatTimeout);
+                _ = async { tokio::time::sleep_until(pong.get().expect("awaiting pong")).await }, if pong.get().is_some() => {
+                    if socket.is_receiving() {
+                        pong.alive(Instant::now());
+                        continue;
                     }
-                    pending_pong = pending_pong.map(|(nonce, _)| (nonce, Instant::now() + admission.policy.heartbeat_timeout));
-                    continue;
+                    // The application runs in this task and may have kept it
+                    // from an answer that is here already: let the network
+                    // report, then look once more.
+                    tokio::task::yield_now().await;
+                    match futures_util::poll!(std::future::poll_fn(|cx| socket.poll_message(cx))) {
+                        Poll::Ready(incoming) => SocketEvent::Incoming(incoming),
+                        Poll::Pending => return Err(ConnectionError::HeartbeatTimeout),
+                    }
                 },
                 event = async {
                     tokio::select! {
                         result = async { application.as_mut().expect("enabled application").as_mut().await }, if application.is_some() => SocketEvent::Application(result),
                         outbound = outgoing.recv() => SocketEvent::Outbound(outbound),
                         incoming = std::future::poll_fn(|cx| socket.poll_message(cx)) => SocketEvent::Incoming(incoming),
-                        _ = heartbeat.tick(), if pending_pong.is_none() => SocketEvent::Heartbeat,
+                        _ = heartbeat.tick(), if pong.get().is_none() => SocketEvent::Heartbeat,
                     }
                 } => event,
             };
@@ -462,8 +471,14 @@ where
                         #[cfg(feature = "byte-streams")]
                         WireData::Binary(bytes) => Message::Binary(bytes),
                     };
+                    pong.sent(message.len());
+                    let since = pong.get().map(|_| Instant::now());
                     let result =
                         write_charged(&mut socket, message, outbound.charge, admission, task).await;
+                    // Nothing was read meanwhile; an answer may be waiting.
+                    if let Some(since) = since {
+                        pong.delay(since.elapsed());
+                    }
                     if let Some(observation) = observation {
                         observation.finish(
                             result.map_or_else(ConnectionError::outcome, |_| {
@@ -479,6 +494,9 @@ where
                         return Ok(());
                     };
                     let Received { message, charge } = message?;
+                    if !matches!(message, Message::Pong(_)) {
+                        pong.alive(Instant::now());
+                    }
                     match message {
                         message @ (Message::Text(_) | Message::Binary(_)) => {
                             if !codec.kind.accepts(&message) {
@@ -524,10 +542,8 @@ where
                             activity.touch();
                         }
                         Message::Pong(payload) => {
-                            if pending_pong.is_some_and(|(nonce, _)| {
-                                payload.as_ref() == nonce.to_be_bytes().as_slice()
-                            }) {
-                                pending_pong = None;
+                            if payload.as_ref() == sequence.to_be_bytes().as_slice() {
+                                pong.answered();
                             }
                         }
                         Message::Ping(_) => {
@@ -551,10 +567,7 @@ where
                         task,
                     )
                     .await?;
-                    pending_pong = Some((
-                        sequence,
-                        Instant::now() + admission.policy.heartbeat_timeout,
-                    ));
+                    pong.pinged(Instant::now());
                 }
             }
         }

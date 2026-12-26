@@ -65,6 +65,67 @@ pub(crate) fn pace_deadline(since: Instant, bytes: u64, grace: Duration) -> Inst
     since + grace + Duration::from_millis(bytes * 1000 / MIN_BYTES_PER_SECOND)
 }
 
+/// What a connection without a window may have on its way that a ping waits
+/// behind. More is not believed, so that a lost peer is noticed in time.
+const MAX_AHEAD_BYTES: u64 = 512 * 1024;
+
+/// When the answer to a ping has to be here. A slow link first has to take what
+/// was sent before the ping.
+pub(crate) struct PongDeadline {
+    /// Of all messages, and what of it a peer has confirmed.
+    sent: u64,
+    confirmed: u64,
+    /// Sent before the ping that is not answered yet, and its deadline.
+    pending: Option<(u64, Instant)>,
+    timeout: Duration,
+}
+
+impl PongDeadline {
+    pub(crate) fn new(timeout: Duration) -> Self {
+        Self {
+            sent: 0,
+            confirmed: 0,
+            pending: None,
+            timeout,
+        }
+    }
+
+    pub(crate) fn sent(&mut self, bytes: usize) {
+        self.sent += bytes as u64;
+    }
+
+    pub(crate) fn pinged(&mut self, now: Instant) {
+        let ahead = (self.sent - self.confirmed).min(MAX_AHEAD_BYTES);
+        self.pending = Some((self.sent, pace_deadline(now, ahead, self.timeout)));
+    }
+
+    pub(crate) fn answered(&mut self) {
+        if let Some((sent, _)) = self.pending.take() {
+            self.confirmed = sent;
+        }
+    }
+
+    pub(crate) fn get(&self) -> Option<Instant> {
+        self.pending.map(|(_, deadline)| deadline)
+    }
+
+    /// For so long nothing was read. That is no sign of life, or a server that
+    /// always writes would never notice that nobody is there.
+    pub(crate) fn delay(&mut self, time: Duration) {
+        if let Some((_, deadline)) = &mut self.pending {
+            *deadline += time;
+        }
+    }
+
+    /// Something else arrived: the peer lives, and its answer is behind that.
+    /// Also while nothing is read here, when an answer would not be seen.
+    pub(crate) fn alive(&mut self, now: Instant) {
+        if let Some((_, deadline)) = &mut self.pending {
+            *deadline = (*deadline).max(now + self.timeout);
+        }
+    }
+}
+
 /// A checked WebSocket handshake.
 pub(crate) struct Handshake {
     on_upgrade: OnUpgrade,

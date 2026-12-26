@@ -166,6 +166,19 @@ caller or a limit in time, 1013 for a peer that is too slow or a full server,
 rename are `Unauthorized`, `SignInTimeout`, `Expired`, `Backpressure` and
 `Revoked { code, .. }`.
 
+A slow line is not a dead one. The answer to a ping is behind everything the
+client is sending and behind everything it is still to receive, so:
+
+- Every message that arrives proves the client alive and gives the answer another
+  `heartbeat_timeout`.
+- An answer behind unconfirmed messages also has the time those need at 16 KiB per
+  second, for at most 512 KiB (32 seconds).
+- While the server itself does not read, no time is counted.
+
+A client that is gone sends nothing. It is closed after `heartbeat_timeout` and
+that extra time, or after `send_timeout` once nothing more can be written to it,
+whichever is first.
+
 Zero/excessive bounds and malformed allowlists fail before resource startup.
 The queue capacity and the largest message are independent: 64 calls and
 messages of 16 MiB can be allowed together, because only bytes in use count. A

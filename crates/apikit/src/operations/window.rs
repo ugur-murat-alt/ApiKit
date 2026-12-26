@@ -66,6 +66,13 @@ impl Window {
         self.moved = now;
     }
 
+    /// The client was busy sending this, with the answer behind it. It earns the
+    /// time that takes at the slowest accepted pace and no more, or a client that
+    /// always has a word to say need never confirm anything.
+    pub(super) fn received(&mut self, bytes: usize, now: Instant) {
+        self.moved = pace_deadline(self.moved, bytes as u64, Duration::ZERO).min(now);
+    }
+
     /// When the next confirmation has to be here, for a client that takes data
     /// at the slowest accepted pace. `None` when no data is ahead of the next
     /// answer: that one is a mere sign of life.
@@ -106,6 +113,24 @@ mod tests {
         window.answered(4);
         assert_eq!(window.confirmed, 400);
         assert!(window.deadline(Duration::ZERO).is_none());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn what_a_client_sends_earns_its_time_and_no_credit() {
+        let mut window = Window::new(64 * 1024);
+        window.sent(16 * 1024);
+        window.pinged(1);
+        let patience = Duration::from_secs(10);
+        let begin = Instant::now();
+        let due = |window: &Window| window.deadline(patience).unwrap() - begin;
+        // Far more than the slowest pace: as if it had just confirmed.
+        tokio::time::advance(Duration::from_secs(4)).await;
+        window.received(100 << 20, Instant::now());
+        assert_eq!(due(&window), Duration::from_secs(4 + 11));
+        // A word now and then hardly moves it.
+        tokio::time::advance(Duration::from_secs(4)).await;
+        window.received(16, Instant::now());
+        assert!(due(&window) < Duration::from_millis(15_001));
     }
 
     #[tokio::test(start_paused = true)]

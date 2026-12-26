@@ -94,8 +94,9 @@ them. A proxy that answers pings itself makes the window useless.
 - During a shutdown `Pending` from a relay means that nothing is left. One that
   answers `Pending` and wakes itself with messages still queued loses them. The
   channels of Tokio do this to share a thread fairly; they are exempted here.
-- A client that sends many small messages on a slow line may have its pong behind
-  them. That time counts against the window; only one large message is recognized.
+- What a client sends while its pong is behind it earns the time it takes at 16 KiB
+  per second, and never more than has passed. One that sends less than that and
+  confirms nothing is closed.
 - Relayed names appear neither in the contract nor in generated clients.
 - `Call::finish` works for a relayed call until it is answered. A job that has to
   survive the connection from the start uses `AppTasks::spawn_admitted`.

@@ -20,7 +20,8 @@ use crate::{
     realtime::{
         websocket::{close_socket, supervise},
         wire::{
-            pace_deadline, Handshake, Message, Received, Utf8Bytes, Wire, WireLimits, FRAME_BYTES,
+            pace_deadline, Handshake, Message, PongDeadline, Received, Utf8Bytes, Wire, WireLimits,
+            FRAME_BYTES,
         },
         Charge, CloseReason, ConnectionAdmission, ConnectionContext, ConnectionError,
         ConnectionPolicy, Growth, Limit, Memory, Share, OVERSIZE_BYTES, READ_BYTES, SMALL_BYTES,
@@ -518,7 +519,7 @@ async fn run(
         next_ping: now + admission.policy.heartbeat_interval,
         ping: 0,
         heartbeat: 0,
-        pong_due: None,
+        pong: PongDeadline::new(admission.policy.heartbeat_timeout),
         window: socket.max_in_flight.map(Window::new),
         held_back: false,
         ending: Ending::Open,
@@ -690,9 +691,9 @@ struct Driver {
     next_ping: Instant,
     /// The number of the last ping, whatever it was for.
     ping: u64,
-    /// That of the last one which `pong_due` waits for.
+    /// That of the last one which `pong` waits for.
     heartbeat: u64,
-    pong_due: Option<Instant>,
+    pong: PongDeadline,
     window: Option<Window>,
     /// The window kept something from being sent in this turn.
     held_back: bool,
@@ -932,9 +933,9 @@ impl Driver {
         {
             self.active = now;
         }
-        if receiving || self.opening.is_some() {
+        if receiving || !self.reads() {
             // The pong is behind that message, or not read yet.
-            self.pong_due = self.pong_due.map(|_| now + policy.heartbeat_timeout);
+            self.pong.alive(now);
             if let Some(window) = &mut self.window {
                 window.wait(now);
             }
@@ -971,7 +972,7 @@ impl Driver {
         let confirmed = window.and_then(|window| window.deadline(policy.heartbeat_timeout));
         limit(confirmed, ConnectionError::Backpressure)?;
         if confirmed.is_none() {
-            limit(self.pong_due, ConnectionError::HeartbeatTimeout)?;
+            limit(self.pong.get(), ConnectionError::HeartbeatTimeout)?;
         }
         limit(
             Some(self.active + policy.idle_timeout),
@@ -982,7 +983,7 @@ impl Driver {
         }
         // A ping that is due but finds the socket blocked is bounded by the
         // send timeout above; the flush wakes this task.
-        if self.pong_due.is_none() && self.next_ping > now {
+        if self.pong.get().is_none() && self.next_ping > now {
             next = next.min(self.next_ping);
         }
         Ok(next)
@@ -1053,8 +1054,8 @@ impl Driver {
         &mut self,
         cx: &mut Context<'_>,
     ) -> Result<Option<(Message, Option<Charge>)>, ConnectionError> {
-        if self.pong_due.is_none() && Instant::now() >= self.next_ping {
-            self.pong_due = Some(Instant::now() + self.admission.policy.heartbeat_timeout);
+        if self.pong.get().is_none() && Instant::now() >= self.next_ping {
+            self.pong.pinged(Instant::now());
             let ping = self.new_ping();
             self.heartbeat = self.ping;
             return Ok(Some((ping, None)));
@@ -1265,6 +1266,7 @@ impl Driver {
     // not keep an idle connection open for ever.
     fn sent(&mut self, text: Utf8Bytes) -> Message {
         self.active = Instant::now();
+        self.pong.sent(text.len());
         if let Some(window) = &mut self.window {
             window.sent(text.len());
         }
@@ -1274,15 +1276,16 @@ impl Driver {
         Message::Text(text)
     }
 
+    fn reads(&self) -> bool {
+        self.refusals.len() < MAX_REFUSALS && self.opening.is_none() && self.farewell.is_none()
+    }
+
     // Every message read counts as progress, or a run of pings would end the
     // turn with no one left to wake this task. Only text counts as activity.
     fn read_some(&mut self, cx: &mut Context<'_>) -> Result<bool, ConnectionError> {
         let mut read = false;
         for _ in 0..TURN {
-            if self.refusals.len() >= MAX_REFUSALS
-                || self.opening.is_some()
-                || self.farewell.is_some()
-            {
+            if !self.reads() {
                 break;
             }
             let Poll::Ready(message) = self.wire.poll_message(cx) else {
@@ -1300,11 +1303,18 @@ impl Driver {
                         metrics.received.start().finish(OperationOutcome::Success);
                     }
                     self.active = Instant::now();
+                    self.pong.alive(self.active);
+                    if let Some(window) = &mut self.window {
+                        window.received(text.len(), self.active);
+                    }
                     self.receive(text, charge)?;
                 }
                 Message::Binary(_) => return Err(ConnectionError::InvalidMessage),
                 // The native Pong is queued already and needs a flush.
-                Message::Ping(_) => self.unflushed = true,
+                Message::Ping(_) => {
+                    self.unflushed = true;
+                    self.pong.alive(Instant::now());
+                }
                 Message::Pong(payload) => self.answered(&payload),
                 Message::Close(_) => {
                     self.peer_closed = true;
@@ -1324,15 +1334,14 @@ impl Driver {
         if let Some(window) = &mut self.window {
             window.answered(number);
         }
-        if self.pong_due.is_some() {
+        if self.pong.get().is_some() {
             let now = Instant::now();
-            let policy = &self.admission.policy;
             if number >= self.heartbeat {
-                self.pong_due = None;
-                self.next_ping = now + policy.heartbeat_interval;
+                self.pong.answered();
+                self.next_ping = now + self.admission.policy.heartbeat_interval;
             } else {
                 // An earlier one: the peer is alive and on its way there.
-                self.pong_due = Some(now + policy.heartbeat_timeout);
+                self.pong.alive(now);
             }
         }
     }

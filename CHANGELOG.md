@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fixed: a WebSocket on a slow line was closed for a missing pong while it was
+  sending many small messages or still receiving data the ping was behind.
+  Whatever arrives now proves the client alive, and an answer has the time the
+  data before it needs. A client that is gone is still closed in bounded time.
 - `OperationSocket::relay` (ADR 0040): calls of names nobody registered go, in the
   order they arrived, to an object of the application, which is also the one
   ordered source of what this connection is sent: events, answers and its end.
