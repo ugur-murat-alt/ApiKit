@@ -188,12 +188,17 @@ fn encode<E: Serialize>(event: &E, limit: usize) -> Result<Vec<u8>, PublishError
     }
     impl Write for Bounded {
         fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.write_all(bytes).map(|()| bytes.len())
+        }
+        // JSON arrives in pieces of a few bytes; the provided loop is slower.
+        #[inline]
+        fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
             if bytes.len() > self.limit - self.bytes.len() {
                 self.exceeded = true;
                 return Err(io::ErrorKind::FileTooLarge.into());
             }
             self.bytes.extend_from_slice(bytes);
-            Ok(bytes.len())
+            Ok(())
         }
         fn flush(&mut self) -> io::Result<()> {
             Ok(())
@@ -215,11 +220,11 @@ fn encode<E: Serialize>(event: &E, limit: usize) -> Result<Vec<u8>, PublishError
     let mut bytes = writer.bytes;
     // Embedded raw JSON may be spread over lines, which would end a server-sent
     // event early. Between tokens a line break and a space mean the same, and
-    // inside a string JSON has no raw line break.
+    // inside a string JSON has no raw line break. Every byte is stored again, so
+    // that the compiler can handle many at once.
     for byte in &mut bytes[HEAD_BYTES..] {
-        if matches!(*byte, b'\n' | b'\r') {
-            *byte = b' ';
-        }
+        let line_break = (*byte == b'\n') | (*byte == b'\r');
+        *byte = if line_break { b' ' } else { *byte };
     }
     bytes.extend_from_slice(TAIL);
     bytes.shrink_to_fit();
