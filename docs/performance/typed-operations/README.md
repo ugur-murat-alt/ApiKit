@@ -17,30 +17,36 @@ seconds, every arm in every position. Only complete, checked replies count.
 "By hand" is one Axum WebSocket handler with what this layer also does:
 concurrent calls, a deadline, cancellation, limits, a heartbeat and error
 replies. It has no panic isolation, authorization, input rules, drain, bounded
-reply memory or long replies in parts.
+reply memory or long replies in parts. Both read with a 16 KiB buffer.
+
+The first edition of this page left the hand-written server at the WebSocket
+library's default of 128 KiB, which is cleared for every read. That made it
+slower than it has to be, and one call at a time looked 8.3% cheaper here
+although it is 11.6% more expensive. The runtime table was measured again.
 
 ## Runtime
 
-32 connections, short chat messages. Load average 4.73 before and 8.43 after.
+32 connections, short chat messages. Load average 2.06 before and 7.99 after.
 CPU is server time per call; the change is the median of the paired rounds with
 their range.
 
 | Arm | Calls/s | CPU us/call | p50 us | p99 us | RSS KiB | CPU change |
 |-|-|-|-|-|-|-|
-| WebSocket, 16 calls in flight, by hand, 350 names | 399538 | 9.73 | 1217 | 3009 | 9660 | |
-| the same, operations | 621106 | 6.34 | 804 | 1513 | 9156 | -34.9% [-36.1, -33.7] |
-| WebSocket, one call at a time, by hand | 171950 | 22.19 | 180 | 416 | 9484 | |
-| the same, operations | 186323 | 20.49 | 168 | 367 | 8082 | -8.3% [-8.7, -6.3] |
-| HTTP route, no operations installed | 158103 | 24.84 | 200 | 386 | 7514 | |
-| the same route, 350 operations unused | 156266 | 25.01 | 201 | 397 | 7780 | +0.6% [-3.0, +1.6] |
-| HTTP operation beside that route | 149423 | 26.34 | 212 | 409 | 7986 | +6.4% [+3.7, +9.6] |
+| WebSocket, 16 calls in flight, by hand, 350 names | 435447 | 8.95 | 1118 | 2719 | 7470 | |
+| the same, operations | 600464 | 6.55 | 830 | 1575 | 9342 | -26.8% [-28.2, -24.1] |
+| WebSocket, one call at a time, by hand | 200608 | 18.90 | 156 | 394 | 6546 | |
+| the same, operations | 181728 | 21.04 | 173 | 420 | 8192 | +11.6% [+10.0, +13.4] |
+| HTTP route, no operations installed | 158224 | 24.71 | 199 | 382 | 7548 | |
+| the same route, 350 operations unused | 158832 | 24.71 | 199 | 380 | 7858 | -0.1% [-1.8, +2.3] |
+| HTTP operation beside that route | 148258 | 26.62 | 213 | 408 | 7948 | +7.9% [+2.6, +10.9] |
 
-- One registered operation and 350 cost the same per call: 6.36 and 6.34 us.
+- One registered operation and 350 cost the same per call: 6.55 us for both.
 - A call inside the process takes 613 ns with one operation and 610 ns with 350.
 - Registering and checking 350 operations takes 0.06 ms.
 
 ### Why the busy connection is cheaper
 
+These figures are from the first edition, against the slower hand-written server.
 The first version was 18.1% [+12.3, +23.9] more expensive than the hand-written
 one, beyond the 15% limit of [PRODUCT-TARGETS](../../PRODUCT-TARGETS.md). Counting
 system calls and allocations showed two causes:

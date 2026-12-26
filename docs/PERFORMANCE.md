@@ -6,6 +6,12 @@
 operation layer beside a hand-written Axum WebSocket server, of unused
 operations on ordinary routes, and of 350 operations in one crate.
 
+## Live streams
+
+[Broadcast cost, memory and a slow link](performance/live-streams/README.md):
+one, 100 and 1000 receivers beside a server that encodes per connection and one
+that encodes once, and events beside large replies on one and two connections.
+
 ## Core runtime costs after the E1/Q1/E2 integration
 
 The [core runtime follow-up](performance/core-runtime-costs/README.md) starts

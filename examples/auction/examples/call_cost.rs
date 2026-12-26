@@ -32,9 +32,7 @@ use serde_json::{json, value::RawValue, Value};
 use std::{
     collections::HashMap,
     future::Future,
-    io::{BufRead, BufReader},
     pin::Pin,
-    process::{Child, Command, Stdio},
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -44,6 +42,9 @@ use tokio::{
     sync::Semaphore,
     task::JoinSet,
 };
+
+mod driver;
+use driver::{load_average, median, Server};
 
 const DEADLINE: Duration = Duration::from_secs(5);
 const CAPACITY: usize = 4096;
@@ -165,8 +166,10 @@ fn by_hand(count: usize) -> Router {
             "/socket",
             any(
                 |upgrade: WebSocketUpgrade, State(server): State<Arc<ByHand>>| async move {
-                    let response: Response =
-                        upgrade.on_upgrade(move |socket| connection(socket, server));
+                    // Every read clears this buffer; the default is 128 KiB.
+                    let response: Response = upgrade
+                        .read_buffer_size(16 * 1024)
+                        .on_upgrade(move |socket| connection(socket, server));
                     response
                 },
             ),
@@ -258,63 +261,6 @@ async fn serve(arm: &str, count: usize) {
 }
 
 // ----------------------------------------------------------------- the driver
-
-struct Server {
-    child: Child,
-    port: u16,
-}
-
-impl Drop for Server {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
-impl Server {
-    fn start(arm: &str, count: usize) -> Self {
-        // Fixed cores keep the driver from competing with what it measures.
-        let mut child = Command::new("taskset")
-            .args(["-c", "0-3"])
-            .arg(std::env::current_exe().unwrap())
-            .args(["serve", arm, &count.to_string()])
-            .env("TOKIO_WORKER_THREADS", "4")
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        let mut line = String::new();
-        BufReader::new(child.stdout.take().unwrap())
-            .read_line(&mut line)
-            .unwrap();
-        Self {
-            port: line.trim().parse().unwrap(),
-            child,
-        }
-    }
-
-    /// CPU time of every thread, from the scheduler's nanosecond counters.
-    fn cpu(&self) -> Duration {
-        let tasks = std::fs::read_dir(format!("/proc/{}/task", self.child.id())).unwrap();
-        Duration::from_nanos(
-            tasks
-                .filter_map(|task| {
-                    let text = std::fs::read_to_string(task.ok()?.path().join("schedstat")).ok()?;
-                    text.split(' ').next()?.parse::<u64>().ok()
-                })
-                .sum(),
-        )
-    }
-
-    fn resident_kib(&self) -> u64 {
-        std::fs::read_to_string(format!("/proc/{}/status", self.child.id()))
-            .unwrap()
-            .lines()
-            .find_map(|line| line.strip_prefix("VmRSS:"))
-            .and_then(|value| value.trim().trim_end_matches(" kB").parse().ok())
-            .unwrap()
-    }
-}
 
 async fn socket_load(port: u16, window: usize, name: String, until: Instant) -> Vec<Duration> {
     let (mut socket, _) = tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{port}/socket"))
@@ -417,7 +363,7 @@ struct Sample {
 }
 
 async fn measure(arm: Arm, seconds: u64) -> Sample {
-    let server = Server::start(arm.server, arm.operations);
+    let server = Server::start(&[arm.server, &arm.operations.to_string()]);
     let run = |length: Duration| {
         let until = Instant::now() + length;
         let mut clients = JoinSet::new();
@@ -447,20 +393,6 @@ async fn measure(arm: Arm, seconds: u64) -> Sample {
         p99: at(0.99),
         resident: server.resident_kib(),
     }
-}
-
-fn median(mut values: Vec<f64>) -> f64 {
-    values.sort_unstable_by(f64::total_cmp);
-    let middle = values.len() / 2;
-    if values.len() % 2 == 1 {
-        values[middle]
-    } else {
-        (values[middle - 1] + values[middle]) / 2.0
-    }
-}
-
-fn load_average() -> String {
-    std::fs::read_to_string("/proc/loadavg").unwrap_or_default()
 }
 
 async fn compare(rounds: usize, seconds: u64) {
