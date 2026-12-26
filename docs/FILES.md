@@ -36,7 +36,7 @@ A complete server: [examples/recordings](../examples/recordings/src/lib.rs).
 | `HEAD` | the head of the whole file, nothing is read |
 
 The handler runs for each of them, so access is checked for every part. Its own
-headers are kept: `([(CACHE_CONTROL, HeaderValue::from_static("private"))], reply)`.
+headers are kept with 200, 206 and 304: `([(CACHE_CONTROL, HeaderValue::from_static("private"))], reply)`.
 Without a `Cache-Control` of its own a browser decides by itself how long to keep
 a public file; `no-cache` makes it ask every time, which costs a 304.
 
@@ -73,14 +73,19 @@ HTTP client, never a shorter file. That happens when
   read, **before** the last bytes are sent. Everything until then may be a mixture,
   which the client does not take for whole;
 - reading fails, or one read takes longer than the timeout of the route;
-- the caller's credential expires;
+- the caller's credential expires, or a token given to `FileReply::until` is
+  cancelled. What is on its way by then, some hundred KiB, still arrives;
 - the client takes nothing for a while (below), or the application ends and the
   transfer takes longer than `drain_timeout`.
 
 Replace a file by renaming a new one over it: transfers that run go on with the old
-one. Up to 64 KiB are read before the answer begins; an error is a 500 then.
+one. An answer of up to 64 KiB is read before it begins, so an error is a 500 there; a
+longer one is a broken transfer from its first byte on.
 
-A change by somebody who also restores the time of writing is not noticed.
+Not noticed are a change by somebody who also restores the time of writing, one of the
+same size within the clock step in which the file was opened (some milliseconds), and
+one through a memory mapping, whose time the system may set much later. Files that are
+written like that need a copy, or a `FileSource` that can tell (`unchanged`).
 
 ## Slow clients and those that stand still
 
@@ -89,14 +94,25 @@ the concurrency of the route applies, so an hour on a slow line keeps nobody out
 
 | `LifecycleConfig` | Default | |
 |-|-|-|
-| `max_file_transfers` | 256 | files over 64 KiB sent at the same time; more get 503 `file_transfers_busy` with `Retry-After`. Each holds up to 256 KiB |
-| `stall_timeout` | 120 s | a client that takes nothing for so long is let go |
+| `max_file_transfers` | 256 | files over 64 KiB sent at the same time; more get 503 `file_transfers_busy` with `Retry-After`. Each holds up to 256 KiB, and the HTTP server about 400 KiB more for a client that is slow |
+| `stall_timeout` | 300 s | a client that takes nothing for so long is let go |
 
-A client that goes on taking something is not let go, however slow: on Linux about
-1 KiB a second is enough. Elsewhere the system takes more at once and says later that
-some of it left; give slow clients more time there. `stall_timeout` holds for every
-connection of the application that waits to be written to, not only for files.
-Connections with nothing to send are not concerned.
+A slow network never counts as nothing. A program that reads slowly can: its system
+says that there is room again only once a good part of its buffer is free, and that
+buffer grows to megabytes when the transfer began fast. With 300 seconds, clients
+that read 64 MiB fast and then 1 to 16 KiB a second were all still served after 15
+minutes (Linux, one machine, buffers of up to 6 MiB). Slower ones, and those with a
+shorter `stall_timeout`, may be let go. They can continue with `Range`, as players do
+after a long pause. Where the server does not run on Linux its own system may be
+silent for a while as well.
+
+`stall_timeout` holds for every connection of the application that waits to be
+written to, not only for files. Connections with nothing to send are not concerned.
+
+Reading takes threads of Tokio, one for each transfer at most and 128 for opening and
+short answers. Tokio has 512 unless told otherwise (`max_blocking_threads`); a larger
+`max_file_transfers` needs more. When 128 of them hang on a disk that does not answer,
+files on other disks wait as well, up to the deadline of their requests.
 
 With an HTTP server of your own use [`running.listener(..)`](OPERATIONS.md#inside-another-program),
 or it does not hold. A transfer nobody asks to go on ends by itself after about

@@ -22,7 +22,7 @@ use std::{
     path::PathBuf,
     sync::{
         atomic::{AtomicU32, Ordering},
-        Arc,
+        Arc, Mutex,
     },
     time::{Duration, Instant, SystemTime},
 };
@@ -364,10 +364,11 @@ async fn a_request_gets_what_it_asks_for() {
             format!("if-modified-since: {modified}\r\n"),
         ] {
             let (same, body) = server.get(&path, &condition).await;
+            let length = same.header("content-length");
+            assert!(length.is_none_or(|it| it == size.to_string()), "{length:?}");
             assert_eq!((same.status(), body.len()), (304, 0), "{}", same.head);
             assert_eq!(same.header("etag"), Some(&*etag));
             assert_eq!(same.header("cache-control"), Some("private"));
-            assert_ne!(same.header("content-length"), Some("0"), "{}", same.head);
         }
         let (changed, _) = server.get(&path, "if-match: \"older\"\r\n").await;
         assert_eq!(changed.status(), 412);
@@ -393,6 +394,100 @@ async fn a_request_gets_what_it_asks_for() {
     }
     let (undeclared, _) = server.get("/undeclared/large", "").await;
     assert_eq!(undeclared.status(), 500);
+}
+
+/// What HTTP has no date for, and headers the contract promises.
+#[tokio::test]
+async fn dates_and_declared_headers() {
+    let folder = Folder::new();
+    folder.write("old", b"old");
+    let old = std::fs::File::options()
+        .write(true)
+        .open(folder.0.join("old"));
+    let before = SystemTime::UNIX_EPOCH - Duration::from_secs(86_400);
+    old.unwrap().set_modified(before).unwrap();
+    settle().await;
+    let (path, late) = (folder.0.join("old"), folder.0.join("old"));
+    let text = || serde_json::json!({"type": "string"});
+    let get = |path: &str| Endpoint::new(HttpMethod::Get, path, Access::Public, 200);
+    let api = Api::new("files")
+        .route(
+            get("/old").contract(
+                Contract::default()
+                    .response_file()
+                    .response_header(200, "etag", text())
+                    .response_header(206, "x-part", text())
+                    .response_header(416, "x-part", text()),
+            ),
+            move || FileReply::open(path.clone()),
+        )
+        .route(
+            get("/late").contract(Contract::default().response_file()),
+            move || {
+                let file = FileReply::open(late.clone());
+                async {
+                    let year_12000 = SystemTime::UNIX_EPOCH + Duration::from_secs(316_500_000_000);
+                    Ok::<_, ApiError>(file.await?.last_modified(year_12000))
+                }
+            },
+        );
+    let document = api.openapi().unwrap();
+    let part = &document["paths"]["/old"]["get"]["responses"]["206"];
+    assert!(part["headers"]["x-part"].is_object(), "{part}");
+    assert!(part["content"].is_object(), "{part}");
+    let running = api.build().await.unwrap();
+    let router = running.router();
+    let ask = |path: &str, range: &str| {
+        let request = apikit_rs::axum::http::Request::get(path)
+            .header("range", range)
+            .body(apikit_rs::axum::body::Body::empty());
+        tower::ServiceExt::oneshot(router.clone(), request.unwrap())
+    };
+    let old = ask("/old", "none").await.unwrap();
+    assert_eq!(old.status(), 200);
+    assert!(old.headers().contains_key("etag"));
+    assert!(!old.headers().contains_key("last-modified"));
+    assert_eq!(ask("/late", "none").await.unwrap().status(), 200);
+    // Promised for a part, and not there.
+    let part = ask("/old", "bytes=0-0").await.unwrap();
+    assert_eq!(part.status(), 500);
+    let beyond = ask("/old", "bytes=9-").await.unwrap();
+    assert_eq!(beyond.status(), 500);
+}
+
+/// A part that hangs before the answer began.
+#[tokio::test]
+async fn an_ending_application_interrupts_the_first_read() {
+    let source = Slowly {
+        bytes: content(100),
+        reads: Arc::new(Semaphore::new(0)),
+        ends: 100,
+    };
+    let source = Arc::new(Mutex::new(Some(source)));
+    let endpoint = Endpoint::new(HttpMethod::Get, "/hangs", Access::Public, 200);
+    let running = Api::new("files")
+        .lifecycle(LifecycleConfig {
+            drain_timeout: ms(200),
+            abort_timeout: ms(500),
+            ..LifecycleConfig::default()
+        })
+        .route(
+            endpoint.contract(Contract::default().response_file()),
+            move || {
+                let source = source.lock().unwrap().take().unwrap();
+                async move { FileReply::from_source(source, 100) }
+            },
+        )
+        .build()
+        .await
+        .unwrap();
+    let request = apikit_rs::axum::http::Request::get("/hangs")
+        .body(apikit_rs::axum::body::Body::empty())
+        .unwrap();
+    let asked = tokio::spawn(tower::ServiceExt::oneshot(running.router(), request));
+    tokio::time::sleep(ms(100)).await;
+    within(running.shutdown()).await.unwrap();
+    assert_eq!(asked.await.unwrap().unwrap().status(), 503);
 }
 
 /// Longer than a request may take, and than a client may stand still.
@@ -583,4 +678,55 @@ async fn a_route_with_files_answers_with_nothing_else() {
     assert!(route(post, plain()).is_err());
     let created = Endpoint::new(HttpMethod::Get, "/file", Access::Public, 201);
     assert!(route(created, plain()).unwrap_err().contains("file route"));
+}
+
+/// Access that ends while the first bytes are read, or later.
+#[tokio::test]
+async fn a_file_ends_with_any_of_its_tokens() {
+    for (size, second) in [(100, false), (100, true), (200_000, false), (200_000, true)] {
+        let reads = Arc::new(Semaphore::new(if size == 100 { 0 } else { 4 }));
+        let tokens = [CancellationToken::new(), CancellationToken::new()];
+        let (given, source) = (tokens.clone(), reads.clone());
+        let endpoint = Endpoint::new(HttpMethod::Get, "/file", Access::Public, 200);
+        let running = Api::new("files")
+            .route(
+                endpoint.contract(Contract::default().response_file()),
+                move || {
+                    let source = Slowly {
+                        bytes: content(size),
+                        reads: source.clone(),
+                        ends: size,
+                    };
+                    let [one, two] = given.clone();
+                    async move {
+                        let file = FileReply::from_source(source, size as u64);
+                        Ok::<_, ApiError>(file.until(one).until(two))
+                    }
+                },
+            )
+            .build()
+            .await
+            .unwrap();
+        let request = apikit_rs::axum::http::Request::get("/file")
+            .body(apikit_rs::axum::body::Body::empty())
+            .unwrap();
+        let asked = tokio::spawn(async move {
+            let response = tower::ServiceExt::oneshot(running.router(), request).await;
+            let (head, body) = response.unwrap().into_parts();
+            let body = apikit_rs::axum::body::to_bytes(body, usize::MAX).await;
+            running.shutdown().await.unwrap();
+            (head.status.as_u16(), body.is_ok())
+        });
+        tokio::time::sleep(ms(100)).await;
+        tokens[usize::from(second)].cancel();
+        // Whatever the source still has comes too late.
+        tokio::time::sleep(ms(100)).await;
+        reads.add_permits(100);
+        let expected = if size == 100 {
+            (404, true)
+        } else {
+            (200, false)
+        };
+        assert_eq!(within(asked).await.unwrap(), expected, "{size} {second}");
+    }
 }

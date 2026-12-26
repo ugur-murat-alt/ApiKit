@@ -1,6 +1,7 @@
 //! One file on its way to one client.
 use super::{conditions::Decision, Asked, FileReply, Found, Source};
 use crate::{
+    core::CancellationToken,
     request::{RequestControl, TransferPlace},
     ApiError,
 };
@@ -13,14 +14,16 @@ use http_body::{Frame, SizeHint};
 use std::{
     collections::VecDeque,
     fs::File,
+    future::{poll_fn, Future},
     io,
     ops::Range,
     pin::Pin,
     sync::Arc,
     task::{ready, Context, Poll},
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 use tokio::{sync::mpsc, task::AbortHandle, time::timeout};
+use tracing::Instrument;
 
 /// Also what is read before the answer begins, so that a small file needs no
 /// task, and a disk that fails is an error the client can read.
@@ -83,6 +86,10 @@ pub(crate) async fn answer(
         Decision::NotModified => {
             parts.status = StatusCode::NOT_MODIFIED;
             parts.headers.remove(header::CONTENT_TYPE);
+            // Of what is not sent. Without it Axum says 0.
+            parts
+                .headers
+                .insert(header::CONTENT_LENGTH, file.size.into());
             return Ok((Response::from_parts(parts, Body::empty()), false));
         }
         Decision::Whole => 0..file.size,
@@ -100,27 +107,62 @@ pub(crate) async fn answer(
         return Ok((Response::from_parts(parts, Body::empty()), false));
     }
     if length <= CHUNK as u64 {
-        let bytes = small(&file.source, part, limits)
-            .await
-            .map_err(ApiError::unexpected)?;
+        let over = over(file.ended, file.expires);
+        let bytes = tokio::select! {
+            biased;
+            error = over => return Err(error),
+            bytes = small(&file.source, part, limits) => bytes.map_err(ApiError::unexpected)?,
+        };
         return Ok((Response::from_parts(parts, Body::from(bytes)), false));
     }
-    let place = control.try_transfer().ok_or_else(|| {
-        ApiError::new(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "file_transfers_busy",
-            "Too many files are being sent.",
-        )
-        .with_retry_after(Duration::from_secs(5))
-    })?;
+    let place = control
+        .try_transfer()
+        .ok_or_else(crate::request::transfers_busy)?;
     let (sender, chunks) = mpsc::channel(1);
-    let task = tokio::spawn(send(file.source, Arc::new(place), part, limits, sender));
+    let work = send(file.source, Arc::new(place), part, limits, sender);
+    let task = if !file.ended.is_empty() || file.expires.is_some() {
+        // Its end drops the queue, which is a broken transfer. The body is not
+        // asked for more while the server still holds some of it.
+        let over = over(file.ended, file.expires);
+        let work = async move {
+            tokio::select! {
+                biased;
+                _ = over => {},
+                () = work => {},
+            }
+        };
+        tokio::spawn(work.in_current_span())
+    } else {
+        tokio::spawn(work.in_current_span())
+    };
     let body = TransferBody {
         chunks,
         remaining: length,
         task: task.abort_handle(),
     };
     Ok((Response::from_parts(parts, Body::new(body)), true))
+}
+
+/// Waits until the caller may have it no longer.
+async fn over(ended: Vec<CancellationToken>, expires: Option<SystemTime>) -> ApiError {
+    let mut ended: Vec<_> = ended
+        .into_iter()
+        .map(|it| Box::pin(it.cancelled_owned()))
+        .collect();
+    let any = poll_fn(|cx| {
+        if ended.iter_mut().any(|it| it.as_mut().poll(cx).is_ready()) {
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        }
+    });
+    let left = expires.map(|it| it.duration_since(SystemTime::now()).unwrap_or_default());
+    tokio::select! {
+        () = any => super::not_found(),
+        () = tokio::time::sleep(left.unwrap_or_default()), if left.is_some() => {
+            crate::auth::AuthorizationError::Expired.into()
+        }
+    }
 }
 
 /// What a client may know about a file whose part it did not get.
@@ -214,16 +256,21 @@ async fn next(
                 let (from, last) = (*offset, last(length));
                 // A disk that does not answer keeps its place, or each new
                 // request would take one more thread.
-                tokio::task::spawn_blocking(move || {
+                let long = place.is_some();
+                let read = move || {
                     let _place = place;
                     let bytes = read_exact(&disk.file, from, length, used)?;
                     if last && Found::of(&disk.file.metadata()?) != disk.found {
                         return Err(changed());
                     }
                     Ok(bytes)
-                })
-                .await
-                .map_err(io::Error::other)?
+                };
+                if !long {
+                    return super::short(read).await;
+                }
+                tokio::task::spawn_blocking(read)
+                    .await
+                    .map_err(io::Error::other)?
             }
             Source::Own(own) => {
                 let bytes = own.read_at(*offset, length).await?;

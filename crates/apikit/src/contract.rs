@@ -1686,14 +1686,12 @@ impl Api {
             if contract.response_file {
                 let file = json!({"*/*": {"schema": {"type": "string", "format": "binary"}}});
                 responses["200"]["content"] = file.clone();
-                responses.insert(
-                    "206".into(),
-                    json!({"description": "The part the request asks for", "content": file}),
-                );
-                responses.insert(
-                    "304".into(),
-                    json!({"description": "The copy the client has is current"}),
-                );
+                // Headers may be declared for these.
+                let part = responses.entry("206").or_insert_with(|| json!({}));
+                part["description"] = json!("The part the request asks for");
+                part["content"] = file;
+                let same = responses.entry("304").or_insert_with(|| json!({}));
+                same["description"] = json!("The copy the client has is current");
             }
             let generic_problem = json!({
                 "description":"Other responses; managed errors use application/problem+json",

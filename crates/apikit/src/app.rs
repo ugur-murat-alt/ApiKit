@@ -76,10 +76,11 @@ pub struct LifecycleConfig {
     pub max_connections: usize,
     /// How long a client may take nothing of what is ready for it before its
     /// connection is closed, on every connection that `serve` or
-    /// [`RunningApi::listener`] accepted. A slow client that goes on taking
-    /// something is never closed by it; on Linux that is one of about 1 KiB per
-    /// second or more. Elsewhere the kernel may take megabytes at once and say
-    /// nothing for a while, so allow more time for slow clients there.
+    /// [`RunningApi::listener`] accepted. A slow network does not count as
+    /// nothing. A program that reads slowly does if its system says nothing of it
+    /// for so long: one that has megabytes of buffer tells only once a good part
+    /// is free. Where the server does not run on Linux, its own system may be
+    /// silent as well.
     pub stall_timeout: Duration,
     /// Files larger than 64 KiB that are sent at the same time (feature `files`).
     /// They do not count as requests, so that slow clients do not keep others out.
@@ -97,7 +98,7 @@ impl Default for LifecycleConfig {
             task_grace_timeout: Duration::from_secs(5),
             task_abort_timeout: Duration::from_secs(1),
             max_connections: 1024,
-            stall_timeout: Duration::from_secs(120),
+            stall_timeout: Duration::from_secs(300),
             max_file_transfers: 256,
             max_background_tasks: 64,
         }

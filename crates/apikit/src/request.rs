@@ -893,7 +893,13 @@ async fn manage(
                         || !crate::contract::valid_redirect_location(response.headers())
                         || response.body().size_hint().exact() != Some(0))
             })
-                || runtime.response_headers.as_ref().is_some_and(|declared| !crate::contract::valid_response_headers(declared, response.status().as_u16(), response.headers()))
+                || runtime.response_headers.as_ref().filter(|_| {
+                    // A file has its headers only once it is answered.
+                    #[cfg(feature = "files")]
+                    { response.extensions().get::<crate::files::FileReply>().is_none() }
+                    #[cfg(not(feature = "files"))]
+                    { true }
+                }).is_some_and(|declared| !crate::contract::valid_response_headers(declared, response.status().as_u16(), response.headers()))
             {
                 ApiError::internal().into_response()
             } else { response };
@@ -968,7 +974,13 @@ async fn manage(
         .extensions_mut()
         .remove::<crate::files::FileReply>()
     {
-        let answered = file_response(runtime, file, asked, response, deadline, id);
+        principal_expiry = match (principal_expiry, file.expiry()) {
+            (Some(one), Some(other)) => Some(one.min(other)),
+            (one, other) => one.or(other),
+        };
+        let file = file.expires(principal_expiry);
+        let answered = file_response(runtime, file, asked, response, deadline, id)
+            .instrument(lifecycle.span.clone());
         let ended;
         (response, ended) = Box::pin(answered).await;
         match ended {
@@ -978,6 +990,7 @@ async fn manage(
                 lifecycle.release();
             }
             FileOutcome::Late => outcome = "deadline_exceeded",
+            FileOutcome::Cut => outcome = "cancelled",
             FileOutcome::Answered => {}
         }
         // What was read is in memory. A client may take its time for it.
@@ -1129,6 +1142,16 @@ async fn manage(
     })
 }
 
+#[cfg(feature = "files")]
+pub(crate) fn transfers_busy() -> ApiError {
+    ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "file_transfers_busy",
+        "Too many files are being sent.",
+    )
+    .with_retry_after(Duration::from_secs(5))
+}
+
 /// What Tokio takes for never, too.
 #[cfg(feature = "files")]
 fn far_future() -> tokio::time::Instant {
@@ -1142,6 +1165,8 @@ enum FileOutcome {
     Sends,
     /// Reading took longer than the request may.
     Late,
+    /// The application ended.
+    Cut,
 }
 
 /// Answer what the request asks of the file a handler chose, and tell whether it
@@ -1165,18 +1190,41 @@ async fn file_response(
     let size = file.size();
     let answer = crate::files::answer(file, &asked, response, &runtime.control, limits);
     let mut outcome = FileOutcome::Answered;
-    let error = match tokio::time::timeout_at(deadline, answer).await {
-        Ok(Ok((response, true))) => return (response, FileOutcome::Sends),
-        Ok(Ok((response, false))) => return (response, FileOutcome::Answered),
-        Ok(Err(error)) => error,
-        Err(_) => {
+    let as_declared = |response: &Response| {
+        runtime.response_headers.as_ref().is_none_or(|declared| {
+            let status = response.status().as_u16();
+            crate::contract::valid_response_headers(declared, status, response.headers())
+        })
+    };
+    let answer = async { Ok(tokio::time::timeout_at(deadline, answer).await) };
+    let error = match until_forced(&runtime.control.shutdown, answer).await {
+        Ok(Ok(Ok((response, sends)))) => {
+            if as_declared(&response) {
+                let sends = if sends {
+                    FileOutcome::Sends
+                } else {
+                    FileOutcome::Answered
+                };
+                return (response, sends);
+            }
+            ApiError::internal()
+        }
+        Ok(Ok(Err(error))) => error,
+        Ok(Err(_)) => {
             outcome = FileOutcome::Late;
             runtime.limits.deadline_scope.deadline_error()
+        }
+        Err(_) => {
+            outcome = FileOutcome::Cut;
+            cancelled_error()
         }
     };
     let mut response = normalize_response(error.into_response(), id);
     if response.status() == StatusCode::RANGE_NOT_SATISFIABLE {
         crate::files::unsatisfiable(size, response.headers_mut());
+    }
+    if !as_declared(&response) {
+        response = normalize_response(ApiError::internal().into_response(), id);
     }
     (response, outcome)
 }

@@ -9,9 +9,9 @@
   Transfers have their own limit (`LifecycleConfig::max_file_transfers`) and take no
   place from requests. [Guide](docs/FILES.md), `examples/recordings`.
 - **Changed:** a connection whose client takes nothing of what is ready for it is
-  closed after `LifecycleConfig::stall_timeout`, 120 seconds unless set. Before, it
-  was kept until the end of the application. A slow client that goes on reading is
-  not concerned, nor is a connection with nothing to send. On Linux at most 128 KiB
+  closed after `LifecycleConfig::stall_timeout`, 300 seconds unless set. Before, it
+  was kept until the end of the application. A slow network is not concerned, nor is
+  a connection with nothing to send. On Linux at most 128 KiB
   that were not sent yet wait in the kernel for each connection. `LifecycleConfig`
   has the new fields `stall_timeout` and `max_file_transfers`.
 - `Api::allowed_hosts(AllowedHosts)`: answer only for the names of this server, so

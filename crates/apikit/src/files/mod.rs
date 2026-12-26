@@ -18,7 +18,7 @@
 //! );
 //! # api.check().unwrap();
 //! ```
-use crate::{ApiError, ApiResult};
+use crate::{core::CancellationToken, ApiError, ApiResult};
 use async_trait::async_trait;
 use axum::{
     body::{Body, Bytes},
@@ -32,6 +32,8 @@ use std::{
     sync::Arc,
     time::{Duration, SystemTime},
 };
+
+use tokio::sync::Semaphore;
 
 mod conditions;
 mod media;
@@ -73,6 +75,8 @@ pub struct FileReply {
     content_type: HeaderValue,
     etag: Option<HeaderValue>,
     modified: Option<SystemTime>,
+    ended: Vec<CancellationToken>,
+    expires: Option<SystemTime>,
 }
 
 #[derive(Clone)]
@@ -140,6 +144,8 @@ impl FileReply {
             content_type: media::UNKNOWN,
             etag: None,
             modified: None,
+            ended: Vec::new(),
+            expires: None,
         }
     }
 
@@ -181,8 +187,10 @@ impl FileReply {
             etag,
             modified: found
                 .written
-                .filter(|time| settled && *time <= SystemTime::now()),
+                .filter(|time| settled && *time <= SystemTime::now() && has_date(*time)),
             source: Source::Disk(Arc::new(DiskFile { file, found })),
+            ended: Vec::new(),
+            expires: None,
         })
     }
 
@@ -208,9 +216,27 @@ impl FileReply {
         Ok(self)
     }
 
+    /// Break the transfer off once `ended` is cancelled, for example when the
+    /// caller loses access while a large file is on its way. Of several tokens each
+    /// one ends it. An answer that has not begun yet is 404.
+    pub fn until(mut self, ended: CancellationToken) -> Self {
+        self.ended.push(ended);
+        self
+    }
+
+    /// When the credential of the caller ends.
+    pub(crate) fn expires(mut self, expires: Option<SystemTime>) -> Self {
+        self.expires = expires;
+        self
+    }
+
+    pub(crate) fn expiry(&self) -> Option<SystemTime> {
+        self.expires
+    }
+
     /// When the content became what it is.
     pub fn last_modified(mut self, time: SystemTime) -> Self {
-        self.modified = Some(time);
+        self.modified = Some(time).filter(|time| has_date(*time));
         self
     }
 }
@@ -233,23 +259,48 @@ impl IntoResponse for FileReply {
     }
 }
 
+/// HTTP can say only the years from 1970 to 9999. An archive may hold others.
+fn has_date(time: SystemTime) -> bool {
+    const YEAR_10000: u64 = 253_402_300_800;
+    time.duration_since(SystemTime::UNIX_EPOCH)
+        .is_ok_and(|since| since.as_secs() < YEAR_10000)
+}
+
+/// Threads that open files or read small ones. A disk that does not answer keeps
+/// them although the requests are over, and must not get all there are.
+static SHORT_WORK: Semaphore = Semaphore::const_new(128);
+
+async fn short<T: Send + 'static>(
+    work: impl FnOnce() -> io::Result<T> + Send + 'static,
+) -> io::Result<T> {
+    let place = SHORT_WORK.acquire().await.map_err(io::Error::other)?;
+    tokio::task::spawn_blocking(move || {
+        let _place = place;
+        work()
+    })
+    .await
+    .map_err(io::Error::other)?
+}
+
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> io::Result<T> + Send + 'static,
 ) -> ApiResult<T> {
-    let result = tokio::task::spawn_blocking(work)
-        .await
-        .map_err(ApiError::unexpected)?;
+    let result = short(work).await;
     result.map_err(|error| match error.kind() {
         io::ErrorKind::NotFound
         | io::ErrorKind::PermissionDenied
         | io::ErrorKind::NotADirectory
         | io::ErrorKind::IsADirectory
         | io::ErrorKind::InvalidFilename
-        | io::ErrorKind::InvalidInput => ApiError::new(
-            StatusCode::NOT_FOUND,
-            "file_not_found",
-            "There is no such file.",
-        ),
+        | io::ErrorKind::InvalidInput => not_found(),
         _ => ApiError::unexpected(error),
     })
+}
+
+fn not_found() -> ApiError {
+    ApiError::new(
+        StatusCode::NOT_FOUND,
+        "file_not_found",
+        "There is no such file.",
+    )
 }

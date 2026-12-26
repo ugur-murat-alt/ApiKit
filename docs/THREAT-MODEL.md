@@ -291,7 +291,7 @@ the proxy in front has to limit that.
 
 An answer nobody reads is bounded: `LifecycleConfig::stall_timeout` closes a
 connection whose client takes nothing of what waits for it. A client that takes
-about 1 KiB a second keeps its place, on purpose; `max_connections` and
+a little at a time keeps its place, on purpose; `max_connections` and
 `max_file_transfers` bound how many can.
 
 Files (feature `files`):
@@ -310,6 +310,7 @@ Files (feature `files`):
   (`nosniff`), but which type is safe is the application's decision.
 - *Exhaustion*: transfers have a bounded number and a bounded queue; a read that
   hangs in the kernel keeps its place, so that it cannot take ever more threads.
+  Opening files and reading small ones share 128 threads for the same reason.
 - *Names in logs*: failures are logged without a path. The `ETag` tells size and
   times of a file; set one yourself where these are secret.
 
