@@ -130,6 +130,9 @@ pub(crate) fn refused(error: &ApiError, started: Instant) -> Result<ResponseData
     if let Some(data) = error.data() {
         body["data"] = data.clone();
     }
+    if let Some(seconds) = error.retry_after_seconds() {
+        body["retry_after"] = seconds.into();
+    }
     response(error.status().as_u16(), &body, started)
 }
 

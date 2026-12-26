@@ -163,8 +163,8 @@ and may answer `CloseReason::new(code, text)` with 1000 or a code from 3000 to
 4999. `None` keeps the usual one: 1001 when the server shuts down, 1008 for a
 caller or a limit in time, 1013 for a peer that is too slow or a full server,
 1007, 1009 and 1011 for bad messages, large ones and failures. Useful errors to
-rename are `Unauthorized`, `SignInTimeout`, `Expired`, `Backpressure` and
-`Revoked { code, .. }`.
+rename are `Unauthorized`, `Refused { code, retry_after }`, `SignInTimeout`,
+`Expired`, `Backpressure` and `Revoked { code, .. }`.
 
 A slow line is not a dead one. The answer to a ping is behind everything the
 client is sending and behind everything it is still to receive, so:
@@ -279,13 +279,19 @@ state.connections().end_where("account_closed", "Your account was closed.", move
   [first message](OPERATIONS.md#sign-in-with-the-first-message). An authenticator
   that caches must forget its answer first.
 - Once `end_where` has returned nothing more is sent and no call is started.
-  Running calls are cancelled; work given to `Call::finish` goes on. A caller who
-  ends their own connection gets no reply to that call.
+  Running calls are cancelled; work given to `Call::finish` goes on. An operation
+  that ends the connection it was called on uses
+  [`Call::end_connection`](OPERATIONS.md#end-the-callers-own-connection), which
+  lets the reply through first.
 - A WebSocket closes with status 1008 and the code as its reason, the events of a
   live operation end with code and detail, a handler sees
   `ConnectionError::Revoked`. A plain SSE stream just ends: send an event of your
   own first if the client must know why. A browser's `EventSource` then connects
-  again and is refused by the authenticator.
+  again and is refused by the authenticator. Over SSE a client that does not read
+  its response gets nothing new, but keeps its place until it reads or is gone.
+- `connections().list()` gives those that are open, with caller,
+  [address](AUTHENTICATION.md#where-a-caller-comes-from) and a `request_id` by
+  which `end_where` can pick one later.
 - It reaches the connections of this process. Several servers need a message to
   each other, for example through the event bus. Requests over HTTP are verified
   one by one; long downloads and gRPC streams are not covered.

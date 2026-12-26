@@ -2,8 +2,8 @@
 #![cfg(all(feature = "operations", feature = "websocket"))]
 use apikit_rs::{
     auth::{
-        AuthenticationError, AuthenticationMethod, IssuerId, Permission, PrincipalContext,
-        PrincipalId, SubjectId,
+        AuthenticationError, AuthenticationMethod, AuthenticationRefusal, IssuerId, Permission,
+        PrincipalContext, PrincipalId, SubjectId, VerifiedAuthentication,
     },
     axum::{
         body::{to_bytes, Body},
@@ -1518,6 +1518,215 @@ async fn the_application_decides_which_origins_connect_and_how_it_closes() {
     client.ask("open", json!({"user": "ada"})).await;
     client.call(2, "leave", json!(null)).await;
     assert_eq!(client.close_reason().await, own(4403, "left"));
+    server.stop().await.unwrap();
+}
+
+/// Knows reasons other than a wrong credential, in either way to implement it.
+struct Guarded {
+    combined: bool,
+}
+
+fn guard(headers: &HeaderMap) -> Result<(), AuthenticationError> {
+    match headers.get("x-user").and_then(|user| user.to_str().ok()) {
+        Some("hasty") => Err(AuthenticationError::too_many_attempts(ms(1500))),
+        Some("locked") => {
+            Err(AuthenticationRefusal::new("account_locked", "Ask your administrator.").into())
+        }
+        Some("stranger") => Err(AuthenticationError::InvalidCredentials),
+        _ => Ok(()),
+    }
+}
+
+#[async_trait::async_trait]
+impl Authenticator for Guarded {
+    fn security_scheme(&self) -> SecurityScheme {
+        Header.security_scheme()
+    }
+    fn provides_request_context(&self) -> bool {
+        self.combined
+    }
+    async fn authenticate(
+        &self,
+        headers: &HeaderMap,
+        context: &OperationContext,
+    ) -> Result<PrincipalContext, AuthenticationError> {
+        guard(headers)?;
+        Header.authenticate(headers, context).await
+    }
+    async fn authenticate_request(
+        &self,
+        headers: &HeaderMap,
+        _: Option<&str>,
+        context: &OperationContext,
+    ) -> ApiResult<VerifiedAuthentication> {
+        guard(headers)?;
+        let principal = Header.authenticate(headers, context).await?;
+        Ok(VerifiedAuthentication::new(principal))
+    }
+}
+
+/// The same through the trait's own `authenticate`.
+struct Combined;
+
+#[async_trait::async_trait]
+impl Authenticator for Combined {
+    fn security_scheme(&self) -> SecurityScheme {
+        Header.security_scheme()
+    }
+    fn provides_request_context(&self) -> bool {
+        true
+    }
+    async fn authenticate_request(
+        &self,
+        headers: &HeaderMap,
+        csrf: Option<&str>,
+        context: &OperationContext,
+    ) -> ApiResult<VerifiedAuthentication> {
+        Guarded { combined: true }
+            .authenticate_request(headers, csrf, context)
+            .await
+    }
+}
+
+fn guarded(api: Api, combined: bool) -> Api {
+    if combined {
+        api.authenticator(Combined)
+    } else {
+        api.authenticator(Guarded { combined })
+    }
+}
+
+#[tokio::test]
+async fn a_caller_learns_why_and_for_how_long_it_is_turned_away() {
+    const MANY: &str = "Too many attempts to sign in. Try again later.";
+    let cases = [
+        ("hasty", 429, "too_many_attempts", MANY, Some(2)),
+        (
+            "locked",
+            403,
+            "account_locked",
+            "Ask your administrator.",
+            None,
+        ),
+        (
+            "stranger",
+            401,
+            "authentication_required",
+            "Valid authentication credentials are required.",
+            None,
+        ),
+    ];
+    for combined in [false, true] {
+        for own_codes in [false, true] {
+            let seen = Arc::<Mutex<Vec<ConnectionError>>>::default();
+            let log = seen.clone();
+            let policy = ConnectionPolicy {
+                close_rule: Some(CloseRule::new(move |error| {
+                    log.lock().unwrap().push(error);
+                    match error {
+                        ConnectionError::Refused {
+                            retry_after: Some(_),
+                            ..
+                        } if own_codes => CloseReason::new(4429, "slow down"),
+                        _ => None,
+                    }
+                })),
+                ..ConnectionPolicy::default()
+            };
+            let api = Api::new("refusals")
+                .operations(Operations::new().add(
+                    Operation::new("open", Access::Authenticated),
+                    |_: Call, _: Open| async { Ok("in") },
+                ))
+                .operation_socket(
+                    endpoint(Access::Public),
+                    OperationSocket::new(policy)
+                        .sign_in(SignIn::new("open", |open: Open| open.user).or_headers()),
+                );
+            let server = Server::start(guarded(api, combined)).await;
+            for (user, status, code, detail, wait) in cases {
+                // With the first message.
+                let mut client = server.connect().await;
+                client.call(1, "open", json!({"user": user})).await;
+                let mut error = json!({"status": status, "code": code, "detail": detail});
+                if let Some(seconds) = wait {
+                    error["retry_after"] = json!(seconds);
+                }
+                assert_eq!(client.next().await, json!({"id": 1, "error": error}));
+                let expected = match user {
+                    "hasty" if own_codes => (CloseCode::from(4429), "slow down"),
+                    "hasty" => (CloseCode::Again, "too_many_attempts"),
+                    "locked" => (CloseCode::Policy, "account_locked"),
+                    _ => (CloseCode::Policy, "realtime_unauthorized"),
+                };
+                let expected = Some((expected.0, expected.1.to_owned()));
+                assert_eq!(client.close_reason().await, expected, "{user}");
+                // With the handshake.
+                assert_eq!(server.connect_as(Some(user)).await.err(), Some(status));
+            }
+            assert_eq!(
+                *seen.lock().unwrap(),
+                [
+                    ConnectionError::Refused {
+                        code: "too_many_attempts",
+                        retry_after: Some(ms(1500)),
+                    },
+                    ConnectionError::Refused {
+                        code: "account_locked",
+                        retry_after: None,
+                    },
+                    ConnectionError::Unauthorized,
+                ]
+            );
+            server.stop().await.unwrap();
+        }
+        // An ordinary request.
+        let api = Api::new("refusals").route(
+            Endpoint::new(HttpMethod::Get, "/private", Access::Authenticated, 200),
+            || async { "in" },
+        );
+        let running = guarded(api, combined).build().await.unwrap();
+        for (user, status, code, detail, wait) in cases {
+            let request = Request::get("/private")
+                .header("x-user", user)
+                .body(Body::empty())
+                .unwrap();
+            let response = running.router().oneshot(request).await.unwrap();
+            assert_eq!(response.status().as_u16(), status);
+            let header = |name| {
+                let value = response.headers().get(name)?;
+                Some(value.to_str().unwrap().to_owned())
+            };
+            assert_eq!(
+                header("retry-after"),
+                wait.map(|seconds| seconds.to_string())
+            );
+            assert_eq!(header("cache-control"), wait.map(|_| "no-store".into()));
+            assert_eq!(header("www-authenticate").is_some(), status == 401);
+            let body = to_bytes(response.into_body(), 4096).await.unwrap();
+            let body: Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(
+                (&body["code"], &body["detail"]),
+                (&json!(code), &json!(detail))
+            );
+        }
+        running.shutdown().await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn any_error_may_name_a_time_to_wait() {
+    let operations = Operations::new().add(public("busy"), |_: Call, wait: Value| async move {
+        let error = ApiError::new(StatusCode::CONFLICT, "busy", "In use.");
+        Err::<(), _>(error.with_retry_after(ms(wait.as_u64().unwrap())))
+    });
+    let server = Server::public(operations, socket()).await;
+    let mut client = server.connect().await;
+    for (wait, seconds) in [(0, 1), (1000, 1), (1001, 2)] {
+        let reply = client.ask("busy", json!(wait)).await;
+        assert_eq!(reply["error"]["retry_after"], seconds, "{reply}");
+    }
+    drop(client);
     server.stop().await.unwrap();
 }
 

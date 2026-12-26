@@ -7,7 +7,7 @@ use crate::{buffer::Buffer, ApiError, AppError, PrincipalContext, TenantId, Trac
 use apikit_core::{
     identity::{AuthorizationPolicy, ResourceContext},
     metrics::{Metrics, OperationKind, OperationMetrics, OperationObservation, OperationOutcome},
-    OperationContext,
+    ClientInfo, OperationContext,
 };
 use axum::http::{header, HeaderMap, StatusCode, Uri};
 use serde::Serialize;
@@ -290,7 +290,15 @@ pub enum ConnectionError {
     /// The caller did not say who they are in time.
     #[error("no credential arrived in time")]
     SignInTimeout,
-    /// By [`Connections::end_where`].
+    /// The authenticator turned the caller away for a reason of its own, see
+    /// [`AuthenticationRefusal`](crate::auth::AuthenticationRefusal). A wrong
+    /// credential is `Unauthorized`.
+    #[error("sign-in refused by the application")]
+    Refused {
+        code: &'static str,
+        retry_after: Option<Duration>,
+    },
+    /// By [`Connections::end_where`] or `Call::end_connection`.
     #[error("connection ended by the application")]
     Revoked {
         code: &'static str,
@@ -316,7 +324,7 @@ impl ConnectionError {
             Self::Application => "realtime_application",
             Self::InvalidBudget => "realtime_invalid_budget",
             Self::SignInTimeout => "realtime_sign_in_timeout",
-            Self::Revoked { code, .. } => code,
+            Self::Refused { code, .. } | Self::Revoked { code, .. } => code,
         }
     }
 
@@ -327,7 +335,7 @@ impl ConnectionError {
             Self::Expired | Self::IdleTimeout | Self::HeartbeatTimeout | Self::SignInTimeout => {
                 OperationOutcome::Deadline
             }
-            Self::Capacity | Self::Backpressure | Self::Revoked { .. } => {
+            Self::Capacity | Self::Backpressure | Self::Refused { .. } | Self::Revoked { .. } => {
                 OperationOutcome::Rejected
             }
             Self::MessageTooLarge | Self::InvalidMessage | Self::Unauthorized | Self::Protocol => {
@@ -356,6 +364,12 @@ struct Terminal {
     error: Mutex<Option<ConnectionError>>,
     /// Cheap enough to ask before every message.
     ended: AtomicBool,
+    /// A call asked for the end; it comes once its reply has left.
+    #[cfg(any(all(feature = "websocket", feature = "operations"), feature = "live"))]
+    leaving: OnceLock<ConnectionError>,
+    /// Whoever has to know of it at once.
+    #[cfg(all(feature = "websocket", feature = "operations"))]
+    asked: futures_util::task::AtomicWaker,
 }
 
 /// Verified identity and correlation, fixed for one connection.
@@ -371,6 +385,7 @@ pub struct ConnectionContext {
     pub(crate) cancellation: CancellationToken,
     terminal: Arc<Terminal>,
     last_event_id: Option<Arc<str>>,
+    pub(crate) client: Option<Arc<ClientInfo>>,
 }
 
 impl ConnectionContext {
@@ -390,6 +405,12 @@ impl ConnectionContext {
         &self.trace
     }
 
+    /// Where it comes from, when [`Api::client_info`](crate::Api::client_info)
+    /// asks for it.
+    pub fn client(&self) -> Option<&ClientInfo> {
+        self.client.as_deref()
+    }
+
     /// Untrusted reconnect cursor; the application owns validation and replay.
     pub fn last_event_id(&self) -> Option<&str> {
         self.last_event_id.as_deref()
@@ -403,6 +424,33 @@ impl ConnectionContext {
     /// Nothing may be sent or started any more.
     pub(crate) fn is_ended(&self) -> bool {
         self.terminal.ended.load(Ordering::Acquire)
+    }
+
+    /// No further call may start. The first reason stays; whether it is this one.
+    #[cfg(any(all(feature = "websocket", feature = "operations"), feature = "live"))]
+    pub(crate) fn leave(&self, reason: ConnectionError) -> bool {
+        let first = self.terminal.leaving.set(reason).is_ok();
+        #[cfg(all(feature = "websocket", feature = "operations"))]
+        self.terminal.asked.wake();
+        first
+    }
+
+    /// Whether a call asked for the end; if not, the task is woken when one does.
+    #[cfg(all(feature = "websocket", feature = "operations"))]
+    pub(crate) fn poll_leaving(&self, cx: &std::task::Context<'_>) -> bool {
+        self.terminal.asked.register(cx.waker());
+        self.leaving().is_some()
+    }
+
+    /// A call that goes on would keep the memory of the finished task.
+    #[cfg(all(feature = "websocket", feature = "operations"))]
+    pub(crate) fn forget_task(&self) {
+        drop(self.terminal.asked.take());
+    }
+
+    #[cfg(any(all(feature = "websocket", feature = "operations"), feature = "live"))]
+    pub(crate) fn leaving(&self) -> Option<ConnectionError> {
+        self.terminal.leaving.get().copied()
     }
 
     pub(crate) fn cancellation_error(&self) -> ConnectionError {
@@ -459,7 +507,8 @@ impl ConnectionContext {
             self.deadline.min(Instant::now() + timeout),
             self.cancellation.child_token(),
         )
-        .with_trace_context(self.trace.clone()))
+        .with_trace_context(self.trace.clone())
+        .with_client(self.client.clone()))
     }
 
     pub fn authorize(
@@ -588,9 +637,8 @@ impl ConnectionRuntime {
         headers: &HeaderMap,
         principal: Option<PrincipalContext>,
         ticket: Option<&Ticket>,
-        trace: TraceContext,
+        handshake: &OperationContext,
         request_id: String,
-        handshake_deadline: Instant,
     ) -> Result<ConnectionAdmission, ApiError> {
         if headers.get_all(header::ORIGIN).iter().count() > 1
             || headers.get(header::ORIGIN).is_some_and(|value| {
@@ -659,7 +707,10 @@ impl ConnectionRuntime {
         let deadline = Instant::now() + remaining.map_or(lifetime, |it| it.min(lifetime));
         let context = ConnectionContext {
             principal,
-            trace,
+            trace: handshake
+                .trace_context()
+                .cloned()
+                .unwrap_or_else(TraceContext::new_root),
             request_id: request_id.into(),
             deadline,
             cancellation: if self.drains_itself {
@@ -669,6 +720,7 @@ impl ConnectionRuntime {
             },
             terminal: Arc::default(),
             last_event_id,
+            client: handshake.client().cloned(),
         };
         if context.check().is_err() {
             if let Some(observation) = observation {
@@ -705,7 +757,7 @@ impl ConnectionRuntime {
             metrics: self.metrics.clone(),
             route: self.route.clone(),
             accepted: CancellationToken::new(),
-            handshake_deadline,
+            handshake_deadline: handshake.deadline(),
         };
         if !self.signs_in || admission.context.principal().is_some() {
             if let Err(error) = admission.open(&self.capacity.connections, ticket) {
@@ -1281,9 +1333,11 @@ mod tests {
                 &HeaderMap::new(),
                 None,
                 None,
-                TraceContext::new_root(),
+                &OperationContext::new(
+                    Instant::now() + Duration::from_millis(10),
+                    CancellationToken::new(),
+                ),
                 "accepted".into(),
-                Instant::now() + Duration::from_millis(10),
             )
             .unwrap();
         Connected::new(&admission).commit();
@@ -1297,9 +1351,11 @@ mod tests {
                 &HeaderMap::new(),
                 None,
                 None,
-                TraceContext::new_root(),
+                &OperationContext::new(
+                    Instant::now() + Duration::from_millis(10),
+                    CancellationToken::new(),
+                ),
                 "pending".into(),
-                Instant::now() + Duration::from_millis(10),
             )
             .unwrap();
         tokio::time::advance(Duration::from_millis(20)).await;
@@ -1339,9 +1395,11 @@ mod tests {
                 &HeaderMap::new(),
                 None,
                 None,
-                TraceContext::new_root(),
+                &OperationContext::new(
+                    Instant::now() + Duration::from_secs(1),
+                    CancellationToken::new(),
+                ),
                 "test".into(),
-                Instant::now() + Duration::from_secs(1),
             )
             .unwrap();
         let (queue, receiver) = mpsc::channel(1);

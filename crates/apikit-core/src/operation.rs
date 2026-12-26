@@ -1,8 +1,9 @@
-use crate::trace_context::TraceContext;
+use crate::{trace_context::TraceContext, ClientInfo};
 use pin_project_lite::pin_project;
 use std::{
     future::Future,
     pin::Pin,
+    sync::Arc,
     task::{Context, Poll},
 };
 use tokio::time::{Instant, Sleep};
@@ -10,11 +11,25 @@ use tokio_util::sync::{CancellationToken, WaitForCancellationFuture};
 
 /// A caller-owned absolute deadline and cooperative cancellation signal.
 /// No new task or renewed timeout is created when a child operation starts.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct OperationContext {
     deadline: Instant,
     cancellation: CancellationToken,
     trace: Option<TraceContext>,
+    client: Option<Arc<ClientInfo>>,
+}
+
+// Addresses do not get into a log only because a context is printed.
+impl std::fmt::Debug for OperationContext {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("OperationContext")
+            .field("deadline", &self.deadline)
+            .field("cancellation", &self.cancellation)
+            .field("trace", &self.trace)
+            .field("has_client", &self.client.is_some())
+            .finish()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -31,7 +46,20 @@ impl OperationContext {
             deadline,
             cancellation,
             trace: None,
+            client: None,
         }
+    }
+
+    /// Say who asked for the work, as far as the network tells.
+    pub fn with_client(mut self, client: Option<Arc<ClientInfo>>) -> Self {
+        self.client = client;
+        self
+    }
+
+    /// Where the request or connection came from. `None` when the application
+    /// did not ask for it or the work was not started from the network.
+    pub fn client(&self) -> Option<&Arc<ClientInfo>> {
+        self.client.as_ref()
     }
 
     /// Attach validated correlation metadata to the same operation budget.
@@ -54,6 +82,7 @@ impl OperationContext {
             deadline: self.deadline.min(deadline),
             cancellation: self.cancellation.child_token(),
             trace: self.trace.clone(),
+            client: self.client.clone(),
         }
     }
 

@@ -76,6 +76,83 @@ AuthorizationPolicy::authenticated()
 
 Supplying any ResourceContext always compares its tenant with the principal tenant, including Some/None mismatch. Owner checks compare the full issuer/subject identity. `.same_tenant()`, `.owner_only()` and `.resource_kind(...)` require a resource; missing metadata denies. These policies cannot be registered directly on a route because routing cannot prove object ownership; `Api::check` rejects that misuse. Applications own fetching the correct record and applying this check before exposing or changing it.
 
+## Where a caller comes from
+
+To limit attempts to sign in, to show users their devices or to write a log, ask
+for the address of callers. It is off unless asked for.
+
+```rust,ignore
+Api::new("chat").client_info(TrustedProxies::new(["10.0.0.0/8", "::1"])?) // or ::none()
+```
+
+`OperationContext::client()` then tells it, the same for a request over HTTP, a
+connection with the credential in the handshake and one that
+[signs in with its first message](OPERATIONS.md#sign-in-with-the-first-message).
+An authenticator has that context, a handler takes it with `FromScope`, an
+operation with `call.context()`, and `ConnectionContext::client()` has it for as
+long as a connection is open.
+
+| | |
+|-|-|
+| `peer()` | the other end of the socket: the client, or the proxy next to this server |
+| `address()` | `Direct(ip)`: no sign of a proxy. `Forwarded(ip)`: a trusted proxy named it. `Unknown`: a proxy passed it on and nobody who is trusted said for whom |
+| `address().network()` | the same as the key for a limit; of IPv6 the first 64 bits, because one customer has all addresses below them |
+| `user_agent()` | what the program calls itself; only to show |
+
+- `X-Forwarded-For` is read from the right, only when the socket belongs to a
+  trusted proxy, and only up to the first address that is not one. A header of
+  anybody else changes nothing. The proxy has to append to or set the header. No
+  other header names an address.
+- A request from a loopback address with any forwarding header is `Unknown` unless
+  that address is trusted: a tunnel on this machine must not make the internet
+  look local.
+- A proxy that leaves no trace cannot be recognized. nginx is one until
+  `proxy_set_header X-Forwarded-For` is set, and so is `ssh -R`. Where one runs,
+  name its address as trusted: whatever comes from there without a header is then
+  `Unknown`. **Never grant anything for an address**, not even for loopback.
+- A server that serves `running.router()` itself passes the address on with
+  `router.into_make_service_with_connect_info::<SocketAddr>()`, or inserts
+  `axum::extract::ConnectInfo<SocketAddr>` into each request. Without that
+  `client()` is `None` and a warning is logged once. So it is in tests in process.
+- Traffic policies (`TRAFFIC.md`) keep ignoring addresses.
+
+## Turn a caller away with a reason
+
+Wrong credentials, a missing one and a failing provider have fixed answers that
+tell nothing. When there is something the client should know, the authenticator
+says it:
+
+```rust,ignore
+let from = context.client().map_or(ClientAddress::Unknown, |it| it.address().network());
+if let Some(left) = self.blocked(from) {
+    return Err(AuthenticationError::too_many_attempts(left));
+}
+let user = self.verify(headers).await?;
+if user.locked {
+    return Err(AuthenticationRefusal::new("account_locked", "Ask your administrator.").into());
+}
+```
+
+| | HTTP and handshake | First message | Close code |
+|-|-|-|-|
+| with a time | 429, `Retry-After` | the same error with `retry_after` | 1013 |
+| without | 403 | the same error | 1008 |
+| wrong credential | 401 | the same error | 1008 |
+
+Times are whole seconds, rounded up. A
+[`close_rule`](REALTIME.md#connectionpolicy) sees `ConnectionError::Refused { code,
+retry_after }` and can tell it from `Unauthorized`. The code of the reason is also
+the text of the close, past `Operations::present_errors`.
+
+Code and detail are `&'static str`, so nothing about a caller can get into them.
+Which one is chosen can still tell something: a reason only existing accounts can
+have says that the account exists. Give it after the credential was verified, and
+before that only what depends on the address. The attempts are the application's
+to count; [examples/chat](../examples/chat/src/lib.rs) does. Over gRPC only the
+status arrives (`RESOURCE_EXHAUSTED` or `PERMISSION_DENIED`).
+
+Any other error can carry a time as well: `ApiError::with_retry_after`.
+
 ## Existing Authorizer compatibility
 
 The required method remains `async fn authorize(&self, headers: &HeaderMap, access: &Access) -> ApiResult<()>`. Existing implementations compile unchanged. When an Authenticator exists, the new default `authorize_principal` hook runs after verification and built-in requirements; by default it delegates to `authorize`. Override it for additional context-aware checks. The hook can only restrict access already granted by the verified path. With only a legacy Authorizer, its previous decisions remain authoritative and no PrincipalContext is created.

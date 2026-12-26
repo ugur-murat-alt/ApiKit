@@ -162,6 +162,18 @@ limit. It exists for proxies and for moving from another server step by step.
   `LifecycleConfig::drain_timeout`, then closes with status 1001.
 - The credential of the handshake holds for the connection's life or until it
   expires. Revoking it earlier needs the application to cancel the connection.
+- A function can end the connection it was called on after its reply
+  (`Call::end_connection`). `end_where` stops sending as it returns, which is
+  right when access is taken from somebody else and loses the reply when a caller
+  signs out. The wish belongs to the call and not to its return type, so that
+  an error or a missed deadline can not lose it. From the wish on no call starts;
+  the last look is after a lane's turn, or a write sent behind the sign-out would
+  still run. Reply and close share one deadline, fixed when the call has
+  finished: every other one of a connection moves with what the client does. What
+  the client still sends is read and thrown away. It must not wait for memory, and
+  a socket dropped with unread input is reset, which destroys a reply on its way.
+  Without `max_in_flight` at most 512 KiB are believed to be ahead of the reply; a
+  proxy that holds more for a very slow client makes the deadline too short.
 - A function can subscribe its connection to a stream. The reply arrives before
   the first event ([ADR 0038](0038-live-streams.md)).
 

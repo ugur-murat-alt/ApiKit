@@ -1,13 +1,13 @@
 //! What members of a chat may expect, over real WebSockets.
-use apikit::core::CancellationToken;
-use apikit_chat::{application, MEMBERS};
+use apikit::{core::CancellationToken, TrustedProxies};
+use apikit_chat::{application, MAX_WRONG_KEYS, MEMBERS};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use std::{net::SocketAddr, time::Duration};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_tungstenite::{
     client_async,
-    tungstenite::{client::IntoClientRequest, Message},
+    tungstenite::{client::IntoClientRequest, Error, Message},
     WebSocketStream,
 };
 
@@ -33,7 +33,9 @@ impl Server {
         for (name, variable) in MEMBERS {
             std::env::set_var(variable, key(name));
         }
-        let running = application().build().await.unwrap();
+        // The tests stand where the proxy would be.
+        let proxies = TrustedProxies::new(["127.0.0.1"]).unwrap();
+        let running = application(proxies).build().await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let stop = CancellationToken::new();
@@ -46,13 +48,21 @@ impl Server {
     }
 
     async fn connect(&self, headers: &[(&'static str, String)]) -> Member {
+        self.handshake(headers).await.unwrap()
+    }
+
+    async fn handshake(&self, headers: &[(&'static str, String)]) -> Result<Member, u16> {
         let url = format!("ws://{}/chat", self.address);
         let mut request = url.into_client_request().unwrap();
         for (name, value) in headers {
             request.headers_mut().insert(*name, value.parse().unwrap());
         }
         let stream = TcpStream::connect(self.address).await.unwrap();
-        Member(within(client_async(request, stream)).await.unwrap().0)
+        match within(client_async(request, stream)).await {
+            Ok((socket, _)) => Ok(Member(socket)),
+            Err(Error::Http(response)) => Err(response.status().as_u16()),
+            Err(error) => panic!("{error}"),
+        }
     }
 
     async fn member(&self, name: &str) -> Member {
@@ -149,6 +159,111 @@ async fn everybody_hears_one_order_and_the_speaker_before_the_answer() {
     }
     assert_eq!(heard[0], heard[1]);
     drop((ada, bob));
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn whoever_guesses_keys_has_to_wait_and_nobody_else() {
+    let server = Server::start().await;
+    // The guesser invents other addresses; the proxy appends the real one.
+    let from = |invented: u32, address: &str| {
+        let chain = format!("198.51.100.{invented}, {address}");
+        ("x-forwarded-for", chain)
+    };
+    for attempt in 0..MAX_WRONG_KEYS {
+        let mut guesser = server.connect(&[from(attempt, "203.0.113.9")]).await;
+        guesser
+            .call(1, "session.open", json!({"key": key("nobody")}))
+            .await;
+        let refused = guesser.next().await;
+        assert_eq!(refused["error"]["code"], "authentication_required");
+        assert_eq!(guesser.closed().await, (4001, "sign in again".into()));
+    }
+    // Now not even the right key is looked at, whichever way it comes.
+    let mut guesser = server.connect(&[from(99, "203.0.113.9")]).await;
+    guesser
+        .call(1, "session.open", json!({"key": key("ada")}))
+        .await;
+    let refused = guesser.next().await;
+    assert_eq!(refused["error"]["code"], "too_many_attempts");
+    let wait = refused["error"]["retry_after"].as_u64().unwrap();
+    assert!((1..=60).contains(&wait), "{wait}");
+    assert_eq!(guesser.closed().await, (4029, "too many attempts".into()));
+    let with_key = [from(98, "203.0.113.9"), ("x-api-key", key("ada"))];
+    assert_eq!(server.handshake(&with_key).await.err(), Some(429));
+    // Ada is somewhere else, and signs in as often as she likes.
+    let ada = [from(1, "203.0.113.10"), ("x-api-key", key("ada"))];
+    for _ in 0..2 * MAX_WRONG_KEYS {
+        assert!(server.handshake(&ada).await.is_ok());
+    }
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn a_member_sees_their_own_devices() {
+    let server = Server::start().await;
+    let device = |name: &str, address: &str, program: &str| {
+        [
+            ("x-api-key", key(name)),
+            ("x-forwarded-for", address.to_owned()),
+            ("user-agent", program.to_owned()),
+        ]
+    };
+    let mut phone = server
+        .connect(&device("ada", "203.0.113.9", "phone/2"))
+        .await;
+    let _bob = server
+        .connect(&device("bob", "203.0.113.9", "phone/2"))
+        .await;
+    let _desk = server
+        .connect(&device("ada", "2001:db8::7", "desk/1"))
+        .await;
+    let mut devices = phone.ask("devices.list", json!(null)).await;
+    let devices = devices.as_array_mut().unwrap();
+    devices.sort_by_key(|it| it["program"].to_string());
+    let shown: Vec<_> = devices
+        .iter()
+        .map(|it| json!([it["program"], it["address"], it["this"]]))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            json!(["desk/1", "2001:db8::7", false]),
+            json!(["phone/2", "203.0.113.9", true])
+        ]
+    );
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn a_member_disconnects_a_device_and_then_this_one() {
+    let server = Server::start().await;
+    let mut phone = server.member("ada").await;
+    let mut desk = server.member("ada").await;
+    let mut bob = server.member("bob").await;
+    let mut this = Vec::new();
+    for member in [&mut phone, &mut desk, &mut bob] {
+        let devices = member.ask("devices.list", json!(null)).await;
+        let mut devices = devices.as_array().unwrap().iter();
+        this.push(devices.find(|it| it["this"] == true).unwrap()["id"].clone());
+    }
+    // Those of others are none of ours.
+    phone
+        .call(1, "devices.disconnect", json!({"id": this[2]}))
+        .await;
+    assert_eq!(phone.next().await["error"]["code"], "unknown_device");
+    phone
+        .call(2, "devices.disconnect", json!({"id": this[1]}))
+        .await;
+    assert_eq!(phone.next().await, json!({"id": 2, "result": null}));
+    assert_eq!(desk.closed().await, (4003, "disconnected".into()));
+    // The answer comes before the end.
+    phone
+        .call(3, "devices.disconnect", json!({"id": this[0]}))
+        .await;
+    assert_eq!(phone.next().await, json!({"id": 3, "result": null}));
+    assert_eq!(phone.closed().await, (4003, "disconnected".into()));
+    assert!(bob.ask("devices.list", json!(null)).await.is_array());
     server.stop().await;
 }
 

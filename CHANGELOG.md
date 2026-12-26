@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- `Call::end_connection(code, detail)`: an operation ends the connection it was
+  called on after its reply, for a sign-out or a removed device. No further call
+  starts from then on (`connection_ending`), and a client that does not take the
+  reply is closed in bounded time. `end_where` remains for all other connections.
+- `Api::client_info(TrustedProxies)`: the address of a caller and the name of its
+  program for authenticators, handlers, operations and open connections, the same
+  on every way in. `X-Forwarded-For` counts only from proxies the application
+  names. Off unless asked for. `Connections::list` gives the open connections.
+- An authenticator can say why and for how long it turns a caller away
+  (`AuthenticationRefusal`, `AuthenticationError::too_many_attempts`): 429 with
+  `Retry-After` or 403 over HTTP, the same error with `retry_after` on a socket,
+  `ConnectionError::Refused` for a `close_rule`. `ApiError::with_retry_after` does
+  it for any error; the TypeScript client has `retryAfter`. **Changed:**
+  `AuthenticationError` has the variant `Refused` and is `#[non_exhaustive]`.
 - Fixed: a WebSocket on a slow line was closed for a missing pong while it was
   sending many small messages or still receiving data the ping was behind.
   Whatever arrives now proves the client alive, and an answer has the time the

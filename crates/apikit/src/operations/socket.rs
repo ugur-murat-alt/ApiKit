@@ -409,6 +409,8 @@ struct Finished {
     // `None`: not even an error could be written in the envelope.
     reply: Option<Written>,
     follow: Option<Subscribed>,
+    /// The connection has to end after it.
+    ends: bool,
 }
 
 struct LongReply {
@@ -461,7 +463,7 @@ async fn run(
             Err(error) => {
                 context.fail(error);
                 let gone = error == ConnectionError::Closed;
-                close_socket(&mut wire, Some(error), None, gone, &socket.policy).await;
+                close_socket(&mut wire, Some(error), None, gone, &socket.policy, None).await;
                 return Err(error);
             }
         }
@@ -499,7 +501,7 @@ async fn run(
         running: HashMap::new(),
         lanes: HashMap::new(),
         refusals: VecDeque::new(),
-        ready: None,
+        ready: VecDeque::new(),
         long: VecDeque::new(),
         subscriptions,
         relay: socket.relay.as_ref().and_then(|route| {
@@ -509,6 +511,8 @@ async fn run(
         relayed_long: None,
         greeting: None,
         farewell: None,
+        leaving: None,
+        answer_due: None,
         shares: Shares::default(),
         peer_closed: false,
         unflushed: false,
@@ -556,6 +560,17 @@ async fn run(
             result = std::future::poll_fn(|cx| driver.poll(cx, timer.as_mut())) => result,
         }
     };
+    // A call asked for this end. Whatever else came in between, such as a client
+    // that does not take the reply, does not change what the end means.
+    let result = result.map_err(|error| match context.leaving() {
+        Some(reason) if !matches!(error, ConnectionError::Revoked { .. }) => reason,
+        _ => error,
+    });
+    // The last reply may still be on its way, and is lost when the socket is
+    // dropped too soon. Whoever did not even take it from here gets no such time.
+    let until = driver.leaving.filter(|_| driver.has_said_all());
+    let task = driver.task.clone();
+    context.forget_task();
     // From here on every call sees its cancellation, before the peer is
     // awaited. Joining them keeps the connection's lease until none is left.
     match result {
@@ -584,16 +599,25 @@ async fn run(
     }
     // Nothing follows any more, so its feeds need not wait for the close.
     drop((long, ready, subscriptions, running));
-    tokio::join!(
-        close_socket(
-            &mut wire,
-            result.as_ref().err().copied(),
-            farewell,
-            peer_closed,
-            &socket.policy,
-        ),
-        async { while calls.join_next().await.is_some() {} },
+    let close = close_socket(
+        &mut wire,
+        result.as_ref().err().copied(),
+        farewell,
+        peer_closed,
+        &socket.policy,
+        until,
     );
+    let close = async {
+        tokio::select! {
+            _ = close => {}
+            // A shutdown waits no longer for this client than for any other.
+            _ = async {
+                task.cancelled().await;
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            } => {}
+        }
+    };
+    tokio::join!(close, async { while calls.join_next().await.is_some() {} });
     result
 }
 
@@ -668,8 +692,8 @@ struct Driver {
     /// One lock for each name of `Operation::in_order` used here.
     lanes: HashMap<Arc<str>, Arc<Mutex<()>>>,
     refusals: VecDeque<Written>,
-    /// The next short reply.
-    ready: Option<Finished>,
+    /// Short replies: the next one, or all up to the last.
+    ready: VecDeque<Finished>,
     long: VecDeque<LongReply>,
     subscriptions: Subscriptions,
     relay: Option<Relaying>,
@@ -679,6 +703,12 @@ struct Driver {
     greeting: Option<Arc<str>>,
     /// The relay ends the connection.
     farewell: Option<CloseReason>,
+    /// A call that asked for the end has finished. Its reply is the last, and
+    /// this is when the connection ends without the client having taken it.
+    leaving: Option<Instant>,
+    /// When such a call of the relay is answered, and the connection has to have
+    /// the answer.
+    answer_due: Option<Instant>,
     shares: Shares,
     peer_closed: bool,
     unflushed: bool,
@@ -744,6 +774,14 @@ impl Driver {
                     break;
                 }
             }
+            // No call of this message will start, but the last reply may wait for
+            // memory behind it.
+            if self.leaving.is_none()
+                && self.wire.is_waiting()
+                && self.admission.context.poll_leaving(cx)
+            {
+                self.wire.ignore_messages();
+            }
             // One write to the network costs more than several short calls. Let
             // tasks that are ready run once, then send what they finished.
             if self.unflushed && !self.waited && self.blocked.is_none() && !self.calls.is_empty() {
@@ -760,6 +798,9 @@ impl Driver {
             }
             if self.farewell.is_some() && !self.unflushed {
                 return Poll::Ready(Err(ConnectionError::Closed));
+            }
+            if self.leaving.is_some() && self.has_said_all() {
+                return Poll::Ready(Err(self.leaving_reason()));
             }
             if self.ending != Ending::Open && self.is_settled() {
                 return Poll::Ready(Err(match self.opening {
@@ -791,7 +832,7 @@ impl Driver {
             }
             let ended =
                 self.subscribed(|subscriptions, envelope| subscriptions.shut_down(&**envelope))?;
-            self.refusals.extend(ended.into_iter().map(Written::small));
+            self.say(ended.into_iter().map(Written::small));
             if let Some(relay) = self.relay.as_mut().filter(|_| first) {
                 relay.draining()?;
             }
@@ -869,7 +910,95 @@ impl Driver {
         running.cancellation.cancel();
         let error = self.shared.runtime.present(error);
         let name = running.relayed.as_ref().map_or("", |call| call.name());
-        self.refuse(id, name, &error)
+        let ends = running
+            .relayed
+            .as_ref()
+            .is_some_and(|it| it.ends_connection());
+        if !ends || self.leaving.is_some() {
+            return self.refuse(id, name, &error);
+        }
+        // Behind the replies that are ready, as the last one.
+        let reply = self.shared.error(id, name, &error);
+        self.leave(reply.as_ref().map_or(0, |it| it.text.len()));
+        self.ready.push_back(Finished {
+            id: id.into(),
+            failed: true,
+            reply,
+            follow: None,
+            ends,
+        });
+        Ok(())
+    }
+
+    /// Errors and ends of streams. They go first, but not after the last reply.
+    fn say(&mut self, messages: impl IntoIterator<Item = Written>) {
+        if self.leaving.is_none() {
+            self.refusals.extend(messages);
+        }
+    }
+
+    /// A call wants the connection to end after its reply.
+    fn is_asked(&self) -> bool {
+        self.admission.context.leaving().is_some()
+    }
+
+    /// The reply with these bytes is the last one. Long replies that are leaving
+    /// are given up; what is short and ready goes before it.
+    fn leave(&mut self, bytes: usize) {
+        if self.leaving.is_none() {
+            self.long.clear();
+            self.relayed_long = None;
+            self.answer_due = None;
+            // A message that waits for memory would end the connection too soon.
+            self.wire.ignore_messages();
+            let ready = self.ready.iter().filter_map(|it| it.reply.as_ref());
+            let bytes = bytes + ready.map(|it| it.text.len()).sum::<usize>();
+            self.leaving = Some(self.time_to_take(bytes));
+        }
+    }
+
+    /// When a slow client must have taken these bytes and all before them.
+    fn time_to_take(&self, bytes: usize) -> Instant {
+        let policy = &self.admission.policy;
+        // With a window it may take as long as any confirmation, and what is not
+        // confirmed is known.
+        let (ahead, patience) = match &self.window {
+            Some(window) => (
+                window.ahead(),
+                policy.send_timeout.max(policy.heartbeat_timeout),
+            ),
+            None => (self.pong.ahead(), policy.send_timeout),
+        };
+        pace_deadline(Instant::now(), bytes as u64 + ahead, patience)
+    }
+
+    /// An answer that ends the connection may be stuck in the relay, which is
+    /// asked for nothing while the client confirms nothing. A message that is being
+    /// written has a deadline of its own, which knows how far it is.
+    fn watch_answer(&mut self) {
+        let mut relayed = self.running.values().filter_map(|it| it.relayed.as_ref());
+        if self.leaving.is_some()
+            || self.blocked.is_some()
+            || !self.is_asked()
+            || !relayed.any(|call| !call.is_open() && call.asks_for_end())
+        {
+            self.answer_due = None;
+        } else if self.answer_due.is_none() {
+            self.answer_due = Some(self.time_to_take(0));
+        }
+    }
+
+    fn has_said_all(&self) -> bool {
+        self.refusals.is_empty()
+            && self.ready.is_empty()
+            && self.long.is_empty()
+            && self.relayed_long.is_none()
+            && !self.unflushed
+    }
+
+    fn leaving_reason(&self) -> ConnectionError {
+        let reason = self.admission.context.leaving();
+        reason.unwrap_or(ConnectionError::Closed)
     }
 
     // Writing events and their end may run the application's envelope.
@@ -896,7 +1025,7 @@ impl Driver {
             let cancelled = cancellation.is_cancelled();
             subscriptions.start(id, follow, cancelled, draining, &**envelope)
         })?;
-        self.refusals.extend(ended.map(Written::small));
+        self.say(ended.map(Written::small));
         Ok(())
     }
 
@@ -909,7 +1038,7 @@ impl Driver {
     fn is_settled(&self) -> bool {
         self.calls.is_empty()
             && self.refusals.is_empty()
-            && self.ready.is_none()
+            && self.ready.is_empty()
             && self.long.is_empty()
             && self.subscriptions.is_empty()
             && self.running.is_empty()
@@ -922,6 +1051,7 @@ impl Driver {
 
     // Fails when a deadline has passed, otherwise says when to look again.
     fn next_deadline(&mut self, now: Instant) -> Result<Instant, ConnectionError> {
+        self.watch_answer();
         let policy = &self.admission.policy;
         // Following a quiet stream is not idling; the pings find a lost peer.
         // Neither is sending a large message.
@@ -957,27 +1087,34 @@ impl Driver {
             limit(Some(deadline), ConnectionError::Cancelled)?;
         }
         limit(
-            self.blocked.map(|blocked| {
-                let sent = self.wire.fragments - blocked.fragments;
-                (blocked.moved + policy.send_timeout).min(pace_deadline(
-                    blocked.since,
-                    sent * FRAME_BYTES as u64,
-                    policy.send_timeout,
-                ))
-            }),
+            self.leaving.or(self.answer_due),
             ConnectionError::Backpressure,
         )?;
-        // Behind much data a pong has the time that data needs.
-        let window = self.window.as_ref();
-        let confirmed = window.and_then(|window| window.deadline(policy.heartbeat_timeout));
-        limit(confirmed, ConnectionError::Backpressure)?;
-        if confirmed.is_none() {
-            limit(self.pong.get(), ConnectionError::HeartbeatTimeout)?;
+        // The last reply has one deadline for everything.
+        if self.leaving.is_none() {
+            limit(
+                self.blocked.map(|blocked| {
+                    let sent = self.wire.fragments - blocked.fragments;
+                    (blocked.moved + policy.send_timeout).min(pace_deadline(
+                        blocked.since,
+                        sent * FRAME_BYTES as u64,
+                        policy.send_timeout,
+                    ))
+                }),
+                ConnectionError::Backpressure,
+            )?;
+            // Behind much data a pong has the time that data needs.
+            let window = self.window.as_ref();
+            let confirmed = window.and_then(|window| window.deadline(policy.heartbeat_timeout));
+            limit(confirmed, ConnectionError::Backpressure)?;
+            if confirmed.is_none() {
+                limit(self.pong.get(), ConnectionError::HeartbeatTimeout)?;
+            }
+            limit(
+                Some(self.active + policy.idle_timeout),
+                ConnectionError::IdleTimeout,
+            )?;
         }
-        limit(
-            Some(self.active + policy.idle_timeout),
-            ConnectionError::IdleTimeout,
-        )?;
         if let Some(due) = self.relay.as_ref().and_then(|relay| relay.due) {
             next = next.min(due);
         }
@@ -1074,19 +1211,29 @@ impl Driver {
         let full = self.window.as_ref().is_some_and(Window::is_full);
         if full && !self.wire.is_waiting() {
             self.held_back = true;
+            if self.admission.context.poll_leaving(cx) {
+                // The time for the last reply begins when its call has finished.
+                self.collect(cx)?;
+            }
             return Ok(None);
         }
         self.collect(cx)?;
+        let goes_on = !full && self.leaving.is_none();
+        let relayed =
+            (!full && self.relayed_long.is_some()) || (goes_on && self.relay_has_next(cx)?);
+        // The last reply may be a long one or the relay's. Those that are ready
+        // go before it. Asked for only now: the relay's answer may be new.
+        let alone = self.ready.is_empty() || !self.is_asked();
         let mut waiting = [
-            self.ready.is_some(),
-            !full && self.subscriptions.has_news(),
-            !self.long.is_empty(),
-            !full && (self.relayed_long.is_some() || self.relay_has_next(cx)?),
+            !self.ready.is_empty(),
+            goes_on && self.subscriptions.has_news(),
+            !self.long.is_empty() && alone,
+            relayed && alone,
         ];
         while let Some(kind) = self.shares.next(waiting) {
             let (text, charge) = match kind {
                 REPLIES => {
-                    let ready = self.ready.take().expect("a waiting reply");
+                    let ready = self.ready.pop_front().expect("a waiting reply");
                     self.replied(&ready.id, ready.follow)?;
                     let reply = ready.reply.ok_or(ConnectionError::Application)?;
                     (reply.text, reply.charge)
@@ -1103,7 +1250,8 @@ impl Driver {
                     Some(text) => (text, None),
                     None if self.farewell.is_some() => return Ok(None),
                     None => {
-                        waiting[RELAYED] = self.relay_has_next(cx)?;
+                        let next = self.relay_has_next(cx)?;
+                        waiting[RELAYED] = next && (self.ready.is_empty() || !self.is_asked());
                         continue;
                     }
                 },
@@ -1142,6 +1290,8 @@ impl Driver {
 
     fn next_relayed(&mut self) -> Result<Option<Utf8Bytes>, ConnectionError> {
         let mut reply = self.relayed_long.take();
+        // It moves; the answer behind it has its time from here.
+        self.answer_due = None;
         if reply.is_none() {
             let item = self.relay.as_mut().and_then(Relaying::next);
             match item {
@@ -1151,8 +1301,12 @@ impl Driver {
                     return Ok((!call.is_over()).then_some(text))
                 }
                 Some(Item::Answer(answer)) => {
-                    let id = answer.call().id.clone();
+                    let call = answer.call().clone();
+                    let id = call.id.clone();
                     let text = answer.take().ok_or(ConnectionError::Application)?;
+                    if call.ends_connection() {
+                        self.leave(text.len());
+                    }
                     if text.len() <= PART_BYTES {
                         self.replied(&id, None)?;
                         return Ok(Some(text));
@@ -1177,15 +1331,19 @@ impl Driver {
         Ok(Some(part.text))
     }
 
-    // Takes finished calls until a short reply is ready.
+    // Takes finished calls until a short reply is ready, or up to the last one.
     fn collect(&mut self, cx: &mut Context<'_>) -> Result<(), ConnectionError> {
-        while self.ready.is_none() {
+        while self.leaving.is_none() && (self.ready.is_empty() || self.is_asked()) {
             let Poll::Ready(Some(finished)) = self.calls.poll_join_next(cx) else {
                 break;
             };
             // Every panic of a function is a reply already. This is one in the
             // envelope or an abort: the client would wait for ever.
-            let finished = finished.map_err(|_| ConnectionError::Application)?;
+            let mut finished = finished.map_err(|_| ConnectionError::Application)?;
+            if finished.ends {
+                self.leave(finished.reply.as_ref().map_or(0, |it| it.text.len()));
+                finished.follow = None;
+            }
             if self.opening == Some(Opening::Running) {
                 self.opened(finished.failed);
             }
@@ -1198,7 +1356,7 @@ impl Driver {
                     follow: finished.follow,
                     charge: reply.charge,
                 }),
-                Some(_) => self.ready = Some(finished),
+                Some(_) => self.ready.push_back(finished),
             }
         }
         Ok(())
@@ -1309,6 +1467,7 @@ impl Driver {
                     }
                     self.receive(text, charge)?;
                 }
+                Message::Binary(_) if self.leaving.is_some() => {}
                 Message::Binary(_) => return Err(ConnectionError::InvalidMessage),
                 // The native Pong is queued already and needs a flush.
                 Message::Ping(_) => {
@@ -1321,6 +1480,15 @@ impl Driver {
                     break;
                 }
                 Message::Frame(_) => {}
+            }
+        }
+        let discarded = self.wire.take_discarded();
+        if discarded > 0 {
+            // Nobody needs it, but it arrived, and a pong would be behind it.
+            let now = Instant::now();
+            self.pong.alive(now);
+            if let Some(window) = &mut self.window {
+                window.received(discarded, now);
             }
         }
         Ok(read)
@@ -1352,6 +1520,10 @@ impl Driver {
         charge: Option<Arc<Charge>>,
     ) -> Result<(), ConnectionError> {
         self.check_open()?;
+        if self.leaving.is_some() {
+            // Nothing is answered any more; the end is what the client gets.
+            return Ok(());
+        }
         let envelope = self.shared.envelope.clone();
         let incoming = catch_unwind(AssertUnwindSafe(|| envelope.read(message.as_str())))
             .map_err(|_| ConnectionError::Application)?;
@@ -1461,8 +1633,12 @@ impl Driver {
             );
             return Err(runtime.refuse(name, Some(operation), principal, error));
         }
-        let admitted = operation
-            .authorize(principal)
+        let admitted = self
+            .admission
+            .context
+            .leaving()
+            .map_or(Ok(()), |_| Err(ending()))
+            .and_then(|()| operation.authorize(principal))
             .and_then(|()| match (&self.rule, &self.origin.session) {
                 (Some(rule), Some(session)) => {
                     catch_unwind(AssertUnwindSafe(|| rule(&**session, name, operation)))
@@ -1535,7 +1711,8 @@ impl Driver {
                 .min(Instant::now() + operation.limits.timeout),
             cancellation.clone(),
         )
-        .with_trace_context(connection.trace_context().clone());
+        .with_trace_context(connection.trace_context().clone())
+        .with_client(connection.client.clone());
         let call = self.shared.runtime.call(
             self.state.clone(),
             operation,
@@ -1564,7 +1741,7 @@ impl Driver {
         let Some(running) = self.running.get(id) else {
             let ended =
                 self.subscribed(|subscriptions, envelope| subscriptions.cancel(id, &**envelope))?;
-            self.refusals.extend(ended.map(Written::small));
+            self.say(ended.map(Written::small));
             return Ok(());
         };
         running.cancellation.cancel();
@@ -1592,17 +1769,26 @@ impl Driver {
             .shared
             .error(id, name, error)
             .ok_or(ConnectionError::Application)?;
-        self.refusals.push_back(written);
+        self.say([written]);
         Ok(())
     }
 
     fn notice(&mut self, error: ApiError) -> Result<(), ConnectionError> {
         let error = self.shared.runtime.present(error);
         let written = self.shared.notice(&error);
-        self.refusals
-            .push_back(written.ok_or(ConnectionError::Application)?);
+        self.say([written.ok_or(ConnectionError::Application)?]);
         Ok(())
     }
+}
+
+/// An earlier call asked for the end of the connection.
+fn ending() -> ApiError {
+    ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "connection_ending",
+        "This connection is about to end; the call was not started.",
+    )
+    .interrupted(Interruption::Capacity)
 }
 
 fn invalid(detail: &'static str) -> ApiError {
@@ -1776,7 +1962,10 @@ async fn execute(
         Some(turn) => call.context().run(turn).await.map(Some),
         None => Ok(None),
     };
+    let connection = call.connection();
     let result = match turn {
+        // Also of those that were let in before.
+        Ok(_) if connection.is_some_and(|it| it.leaving().is_some()) => Err(ending()),
         Ok(turn) => {
             // The work a call hands over keeps its lease, and so its turn.
             if let Some(turn) = turn {
@@ -1798,11 +1987,13 @@ async fn execute(
             (shared.error(&id, call.name(), &error), None)
         }
     };
+    let ends = call.ends_connection();
     drop(lease);
     Finished {
         id,
         failed,
         reply,
         follow,
+        ends,
     }
 }

@@ -1,8 +1,9 @@
 //! Both transports use the real application router and own their bounded I/O.
 use apikit::axum::{
     body::{to_bytes, Body},
+    extract::ConnectInfo,
     http::{HeaderMap, Request},
-    Router,
+    Extension, Router,
 };
 use hyper::body::Body as _;
 use hyper_util::{rt::TokioIo, service::TowerToHyperService};
@@ -12,7 +13,7 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-use tower::ServiceExt;
+use tower::{Layer, ServiceExt};
 
 const MAX_RESPONSE: usize = 1024 * 1024;
 const MAX_INPUT: usize = 2 * 1024 * 1024;
@@ -196,11 +197,13 @@ pub(crate) fn spawn_local_server(
         // retain the listener for its next phase, but this task owns only one
         // connection future, with no detached accept/request tasks or keep-alive.
         let connection = async move {
-            let (stream, _) = listener
+            let (stream, peer) = listener
                 .accept()
                 .await
                 .map_err(|_| "could not accept loopback connection".to_string())?;
             drop(listener);
+            // As the application's own server does.
+            let router = Extension(ConnectInfo(peer)).layer(router);
             let mut protocol = hyper::server::conn::http1::Builder::new();
             protocol
                 .keep_alive(false)

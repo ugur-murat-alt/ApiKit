@@ -599,6 +599,7 @@ where
         None,
         peer_closed,
         &admission.policy,
+        None,
     )
     .await;
     result
@@ -717,14 +718,18 @@ async fn io_budget<T>(
     }
 }
 
+/// Waits for the peer's Close until `until`, or for at most a second. What the
+/// network has not delivered when the socket is dropped can be lost.
 pub(crate) async fn close_socket(
     socket: &mut Wire,
     error: Option<ConnectionError>,
     own: Option<CloseReason>,
     peer_closed: bool,
     policy: &ConnectionPolicy,
+    until: Option<Instant>,
 ) {
-    let deadline = Instant::now() + policy.send_timeout.min(Duration::from_secs(1));
+    let usual = Instant::now() + policy.send_timeout.min(Duration::from_secs(1));
+    let deadline = until.map_or(usual, |until| until.max(usual));
     socket.close();
     let close = async {
         if peer_closed {
@@ -738,6 +743,10 @@ pub(crate) async fn close_socket(
             Some(ConnectionError::MessageTooLarge) => 1009,
             Some(ConnectionError::InvalidMessage) => 1007,
             Some(ConnectionError::Backpressure | ConnectionError::Capacity) => 1013,
+            Some(ConnectionError::Refused {
+                retry_after: Some(_),
+                ..
+            }) => 1013,
             Some(ConnectionError::Application | ConnectionError::Serialization) => 1011,
             _ => 1008,
         };
@@ -785,9 +794,11 @@ mod tests {
             &HeaderMap::new(),
             None,
             None,
-            TraceContext::new_root(),
+            &OperationContext::new(
+                Instant::now() + Duration::from_secs(1),
+                CancellationToken::new(),
+            ),
             "native-wire-budget".into(),
-            Instant::now() + Duration::from_secs(1),
         )
         .unwrap()
     }

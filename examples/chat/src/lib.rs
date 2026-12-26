@@ -9,8 +9,11 @@
 use apikit::{
     auth::{
         api_key::{ApiKeyAuthenticator, ApiKeyCredential},
-        AuthenticationMethod, IssuerId, PrincipalContext, PrincipalId, SubjectId,
+        AuthenticationError, AuthenticationMethod, IssuerId, PrincipalContext, PrincipalId,
+        SubjectId,
     },
+    axum::http::HeaderMap,
+    core::{ClientAddress, OperationContext},
     operations::{
         Call, EncodedText, Operation, OperationSocket, Operations, Outgoing, Relay, RelayStart,
         RelayedCall, SignIn,
@@ -18,15 +21,17 @@ use apikit::{
     prelude::*,
     realtime::{CloseReason, CloseRule, ConnectionError, ConnectionPolicy},
     secrets::{EnvironmentSecretProvider, SecretRef},
+    AppError, TrustedProxies,
 };
+use async_trait::async_trait;
 use futures_util::task::AtomicWaker;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeMap, HashMap, VecDeque},
     sync::{Arc, Mutex, MutexGuard, Weak},
     task::{Context, Poll},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 /// The members and the environment variables with their keys.
@@ -248,7 +253,147 @@ fn keys() -> ApiKeyAuthenticator {
     .expect("static key configuration")
 }
 
-pub fn application() -> Api {
+/// Wrong keys one address may send in a minute.
+pub const MAX_WRONG_KEYS: u32 = 5;
+const MINUTE: Duration = Duration::from_secs(60);
+/// Addresses remembered at the same time.
+const MAX_ADDRESSES: usize = 10_000;
+
+/// Checks keys, but not as many as somebody likes to try.
+struct Door {
+    keys: ApiKeyAuthenticator,
+    /// Wrong keys by address, and when their minute began.
+    wrong: Mutex<HashMap<ClientAddress, (u32, Instant)>>,
+}
+
+impl Door {
+    /// Counts an attempt as wrong until it has proved to be right, so that many
+    /// at once are no way around the limit. An error says how long to wait.
+    fn attempt(&self, mut from: ClientAddress) -> Result<ClientAddress, Duration> {
+        let mut wrong = lock(&self.wrong);
+        if !wrong.contains_key(&from) && wrong.len() >= MAX_ADDRESSES {
+            wrong.retain(|_, (_, since)| since.elapsed() < MINUTE);
+            if wrong.len() >= MAX_ADDRESSES {
+                // Too many to tell apart: the rest counts together.
+                from = ClientAddress::Unknown;
+            }
+        }
+        let (count, since) = wrong.entry(from).or_insert((0, Instant::now()));
+        let left = MINUTE.saturating_sub(since.elapsed());
+        if left.is_zero() {
+            (*count, *since) = (0, Instant::now());
+        } else if *count >= MAX_WRONG_KEYS {
+            return Err(left);
+        }
+        *count += 1;
+        Ok(from)
+    }
+
+    /// Only this attempt is forgiven: with a key of their own nobody can go on
+    /// guessing those of others.
+    fn was_right(&self, from: ClientAddress) {
+        if let Some((count, _)) = lock(&self.wrong).get_mut(&from) {
+            *count = count.saturating_sub(1);
+        }
+    }
+}
+
+#[async_trait]
+impl Authenticator for Door {
+    async fn authenticate(
+        &self,
+        headers: &HeaderMap,
+        context: &OperationContext,
+    ) -> Result<PrincipalContext, AuthenticationError> {
+        // Whoever comes through an unknown proxy counts as one.
+        let client = context.client();
+        let from = client.map_or(ClientAddress::Unknown, |it| it.address().network());
+        let from = self
+            .attempt(from)
+            .map_err(AuthenticationError::too_many_attempts)?;
+        let member = self.keys.authenticate(headers, context).await?;
+        self.was_right(from);
+        Ok(member)
+    }
+
+    fn security_scheme(&self) -> SecurityScheme {
+        self.keys.security_scheme()
+    }
+
+    fn check(&self) -> Result<(), AppError> {
+        self.keys.check()
+    }
+}
+
+/// An open connection of the member who asks.
+#[derive(Serialize, ApiModel, JsonSchema)]
+#[schemars(crate = "apikit::schemars")]
+struct Device {
+    id: String,
+    address: String,
+    /// What the program calls itself.
+    program: Option<String>,
+    /// The one that asks.
+    this: bool,
+}
+
+fn devices(call: &Call) -> Vec<Device> {
+    let member = call.principal().map(PrincipalContext::identity);
+    let this = call.connection().map(|it| it.request_id());
+    let open = call.state().connections().list();
+    open.iter()
+        .filter(|it| it.principal().map(PrincipalContext::identity) == member)
+        .map(|it| Device {
+            id: it.request_id().to_owned(),
+            address: it
+                .client()
+                .map_or_else(String::new, |client| client.address().to_string()),
+            program: it
+                .client()
+                .and_then(|client| client.user_agent())
+                .map(str::to_owned),
+            this: Some(it.request_id()) == this,
+        })
+        .collect()
+}
+
+#[derive(Deserialize, ApiModel, JsonSchema)]
+#[schemars(crate = "apikit::schemars")]
+struct Which {
+    id: String,
+}
+
+/// What a disconnected device is told.
+const GONE: (&str, &str) = ("disconnected", "This device was disconnected.");
+
+/// Disconnect one of the member's own devices. The one that asks gets its answer
+/// first; any other is gone at once.
+async fn disconnect(call: Call, which: Which) -> ApiResult<()> {
+    if call
+        .connection()
+        .is_some_and(|it| it.request_id() == which.id)
+    {
+        call.end_connection(GONE.0, GONE.1);
+        return Ok(());
+    }
+    let member = call.principal().map(|it| it.identity().clone());
+    let connections = call.state().connections();
+    let ended = connections.end_where(GONE.0, GONE.1, move |it| {
+        it.request_id() == which.id
+            && it.principal().map(PrincipalContext::identity) == member.as_ref()
+    });
+    if ended == 0 {
+        return Err(ApiError::new(
+            StatusCode::NOT_FOUND,
+            "unknown_device",
+            "no such device of yours",
+        ));
+    }
+    Ok(())
+}
+
+/// `proxies` are those in front of this server, if any.
+pub fn application(proxies: TrustedProxies) -> Api {
     let rooms = Rooms::default();
     let known = rooms.clone();
     let policy = ConnectionPolicy {
@@ -260,12 +405,19 @@ pub fn application() -> Api {
             ConnectionError::Unauthorized | ConnectionError::SignInTimeout => {
                 CloseReason::new(4001, "sign in again")
             }
+            // The key may be right: the application should wait, not ask for it.
+            ConnectionError::Refused { .. } => CloseReason::new(4029, "too many attempts"),
+            ConnectionError::Revoked { .. } => CloseReason::new(4003, "disconnected"),
             _ => None,
         })),
         ..ConnectionPolicy::default()
     };
     Api::new("Chat")
-        .authenticator(keys())
+        .client_info(proxies)
+        .authenticator(Door {
+            keys: keys(),
+            wrong: Mutex::default(),
+        })
         .operations(
             Operations::new()
                 .add(
@@ -278,6 +430,14 @@ pub fn application() -> Api {
                 .add(
                     Operation::new("rooms.list", Access::Authenticated).read_only(),
                     move |_: Call, (): ()| std::future::ready(Ok(known.names())),
+                )
+                .add(
+                    Operation::new("devices.list", Access::Authenticated).read_only(),
+                    |call: Call, (): ()| std::future::ready(Ok(devices(&call))),
+                )
+                .add(
+                    Operation::new("devices.disconnect", Access::Authenticated),
+                    disconnect,
                 ),
         )
         .operation_socket(

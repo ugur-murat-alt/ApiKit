@@ -150,6 +150,9 @@ struct WireError<'a> {
     detail: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     data: Option<&'a serde_json::Value>,
+    /// Seconds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    retry_after: Option<u64>,
 }
 
 impl<'a> From<&'a ApiError> for WireError<'a> {
@@ -159,6 +162,7 @@ impl<'a> From<&'a ApiError> for WireError<'a> {
             code: error.code(),
             detail: error.detail(),
             data: error.data(),
+            retry_after: error.retry_after_seconds(),
         }
     }
 }

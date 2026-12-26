@@ -8,6 +8,9 @@ mod tasks;
 pub use tasks::*;
 pub use tokio_util::sync::CancellationToken;
 
+mod client;
+pub use client::*;
+
 mod operation;
 pub use operation::*;
 

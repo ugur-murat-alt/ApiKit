@@ -46,6 +46,8 @@ use futures_util::FutureExt;
 use schemars::JsonSchema;
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::Value;
+#[cfg(any(feature = "websocket", feature = "live"))]
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::{
     any::Any,
     collections::{HashMap, HashSet},
@@ -908,7 +910,18 @@ struct CallContext {
     // must not keep capacity occupied by merely existing.
     lease: Weak<CallLease>,
     origin: CallOrigin,
+    /// Whether it asked for the end of its connection.
+    #[cfg(any(feature = "websocket", feature = "live"))]
+    ending: AtomicU8,
 }
+
+#[cfg(any(feature = "websocket", feature = "live"))]
+const RUNNING: u8 = 0;
+#[cfg(any(feature = "websocket", feature = "live"))]
+const ASKED: u8 = 1;
+/// Its connection has looked and will not look again.
+#[cfg(any(feature = "websocket", feature = "live"))]
+const FINISHED: u8 = 2;
 
 /// What a call takes from the connection it arrived on.
 #[derive(Clone, Default)]
@@ -964,6 +977,74 @@ impl Call {
     #[cfg(any(feature = "websocket", feature = "live"))]
     pub fn connection(&self) -> Option<&crate::realtime::ConnectionContext> {
         self.0.origin.connection.as_ref()
+    }
+
+    /// End the connection this call arrived on, once its reply has been sent: to
+    /// sign out, to take away the access of this very device, after a changed
+    /// password. `false` when it did not arrive on one, for example over HTTP.
+    ///
+    /// From now on no further call starts on the connection, also of those that
+    /// were sent already and wait for their turn. Until this call has finished
+    /// they get the error `connection_ending`. Then, however it finished, its reply
+    /// is the last one. Calls that still run are cancelled and get no reply,
+    /// though what they did stays done; long replies on their way and the events
+    /// the client follows stop. The connection closes with this reason, which a
+    /// `close_rule` sees as `ConnectionError::Revoked`, like after
+    /// [`Connections::end_where`](crate::realtime::Connections::end_where). That is
+    /// for all others: it ends a connection at once and lets no reply through.
+    ///
+    /// A client that does not take the reply is closed too, within the limits for
+    /// every slow client: `send_timeout`, or `heartbeat_timeout` where
+    /// `max_in_flight` is set, and the time its data needs at 16 KiB per second.
+    /// Server-sent events of an HTTP response end as soon as the client reads on.
+    /// The first reason counts when several calls ask. Work that asks after its
+    /// call has finished ends the connection at once, unless another call is about
+    /// to end it with its reply.
+    ///
+    /// Make the change first and ask then, or the client may be told that it is
+    /// signed out while its session goes on. Other connections of the caller are
+    /// ended with `end_where`, leaving out this one by its `request_id`.
+    ///
+    /// ```
+    /// # use apikit_rs::{operations::Call, prelude::*};
+    /// async fn sign_out(call: Call, (): ()) -> ApiResult<()> {
+    ///     // sessions.end(call.principal()).await?;
+    ///     call.end_connection("signed_out", "You signed out.");
+    ///     Ok(())
+    /// }
+    /// ```
+    #[cfg(any(feature = "websocket", feature = "live"))]
+    pub fn end_connection(&self, code: &'static str, detail: &'static str) -> bool {
+        let Some(connection) = self.connection() else {
+            return false;
+        };
+        let reason = crate::realtime::ConnectionError::Revoked { code, detail };
+        let first = connection.leave(reason);
+        let asked =
+            self.0
+                .ending
+                .compare_exchange(RUNNING, ASKED, Ordering::AcqRel, Ordering::Acquire);
+        // Whoever asked first ends it; the reply of that call may be on its way.
+        if first && asked == Err(FINISHED) {
+            connection.fail(reason);
+        }
+        // Server-sent events look for it themselves.
+        #[cfg(feature = "live")]
+        if let Some(seats) = &self.0.origin.seats {
+            seats.wake.wake();
+        }
+        true
+    }
+
+    #[cfg(feature = "websocket")]
+    fn asks_for_end(&self) -> bool {
+        self.0.ending.load(Ordering::Acquire) == ASKED
+    }
+
+    /// Whether the connection has to end with this call, which is over.
+    #[cfg(feature = "websocket")]
+    fn ends_connection(&self) -> bool {
+        self.0.ending.swap(FINISHED, Ordering::AcqRel) == ASKED
     }
 
     fn interrupted(&self, error: apikit_core::OperationError) -> ApiError {
@@ -1184,6 +1265,8 @@ impl Runtime {
             context,
             lease: Arc::downgrade(lease),
             origin,
+            #[cfg(any(feature = "websocket", feature = "live"))]
+            ending: AtomicU8::new(RUNNING),
         }))
     }
 

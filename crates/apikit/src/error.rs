@@ -5,7 +5,7 @@ use axum::{
 };
 use serde::Serialize;
 use serde_json::Value;
-use std::{borrow::Cow, error::Error as StdError, fmt};
+use std::{borrow::Cow, error::Error as StdError, fmt, time::Duration};
 
 pub type ApiResult<T> = Result<T, ApiError>;
 
@@ -42,6 +42,10 @@ pub(crate) enum Interruption {
 struct ErrorExtra {
     data: Option<Value>,
     source: Option<Box<dyn StdError + Send + Sync>>,
+    retry_after: Option<Duration>,
+    /// An authenticator turned the caller away for this. Never guessed from the
+    /// status or code of an application's error.
+    refusal: Option<crate::auth::AuthenticationRefusal>,
 }
 
 impl fmt::Debug for ApiError {
@@ -123,6 +127,38 @@ impl ApiError {
     pub fn with_data(mut self, data: Value) -> Self {
         self.extra.get_or_insert_default().data = Some(data);
         self
+    }
+
+    /// Tell the client how long to wait before it tries again. Over HTTP this is
+    /// the header `Retry-After`, in the built-in message format of an operation
+    /// socket the member `retry_after`, both in whole seconds, rounded up.
+    pub fn with_retry_after(mut self, wait: Duration) -> Self {
+        self.extra.get_or_insert_default().retry_after = Some(wait);
+        self
+    }
+
+    pub fn retry_after(&self) -> Option<Duration> {
+        self.extra.as_ref()?.retry_after
+    }
+
+    /// [`Self::retry_after`] as clients get it, at least 1.
+    pub fn retry_after_seconds(&self) -> Option<u64> {
+        let wait = self.retry_after()?;
+        let seconds = wait.as_secs();
+        Some(
+            seconds
+                .saturating_add(u64::from(wait.subsec_nanos() > 0))
+                .max(1),
+        )
+    }
+
+    pub(crate) fn refused(mut self, refusal: crate::auth::AuthenticationRefusal) -> Self {
+        self.extra.get_or_insert_default().refusal = Some(refusal);
+        self
+    }
+
+    pub(crate) fn refusal(&self) -> Option<crate::auth::AuthenticationRefusal> {
+        self.extra.as_ref()?.refusal
     }
 
     /// Attach the private cause of this error.
@@ -267,6 +303,7 @@ impl ManagedProblem {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
+        let wait = self.retry_after_seconds();
         let metadata = ManagedProblem {
             code: self.code,
             detail: self.detail,
@@ -274,6 +311,14 @@ impl IntoResponse for ApiError {
         };
         let mut response = metadata.response(self.status, None);
         response.extensions_mut().insert(metadata);
+        if let Some(seconds) = wait {
+            let headers = response.headers_mut();
+            headers.insert(header::RETRY_AFTER, seconds.into());
+            headers.insert(
+                header::CACHE_CONTROL,
+                header::HeaderValue::from_static("no-store"),
+            );
+        }
         response
     }
 }

@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 apikit = { workspace = true, features = ["operations", "websocket", "auth-api-key"] }
+async-trait.workspace = true
 futures-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true

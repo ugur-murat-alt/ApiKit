@@ -1,6 +1,10 @@
 //! Thin ownership adapters around Axum's existing listener and Tokio sockets.
 use crate::{request::RequestControl, AppError, AppTasks, LifecycleConfig};
-use axum::{serve::Listener, Router};
+use axum::{
+    extract::ConnectInfo,
+    serve::{IncomingStream, Listener},
+    Extension, Router,
+};
 use std::{
     future::{Future, IntoFuture},
     io,
@@ -15,6 +19,7 @@ use tokio::{
     sync::{OwnedSemaphorePermit, Semaphore},
 };
 use tokio_util::sync::CancellationToken;
+use tower::Layer;
 
 /// What the kernel may hold unsent on a connection of an application with an
 /// operation socket. Such a socket decides anew before every message what goes
@@ -23,13 +28,21 @@ use tokio_util::sync::CancellationToken;
 #[cfg(all(feature = "websocket", feature = "operations"))]
 pub(crate) const UNSENT_BYTES: u32 = 32 * 1024;
 
+/// What differs from an ordinary listener.
+pub(crate) struct Sockets {
+    /// See [`UNSENT_BYTES`].
+    pub unsent: Option<u32>,
+    /// Every request gets the address of its socket.
+    pub tell_address: bool,
+}
+
 pub(crate) async fn serve(
     listener: TcpListener,
     router: Router,
     control: RequestControl,
     limits: &LifecycleConfig,
     tasks: &AppTasks,
-    unsent: Option<u32>,
+    sockets: Sockets,
     cancellation: CancellationToken,
 ) -> Result<(), AppError> {
     let connections = Arc::new(Semaphore::new(limits.max_connections));
@@ -37,13 +50,27 @@ pub(crate) async fn serve(
         listener,
         connections: connections.clone(),
         control: control.clone(),
-        unsent,
+        unsent: sockets.unsent,
     };
     let graceful = CancellationToken::new();
-    let server = axum::serve(listener, router)
-        .with_graceful_shutdown(graceful.clone().cancelled_owned())
-        .into_future();
-    tokio::pin!(server);
+    let stop = graceful.clone().cancelled_owned();
+    let mut server: Pin<Box<dyn Future<Output = io::Result<()>> + Send>> = if sockets.tell_address {
+        let connected = tower::service_fn(move |stream: IncomingStream<'_, BoundedListener>| {
+            let address = Extension(ConnectInfo(*stream.remote_addr()));
+            std::future::ready(Ok(address.layer(router.clone())))
+        });
+        Box::pin(
+            axum::serve(listener, connected)
+                .with_graceful_shutdown(stop)
+                .into_future(),
+        )
+    } else {
+        Box::pin(
+            axum::serve(listener, router)
+                .with_graceful_shutdown(stop)
+                .into_future(),
+        )
+    };
     tokio::select! {
         biased;
         result = &mut server => return result.map_err(AppError::Io),

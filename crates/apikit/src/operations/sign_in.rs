@@ -182,7 +182,8 @@ impl SignIn {
             .map_err(|_| ConnectionError::SignInTimeout)??;
         // The verifier sees the same end as the client that waits for it.
         let operation = OperationContext::new(deadline, context.cancellation.child_token())
-            .with_trace_context(context.trace_context().clone());
+            .with_trace_context(context.trace_context().clone())
+            .with_client(context.client.clone());
         let ticket = admission.ticket();
         let verified = self.verify(shared, admission, &first.text, &operation);
         let (close, refusal) = match verified.await {
@@ -191,12 +192,13 @@ impl SignIn {
                 Err((close, error)) => (close, Refusal::new(&first.text, shared, error)),
             },
             Err(refusal) => {
-                let close = match refusal.error.status() {
+                let close = match (refusal.error.refusal(), refusal.error.status()) {
+                    (Some(reason), _) => reason.into(),
                     // The credential may be good: the client should try again later.
-                    StatusCode::SERVICE_UNAVAILABLE | StatusCode::GATEWAY_TIMEOUT => {
+                    (_, StatusCode::SERVICE_UNAVAILABLE | StatusCode::GATEWAY_TIMEOUT) => {
                         ConnectionError::Capacity
                     }
-                    status if status.is_server_error() => ConnectionError::Application,
+                    (_, status) if status.is_server_error() => ConnectionError::Application,
                     _ => ConnectionError::Unauthorized,
                 };
                 (close, refusal)

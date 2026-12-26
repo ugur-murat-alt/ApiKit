@@ -48,9 +48,14 @@ many connections, follow a feed from such an operation ([live streams](LIVE.md))
 instead of writing a queue per connection. When names are not known in advance or
 replies and events must keep one order, use a
 [relay](OPERATIONS.md#answer-calls-yourself-in-one-order). A browser proves who it is in its
-[first message](OPERATIONS.md#sign-in-with-the-first-message); when access is
+[first message](OPERATIONS.md#sign-in-with-the-first-message). An authenticator
+can limit attempts by [address](AUTHENTICATION.md#where-a-caller-comes-from) and
+tell a caller [how long to wait](AUTHENTICATION.md#turn-a-caller-away-with-a-reason);
+never read forwarding headers yourself. When access is
 taken away, `state.connections().end_where(..)` ends what is
-[open](REALTIME.md#verified-identity-and-message-authorization). Before a
+[open](REALTIME.md#verified-identity-and-message-authorization); an operation that
+ends its own caller's connection, such as a sign-out, uses
+[`call.end_connection(..)`](OPERATIONS.md#end-the-callers-own-connection). Before a
 release run `preflight --json`: it combines every check and names a remedy and a
 retry for each problem ([guide](CLI-RUNNER.md#before-a-release-preflight)).
 

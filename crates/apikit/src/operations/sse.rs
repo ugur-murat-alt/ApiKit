@@ -206,6 +206,14 @@ impl HttpBody for Events {
             return this.end(Ended::EXPIRED, Err(ConnectionError::Expired));
         }
         this.seats.wake.register(cx.waker());
+        // Its call asked for the end, which the client now has the reply of.
+        if let Some(error @ ConnectionError::Revoked { code, detail }) =
+            this.admission.context.leaving()
+        {
+            let ended = Ended::application(code, detail);
+            this.subscription.finish(ended.clone());
+            return this.end(ended, Err(error));
+        }
         match this.subscription.next() {
             // It may have been published after the connection was ended.
             Next::Event(_) if this.admission.context.is_ended() => return this.cancelled(),

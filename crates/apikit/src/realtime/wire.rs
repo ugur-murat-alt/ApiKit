@@ -94,9 +94,14 @@ impl PongDeadline {
         self.sent += bytes as u64;
     }
 
+    /// What may still be on its way.
+    pub(crate) fn ahead(&self) -> u64 {
+        (self.sent - self.confirmed).min(MAX_AHEAD_BYTES)
+    }
+
     pub(crate) fn pinged(&mut self, now: Instant) {
-        let ahead = (self.sent - self.confirmed).min(MAX_AHEAD_BYTES);
-        self.pending = Some((self.sent, pace_deadline(now, ahead, self.timeout)));
+        let deadline = pace_deadline(now, self.ahead(), self.timeout);
+        self.pending = Some((self.sent, deadline));
     }
 
     pub(crate) fn answered(&mut self) {
@@ -289,7 +294,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Wire<S> {
             transit: None,
             complete: VecDeque::new(),
             closing: false,
-            ended: false,
+            skips: false,
+            discarded: 0,
         };
         Self {
             socket: Some(native(gate, config)),
@@ -334,8 +340,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Wire<S> {
         gate.sealed = false;
         gate.memory = memory;
         if let Some(needed) = gate.kept_out.take() {
-            let charge = gate.memory.receive();
-            gate.wait_for(charge, needed);
+            gate.wait_for(needed);
             ArcWake::wake_by_ref(&self.interest);
         }
     }
@@ -344,8 +349,20 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Wire<S> {
     pub(crate) fn close(&mut self) {
         self.closing = true;
         self.sending = None;
-        self.gate().closing = true;
+        self.ignore_messages();
+    }
+
+    /// Read on, but take no further message. Its bytes are thrown away and need
+    /// no memory.
+    pub(crate) fn ignore_messages(&mut self) {
+        self.gate().close();
         ArcWake::wake_by_ref(&self.interest);
+    }
+
+    /// How much was thrown away since the last call.
+    #[cfg(feature = "operations")]
+    pub(crate) fn take_discarded(&mut self) -> usize {
+        std::mem::take(&mut self.gate().discarded)
     }
 
     pub(crate) fn poll_message(
@@ -578,9 +595,12 @@ struct Gate<S> {
     transit: Option<Transit>,
     /// The charges of complete messages, in their order.
     complete: VecDeque<Charge>,
+    /// Only control frames pass.
     closing: bool,
-    /// The rest of the input is given up.
-    ended: bool,
+    /// The current frame is thrown away.
+    skips: bool,
+    /// Bytes thrown away since somebody asked.
+    discarded: usize,
 }
 
 struct Transit {
@@ -692,16 +712,18 @@ impl<S> Gate<S> {
         }
         let mut charge = self.charge.take().unwrap_or_else(|| self.memory.receive());
         let more = needed.saturating_sub(charge.bytes());
-        if more == 0 || charge.take_shared(more).is_ok() {
-            self.charge = Some(charge);
-            return true;
+        let passes = more == 0 || charge.take_shared(more).is_ok();
+        // The library has the earlier fragments, whatever becomes of the wait.
+        self.charge = Some(charge);
+        if !passes {
+            self.wait_for(more);
         }
-        self.wait_for(charge, more);
-        false
+        passes
     }
 
-    fn wait_for(&mut self, mut charge: Charge, more: usize) {
+    fn wait_for(&mut self, more: usize) {
         self.transit.as_mut().expect("a transfer").waits = Some(Instant::now());
+        let mut charge = self.memory.receive();
         self.waiting = Some(Box::pin(async move {
             let result = charge.wait_shared(more).await;
             (charge, result)
@@ -730,7 +752,10 @@ impl<S> Gate<S> {
         };
         let (charge, _) = ready!(waiting.as_mut().poll(cx));
         self.waiting = None;
-        self.charge = Some(charge);
+        match &mut self.charge {
+            Some(held) => held.absorb(charge),
+            None => self.charge = Some(charge),
+        }
         if let Some(transit) = &mut self.transit {
             // Waiting was not the client's fault.
             if let Some(since) = transit.waits.take() {
@@ -751,6 +776,80 @@ fn grown(block: usize, length: usize) -> usize {
     }
 }
 
+impl<S> Gate<S> {
+    fn close(&mut self) {
+        self.closing = true;
+        if self.waiting.take().is_some() {
+            // The library has seen nothing of the frame that waits.
+            self.skips = true;
+            self.kept_out = None;
+        }
+        // Whoever closes has a deadline for all of it.
+        self.transit = None;
+    }
+}
+
+impl<S: AsyncRead + Unpin> Gate<S> {
+    /// Passes control frames on and throws messages away. Left unread they would
+    /// make the system reset the connection when it is dropped, and so destroy
+    /// what is still on its way to the peer.
+    fn poll_control(
+        &mut self,
+        cx: &mut Context<'_>,
+        out: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        let start = out.filled().len();
+        loop {
+            let mut at = 0;
+            while at < self.held.len() && out.remaining() > 0 {
+                if self.rest == 0 {
+                    let mut cursor = Cursor::new(&self.held[at..]);
+                    match FrameHeader::parse(&mut cursor) {
+                        Ok(None) => break,
+                        Ok(Some((header, length))) => {
+                            self.frame = Kind::Control;
+                            self.skips = matches!(header.opcode, OpCode::Data(_));
+                            self.rest = cursor.position().saturating_add(length);
+                        }
+                        // The library refuses it.
+                        Err(_) => {
+                            self.skips = false;
+                            self.rest = u64::MAX;
+                        }
+                    }
+                }
+                let left = &self.held[at..];
+                let mut bytes = self.rest.min(left.len() as u64) as usize;
+                if !self.skips {
+                    bytes = bytes.min(out.remaining());
+                    out.put_slice(&left[..bytes]);
+                } else {
+                    self.discarded = self.discarded.saturating_add(bytes);
+                }
+                at += bytes;
+                self.rest -= bytes as u64;
+                if self.rest == 0 && !self.skips {
+                    self.frame_passed();
+                }
+            }
+            self.held.drain(..at);
+            if out.filled().len() > start {
+                return Poll::Ready(Ok(()));
+            }
+            let mut block = [0; DISCARDED_BYTES];
+            let mut more = ReadBuf::new(&mut block);
+            ready!(Pin::new(&mut self.io).poll_read(cx, &mut more))?;
+            if more.filled().is_empty() {
+                return Poll::Ready(Ok(()));
+            }
+            self.held.extend_from_slice(more.filled());
+        }
+    }
+}
+
+/// What is read at once of the input nobody needs.
+const DISCARDED_BYTES: usize = 4096;
+
 impl<S: AsyncRead + Unpin> AsyncRead for Gate<S> {
     fn poll_read(
         self: Pin<&mut Self>,
@@ -758,15 +857,10 @@ impl<S: AsyncRead + Unpin> AsyncRead for Gate<S> {
         out: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
         let this = self.get_mut();
+        if this.closing {
+            return this.poll_control(cx, out);
+        }
         loop {
-            if this.closing && this.waiting.is_some() {
-                // Nobody will read this message, so nothing is reserved for it.
-                this.waiting = None;
-                this.ended = true;
-            }
-            if this.ended {
-                return Poll::Ready(Ok(()));
-            }
             ready!(this.poll_waiting(cx));
             let start = out.filled().len();
             // Continue with what was held back before reading more.
@@ -977,19 +1071,63 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn fragments_the_library_keeps_stay_charged_when_the_rest_is_given_up() {
+        let server = server(600_000);
+        let (mut wire, mut peer) = server.wire(400_000);
+        for opcode in [1, 0] {
+            for piece in frame(opcode, false, &[b'x'; 60_000]).chunks(20_000) {
+                peer.write_all(piece).await.unwrap();
+                assert!(poll!(pin!(wire.receive())).is_pending());
+            }
+        }
+        let kept = server.used();
+        assert!(kept >= 120_000);
+        let others = server
+            .memory
+            .try_reserve(super::super::Own::Ordinary, server.capacity.free());
+        assert!(others.is_ok());
+        let part = &frame(0, false, &[b'x'; 60_000])[..20_000];
+        peer.write_all(part).await.unwrap();
+        assert!(poll!(pin!(wire.receive())).is_pending());
+        let waits = |wire: &mut Wire<DuplexStream>| wire.gate().waiting.is_some();
+        assert!(waits(&mut wire));
+        wire.ignore_messages();
+        assert!(poll!(pin!(wire.receive())).is_pending());
+        assert!(!waits(&mut wire));
+        drop(others);
+        assert_eq!(server.used(), kept);
+        drop(wire);
+        assert_eq!(server.used(), 0);
+    }
+
+    #[tokio::test]
     async fn a_message_nobody_will_read_is_not_admitted_while_closing() {
         let server = server(600_000);
         let (mut wire, mut peer) = server.wire(400_000);
         let others = server
             .memory
             .try_reserve(super::super::Own::Ordinary, 590_000);
-        let part = &frame(1, true, &[b'x'; 300_000])[..1000];
+        let large = frame(1, true, &[b'x'; 300_000]);
+        let (part, rest) = large.split_at(1000);
         peer.write_all(part).await.unwrap();
         assert!(poll!(pin!(wire.receive())).is_pending());
         wire.close();
-        assert!(!matches!(wire.receive().await, Some(Ok(_))));
+        assert!(poll!(pin!(wire.receive())).is_pending());
+        // It is read all the same, with those behind it, up to the Close.
+        let mut rest = rest.to_vec();
+        for (opcode, last) in [(1, false), (0, false), (9, true), (0, true), (2, true)] {
+            rest.extend(frame(opcode, last, &[b'y'; 100]));
+        }
+        rest.extend(frame(8, true, &1000_u16.to_be_bytes()));
+        let sending = tokio::spawn(async move {
+            peer.write_all(&rest).await.unwrap();
+            peer
+        });
+        let mut next = async || wire.receive().await.unwrap().unwrap().message;
+        assert!(matches!(next().await, Message::Ping(_)));
+        assert!(matches!(next().await, Message::Close(Some(_))));
         assert_eq!(server.used(), 590_000);
-        drop((others, wire));
+        drop((others, wire, sending.await.unwrap()));
         assert_eq!(server.used(), 0);
     }
 

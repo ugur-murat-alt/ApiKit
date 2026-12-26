@@ -638,6 +638,14 @@ impl Charge {
         Ok(())
     }
 
+    /// Hold what `other` holds of the same connection as well.
+    #[cfg(feature = "websocket")]
+    pub(crate) fn absorb(&mut self, mut other: Self) {
+        debug_assert!(Arc::ptr_eq(&self.memory, &other.memory) && self.of == other.of);
+        self.own += std::mem::take(&mut other.own);
+        self.pooled += std::mem::take(&mut other.pooled);
+    }
+
     pub(crate) fn shrink_to(&mut self, bytes: usize) {
         let own = self.own.saturating_sub(bytes);
         let pooled = self.pooled.saturating_sub(bytes);

@@ -13,7 +13,7 @@ use axum::{
     http::{header, request::Parts, HeaderMap, HeaderName, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
 };
-use std::{any::Any, sync::Arc};
+use std::{any::Any, sync::Arc, time::Duration};
 
 use crate::{ApiError, AppError, SecurityScheme, TraceContext};
 
@@ -127,9 +127,92 @@ pub(crate) fn check_principal(principal: Option<&PrincipalContext>) -> crate::Ap
     Ok(())
 }
 
+/// Why an authenticator turns a caller away although nothing says that the
+/// credential is wrong: too many attempts, an account that is locked, a sign-in
+/// that is not allowed from here.
+///
+/// Clients see the code and the detail. Both are fixed texts, so nothing about
+/// the caller can get into them, but the choice itself may tell something: a
+/// reason only existing accounts can have says that the account exists. Give such
+/// a reason after the credential has been verified; before that, one that depends
+/// on the address and not on the name, or [`AuthenticationError::InvalidCredentials`].
+///
+/// ```
+/// # use apikit_rs::auth::{AuthenticationError, AuthenticationRefusal};
+/// # use std::time::Duration;
+/// # fn check(attempts: u32, locked: bool, left: Duration) -> Result<(), AuthenticationError> {
+/// if attempts > 5 {
+///     return Err(AuthenticationError::too_many_attempts(left));
+/// }
+/// if locked {
+///     return Err(AuthenticationRefusal::new("account_locked", "Ask your administrator.").into());
+/// }
+/// # Ok(())
+/// # }
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AuthenticationRefusal {
+    code: &'static str,
+    detail: &'static str,
+    retry_after: Option<Duration>,
+}
+
+impl AuthenticationRefusal {
+    /// Answered with status 403.
+    pub const fn new(code: &'static str, detail: &'static str) -> Self {
+        Self {
+            code,
+            detail,
+            retry_after: None,
+        }
+    }
+
+    /// The same credential may be accepted after this time. Answered with status
+    /// 429 and the time.
+    pub const fn retry_after(mut self, wait: Duration) -> Self {
+        self.retry_after = Some(wait);
+        self
+    }
+}
+
+impl From<AuthenticationRefusal> for AuthenticationError {
+    fn from(refusal: AuthenticationRefusal) -> Self {
+        Self::Refused(refusal)
+    }
+}
+
+/// For `Authenticator::authenticate_request`, which returns an [`ApiError`].
+impl From<AuthenticationRefusal> for ApiError {
+    fn from(refusal: AuthenticationRefusal) -> Self {
+        let AuthenticationRefusal {
+            code,
+            detail,
+            retry_after,
+        } = refusal;
+        let error = match retry_after {
+            Some(wait) => {
+                Self::new(StatusCode::TOO_MANY_REQUESTS, code, detail).with_retry_after(wait)
+            }
+            None => Self::new(StatusCode::FORBIDDEN, code, detail),
+        };
+        error.refused(refusal)
+    }
+}
+
+#[cfg(all(feature = "websocket", feature = "operations"))]
+impl From<AuthenticationRefusal> for crate::realtime::ConnectionError {
+    fn from(refusal: AuthenticationRefusal) -> Self {
+        Self::Refused {
+            code: refusal.code,
+            retry_after: refusal.retry_after,
+        }
+    }
+}
+
 /// Safe categories only: provider errors, tokens, claims and key identifiers
 /// must never become diagnostic strings or public problem details.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
 pub enum AuthenticationError {
     #[error("authentication required")]
     MissingCredentials,
@@ -139,6 +222,9 @@ pub enum AuthenticationError {
     Unavailable,
     #[error("invalid authentication configuration")]
     InvalidConfiguration,
+    /// The one category whose reason the client is told.
+    #[error("authentication refused")]
+    Refused(AuthenticationRefusal),
     #[error(transparent)]
     Operation(#[from] OperationError),
 }
@@ -168,6 +254,7 @@ impl From<AuthenticationError> for ApiError {
                 "Authentication is temporarily unavailable.",
             ),
             AuthenticationError::InvalidConfiguration => Self::internal(),
+            AuthenticationError::Refused(refusal) => refusal.into(),
             AuthenticationError::Operation(OperationError::Cancelled) => Self::new(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "request_cancelled",
@@ -194,9 +281,24 @@ impl From<AuthorizationError> for ApiError {
 }
 
 impl AuthenticationError {
+    /// Refuse to look at a credential for `wait`, with a text that says nothing
+    /// about whether it would have been right.
+    pub const fn too_many_attempts(wait: Duration) -> Self {
+        Self::Refused(
+            AuthenticationRefusal::new(
+                "too_many_attempts",
+                "Too many attempts to sign in. Try again later.",
+            )
+            .retry_after(wait),
+        )
+    }
+
     // The principal-only trait entry point has categorical errors. Keep this
     // private: arbitrary HTTP/domain errors are not authentication evidence.
     fn from_request_error(error: ApiError) -> Self {
+        if let Some(refusal) = error.refusal() {
+            return Self::Refused(refusal);
+        }
         match (error.status(), error.code()) {
             (StatusCode::SERVICE_UNAVAILABLE, "request_cancelled") => {
                 Self::Operation(OperationError::Cancelled)
@@ -245,6 +347,7 @@ pub trait Authenticator: Send + Sync + 'static {
     /// Context-producing adapters may implement only `authenticate_request`:
     /// this default forwards the original inputs once and keeps safe error
     /// categories. Without that explicit capability/override it fails closed.
+    /// An `AuthenticationRefusal` stays one with its reason and time.
     /// HTTP 400/401 become invalid credentials, 500 becomes invalid configuration;
     /// the managed cancellation/deadline codes retain their operation category.
     /// Other failures become unavailable. The combined HTTP hook is unchanged.

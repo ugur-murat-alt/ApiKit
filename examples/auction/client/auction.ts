@@ -114,13 +114,16 @@ export class OperationError extends Error {
   readonly status: number;
   readonly code: string;
   readonly data: unknown;
+  /** Seconds to wait before trying again, when the server named a time. */
+  readonly retryAfter: number | undefined;
 
-  constructor(status: number, code: string, detail: string, data?: unknown) {
+  constructor(status: number, code: string, detail: string, data?: unknown, retryAfter?: number) {
     super(detail);
     this.name = "OperationError";
     this.status = status;
     this.code = code;
     this.data = data;
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -258,7 +261,7 @@ export class OperationClient {
       after?: number;
       data?: unknown;
       end?: { code: string; detail: string };
-      error?: { status: number; code: string; detail: string; data?: unknown };
+      error?: { status: number; code: string; detail: string; data?: unknown; retry_after?: number };
     };
     if (reply.id === undefined && reply.stream !== undefined) {
       const stream = this.#streams.get(reply.stream);
@@ -272,7 +275,9 @@ export class OperationClient {
     }
     const failure = reply.error;
     const error = failure
-      && new OperationError(failure.status, failure.code, failure.detail, failure.data);
+      && new OperationError(
+        failure.status, failure.code, failure.detail, failure.data, failure.retry_after,
+      );
     if (reply.id === undefined) {
       if (error) this.onnotice?.(error);
       return;

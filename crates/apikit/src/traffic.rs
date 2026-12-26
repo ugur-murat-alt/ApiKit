@@ -1494,19 +1494,9 @@ fn retry_response(
     detail: &'static str,
     delay: Duration,
 ) -> Response {
-    let seconds = delay
-        .as_secs()
-        .saturating_add(u64::from(delay.subsec_nanos() != 0))
-        .max(1);
-    let mut response = ApiError::new(status, code, detail).into_response();
-    response.headers_mut().insert(
-        header::RETRY_AFTER,
-        HeaderValue::from_str(&seconds.to_string()).expect("integer is a header"),
-    );
-    response
-        .headers_mut()
-        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    response
+    ApiError::new(status, code, detail)
+        .with_retry_after(delay)
+        .into_response()
 }
 
 #[cfg(any(

@@ -34,8 +34,13 @@ impl Window {
         self.sent += bytes as u64;
     }
 
+    /// What the client has not confirmed.
+    pub(super) fn ahead(&self) -> u64 {
+        self.sent - self.confirmed
+    }
+
     pub(super) fn is_full(&self) -> bool {
-        self.sent - self.confirmed >= self.limit
+        self.ahead() >= self.limit
     }
 
     /// A quarter of the window is one step, so confirmations arrive while there

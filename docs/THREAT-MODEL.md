@@ -239,8 +239,8 @@ An operation socket may identify its caller by the first message instead of the
 handshake. Anyone can then open such a connection, so the time until a verified
 caller (5 s), the size of the first message (16 KiB), the attempts (one) and the
 number of such connections per route are bounded. Whoever keeps all of these
-places busy keeps others from signing in on that route, not those who are; an
-address limit belongs in the proxy. The Origin allowlist applies as before. With
+places busy keeps others from signing in on that route, not those who are; a
+limit of connections per address belongs in the proxy. The Origin allowlist applies as before. With
 `or_headers` a credential in the handshake is verified instead; a wrong one is
 refused and does not fall back to the first message. Cookies are not accepted
 there, so a foreign page cannot use a signed-in browser. An `origin_rule` of the
@@ -248,6 +248,32 @@ application replaces the allowlist for what it accepts: comparing only the end o
 beginning of an origin lets a foreign page in. The
 credential never reaches errors, observers or logs of the framework; it is part
 of the input the application's own operation receives.
+
+An application may ask where callers come from (`Api::client_info`), for example to
+limit guesses. Threats and what answers them:
+
+- *An invented `X-Forwarded-For`*: it counts only from the socket of a proxy the
+  application named, and only the part that proxy and trusted ones before it
+  appended. Garbage or addresses further left are not read, so nobody can choose
+  an address or become unknown.
+- *A tunnel on the same machine*: with any forwarding header it is `Unknown`. One
+  that adds none looks like a local program; this cannot be detected and is
+  documented at the type. There is no function that says "local", and the package
+  grants nothing for an address.
+- *Unknown addresses as a way around a limit*: `Unknown` is a value of its own and
+  so one key, not a missing one. IPv6 counts by /64.
+- *A proxy that passes the header on unchanged*, or a trusted network that
+  contains clients, lets them choose an address. That is configuration; `/0` is
+  refused.
+- *Personal data*: addresses are not logged by the package, and the `Debug` text of
+  an operation context says only that there is one.
+
+An authenticator may give a reason and a time (`AuthenticationRefusal`). Its texts
+are fixed at compile time, so no part of a credential or account gets into them.
+That an account exists can still be told by *which* reason is given; the built-in
+categories stay generic, and a special reason belongs after verification. A limit
+per address can lock out others behind the same address, and one per account lets
+anybody lock that account: which to use is the application's decision.
 
 An application can end the open connections of a caller whose access it took
 away (`AppState::connections`). Verification and revocation race: a verifier may
@@ -258,6 +284,20 @@ refused with 503, never let in. Each send and each call asks again whether the
 connection was ended. Left to the application: changing the permission first,
 emptying the verifier's cache, a self-contained token that stays valid until it
 expires, and telling its other processes.
+
+A call that takes away its own caller's access (`Call::end_connection`) leaves the
+connection open until its reply is sent. In that time no new call starts, also
+none that was sent before and waits. A client can not keep a WebSocket by reading
+nothing, confirming nothing or sending all the time: one deadline, which nothing
+it does can move, holds for the last reply and the close. What it still sends is
+read and thrown away without memory. Server-sent events are different: while a
+client does not read its HTTP response, neither this end nor `end_where` nor
+`max_lifetime` can free its place, although nothing new is sent to it. A proxy or
+`LifecycleConfig::max_connections` has to bound such clients.
+Calls that already run beside it go on until it has finished. Where that matters
+they belong into one lane (`Operation::in_order`). The change comes before the
+request to end, or a failure in between tells a caller of an end that did not
+happen.
 
 A relay (`OperationSocket::relay`) gets a call after the same checks as an
 operation. An answer or message bound to a call is sent only on the connection of

@@ -183,6 +183,7 @@ impl RequestCancellation {
 /// the same policy. Fallbacks use this same lifecycle with the application budget.
 pub(crate) struct RequestRuntime {
     pub limits: ResolvedLimits,
+    pub clients: Option<Arc<crate::client::Clients>>,
     pub budget: RequestBudget,
     pub control: RequestControl,
     pub access: Access,
@@ -619,8 +620,10 @@ async fn manage(
     };
     // This is the request's own operation, so share its already-isolated
     // cancellation token. Public dependency contexts still create children.
+    let client = runtime.clients.as_ref();
     let operation = OperationContext::new(deadline, cancellation.token.clone())
-        .with_trace_context(trace_context.clone());
+        .with_trace_context(trace_context.clone())
+        .with_client(client.and_then(|clients| clients.of(&request)));
     request.extensions_mut().insert(RequestScope {
         id: request_id,
         cancellation: cancellation.clone(),
@@ -808,9 +811,8 @@ async fn manage(
                         request.headers(),
                         principal,
                         ticket.as_ref(),
-                        trace_context.clone(),
+                        &operation,
                         id.to_owned(),
-                        deadline,
                     ) {
                         Ok(admission) => admission,
                         Err(error) => return error.into_response(),
@@ -2052,6 +2054,7 @@ mod service_tests {
                     endpoint_concurrency: None,
                     deadline_scope: BudgetScope::Global,
                 },
+                clients: None,
                 budget: RequestBudget::new(control.permits.clone(), None, None),
                 control: control.clone(),
                 access: Access::Public,
@@ -2116,6 +2119,7 @@ mod service_tests {
                 endpoint_concurrency: None,
                 deadline_scope: BudgetScope::Global,
             },
+            clients: None,
             budget: RequestBudget::new(control.permits.clone(), None, None),
             control: control.clone(),
             access: Access::Public,

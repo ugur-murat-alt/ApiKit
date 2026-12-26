@@ -590,6 +590,7 @@ pub struct Api {
     authorizer: Option<Arc<dyn Authorizer>>,
     authenticator: Option<Arc<dyn Authenticator>>,
     authenticator_resource: Option<AuthenticatorResource>,
+    clients: Option<crate::TrustedProxies>,
     cors: Option<InstalledCors>,
     isolated_test: bool,
     policies: Vec<(String, PolicyProfile)>,
@@ -637,6 +638,7 @@ impl Api {
             authorizer: None,
             authenticator: None,
             authenticator_resource: None,
+            clients: None,
             cors: None,
             isolated_test: false,
             policies: Vec::new(),
@@ -677,6 +679,24 @@ impl Api {
     #[cfg(any(feature = "websocket", feature = "sse"))]
     pub fn realtime_capacity(mut self, capacity: crate::realtime::RealtimeCapacity) -> Self {
         self.realtime_capacity = capacity;
+        self
+    }
+    /// Find out where requests and connections come from:
+    /// [`OperationContext::client`](crate::core::OperationContext::client) then
+    /// tells it to the authenticator, whether the credential comes with a header
+    /// or with the first message of a connection, to handlers and to operations,
+    /// and `ConnectionContext::client` for open connections.
+    ///
+    /// `proxies` are those whose `X-Forwarded-For` is believed. A header of
+    /// anybody else changes nothing.
+    ///
+    /// The `serve` functions of [`RunningApi`] know the address of a socket. A
+    /// program that serves [`RunningApi::router`] itself has to pass it on, with
+    /// `router.into_make_service_with_connect_info::<SocketAddr>()` or by
+    /// inserting `axum::extract::ConnectInfo<SocketAddr>` into each request;
+    /// without that nothing is known, and a warning is logged once.
+    pub fn client_info(mut self, proxies: crate::TrustedProxies) -> Self {
+        self.clients = Some(proxies);
         self
     }
     pub fn lifecycle(mut self, config: LifecycleConfig) -> Self {
@@ -2126,6 +2146,7 @@ impl Api {
             },
             "runtime_configuration": {
                 "authentication": self.has_verified_authentication(),
+                "client_info": self.clients.is_some(),
                 "legacy_authorizer": self.authorizer.is_some(),
                 "cors": self.cors.is_some(), "metrics": self.metrics.is_some(),
                 "health_polling": self.health_polling.is_some(),
@@ -2830,6 +2851,9 @@ impl Api {
             .then_some(crate::server::UNSENT_BYTES);
         #[cfg(not(all(feature = "websocket", feature = "operations")))]
         let unsent = None;
+        let clients = self
+            .clients
+            .map(|proxies| Arc::new(crate::client::Clients::new(proxies)));
         // Resolve limits and register the entire finite metric catalog before I/O.
         // Typed resource binding below retains explicit awaited cleanup on error.
         #[cfg(any(feature = "websocket", feature = "sse"))]
@@ -2875,6 +2899,7 @@ impl Api {
             };
             let runtime = RequestRuntime {
                 limits,
+                clients: clients.clone(),
                 budget: {
                     #[allow(unused_mut)]
                     let mut budget = RequestBudget::new(
@@ -3170,6 +3195,7 @@ impl Api {
         let [live_runtime, ready_runtime, not_found_runtime, method_runtime] = fallback_metrics
             .map(|metrics| RequestRuntime {
                 limits: default_limits,
+                clients: clients.clone(),
                 budget: RequestBudget::new(permits.clone(), None, None),
                 control: resources.control.clone(),
                 access: Access::Public,
@@ -3262,6 +3288,7 @@ impl Api {
             connections,
             resources,
             unsent,
+            knows_clients: clients.is_some(),
             #[cfg(feature = "traffic")]
             traffic: traffic_handles,
         })
@@ -3621,6 +3648,7 @@ pub struct RunningApi {
     connections: crate::realtime::Connections,
     resources: OwnedResources,
     unsent: Option<u32>,
+    knows_clients: bool,
     #[cfg(feature = "traffic")]
     traffic: Arc<crate::traffic::TrafficHandles>,
 }
@@ -3799,7 +3827,10 @@ impl RunningApi {
             self.resources.control.clone(),
             &self.resources.lifecycle,
             &self.resources.tasks,
-            self.unsent,
+            crate::server::Sockets {
+                unsent: self.unsent,
+                tell_address: self.knows_clients,
+            },
             cancellation,
         )
         .await;

@@ -9,6 +9,7 @@ pub mod auth;
 mod buffer;
 #[cfg(feature = "byte-streams")]
 pub mod byte_streams;
+mod client;
 mod composition;
 pub mod configuration;
 mod contract;
@@ -69,6 +70,7 @@ pub use auth::{
     PrincipalContext, PrincipalId, SubjectId, TenantId, VerifiedAuthentication,
 };
 pub use axum;
+pub use client::TrustedProxies;
 #[cfg(feature = "cache")]
 pub use composition::CacheAsideConfig;
 pub use composition::Infrastructure;

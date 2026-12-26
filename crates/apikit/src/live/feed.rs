@@ -720,6 +720,10 @@ impl Wake {
     pub(crate) fn register(&self, waker: &Waker) {
         self.0.register(waker);
     }
+
+    pub(crate) fn wake(&self) {
+        self.0.wake();
+    }
 }
 
 /// What one connection may follow.
@@ -793,7 +797,7 @@ struct Receiver {
 impl Receiver {
     fn announce(&self) {
         if !self.announced.swap(true, Ordering::AcqRel) {
-            self.wake.0.wake();
+            self.wake.wake();
         }
     }
 

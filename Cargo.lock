@@ -145,6 +145,7 @@ name = "apikit-chat"
 version = "1.0.0-beta"
 dependencies = [
  "apikit-rs",
+ "async-trait",
  "futures-util",
  "serde",
  "serde_json",

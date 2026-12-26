@@ -247,6 +247,14 @@ impl Relayed {
     pub(super) fn name(&self) -> &str {
         self.call.name()
     }
+
+    pub(super) fn ends_connection(&self) -> bool {
+        self.call.ends_connection()
+    }
+
+    pub(super) fn asks_for_end(&self) -> bool {
+        self.call.asks_for_end()
+    }
 }
 
 /// What the calls of one connection share with it.

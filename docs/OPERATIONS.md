@@ -69,7 +69,7 @@ calls it without `--allow-write`.
 | call | `{"id": 1, "op": "lots.bid", "input": {...}}` |
 | cancel | `{"id": 1, "cancel": true}` |
 | result | `{"id": 1, "result": ...}` |
-| failure | `{"id": 1, "error": {"status": 409, "code": "bid_too_low", "detail": "...", "data": {...}}}` |
+| failure | `{"id": 1, "error": {"status": 409, "code": "bid_too_low", "detail": "...", "data": {...}}}`, with `"retry_after": 30` (seconds) when the error names a time |
 | error of no call | the same `error` without `id` |
 | piece of a long reply | a line `{"id": 1, "part": "more"}` or `"last"`, then raw text; joined, the pieces are the reply |
 
@@ -125,11 +125,15 @@ const lots = await auction.call("lots.list"); // runs after it, as that caller
   other first message, a wrong credential or a failure of the operation gets its
   error and the connection ends. Close code 1013 means try again later with the
   same credential, 1008 means it was not accepted. A
-  [`close_rule`](REALTIME.md#connectionpolicy) can use other codes.
+  [`close_rule`](REALTIME.md#connectionpolicy) can use other codes. The
+  authenticator can [say why](AUTHENTICATION.md#turn-a-caller-away-with-a-reason)
+  and for how long it turns somebody away.
 - `within` (5 s) bounds the wait for the message and its verification together.
   The first message has at most 16 KiB. `waiting` bounds the connections of the
   route without a verified caller, a quarter of `max_connections` unless set.
-  Limits per client address belong in the proxy.
+  The number of connections per client address belongs in the proxy; wrong
+  credentials per address the authenticator can
+  [count itself](AUTHENTICATION.md#where-a-caller-comes-from).
 - From then on the connection counts for the caller's tenant and ends with the
   credential. The caller of a connection never changes; a second `session.open`
   is refused with `already_signed_in`.
@@ -140,6 +144,47 @@ const lots = await auction.call("lots.list"); // runs after it, as that caller
   store it.
 - When access is taken away, [end the open connections](REALTIME.md#verified-identity-and-message-authorization)
   of that caller. In TypeScript `await client.closed` gives the reason.
+
+## End the caller's own connection
+
+After "sign out", "remove this device" or "change the password" the connection
+has to end, but not before its caller knows that it worked:
+
+```rust
+async fn sign_out(call: Call, (): ()) -> ApiResult<()> {
+    sessions(&call).end(call.principal()).await?;         // the change first
+    call.end_connection("signed_out", "You signed out."); // then ask for the end
+    Ok(())
+}
+```
+
+- From that moment no further call starts on this connection, also none that was
+  sent already and waits in a lane of `in_order`. Until the reply is ready such
+  calls get the error `connection_ending`; behind it they get no answer. A client
+  can take every call without a reply that it sent after this one in the same lane
+  as not started.
+- When memory is short, a large message that would have to wait for it is thrown
+  away instead. From there on this connection reads no message any more: later
+  calls get no answer, and a cancellation has no effect.
+- The reply is the last message, whether it is a result, an error or the end of
+  the deadline. Then the connection closes with your reason; a `close_rule` sees
+  `ConnectionError::Revoked`.
+- Calls that run beside it, or begin at the same moment, are cancelled without a
+  reply. What they did stays done. Put operations that must not run beside it into
+  its lane.
+- A client that does not take the reply is closed as well, within the limits for
+  every slow client: `send_timeout`, or `heartbeat_timeout` with `max_in_flight`,
+  and the time its data needs at 16 KiB per second.
+- It works for a [relayed](#answer-calls-yourself-in-one-order) call, up to its
+  answer, and for a [live](LIVE.md) one, which then follows nothing. Server-sent
+  events end when the client reads on: an HTTP response that nobody reads has no
+  deadline of its own. Over plain HTTP and in process there is nothing to end,
+  and it returns `false`.
+
+It ends one connection. All others of the caller end at once with
+[`end_where`](REALTIME.md#verified-identity-and-message-authorization); leave out
+this one by its `request_id`. [examples/chat](../examples/chat/src/lib.rs)
+disconnects devices both ways.
 
 ## Answer calls yourself, in one order
 
@@ -254,7 +299,7 @@ const auction = await OperationClient.connect("wss://example.test/live");
 const lot = await auction.call("lots.bid", { lot: "clock", amount: 1500 });
 ```
 
-`call` rejects with `OperationError` (`status`, `code`, `data`). An
+`call` rejects with `OperationError` (`status`, `code`, `data`, `retryAfter`). An
 `AbortSignal` cancels a call on the server. `--types-only` leaves the client
 out, for an application that has its own. The client does not reconnect: only
 the application knows which calls may be repeated. Browsers cannot set headers

@@ -105,6 +105,20 @@ impl Connections {
             .count()
     }
 
+    /// Those that are open at this moment, in no order, for example to show users
+    /// their devices. Callers who have not signed in yet are not among them.
+    ///
+    /// Each has a [`request_id`](ConnectionContext::request_id) of its own by
+    /// which [`end_where`](Self::end_where) can pick it later. Of a connection
+    /// that ends meanwhile only the description is kept.
+    pub fn list(&self) -> Vec<ConnectionContext> {
+        let open: Vec<_> = self.lock().open.values().cloned().collect();
+        open.iter()
+            .filter(|connection| !connection.is_ended())
+            .map(|connection| (**connection).clone())
+            .collect()
+    }
+
     /// How many are open.
     pub fn count(&self) -> usize {
         self.lock().open.len()
@@ -210,6 +224,7 @@ mod tests {
             cancellation: CancellationToken::new(),
             terminal: Arc::default(),
             last_event_id: None,
+            client: None,
         }
     }
 
