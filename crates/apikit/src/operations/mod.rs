@@ -528,19 +528,14 @@ impl Operations {
             .enumerate()
             .filter_map(|(index, registration)| {
                 let route = registration.definition.http.take()?;
-                Some(endpoint(registration, route).map(|(endpoint, policy)| {
-                    (
                 #[cfg(feature = "live")]
                 let stream = route.stream.clone();
                 Some(
                     endpoint(registration, route).map(|(endpoint, policy)| OperationRoute {
                         index,
-                        registration.definition.name.clone(),
                         name: registration.definition.name.clone(),
                         endpoint,
                         policy,
-                    )
-                }))
                         #[cfg(feature = "live")]
                         stream,
                     }),
