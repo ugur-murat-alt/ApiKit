@@ -240,7 +240,7 @@ async fn accept(
             timer: None,
             waits: false,
         },
-        idle: Idle::new(sockets.head, sockets.idle),
+        idle: Idle::new(sockets.head, sockets.idle, sockets.stall),
         _permit: permit,
     };
     (connection, addr)

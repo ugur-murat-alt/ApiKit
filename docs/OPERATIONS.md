@@ -346,7 +346,7 @@ let (served, ended) = tokio::join!(serving, ending);
 |-|-|-|-|
 | `max_connections`, waiting before `accept` | yes | yes, over all its listeners | no limit |
 | no Nagle delay; little unsent data in the kernel (Linux) | yes | yes | set `TCP_NODELAY` and `TCP_NOTSENT_LOWAT` |
-| a client that takes nothing is let go (`stall_timeout`) | yes | yes, the program's own routes too | no limit |
+| a client that takes nothing is let go (`stall_timeout`) | yes | yes, the program's own routes too; a closed HTTP/2 window counts only with `make_service` | no limit |
 | a client that sends no request is let go (`head_timeout`, `idle_timeout`) | yes | yes, the program's own routes too | no limit |
 | address for `client_info` | yes | yes | `into_make_service_with_connect_info::<SocketAddr>()` |
 | nobody is accepted after `shutdown` began; what is open after `drain_timeout` is cut off and reported (`DrainTimeout`) | yes | yes, the program's own routes too | requests, WebSockets and event streams of the application only; not reported |
@@ -383,8 +383,17 @@ Each open connection takes one of `max_connections`, whatever it does with it.
   sends a request into one that is just being closed. 130 seconds is more than the
   usual 60 to 120; for one that keeps them longer, raise `idle_timeout` above that.
 - Over HTTP/2 not everything that arrives belongs to a request, so only `idle_timeout`
-  holds, for connections without an open stream. Pings do not extend it. Once such a
-  connection carried a WebSocket or a tunnel (`CONNECT`), it is not closed any more.
+  holds, for connections without a request or an answer under way. Pings do not extend
+  it. An answer is under way until the last of it was written to the socket, however
+  slowly the client opens its window.
+- A client that does not open its window at all is let go after `stall_timeout`, pings
+  or not: when nothing of any answer on the connection left for so long, counted in
+  pieces of 64 KiB. This closes the connection with all its streams. One stream that
+  stands still while others go on is not ended by it, nor by the deadline of its
+  request, which is only looked at when the client can take more. An answer that is not
+  made yet to its end keeps its place among the requests meanwhile.
+- Once an HTTP/2 connection carried a WebSocket or a tunnel (`CONNECT`), none of these
+  times closes it any more, only `stall_timeout` while the socket takes nothing.
 
 [examples/auction](../examples/auction/src/lib.rs) serves its page this way.
 

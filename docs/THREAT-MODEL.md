@@ -292,9 +292,11 @@ come again: there is no limit for each address, and whoever opens connections fa
 than they end still keeps others out. A proxy in front has to stop that.
 
 An answer nobody reads is bounded: `LifecycleConfig::stall_timeout` closes a
-connection whose client takes nothing of what waits for it. A client that takes
-a little at a time keeps its place, on purpose; `max_connections` and
-`max_file_transfers` bound how many can.
+connection whose client takes nothing of what waits for it. Over HTTP/2 that includes
+one that keeps its window closed and sends pings, on `serve*` and
+`RunningApi::make_service`. A client that takes a little at a time keeps its place, on
+purpose, and over HTTP/2 the other streams of its connection with it; `max_connections`
+and `max_file_transfers` bound how many can.
 
 Files (feature `files`):
 

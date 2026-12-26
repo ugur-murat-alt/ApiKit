@@ -121,8 +121,8 @@ files on other disks wait as well, up to the deadline of their requests.
 
 With an HTTP server of your own use [`running.listener(..)`](OPERATIONS.md#inside-another-program),
 or it does not hold. A transfer nobody asks to go on ends by itself after about
-five minutes more than `stall_timeout`; over HTTP/2, where one stream can stand
-still while the connection does not, that is the only limit.
+five minutes more than `stall_timeout`; for a stream over HTTP/2 that stands still while
+others on its connection go on, that is the only limit.
 
 ## A folder, such as a web interface
 

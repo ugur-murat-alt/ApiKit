@@ -79,7 +79,9 @@ pub struct LifecycleConfig {
     /// [`RunningApi::listener`] accepted. A slow network does not count as
     /// nothing. A program that reads slowly does if its system says nothing of it
     /// for so long: one that has megabytes of buffer tells only once a good part
-    /// is free.
+    /// is free. Over HTTP/2 a client that does not open its window takes nothing,
+    /// on connections of `serve` and of [`RunningApi::make_service`]; that ends the
+    /// connection when no answer on it goes on.
     pub stall_timeout: Duration,
     /// How long the head of a request may take from its first byte, on connections
     /// of `serve` and of [`RunningApi::make_service`]. Over HTTP/2, where not every

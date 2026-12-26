@@ -24,6 +24,8 @@ use tokio::{
 
 const HEAD: Duration = Duration::from_millis(400);
 const IDLE: Duration = Duration::from_millis(1200);
+/// More than a client takes at once over HTTP/2.
+const PAGE: usize = 400_000;
 /// Longer than both.
 const LONG: Duration = Duration::from_millis(2000);
 
@@ -44,6 +46,11 @@ fn api(max_connections: usize) -> Api {
             "slow"
         })
         .route(get("/large"), || async { vec![b'x'; 40_000_000] })
+        .route(get("/whole"), || async { vec![b'x'; PAGE] })
+        .route(get("/parts"), || async {
+            let part = || Ok::<_, std::io::Error>(Bytes::from(vec![b'x'; PAGE / 4]));
+            Body::from_stream(futures_util::stream::iter([part(), part(), part(), part()]))
+        })
         .route(get("/stream"), || async {
             let parts = futures_util::stream::unfold(0, |part| async move {
                 if part == 1 {
@@ -356,8 +363,7 @@ async fn an_http2_connection_without_a_request_ends() {
     let sends = async {
         let preface = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n\0\0\0\x04\0\0\0\0\0";
         writes.write_all(preface).await.unwrap();
-        let ping = b"\0\0\x08\x06\0\0\0\0\0whatever";
-        while writes.write_all(ping).await.is_ok() {
+        while writes.write_all(PING).await.is_ok() {
             sleep(Duration::from_millis(100)).await;
         }
     };
@@ -373,6 +379,143 @@ async fn an_http2_connection_without_a_request_ends() {
 }
 
 /// Not every upgrade is a 101: a tunnel, and a WebSocket over HTTP/2, begin with 200.
+/// One connection over HTTP/2, by hand: a client library opens windows by itself.
+#[cfg(feature = "grpc")]
+struct Http2 {
+    reads: tokio::net::tcp::OwnedReadHalf,
+    writes: tokio::net::tcp::OwnedWriteHalf,
+}
+
+#[cfg(feature = "grpc")]
+impl Http2 {
+    /// Asks for `path`. `window` is what it takes of an answer without being asked.
+    async fn ask(server: &Server, path: &str, window: u32) -> Self {
+        let (reads, mut writes) = server.connect().await.0.into_split();
+        let mut hello = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n\0\0\x06\x04\0\0\0\0\0\0\x04".to_vec();
+        hello.extend(window.to_be_bytes());
+        // GET, http, the path and a host; nothing follows.
+        let mut head = b"\x82\x86\x04".to_vec();
+        head.push(path.len() as u8);
+        head.extend(path.as_bytes());
+        head.extend(b"\x01\x01x");
+        hello.extend([0, 0, head.len() as u8, 1, 5, 0, 0, 0, 1]);
+        hello.extend(head);
+        writes.write_all(&hello).await.unwrap();
+        Self { reads, writes }
+    }
+
+    /// Sends `frames` again and again until the server closes the connection.
+    /// Returns how much of the answer came, whether that was all, how long it took
+    /// and how long the connection stayed after that.
+    async fn repeat(self, frames: &[u8], every: Duration) -> (usize, bool, Duration, Duration) {
+        let Self { reads, mut writes } = self;
+        let mut reads = tokio::io::BufReader::new(reads);
+        let start = Instant::now();
+        let sends = async {
+            while writes.write_all(frames).await.is_ok() {
+                sleep(every).await;
+            }
+            std::future::pending::<()>().await;
+        };
+        let (mut length, mut whole, mut last) = (0, false, start);
+        let answers = async {
+            let mut head = [0; 9];
+            while reads.read_exact(&mut head).await.is_ok() {
+                let size = u32::from_be_bytes([0, head[0], head[1], head[2]]) as usize;
+                let mut frame = vec![0; size];
+                if reads.read_exact(&mut frame).await.is_err() {
+                    break;
+                }
+                if head[3] == 0 {
+                    length += size;
+                    whole |= head[4] & 1 == 1;
+                    last = Instant::now();
+                }
+            }
+        };
+        let both = async {
+            tokio::select! { () = sends => {}, () = answers => {} }
+        };
+        timeout(Duration::from_secs(20), both)
+            .await
+            .expect("the server keeps the connection");
+        (length, whole, last - start, last.elapsed())
+    }
+}
+
+#[cfg(feature = "grpc")]
+const PING: &[u8] = b"\0\0\x08\x06\0\0\0\0\0whatever";
+
+/// The server has all of the answer ready, and the client takes it slowly.
+#[cfg(feature = "grpc")]
+#[tokio::test]
+async fn a_slow_http2_answer_is_under_way_until_its_end() {
+    // Both times are over long before the answer is.
+    let server = Server::start(api(4).lifecycle(LifecycleConfig {
+        idle_timeout: IDLE,
+        stall_timeout: Duration::from_millis(1500),
+        ..LifecycleConfig::default()
+    }))
+    .await;
+    let slowly = |path| {
+        let server = &server;
+        async move {
+            let mut more = Vec::new();
+            for stream in [0, 1] {
+                more.extend([0, 0, 4, 8, 0, 0, 0, 0, stream]);
+                more.extend(5_000_u32.to_be_bytes());
+            }
+            let client = Http2::ask(server, path, 65_535).await;
+            let every = Duration::from_millis(50);
+            let (length, whole, took, after) = client.repeat(&more, every).await;
+            assert_eq!((length, whole), (PAGE, true), "{path} after {took:?}");
+            assert!(took > IDLE * 2, "{path} came too fast: {took:?}");
+            about(after, IDLE);
+        }
+    };
+    tokio::join!(slowly("/whole"), slowly("/parts"));
+    server.stop().await;
+}
+
+/// It lets the server write, but nothing of the answer.
+#[cfg(feature = "grpc")]
+#[tokio::test]
+async fn an_http2_client_that_takes_nothing_of_an_answer_is_let_go() {
+    const STALL: Duration = Duration::from_millis(2500);
+    let server = Server::start(api(4).lifecycle(LifecycleConfig {
+        idle_timeout: IDLE,
+        stall_timeout: STALL,
+        ..LifecycleConfig::default()
+    }))
+    .await;
+    let never = |path, window| {
+        let server = &server;
+        async move {
+            let client = Http2::ask(server, path, window).await;
+            let (length, whole, _, after) = client.repeat(PING, Duration::from_millis(100)).await;
+            assert_eq!((length, whole), (window as usize, false), "{path}");
+            about(after, STALL);
+        }
+    };
+    // Whoever gives up the answer has a connection without a request.
+    let gives_up = async {
+        let mut client = Http2::ask(&server, "/whole", 0).await;
+        sleep(Duration::from_millis(300)).await;
+        let reset = b"\0\0\x04\x03\0\0\0\0\x01\0\0\0\x08";
+        client.writes.write_all(reset).await.unwrap();
+        let start = Instant::now();
+        client.repeat(PING, Duration::from_millis(100)).await;
+        about(start.elapsed(), IDLE);
+    };
+    tokio::join!(
+        never("/whole", 0),
+        never("/parts", 0),
+        never("/whole", 30_000),
+        gives_up,
+    );
+    server.stop().await;
+}
+
 #[cfg(feature = "websocket")]
 #[tokio::test]
 async fn a_quiet_tunnel_stays() {

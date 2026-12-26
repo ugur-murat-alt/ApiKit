@@ -7,7 +7,9 @@
   request) and `idle_timeout` (130 seconds without a request). Both are new fields, on
   by default, and concern `serve*`. A proxy has to close its unused connections sooner
   than `idle_timeout`. A program with its own server gets both by answering with the
-  new `RunningApi::make_service`.
+  new `RunningApi::make_service`. Over HTTP/2 an answer counts until the client took
+  the last of it, and one of which it takes nothing ends with the connection after
+  `stall_timeout`.
   [Guide](docs/OPERATIONS.md#clients-that-send-no-request).
 - Uploads that go on where they stopped (feature `uploads`): `Api::uploads` speaks
   tus 1.0, for which browsers and phones have clients. Bytes go to disk, belong to
