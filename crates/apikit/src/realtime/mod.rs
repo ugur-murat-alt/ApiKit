@@ -27,14 +27,24 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 
 mod capacity;
+#[cfg(feature = "websocket-compression")]
+mod deflate;
+#[cfg(feature = "websocket-compression")]
+pub(crate) mod packed;
 mod registry;
+#[cfg(all(feature = "websocket", not(feature = "websocket-compression")))]
+mod uncompressed;
 pub(crate) use capacity::Limit;
 pub use capacity::RealtimeCapacity;
 pub(crate) use capacity::{Charge, ConnectionCapacity, Growth, Memory, Own, Share};
 #[cfg(all(feature = "websocket", feature = "operations"))]
 pub(crate) use capacity::{OVERSIZE_BYTES, READ_BYTES, SMALL_BYTES};
+#[cfg(feature = "websocket-compression")]
+pub use packed::Compression;
 pub use registry::Connections;
 pub(crate) use registry::Ticket;
+#[cfg(all(feature = "websocket", not(feature = "websocket-compression")))]
+pub(crate) use uncompressed::{deflate, packed};
 
 #[cfg(feature = "sse")]
 pub(crate) mod sse;

@@ -1,0 +1,71 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Compression check</title>
+<h1>Compression in this browser</h1>
+<pre id="log">running</pre>
+<script type="module">
+// A browser hides which messages were compressed. The number of bytes on the
+// network is in its developer tools; here it is enough that all of it arrives.
+const lines = [navigator.userAgent];
+const say = (line) => {
+  lines.push(line);
+  document.getElementById("log").textContent = lines.join("\n");
+};
+const check = (name, holds) => {
+  say(`${holds ? "ok" : "FAILED"} ${name}`);
+  if (!holds) throw new Error(name);
+};
+const socket = new WebSocket(`ws://${location.host}/socket`);
+const waiting = new Map();
+const parts = new Map();
+let events = 0;
+socket.onmessage = ({ data }) => {
+  const end = data.indexOf("\n");
+  let message;
+  if (end < 0) {
+    message = JSON.parse(data);
+  } else {
+    const head = JSON.parse(data.slice(0, end));
+    const text = (parts.get(head.id) ?? "") + data.slice(end + 1);
+    parts.set(head.id, text);
+    if (head.part !== "last") return;
+    parts.delete(head.id);
+    message = JSON.parse(text);
+  }
+  if (message.data) {
+    events += message.data.lots.at(-1).lot === "lot-999" ? 1 : 0;
+    return;
+  }
+  waiting.get(message.id)?.(message);
+};
+const ask = (id, op, input) =>
+  new Promise((resolve) => {
+    waiting.set(id, resolve);
+    socket.send(JSON.stringify({ id, op, input }));
+  });
+try {
+  await new Promise((resolve, reject) => {
+    socket.onopen = resolve;
+    socket.onerror = () => reject(new Error("no connection"));
+  });
+  check(`agreed: ${socket.extensions}`, socket.extensions.includes("permessage-deflate"));
+  for (const length of [0, 100, 1023, 1024, 32768, 32769, 300000, 3000000]) {
+    const word = "ünlü auction 🔨 " + length + " ";
+    const text = word.repeat(Math.ceil(length / word.length)).slice(0, length);
+    const answer = await ask(length, "echo", text);
+    check(`echo of ${length}`, answer.result === text.toWellFormed());
+  }
+  const [plain, packed] = await Promise.all([
+    ask("plain", "plain", 500000),
+    ask("words", "words", 500000),
+  ]);
+  check("words", plain.result === packed.result && plain.result.length > 400000);
+  await ask("follow", "follow", null);
+  await new Promise((resolve) => setTimeout(resolve, 2000));
+  check(`events: ${events}`, events >= 5);
+  say("PASSED");
+} catch (error) {
+  say(`FAILED ${error.message}`);
+}
+document.title = lines.at(-1);
+</script>

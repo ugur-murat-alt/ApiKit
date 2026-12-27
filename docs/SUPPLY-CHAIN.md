@@ -188,6 +188,14 @@ independent feature matrix checks optional-adapter boundaries.
 (`TCP_NOTSENT_LOWAT`, ADR 0038). Tokio already brings the same locked
 version, so no package was added.
 
+`flate2` 1.1.11 (MIT OR Apache-2.0) with `zlib-rs` 0.6.10 (Zlib) does DEFLATE for
+`websocket-compression` (ADR 0039) and is absent without that feature. Both are
+maintained under rust-lang and the Trifecta Tech Foundation; there is no C code.
+`zlib-rs` contains `unsafe` code, `miniz_oxide`, the default of `flate2`, does not.
+It was chosen nevertheless because 16 KiB of empty blocks, which any client may
+send, keep `miniz_oxide` busy for 24 ms and `zlib-rs` for 0.18 ms
+([measurement](performance/websocket-compression/README.md)).
+
 Multiple upstream crypto/platform versions remain visible warnings: APIKit and
 some dependencies use different digest generations, and platform libraries
 bring separate Windows bindings. Deduplication is not itself a security fix and must

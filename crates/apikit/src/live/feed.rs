@@ -5,6 +5,8 @@
 //! afterwards; a follower takes the announcement first and reads the log
 //! afterwards. Whatever the order, one of the two sees the other.
 use super::{lock, Counters, Ended, FeedBuilder, Hub, LiveError, Position};
+#[cfg(feature = "websocket")]
+use crate::realtime::{packed::Text, wire::Utf8Bytes};
 use crate::{realtime::ConnectionContext, ApiError, ApiResult, PrincipalContext};
 use apikit_core::metrics::{LiveEnd, LiveSample};
 use axum::{body::Bytes, http::StatusCode};
@@ -94,10 +96,13 @@ pub(crate) struct Event {
     data: Range<usize>,
     key: Option<Arc<str>>,
     #[cfg(feature = "websocket")]
-    frame: OnceLock<crate::realtime::wire::Utf8Bytes>,
+    frame: OnceLock<Text>,
     /// The form of the first other message format that asked, and its owner.
     #[cfg(feature = "websocket")]
-    custom: OnceLock<(usize, crate::realtime::wire::Utf8Bytes)>,
+    custom: OnceLock<(usize, Text)>,
+    /// Its texts may be compressed.
+    #[cfg(feature = "websocket")]
+    compressed: bool,
     extra: AtomicUsize,
 }
 
@@ -109,6 +114,7 @@ impl Event {
         after: Option<u64>,
         seq: u64,
         key: Option<Arc<str>>,
+        #[cfg(feature = "websocket")] compressed: bool,
     ) -> Self {
         let mut head = [0_u8; HEAD_BYTES];
         let mut rest = &mut head[..];
@@ -144,6 +150,8 @@ impl Event {
             frame: OnceLock::new(),
             #[cfg(feature = "websocket")]
             custom: OnceLock::new(),
+            #[cfg(feature = "websocket")]
+            compressed,
             extra: AtomicUsize::new(0),
         }
     }
@@ -160,11 +168,18 @@ impl Event {
 
     /// The JSON object, sharing the one buffer.
     #[cfg(feature = "websocket")]
-    pub(crate) fn frame(&self) -> crate::realtime::wire::Utf8Bytes {
+    pub(crate) fn frame(&self) -> Text {
         self.frame
             .get_or_init(|| {
                 let object = self.text.slice(self.message..self.text.len() - 2);
-                object.try_into().expect("JSON is UTF-8")
+                let object: Utf8Bytes = object.try_into().expect("JSON is UTF-8");
+                let text = Text::from(object);
+                if self.after.is_some() {
+                    // Written for one follower.
+                    text.own(self.compressed)
+                } else {
+                    text.shared(self.compressed)
+                }
             })
             .clone()
     }
@@ -257,6 +272,8 @@ struct Limits {
     event_bytes: usize,
     #[cfg_attr(not(feature = "websocket"), allow(dead_code))]
     closes: bool,
+    #[cfg(feature = "websocket")]
+    compressed: bool,
     reserved: usize,
 }
 
@@ -331,6 +348,18 @@ impl Drop for Core {
 }
 
 impl Core {
+    fn event(&self, buffer: Vec<u8>, after: Option<u64>, seq: u64, key: Option<Arc<str>>) -> Event {
+        Event::new(
+            buffer,
+            &self.stream,
+            after,
+            seq,
+            key,
+            #[cfg(feature = "websocket")]
+            self.limits.compressed,
+        )
+    }
+
     // The caller holds the log. Only this feed's own events make room.
     fn push(&self, log: &mut Log, event: Event) {
         if let Some(key) = &event.key {
@@ -449,6 +478,8 @@ impl<E: Serialize> Feed<E> {
             bytes,
             event_bytes,
             closes,
+            #[cfg(feature = "websocket")]
+            compressed,
             shape,
             merge,
             event: PhantomData,
@@ -492,6 +523,8 @@ impl<E: Serialize> Feed<E> {
                     bytes: bytes.max(reserved),
                     event_bytes,
                     closes,
+                    #[cfg(feature = "websocket")]
+                    compressed,
                     reserved,
                 },
                 merge,
@@ -547,7 +580,7 @@ impl<E: Serialize> Feed<E> {
             let seq = log.head;
             match encoded {
                 Ok((buffer, key)) => {
-                    core.push(&mut log, Event::new(buffer, &core.stream, None, seq, key));
+                    core.push(&mut log, core.event(buffer, None, seq, key));
                     Ok(Position {
                         stream: core.stream.clone(),
                         seq,
@@ -931,13 +964,7 @@ impl Subscription {
                 let mut buffer = vec![0; HEAD_BYTES];
                 buffer.extend_from_slice(event.data());
                 buffer.extend_from_slice(TAIL);
-                Arc::new(Event::new(
-                    buffer,
-                    &core.stream,
-                    Some(cursor),
-                    event.seq,
-                    None,
-                ))
+                Arc::new(core.event(buffer, Some(cursor), event.seq, None))
             }
             Some(event) => event,
             None if waiting.len() == 1 => waiting[0].clone(),
@@ -954,7 +981,7 @@ impl Subscription {
                     waiting[0].clone()
                 } else {
                     let seq = waiting[count - 1].seq;
-                    Arc::new(Event::new(buffer, &core.stream, Some(cursor), seq, None))
+                    Arc::new(core.event(buffer, Some(cursor), seq, None))
                 }
             }
         };
@@ -989,33 +1016,54 @@ impl Subscription {
         &self,
         event: &Arc<Event>,
         owner: usize,
-        write: impl Fn() -> Result<crate::realtime::wire::Utf8Bytes, X>,
-    ) -> Result<crate::realtime::wire::Utf8Bytes, X> {
-        if let Some((known, text)) = event.custom.get() {
-            return if *known == owner {
-                Ok(text.clone())
-            } else {
-                write()
-            };
+        write: impl Fn() -> Result<Utf8Bytes, X>,
+    ) -> Result<Text, X> {
+        let kept = |(known, text): &(usize, Text)| (*known == owner).then(|| text.clone());
+        if let Some(text) = event.custom.get().and_then(kept) {
+            return Ok(text);
         }
-        let text = write()?;
-        if event.custom.set((owner, text.clone())).is_ok() {
-            let mut log = lock(&self.core.log);
-            if log
-                .events
-                .get(&event.seq)
-                .is_some_and(|kept| Arc::ptr_eq(kept, event))
-            {
-                let bytes = text.len();
-                event.extra.fetch_add(bytes, Ordering::Relaxed);
-                log.bytes += bytes;
-                if log.bytes > log.charged {
-                    self.core.hub.force(log.bytes - log.charged);
-                    log.charged = log.bytes;
-                }
+        let text = Text::from(write()?);
+        if event.after.is_none() && event.custom.get().is_none() {
+            let text = text.clone().shared(event.compressed);
+            let bytes = text.plain.len();
+            if event.custom.set((owner, text)).is_ok() {
+                self.count(event, bytes);
+            }
+            // Or somebody else was quicker.
+            if let Some(text) = event.custom.get().and_then(kept) {
+                return Ok(text);
             }
         }
-        Ok(text)
+        // Nobody else gets this one, so the event does not keep it.
+        Ok(text.own(event.compressed))
+    }
+
+    /// `event` keeps so many bytes more.
+    #[cfg(feature = "websocket")]
+    fn count(&self, event: &Arc<Event>, bytes: usize) {
+        let mut log = lock(&self.core.log);
+        if log
+            .events
+            .get(&event.seq)
+            .is_some_and(|kept| Arc::ptr_eq(kept, event))
+        {
+            event.extra.fetch_add(bytes, Ordering::Relaxed);
+            log.bytes += bytes;
+            if log.bytes > log.charged {
+                self.core.hub.force(log.bytes - log.charged);
+                log.charged = log.bytes;
+            }
+        }
+    }
+
+    /// The same for the compressed form of `text`, one of its texts, before a
+    /// connection makes it. It is taken to be as long as the text; it is not
+    /// kept when it would be longer.
+    #[cfg(feature = "websocket")]
+    pub(crate) fn count_packed(&self, event: &Arc<Event>, text: &Text, min: Option<usize>) {
+        if let Some(bytes) = text.first_packing(min) {
+            self.count(event, bytes);
+        }
     }
 }
 
@@ -1089,12 +1137,44 @@ mod tests {
         assert_eq!(first.text, format!("id: {at}\ndata: {object}\n\n"));
         #[cfg(feature = "websocket")]
         {
-            assert_eq!(first.frame().as_str(), object);
+            assert_eq!(first.frame().plain.as_str(), object);
             assert_eq!(
-                first.frame().as_str().as_ptr(),
-                second.frame().as_str().as_ptr()
+                first.frame().plain.as_str().as_ptr(),
+                second.frame().plain.as_str().as_ptr()
             );
         }
+    }
+
+    /// What the event keeps for all is counted once. What was written for one
+    /// follower goes with it, or many of them would push out what others need.
+    #[cfg(feature = "websocket-compression")]
+    #[test]
+    fn only_what_an_event_keeps_is_counted() {
+        let hub = live(1 << 20);
+        let feed = hub.feed::<String>("a").compressed().open().unwrap();
+        let mut followers: Vec<_> = (0..20).map(|_| follow(&feed, None).0).collect();
+        feed.publish(&"x".repeat(5000)).unwrap();
+        let kept = || lock(&feed.core.log).bytes;
+        let plain = kept();
+        let format = |name: &str| Utf8Bytes::from(name.repeat(6000));
+        let mut texts = Vec::new();
+        for (index, follower) in followers.iter_mut().enumerate() {
+            let Next::Event(event) = follower.next() else {
+                panic!("an event");
+            };
+            let native = event.frame();
+            follower.count_packed(&event, &native, Some(1024));
+            let (owner, name) = [(1, "a"), (2, "b")][index % 2];
+            let text = follower.custom(&event, owner, || Ok::<_, ()>(format(name)));
+            let text = text.unwrap();
+            assert!(text.may_be_packed());
+            assert_eq!(text.plain, format(name));
+            follower.count_packed(&event, &text, Some(1024));
+            texts.push((text, native.plain.len()));
+        }
+        let first = &texts[0].0.plain;
+        assert_eq!(texts[2].0.plain.as_str().as_ptr(), first.as_str().as_ptr());
+        assert_eq!(kept(), plain + texts[0].1 + 2 * first.len());
     }
 
     #[test]

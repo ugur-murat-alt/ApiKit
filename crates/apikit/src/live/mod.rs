@@ -140,6 +140,8 @@ impl Live {
             bytes: 256 * 1024,
             event_bytes: 16 * 1024,
             closes: false,
+            #[cfg(feature = "websocket")]
+            compressed: false,
             shape: Shape::Log,
             merge: None,
             event: PhantomData,
@@ -236,6 +238,8 @@ pub struct FeedBuilder<E> {
     bytes: usize,
     event_bytes: usize,
     closes: bool,
+    #[cfg(feature = "websocket")]
+    compressed: bool,
     shape: Shape<E>,
     merge: Option<Merge>,
     event: PhantomData<fn(E)>,
@@ -297,6 +301,22 @@ impl<E: serde::Serialize> FeedBuilder<E> {
     /// events, instead of ending only its subscription.
     pub fn close_connections_behind(mut self) -> Self {
         self.closes = true;
+        self
+    }
+
+    /// Compress its events where the socket and the client allow it; see
+    /// `OperationSocket::compression`. Each event is compressed once for all its
+    /// followers, when the first of them needs it. An event of which there is a
+    /// compressed form counts twice in [`replay`](Self::replay). Server-sent
+    /// events are not compressed.
+    ///
+    /// Not for events that join a secret with something one of the followers, or
+    /// anybody else, can choose; see [`Operation::compressed`].
+    ///
+    /// [`Operation::compressed`]: crate::operations::Operation::compressed
+    #[cfg(feature = "websocket-compression")]
+    pub fn compressed(mut self) -> Self {
+        self.compressed = true;
         self
     }
 

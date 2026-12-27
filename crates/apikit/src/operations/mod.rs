@@ -179,6 +179,8 @@ pub(crate) struct Definition {
     authorization: Option<AuthorizationPolicy>,
     read_only: bool,
     in_order: Option<Arc<str>>,
+    #[cfg(feature = "websocket")]
+    compressed: bool,
     http: Option<HttpRoute>,
 }
 
@@ -195,6 +197,8 @@ impl Operation {
                 authorization: None,
                 read_only: false,
                 in_order: None,
+                #[cfg(feature = "websocket")]
+                compressed: false,
                 http: None,
             },
             transport: PhantomData,
@@ -257,6 +261,19 @@ impl<T> Operation<T> {
     /// not put in order: their caller waits for the reply instead.
     pub fn in_order(mut self, lane: impl Into<String>) -> Self {
         self.definition.in_order = Some(lane.into().into());
+        self
+    }
+
+    /// Compress its replies where the socket and the client allow it; see
+    /// `OperationSocket::compression`. Its errors are not compressed, and
+    /// neither are the events that follow a live operation: their feed decides.
+    ///
+    /// Not for a reply that joins a secret, such as a token, with text somebody
+    /// else can choose, such as a search term: the length of the encrypted
+    /// message would tell, after some tries, what the secret is.
+    #[cfg(feature = "websocket-compression")]
+    pub fn compressed(mut self) -> Self {
+        self.definition.compressed = true;
         self
     }
 
@@ -579,6 +596,13 @@ impl Operations {
     }
 
     #[cfg(feature = "websocket")]
+    pub(crate) fn is_compressed(&self, name: &str) -> bool {
+        self.registrations.iter().any(|registration| {
+            registration.definition.name.as_str() == name && registration.definition.compressed
+        })
+    }
+
+    #[cfg(feature = "websocket")]
     pub(crate) fn has_http_route(&self, name: &str) -> bool {
         self.registrations.iter().any(|registration| {
             registration.definition.name.as_str() == name && registration.definition.http.is_some()
@@ -734,6 +758,8 @@ impl Operations {
                 access: definition.access.clone(),
                 read_only: definition.read_only,
                 in_order: definition.in_order.clone(),
+                #[cfg(feature = "websocket")]
+                compressed: definition.compressed,
                 authorization: definition.authorization.clone(),
                 limits,
                 budget: RequestBudget::new(
@@ -847,6 +873,8 @@ pub struct OperationInfo {
     access: Access,
     read_only: bool,
     in_order: Option<Arc<str>>,
+    #[cfg(feature = "websocket")]
+    compressed: bool,
     authorization: Option<AuthorizationPolicy>,
     limits: ResolvedLimits,
     budget: RequestBudget,

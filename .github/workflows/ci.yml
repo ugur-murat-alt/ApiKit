@@ -380,8 +380,10 @@ jobs:
           - "uploads,http-cache,schema-validation,sse"
           - operations
           - "operations,websocket"
+          - websocket-compression
           - live
           - "live,websocket"
+          - "live,websocket-compression"
           - schema-validation
           - "macros,schema-validation"
           - "schema-validation,http-cache,idempotency,cache-memory"
@@ -413,6 +415,18 @@ jobs:
         run: |
           cargo test --locked -p apikit-rs --no-default-features --features "${{ matrix.features }}" --lib --test live --test operations_socket
           cargo test --locked -p apikit-rs-cli --no-default-features --features "${{ matrix.features }}" --test follow --test operations
+      - name: Run compressed connections without unrelated feature unification
+        if: ${{ matrix.features == 'live,websocket-compression' }}
+        run: cargo test --locked -p apikit-rs --no-default-features --features "${{ matrix.features }}" --lib --test websocket_compression --test operations_socket --test operations_relay --test live
+      - name: Check compression against ws, Node and websockets
+        if: ${{ matrix.features == 'live,websocket-compression' }}
+        run: |
+          cargo build --locked -p apikit-auction --features compression --example compression_cost
+          npm install --ignore-scripts --no-save --prefix "$RUNNER_TEMP/ws" ws@8.23.1
+          node scripts/verify-websocket-compression.mjs target/debug/examples/compression_cost "$RUNNER_TEMP/ws/node_modules/ws"
+          python3 -m venv "$RUNNER_TEMP/websockets"
+          "$RUNNER_TEMP/websockets/bin/pip" install --no-deps websockets==15.0.1
+          "$RUNNER_TEMP/websockets/bin/python" scripts/verify-websocket-compression.py target/debug/examples/compression_cost
       - name: Run files without unrelated feature unification
         if: ${{ matrix.features == 'files' }}
         run: cargo test --locked -p apikit-rs --no-default-features --features files --lib --test files --test static_folder --test read_links

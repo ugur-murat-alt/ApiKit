@@ -422,13 +422,31 @@ that lets calls run into their deadline can not start others beyond
 `queue_capacity` while the application still holds them. With `max_in_flight` a
 client that confirms pings early only harms itself.
 
-WebSocket messages are not compressed and an offer to do so is declined, so their
-length says nothing about what a secret and an attacker's text have in common
-(CRIME, BREACH). [ADR 0039](adr/0039-websocket-compression.md) states what a
-later implementation has to keep: no context between messages, off by default,
-chosen per operation or feed, bounded inflation. A proxy that compresses
-server-sent events or HTTP replies brings the same threat and is the operator's
-choice.
+WebSocket messages are not compressed and an offer to do so is declined, unless an
+operation socket is given `compression`
+([ADR 0039](adr/0039-websocket-compression.md)). Threats and what answers them:
+
+- *The length of an encrypted message reveals what a secret and an attacker's text
+  have in common* (CRIME, BREACH): messages know nothing of each other in either
+  direction, so only a message that holds both is in danger. The server compresses
+  only what the application named; which operations, feeds and texts join the two is
+  for the application to know. Errors are never compressed, and an operation that
+  signs in cannot be named. That holds for what the server sends: a browser
+  compresses its own messages as it likes, also the one with the credential, and no
+  answer in the handshake forbids it.
+- *A small message that becomes a huge one*: what comes out is counted while it is
+  read and refused beyond `max_message_bytes`, 16 KiB before the client has signed
+  in. Memory is charged for the length found, before it is used. Input made to be
+  slow (empty blocks) costs less than 0.5 ms for each 16 KiB and becomes nothing.
+  Longer work is done in steps between which other connections run.
+- *Broken or truncated streams, marks on the wrong frame, a message inside another*:
+  the connection ends with a protocol error. The mark is taken off a frame before
+  the protocol library sees it; everything else about frames is still checked there.
+- *A receiver who makes others pay*: a shared text is compressed in pieces, each by
+  whoever sends it first. Somebody who stops reading holds up none of the others.
+
+A proxy that compresses server-sent events or HTTP replies brings the first threat
+as well and is the operator's choice.
 
 Regression sources cover these feature boundaries on owned loopback; exact
 executed CI evidence remains separate in VERIFICATION. No external endpoint or

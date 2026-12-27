@@ -3,12 +3,12 @@
 #[cfg(feature = "live")]
 use super::Frame;
 use super::{Envelope, FrameError};
-use crate::realtime::wire::Utf8Bytes;
+use crate::realtime::packed::Text;
 use std::{sync::Arc, task::Waker};
 
 #[cfg_attr(not(feature = "live"), allow(dead_code))]
 pub(super) enum Step {
-    Text(Utf8Bytes),
+    Text(Text),
     /// The feed closes connections that fall behind.
     Close,
 }
@@ -22,6 +22,7 @@ mod enabled {
     use crate::{
         live::{Ended, Event, Next, Seats, Subscription},
         operations::{CallOrigin, LiveEnvelope, LiveEvent, Runtime},
+        realtime::wire::Utf8Bytes,
     };
     use apikit_core::metrics::LiveEnd;
 
@@ -121,11 +122,13 @@ mod enabled {
                 .collect()
         }
 
-        /// The next event of any stream, or the end of one.
+        /// The next event of any stream, or the end of one. This client gets
+        /// events of `min_packed` bytes and more compressed.
         pub(in crate::operations) fn next(
             &mut self,
             envelope: &Arc<dyn Envelope>,
             max_bytes: usize,
+            min_packed: Option<usize>,
         ) -> Result<Option<Step>, FrameError> {
             for _ in 0..self.list.len() {
                 self.turn %= self.list.len();
@@ -138,10 +141,13 @@ mod enabled {
                     Next::Idle => self.turn += 1,
                     Next::Event(event) => {
                         self.turn += 1;
-                        if self.native {
-                            return Ok(Some(Step::Text(event.frame())));
-                        }
-                        if let Ok(text) = custom(follower, &event, envelope, max_bytes) {
+                        let text = if self.native {
+                            Ok(event.frame())
+                        } else {
+                            custom(follower, &event, envelope, max_bytes)
+                        };
+                        if let Ok(text) = text {
+                            follower.count_packed(&event, &text, min_packed);
                             return Ok(Some(Step::Text(text)));
                         }
                         // This format cannot carry the event. The rest of the
@@ -149,7 +155,7 @@ mod enabled {
                         let (_, mut follower) = self.list.swap_remove(self.turn - 1);
                         follower.finish(Ended::LOST);
                         let text = end(&**envelope, follower.stream(), &Ended::LOST)?;
-                        return Ok(Some(Step::Text(text.into())));
+                        return Ok(Some(Step::Text(Utf8Bytes::from(text).into())));
                     }
                     Next::Ended(ended) => {
                         let (_, follower) = self.list.swap_remove(self.turn);
@@ -157,7 +163,7 @@ mod enabled {
                             return Ok(Some(Step::Close));
                         }
                         let text = end(&**envelope, follower.stream(), &ended)?;
-                        return Ok(Some(Step::Text(text.into())));
+                        return Ok(Some(Step::Text(Utf8Bytes::from(text).into())));
                     }
                 }
             }
@@ -170,7 +176,7 @@ mod enabled {
         event: &Arc<Event>,
         envelope: &Arc<dyn Envelope>,
         max_bytes: usize,
-    ) -> Result<Utf8Bytes, FrameError> {
+    ) -> Result<Text, FrameError> {
         // One envelope serves all connections of a socket and lives as long as
         // the server, so its address names the format.
         let owner = Arc::as_ptr(envelope).cast::<()>() as usize;
@@ -252,6 +258,7 @@ impl Subscriptions {
         &mut self,
         _: &Arc<dyn Envelope>,
         _: usize,
+        _: Option<usize>,
     ) -> Result<Option<Step>, FrameError> {
         Ok(None)
     }

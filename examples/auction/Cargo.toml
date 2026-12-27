@@ -15,7 +15,14 @@ path = "src/main.rs"
 name = "preflight"
 harness = false
 
+# Measures compression, and serves the page and the clients that check it.
+[[example]]
+name = "compression_cost"
+required-features = ["compression"]
+
 [features]
+# Only for that measurement: the auction's own messages are short.
+compression = ["apikit/websocket-compression"]
 # Let preflight read the state of an SQLite database.
 migrations = ["apikit-cli/migrate-sqlite"]
 
@@ -30,6 +37,7 @@ tokio.workspace = true
 [dev-dependencies]
 # The servers written by hand that the measurements compare with.
 axum = { workspace = true, features = ["ws"] }
+flate2.workspace = true
 futures-util.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 tokio-tungstenite = { workspace = true, features = ["connect"] }

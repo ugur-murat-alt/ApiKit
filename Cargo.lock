@@ -132,6 +132,7 @@ dependencies = [
  "apikit-rs-cli",
  "async-trait",
  "axum",
+ "flate2",
  "futures-util",
  "serde",
  "serde_json",
@@ -146,6 +147,7 @@ version = "1.0.0-beta"
 dependencies = [
  "apikit-rs",
  "async-trait",
+ "flate2",
  "futures-util",
  "serde",
  "serde_json",
@@ -187,6 +189,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "ed25519-dalek",
+ "flate2",
  "futures-util",
  "http-body",
  "http-body-util",
@@ -1160,6 +1163,15 @@ name = "fixedbitset"
 version = "0.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5905ec755cc8386d7928353e4d356d2be3e89e81e5ca01fe630a1ca4d08dc175"
+
+[[package]]
+name = "flate2"
+version = "1.1.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "626d4928326b646e70f65ed36fc7cf9f206bdb68a0019ee7c6b4709da4e084c4"
+dependencies = [
+ "zlib-rs",
+]
 
 [[package]]
 name = "fluent-uri"
@@ -5184,6 +5196,12 @@ dependencies = [
  "quote",
  "syn 3.0.10",
 ]
+
+[[package]]
+name = "zlib-rs"
+version = "0.6.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7e4ed0bf7436019eef56a2c8f4a7a7b420b63852ef94040b93a82877682feb14"
 
 [[package]]
 name = "zmij"

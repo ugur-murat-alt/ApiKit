@@ -31,7 +31,8 @@ WebSocket desteği sağlar; SSE
 metinseldir. Gerçek yetkilendirilmiş referans/istemci, kapasite ve tooling
 sözleşmeleri [E2 kaydında](docs/E2-BYTE-STREAMS.md), çalıştırılmış kontroller ve
 ölçümler [kanıt kaydında](docs/verification/e2/README.md) yer alır. Online revocation,
-generated streaming SDK, sıkıştırma ve payload şifrelemesi destekleniyor sayılmaz.
+generated streaming SDK ve payload şifrelemesi destekleniyor sayılmaz; sıkıştırma
+yalnız işlem soketlerinde vardır ([rehber](docs/OPERATIONS.md#compressed-messages)).
 Sayısal hedefler, güvenlik/veri bütünlüğü ve gerçek doğrulama gereksinimleri korunur.
 
 PR #38 sonrası tüketici sadeleştirmesi: `Endpoint::map_contract` mevcut sözleşmeyi

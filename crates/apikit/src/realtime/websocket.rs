@@ -272,6 +272,9 @@ where
         incoming: admission.policy.max_message_bytes,
         write_buffer: 0,
         patience: admission.policy.send_timeout,
+        // Its messages have no names by which an application could tell those
+        // that must not be compressed.
+        compression: None,
     };
     supervise(
         upgrade,
@@ -493,7 +496,9 @@ where
                     let Some(message) = message else {
                         return Ok(());
                     };
-                    let Received { message, charge } = message?;
+                    let Received {
+                        message, charge, ..
+                    } = message?;
                     if !matches!(message, Message::Pong(_)) {
                         pong.alive(Instant::now());
                     }

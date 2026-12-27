@@ -363,6 +363,7 @@ pub fn features() -> Vec<Value> {
         "sse",
         "uploads",
         "websocket",
+        "websocket-compression",
         "webhooks",
     )
 }

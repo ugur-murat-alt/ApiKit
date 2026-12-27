@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Compressed WebSocket messages (feature `websocket-compression`), off by default:
+  `OperationSocket::compression` agrees to the `permessage-deflate` that browsers
+  offer, and `Operation::compressed`, `FeedBuilder::compressed`,
+  `EncodedText::compressed` and `RelayedCall::compressed` name what may be
+  compressed. An event or shared text is compressed once for all clients. Received
+  messages count with their full length against the message and memory limits.
+  **Changed:** `ConnectionContract` has the new field `compression`.
+  [Guide](docs/OPERATIONS.md#compressed-messages),
+  [ADR 0039](docs/adr/0039-websocket-compression.md), `examples/chat`.
 - **Changed:** a client that is refused while it still sends the body gets the answer
   instead of a broken connection: over HTTP/1 the server takes the rest and throws it
   away, for at most 5 seconds without a byte and 30 in all, much less once the

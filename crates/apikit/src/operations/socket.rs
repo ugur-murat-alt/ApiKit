@@ -18,6 +18,7 @@ use crate::{
     buffer::Buffer,
     error::Interruption,
     realtime::{
+        packed::{Packer, Text},
         websocket::{close_socket, supervise},
         wire::{
             pace_deadline, Handshake, Message, PongDeadline, Received, Utf8Bytes, Wire, WireLimits,
@@ -95,6 +96,7 @@ pub struct OperationSocket {
     pub(crate) sign_in: Option<SignIn>,
     pub(crate) relay: Option<RelayRoute>,
     max_in_flight: Option<usize>,
+    pub(crate) compression: Option<Arc<Packer>>,
 }
 
 impl OperationSocket {
@@ -111,6 +113,7 @@ impl OperationSocket {
             sign_in: None,
             relay: None,
             max_in_flight: None,
+            compression: None,
         }
     }
 
@@ -146,6 +149,37 @@ impl OperationSocket {
     /// passed by one. Errors of refused calls do not wait. At least 16 KiB.
     pub fn max_in_flight(mut self, bytes: usize) -> Self {
         self.max_in_flight = Some(bytes);
+        self
+    }
+
+    /// Agree when a client offers to compress messages (`permessage-deflate`),
+    /// as every browser does. Unset, the offer is declined.
+    ///
+    /// Nothing is compressed by this alone. The application names what may be:
+    /// the replies of an operation with [`Operation::compressed`], the events of
+    /// a feed with `FeedBuilder::compressed`, and for a [`Relay`] each text with
+    /// [`EncodedText::compressed`] and each answer with
+    /// [`RelayedCall::compressed`]. An event or a shared text is compressed once
+    /// for all clients. Errors never are.
+    ///
+    /// Compression can give a secret away. Whoever watches the network sees how
+    /// long an encrypted message is, and it gets shorter when a guess in it
+    /// repeats the secret beside it. So leave out what joins a secret with text
+    /// others can choose. Messages know nothing of each other, which keeps the
+    /// danger inside each one. A client decides on its own which of *its*
+    /// messages it compresses, also the one with the credential of
+    /// [`sign_in`](Self::sign_in); a server cannot forbid that.
+    ///
+    /// A message from the client counts with the length it has once it is
+    /// whole, against the same limits. Each connection reserves 96 KiB more of
+    /// `RealtimeCapacity::max_buffered_bytes`, and a server keeps up to one
+    /// compressor of about 400 KB for each processor.
+    ///
+    /// [`EncodedText::compressed`]: super::EncodedText::compressed
+    /// [`RelayedCall::compressed`]: super::RelayedCall::compressed
+    #[cfg(feature = "websocket-compression")]
+    pub fn compression(mut self, compression: crate::realtime::Compression) -> Self {
+        self.compression = Some(Arc::new(Packer::new(&compression)));
         self
     }
 
@@ -301,7 +335,7 @@ impl OperationSocket {
     }
 
     pub(crate) fn share(&self) -> Share {
-        Share::calls(&self.policy, self.long().0)
+        Share::calls(&self.policy, self.long().0, self.compression.is_some())
     }
 
     pub(crate) fn check(&self) -> Result<(), AppError> {
@@ -318,6 +352,16 @@ impl OperationSocket {
         {
             return Err(AppError::Invalid(
                 "operation socket: a relay gets its calls in order; in_order has no meaning there"
+                    .into(),
+            ));
+        }
+        if self
+            .relay
+            .as_ref()
+            .is_some_and(|relay| relay.definition.compressed)
+        {
+            return Err(AppError::Invalid(
+                "operation socket: a relay says of each text and answer whether it is compressed, not of its operation"
                     .into(),
             ));
         }
@@ -356,6 +400,7 @@ pub(crate) fn upgrade(
         incoming: socket.policy.max_message_bytes + OVERSIZE_BYTES,
         write_buffer: WRITE_BUFFER_BYTES,
         patience: socket.policy.send_timeout,
+        compression: socket.compression.clone(),
     };
     supervise(
         upgrade,
@@ -380,7 +425,7 @@ pub(super) struct Shared {
 
 /// Something written out, and what it is charged with beyond the base.
 pub(super) struct Written {
-    pub(super) text: Utf8Bytes,
+    pub(super) text: Text,
     charge: Option<Charge>,
 }
 
@@ -389,18 +434,29 @@ impl Written {
         let (bytes, charge) = frame.into_buffer().into_parts();
         let text = String::from_utf8(bytes).ok()?;
         Some(Self {
-            text: text.into(),
+            text: Utf8Bytes::from(text).into(),
             charge,
         })
+    }
+
+    fn compressed(mut self, allowed: bool) -> Self {
+        self.text = self.text.own(allowed);
+        self
     }
 
     /// The end of a stream: always short.
     fn small(text: String) -> Self {
         Self {
-            text: text.into(),
+            text: Utf8Bytes::from(text).into(),
             charge: None,
         }
     }
+}
+
+/// What the socket gets next.
+enum Post {
+    Ping(Message),
+    Text(Text),
 }
 
 struct Finished {
@@ -415,7 +471,7 @@ struct Finished {
 
 struct LongReply {
     id: Arc<str>,
-    text: Utf8Bytes,
+    text: Text,
     sent: usize,
     follow: Option<Subscribed>,
     charge: Option<Charge>,
@@ -641,7 +697,10 @@ struct Running {
 /// bytes: whoever has been sent least goes next, so none of them can keep the
 /// others waiting, whatever its number or size.
 #[derive(Default)]
-struct Shares([u64; 4]);
+struct Shares {
+    sent: [u64; 4],
+    last: usize,
+}
 
 const REPLIES: usize = 0;
 const EVENTS: usize = 1;
@@ -652,10 +711,10 @@ impl Shares {
     fn next(&mut self, waiting: [bool; 4]) -> Option<usize> {
         let next = (0..4)
             .filter(|kind| waiting[*kind])
-            .min_by_key(|kind| self.0[*kind])?;
+            .min_by_key(|kind| self.sent[*kind])?;
         // Having had nothing to send earns no credit for later.
-        let now = self.0[next];
-        for (sent, waits) in self.0.iter_mut().zip(waiting) {
+        let now = self.sent[next];
+        for (sent, waits) in self.sent.iter_mut().zip(waiting) {
             if !waits {
                 *sent = now.max(*sent);
             }
@@ -664,7 +723,13 @@ impl Shares {
     }
 
     fn sent(&mut self, kind: usize, bytes: usize) {
-        self.0[kind] += bytes as u64;
+        self.sent[kind] += bytes as u64;
+        self.last = kind;
+    }
+
+    /// The last message was so much shorter on the network.
+    fn saved(&mut self, bytes: usize) {
+        self.sent[self.last] = self.sent[self.last].saturating_sub(bytes as u64);
     }
 }
 
@@ -746,6 +811,7 @@ impl Driver {
         cx: &mut Context<'_>,
         mut timer: Pin<&mut Sleep>,
     ) -> Poll<Result<(), ConnectionError>> {
+        self.wire.begin_turn();
         // Before looking for events: one published from here on wakes the task.
         self.subscriptions.register(cx.waker());
         if let Some(relay) = &self.relay {
@@ -919,7 +985,7 @@ impl Driver {
         }
         // Behind the replies that are ready, as the last one.
         let reply = self.shared.error(id, name, &error);
-        self.leave(reply.as_ref().map_or(0, |it| it.text.len()));
+        self.leave(reply.as_ref().map_or(0, |it| it.text.plain.len()));
         self.ready.push_back(Finished {
             id: id.into(),
             failed: true,
@@ -952,7 +1018,7 @@ impl Driver {
             // A message that waits for memory would end the connection too soon.
             self.wire.ignore_messages();
             let ready = self.ready.iter().filter_map(|it| it.reply.as_ref());
-            let bytes = bytes + ready.map(|it| it.text.len()).sum::<usize>();
+            let bytes = bytes + ready.map(|it| it.text.plain.len()).sum::<usize>();
             self.leaving = Some(self.time_to_take(bytes));
         }
     }
@@ -1148,11 +1214,15 @@ impl Driver {
                     break;
                 }
             }
+            self.count_saved();
             let Some((message, charge)) = self.next_message(cx)? else {
                 break;
             };
             self.check_open()?;
-            self.wire.start_charged(message, charge)?;
+            match message {
+                Post::Ping(ping) => self.wire.start_charged(ping, charge)?,
+                Post::Text(text) => self.wire.start_text(text, charge)?,
+            }
             self.unflushed = true;
             wrote = true;
         }
@@ -1190,7 +1260,7 @@ impl Driver {
     fn next_message(
         &mut self,
         cx: &mut Context<'_>,
-    ) -> Result<Option<(Message, Option<Charge>)>, ConnectionError> {
+    ) -> Result<Option<(Post, Option<Charge>)>, ConnectionError> {
         if self.pong.get().is_none() && Instant::now() >= self.next_ping {
             self.pong.pinged(Instant::now());
             let ping = self.new_ping();
@@ -1257,9 +1327,10 @@ impl Driver {
                 },
                 _ => {
                     let limit = self.admission.policy.max_message_bytes;
-                    match self
-                        .subscribed(|subscriptions, envelope| subscriptions.next(envelope, limit))?
-                    {
+                    let min = self.wire.min_packed();
+                    match self.subscribed(|subscriptions, envelope| {
+                        subscriptions.next(envelope, limit, min)
+                    })? {
                         // The feed owns the memory of its events.
                         Some(Step::Text(text)) => (text, None),
                         Some(Step::Close) => return Err(ConnectionError::Backpressure),
@@ -1270,7 +1341,7 @@ impl Driver {
                     }
                 }
             };
-            self.shares.sent(kind, text.len());
+            self.shares.sent(kind, text.plain.len());
             return Ok(Some((self.sent(text), charge)));
         }
         Ok(None)
@@ -1288,7 +1359,7 @@ impl Driver {
         }
     }
 
-    fn next_relayed(&mut self) -> Result<Option<Utf8Bytes>, ConnectionError> {
+    fn next_relayed(&mut self) -> Result<Option<Text>, ConnectionError> {
         let mut reply = self.relayed_long.take();
         // It moves; the answer behind it has its time from here.
         self.answer_due = None;
@@ -1305,9 +1376,9 @@ impl Driver {
                     let id = call.id.clone();
                     let text = answer.take().ok_or(ConnectionError::Application)?;
                     if call.ends_connection() {
-                        self.leave(text.len());
+                        self.leave(text.plain.len());
                     }
-                    if text.len() <= PART_BYTES {
+                    if text.plain.len() <= PART_BYTES {
                         self.replied(&id, None)?;
                         return Ok(Some(text));
                     }
@@ -1341,7 +1412,7 @@ impl Driver {
             // envelope or an abort: the client would wait for ever.
             let mut finished = finished.map_err(|_| ConnectionError::Application)?;
             if finished.ends {
-                self.leave(finished.reply.as_ref().map_or(0, |it| it.text.len()));
+                self.leave(finished.reply.as_ref().map_or(0, |it| it.text.plain.len()));
                 finished.follow = None;
             }
             if self.opening == Some(Opening::Running) {
@@ -1349,13 +1420,15 @@ impl Driver {
             }
             match finished.reply {
                 None => return Err(ConnectionError::Application),
-                Some(reply) if reply.text.len() > PART_BYTES => self.long.push_back(LongReply {
-                    id: finished.id,
-                    text: reply.text,
-                    sent: 0,
-                    follow: finished.follow,
-                    charge: reply.charge,
-                }),
+                Some(reply) if reply.text.plain.len() > PART_BYTES => {
+                    self.long.push_back(LongReply {
+                        id: finished.id,
+                        text: reply.text,
+                        sent: 0,
+                        follow: finished.follow,
+                        charge: reply.charge,
+                    })
+                }
                 Some(_) => self.ready.push_back(finished),
             }
         }
@@ -1367,7 +1440,7 @@ impl Driver {
         &mut self,
         mut reply: LongReply,
     ) -> Result<(Written, Option<LongReply>), ConnectionError> {
-        let rest = &reply.text.as_str()[reply.sent..];
+        let rest = &reply.text.plain.as_str()[reply.sent..];
         let mut end = rest.len().min(PART_BYTES);
         while !rest.is_char_boundary(end) {
             end -= 1;
@@ -1382,6 +1455,7 @@ impl Driver {
             Ok(Ok(true)) => {
                 reply.sent += end;
                 let written = Written::new(frame).ok_or(ConnectionError::Application)?;
+                let written = written.compressed(reply.text.may_be_packed());
                 if !last {
                     return Ok((written, Some(reply)));
                 }
@@ -1412,26 +1486,40 @@ impl Driver {
         Ending::Flushing(Instant::now() + patience.min(Duration::from_secs(1)))
     }
 
-    fn new_ping(&mut self) -> Message {
+    fn new_ping(&mut self) -> Post {
         self.ping += 1;
         if let Some(window) = &mut self.window {
             window.pinged(self.ping);
         }
-        Message::Ping(self.ping.to_be_bytes().to_vec().into())
+        Post::Ping(Message::Ping(self.ping.to_be_bytes().to_vec().into()))
     }
 
     // Only application messages count as activity: the server's own pings must
     // not keep an idle connection open for ever.
-    fn sent(&mut self, text: Utf8Bytes) -> Message {
+    fn sent(&mut self, text: Text) -> Post {
         self.active = Instant::now();
-        self.pong.sent(text.len());
+        let bytes = text.plain.len();
+        self.pong.sent(bytes);
         if let Some(window) = &mut self.window {
-            window.sent(text.len());
+            window.sent(bytes);
         }
         if let Some(metrics) = &self.admission.metrics {
             metrics.sent.start().finish(OperationOutcome::Success);
         }
-        Message::Text(text)
+        Post::Text(text)
+    }
+
+    /// How short a compressed message is comes out while it is sent. Until then
+    /// it counts in full; from the next one on, with what it took.
+    fn count_saved(&mut self) {
+        let bytes = self.wire.take_saved();
+        if bytes > 0 {
+            self.pong.saved(bytes);
+            self.shares.saved(bytes);
+            if let Some(window) = &mut self.window {
+                window.saved(bytes);
+            }
+        }
     }
 
     fn reads(&self) -> bool {
@@ -1454,7 +1542,11 @@ impl Driver {
                 self.peer_closed = true;
                 break;
             };
-            let Received { message, charge } = message?;
+            let Received {
+                message,
+                charge,
+                arrived,
+            } = message?;
             match message {
                 Message::Text(text) => {
                     if let Some(metrics) = &self.admission.metrics {
@@ -1463,7 +1555,7 @@ impl Driver {
                     self.active = Instant::now();
                     self.pong.alive(self.active);
                     if let Some(window) = &mut self.window {
-                        window.received(text.len(), self.active);
+                        window.received(arrived, self.active);
                     }
                     self.receive(text, charge)?;
                 }
@@ -1981,7 +2073,11 @@ async fn execute(
     }
     let failed = result.is_err();
     let (reply, follow) = match result {
-        Ok((frame, follow)) => (Written::new(frame), follow),
+        Ok((frame, follow)) => {
+            let compressed = call.0.operation.compressed;
+            let written = Written::new(frame).map(|it| it.compressed(compressed));
+            (written, follow)
+        }
         Err(error) => {
             let error = shared.runtime.present(error);
             (shared.error(&id, call.name(), &error), None)

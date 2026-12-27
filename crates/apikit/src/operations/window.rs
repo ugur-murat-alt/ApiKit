@@ -34,6 +34,12 @@ impl Window {
         self.sent += bytes as u64;
     }
 
+    /// The last messages were so much shorter on the network. No ping has been
+    /// sent behind them yet.
+    pub(super) fn saved(&mut self, bytes: usize) {
+        self.sent -= bytes as u64;
+    }
+
     /// What the client has not confirmed.
     pub(super) fn ahead(&self) -> u64 {
         self.sent - self.confirmed

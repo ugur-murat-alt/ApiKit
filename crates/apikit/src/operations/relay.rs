@@ -13,7 +13,7 @@ use super::{
     FrameError, Operation, OperationInfo, Output, Reply, Runtime, Watch,
 };
 use crate::{
-    realtime::{wire::Utf8Bytes, CloseReason, ConnectionContext, ConnectionError},
+    realtime::{packed::Text, wire::Utf8Bytes, CloseReason, ConnectionContext, ConnectionError},
     request::CallLease,
     ApiError, ApiResult, AppState,
 };
@@ -100,24 +100,50 @@ impl RelayStart<'_> {
 
 /// An encoded message. Clones share its bytes, so one message for many clients
 /// is encoded and kept once.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct EncodedText(pub(super) Utf8Bytes);
+#[derive(Clone)]
+pub struct EncodedText(pub(super) Text);
 
 impl EncodedText {
     pub fn as_str(&self) -> &str {
-        self.0.as_str()
+        self.0.plain.as_str()
+    }
+
+    /// Compress it where the socket and the client allow it; see
+    /// `OperationSocket::compression`. Say so before cloning it: the clones then
+    /// share the compressed form as well. It is made when the first client needs
+    /// it and kept as long as the text, in the application's memory like that.
+    ///
+    /// Not for a text that joins a secret with something somebody else can
+    /// choose; see [`Operation::compressed`].
+    #[cfg(feature = "websocket-compression")]
+    pub fn compressed(self) -> Self {
+        Self(self.0.shared(true))
     }
 }
 
+impl std::fmt::Debug for EncodedText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("EncodedText").field(&self.as_str()).finish()
+    }
+}
+
+impl PartialEq for EncodedText {
+    fn eq(&self, other: &Self) -> bool {
+        self.as_str() == other.as_str()
+    }
+}
+
+impl Eq for EncodedText {}
+
 impl From<String> for EncodedText {
     fn from(text: String) -> Self {
-        Self(text.into())
+        Self(Utf8Bytes::from(text).into())
     }
 }
 
 impl From<&'static str> for EncodedText {
     fn from(text: &'static str) -> Self {
-        Self(Utf8Bytes::from_static(text))
+        Self(Utf8Bytes::from_static(text).into())
     }
 }
 
@@ -150,7 +176,7 @@ impl Outgoing {
 pub(super) struct Answer {
     call: Arc<Relayed>,
     // `None`: not even an error could be written in the envelope.
-    text: Option<Utf8Bytes>,
+    text: Option<Text>,
     taken: bool,
 }
 
@@ -159,7 +185,7 @@ impl Answer {
         &self.call
     }
 
-    pub(super) fn take(mut self) -> Option<Utf8Bytes> {
+    pub(super) fn take(mut self) -> Option<Text> {
         self.taken = true;
         self.call.state.store(ENDED, Ordering::Release);
         self.text.take()
@@ -313,9 +339,20 @@ pub struct RelayedCall {
     relayed: Arc<Relayed>,
     lease: Option<Arc<CallLease>>,
     after: Option<Box<str>>,
+    compressed: bool,
 }
 
 impl RelayedCall {
+    /// Compress its answer where the socket and the client allow it, unless it
+    /// is an error; see `OperationSocket::compression`. Not for an answer that
+    /// joins a secret with something somebody else can choose; see
+    /// [`Operation::compressed`].
+    #[cfg(feature = "websocket-compression")]
+    pub fn compressed(mut self) -> Self {
+        self.compressed = true;
+        self
+    }
+
     /// The id of the client, as the envelope read it.
     pub fn id(&self) -> &str {
         &self.relayed.id
@@ -349,7 +386,7 @@ impl RelayedCall {
             // Nobody waits for it.
             Ok(_) if relayed.is_over() => (None, None),
             Ok(value) => match outlet.write(&relayed.id, relayed.name(), &Output::new(value)) {
-                Ok(text) => (None, Some(text)),
+                Ok(text) => (None, Some(text.into())),
                 Err(error) => (Some(error), None),
             },
         })
@@ -365,7 +402,7 @@ impl RelayedCall {
     ) -> Outgoing {
         let text = text.into().0;
         self.finish(|outlet, _| {
-            if text.len() > outlet.max_bytes {
+            if text.plain.len() > outlet.max_bytes {
                 return (Some(FrameError::TooLarge.into()), None);
             }
             (outcome.err(), Some(text))
@@ -382,7 +419,7 @@ impl RelayedCall {
     // `write` gives an error, or the text, or both when the text is the error.
     fn finish(
         mut self,
-        write: impl FnOnce(&Outlet, &Relayed) -> (Option<ApiError>, Option<Utf8Bytes>),
+        write: impl FnOnce(&Outlet, &Relayed) -> (Option<ApiError>, Option<Text>),
     ) -> Outgoing {
         let relayed = self.relayed.clone();
         let outlet = &relayed.outlet;
@@ -392,7 +429,9 @@ impl RelayedCall {
         let text = if wanted {
             relayed.report(error.as_ref());
             match (error, text) {
-                (_, Some(text)) => Some(text),
+                // An error, whatever was said of its text.
+                (Some(_), Some(text)) => Some(text.plain.into()),
+                (None, Some(text)) => Some(text.own(self.compressed)),
                 (error, None) => {
                     let error = error.unwrap_or_else(ApiError::internal);
                     let error = outlet.runtime.present(error);
@@ -404,7 +443,7 @@ impl RelayedCall {
                         || outlet.frame(),
                     )
                     .and_then(|frame| String::from_utf8(frame.into_bytes()).ok())
-                    .map(Into::into)
+                    .map(|text| Utf8Bytes::from(text).into())
                 }
             }
         } else {
@@ -570,6 +609,7 @@ impl Relaying {
             relayed: relayed.clone(),
             lease: Some(lease),
             after: after.map(Into::into),
+            compressed: false,
         };
         self.with(|relay| relay.call(handle, input))
             // It may have kept the call before it failed.
@@ -625,8 +665,9 @@ impl Relaying {
                 }
             }
             if let Item::Message(EncodedText(text)) | Item::Of(_, EncodedText(text)) = &item {
-                if text.len() > self.outlet.max_bytes {
-                    tracing::error!(bytes = text.len(), "operation_relay_message_too_large");
+                let bytes = text.plain.len();
+                if bytes > self.outlet.max_bytes {
+                    tracing::error!(bytes, "operation_relay_message_too_large");
                     return Err(ConnectionError::Application);
                 }
             }

@@ -13,8 +13,9 @@ The native protocols remain Axum WebSocket/SSE. No package publication, event bu
 subscription manager or custom protocol engine is introduced.
 [ADR 0022](adr/0022-realtime-transports.md) records the design.
 
-Messages are not compressed; [ADR 0039](adr/0039-websocket-compression.md) says
-why and what the options are.
+The sockets of this page do not compress and decline an offer to. An
+[operation socket](OPERATIONS.md#compressed-messages) can
+([ADR 0039](adr/0039-websocket-compression.md)).
 
 To send the same events to many connections, with resumption and a rule for slow
 clients, use [live streams](LIVE.md).
@@ -201,7 +202,8 @@ from the HTTP-byte pool and native server connection/task limits:
 
 A connection reserves only a base when it is admitted: 144 KiB for the native
 buffers, and on an operation socket 2 KiB more for every call it may run, which
-pays for a request and a reply of up to 1 KiB. Every byte above that is charged
+pays for a request and a reply of up to 1 KiB. One that may
+[compress](OPERATIONS.md#compressed-messages) reserves 96 KiB more. Every byte above that is charged
 while it is received, queued, processed or sent, and the sum never exceeds the
 two limits:
 
@@ -403,7 +405,7 @@ Skipped cases remain incomplete. No second runner is introduced.
 from source presence. Default/all-feature/Linux/Windows/MSRV/dependency/API
 gates remain, with independent WS/SSE feature checks and real CLI exchange.
 
-Production TLS/proxy acceptance, compression,
+Production TLS/proxy acceptance, compression outside operation sockets,
 HTTP/2 WS, live realtime testing, automatic message schemas/SDKs, replay,
 cross-process messaging and production-duration load/soak remain open.
 Compile-time feature gating is not a measured runtime/binary-size improvement.

@@ -118,6 +118,10 @@ encoded or joined, its followers are ended with `event_lost`.
   `live_capacity`.
 - An event exists once, whatever the number of followers. Only an event that
   skips or joins others is written for its follower alone.
+- With `FeedBuilder::compressed()` it exists compressed as well, once for all, from
+  when the first follower needs that. It then counts twice in `replay`. As with the
+  plain form, sockets with a second message format of their own write and compress
+  the event for each follower.
 - One connection follows at most 64 streams; see
   `OperationSocket::subscriptions`.
 
@@ -217,7 +221,9 @@ same values.
   publishes into the feed of each.
 - Kept events do not survive a restart. A durable history belongs to the
   application's database.
-- Events are not compressed.
+- Server-sent events are not compressed. Over a WebSocket they are when the feed
+  says so and the socket and the client agree
+  ([compressed messages](OPERATIONS.md#compressed-messages)).
 - What the network already holds arrives before anything new. On Linux the
   server's own listener keeps that part small, and so does
   [`running.listener(..)`](OPERATIONS.md#inside-another-program) for a program that

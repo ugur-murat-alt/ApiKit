@@ -48,6 +48,7 @@ outbox-postgres = ["outbox", "postgres", "sql-migrate"]
 webhooks = ["events", "http-client", "dep:standardwebhooks"]
 grpc = ["dep:tonic", "dep:prost", "dep:prost-types", "dep:futures-util", "axum/http2"]
 websocket = ["dep:tokio-tungstenite", "dep:hyper", "dep:hyper-util", "dep:futures-util", "futures-util/sink"]
+websocket-compression = ["websocket", "operations", "dep:flate2"]
 sse = ["dep:futures-util"]
 macros = ["dep:apikit-macros", "dep:schemars"]
 schema-validation = ["dep:jsonschema"]
@@ -78,6 +79,13 @@ optional = true
 # Server role only: the socket is driven directly so that memory is reserved
 # before a large frame is accepted.
 [dependencies.tokio-tungstenite]
+workspace = true
+optional = true
+
+# DEFLATE for `permessage-deflate`. zlib-rs, not the default miniz_oxide: 16 KiB
+# of empty blocks, which anybody may send, keep that one busy for 24 ms and this
+# one for less than 0.5 ms (docs/performance/websocket-compression).
+[dependencies.flate2]
 workspace = true
 optional = true
 
@@ -177,6 +185,7 @@ optional = true
 [dev-dependencies]
 tracing-subscriber.workspace = true
 tokio = { workspace = true, features = ["test-util", "io-util"] }
+flate2.workspace = true
 futures-util.workspace = true
 tokio-tungstenite = { workspace = true, features = ["connect"] }
 trybuild = "1"

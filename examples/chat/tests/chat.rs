@@ -397,3 +397,78 @@ async fn a_program_understands_every_answer() {
     }
     server.stop().await;
 }
+
+/// Reads frames by itself, to see how the words came.
+struct Browser(TcpStream);
+
+impl Browser {
+    async fn call(&mut self, id: usize, op: &str, input: Value) {
+        let text = json!({"id": id, "op": op, "input": input}).to_string();
+        let length = u8::try_from(text.len()).unwrap();
+        assert!(length < 126);
+        let mut frame = vec![0x81, 0x80 | length, 0, 0, 0, 0];
+        frame.extend(text.as_bytes());
+        within(self.0.write_all(&frame)).await.unwrap();
+    }
+
+    /// The next message, and how many bytes it had if it was compressed.
+    async fn next(&mut self) -> (Value, Option<usize>) {
+        let first = within(self.0.read_u8()).await.unwrap();
+        let length = match within(self.0.read_u8()).await.unwrap() {
+            126 => within(self.0.read_u16()).await.unwrap().into(),
+            short => usize::from(short),
+        };
+        let mut bytes = vec![0; length];
+        within(self.0.read_exact(&mut bytes)).await.unwrap();
+        let compressed = first == 0xc1;
+        if compressed {
+            bytes.extend([0, 0, 0xff, 0xff]);
+            let mut text = Vec::with_capacity(100_000);
+            flate2::Decompress::new(false)
+                .decompress_vec(&bytes, &mut text, flate2::FlushDecompress::Sync)
+                .unwrap();
+            bytes = text;
+        } else {
+            assert_eq!(first, 0x81);
+        }
+        let value = serde_json::from_slice(&bytes).unwrap();
+        (value, compressed.then_some(length))
+    }
+}
+
+#[tokio::test]
+async fn long_words_are_compressed_for_the_members_who_can_read_them() {
+    let server = Server::start().await;
+    let mut stream = TcpStream::connect(server.address).await.unwrap();
+    let request = format!(
+        "GET /chat HTTP/1.1\r\nHost: {}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\
+         Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nx-api-key: {}\r\n\
+         Sec-WebSocket-Extensions: permessage-deflate; client_max_window_bits\r\n\r\n",
+        server.address,
+        key("ada")
+    );
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut head = String::new();
+    while !head.ends_with("\r\n\r\n") {
+        head.push(within(stream.read_u8()).await.unwrap().into());
+    }
+    assert!(head.contains("permessage-deflate"), "{head}");
+    let mut ada = Browser(stream);
+    let mut bob = server.member("bob").await;
+    ada.call(1, "garden/join", json!(null)).await;
+    assert_eq!(ada.next().await, (json!({"id": 1, "result": 0}), None));
+    bob.ask("garden/join", json!(null)).await;
+    let long = "It was a bright cold day in April. ".repeat(100);
+    for (number, text, compressed) in [(1, "hello", false), (2, &long, true)] {
+        bob.call(number, "garden/say", json!({"text": text})).await;
+        let expected = json!({"room": "garden", "from": "bob", "said": text, "number": number});
+        assert_eq!(bob.next().await, expected);
+        assert_eq!(bob.next().await["result"]["number"], number);
+        let (heard, bytes) = ada.next().await;
+        assert_eq!(heard, expected);
+        assert_eq!(bytes.is_some(), compressed);
+        assert!(bytes.is_none_or(|bytes| bytes * 10 < long.len()));
+    }
+    drop((ada, bob));
+    server.stop().await;
+}

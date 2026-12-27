@@ -551,6 +551,10 @@ pub struct ConnectionContract {
     /// A credential in the handshake serves instead of `sign_in`.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub or_headers: bool,
+    /// Clients may agree to compressed messages; see
+    /// `OperationSocket::compression`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub compression: bool,
 }
 
 // Keep the native CORS service entry point reachable only from explicit
@@ -2080,6 +2084,13 @@ impl Api {
                         .is_some_and(|sign_in| sign_in.or_headers),
                     #[cfg(not(all(feature = "websocket", feature = "operations")))]
                     or_headers: false,
+                    #[cfg(all(feature = "websocket", feature = "operations"))]
+                    compression: connection
+                        .operations
+                        .as_ref()
+                        .is_some_and(|socket| socket.compression.is_some()),
+                    #[cfg(not(all(feature = "websocket", feature = "operations")))]
+                    compression: false,
                 })
             })
             .collect()
@@ -2760,6 +2771,12 @@ impl Api {
                         {
                             return Err(AppError::Invalid(format!(
                                 "operation socket: {} takes a credential in its input and must not have an HTTP route",
+                                sign_in.operation()
+                            )));
+                        }
+                        if operations.is_compressed(sign_in.operation()) {
+                            return Err(AppError::Invalid(format!(
+                                "operation socket: {} takes a credential in its input and its reply must not be compressed",
                                 sign_in.operation()
                             )));
                         }

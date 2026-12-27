@@ -242,6 +242,54 @@ trip. The built-in WebSocket pings confirm, so clients need no change.
 the operation in `before`. A second socket needs a case of its own: an exchange
 of messages, as in the [auction](../examples/auction/src/lib.rs).
 
+## Compressed messages
+
+JSON shrinks to a third or less, which matters on a slow line. Browsers offer
+compression (`permessage-deflate`) with every WebSocket; without the following the
+offer is declined. With the feature `websocket-compression`:
+
+```rust
+use apikit::realtime::Compression;
+
+OperationSocket::new(policy).compression(Compression::default()) // agree to it
+```
+
+This alone compresses nothing. The application names what may be:
+
+| What | How |
+|-|-|
+| the replies of an operation | `Operation::compressed()` |
+| the events of a [feed](LIVE.md) | `FeedBuilder::compressed()` |
+| one text of a [relay](#answer-calls-yourself-in-one-order), also for many clients | `EncodedText::compressed()` before it is cloned |
+| one answer of a relay | `RelayedCall::compressed()` |
+
+**Not for a message that joins a secret with text somebody else can choose**, such
+as a token beside a search term. Encryption hides the content, not the length, and
+the message gets shorter when a guess repeats the secret. Errors, and the reply of
+the operation that signs in, are never compressed.
+
+- Texts shorter than 1024 bytes go as they are; `Compression::min_bytes` changes
+  that. Every message is compressed on its own, so short ones shrink little: of 200
+  bytes about two thirds are left, of 30 KB of JSON about a quarter. Clients see no
+  difference in the message, only on the network.
+- An event or a shared text is compressed once, whatever the number of clients, and
+  only when a client needs it. Clients that did not offer compression get the same
+  text as it is.
+- The client decides which of its own messages it compresses, also the one it signs
+  in with. The server cannot forbid that; the agreement keeps messages from knowing
+  each other, so another message cannot reveal the credential.
+- A message from the client counts with the length it has once it is whole:
+  `max_message_bytes` and the memory limits apply to that, and 16 KiB before the
+  client has signed in.
+- A connection reserves 96 KiB more of `RealtimeCapacity::max_buffered_bytes`, which
+  is a reservation, not memory in use: raise the limits when connections are refused
+  with the reason `memory`. An idle connection uses no more than before. A server
+  keeps up to one compressor of about 400 KB for each processor and route.
+
+[Costs](performance/websocket-compression/README.md),
+[reasons and limits](adr/0039-websocket-compression.md); used by
+[examples/chat](../examples/chat/src/lib.rs).
+
 ## Test by name
 
 ```sh

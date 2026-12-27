@@ -4,8 +4,15 @@
 //! has seen the header, so the header of a large one is held back here until the
 //! bytes are charged; meanwhile TCP slows the sender down. Large messages leave
 //! in native fragments, so the write buffer stays small.
+//!
+//! Tungstenite knows no compression. The mark of a compressed message is taken
+//! off its first frame here, and the message goes through the library as binary
+//! data; it is made whole when it comes out. A text that leaves compressed gets
+//! the mark on its first fragment.
 use super::{
     capacity::{Charge, Memory, READ_BLOCK_BYTES, READ_BYTES, SMALL_BYTES},
+    deflate::{self, Inflating},
+    packed::{Packer, Packing},
     ConnectionError,
 };
 use crate::ApiError;
@@ -37,9 +44,7 @@ use tokio::{
     io::{AsyncRead, AsyncWrite, ReadBuf},
     time::{Instant, Sleep},
 };
-#[cfg(feature = "operations")]
-pub(crate) use tokio_tungstenite::tungstenite::Utf8Bytes;
-pub(crate) use tokio_tungstenite::tungstenite::{protocol::CloseFrame, Message};
+pub(crate) use tokio_tungstenite::tungstenite::{protocol::CloseFrame, Message, Utf8Bytes};
 use tokio_tungstenite::{
     tungstenite::{
         handshake::server::create_response_with_body,
@@ -94,6 +99,13 @@ impl PongDeadline {
         self.sent += bytes as u64;
     }
 
+    /// The last messages were so much shorter on the network. No ping has been
+    /// sent behind them yet.
+    #[cfg(feature = "operations")]
+    pub(crate) fn saved(&mut self, bytes: usize) {
+        self.sent -= bytes as u64;
+    }
+
     /// What may still be on its way.
     pub(crate) fn ahead(&self) -> u64 {
         (self.sent - self.confirmed).min(MAX_AHEAD_BYTES)
@@ -131,10 +143,43 @@ impl PongDeadline {
     }
 }
 
+/// The time compression took since others last had the thread.
+#[derive(Default)]
+pub(crate) struct Turn {
+    spent: Duration,
+    #[cfg_attr(not(feature = "websocket-compression"), allow(dead_code))]
+    has_read: bool,
+}
+
+impl Turn {
+    const LONGEST: Duration = Duration::from_micros(300);
+
+    pub(crate) fn is_over(&self) -> bool {
+        self.spent >= Self::LONGEST
+    }
+
+    /// Whether a received message may be read on. Once in every turn it may: a
+    /// connection that always has something to send would use up all the time.
+    #[cfg_attr(not(feature = "websocket-compression"), allow(dead_code))]
+    pub(crate) fn may_read(&mut self) -> bool {
+        !std::mem::replace(&mut self.has_read, true) || !self.is_over()
+    }
+
+    #[cfg_attr(not(feature = "websocket-compression"), allow(dead_code))]
+    pub(crate) fn work<T>(&mut self, work: impl FnOnce() -> T) -> T {
+        let since = std::time::Instant::now();
+        let result = work();
+        self.spent += since.elapsed();
+        result
+    }
+}
+
 /// A checked WebSocket handshake.
 pub(crate) struct Handshake {
     on_upgrade: OnUpgrade,
     response: Response,
+    /// The answer to a client that offers to compress.
+    compression: Option<HeaderValue>,
 }
 
 impl<S: Send + Sync> FromRequestParts<S> for Handshake {
@@ -182,6 +227,7 @@ impl<S: Send + Sync> FromRequestParts<S> for Handshake {
         Ok(Self {
             on_upgrade,
             response,
+            compression: deflate::answer(&parts.headers),
         })
     }
 }
@@ -202,10 +248,23 @@ pub(crate) struct WireLimits {
     pub write_buffer: usize,
     /// How long memory for a message is waited for.
     pub patience: Duration,
+    /// Agree to compression when the client offers it.
+    pub compression: Option<Arc<Packer>>,
 }
 
 impl Handshake {
-    pub(crate) fn accept(self, limits: WireLimits, memory: Arc<Memory>) -> (Response, Pending) {
+    pub(crate) fn accept(
+        mut self,
+        mut limits: WireLimits,
+        memory: Arc<Memory>,
+    ) -> (Response, Pending) {
+        match self.compression.filter(|_| limits.compression.is_some()) {
+            Some(answer) => {
+                let headers = self.response.headers_mut();
+                headers.insert(header::SEC_WEBSOCKET_EXTENSIONS, answer);
+            }
+            None => limits.compression = None,
+        }
         let pending = Pending {
             on_upgrade: self.on_upgrade,
             limits,
@@ -242,6 +301,9 @@ impl ArcWake for ReadInterest {
 pub(crate) struct Received {
     pub message: Message,
     pub charge: Option<Arc<Charge>>,
+    /// The bytes on the network. A compressed message has more than these.
+    #[cfg_attr(not(feature = "operations"), allow(dead_code))]
+    pub arrived: usize,
 }
 
 pub(crate) struct Wire<S = TokioIo<Upgraded>> {
@@ -258,6 +320,14 @@ pub(crate) struct Wire<S = TokioIo<Upgraded>> {
     closing: bool,
     timer: Option<Pin<Box<Sleep>>>,
     sending: Option<Sending>,
+    /// Compresses what may be, when the client agreed to it.
+    #[cfg_attr(not(feature = "operations"), allow(dead_code))]
+    packer: Option<Arc<Packer>>,
+    /// How much shorter that made the last messages.
+    saved: usize,
+    /// A compressed message that has arrived. Nothing behind it is read.
+    inflating: Option<Box<Inflating>>,
+    turn: Turn,
     /// Fragments handed over, so that a slow large message is seen to move.
     pub(crate) fragments: u64,
 }
@@ -265,6 +335,8 @@ pub(crate) struct Wire<S = TokioIo<Upgraded>> {
 struct Sending {
     rest: Bytes,
     opcode: Data,
+    /// What follows the rest of a compressed message.
+    packing: Option<Packing>,
     _charge: Option<Charge>,
 }
 
@@ -293,6 +365,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Wire<S> {
             waiting: None,
             transit: None,
             complete: VecDeque::new(),
+            compression: limits.compression.is_some(),
+            compressed: false,
+            forms: VecDeque::new(),
             closing: false,
             skips: false,
             discarded: 0,
@@ -308,8 +383,31 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Wire<S> {
             closing: false,
             timer: None,
             sending: None,
+            packer: limits.compression,
+            saved: 0,
+            inflating: None,
+            turn: Turn::default(),
             fragments: 0,
         }
+    }
+
+    /// From which length texts are compressed for this client, if at all.
+    #[cfg(feature = "operations")]
+    pub(crate) fn min_packed(&self) -> Option<usize> {
+        self.packer.as_ref().map(|packer| packer.min_bytes())
+    }
+
+    /// How much shorter the messages were that have been sent since the last
+    /// call. Complete once the next one can be sent.
+    #[cfg(feature = "operations")]
+    pub(crate) fn take_saved(&mut self) -> usize {
+        std::mem::take(&mut self.saved)
+    }
+
+    /// Others had the thread since the last call. Whoever sends compressed texts
+    /// says so in every poll, or the last of a long one never leaves.
+    pub(crate) fn begin_turn(&mut self) {
+        self.turn = Turn::default();
     }
 
     fn socket(&mut self) -> &mut WebSocketStream<Gate<S>> {
@@ -323,12 +421,15 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Wire<S> {
     /// A large message is arriving, at least at the slowest accepted pace. The
     /// peer is alive, and a pong would be behind that message.
     pub(crate) fn is_receiving(&mut self) -> bool {
-        self.gate().transit.is_some()
+        self.inflating.is_some() || self.gate().transit.is_some()
     }
 
     /// The message that is arriving waits for memory. Nothing behind it is read.
     #[cfg(feature = "operations")]
     pub(crate) fn is_waiting(&mut self) -> bool {
+        if self.inflating.as_ref().is_some_and(|it| it.is_waiting()) {
+            return true;
+        }
         let transit = self.gate().transit.as_ref();
         transit.is_some_and(|transit| transit.waits.is_some())
     }
@@ -356,6 +457,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Wire<S> {
     /// no memory.
     pub(crate) fn ignore_messages(&mut self) {
         self.gate().close();
+        if let Some(message) = self.inflating.take() {
+            self.gate().discarded += message.arrived();
+        }
         ArcWake::wake_by_ref(&self.interest);
     }
 
@@ -384,14 +488,30 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Wire<S> {
     }
 
     pub(crate) async fn receive(&mut self) -> Option<Result<Received, ConnectionError>> {
-        std::future::poll_fn(|cx| self.poll_message(cx)).await
+        std::future::poll_fn(|cx| {
+            self.begin_turn();
+            self.poll_message(cx)
+        })
+        .await
     }
 
     fn read(&mut self, cx: &mut Context<'_>) -> Poll<Option<Result<Received, ConnectionError>>> {
         loop {
             self.drained = false;
+            if let Some(message) = &mut self.inflating {
+                let received = ready!(message.poll(cx, &mut self.turn));
+                self.inflating = None;
+                self.closing |= received.is_err();
+                return Poll::Ready(Some(received));
+            }
             match Pin::new(self.socket()).poll_next(cx) {
-                Poll::Ready(Some(Ok(message))) => return Poll::Ready(Some(Ok(self.took(message)))),
+                Poll::Ready(Some(Ok(message))) => {
+                    let received = self.took(message);
+                    match self.inflate(received) {
+                        Some(received) => return Poll::Ready(Some(Ok(received))),
+                        None => continue,
+                    }
+                }
                 Poll::Ready(Some(Err(_))) => {
                     self.closing = true;
                     return Poll::Ready(Some(Err(ConnectionError::Protocol)));
@@ -449,7 +569,39 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Wire<S> {
         if charge.is_some() && self.gate().block > READ_BLOCK_BYTES {
             self.retained.clone_from(&charge);
         }
-        Received { message, charge }
+        Received {
+            message,
+            charge,
+            arrived: bytes,
+        }
+    }
+
+    /// Gives back what is not compressed.
+    fn inflate(&mut self, received: Received) -> Option<Received> {
+        let patience = self.patience;
+        let incoming = self.config.max_message_size.expect("a limit");
+        let gate = self.gate();
+        let is_data = received.message.is_text() || received.message.is_binary();
+        if !gate.compression || !is_data || gate.forms.pop_front() != Some(true) {
+            return Some(received);
+        }
+        let Received {
+            message, charge, ..
+        } = received;
+        let bytes = message.into_data();
+        if gate.closing {
+            // Nobody needs it.
+            gate.discarded += bytes.len();
+            return None;
+        }
+        // Whoever has not said who they are gets no more work done for a small
+        // message that was compressed than for one that was not.
+        let limit = if gate.sealed { READ_BYTES } else { incoming };
+        let memory = gate.memory.clone();
+        // It takes room for the decoder, which counts when messages are many.
+        let begin = || Box::new(Inflating::new(bytes, charge, limit, patience, &memory));
+        self.inflating = Some(self.turn.work(begin));
+        None
     }
 
     /// Give up the block a large message left in the library. Nothing is lost:
@@ -491,9 +643,37 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Wire<S> {
         self.sending = Some(Sending {
             rest,
             opcode,
+            packing: None,
             _charge: charge,
         });
         Ok(())
+    }
+
+    /// The same with a text that may be compressed. That is done piece by piece
+    /// when the network can take one.
+    #[cfg(feature = "operations")]
+    pub(crate) fn start_text(
+        &mut self,
+        text: super::packed::Text,
+        charge: Option<Charge>,
+    ) -> Result<(), ConnectionError> {
+        let packing = match &self.packer {
+            Some(packer) => Packing::new(packer, text),
+            None => Err(text),
+        };
+        match packing {
+            Ok(packing) => {
+                self.sending = Some(Sending {
+                    rest: Bytes::new(),
+                    opcode: Data::Text,
+                    packing: Some(packing),
+                    _charge: charge,
+                });
+                self.unflushed = true;
+                Ok(())
+            }
+            Err(text) => self.start_charged(Message::Text(text.plain), charge),
+        }
     }
 
     // Only control frames may come between the fragments of a message, so
@@ -502,9 +682,27 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Wire<S> {
         while let Some(sending) = &mut self.sending {
             let socket = self.socket.as_mut().expect("a socket");
             ready!(Pin::new(&mut *socket).poll_ready(cx)).map_err(|_| ConnectionError::Closed)?;
+            if let Some(packing) = sending.packing.as_mut().filter(|_| sending.rest.is_empty()) {
+                if self.turn.is_over() {
+                    cx.waker().wake_by_ref();
+                    return Poll::Pending;
+                }
+                match self.turn.work(|| packing.next()) {
+                    Some(piece) => sending.rest = piece,
+                    None => {
+                        sending.rest = packing.plain().into();
+                        sending.packing = None;
+                    }
+                }
+            }
             let part = sending.rest.split_to(sending.rest.len().min(FRAME_BYTES));
-            let last = sending.rest.is_empty();
-            let frame = Frame::message(part, OpCode::Data(sending.opcode), last);
+            let packing = sending.packing.as_ref();
+            let last = sending.rest.is_empty() && packing.is_none_or(Packing::is_done);
+            let mut frame = Frame::message(part, OpCode::Data(sending.opcode), last);
+            frame.header_mut().rsv1 = packing.is_some() && sending.opcode != Data::Continue;
+            if last {
+                self.saved += packing.map_or(0, Packing::saved);
+            }
             sending.opcode = Data::Continue;
             self.unflushed = true;
             self.fragments += 1;
@@ -595,6 +793,12 @@ struct Gate<S> {
     transit: Option<Transit>,
     /// The charges of complete messages, in their order.
     complete: VecDeque<Charge>,
+    /// The client may compress its messages.
+    compression: bool,
+    /// Whether the message that is arriving is compressed text, and the same of
+    /// all complete ones the library has not returned yet.
+    compressed: bool,
+    forms: VecDeque<bool>,
     /// Only control frames pass.
     closing: bool,
     /// The current frame is thrown away.
@@ -631,7 +835,7 @@ impl<S> Gate<S> {
     }
 
     /// How much of `bytes`, which begin where the last ones ended, may pass.
-    fn scan(&mut self, bytes: &[u8]) -> usize {
+    fn scan(&mut self, bytes: &mut [u8]) -> usize {
         let mut at = 0;
         while at < bytes.len() {
             if self.rest > 0 {
@@ -651,6 +855,9 @@ impl<S> Gate<S> {
                 Ok(None) => break,
                 Ok(Some((header, length))) if length <= self.limit => {
                     let frame = cursor.position() + length;
+                    if self.compression {
+                        self.note_form(&header, &mut bytes[at]);
+                    }
                     let passes = self.admit(&header, length as usize);
                     self.rest = frame;
                     if !passes {
@@ -664,6 +871,22 @@ impl<S> Gate<S> {
             }
         }
         at
+    }
+
+    /// The first frame of a message says whether it is compressed. The mark is
+    /// taken off, and as compressed text is no text it passes as binary data.
+    /// Binary messages have no use where compression is; a compressed one is
+    /// refused like any other. On all other frames the mark is left for the
+    /// library to refuse.
+    fn note_form(&mut self, header: &FrameHeader, first: &mut u8) {
+        const FINAL_AND_RESERVED: u8 = 0b1011_0000;
+        const BINARY: u8 = 2;
+        if let OpCode::Data(data @ (Data::Text | Data::Binary)) = header.opcode {
+            self.compressed = header.rsv1 && data == Data::Text;
+            if header.rsv1 {
+                *first = *first & FINAL_AND_RESERVED | BINARY;
+            }
+        }
     }
 
     /// Whether the frame may pass now; otherwise its wait has begun.
@@ -737,6 +960,9 @@ impl<S> Gate<S> {
         let bytes = std::mem::take(&mut self.collected);
         let fragmented = std::mem::take(&mut self.fragmented);
         self.transit = None;
+        if self.compression {
+            self.forms.push_back(self.compressed);
+        }
         if let Some(mut charge) = self.charge.take() {
             if fragmented {
                 // The joined message keeps the spare room it grew with.
@@ -886,7 +1112,7 @@ impl<S: AsyncRead + Unpin> AsyncRead for Gate<S> {
                     }
                 }
             }
-            let passed = this.scan(&out.filled()[start..]);
+            let passed = this.scan(&mut out.filled_mut()[start..]);
             let back = start + passed;
             if back < out.filled().len() {
                 let mut held = out.filled()[back..].to_vec();
@@ -921,12 +1147,17 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for Gate<S> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "websocket-compression")]
+    mod compression;
+
     use super::{
         super::{capacity::ConnectionCapacity, ConnectionPolicy, RealtimeCapacity, Share},
         *,
     };
     use futures_util::{poll, SinkExt, StreamExt};
     use std::pin::pin;
+    #[cfg(feature = "websocket-compression")]
+    use tokio::io::AsyncReadExt;
     use tokio::io::{duplex, AsyncWriteExt, DuplexStream};
 
     const PATIENCE: Duration = Duration::from_secs(5);
@@ -966,12 +1197,21 @@ mod tests {
         }
 
         fn wire(&self, incoming: usize) -> (Wire<DuplexStream>, DuplexStream) {
+            self.wire_with(incoming, None)
+        }
+
+        fn wire_with(
+            &self,
+            incoming: usize,
+            compression: Option<Arc<Packer>>,
+        ) -> (Wire<DuplexStream>, DuplexStream) {
             let (io, peer) = duplex(64 * 1024);
             let limits = WireLimits {
                 sealed: false,
                 incoming,
                 write_buffer: 0,
                 patience: PATIENCE,
+                compression,
             };
             (Wire::new(io, limits, self.memory.clone()), peer)
         }

@@ -19,7 +19,7 @@ use apikit::{
         RelayedCall, SignIn,
     },
     prelude::*,
-    realtime::{CloseReason, CloseRule, ConnectionError, ConnectionPolicy},
+    realtime::{CloseReason, CloseRule, Compression, ConnectionError, ConnectionPolicy},
     secrets::{EnvironmentSecretProvider, SecretRef},
     AppError, ErrorFormat, OwnError, TrustedProxies,
 };
@@ -73,7 +73,10 @@ impl Rooms {
         let number = room.said.len() + 1;
         let message = json!({"room": name, "from": from, "said": text, "number": number});
         room.said.push(text);
-        Self::tell(room, &Item::Said(message.to_string().into()));
+        // Long words are compressed once for the whole room. Nothing in it is a
+        // secret from whoever spoke.
+        let message = EncodedText::from(message.to_string()).compressed();
+        Self::tell(room, &Item::Said(message));
         Ok(Said { number })
     }
 }
@@ -493,6 +496,7 @@ pub fn application(proxies: TrustedProxies) -> Api {
                 .sign_in(SignIn::new("session.open", |input: Key| input.key).or_headers())
                 // On a slow line a short answer waits for no more than this.
                 .max_in_flight(64 * 1024)
+                .compression(Compression::default())
                 .relay(
                     Operation::new("rooms", Access::Authenticated),
                     move |start| Member::open(&rooms, start),

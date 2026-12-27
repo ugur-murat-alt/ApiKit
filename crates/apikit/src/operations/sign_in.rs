@@ -305,7 +305,9 @@ async fn first_text(
 ) -> Result<First, ConnectionError> {
     loop {
         let received = wire.receive().await.ok_or(ConnectionError::Closed)??;
-        let Received { message, charge } = received;
+        let Received {
+            message, charge, ..
+        } = received;
         match message {
             Message::Text(text) => {
                 if let Some(metrics) = &admission.metrics {
@@ -355,6 +357,6 @@ impl Refusal {
             Some(id) => shared.error(&id, operation, &error),
             None => shared.notice(&error),
         }
-        .map(|written| written.text)
+        .map(|written| written.text.plain)
     }
 }

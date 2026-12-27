@@ -4,7 +4,8 @@
 //! beyond it is charged for as long as it is held, against the connection's own
 //! limit, its tenant's and the application's, always in this order. A holder of
 //! a complete charge never waits for another one. Only a message that arrives in
-//! fragments may hold a part and wait for more; `send_timeout` ends that.
+//! fragments, or whose compressed form has arrived, may hold a part and wait for
+//! more; `send_timeout` ends that.
 use super::{ConnectionError, ConnectionPolicy};
 use crate::{AppError, PrincipalContext, TenantId};
 use apikit_core::{
@@ -64,6 +65,19 @@ pub(crate) const OVERSIZE_BYTES: usize = 16 * 1024;
 /// The native buffers of one connection: the read block, two pieces of output
 /// in a buffer that doubles, and one piece being written.
 const WIRE_BYTES: usize = 144 * 1024;
+/// What is compressed at once, at most 0.4 ms of work when measured.
+#[cfg(feature = "websocket-compression")]
+pub(crate) const PIECE_BYTES: usize = 32 * 1024;
+/// What compression needs beside that: one compressed piece, one decoder
+/// (47,552 bytes when measured) and the first 16 KiB it writes.
+#[cfg(feature = "websocket-compression")]
+const COMPRESSION_BYTES: usize = PIECE_BYTES + 48 * 1024 + READ_BYTES;
+#[cfg(all(
+    feature = "websocket",
+    feature = "operations",
+    not(feature = "websocket-compression")
+))]
+const COMPRESSION_BYTES: usize = 0;
 
 impl RealtimeCapacity {
     pub fn check(&self) -> Result<(), AppError> {
@@ -96,7 +110,7 @@ impl RealtimeCapacity {
         policy.check()?;
         let largest = policy
             .max_buffered_bytes
-            .max(receiving_bytes(policy.max_message_bytes));
+            .max(share.receiving_bytes(policy.max_message_bytes));
         let base = share.base;
         if base.saturating_add(largest) > self.max_buffered_bytes_per_tenant {
             return Err(AppError::Invalid(format!(
@@ -138,6 +152,9 @@ pub(crate) struct Share {
     ordinary: usize,
     /// The same for long replies, so that these cannot keep the others waiting.
     long: usize,
+    /// Its clients may compress what they send.
+    #[cfg(feature = "websocket")]
+    compression: bool,
 }
 
 impl Share {
@@ -152,23 +169,34 @@ impl Share {
             base: WIRE_BYTES,
             ordinary: policy.max_buffered_bytes,
             long: 0,
+            #[cfg(feature = "websocket")]
+            compression: false,
         }
     }
 
     /// The base has room for a small request and a small reply of every call.
     #[cfg(all(feature = "websocket", feature = "operations"))]
-    pub(crate) fn calls(policy: &ConnectionPolicy, long: usize) -> Self {
+    pub(crate) fn calls(policy: &ConnectionPolicy, long: usize, compression: bool) -> Self {
+        let compressing = if compression { COMPRESSION_BYTES } else { 0 };
         Self {
-            base: WIRE_BYTES + 2 * SMALL_BYTES * policy.queue_capacity,
+            base: WIRE_BYTES + compressing + 2 * SMALL_BYTES * policy.queue_capacity,
             ordinary: policy.max_buffered_bytes.saturating_sub(long),
             long,
+            compression,
         }
     }
-}
 
-/// The most one message can take while it arrives; see `wire`.
-fn receiving_bytes(message: usize) -> usize {
-    5 * (message + OVERSIZE_BYTES) + 4 * READ_BYTES
+    /// The most one message can take while it arrives; see `wire`.
+    fn receiving_bytes(&self, message: usize) -> usize {
+        let message = message + OVERSIZE_BYTES;
+        let arriving = 5 * message + 4 * READ_BYTES;
+        #[cfg(feature = "websocket")]
+        if self.compression {
+            // And what it becomes, while the block it arrived in is held.
+            return arriving + message;
+        }
+        arriving
+    }
 }
 
 /// A limit that refused something, or made it wait.

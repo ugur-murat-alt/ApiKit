@@ -5,8 +5,10 @@ This document describes the integrated code. Verification of a particular revisi
 The owner-approved next direction is [ADR 0035](adr/0035-product-evolution-and-data-flows.md).
 It permits replacing inadequate unpublished APIs while retaining the existing
 resource/request/connection/task ownership guarantees. E1's scoped identity
-reference and E2's optional HTTP bytes/binary WebSocket codec use those owners;
-compression and payload encryption remain planned. Ordinary HTTP body frames,
+reference and E2's optional HTTP bytes/binary WebSocket codec use those owners, and
+so does the compression of operation sockets
+([ADR 0039](adr/0039-websocket-compression.md)); other compression and payload
+encryption remain planned. Ordinary HTTP body frames,
 storage ByteStream, textual SSE and native gRPC retain distinct contracts.
 The [#43–#45 integration record](INTEGRATION-PRS-43-44-45.md) separates source
 acceptance from verification of their combined candidate.
