@@ -461,6 +461,10 @@ struct Device {
     address: String,
     /// What the program calls itself.
     program: Option<String>,
+    /// The page or desktop application it was opened from.
+    site: Option<String>,
+    /// For how many seconds it has been connected.
+    seconds: u64,
     /// The one that asks.
     this: bool,
 }
@@ -480,6 +484,8 @@ fn devices(call: &Call) -> Vec<Device> {
                 .client()
                 .and_then(|client| client.user_agent())
                 .map(str::to_owned),
+            site: it.origin().map(str::to_owned),
+            seconds: it.age().as_secs(),
             this: Some(it.request_id()) == this,
         })
         .collect()

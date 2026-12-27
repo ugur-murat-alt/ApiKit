@@ -1526,6 +1526,101 @@ async fn the_application_decides_which_origins_connect_and_how_it_closes() {
     server.stop().await.unwrap();
 }
 
+#[tokio::test]
+async fn a_connection_knows_where_it_was_opened_and_how_long_it_lasted() {
+    type Ends = Arc<Mutex<Vec<(Option<String>, bool, Duration)>>>;
+    let ends = Ends::default();
+    let heard = ends.clone();
+    let policy = ConnectionPolicy {
+        allowed_origins: vec!["app://localhost".into()],
+        origin_rule: Some(OriginRule::new(|origin, _| origin.starts_with("https://a"))),
+        ..ConnectionPolicy::default()
+    };
+    let socket = OperationSocket::new(policy)
+        .sign_in(SignIn::new("open", |open: Open| open.user).within(ms(400)))
+        .on_end(move |end| {
+            let connection = end.connection();
+            let origin = connection.origin().map(str::to_owned);
+            let known = connection.principal().is_some();
+            heard
+                .lock()
+                .unwrap()
+                .push((origin, known, connection.age()));
+        });
+    let running = Api::new("origins")
+        .authenticator(Header)
+        .operations(Operations::new().add(
+            Operation::new("open", Access::Authenticated),
+            |call: Call, _: Open| async move {
+                Ok(call.connection().unwrap().origin().map(str::to_owned))
+            },
+        ))
+        .operation_socket(endpoint(Access::Public), socket)
+        .build()
+        .await
+        .unwrap();
+    let connections = running.connections().clone();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let stop = CancellationToken::new();
+    let serving = tokio::spawn(running.serve_listener_with_shutdown(listener, stop.clone()));
+    let server = Server {
+        address,
+        stop,
+        serving,
+    };
+    let end = |index: usize| {
+        let ends = ends.clone();
+        within(async move {
+            loop {
+                if let Some(end) = ends.lock().unwrap().get(index) {
+                    return end.clone();
+                }
+                sleep(ms(5)).await;
+            }
+        })
+    };
+
+    // Nobody signs in, and this client does not answer the Close either. That the
+    // server waits for it is no part of how long the connection lasted.
+    let began = Instant::now();
+    let silent = server
+        .connect_with(&[("origin", "app://localhost")])
+        .await
+        .unwrap();
+    let (origin, known, age) = end(0).await;
+    assert_eq!((origin.as_deref(), known), (Some("app://localhost"), false));
+    assert!(age >= ms(400), "{age:?}");
+    let whole = began.elapsed();
+    assert!(whole >= age + ms(500), "{age:?} of {whole:?}");
+    drop(silent);
+
+    // It counts from the handshake, not from the first message.
+    let long = format!("https://a{}", "b".repeat(2000));
+    let cut = &long[..512];
+    for (index, sent, expected) in [(1, Some(&*long), Some(cut)), (2, None, None)] {
+        let headers = sent.map(|origin| ("origin", origin));
+        let mut client = server.connect_with(headers.as_slice()).await.unwrap();
+        sleep(ms(150)).await;
+        let reply = client.ask("open", json!({"user": "ada"})).await;
+        assert_eq!(reply["result"], json!(expected));
+        let open = connections.list();
+        assert_eq!((open.len(), open[0].origin()), (1, expected));
+        let first = open[0].age();
+        assert!(first >= ms(150), "{first:?}");
+        sleep(ms(20)).await;
+        assert!(open[0].age() >= first + ms(20));
+        drop(client);
+        let (origin, known, age) = end(index).await;
+        assert_eq!((origin.as_deref(), known), (expected, true));
+        assert!(age >= first + ms(20));
+        // Who kept the description hears the same later.
+        sleep(ms(20)).await;
+        assert_eq!(open[0].age(), age);
+    }
+    server.stop().await.unwrap();
+}
+
 /// Knows reasons other than a wrong credential, in either way to implement it.
 struct Guarded {
     combined: bool,

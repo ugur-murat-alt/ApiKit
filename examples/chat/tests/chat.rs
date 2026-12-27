@@ -237,23 +237,29 @@ async fn a_member_sees_their_own_devices() {
     let _bob = server
         .connect(&device("bob", "203.0.113.9", "phone/2"))
         .await;
-    let _desk = server
-        .connect(&device("ada", "2001:db8::7", "desk/1"))
-        .await;
+    // Two more than a second later, and one of them from the web page.
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    let page = [
+        &device("ada", "2001:db8::7", "desk/1")[..],
+        &[("origin", "https://chat.example".to_owned())],
+    ];
+    let _desk = server.connect(&page.concat()).await;
     let mut devices = phone.ask("devices.list", json!(null)).await;
     let devices = devices.as_array_mut().unwrap();
     devices.sort_by_key(|it| it["program"].to_string());
     let shown: Vec<_> = devices
         .iter()
-        .map(|it| json!([it["program"], it["address"], it["this"]]))
+        .map(|it| json!([it["program"], it["address"], it["site"], it["this"]]))
         .collect();
     assert_eq!(
         shown,
         [
-            json!(["desk/1", "2001:db8::7", false]),
-            json!(["phone/2", "203.0.113.9", true])
+            json!(["desk/1", "2001:db8::7", "https://chat.example", false]),
+            json!(["phone/2", "203.0.113.9", null, true])
         ]
     );
+    let seconds = |index: usize| devices[index]["seconds"].as_u64().unwrap();
+    assert!(seconds(1) > seconds(0), "{shown:?}");
     server.stop().await;
 }
 

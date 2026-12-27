@@ -276,6 +276,9 @@ socket.on_end(|end| {
 })
 ```
 
+`end.connection()` has the caller, `origin()` and `age()`: how long it lasted, which
+tells clients that fail at once from those that were here for hours.
+
 It runs after the registered calls have ended and before the session is dropped,
 also for a client that never signed in, then without a session. It must not block.
 A handshake that was refused is no connection.

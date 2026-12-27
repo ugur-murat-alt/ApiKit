@@ -14,10 +14,7 @@ use serde::Serialize;
 use std::{
     borrow::Cow,
     panic::{catch_unwind, AssertUnwindSafe},
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc, Mutex, OnceLock, Weak,
-    },
+    sync::{Arc, Mutex, OnceLock, Weak},
     time::{Duration, SystemTime},
 };
 use tokio::{
@@ -392,18 +389,39 @@ impl ConnectionError {
     }
 }
 
-/// Why a connection ended, shared by every handle to it.
-#[derive(Default)]
-struct Terminal {
+/// What there is once for a connection, however many handles it has: how it
+/// began, and when and why it ended.
+struct Common {
+    opened: Instant,
+    /// With room of its own only for a client that sent one.
+    origin: Option<Box<str>>,
     error: Mutex<Option<ConnectionError>>,
     /// Cheap enough to ask before every message.
-    ended: AtomicBool,
+    ended: OnceLock<Instant>,
     /// A call asked for the end; it comes once its reply has left.
     #[cfg(any(all(feature = "websocket", feature = "operations"), feature = "live"))]
     leaving: OnceLock<ConnectionError>,
     /// Whoever has to know of it at once.
     #[cfg(all(feature = "websocket", feature = "operations"))]
     asked: futures_util::task::AtomicWaker,
+}
+
+/// No real origin is as long.
+const MAX_ORIGIN_BYTES: usize = 512;
+
+impl Common {
+    fn new(origin: Option<&str>) -> Self {
+        Self {
+            opened: Instant::now(),
+            origin: origin.map(|it| it[..it.floor_char_boundary(MAX_ORIGIN_BYTES)].into()),
+            error: Mutex::default(),
+            ended: OnceLock::new(),
+            #[cfg(any(all(feature = "websocket", feature = "operations"), feature = "live"))]
+            leaving: OnceLock::new(),
+            #[cfg(all(feature = "websocket", feature = "operations"))]
+            asked: Default::default(),
+        }
+    }
 }
 
 /// Verified identity and correlation, fixed for one connection.
@@ -417,7 +435,7 @@ pub struct ConnectionContext {
     request_id: Arc<str>,
     pub(crate) deadline: Instant,
     pub(crate) cancellation: CancellationToken,
-    terminal: Arc<Terminal>,
+    common: Arc<Common>,
     last_event_id: Option<Arc<str>>,
     pub(crate) client: Option<Arc<ClientInfo>>,
 }
@@ -445,50 +463,69 @@ impl ConnectionContext {
         self.client.as_deref()
     }
 
+    /// The site or desktop application it was opened from, `https://app.example`,
+    /// as the handshake's `Origin` header said; `None` without one. It was allowed
+    /// to connect, but only a browser is bound to tell the truth: use it to show,
+    /// never to decide by. At most 512 bytes are kept.
+    pub fn origin(&self) -> Option<&str> {
+        self.common.origin.as_deref()
+    }
+
+    /// How long it has been open since its handshake was accepted, also before
+    /// anybody signed in. It stops when the connection is over, so in
+    /// `OperationSocket::on_end` it is how long the connection lasted, without the
+    /// time that closing takes.
+    pub fn age(&self) -> Duration {
+        let until = self.common.ended.get().copied();
+        until
+            .unwrap_or_else(Instant::now)
+            .duration_since(self.common.opened)
+    }
+
     /// Untrusted reconnect cursor; the application owns validation and replay.
     pub fn last_event_id(&self) -> Option<&str> {
         self.last_event_id.as_deref()
     }
 
     pub fn cancel(&self) {
-        self.terminal.ended.store(true, Ordering::Release);
+        self.common.ended.get_or_init(Instant::now);
         self.cancellation.cancel();
     }
 
     /// Nothing may be sent or started any more.
     pub(crate) fn is_ended(&self) -> bool {
-        self.terminal.ended.load(Ordering::Acquire)
+        self.common.ended.get().is_some()
     }
 
     /// No further call may start. The first reason stays; whether it is this one.
     #[cfg(any(all(feature = "websocket", feature = "operations"), feature = "live"))]
     pub(crate) fn leave(&self, reason: ConnectionError) -> bool {
-        let first = self.terminal.leaving.set(reason).is_ok();
+        let first = self.common.leaving.set(reason).is_ok();
         #[cfg(all(feature = "websocket", feature = "operations"))]
-        self.terminal.asked.wake();
+        self.common.asked.wake();
         first
     }
 
     /// Whether a call asked for the end; if not, the task is woken when one does.
     #[cfg(all(feature = "websocket", feature = "operations"))]
     pub(crate) fn poll_leaving(&self, cx: &std::task::Context<'_>) -> bool {
-        self.terminal.asked.register(cx.waker());
+        self.common.asked.register(cx.waker());
         self.leaving().is_some()
     }
 
     /// A call that goes on would keep the memory of the finished task.
     #[cfg(all(feature = "websocket", feature = "operations"))]
     pub(crate) fn forget_task(&self) {
-        drop(self.terminal.asked.take());
+        drop(self.common.asked.take());
     }
 
     #[cfg(any(all(feature = "websocket", feature = "operations"), feature = "live"))]
     pub(crate) fn leaving(&self) -> Option<ConnectionError> {
-        self.terminal.leaving.get().copied()
+        self.common.leaving.get().copied()
     }
 
     pub(crate) fn cancellation_error(&self) -> ConnectionError {
-        self.terminal
+        self.common
             .error
             .lock()
             .unwrap_or_else(|error| error.into_inner())
@@ -497,16 +534,16 @@ impl ConnectionContext {
 
     /// Whether this ended it.
     pub(crate) fn fail(&self, error: ConnectionError) -> bool {
-        let mut terminal = self
-            .terminal
+        let mut reason = self
+            .common
             .error
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        let first = terminal.is_none();
+        let first = reason.is_none();
         if first {
-            *terminal = Some(error);
+            *reason = Some(error);
         }
-        drop(terminal);
+        drop(reason);
         self.cancel();
         first
     }
@@ -666,6 +703,22 @@ impl ConnectionRuntime {
         })
     }
 
+    /// The origin of a handshake, if it names one; `None` when it may not connect.
+    fn origin<'a>(&self, headers: &'a HeaderMap) -> Option<Option<&'a str>> {
+        let mut values = headers.get_all(header::ORIGIN).iter();
+        let Some(value) = values.next() else {
+            return Some(None);
+        };
+        let origin = value.to_str().ok().filter(|_| values.next().is_none())?;
+        let policy = &self.policy;
+        let is_allowed = policy.allowed_origins.iter().any(|known| known == origin)
+            || policy
+                .origin_rule
+                .as_ref()
+                .is_some_and(|rule| rule.allows(origin, headers));
+        is_allowed.then_some(Some(origin))
+    }
+
     pub(crate) fn admit(
         &self,
         headers: &HeaderMap,
@@ -674,24 +727,13 @@ impl ConnectionRuntime {
         handshake: &OperationContext,
         request_id: String,
     ) -> Result<ConnectionAdmission, ApiError> {
-        if headers.get_all(header::ORIGIN).iter().count() > 1
-            || headers.get(header::ORIGIN).is_some_and(|value| {
-                value.to_str().ok().is_none_or(|origin| {
-                    let policy = &self.policy;
-                    !policy.allowed_origins.iter().any(|known| known == origin)
-                        && !policy
-                            .origin_rule
-                            .as_ref()
-                            .is_some_and(|rule| rule.allows(origin, headers))
-                })
-            })
-        {
-            return Err(ApiError::new(
+        let origin = self.origin(headers).ok_or_else(|| {
+            ApiError::new(
                 StatusCode::FORBIDDEN,
                 "realtime_origin_denied",
                 "The connection origin is not allowed.",
-            ));
-        }
+            )
+        })?;
         let last_event_id = headers
             .get("last-event-id")
             .map(|value| {
@@ -752,7 +794,7 @@ impl ConnectionRuntime {
             } else {
                 self.drain.child_token()
             },
-            terminal: Arc::default(),
+            common: Arc::new(Common::new(origin)),
             last_event_id,
             client: handshake.client().cloned(),
         };

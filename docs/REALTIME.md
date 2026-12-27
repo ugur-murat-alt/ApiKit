@@ -303,8 +303,8 @@ state.connections().end_where("account_closed", "Your account was closed.", move
   again and is refused by the authenticator. Over SSE a client that does not read
   its response gets nothing new, but keeps its place until it reads or is gone.
 - `connections().list()` gives those that are open, with caller,
-  [address](AUTHENTICATION.md#where-a-caller-comes-from) and a `request_id` by
-  which `end_where` can pick one later.
+  [address](AUTHENTICATION.md#where-a-caller-comes-from), `origin()`, `age()` and a
+  `request_id` by which `end_where` can pick one later.
 - It reaches the connections of this process. Several servers need a message to
   each other, for example through the event bus. Requests over HTTP are verified
   one by one; long downloads and gRPC streams are not covered.
@@ -333,6 +333,12 @@ included API-key example targets native clients and the CLI. Browser
 WebSocket/EventSource cannot set arbitrary headers, so a browser deployment
 needs a cookie session with its own CSRF policy or, on an operation socket,
 [a first message that signs in](OPERATIONS.md#sign-in-with-the-first-message).
+
+`ConnectionContext::origin()` tells later which site or desktop application a
+WebSocket or SSE connection came from, at most 512 bytes of it. Only browsers are
+bound to send the true one, so show it and grant nothing for it. `age()` is how long
+the connection has been open since its handshake, on a clock that nobody sets; it
+stops when the connection is over. For a time of day subtract it from the current one.
 
 ## HTTP reuse, validation and observation
 

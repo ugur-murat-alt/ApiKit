@@ -244,13 +244,15 @@ mod sse {
                 endpoint("/events", 200),
                 ConnectionPolicy {
                     max_connections: 1,
+                    allowed_origins: vec!["https://app.example".into()],
                     ..policy()
                 },
                 move |_, connection| {
                     let calls = observed.clone();
                     async move {
                         calls.fetch_add(1, Ordering::SeqCst);
-                        connection.send(json!({"ok": true})).await
+                        let origin = connection.context().origin();
+                        connection.send(json!({"from": origin})).await
                     }
                 },
             )
@@ -281,12 +283,15 @@ mod sse {
         assert_eq!(denied.status(), StatusCode::FORBIDDEN);
         drop(denied);
         assert_eq!(calls.load(Ordering::SeqCst), 0);
-        let accepted = router.oneshot(request("GET", "/events")).await.unwrap();
+        let mut listed = request("GET", "/events");
+        let origin = "https://app.example".parse().unwrap();
+        listed.headers_mut().insert("origin", origin);
+        let accepted = router.oneshot(listed).await.unwrap();
         assert_eq!(accepted.status(), StatusCode::OK);
         let bytes = to_bytes(accepted.into_body(), 4096).await.unwrap();
         assert!(String::from_utf8(bytes.to_vec())
             .unwrap()
-            .contains(r#""ok":true"#));
+            .contains(r#""from":"https://app.example""#));
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         running.shutdown().await.unwrap();
     }

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `ConnectionContext::origin` and `age`: from which site or desktop application a
+  connection was opened and how long it has been, or was, open; for a list of
+  devices, a log and `OperationSocket::on_end`.
+  [Guide](docs/REALTIME.md#verified-identity-and-message-authorization), `examples/chat`.
 - For servers that move existing clients to an operation socket:
   - `Relay::poll_ready`: a relay that passes calls on can hold the client back instead
     of collecting its messages.

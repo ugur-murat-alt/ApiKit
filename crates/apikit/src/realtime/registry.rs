@@ -222,7 +222,7 @@ mod tests {
             request_id: id.into(),
             deadline: Instant::now() + std::time::Duration::from_secs(60),
             cancellation: CancellationToken::new(),
-            terminal: Arc::default(),
+            common: Arc::new(crate::realtime::Common::new(None)),
             last_event_id: None,
             client: None,
         }

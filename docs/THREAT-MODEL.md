@@ -253,7 +253,9 @@ limit of connections per address belongs in the proxy. The Origin allowlist appl
 refused and does not fall back to the first message. Cookies are not accepted
 there, so a foreign page cannot use a signed-in browser. An `origin_rule` of the
 application replaces the allowlist for what it accepts: comparing only the end or
-beginning of an origin lets a foreign page in. The
+beginning of an origin lets a foreign page in. What `ConnectionContext::origin`
+keeps of it (512 bytes at most) is the client's word; the package decides nothing by
+it after the handshake. The
 credential never reaches errors, observers or logs of the framework; it is part
 of the input the application's own operation receives.
 
