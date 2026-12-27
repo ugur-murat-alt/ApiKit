@@ -4,7 +4,11 @@
 //! code runs under either. A publication changes the log first and announces it
 //! afterwards; a follower takes the announcement first and reads the log
 //! afterwards. Whatever the order, one of the two sees the other.
-use super::{lock, Counters, Ended, FeedBuilder, Hub, LiveError, Position};
+use super::{
+    lock,
+    shelf::{Kind, Limits as Bounds, Member, Room, Shelf, Value},
+    After, Counters, Ended, FeedBuilder, Hub, LiveError, Position, Restart, MAX_EVENTS,
+};
 #[cfg(feature = "websocket")]
 use crate::realtime::{packed::Text, wire::Utf8Bytes};
 use crate::{realtime::ConnectionContext, ApiError, ApiResult, PrincipalContext};
@@ -13,27 +17,25 @@ use axum::{body::Bytes, http::StatusCode};
 use futures_util::task::AtomicWaker;
 use serde::{de::DeserializeOwned, Serialize};
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{HashMap, HashSet},
     fmt,
     io::{self, Write},
     marker::PhantomData,
-    ops::{Bound, Range},
+    ops::Range,
     panic::{catch_unwind, AssertUnwindSafe},
     sync::{
         atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
-        Arc, Mutex, OnceLock,
+        Arc, Mutex, OnceLock, Weak,
     },
     task::Waker,
 };
 
-const STREAM_BYTES: usize = 16;
 /// Room for everything written before the event's own JSON.
 const HEAD_BYTES: usize = 160;
 const TAIL: &[u8] = b"}\n\n";
 /// Bookkeeping per kept event, estimated above what the maps and handles take.
 const EVENT_OVERHEAD: usize = 256;
 const MAX_KEY_BYTES: usize = 256;
-const MAX_EVENTS: usize = 1_000_000;
 const MAX_EVENT_BYTES: usize = 16 * 1024 * 1024;
 const MAX_MERGED: usize = 256;
 
@@ -103,7 +105,6 @@ pub(crate) struct Event {
     /// Its texts may be compressed.
     #[cfg(feature = "websocket")]
     compressed: bool,
-    extra: AtomicUsize,
 }
 
 impl Event {
@@ -152,7 +153,6 @@ impl Event {
             custom: OnceLock::new(),
             #[cfg(feature = "websocket")]
             compressed,
-            extra: AtomicUsize::new(0),
         }
     }
 
@@ -190,7 +190,6 @@ impl Event {
             + TAIL.len()
             + EVENT_OVERHEAD
             + self.key.as_ref().map_or(0, |key| key.len())
-            + self.extra.load(Ordering::Relaxed)
     }
 }
 
@@ -267,56 +266,28 @@ pub enum PublishError {
 }
 
 struct Limits {
-    events: usize,
-    bytes: usize,
     event_bytes: usize,
     #[cfg_attr(not(feature = "websocket"), allow(dead_code))]
     closes: bool,
     #[cfg(feature = "websocket")]
     compressed: bool,
-    reserved: usize,
+    reserved: Room,
 }
 
-#[derive(Default)]
 struct Log {
-    head: u64,
-    /// The newest event that is neither kept nor replaced by a kept one. A
-    /// follower before it would miss something.
-    dropped: u64,
-    /// The same for events that could not be encoded.
+    shelf: Shelf<Arc<Event>>,
+    /// The newest event that could not be encoded.
     failed: u64,
-    events: BTreeMap<u64, Arc<Event>>,
     newest: HashMap<Arc<str>, u64>,
-    bytes: usize,
-    charged: usize,
     closed: Option<Ended>,
 }
 
-impl Log {
-    fn remove(&mut self, seq: u64) -> bool {
-        let Some(event) = self.events.remove(&seq) else {
-            return false;
-        };
-        self.bytes -= event.size();
-        true
-    }
-
-    fn drop_oldest(&mut self) -> bool {
-        let Some((&seq, event)) = self.events.first_key_value() else {
-            return false;
-        };
-        let key = event.key.clone();
-        if let Some(key) = key {
-            self.newest.remove(&key);
+/// `event` is not kept any more.
+fn forget(newest: &mut HashMap<Arc<str>, u64>, event: &Event) {
+    if let Some(key) = &event.key {
+        if newest.get(key) == Some(&event.seq) {
+            newest.remove(key);
         }
-        self.dropped = seq;
-        self.remove(seq)
-    }
-
-    fn unread(&self, cursor: u64) -> impl Iterator<Item = &Arc<Event>> {
-        self.events
-            .range((Bound::Excluded(cursor), Bound::Unbounded))
-            .map(|(_, event)| event)
     }
 }
 
@@ -336,13 +307,41 @@ pub(super) struct Core {
 
 impl Drop for Core {
     fn drop(&mut self) {
-        let charged = lock(&self.log).charged;
-        self.hub.release(charged);
-        let mut groups = lock(&self.hub.groups);
-        groups.feeds -= 1;
-        // The group stays: its counters are cumulative and its names few.
-        if let Some(group) = groups.by_name.get_mut(self.name) {
-            group.feeds.remove(&self.id);
+        drop(lock(&self.log).shelf.retire(&self.hub.budget));
+        self.hub.leave(self.name, self.id, self.limits.reserved);
+    }
+}
+
+impl Member for Core {
+    fn give_up(&self, kind: Kind, age: u64) -> Value {
+        let Log { shelf, newest, .. } = &mut *lock(&self.log);
+        let event = shelf.give_up(&self.hub.budget, kind, age)?;
+        forget(newest, &event);
+        // Nothing of the application is in it.
+        None
+    }
+
+    fn sample(&self, sample: &mut LiveSample) {
+        let slowest = {
+            let receivers = lock(&self.receivers);
+            sample.receivers += receivers.len() as u64;
+            receivers
+                .iter()
+                .map(|receiver| receiver.cursor.load(Ordering::Relaxed))
+                .min()
+        };
+        let shelf = &lock(&self.log).shelf;
+        let used = shelf.used();
+        sample.kept_events += used.events as u64;
+        sample.kept_bytes += used.bytes as u64;
+        if let Some(cursor) = slowest {
+            let (events, bytes) = shelf
+                .after(cursor)
+                .fold((0, 0), |(events, bytes), (_, event, _)| {
+                    (events + 1, bytes + event.data.len() as u64)
+                });
+            sample.pending_events = sample.pending_events.max(events);
+            sample.pending_bytes = sample.pending_bytes.max(bytes);
         }
     }
 }
@@ -360,34 +359,26 @@ impl Core {
         )
     }
 
-    // The caller holds the log. Only this feed's own events make room.
-    fn push(&self, log: &mut Log, event: Event) {
+    // The caller holds the log, and trims the budget afterwards.
+    fn push(self: &Arc<Self>, log: &mut Log, event: Event) {
+        let Log { shelf, newest, .. } = log;
         if let Some(key) = &event.key {
-            if let Some(old) = log.newest.insert(key.clone(), event.seq) {
-                log.remove(old);
+            if let Some(old) = newest.insert(key.clone(), event.seq) {
+                shelf.remove(old);
             }
         }
         let size = event.size();
-        while (log.events.len() >= self.limits.events || log.bytes + size > self.limits.bytes)
-            && log.drop_oldest()
-        {}
-        loop {
-            let needed = (log.bytes + size).max(self.limits.reserved);
-            if needed <= log.charged {
-                self.hub.release(log.charged - needed);
-                log.charged = needed;
-                break;
-            }
-            if self.hub.take(needed - log.charged) {
-                log.charged = needed;
-                break;
-            }
-            if !log.drop_oldest() {
-                break;
-            }
-        }
-        log.bytes += size;
-        log.events.insert(event.seq, Arc::new(event));
+        shelf.push(
+            &self.hub.budget,
+            Arc::new(event),
+            size,
+            |old| forget(newest, &old),
+            || Self::weak(self),
+        );
+    }
+
+    fn weak(this: &Arc<Self>) -> Weak<dyn Member> {
+        Arc::<Self>::downgrade(this) as Weak<dyn Member>
     }
 
     fn announce(&self) {
@@ -404,28 +395,7 @@ impl Core {
     fn position(&self) -> Position {
         Position {
             stream: self.stream.clone(),
-            seq: lock(&self.log).head,
-        }
-    }
-
-    pub(super) fn sample(&self, sample: &mut LiveSample) {
-        let slowest = {
-            let receivers = lock(&self.receivers);
-            sample.receivers += receivers.len() as u64;
-            receivers
-                .iter()
-                .map(|receiver| receiver.cursor.load(Ordering::Relaxed))
-                .min()
-        };
-        let log = lock(&self.log);
-        sample.kept_events += log.events.len() as u64;
-        sample.kept_bytes += log.bytes as u64;
-        if let Some(cursor) = slowest {
-            let (events, bytes) = log.unread(cursor).fold((0, 0), |(events, bytes), event| {
-                (events + 1, bytes + event.data.len() as u64)
-            });
-            sample.pending_events = sample.pending_events.max(events);
-            sample.pending_bytes = sample.pending_bytes.max(bytes);
+            seq: lock(&self.log).shelf.head(),
         }
     }
 }
@@ -484,43 +454,24 @@ impl<E: Serialize> Feed<E> {
             merge,
             event: PhantomData,
         } = builder;
-        if name.is_empty()
-            || name.len() > 128
-            || !name
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || b"._-:/".contains(&byte))
-        {
-            return Err(LiveError::Invalid(
-                "names are 1..=128 letters, digits or . _ - : /",
-            ));
-        }
         if !(1..=MAX_EVENTS).contains(&events) || !(1..=MAX_EVENT_BYTES).contains(&event_bytes) {
             return Err(LiveError::Invalid(
                 "a feed keeps 1..=1000000 events of at most 16 MiB each",
             ));
         }
-        let reserved = HEAD_BYTES + event_bytes + TAIL.len() + EVENT_OVERHEAD + MAX_KEY_BYTES;
-        let core = {
-            let mut groups = lock(&hub.groups);
-            if groups.feeds >= hub.limits.max_feeds || !hub.take(reserved) {
-                return Err(LiveError::Full);
-            }
-            groups.feeds += 1;
-            groups.next += 1;
-            let id = groups.next;
-            let group = groups.by_name.entry(name).or_default();
-            let mut stream = uuid::Uuid::new_v4().simple().to_string();
-            stream.truncate(STREAM_BYTES);
-            let core = Arc::new(Core {
+        let largest = HEAD_BYTES + event_bytes + TAIL.len() + EVENT_OVERHEAD + MAX_KEY_BYTES;
+        let reserved = Room {
+            bytes: largest,
+            events: 1,
+        };
+        let core = hub.enter(name, reserved, |id, stream, counters| {
+            Arc::new(Core {
                 id,
                 name,
-                stream: stream.into(),
+                stream,
                 hub: hub.clone(),
-                counters: group.counters.clone(),
+                counters,
                 limits: Limits {
-                    events,
-                    // The newest event always fits.
-                    bytes: bytes.max(reserved),
                     event_bytes,
                     closes,
                     #[cfg(feature = "websocket")]
@@ -530,14 +481,23 @@ impl<E: Serialize> Feed<E> {
                 merge,
                 expected: AtomicUsize::new(0),
                 log: Mutex::new(Log {
-                    charged: reserved,
-                    ..Log::default()
+                    shelf: Shelf::new(Bounds {
+                        most: Room {
+                            // The newest event always fits.
+                            bytes: bytes.max(largest),
+                            events,
+                        },
+                        reserved,
+                        keeps_newest: true,
+                    }),
+                    failed: 0,
+                    newest: HashMap::new(),
+                    closed: None,
                 }),
                 receivers: Mutex::default(),
-            });
-            group.feeds.insert(id, Arc::downgrade(&core));
-            core
-        };
+            })
+        })?;
+        hub.budget.trim();
         Ok(Self {
             open: Arc::new(Open(core.clone())),
             shape: Arc::new(shape),
@@ -548,6 +508,8 @@ impl<E: Serialize> Feed<E> {
     /// Encode `event` once and make it available to every follower.
     ///
     /// It waits for nobody and may be called under the application's own lock.
+    /// Under [`Share::OldestFirst`](super::Share::OldestFirst) it can drop values of a
+    /// [`Log`](super::Log), whose `Drop` must not take that lock then.
     /// After an error followers are told to start over; the application should
     /// record it, because the event itself is not delivered.
     pub fn publish(&self, event: &E) -> Result<Position, PublishError> {
@@ -576,8 +538,7 @@ impl<E: Serialize> Feed<E> {
             if log.closed.is_some() {
                 return Err(PublishError::Closed);
             }
-            log.head += 1;
-            let seq = log.head;
+            let seq = log.shelf.head() + 1;
             match encoded {
                 Ok((buffer, key)) => {
                     core.push(&mut log, core.event(buffer, None, seq, key));
@@ -589,16 +550,16 @@ impl<E: Serialize> Feed<E> {
                 Err(error) => {
                     // Nobody can continue across the missing event.
                     log.failed = seq;
-                    log.dropped = seq;
-                    log.events.clear();
                     log.newest.clear();
-                    log.bytes = 0;
+                    log.shelf.pass(&core.hub.budget, 1, drop);
                     Err(error)
                 }
             }
         };
         core.counters.published.fetch_add(1, Ordering::Relaxed);
         core.announce();
+        // Last, because it can drop values of the application, which may panic.
+        core.hub.budget.trim();
         result
     }
 }
@@ -693,20 +654,17 @@ impl<E> Feed<E> {
         }
         let start = match after {
             None => Start::Now,
-            Some(after) => match after
-                .rsplit_once(':')
-                .filter(|(stream, _)| **stream == *core.stream)
-                .and_then(|(_, seq)| seq.parse::<u64>().ok())
-            {
-                None => Start::StreamChanged,
-                Some(seq) if seq > log.head => Start::Ahead,
-                Some(seq) if seq < log.dropped => Start::TooOld,
-                Some(seq) => Start::Resume(seq),
-            },
+            Some(after) => {
+                let after = After::from(after);
+                match after.check(&core.stream, log.shelf.head(), log.shelf.dropped()) {
+                    Ok(()) => Start::Resume(after.seq),
+                    Err(reason) => Start::Anew(reason),
+                }
+            }
         };
         let cursor = match start {
             Start::Resume(seq) => seq,
-            _ => log.head,
+            _ => log.shelf.head(),
         };
         subscription
             .receiver
@@ -722,9 +680,8 @@ impl<E> Feed<E> {
 pub(crate) enum Start {
     Now,
     Resume(u64),
-    StreamChanged,
-    TooOld,
-    Ahead,
+    /// It asked for a position that cannot be resumed.
+    Anew(Restart),
 }
 
 /// Who follows, as [`Feed::end_where`] sees it.
@@ -883,13 +840,13 @@ impl Subscription {
     /// gone already.
     pub(crate) fn start_after(&self, position: &Position) -> ApiResult<bool> {
         let log = lock(&self.core.log);
-        if position.stream != self.core.stream || position.seq > log.head {
+        if position.stream != self.core.stream || position.seq > log.shelf.head() {
             return Err(ApiError::unexpected(
                 "the snapshot names a position of another stream",
             ));
         }
         self.receiver.cursor.store(position.seq, Ordering::Relaxed);
-        Ok(position.seq >= log.dropped)
+        Ok(position.seq >= log.shelf.dropped())
     }
 
     /// Whether [`Self::next`] is worth calling.
@@ -917,7 +874,7 @@ impl Subscription {
                 drop(log);
                 return self.finish(Ended::LOST);
             }
-            if cursor < log.dropped {
+            if cursor < log.shelf.dropped() {
                 drop(log);
                 // Nothing was sent yet: waiting for the snapshot took too long.
                 return self.finish(if self.delivered {
@@ -929,8 +886,8 @@ impl Subscription {
             let merges = core
                 .merge
                 .as_ref()
-                .is_some_and(|merge| log.head - cursor > merge.behind.max(1) as u64);
-            let mut unread = log.unread(cursor);
+                .is_some_and(|merge| log.shelf.head() - cursor > merge.behind.max(1) as u64);
+            let mut unread = log.shelf.after(cursor).map(|(_, event, _)| event);
             if merges {
                 let mut bytes = 0;
                 waiting = unread
@@ -1041,19 +998,15 @@ impl Subscription {
     /// `event` keeps so many bytes more.
     #[cfg(feature = "websocket")]
     fn count(&self, event: &Arc<Event>, bytes: usize) {
-        let mut log = lock(&self.core.log);
-        if log
-            .events
-            .get(&event.seq)
-            .is_some_and(|kept| Arc::ptr_eq(kept, event))
-        {
-            event.extra.fetch_add(bytes, Ordering::Relaxed);
-            log.bytes += bytes;
-            if log.bytes > log.charged {
-                self.core.hub.force(log.bytes - log.charged);
-                log.charged = log.bytes;
-            }
-        }
+        let core = &self.core;
+        lock(&core.log).shelf.grow(
+            &core.hub.budget,
+            event.seq,
+            bytes,
+            |kept| Arc::ptr_eq(kept, event),
+            || Core::weak(core),
+        );
+        core.hub.budget.trim();
     }
 
     /// The same for the compressed form of `text`, one of its texts, before a
@@ -1091,6 +1044,7 @@ mod tests {
         Live::new(LiveLimits {
             max_bytes,
             max_feeds: 4,
+            ..LiveLimits::default()
         })
     }
 
@@ -1154,7 +1108,7 @@ mod tests {
         let feed = hub.feed::<String>("a").compressed().open().unwrap();
         let mut followers: Vec<_> = (0..20).map(|_| follow(&feed, None).0).collect();
         feed.publish(&"x".repeat(5000)).unwrap();
-        let kept = || lock(&feed.core.log).bytes;
+        let kept = || lock(&feed.core.log).shelf.used().bytes;
         let plain = kept();
         let format = |name: &str| Utf8Bytes::from(name.repeat(6000));
         let mut texts = Vec::new();
@@ -1186,10 +1140,10 @@ mod tests {
         }
         let at = |seq: u64| format!("{}:{seq}", feed.position().stream());
         let start = |after: &str| follow(&feed, Some(after)).1;
-        assert_eq!(start(&at(1)), Start::TooOld);
-        assert_eq!(start(&at(6)), Start::Ahead);
+        assert_eq!(start(&at(1)), Start::Anew(Restart::TooOld));
+        assert_eq!(start(&at(6)), Start::Anew(Restart::Ahead));
         for other in ["", "7", "other:3", "::", &at(5)[1..]] {
-            assert_eq!(start(other), Start::StreamChanged, "{other}");
+            assert_eq!(start(other), Start::Anew(Restart::StreamChanged), "{other}");
         }
         let (mut back, start) = follow(&feed, Some(&at(2)));
         assert_eq!(start, Start::Resume(2));
@@ -1317,7 +1271,7 @@ mod tests {
             Err(PublishError::TooLarge)
         );
         assert_eq!(drain(&mut follower), (vec![], Some("event_lost".into())));
-        assert_eq!(follow(&feed, Some(&before)).1, Start::TooOld);
+        assert_eq!(follow(&feed, Some(&before)).1, Start::Anew(Restart::TooOld));
         assert_eq!(feed.publish(&"ok".into()).unwrap().seq(), 3);
     }
 
@@ -1343,6 +1297,219 @@ mod tests {
         drop((quiet, busy));
         assert_eq!(hub.bytes(), 0);
         assert!(open("third").is_ok());
+    }
+
+    /// A follower that was woken but has not read yet must not lose its place to
+    /// others, however much they add.
+    #[test]
+    fn a_feed_keeps_its_newest_event_when_the_oldest_of_all_goes_first() {
+        let live = Live::new(LiveLimits {
+            max_bytes: 16 * 1024,
+            share: super::super::Share::OldestFirst,
+            ..LiveLimits::default()
+        });
+        let open = |name| live.feed::<String>(name).max_event_bytes(1024).open();
+        let (feed, busy) = (open("feed").unwrap(), open("busy").unwrap());
+        let prices = live.feed::<(u32, String)>("prices").max_event_bytes(1024);
+        let prices = prices.latest_by(|price| price.0.to_string());
+        let prices = prices.open().unwrap();
+        let (mut follower, _) = follow(&feed, None);
+        for text in ["one", "two"] {
+            feed.publish(&text.repeat(300)).unwrap();
+        }
+        let origin = format!("{}:0", prices.position().stream());
+        for key in 0..5 {
+            prices.publish(&(key, "x".repeat(900))).unwrap();
+        }
+        assert_eq!(drain(&mut follower).0.len(), 2);
+        feed.publish(&"three".repeat(200)).unwrap();
+        let log = live.log::<u8>("log").open().unwrap();
+        for n in 0..200 {
+            busy.publish(&"x".repeat(1000)).unwrap();
+            log.append(|batch| Ok::<_, ()>(batch.push(n, 1000)))
+                .unwrap();
+            assert!(live.bytes() <= 16 * 1024);
+        }
+        let used = |feed: &Core| lock(&feed.log).shelf.used().events;
+        assert_eq!(used(&feed.core), 1);
+        assert_eq!(drain(&mut follower).0.len(), 1);
+        // The names of prices that had to go are gone as well.
+        assert_eq!(used(&prices.core), 1);
+        assert_eq!(lock(&prices.core.log).newest.len(), 1);
+        let after = Some(&*origin);
+        assert_eq!(follow(&prices, after).1, Start::Anew(Restart::TooOld));
+        // An event that cannot be encoded leaves only the reservation.
+        busy.publish(&"x".repeat(2000)).unwrap_err();
+        drop((follower, feed, log, prices));
+        assert_eq!(live.bytes(), busy.core.limits.reserved.bytes);
+        drop(busy);
+        assert_eq!(live.bytes(), 0);
+    }
+
+    /// Whoever waits hears of an event also when making room for it went wrong.
+    #[test]
+    fn a_panic_while_making_room_does_not_leave_followers_asleep() {
+        #[derive(Clone)]
+        struct Loud;
+        impl Drop for Loud {
+            fn drop(&mut self) {
+                panic!("while dropping");
+            }
+        }
+        let hub = Live::new(LiveLimits {
+            max_bytes: 4000,
+            share: super::super::Share::OldestFirst,
+            ..LiveLimits::default()
+        });
+        let feed = hub.feed::<String>("feed").max_event_bytes(1000);
+        let feed = feed.open().unwrap();
+        let log = hub.log::<Loud>("loud").open().unwrap();
+        log.append(|batch| Ok::<_, ()>(batch.push(Loud, 2300)))
+            .unwrap();
+        let (mut follower, _) = follow(&feed, None);
+        feed.publish(&"x".repeat(900)).unwrap();
+        assert_eq!(drain(&mut follower).0.len(), 1);
+        let publish = || feed.publish(&"x".repeat(900));
+        catch_unwind(AssertUnwindSafe(publish)).unwrap_err();
+        assert_eq!(drain(&mut follower).0.len(), 1);
+    }
+
+    /// Forms made later can exceed the bound of all. That is no reason to drop
+    /// events of a feed that stays within its reservation, or to open nothing.
+    #[cfg(feature = "websocket")]
+    #[test]
+    fn a_reservation_holds_while_the_shared_room_is_exceeded() {
+        let hub = live(4000);
+        let open = |name| hub.feed::<String>(name).max_event_bytes(1000).open();
+        let (quiet, grown) = (open("quiet").unwrap(), open("grown").unwrap());
+        let (mut slow, _) = follow(&quiet, None);
+        let (mut reader, _) = follow(&grown, None);
+        grown.publish(&"x".repeat(900)).unwrap();
+        let Next::Event(event) = reader.next() else {
+            panic!("an event");
+        };
+        reader.count(&event, 2000);
+        assert!(hub.bytes() > 4000);
+        for _ in 0..3 {
+            quiet.publish(&"a".into()).unwrap();
+        }
+        assert_eq!(drain(&mut slow).0.len(), 3);
+        assert!(hub.log::<u8>("log").open().is_ok());
+
+        // Where others make room, a feed is asked as soon as it has outgrown its
+        // own, and not only when it publishes the next time.
+        let hub = Live::new(LiveLimits {
+            max_bytes: 4000,
+            share: super::super::Share::OldestFirst,
+            ..LiveLimits::default()
+        });
+        let feed = hub.feed::<String>("feed").max_event_bytes(1000);
+        let feed = feed.open().unwrap();
+        let (mut reader, _) = follow(&feed, None);
+        for _ in 0..2 {
+            feed.publish(&"a".into()).unwrap();
+        }
+        let Next::Event(event) = reader.next() else {
+            panic!("an event");
+        };
+        reader.count(&event, 4000);
+        assert_eq!(lock(&feed.core.log).shelf.oldest(), Some(2));
+        assert_eq!(hub.bytes(), feed.core.limits.reserved.bytes);
+        // But never for its newest event, however large that has become.
+        let Next::Event(event) = follow(&feed, Some(&format!("{}:1", reader.stream())))
+            .0
+            .next()
+        else {
+            panic!("an event");
+        };
+        reader.count(&event, 4000);
+        let log = hub.log::<u8>("log").open().unwrap();
+        log.append(|batch| Ok::<_, ()>(batch.push(1, 100))).unwrap();
+        assert_eq!(lock(&feed.core.log).shelf.oldest(), Some(2));
+        assert_eq!(log.state().events, 0);
+    }
+
+    /// Publish, replace, fail, grow, open and end in any order: after every step
+    /// the accounts are the sum of what is there, and at the end nothing is left.
+    #[cfg(feature = "websocket")]
+    #[test]
+    fn accounts_are_right_after_every_step() {
+        type Place = Option<(Feed<(usize, String)>, Subscription)>;
+        for seed in 1..=300_u64 {
+            let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+            let mut random = |below: usize| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                (state >> 11) as usize % below
+            };
+            let oldest_first = random(2) == 0;
+            let limits = LiveLimits {
+                max_bytes: 6000 + random(12_000),
+                max_events: [usize::MAX, 6 + random(20)][random(2)],
+                share: [super::super::Share::Own, super::super::Share::OldestFirst]
+                    [usize::from(oldest_first)],
+                ..LiveLimits::default()
+            };
+            let hub = Live::new(limits.clone());
+            let mut feeds: [Place; 4] = Default::default();
+            for step in 0..200 {
+                let place = &mut feeds[random(4)];
+                let Some((feed, follower)) = place else {
+                    let feed = hub.feed("f").replay(1 + random(12), random(6000));
+                    let feed = feed.max_event_bytes(1000);
+                    let feed = if random(2) == 0 {
+                        feed
+                    } else {
+                        feed.latest_by(|event: &(usize, String)| event.0.to_string())
+                    };
+                    if let Ok(feed) = feed.open() {
+                        let follower = follow(&feed, None).0;
+                        *place = Some((feed, follower));
+                    }
+                    continue;
+                };
+                match random(20) {
+                    0 => *place = None,
+                    1 => *follower = follow(feed, None).0,
+                    2..=6 => {
+                        if let Next::Event(event) = follower.next() {
+                            follower.count(&event, random(500));
+                        }
+                    }
+                    _ => {
+                        let length = [random(900), 5000][usize::from(random(15) == 0)];
+                        let before = feed.position().seq();
+                        let sent = feed.publish(&(random(4), "x".repeat(length)));
+                        let log = lock(&feed.core.log);
+                        assert_eq!(log.shelf.head(), before + 1);
+                        // The newest event is there, whatever the others have.
+                        assert_eq!(log.shelf.after(before).count(), usize::from(sent.is_ok()));
+                    }
+                }
+                let (mut sum, mut may_exceed) = ((0, 0), !oldest_first);
+                for (feed, _) in feeds.iter().flatten() {
+                    let Log { shelf, newest, .. } = &*lock(&feed.core.log);
+                    let (used, reserved) = (shelf.used(), feed.core.limits.reserved);
+                    assert_eq!(used.bytes, shelf.after(0).map(|it| it.2).sum::<usize>());
+                    sum.0 += used.bytes.max(reserved.bytes);
+                    sum.1 += used.events.max(reserved.events);
+                    // One newest event that has outgrown its reservation stays.
+                    may_exceed |= used.events == 1 && used.bytes > reserved.bytes;
+                    let keys = shelf.after(0).filter(|it| it.1.key.is_some());
+                    assert_eq!(newest.len(), keys.count());
+                }
+                let charged = hub.0.budget.charged();
+                assert_eq!((charged.bytes, charged.events), sum, "{seed}/{step}");
+                assert!(
+                    may_exceed || charged.bytes <= limits.max_bytes,
+                    "{seed}/{step}"
+                );
+                assert!(charged.events <= limits.max_events, "{seed}/{step}");
+            }
+            drop(feeds);
+            assert!(hub.0.budget.is_unused());
+        }
     }
 
     #[test]

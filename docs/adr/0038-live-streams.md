@@ -39,7 +39,8 @@ A `Feed` is a numbered log of encoded events. A follower is a position in it.
   "follow, then check" and "change, then `end_where`" there is no moment in
   which both miss each other.
 - **No feed can displace another.** Each reserves room for its newest event when
-  it is opened and drops only its own events afterwards.
+  it is opened and drops only its own events afterwards. [ADR 0042](0042-numbered-log.md)
+  adds another rule for those who choose it; the reservation holds there as well.
 - **One connection is shared by bytes.** Replies, events and pieces of long
   replies are three classes; the one that has been sent least goes next. Pieces
   are 16 KiB instead of 64.

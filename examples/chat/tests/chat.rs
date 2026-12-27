@@ -150,7 +150,7 @@ async fn everybody_hears_one_order_and_the_speaker_before_the_answer() {
         "bob"
     );
     for member in [&mut ada, &mut bob] {
-        assert_eq!(member.ask("garden/join", json!(null)).await, 0);
+        assert_eq!(member.ask("garden/join", json!(null)).await["number"], 0);
     }
     assert_eq!(ada.ask("rooms.list", json!(null)).await, json!(["garden"]));
     // Both talk at once and nobody waits for an answer.
@@ -462,7 +462,8 @@ async fn long_words_are_compressed_for_the_members_who_can_read_them() {
     let mut ada = Browser(stream);
     let mut bob = server.member("bob").await;
     ada.call(1, "garden/join", json!(null)).await;
-    assert_eq!(ada.next().await, (json!({"id": 1, "result": 0}), None));
+    let (joined, compressed) = ada.next().await;
+    assert_eq!((&joined["result"]["number"], compressed), (&json!(0), None));
     bob.ask("garden/join", json!(null)).await;
     let long = "It was a bright cold day in April. ".repeat(100);
     for (number, text, compressed) in [(1, "hello", false), (2, &long, true)] {
@@ -495,7 +496,7 @@ async fn a_member_who_sends_documents_too_fast_has_to_wait() {
     assert_eq!(bob.ask("rooms.list", json!(null)).await, json!(["garden"]));
     let mut numbers = Vec::new();
     for _ in 1..=8 {
-        numbers.push(ada.next().await["result"]["number"].as_u64().unwrap());
+        numbers.push(ada.next().await["result"].as_u64().unwrap());
     }
     numbers.sort_unstable();
     assert_eq!(numbers, (1..=8).collect::<Vec<_>>());
@@ -504,11 +505,118 @@ async fn a_member_who_sends_documents_too_fast_has_to_wait() {
     assert!(started.elapsed() >= Duration::from_millis(50) * rounds);
     // The page may name its calls as it likes, within reason.
     let id = "garden/".repeat(30);
-    let call = json!({"id": id, "op": "garden/join"}).to_string();
+    let call = json!({"id": id, "op": "garden/join", "input": null}).to_string();
     within(ada.0.send(Message::Text(call.into())))
         .await
         .unwrap();
     assert_eq!(ada.next().await["id"], id);
+    drop((ada, bob));
+    server.stop().await;
+}
+
+impl Member {
+    /// The answer to a call, and the words heard before it. Who left does not
+    /// matter here.
+    async fn answer(&mut self, op: &str, input: Value) -> (Vec<Value>, Value) {
+        self.call(9, op, input).await;
+        let mut words = Vec::new();
+        loop {
+            let message = self.next().await;
+            if message["id"] == 9 {
+                return (words, message["result"].clone());
+            }
+            words.extend(message["said"].is_string().then_some(message));
+        }
+    }
+
+    async fn say(&mut self, text: &str) -> Value {
+        let (_, said) = self.answer("garden/say", json!({"text": text})).await;
+        said["number"].clone()
+    }
+
+    /// Join after what was heard, page by page: the words of each, and the last
+    /// answer.
+    async fn come_back(&mut self, mut heard: Value) -> (Vec<Vec<Value>>, Value) {
+        let mut pages = Vec::new();
+        loop {
+            let (words, answer) = self.answer("garden/join", heard.clone()).await;
+            pages.push(words);
+            if answer["more"] != true {
+                return (pages, answer);
+            }
+            heard["number"] = answer["number"].clone();
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn whoever_comes_back_hears_what_was_said_meanwhile() {
+    let server = Server::start().await;
+    let (mut ada, mut bob) = (server.member("ada").await, server.member("bob").await);
+    ada.ask("garden/join", json!(null)).await;
+    let joined = bob.ask("garden/join", json!(null)).await;
+    let word = |number: usize| format!("word {number}");
+    for number in 1..=3 {
+        assert_eq!(ada.say(&word(number)).await, number);
+        assert_eq!(bob.next().await["number"], number);
+    }
+    drop(bob);
+    for number in 4..=250 {
+        assert_eq!(ada.say(&word(number)).await, number);
+    }
+    // Ada goes on while he comes back.
+    let talking = tokio::spawn(async move {
+        for number in 251..=450 {
+            assert_eq!(ada.say(&word(number)).await, number);
+        }
+        ada
+    });
+    let mut bob = server.member("bob").await;
+    let stream = &joined["stream"];
+    let heard = json!({"stream": stream, "number": 3});
+    let (pages, answer) = bob.come_back(heard).await;
+    assert_eq!(answer["anew"], Value::Null);
+    assert!(pages.len() >= 3 && pages[0].len() == 100);
+    let mut words = pages.concat();
+    while words.len() < 447 {
+        words.push(bob.next().await);
+    }
+    // Every word once and in order, although some were kept and others heard.
+    for (number, heard) in (4..).zip(&words) {
+        let expected =
+            json!({"room": "garden", "from": "ada", "said": word(number), "number": number});
+        assert_eq!(*heard, expected);
+    }
+    let mut ada = talking.await.unwrap();
+    // Asked again by somebody who is in the room, it repeats nothing.
+    let heard = json!({"stream": stream, "number": 3});
+    let (pages, answer) = bob.come_back(heard).await;
+    assert_eq!((pages.concat().len(), &answer["number"]), (0, &json!(450)));
+
+    // Whom the room cannot help hears why, and is in it all the same.
+    for _ in 0..200 {
+        ada.say(&"x".repeat(2_000)).await;
+    }
+    for (heard, reason) in [
+        (json!({"stream": stream, "number": 3}), "too_old"),
+        (json!({"stream": stream, "number": 9_999}), "ahead"),
+        (json!({"stream": "before", "number": 3}), "stream_changed"),
+    ] {
+        let mut late = server.member("bob").await;
+        let (pages, answer) = late.come_back(heard).await;
+        assert_eq!((pages.concat().len(), &answer["anew"]), (0, &json!(reason)));
+        let next = answer["number"].as_u64().unwrap() + 1;
+        assert_eq!(ada.say("hello").await, next);
+        assert_eq!(late.next().await["number"], next);
+    }
+    // A room that was closed and opened again is another one.
+    assert_eq!(ada.answer("garden/close", json!(null)).await.1, 653);
+    let heard = json!({"stream": stream, "number": 0});
+    let (_, answer) = ada.come_back(heard).await;
+    assert_eq!(
+        (&answer["anew"], &answer["number"]),
+        (&json!("stream_changed"), &json!(0))
+    );
     drop((ada, bob));
     server.stop().await;
 }

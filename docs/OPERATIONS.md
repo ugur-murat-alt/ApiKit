@@ -221,6 +221,8 @@ OperationSocket::new(policy)
 - The queue is yours: join or drop what waits, and end a client that is too far
   behind with `Outgoing::close(reason)`. Bound it; it is not part of
   `RealtimeCapacity`. Send one text to many clients as clones of `EncodedText`.
+- To number the events and let clients that return continue where they were, keep them
+  in a [`Log`](LIVE.md#events-you-distribute-yourself) (feature `live`).
 - Answer from any thread: `call.answer(result)` writes the reply in the socket's
   format, `call.answer_encoded(text, outcome)` passes on one that exists.
   `call.message(text)` is discarded once the call is over. An answer that gets

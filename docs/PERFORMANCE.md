@@ -10,7 +10,9 @@ operations on ordinary routes, and of 350 operations in one crate.
 
 [Broadcast cost, memory and a slow link](performance/live-streams/README.md):
 one, 100 and 1000 receivers beside a server that encodes per connection and one
-that encodes once, and events beside large replies on one and two connections.
+that encodes once, and events beside large replies on one and two connections. Also
+[what an append to a log costs](performance/live-streams/README.md#what-an-append-to-a-log-costs)
+when 256 logs have used up the shared memory.
 
 ## Core runtime costs after the E1/Q1/E2 integration
 

@@ -23,55 +23,95 @@
 //!
 //! An operation hands a feed to its caller with
 //! [`Call::follow`](crate::operations::Call::follow), over a WebSocket or as
-//! server-sent events. This is not the event bus of the `events` feature, which
-//! runs handlers inside the server.
+//! server-sent events. A server that distributes its events itself numbers and
+//! keeps them in a [`Log`] instead. This is not the event bus of the `events`
+//! feature, which runs handlers inside the server.
 use crate::ApiError;
 use apikit_core::metrics::{LiveEnd, LiveSample, Metrics, MetricsError, OperationKind};
 use axum::http::StatusCode;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use std::{
     borrow::Cow,
     collections::{BTreeMap, HashMap},
     fmt,
     marker::PhantomData,
     sync::{
-        atomic::{AtomicU64, AtomicUsize, Ordering},
+        atomic::{AtomicU64, Ordering},
         Arc, Mutex, MutexGuard, Weak,
     },
 };
 
 mod feed;
+mod log;
+mod shelf;
 #[cfg(feature = "websocket")]
 pub(crate) use feed::Event;
-use feed::{Core, Merge, Shape};
 pub use feed::{Feed, Follower, PublishError};
+use feed::{Merge, Shape};
 pub(crate) use feed::{Next, Seats, Start, Subscription};
+pub use log::{Batch, Log, LogBuilder, LogState, Page, ReadError};
+use shelf::{Budget, Member, Room};
 
-/// Bounds of all feeds together.
+const MAX_EVENTS: usize = 1_000_000;
+const STREAM_BYTES: usize = 16;
+
+/// Bounds of all feeds and logs together.
 #[derive(Clone, Debug)]
 pub struct LiveLimits {
-    /// Bytes of kept events. Every feed has room for its newest event reserved;
-    /// the rest is shared, and a feed that finds it used up drops its own
-    /// oldest events, never those of another feed.
+    /// Bytes of kept events. Every feed has room for its newest event reserved,
+    /// a log what [`LogBuilder::reserve`] says; [`share`](Self::share) decides
+    /// about the rest.
+    ///
+    /// Two things can exceed it. Under [`Share::OldestFirst`] an event is added before
+    /// others make room, so for a moment by what all threads add. And a further form of
+    /// a kept event, compressed or in an own message format, is made when a connection
+    /// needs it: the feed makes up for it when it publishes the next time, under
+    /// `OldestFirst` at once unless it is the feed's only event.
     pub max_bytes: usize,
+    /// Kept events, whatever their size. Not bounded unless set. Every feed, and
+    /// every log that reserves anything, has room for one reserved.
+    pub max_events: usize,
+    /// Feeds and logs.
     pub max_feeds: usize,
+    pub share: Share,
+}
+
+/// Who gives way when kept events have used up [`LiveLimits`].
+///
+/// What a feed or log has reserved is never taken from it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Share {
+    /// Whoever adds an event drops its own oldest ones, never those of another.
+    /// For tenants that must not harm each other. The quiet keep what they have, so
+    /// a log without a reservation can find no room at all.
+    #[default]
+    Own,
+    /// The oldest event of all goes first, whosever it is. For a server whose feeds
+    /// and logs belong together: those in use get the room of those at rest. A busy
+    /// one can push out everything the others keep beyond their reservation, in a
+    /// log without one also the newest event.
+    OldestFirst,
 }
 
 impl Default for LiveLimits {
     fn default() -> Self {
         Self {
             max_bytes: 64 * 1024 * 1024,
+            max_events: usize::MAX,
             max_feeds: 10_000,
+            share: Share::Own,
         }
     }
 }
 
-/// The owner of an application's feeds. Cloning shares it.
+/// The owner of an application's feeds and logs. Cloning shares it.
 #[derive(Clone)]
 pub struct Live(Arc<Hub>);
 
 struct Hub {
     limits: LiveLimits,
-    bytes: AtomicUsize,
+    budget: Budget,
     groups: Mutex<Groups>,
 }
 
@@ -86,7 +126,7 @@ struct Groups {
 #[derive(Default)]
 struct Group {
     counters: Arc<Counters>,
-    feeds: HashMap<u64, Weak<Core>>,
+    feeds: HashMap<u64, Weak<dyn Member>>,
 }
 
 #[derive(Default)]
@@ -102,29 +142,60 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Hub {
-    fn take(&self, bytes: usize) -> bool {
-        self.bytes
-            .try_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
-                used.checked_add(bytes)
-                    .filter(|used| *used <= self.limits.max_bytes)
-            })
-            .is_ok()
+    /// Make and register a feed or log: `new` gets its id, stream and counters.
+    /// The caller trims the budget once the result has an owner that gives it back.
+    fn enter<C: Member + 'static>(
+        &self,
+        name: &'static str,
+        reserved: Room,
+        new: impl FnOnce(u64, Arc<str>, Arc<Counters>) -> Arc<C>,
+    ) -> Result<Arc<C>, LiveError> {
+        if name.is_empty()
+            || name.len() > 128
+            || !name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"._-:/".contains(&byte))
+        {
+            return Err(LiveError::Invalid(
+                "names are 1..=128 letters, digits or . _ - : /",
+            ));
+        }
+        let mut stream = uuid::Uuid::new_v4().simple().to_string();
+        stream.truncate(STREAM_BYTES);
+        let mut groups = lock(&self.groups);
+        if groups.feeds >= self.limits.max_feeds || !self.budget.open(reserved) {
+            return Err(LiveError::Full);
+        }
+        groups.feeds += 1;
+        groups.next += 1;
+        let id = groups.next;
+        let group = groups.by_name.entry(name).or_default();
+        let core = new(id, stream.into(), group.counters.clone());
+        let member = Arc::<C>::downgrade(&core);
+        group.feeds.insert(id, member);
+        Ok(core)
     }
-    // For bytes that exist already; the next publication trims the feed.
-    #[cfg(feature = "websocket")]
-    fn force(&self, bytes: usize) {
-        self.bytes.fetch_add(bytes, Ordering::Relaxed);
-    }
-    fn release(&self, bytes: usize) {
-        self.bytes.fetch_sub(bytes, Ordering::Relaxed);
+
+    fn leave(&self, name: &'static str, id: u64, reserved: Room) {
+        self.budget.close(reserved);
+        let mut groups = lock(&self.groups);
+        groups.feeds -= 1;
+        // The group stays: its counters are cumulative and its names few.
+        if let Some(group) = groups.by_name.get_mut(name) {
+            group.feeds.remove(&id);
+        }
     }
 }
 
 impl Live {
     pub fn new(limits: LiveLimits) -> Self {
+        let most = Room {
+            bytes: limits.max_bytes,
+            events: limits.max_events,
+        };
         Self(Arc::new(Hub {
+            budget: Budget::new(most, limits.share),
             limits,
-            bytes: AtomicUsize::new(0),
             groups: Mutex::default(),
         }))
     }
@@ -148,12 +219,26 @@ impl Live {
         }
     }
 
-    /// Bytes of kept events, including the room reserved for new ones.
-    pub fn bytes(&self) -> usize {
-        self.0.bytes.load(Ordering::Relaxed)
+    /// Describe a log of `T`; [`LogBuilder::open`] creates it. As for a feed,
+    /// `name` groups logs of one kind in metrics.
+    pub fn log<T: Clone + Send + 'static>(&self, name: &'static str) -> LogBuilder<T> {
+        LogBuilder {
+            hub: self.0.clone(),
+            name,
+            events: 1024,
+            bytes: 256 * 1024,
+            reserved: 0,
+            value: PhantomData,
+        }
     }
 
-    /// The state of every kind of feed, by name. It visits every follower once.
+    /// Bytes of kept events, including the room reserved for new ones.
+    pub fn bytes(&self) -> usize {
+        self.0.budget.charged().bytes
+    }
+
+    /// The state of every kind of feed and log, by name. It visits every follower
+    /// once. A log has none, and counts what was appended as published.
     pub fn snapshot(&self) -> Vec<(&'static str, LiveSample)> {
         let groups: Vec<_> = lock(&self.0.groups)
             .by_name
@@ -204,12 +289,12 @@ impl fmt::Debug for Live {
     }
 }
 
-/// Why a feed could not be opened.
+/// Why a feed or log could not be opened.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum LiveError {
-    #[error("invalid feed: {0}")]
+    #[error("invalid feed or log: {0}")]
     Invalid(&'static str),
-    #[error("the limits of all live feeds are reached")]
+    #[error("the limits of all live feeds and logs are reached")]
     Full,
 }
 
@@ -438,5 +523,71 @@ impl Position {
 impl fmt::Display for Position {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}:{}", self.stream, self.seq)
+    }
+}
+
+/// Why a position could not be resumed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Restart {
+    /// It belongs to another stream, for example from before a restart.
+    StreamChanged,
+    /// The events after it are no longer kept.
+    TooOld,
+    /// The stream has not come that far.
+    Ahead,
+}
+
+impl fmt::Display for Restart {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::StreamChanged => "stream_changed",
+            Self::TooOld => "too_old",
+            Self::Ahead => "ahead",
+        })
+    }
+}
+
+/// The last event a client has, in its own words. Made from `stream:seq`, from
+/// `(stream, seq)` or from a [`Position`]; text of another form is a position in
+/// no stream.
+#[derive(Clone, Copy, Debug)]
+pub struct After<'a> {
+    stream: &'a str,
+    seq: u64,
+}
+
+impl After<'_> {
+    fn check(&self, stream: &str, head: u64, dropped: u64) -> Result<(), Restart> {
+        if self.stream != stream {
+            Err(Restart::StreamChanged)
+        } else if self.seq > head {
+            Err(Restart::Ahead)
+        } else if self.seq < dropped {
+            Err(Restart::TooOld)
+        } else {
+            Ok(())
+        }
+    }
+}
+
+impl<'a> From<&'a str> for After<'a> {
+    fn from(text: &'a str) -> Self {
+        text.rsplit_once(':')
+            .and_then(|(stream, seq)| Some((stream, seq.parse().ok()?)))
+            .unwrap_or(("", 0))
+            .into()
+    }
+}
+
+impl<'a> From<(&'a str, u64)> for After<'a> {
+    fn from((stream, seq): (&'a str, u64)) -> Self {
+        Self { stream, seq }
+    }
+}
+
+impl<'a> From<&'a Position> for After<'a> {
+    fn from(position: &'a Position) -> Self {
+        (&*position.stream, position.seq).into()
     }
 }

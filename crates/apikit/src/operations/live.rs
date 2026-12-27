@@ -1,7 +1,7 @@
 //! Operations whose reply is followed by the events of a feed.
 use super::{events_mismatch, Call, CallOrigin, Frame, OperationsHandle, Output};
 use crate::{
-    live::{Ended, Feed, Follower, Next, Position, Seats, Start, Subscription},
+    live::{Ended, Feed, Follower, Next, Position, Restart, Seats, Start, Subscription},
     ApiError, ApiResult, PrincipalContext,
 };
 use axum::http::StatusCode;
@@ -140,9 +140,7 @@ impl<E> Follow<E> {
     fn begin<S>(self, snapshot: Option<S>) -> LiveReply<S, E> {
         let reason = match self.start {
             Start::Now | Start::Resume(_) => None,
-            Start::StreamChanged => Some(Restart::StreamChanged),
-            Start::TooOld => Some(Restart::TooOld),
-            Start::Ahead => Some(Restart::Ahead),
+            Start::Anew(reason) => Some(reason),
         };
         LiveReply {
             followed: Followed {
@@ -192,18 +190,6 @@ pub struct Followed<S> {
     /// The state up to `seq`, unless the caller resumed or there is none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub snapshot: Option<S>,
-}
-
-/// Why a position could not be resumed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum Restart {
-    /// It belongs to another stream, for example from before a restart.
-    StreamChanged,
-    /// The events after it are no longer kept.
-    TooOld,
-    /// The stream has not come that far.
-    Ahead,
 }
 
 impl OperationsHandle {

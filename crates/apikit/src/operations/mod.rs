@@ -84,6 +84,8 @@ mod subscriptions;
 mod window;
 mod work;
 
+#[cfg(feature = "live")]
+pub use crate::live::Restart;
 #[cfg(all(feature = "live", feature = "websocket"))]
 pub use envelope::{LiveEnvelope, LiveEvent};
 pub(crate) use http::handler;
@@ -93,7 +95,7 @@ use input::invalid_input;
 pub use input::Fields;
 pub use input::{OperationInput, RawJson};
 #[cfg(feature = "live")]
-pub use live::{Follow, Followed, Following, LiveReply, Received, Restart};
+pub use live::{Follow, Followed, Following, LiveReply, Received};
 #[cfg(not(feature = "websocket"))]
 use output::Frame;
 pub use output::Output;

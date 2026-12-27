@@ -128,6 +128,55 @@ everything in it arrives first. Large transfers on a second connection are
 better for events, because the server's own unsent bytes are not in front of
 them.
 
+## What an append to a log costs
+
+Date: 2026-12-27. Program: [log_cost](../../../examples/auction/examples/log_cost.rs),
+`log_cost 9`. 256 logs with 1000 events each; one append adds one event that counts 100
+bytes and holds a number, so the time is the log's own. Threads append to all logs in
+turn. Nanoseconds of a thread for each append, median of nine rounds; the difference is
+the median of the paired rounds with their range. Load average 4.59 before and 4.82
+after.
+
+| Threads | What makes room | ns | Against room for all |
+|-|-|-|-|
+| 1 | nothing has to: room for all | 129 | |
+| 1 | the log's own bound | 211 | +77 [+58, +87] |
+| 1 | the full budget, `Share::Own` | 208 | +81 [+55, +93] |
+| 1 | the full budget, `Share::OldestFirst` | 294 | +165 [+141, +176] |
+| 4 | room for all | 223 | |
+| 4 | the log's own bound | 310 | +86 [+64, +121] |
+| 4 | the full budget, `Share::Own` | 315 | +92 [+72, +147] |
+| 4 | the full budget, `Share::OldestFirst` | 2523 | +2298 [+2110, +2534] |
+| 16 | room for all | 1240 | |
+| 16 | the log's own bound | 513 | -726 [-779, -624] |
+| 16 | the full budget, `Share::Own` | 626 | -593 [-649, -501] |
+| 16 | the full budget, `Share::OldestFirst` | 14700 | +13459 [+13153, +13619] |
+
+- **A full budget costs one thread less than 0.2 us**, and `Share::Own` costs about what
+  a log costs that is full by itself.
+- **Under `OldestFirst` threads that do nothing but append wait for each other** at the
+  one lock that finds the oldest event. That is the worst case: a server encodes and
+  sends between two appends.
+- With 16 threads the row in which nothing has to make room is slower than those in which
+  something does. The cause was not looked for; it is the only one whose memory grows.
+- A log has no followers, so their number has no part in it.
+
+Logs at rest cost those in use nothing. Two logs in use under `OldestFirst` with the
+budget full, beside logs that have reserved more than they need, one thread, median of
+nine rounds, same run:
+
+| Logs at rest | `max_events` unset, ns | set, ns |
+|-|-|-|
+| 100 | 152 | 156 |
+| 9000 | 155 | 155 |
+
+`Feed` keeps its events in the same structure since then, and `publish` costs a little
+more. An event of 60 letters, a full replay log, no follower, one core, 60 alternating
+pairs of the versions before and after: 235 and 254 ns, +8.0% [-35.0, +28.8]; with
+`latest_by` and 500 keys 274 and 308 ns, +12.1% [-1.5, +29.6]. Load average 7.80 before and
+4.57 after. In four alternating pairs of `live_cost publish` with 0 to 10000 followers no
+version was consistently faster.
+
 ## Limits of this evidence
 
 - One machine, no TLS or proxy, no long run. The driver runs on the same machine

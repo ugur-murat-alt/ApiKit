@@ -4,7 +4,9 @@
 //! of operations can hold such names. A [`Relay`] takes them all, in the order
 //! they were sent, and gives each member one queue. What a slow member misses is
 //! decided here: of "is typing" only the newest counts, spoken words never get
-//! lost, and whoever is too far behind has to come again.
+//! lost, and whoever is too far behind has to come again. Each room numbers and
+//! keeps its words in a [`Log`], from which those who come again get what they
+//! missed, in the same messages.
 #![forbid(unsafe_code)]
 use apikit::{
     auth::{
@@ -14,6 +16,7 @@ use apikit::{
     },
     axum::http::HeaderMap,
     core::{ClientAddress, OperationContext},
+    live::{Live, LiveLimits, Log, ReadError, Restart, Share},
     operations::{
         Call, EncodedText, EndedBy, Operation, OperationSocket, Operations, Outgoing, Relay,
         RelayStart, RelayedCall, SignIn, SocketEnd,
@@ -45,22 +48,43 @@ const MAX_BEHIND: usize = 200;
 /// Documents of one member that are being stored at the same time.
 pub const MAX_STORING: usize = 2;
 
+/// Words a room keeps for those who come back, and the bytes of their messages.
+pub const KEPT: (usize, usize) = (500, 256 * 1024);
+/// Words that one answer catches up with.
+const PAGE: (usize, usize) = (100, 64 * 1024);
+
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|error| error.into_inner())
 }
 
-#[derive(Default)]
 struct Room {
-    said: Vec<String>,
+    said: Log<EncodedText>,
     /// The lengths of the documents kept here.
     documents: Vec<usize>,
     members: Vec<Weak<Seat>>,
 }
 
-/// All rooms. Whoever speaks holds the lock until every queue has the words, so
-/// all members see one order.
-#[derive(Clone, Default)]
-pub struct Rooms(Arc<Mutex<BTreeMap<String, Room>>>);
+/// All rooms. Whoever speaks holds the lock until the log and every queue have the
+/// words, so all members see one order, and whoever catches up finds no gap.
+#[derive(Clone)]
+pub struct Rooms {
+    open: Arc<Mutex<BTreeMap<String, Room>>>,
+    live: Live,
+}
+
+impl Default for Rooms {
+    fn default() -> Self {
+        Self {
+            open: Arc::default(),
+            live: Live::new(LiveLimits {
+                // They belong to one community: a busy room may push out old words
+                // of one where nobody speaks.
+                share: Share::OldestFirst,
+                ..LiveLimits::default()
+            }),
+        }
+    }
+}
 
 impl Rooms {
     fn tell(room: &mut Room, item: &Item) {
@@ -71,18 +95,23 @@ impl Rooms {
     }
 
     fn names(&self) -> Vec<String> {
-        lock(&self.0).keys().cloned().collect()
+        lock(&self.open).keys().cloned().collect()
     }
 
     fn say(&self, name: &str, from: &str, text: String) -> ApiResult<Said> {
-        let mut rooms = lock(&self.0);
+        let mut rooms = lock(&self.open);
         let room = rooms.get_mut(name).ok_or_else(unknown_room)?;
-        let number = room.said.len() + 1;
-        let message = json!({"room": name, "from": from, "said": text, "number": number});
-        room.said.push(text);
-        // Long words are compressed once for the whole room. Nothing in it is a
-        // secret from whoever spoke.
-        let message = EncodedText::from(message.to_string()).compressed();
+        let (number, message) = room.said.append(|batch| {
+            let number = batch.next_seq();
+            let message = json!({"room": name, "from": from, "said": text, "number": number});
+            // Long words are compressed once for the whole room. Nothing in it is a
+            // secret from whoever spoke.
+            let message = EncodedText::from(message.to_string()).compressed();
+            // With the compressed form, which is made when somebody needs it.
+            batch.push(message.clone(), 2 * message.as_str().len());
+            Ok::<_, ApiError>((number, message))
+        })?;
+        // Only now: the number is final, and nobody can come in between.
         Self::tell(room, &Item::Said(message));
         Ok(Said { number })
     }
@@ -141,7 +170,31 @@ struct Words {
 
 #[derive(Serialize)]
 struct Said {
-    number: usize,
+    number: u64,
+}
+
+/// The last word a member has heard in a room.
+#[derive(Deserialize)]
+struct Heard {
+    stream: String,
+    number: u64,
+}
+
+/// The answer to somebody who joins. The words they missed have been sent before
+/// it, as they were when they were spoken.
+#[derive(Serialize)]
+struct Joined {
+    /// Together with the number of a word, where to continue the next time.
+    stream: String,
+    /// The last word sent, or spoken before this member came.
+    number: u64,
+    /// There is more. The member is not in the room yet and asks again from
+    /// `number` on.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    more: bool,
+    /// Why nothing was sent although the member had been here before.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    anew: Option<Restart>,
 }
 
 impl Member {
@@ -154,15 +207,52 @@ impl Member {
         }
     }
 
-    fn join(&self, name: &str) -> ApiResult<usize> {
-        let mut rooms = lock(&self.rooms.0);
-        let room = rooms.entry(name.to_owned()).or_default();
+    /// Enter a room, after the words since `input` if there is one. The last page
+    /// and the seat are taken under one lock, or words in between were lost.
+    fn join(&self, name: &str, input: &str) -> ApiResult<Joined> {
+        let heard: Option<Heard> =
+            serde_json::from_str(input).map_err(|_| ApiError::invalid("heard what?"))?;
+        let mut rooms = lock(&self.rooms.open);
+        if !rooms.contains_key(name) {
+            let said = self.rooms.live.log("rooms").keep(KEPT.0, KEPT.1).open()?;
+            let room = Room {
+                said,
+                documents: Vec::new(),
+                members: Vec::new(),
+            };
+            rooms.insert(name.to_owned(), room);
+        }
+        let room = rooms.get_mut(name).ok_or_else(ApiError::internal)?;
         let seat = Arc::downgrade(&self.seat);
-        if !room.members.iter().any(|known| known.ptr_eq(&seat)) {
+        let is_here = room.members.iter().any(|known| known.ptr_eq(&seat));
+        let position = room.said.state().position;
+        let mut joined = Joined {
+            stream: position.stream().to_owned(),
+            number: position.seq(),
+            more: false,
+            anew: None,
+        };
+        // Whoever is in the room has the words already, or in the queue.
+        if let Some(heard) = heard.filter(|_| !is_here) {
+            let after = (&*heard.stream, heard.number);
+            match room.said.read(after, PAGE.0, PAGE.1) {
+                Ok(page) => {
+                    joined.number = page.events.last().map_or(heard.number, |(seq, _)| *seq);
+                    joined.more = page.more;
+                    for (_, message) in page.events {
+                        self.seat.push(Item::Said(message));
+                    }
+                }
+                Err(ReadError::Restart(reason)) => joined.anew = Some(reason),
+                // One word longer than a page: nobody waits for that again.
+                Err(ReadError::TooLarge { .. }) => joined.anew = Some(Restart::TooOld),
+            }
+        }
+        if !joined.more && !is_here {
             room.members.push(seat);
             lock(&self.seat.rooms).insert(name.to_owned());
         }
-        Ok(room.said.len())
+        Ok(joined)
     }
 
     /// The speaker hears the words like everybody else, and then the answer.
@@ -173,7 +263,7 @@ impl Member {
     }
 
     fn typing(&self, name: &str) -> ApiResult<()> {
-        let mut rooms = lock(&self.rooms.0);
+        let mut rooms = lock(&self.rooms.open);
         let room = rooms.get_mut(name).ok_or_else(unknown_room)?;
         let message = json!({"room": name, "typing": self.name}).to_string();
         let who = format!("{name}/{}", self.name).into();
@@ -189,8 +279,9 @@ impl Member {
         let tasks = call.call().state().tasks().clone();
         let job = move |_stop| async move {
             tokio::time::sleep(Duration::from_millis(200)).await;
-            let room = lock(&rooms.0).remove(&name).ok_or_else(unknown_room);
-            seat.answer(call.answer(room.map(|room| room.said.len())));
+            // Its log ends with it and leaves its share to the others.
+            let room = lock(&rooms.open).remove(&name).ok_or_else(unknown_room);
+            seat.answer(call.answer(room.map(|room| room.said.state().position.seq())));
             Ok(())
         };
         // Refused only during a shutdown. The call is dropped with the job then,
@@ -231,12 +322,10 @@ impl Member {
         let tasks = call.call().state().tasks().clone();
         let job = move |_stop| async move {
             tokio::time::sleep(Duration::from_millis(50)).await;
-            let number = match lock(&rooms.0).get_mut(&name) {
+            let number = match lock(&rooms.open).get_mut(&name) {
                 Some(room) => {
                     room.documents.push(words.text.len());
-                    Ok(Said {
-                        number: room.documents.len(),
-                    })
+                    Ok(room.documents.len())
                 }
                 None => Err(unknown_room()),
             };
@@ -256,7 +345,7 @@ fn gone(rooms: &Rooms, end: &SocketEnd<'_>) {
     };
     let member = member.subject().as_str();
     let back_soon = *end.by() == EndedBy::Lost;
-    let mut rooms = lock(&rooms.0);
+    let mut rooms = lock(&rooms.open);
     for name in lock(&seat.rooms).iter() {
         if let Some(room) = rooms.get_mut(name) {
             let message = json!({"room": name, "gone": member, "back_soon": back_soon});
@@ -273,7 +362,7 @@ impl Relay for Member {
     fn call(&mut self, call: RelayedCall, input: &str) {
         let name = call.call().name().to_owned();
         let answer = match name.rsplit_once('/') {
-            Some((room, "join")) => call.answer(self.join(room)),
+            Some((room, "join")) => call.answer(self.join(room, input)),
             Some((room, "say")) => call.answer(self.say(room, input)),
             Some((room, "typing")) => call.answer(self.typing(room)),
             Some((room, "close")) => return self.close(room, call),

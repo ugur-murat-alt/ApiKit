@@ -47,7 +47,9 @@ For actions that answer on a WebSocket or on more than one transport, define
 many connections, follow a feed from such an operation ([live streams](LIVE.md))
 instead of writing a queue per connection. When names are not known in advance or
 replies and events must keep one order, use a
-[relay](OPERATIONS.md#answer-calls-yourself-in-one-order). A browser proves who it is in its
+[relay](OPERATIONS.md#answer-calls-yourself-in-one-order), and a
+[log](LIVE.md#events-you-distribute-yourself) instead of a ring buffer of your own for
+clients that return. A browser proves who it is in its
 [first message](OPERATIONS.md#sign-in-with-the-first-message). An authenticator
 can limit attempts by [address](AUTHENTICATION.md#where-a-caller-comes-from) and
 tell a caller [how long to wait](AUTHENTICATION.md#turn-a-caller-away-with-a-reason);

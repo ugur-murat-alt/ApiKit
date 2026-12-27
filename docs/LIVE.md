@@ -4,7 +4,8 @@ A live stream publishes an event once and lets any number of connections follow
 it: chat messages, prices, dashboard values, progress. It works over a
 WebSocket and as server-sent events, from one definition.
 
-Decisions and rejected alternatives: [ADR 0038](adr/0038-live-streams.md).
+Decisions and rejected alternatives: [ADR 0038](adr/0038-live-streams.md) and, for
+[logs](#events-you-distribute-yourself), [ADR 0042](adr/0042-numbered-log.md).
 A complete server: [examples/auction](../examples/auction/src/lib.rs).
 The basis is a [typed operation](OPERATIONS.md). For one stream per connection
 without shared events, the plain transports of [REALTIME](REALTIME.md) are
@@ -112,10 +113,15 @@ encoded or joined, its followers are ended with `event_lost`.
   much when it is opened, so its newest event always fits. It has to fit
   `ConnectionPolicy::max_message_bytes` as well, with 160 bytes for the head;
   otherwise the first call that follows fails and the log names both settings.
-- `LiveLimits` bounds all feeds together: 64 MiB and 10,000 feeds unless set. A
-  feed that finds the shared memory used up drops its own oldest events, never
-  those of another feed. A feed that does not fit is refused with 503
-  `live_capacity`.
+- `LiveLimits` bounds all feeds and logs together: 64 MiB and 10,000 of them unless
+  set, and with `max_events` also the number of kept events. One that finds the
+  shared memory used up drops its own oldest events, never those of another. One
+  that does not fit is refused with 503 `live_capacity`.
+- `share: Share::OldestFirst` changes who gives way: the oldest event of all goes
+  first, so what is in use gets the room of what is at rest. That is for a server
+  whose streams belong together. Tenants must not harm each other and keep the
+  default. What is reserved is never taken: a feed keeps its newest event. A log
+  without a reservation can lose its newest event too.
 - An event exists once, whatever the number of followers. Only an event that
   skips or joins others is written for its follower alone.
 - With `FeedBuilder::compressed()` it exists compressed as well, once for all, from
@@ -124,6 +130,54 @@ encoded or joined, its followers are ended with `event_lost`.
   the event for each follower.
 - One connection follows at most 64 streams; see
   `OperationSocket::subscriptions`.
+
+## Events you distribute yourself
+
+A server with a [relay](OPERATIONS.md#answer-calls-yourself-in-one-order) sends its
+own messages in its own order. It cannot use a feed, but it has to number its events
+and help clients that return all the same. A `Log` is that part of a feed alone:
+
+```rust
+let log = live.log::<EncodedText>("rooms").keep(500, 256 * 1024).open()?;
+
+// Under the application's lock that also covers its queues:
+let message = log.append(|batch| {
+    let message = encode(batch.next_seq(), &words)?;            // knows its number
+    batch.push(message.clone(), message.as_str().len());        // and what it counts
+    Ok::<_, ApiError>(message)
+})?;
+for queue in &room.queues { queue.push(message.clone()); }      // only now
+
+// A client returns with the last event it has, under the same lock:
+match log.read((stream, seq), 100, 64 * 1024) {
+    Ok(page) => { /* send page.events; if !page.more take a place in the room */ }
+    Err(ReadError::Restart(reason)) => { /* stream_changed, too_old or ahead */ }
+    Err(ReadError::TooLarge { seq, bytes }) => { /* the next one alone is longer */ }
+}
+```
+
+- **All or nothing.** A batch may have any number of events. After an error or a panic
+  numbers and events are as before.
+- **Send after `append`, not inside.** Inside, it can still fail, and another event
+  gets the number that was sent.
+- **One lock of yours for both steps.** Append and hand out under it; read the last
+  page and join under it. Otherwise events overtake each other or fall in between.
+- **No room is no error.** An event beyond `keep` takes its number and is not kept, nor
+  is anything before it: who needs it gets `too_old`. Connected clients can still be
+  sent it.
+- **Nothing is reserved** unless `reserve(bytes)` says so, whatever the largest event.
+  Under the default rule a log may then find no room at all when others hold it.
+- `log.state()` has the newest position, the oldest kept number, events and bytes, all
+  of one moment. A page has it too.
+- **Dropping the log ends it** and frees its share at once. Put it into an `Arc` to share
+  it.
+
+What the function given to `append` does, and `T::clone` and `T::drop`, runs inside
+these calls. Neither the function nor `T::drop` may take a lock that is held around an
+`append`; the
+[type's documentation](../crates/apikit/src/live/log.rs) has the exact rules. A complete
+server: [examples/chat](../examples/chat/src/lib.rs), where members who come back hear
+what they missed in the messages of the time.
 
 ## Access
 
@@ -212,7 +266,8 @@ events as they cover a result.
 example before a scrape: feeds, followers, kept events and bytes, what the
 slowest follower has not been sent, published, delivered and skipped events, and
 ended subscriptions by a fixed reason. The only label is the name given to
-`Live::feed`; never build it from request data. `live.snapshot()` returns the
+`Live::feed` or `Live::log`; never build it from request data. A log counts as a feed
+without followers, and what was appended as published. `live.snapshot()` returns the
 same values.
 
 ## Limits

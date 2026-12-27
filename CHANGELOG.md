@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- `live::Log`: numbered events for servers that distribute them themselves, for example
+  behind a relay. Batches are appended as a whole or not at all, with the numbers known
+  while they are encoded; a client that returns reads on, or hears why not.
+  `LiveLimits::max_events` bounds kept events by number, and `Share::OldestFirst` drops
+  the oldest event of all feeds and logs instead of one's own. **Changed:** the two new
+  fields have to be named where `LiveLimits` is written without
+  `..LiveLimits::default()`.
+  [Guide](docs/LIVE.md#events-you-distribute-yourself),
+  [ADR 0042](docs/adr/0042-numbered-log.md), `examples/chat`.
 - `ConnectionContext::origin` and `age`: from which site or desktop application a
   connection was opened and how long it has been, or was, open; for a list of
   devices, a log and `OperationSocket::on_end`.

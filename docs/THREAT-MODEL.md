@@ -466,6 +466,14 @@ operation socket is given `compression`
 A proxy that compresses server-sent events or HTTP replies brings the first threat
 as well and is the operator's choice.
 
+Feeds and logs share the memory of `LiveLimits`
+([ADR 0042](adr/0042-numbered-log.md)). With the default rule nobody can push out
+events of another tenant, but those who came first can hold all that is not reserved.
+`Share::OldestFirst` lets anyone who can cause events push out the kept events of all
+others beyond their reservation; it is not for tenants that do not trust each other. A
+`Log` checks no access: whoever may read it is decided before `Log::read`, also for a
+client that returns with a position. A position is a client's claim and grants nothing.
+
 Regression sources cover these feature boundaries on owned loopback; exact
 executed CI evidence remains separate in VERIFICATION. No external endpoint or
 production credentials were probed. Native TLS/proxy/browser-session acceptance,
