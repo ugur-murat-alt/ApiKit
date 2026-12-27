@@ -78,6 +78,19 @@ pub struct ConnectionPolicy {
     /// How long a peer may not take what is sent, and how long a message may
     /// wait for memory other connections use.
     pub send_timeout: Duration,
+    /// The slowest average pace of a WebSocket peer that is not given up, in both
+    /// directions, 16 KiB per second unless set and at least 1 KiB. It only
+    /// matters for messages longer than one frame and for pongs behind data: these
+    /// have `send_timeout` or `heartbeat_timeout` and the time the data needs at
+    /// this pace. A `send_timeout` shorter than 33 KiB need, which one
+    /// write may hold, is extended to that. Lower it for clients on slow lines, and raise
+    /// `heartbeat_timeout` for those that answer late.
+    ///
+    /// The price: a peer that is lost with `n` bytes on their way is noticed after
+    /// `heartbeat_timeout + n / pace`, where `n` is at most what
+    /// `OperationSocket::max_in_flight` allows, or 512 KiB without it. One that
+    /// sends slowly on purpose holds the memory of its message as long.
+    pub min_bytes_per_second: u64,
     pub queue_capacity: usize,
     pub max_message_bytes: usize,
     /// Encoded queued and retained bytes of one connection in both directions,
@@ -174,11 +187,15 @@ pub struct CloseReason {
 }
 
 impl CloseReason {
-    /// `None` unless the code is one applications may use: 1000, or 3000 to
-    /// 4999, of which those from 4000 are private. At most 123 bytes of the text
-    /// fit; the rest is cut off.
+    /// `None` unless the code is one a server may send: a standard one, 1000 to
+    /// 1003, 1007 to 1009 or 1011 to 1013, or one of 3000 to 4999, of which those
+    /// from 4000 are private. 1005, 1006 and 1015 only ever stand for a missing
+    /// message, 1010 is for clients, and 1014 is taken for a protocol error by
+    /// clients that do not know it. At most 123 bytes of the text fit; the rest is
+    /// cut off.
     pub fn new(code: u16, text: impl Into<Cow<'static, str>>) -> Option<Self> {
-        (code == 1000 || (3000..=4999).contains(&code)).then(|| Self::cut(code, text.into()))
+        matches!(code, 1000..=1003 | 1007..=1009 | 1011..=1013 | 3000..=4999)
+            .then(|| Self::cut(code, text.into()))
     }
 
     fn cut(code: u16, mut text: Cow<'static, str>) -> Self {
@@ -208,6 +225,7 @@ impl Default for ConnectionPolicy {
             heartbeat_interval: Duration::from_secs(15),
             heartbeat_timeout: Duration::from_secs(10),
             send_timeout: Duration::from_secs(5),
+            min_bytes_per_second: 16 * 1024,
             queue_capacity: 32,
             max_message_bytes: 64 * 1024,
             max_buffered_bytes: 4 * 1024 * 1024,
@@ -219,6 +237,11 @@ impl Default for ConnectionPolicy {
 }
 
 impl ConnectionPolicy {
+    #[cfg(feature = "websocket")]
+    pub(crate) fn pace(&self) -> wire::Pace {
+        wire::Pace(self.min_bytes_per_second)
+    }
+
     pub fn check(&self) -> Result<(), AppError> {
         let invalid_duration = [
             self.idle_timeout,
@@ -247,6 +270,7 @@ impl ConnectionPolicy {
                     || origin.ends_with('/')
             });
         if invalid_duration
+            || self.min_bytes_per_second < 1024
             || self.max_connections == 0
             || self.max_connections > 65_536
             || self.queue_capacity == 0
@@ -1309,11 +1333,15 @@ mod tests {
     }
 
     #[test]
-    fn applications_close_with_their_own_codes_only() {
-        for code in [0, 999, 1001, 1008, 2999, 5000] {
+    fn applications_close_with_codes_a_server_may_send() {
+        for code in [
+            0, 999, 1004, 1005, 1006, 1010, 1014, 1015, 1016, 2999, 5000, 65535,
+        ] {
             assert_eq!(CloseReason::new(code, "x"), None, "{code}");
         }
-        for code in [1000, 3000, 4999] {
+        for code in [
+            1000, 1001, 1002, 1003, 1007, 1008, 1009, 1011, 1012, 1013, 3000, 4999,
+        ] {
             assert_eq!(CloseReason::new(code, "x").unwrap().code(), code);
         }
         let long = CloseReason::new(4000, "ş".repeat(100)).unwrap();

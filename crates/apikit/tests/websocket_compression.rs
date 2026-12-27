@@ -14,7 +14,7 @@ use apikit_rs::{
         RelayedCall, SignIn,
     },
     prelude::*,
-    realtime::{Compression, ConnectionPolicy, RealtimeCapacity},
+    realtime::{Compression, ConnectionPolicy, Connections, RealtimeCapacity},
     AppError,
 };
 use flate2::{Compress, Decompress, FlushCompress, FlushDecompress};
@@ -43,6 +43,7 @@ async fn within<T>(work: impl std::future::Future<Output = T>) -> T {
 
 struct Server {
     address: SocketAddr,
+    connections: Connections,
     stop: CancellationToken,
     serving: tokio::task::JoinHandle<Result<(), AppError>>,
 }
@@ -50,12 +51,14 @@ struct Server {
 impl Server {
     async fn start(api: Api) -> Self {
         let running = api.build().await.unwrap();
+        let connections = running.connections().clone();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let stop = CancellationToken::new();
         let serving = tokio::spawn(running.serve_listener_with_shutdown(listener, stop.clone()));
         Self {
             address,
+            connections,
             stop,
             serving,
         }
@@ -569,6 +572,49 @@ async fn pongs_go_between_the_frames_of_a_large_compressed_event() {
     feed.publish(&event).unwrap();
     assert!(client.seen().await.text.contains(&event));
     drop(client);
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn whoever_loses_access_gets_no_more_of_a_large_message_and_the_others_all_of_it() {
+    let policy = ConnectionPolicy {
+        max_message_bytes: 8 * MIB,
+        max_buffered_bytes: 16 * MIB,
+        ..ConnectionPolicy::default()
+    };
+    let feed = feed(7 * MIB);
+    let server = Server::start(api(following(&feed), socket(policy))).await;
+    let mut leaves = server.connect(Some(BROWSER)).await;
+    let id = server.connections.list()[0].request_id().to_owned();
+    let mut stays = server.connect(Some(BROWSER)).await;
+    for client in [&mut leaves, &mut stays] {
+        client.call(1, "follow", json!(null)).await;
+        client.seen().await;
+    }
+    let event = noise(6 * MIB);
+    feed.publish(&event).unwrap();
+    // It has compressed the first pieces, which the other one sends as well.
+    assert_eq!(leaves.read_frame().await.unwrap().0, 0x41);
+    let ended = server
+        .connections
+        .end_where("access_revoked", "", move |it| it.request_id() == id);
+    assert_eq!(ended, 1);
+    // Not one frame ends the message.
+    let mut pieces = 1;
+    let code = loop {
+        match leaves.read_frame().await.unwrap() {
+            (0x00, _) => pieces += 1,
+            (0x88, payload) => break u16::from_be_bytes([payload[0], payload[1]]),
+            (first, _) => panic!("{first:#x} after {pieces}"),
+        }
+    };
+    assert_eq!(code, 1008);
+    let seen = stays.seen().await;
+    assert!(seen.compressed && seen.text.contains(&event));
+    assert!(pieces < seen.frames.len(), "{pieces}");
+    feed.publish(&long(5000)).unwrap();
+    assert!(stays.seen().await.text.contains(&long(5000)));
+    drop((leaves, stays));
     server.stop().await;
 }
 

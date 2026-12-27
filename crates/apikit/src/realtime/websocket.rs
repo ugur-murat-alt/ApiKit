@@ -1,7 +1,5 @@
 use super::{
-    wire::{
-        pace_deadline, CloseFrame, Handshake, Message, PongDeadline, Received, Wire, WireLimits,
-    },
+    wire::{CloseFrame, Handshake, Message, PongDeadline, Received, Wire, WireLimits, FRAME_BYTES},
     *,
 };
 use crate::AppState;
@@ -272,6 +270,7 @@ where
         incoming: admission.policy.max_message_bytes,
         write_buffer: 0,
         patience: admission.policy.send_timeout,
+        pace: admission.policy.pace(),
         // Its messages have no names by which an application could tell those
         // that must not be compressed.
         compression: None,
@@ -395,7 +394,7 @@ where
     );
     heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut sequence = 0_u64;
-    let mut pong = PongDeadline::new(admission.policy.heartbeat_timeout);
+    let mut pong = PongDeadline::new(admission.policy.heartbeat_timeout, admission.policy.pace());
     let mut peer_closed = false;
     enum SocketEvent {
         Application(Result<(), ConnectionError>),
@@ -619,8 +618,9 @@ async fn write(
     write_charged(socket, message, None, admission, task).await
 }
 
-/// A message longer than one frame has the send timeout for every piece, and
-/// for the whole of it the time of the slowest accepted pace.
+/// A message longer than one frame has the send timeout for every piece, or what
+/// it needs at the slowest accepted pace, and for the whole of it the time of
+/// that pace.
 async fn write_charged(
     socket: &mut Wire,
     message: Message,
@@ -628,15 +628,12 @@ async fn write_charged(
     admission: &ConnectionAdmission,
     task: &CancellationToken,
 ) -> Result<(), ConnectionError> {
-    let send_timeout = admission.policy.send_timeout;
+    let pace = admission.policy.pace();
+    let patience = pace.patience(admission.policy.send_timeout, FRAME_BYTES);
     let bytes = message.len() as u64;
     let since = Instant::now();
-    io_budget(
-        std::future::poll_fn(|cx| socket.poll_ready_unpin(cx)),
-        admission,
-        task,
-    )
-    .await?;
+    let ready = std::future::poll_fn(|cx| socket.poll_ready_unpin(cx));
+    io_within(patience, ready, admission, task).await?;
     socket.start_charged(message, charge)?;
     let mut sent = socket.fragments;
     loop {
@@ -649,10 +646,10 @@ async fn write_charged(
             }
             flushed.map_ok(|()| true)
         });
-        if io_budget(progress, admission, task).await? {
+        if io_within(patience, progress, admission, task).await? {
             return Ok(());
         }
-        if Instant::now() >= pace_deadline(since, bytes, send_timeout) {
+        if Instant::now() >= pace.deadline(since, bytes, patience) {
             admission.context.fail(ConnectionError::Backpressure);
             return Err(ConnectionError::Backpressure);
         }
@@ -683,11 +680,17 @@ async fn io_budget<T>(
     admission: &ConnectionAdmission,
     task: &CancellationToken,
 ) -> Result<T, ConnectionError> {
+    io_within(admission.policy.send_timeout, operation, admission, task).await
+}
+
+async fn io_within<T>(
+    patience: Duration,
+    operation: impl Future<Output = Result<T, ConnectionError>>,
+    admission: &ConnectionAdmission,
+    task: &CancellationToken,
+) -> Result<T, ConnectionError> {
     admission.context.check()?;
-    let deadline = admission
-        .context
-        .deadline
-        .min(Instant::now() + admission.policy.send_timeout);
+    let deadline = admission.context.deadline.min(Instant::now() + patience);
     if task.is_cancelled() {
         return Err(ConnectionError::Cancelled);
     }

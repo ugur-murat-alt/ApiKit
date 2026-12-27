@@ -120,14 +120,20 @@ const lots = await auction.call("lots.list"); // runs after it, as that caller
   handshake with it is verified like any request, 401 when that fails, and the
   caller is known without the first call. When such a client calls
   `session.open` as well, the credential in its input is not looked at: use
-  `call.principal()`.
+  `call.principal()`. A [relay](#answer-calls-yourself-in-one-order) then begins
+  nothing new until that call is answered.
 - Nothing runs before the operation has succeeded. There is one attempt: any
   other first message, a wrong credential or a failure of the operation gets its
   error and the connection ends. Close code 1013 means try again later with the
-  same credential, 1008 means it was not accepted. A
+  same credential, 1008 means it was not accepted, 1011 that the server failed. The
+  status decides, whether the authenticator or the operation gave it: 429, 503 and
+  504 become 1013. A
   [`close_rule`](REALTIME.md#connectionpolicy) can use other codes. The
   authenticator can [say why](AUTHENTICATION.md#turn-a-caller-away-with-a-reason)
   and for how long it turns somebody away.
+- Some clients take every error here for a wrong credential.
+  `.silent_when(|error| error == ConnectionError::Capacity)` closes without the
+  error message; the close code says the rest.
 - `within` (5 s) bounds the wait for the message and its verification together.
   The first message has at most 16 KiB. `waiting` bounds the connections of the
   route without a verified caller, a quarter of `max_connections` unless set.
@@ -174,7 +180,7 @@ async fn sign_out(call: Call, (): ()) -> ApiResult<()> {
   its lane.
 - A client that does not take the reply is closed as well, within the limits for
   every slow client: `send_timeout`, or `heartbeat_timeout` with `max_in_flight`,
-  and the time its data needs at 16 KiB per second.
+  and the time its data needs at `min_bytes_per_second`.
 - It works for a [relayed](#answer-calls-yourself-in-one-order) call, up to its
   answer, and for a [live](LIVE.md) one, which then follows nothing. Server-sent
   events end when the client reads on: an HTTP response that nobody reads has no
@@ -219,6 +225,14 @@ OperationSocket::new(policy)
   format, `call.answer_encoded(text, outcome)` passes on one that exists.
   `call.message(text)` is discarded once the call is over. An answer that gets
   lost becomes an internal error.
+- `poll_ready` says whether the next call can be taken. A gateway in front of a
+  slower server returns `Pending` until that one has taken the last, instead of
+  collecting what clients send. The call then waits with the connection, counted in
+  `RealtimeCapacity` and within its deadline. Others wait behind it, up to 16 KiB;
+  the message that exceeds this is the last one read, and TCP slows the client down.
+  What the relay sends goes on.
+- When `poll_next` is asked again, all of the last message was handed to the socket,
+  or it was discarded because its call is over. Count your bytes on their way there.
 - `stopped` tells of a cancelled call, which still needs its answer, and of one
   past its deadline, which has got one.
 - Work that must be completed without the client moves the call into
@@ -238,9 +252,40 @@ confirmed by the client's end; replies wait and feeds and relays join or drop
 what waits, as for any slow client. One client gets at most one window per round
 trip. The built-in WebSocket pings confirm, so clients need no change.
 
+A client that confirms less than 16 KiB per second is closed. For slower ones lower
+[`min_bytes_per_second`](REALTIME.md#connectionpolicy), and raise `heartbeat_timeout`
+for those that answer late.
+
 `--local` prefers a socket without `sign_in`. When there is none, a case calls
 the operation in `before`. A second socket needs a case of its own: an exchange
 of messages, as in the [auction](../examples/auction/src/lib.rs).
+
+## How a connection ended
+
+`OperationSocket::on_end` hears of every connection once: closed by the client, with
+its code, `Lost` without a word, ended by the relay, or by this server and why. A
+close that the network lost, or that came behind a message which could no longer be
+read, is `Lost` as well.
+
+```rust
+socket.on_end(|end| {
+    if *end.by() == EndedBy::Lost {
+        // It will probably be back in a moment.
+        end.session::<Seat>().inspect(|seat| seat.keep_for_a_while());
+    }
+})
+```
+
+It runs after the registered calls have ended and before the session is dropped,
+also for a client that never signed in, then without a session. It must not block.
+A handshake that was refused is no connection.
+
+## Longer ids
+
+A client may give a call an id of up to 128 bytes. For an existing format with longer
+ones there is `OperationSocket::max_id_bytes`, up to 1024. Each connection then
+reserves seven times the difference for every call it may run, and once for every
+stream. A longer id is refused with an error that names no call.
 
 ## Compressed messages
 

@@ -422,6 +422,22 @@ that lets calls run into their deadline can not start others beyond
 `queue_capacity` while the application still holds them. With `max_in_flight` a
 client that confirms pings early only harms itself.
 
+A relay that is not ready (`Relay::poll_ready`) leaves further calls unread. One
+client can make a connection hold two messages of the largest size and the one that is
+arriving, all charged to its tenant. While nothing is read a lost client is not
+noticed; the deadlines of the waiting calls bound that time. A client that confirms
+nothing (`max_in_flight`) is excused for `send_timeout` in all, however often its
+calls stop the reading. A message that waits for memory gives up its place in the
+queue meanwhile, so it holds up no other connection.
+
+`min_bytes_per_second` is what keeps a client from holding memory for a message it
+hardly sends or takes. Lowered, a slow attacker holds it that much longer: 16 MiB at
+1 KiB per second are more than four hours. Lower it together with `max_message_bytes`.
+
+What a client says when it closes (`EndedBy::Client`) is its own text, of at most 123
+bytes. `SignIn::silent_when` hides an error from the client only; observers and the
+close code still have it.
+
 WebSocket messages are not compressed and an offer to do so is declined, unless an
 operation socket is given `compression`
 ([ADR 0039](adr/0039-websocket-compression.md)). Threats and what answers them:

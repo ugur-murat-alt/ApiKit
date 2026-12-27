@@ -174,12 +174,18 @@ impl Share {
         }
     }
 
-    /// The base has room for a small request and a small reply of every call.
+    /// The base has room for a small request and a small reply of every call, and
+    /// for `ids`, what ids longer than usual take.
     #[cfg(all(feature = "websocket", feature = "operations"))]
-    pub(crate) fn calls(policy: &ConnectionPolicy, long: usize, compression: bool) -> Self {
+    pub(crate) fn calls(
+        policy: &ConnectionPolicy,
+        long: usize,
+        compression: bool,
+        ids: usize,
+    ) -> Self {
         let compressing = if compression { COMPRESSION_BYTES } else { 0 };
         Self {
-            base: WIRE_BYTES + compressing + 2 * SMALL_BYTES * policy.queue_capacity,
+            base: WIRE_BYTES + compressing + 2 * SMALL_BYTES * policy.queue_capacity + ids,
             ordinary: policy.max_buffered_bytes.saturating_sub(long),
             long,
             compression,

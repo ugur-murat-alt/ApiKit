@@ -10,10 +10,12 @@
 //! place.
 use super::{
     outcome, panicked, socket::write_error, work::abandoned, Call, Definition, Envelope, Frame,
-    FrameError, Operation, OperationInfo, Output, Reply, Runtime, Watch,
+    FrameError, InputText, Operation, OperationInfo, Output, Reply, Runtime, Watch,
 };
 use crate::{
-    realtime::{packed::Text, wire::Utf8Bytes, CloseReason, ConnectionContext, ConnectionError},
+    realtime::{
+        packed::Text, wire::Utf8Bytes, CloseReason, ConnectionContext, ConnectionError, READ_BYTES,
+    },
     request::CallLease,
     ApiError, ApiResult, AppState,
 };
@@ -21,6 +23,7 @@ use apikit_core::metrics::OperationOutcome;
 use futures_util::task::AtomicWaker;
 use serde::Serialize;
 use std::{
+    collections::VecDeque,
     future::Future,
     panic::{catch_unwind, AssertUnwindSafe},
     sync::{
@@ -45,6 +48,26 @@ pub trait Relay: Send + 'static {
     /// [`RelayedCall::answer`] out of [`poll_next`](Self::poll_next).
     fn call(&mut self, call: RelayedCall, input: &str);
 
+    /// Whether the next call can be taken now, for a relay that passes calls on
+    /// to a slower place and must not collect them. Asked when there is a call,
+    /// which follows at once when this is `Ready`, so a place taken here is used.
+    /// Always `Ready` unless implemented.
+    ///
+    /// Until then the call waits with the connection, its bytes counted in
+    /// `RealtimeCapacity`, and its deadline runs. A call that is cancelled or late
+    /// meanwhile is answered without this relay ever hearing of it. Further calls
+    /// wait behind it up to 16 KiB together; the one that exceeds this is the last
+    /// one read, and TCP slows the client down. Pings, cancellations and
+    /// registered operations are served as long as the client is read. What this
+    /// relay sends leaves all the while.
+    ///
+    /// `Pending` must arrange for a wake-up, like any future. It is also asked
+    /// again after [`poll_next`](Self::poll_next) and [`stopped`](Self::stopped).
+    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<()> {
+        let _ = cx;
+        Poll::Ready(())
+    }
+
     /// The client cancelled the call or its deadline has passed. A cancelled
     /// call still needs its answer; one past its deadline has got one, and
     /// whatever belongs to it is discarded. The answer may just have been made.
@@ -60,6 +83,11 @@ pub trait Relay: Send + 'static {
     /// The next message for this client. Asked only when it can be sent, so
     /// what waits can still be joined or dropped. They leave in this order.
     /// `Pending` must arrange for a wake-up, like any future.
+    ///
+    /// Being asked again also says that the last message is done with: all of it
+    /// was handed to the socket, or it was discarded because its call is over. A
+    /// relay that counts the bytes it has on their way takes them off here, and
+    /// when it is dropped.
     fn poll_next(&mut self, cx: &mut Context<'_>) -> Poll<Outgoing>;
 }
 
@@ -264,9 +292,13 @@ impl Relayed {
     }
 
     pub(super) fn disconnect(&self) {
+        self.give_up(&apikit_core::OperationError::Cancelled.into());
+    }
+
+    /// Nobody will answer it, for this reason.
+    fn give_up(&self, error: &ApiError) {
         if self.settle(DISCONNECTED) {
-            let error = apikit_core::OperationError::Cancelled.into();
-            self.report(Some(&error));
+            self.report(Some(error));
         }
     }
 
@@ -504,6 +536,22 @@ impl RelayRoute {
     }
 }
 
+/// A call the relay is not ready for.
+pub(super) struct Parked {
+    call: RelayedCall,
+    input: InputText,
+    /// Of its message.
+    bytes: usize,
+}
+
+impl Parked {
+    /// It ends here. Gives the id to answer.
+    pub(super) fn give_up(self, error: &ApiError) -> Arc<str> {
+        self.call.relayed.give_up(error);
+        self.call.relayed.id.clone()
+    }
+}
+
 /// The relay of one connection.
 pub(super) struct Relaying {
     pub(super) operation: Arc<OperationInfo>,
@@ -511,6 +559,9 @@ pub(super) struct Relaying {
     relay: Option<Box<dyn Relay>>,
     outlet: Arc<Outlet>,
     held: Option<Item>,
+    /// Calls it is not ready for, in their order.
+    parked: VecDeque<Parked>,
+    parked_bytes: usize,
     /// It had nothing to send when it was last asked, which was in this turn.
     pub(super) idle: bool,
     /// When to look for calls past their deadline.
@@ -547,6 +598,8 @@ impl Relaying {
                 waker: AtomicWaker::new(),
             }),
             held: None,
+            parked: VecDeque::new(),
+            parked_bytes: 0,
             idle: false,
             due: None,
         })
@@ -585,15 +638,14 @@ impl Relaying {
         self.with(|relay| relay.stopped(key, why))
     }
 
-    /// Hand over a call.
-    pub(super) fn call(
+    /// Both halves of a new call.
+    pub(super) fn accept(
         &mut self,
         id: Arc<str>,
         call: Call,
         lease: Arc<CallLease>,
-        input: &str,
         after: Option<&str>,
-    ) -> Result<Arc<Relayed>, ConnectionError> {
+    ) -> (Arc<Relayed>, RelayedCall) {
         let relayed = Arc::new(Relayed {
             key: CallKey(NEXT_KEY.fetch_add(1, Ordering::Relaxed)),
             id,
@@ -611,10 +663,73 @@ impl Relaying {
             after: after.map(Into::into),
             compressed: false,
         };
-        self.with(|relay| relay.call(handle, input))
+        (relayed, handle)
+    }
+
+    /// Hand over a call.
+    pub(super) fn call(&mut self, call: RelayedCall, input: &str) -> Result<(), ConnectionError> {
+        let relayed = call.relayed.clone();
+        self.with(|relay| relay.call(call, input))
             // It may have kept the call before it failed.
-            .inspect_err(|_| relayed.disconnect())?;
-        Ok(relayed)
+            .inspect_err(|_| relayed.disconnect())
+    }
+
+    /// Whether a new call can be handed over at once.
+    pub(super) fn takes_next(&mut self, cx: &mut Context<'_>) -> Result<bool, ConnectionError> {
+        Ok(self.parked.is_empty() && self.is_ready(cx)?)
+    }
+
+    fn is_ready(&mut self, cx: &mut Context<'_>) -> Result<bool, ConnectionError> {
+        match &mut self.relay {
+            Some(relay) => guard(|| relay.poll_ready(cx).is_ready()),
+            None => Ok(false),
+        }
+    }
+
+    pub(super) fn park(&mut self, call: RelayedCall, input: InputText, bytes: usize) {
+        self.parked_bytes += bytes;
+        self.parked.push_back(Parked { call, input, bytes });
+    }
+
+    pub(super) fn has_parked(&self) -> bool {
+        !self.parked.is_empty()
+    }
+
+    /// So much waits behind the next call that no other may be read.
+    pub(super) fn is_crowded(&self) -> bool {
+        let next = self.parked.front().map_or(0, |next| next.bytes);
+        self.parked_bytes - next > READ_BYTES
+    }
+
+    /// Hand over the calls that wait, as many as it takes. Whether there was one.
+    pub(super) fn hand_over(&mut self, cx: &mut Context<'_>) -> Result<bool, ConnectionError> {
+        let mut handed = false;
+        for _ in 0..super::socket::TURN {
+            if self.parked.is_empty() || !self.is_ready(cx)? {
+                break;
+            }
+            if let Some(Parked { call, input, .. }) = self.take_parked(0) {
+                self.call(call, (*input.text).as_ref())?;
+                handed = true;
+            }
+        }
+        Ok(handed)
+    }
+
+    fn take_parked(&mut self, index: usize) -> Option<Parked> {
+        let parked = self.parked.remove(index)?;
+        self.parked_bytes -= parked.bytes;
+        Some(parked)
+    }
+
+    pub(super) fn next_parked(&mut self) -> Option<Parked> {
+        self.take_parked(0)
+    }
+
+    /// The call with this key, unless the relay has got it.
+    pub(super) fn withdraw(&mut self, key: CallKey) -> Option<Parked> {
+        let index = self.parked.iter().position(|it| it.call.key() == key)?;
+        self.take_parked(index)
     }
 
     pub(super) fn overdue(&self) -> usize {
@@ -685,6 +800,7 @@ impl Relaying {
     pub(super) fn end(&mut self) {
         let (relay, held) = (self.relay.take(), self.held.take());
         let _ = guard(|| drop((relay, held)));
+        self.parked.clear();
         // A call that goes on would keep the memory of the finished task.
         drop(self.outlet.waker.take());
     }

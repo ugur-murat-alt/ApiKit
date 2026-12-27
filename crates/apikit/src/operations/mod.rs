@@ -62,6 +62,8 @@ use tokio::{sync::Semaphore, time::Instant};
 use tokio_util::sync::CancellationToken;
 
 #[cfg(feature = "websocket")]
+mod end;
+#[cfg(feature = "websocket")]
 mod envelope;
 mod http;
 mod input;
@@ -99,6 +101,7 @@ pub use output::Output;
 pub(crate) use sse::handler as sse_handler;
 #[cfg(feature = "websocket")]
 pub use {
+    end::{EndedBy, SocketEnd},
     envelope::{Envelope, Incoming, JsonEnvelope, Reply},
     output::{Frame, FrameError},
     relay::{CallKey, EncodedText, Outgoing, Relay, RelayStart, RelayedCall, Stopped},
@@ -1023,7 +1026,8 @@ impl Call {
     ///
     /// A client that does not take the reply is closed too, within the limits for
     /// every slow client: `send_timeout`, or `heartbeat_timeout` where
-    /// `max_in_flight` is set, and the time its data needs at 16 KiB per second.
+    /// `max_in_flight` is set, and the time its data needs at
+    /// `min_bytes_per_second`.
     /// Server-sent events of an HTTP response end as soon as the client reads on.
     /// The first reason counts when several calls ask. Work that asks after its
     /// call has finished ends the connection at once, unless another call is about

@@ -8,8 +8,8 @@ use apikit_rs::{
     axum::http::HeaderMap,
     core::{metrics::OperationOutcome, CancellationToken, OperationContext},
     operations::{
-        Call, CallKey, EncodedText, Operation, OperationSocket, Operations, Outgoing, Relay,
-        RelayStart, RelayedCall, SignIn, Stopped,
+        Call, CallKey, EncodedText, EndedBy, Operation, OperationSocket, Operations, Outgoing,
+        Relay, RelayStart, RelayedCall, SignIn, Stopped,
     },
     prelude::*,
     realtime::{
@@ -36,7 +36,11 @@ use tokio::{
 };
 use tokio_tungstenite::{
     client_async,
-    tungstenite::{protocol::frame::coding::CloseCode, Message},
+    tungstenite::{
+        client::IntoClientRequest,
+        protocol::{frame::coding::CloseCode, CloseFrame},
+        Message,
+    },
     WebSocketStream,
 };
 
@@ -73,6 +77,10 @@ struct Desk {
     draining: usize,
     /// Never without something to say.
     chatters: bool,
+    /// How many more calls it takes; `None` for any number.
+    room: Option<usize>,
+    /// It takes calls only while nothing waits to be sent.
+    empties_first: bool,
 }
 
 #[derive(Clone, Default)]
@@ -86,6 +94,15 @@ impl Shared {
     fn push(&self, item: Outgoing) {
         let mut desk = self.lock();
         desk.queue.push_back(item);
+        if let Some(waker) = desk.waker.take() {
+            waker.wake();
+        }
+    }
+
+    /// How many calls the relay is ready for from now on.
+    fn allow(&self, room: Option<usize>) {
+        let mut desk = self.lock();
+        desk.room = room;
         if let Some(waker) = desk.waker.take() {
             waker.wake();
         }
@@ -109,6 +126,9 @@ impl Relay for Tested {
         let mut desk = self.desk.lock();
         let name = call.call().name().to_owned();
         desk.names.push(name.clone());
+        if let Some(room) = &mut desk.room {
+            *room = room.checked_sub(1).expect("it was not ready");
+        }
         match name.as_str() {
             "echo" => {
                 let input: Value = serde_json::from_str(input).unwrap();
@@ -128,6 +148,15 @@ impl Relay for Tested {
 
     fn draining(&mut self) {
         self.desk.lock().draining += 1;
+    }
+
+    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<()> {
+        let mut desk = self.desk.lock();
+        if desk.room == Some(0) || (desk.empties_first && !desk.queue.is_empty()) {
+            desk.waker = Some(cx.waker().clone());
+            return Poll::Pending;
+        }
+        Poll::Ready(())
     }
 
     fn poll_next(&mut self, cx: &mut Context<'_>) -> Poll<Outgoing> {
@@ -201,6 +230,13 @@ fn operations() -> Operations {
             Operation::new("text", Access::Public),
             |_: Call, length: Value| async move { Ok("x".repeat(length.as_u64().unwrap() as usize)) },
         )
+        .add(
+            Operation::new("leave", Access::Public),
+            |call: Call, (): ()| async move {
+                assert!(call.end_connection("left", "You left."));
+                Ok(())
+            },
+        )
         .fallback(
             Operation::new("fallback", Access::Public),
             |_: Call, _: Value| async move { Ok("never on this socket") },
@@ -268,6 +304,15 @@ impl Server {
         Client(within(client_async(url, stream)).await.unwrap().0)
     }
 
+    async fn connect_with_token(&self) -> Client {
+        let stream = TcpStream::connect(self.address).await.unwrap();
+        let url = format!("ws://{}/socket", self.address);
+        let mut request = url.into_client_request().unwrap();
+        let token = "Bearer t".parse().unwrap();
+        request.headers_mut().insert("authorization", token);
+        Client(within(client_async(request, stream)).await.unwrap().0)
+    }
+
     async fn stop(self) {
         self.stop.cancel();
         within(self.serving).await.unwrap().unwrap();
@@ -328,6 +373,30 @@ impl Client {
         })
         .await
     }
+}
+
+/// The next message of a client; pieces of long answers are joined.
+async fn whole(
+    client: &mut (impl StreamExt<Item = Result<Message, tokio_tungstenite::tungstenite::Error>> + Unpin),
+) -> Value {
+    let mut whole = String::new();
+    within(async {
+        loop {
+            let Message::Text(text) = client.next().await.unwrap().unwrap() else {
+                continue;
+            };
+            match text.split_once('\n') {
+                None => return serde_json::from_str(&text).unwrap(),
+                Some((header, piece)) => {
+                    whole.push_str(piece);
+                    if header.contains("last") {
+                        return serde_json::from_str(&whole).unwrap();
+                    }
+                }
+            }
+        }
+    })
+    .await
 }
 
 struct Anyone;
@@ -1134,4 +1203,685 @@ fn a_relay_is_checked_like_any_operation() {
         let error = api(operation).check().unwrap_err().to_string();
         assert!(error.contains(reason), "{error}");
     }
+}
+
+const KIB: usize = 1024;
+
+/// How often a message of the client was looked at: the rule runs for every call
+/// that was read.
+type Reads = Arc<AtomicUsize>;
+
+fn counted(socket: OperationSocket) -> (OperationSocket, Reads) {
+    let reads = Reads::default();
+    let count = reads.clone();
+    let socket = socket.session(
+        |_| (),
+        move |(), _, _| {
+            count.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        },
+    );
+    (socket, reads)
+}
+
+/// A server whose relay takes nothing until the test allows it.
+async fn held_up(
+    policy: ConnectionPolicy,
+    operation: Operation,
+    finish: impl FnOnce(OperationSocket) -> OperationSocket,
+) -> (Server, Reads) {
+    let mut reads = None;
+    let server = Server::with(policy, operation, |api, socket| {
+        let (socket, count) = counted(finish(socket));
+        reads = Some(count);
+        api.operation_socket(
+            Endpoint::new(HttpMethod::Get, "/socket", Access::Public, 101),
+            socket,
+        )
+    })
+    .await;
+    (server, reads.unwrap())
+}
+
+#[tokio::test]
+async fn a_relay_that_is_not_ready_holds_the_client_back() {
+    let policy = ConnectionPolicy {
+        max_connections: 1,
+        queue_capacity: 64,
+        max_message_bytes: 256 * KIB,
+        max_buffered_bytes: 512 * KIB,
+        ..ConnectionPolicy::default()
+    };
+    // Two such messages and the one that is arriving, not the forty.
+    let mut reads = None;
+    let server = Server::with(policy, other(), |api, socket| {
+        let (socket, count) = counted(socket);
+        reads = Some(count);
+        api.realtime_capacity(RealtimeCapacity {
+            max_buffered_bytes: 2048 * KIB,
+            max_buffered_bytes_per_tenant: 2048 * KIB,
+            ..RealtimeCapacity::default()
+        })
+        .operation_socket(
+            Endpoint::new(HttpMethod::Get, "/socket", Access::Public, 101),
+            socket,
+        )
+    })
+    .await;
+    let reads = reads.unwrap();
+    let client = server.connect().await;
+    let desk = server.desks.get(0).await;
+    desk.allow(Some(0));
+    let (mut sender, mut client) = client.0.split();
+    let sending = tokio::spawn(async move {
+        for id in 0..40_u64 {
+            let text = "x".repeat(200 * KIB);
+            let call = json!({"id": id, "op": "echo", "input": [id, text]});
+            let message = Message::Text(call.to_string().into());
+            sender.send(message).await.unwrap();
+        }
+        sender
+    });
+    until("two are read", || reads.load(Ordering::SeqCst) == 2).await;
+    // What the relay says leaves all the same.
+    for number in 0..50 {
+        desk.push(Outgoing::message(format!("{{\"event\":{number}}}")));
+        assert_eq!(whole(&mut client).await, json!({"event": number}));
+        sleep(ms(4)).await;
+    }
+    assert_eq!(
+        reads.load(Ordering::SeqCst),
+        2,
+        "the rest is with the client"
+    );
+    assert!(desk.lock().names.is_empty());
+    // One place, then all of them. Every call arrives, in its order.
+    desk.allow(Some(1));
+    assert_eq!(whole(&mut client).await["event"][0], 0);
+    assert_eq!(whole(&mut client).await["id"], 0);
+    until("one more is read", || reads.load(Ordering::SeqCst) == 3).await;
+    sleep(ms(50)).await;
+    assert_eq!(reads.load(Ordering::SeqCst), 3);
+    desk.allow(None);
+    for id in 1..40 {
+        assert_eq!(whole(&mut client).await["event"][0], id);
+        let reply = whole(&mut client).await;
+        assert_eq!(reply["id"], id);
+        assert_eq!(reply["result"][1].as_str().unwrap().len(), 200 * KIB);
+    }
+    drop((within(sending).await.unwrap(), client));
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn a_call_that_waits_for_the_relay_can_end_without_it() {
+    let policy = ConnectionPolicy {
+        queue_capacity: 4,
+        heartbeat_interval: ms(50),
+        heartbeat_timeout: ms(200),
+        ..ConnectionPolicy::default()
+    };
+    let (server, _) = held_up(policy, other().timeout(ms(600)).concurrency(4), |it| it).await;
+    let mut client = server.connect().await;
+    let desk = server.desks.get(0).await;
+    desk.allow(Some(0));
+    for round in 1..=2 {
+        let started = Instant::now();
+        for id in 1..=3 {
+            client.call(id, "wait", json!(null)).await;
+        }
+        // Everything else goes on.
+        client.call(4, "own", json!(4)).await;
+        assert_eq!(client.next().await, json!({"id": 4, "result": 4}));
+        client.0.send(Message::Ping("p".into())).await.unwrap();
+        let pong = within(async {
+            loop {
+                match client.0.next().await.unwrap().unwrap() {
+                    Message::Pong(payload) => return payload,
+                    Message::Ping(_) => {}
+                    other => panic!("{other:?}"),
+                }
+            }
+        });
+        assert_eq!(pong.await, "p".as_bytes());
+        client.send(json!({"id": 2, "cancel": true})).await;
+        assert_eq!(client.error(2).await, "request_cancelled");
+        assert!(started.elapsed() < ms(500));
+        // They hold their places, and the limits count them.
+        for id in 5..=6 {
+            client.call(id, "wait", json!(null)).await;
+        }
+        client.call(7, "wait", json!(null)).await;
+        assert_eq!(client.error(7).await, "connection_capacity_exceeded");
+        // Those that end at the same moment do so in any order.
+        let mut late = Vec::new();
+        for _ in 0..4 {
+            let reply = client.next().await;
+            assert_eq!(reply["error"]["code"], "endpoint_deadline_exceeded");
+            late.push(reply["id"].as_u64().unwrap());
+        }
+        late.sort_unstable();
+        assert_eq!(late, [1, 3, 5, 6]);
+        let desk = desk.lock();
+        assert!(desk.names.is_empty() && desk.stopped.is_empty(), "{round}");
+    }
+    let outcome = |of| server.seen().iter().filter(|it| it.1 == of).count();
+    assert_eq!(outcome(OperationOutcome::Cancelled), 2);
+    assert_eq!(outcome(OperationOutcome::Deadline), 8);
+    assert_eq!(server.seen().len(), 14, "each has one end");
+    desk.allow(None);
+    client.call(1, "echo", json!(1)).await;
+    assert_eq!(client.next().await, json!({"event": 1}));
+    assert_eq!(client.next().await, json!({"id": 1, "result": 1}));
+    // Gone with its connection.
+    desk.allow(Some(0));
+    client.call(1, "wait", json!(null)).await;
+    client.call(2, "own", json!(2)).await;
+    client.next().await;
+    drop(client);
+    until("the end", || server.desks.ended() == 1).await;
+    until("it is seen", || server.seen().len() == 17).await;
+    assert_eq!(outcome(OperationOutcome::Cancelled), 3);
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn an_end_refuses_what_the_relay_has_not_got() {
+    for shuts_down in [false, true] {
+        let (server, _) = held_up(ConnectionPolicy::default(), other(), |it| it).await;
+        let mut client = server.connect().await;
+        let desk = server.desks.get(0).await;
+        desk.allow(Some(0));
+        for id in 1..=2 {
+            client.call(id, "wait", json!(null)).await;
+        }
+        client.call(3, "own", json!(3)).await;
+        client.next().await;
+        if shuts_down {
+            server.stop.cancel();
+        } else {
+            client.call(4, "leave", json!(null)).await;
+        }
+        for id in 1..=2 {
+            assert_eq!(client.error(id).await, "connection_ending");
+        }
+        let code = if shuts_down {
+            CloseCode::Away
+        } else {
+            assert_eq!(client.next().await, json!({"id": 4, "result": null}));
+            CloseCode::Policy
+        };
+        assert_eq!(client.closed().await.map(|it| it.0), Some(code));
+        assert!(desk.lock().names.is_empty());
+        let started = Instant::now();
+        server.stop().await;
+        assert!(started.elapsed() < ms(2000));
+    }
+}
+
+#[tokio::test]
+async fn a_message_that_arrives_while_nobody_reads_has_all_its_time() {
+    use tokio_tungstenite::tungstenite::protocol::frame::{
+        coding::{Data, OpCode},
+        Frame,
+    };
+    let policy = ConnectionPolicy {
+        send_timeout: ms(200),
+        ..ConnectionPolicy::default()
+    };
+    let (server, reads) = held_up(policy, other(), |it| it).await;
+    let mut client = server.connect().await;
+    let desk = server.desks.get(0).await;
+    desk.allow(Some(0));
+    let call = |id: u64| json!({"id": id, "op": "echo", "input": "y".repeat(40 * KIB)}).to_string();
+    for id in 1..=2 {
+        client.0.feed(Message::Text(call(id).into())).await.unwrap();
+    }
+    let last = call(3);
+    let (first, rest) = last.split_at(30 * KIB);
+    let frame = |part: &str, data, last| {
+        Message::Frame(Frame::message(part.to_owned(), OpCode::Data(data), last))
+    };
+    client
+        .0
+        .feed(frame(first, Data::Text, false))
+        .await
+        .unwrap();
+    within(client.0.flush()).await.unwrap();
+    until("two are read", || reads.load(Ordering::SeqCst) == 2).await;
+    // Several times what a client may take that stops in the middle.
+    sleep(ms(900)).await;
+    desk.allow(None);
+    sleep(ms(50)).await;
+    client
+        .0
+        .send(frame(rest, Data::Continue, true))
+        .await
+        .unwrap();
+    for id in 1..=3 {
+        assert!(whole(&mut client.0).await["event"].is_string());
+        assert_eq!(whole(&mut client.0).await["id"], id);
+    }
+    drop(client);
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn a_full_window_and_a_relay_that_waits_for_it_do_not_block_each_other() {
+    let policy = ConnectionPolicy {
+        send_timeout: ms(400),
+        ..ConnectionPolicy::default()
+    };
+    let (server, reads) = held_up(policy, other(), |it| it.max_in_flight(16 * KIB)).await;
+    let mut client = server.connect().await;
+    let desk = server.desks.get(0).await;
+    // It takes the next call once its own messages have left.
+    desk.lock().empties_first = true;
+    for number in 0..20 {
+        desk.push(Outgoing::message(
+            json!({"event": number, "text": "x".repeat(4000)}).to_string(),
+        ));
+    }
+    until("the window is full", || {
+        (14..=16).contains(&desk.lock().queue.len())
+    })
+    .await;
+    // The confirmations are behind these: it reads only once all are sent.
+    for id in 1..=5 {
+        let input = "y".repeat(40 * KIB);
+        client
+            .0
+            .feed(Message::Text(
+                json!({"id": id, "op": "echo", "input": input})
+                    .to_string()
+                    .into(),
+            ))
+            .await
+            .unwrap();
+    }
+    within(client.0.flush()).await.unwrap();
+    until("two are read", || reads.load(Ordering::SeqCst) == 2).await;
+    let started = Instant::now();
+    let (mut events, mut refused, mut done) = (0, Vec::new(), Vec::new());
+    while refused.len() + done.len() < 5 {
+        let message = whole(&mut client.0).await;
+        if message["error"].is_object() {
+            assert_eq!(message["error"]["code"], "connection_capacity_exceeded");
+            refused.push(message["id"].as_u64().unwrap());
+        } else if message["id"].is_u64() {
+            done.push(message["id"].as_u64().unwrap());
+        } else if message["text"].is_string() {
+            assert_eq!(message["event"], events);
+            events += 1;
+        }
+    }
+    assert_eq!((events, done), (20, vec![1, 2]));
+    assert_eq!(refused, [3, 4, 5]);
+    assert!(started.elapsed() > ms(300), "only when it takes too long");
+    assert!(started.elapsed() < ms(5000), "{:?}", started.elapsed());
+    client.call(6, "echo", json!(6)).await;
+    assert_eq!(whole(&mut client.0).await, json!({"event": 6}));
+    assert_eq!(whole(&mut client.0).await, json!({"id": 6, "result": 6}));
+    drop(client);
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn a_known_caller_who_signs_in_gets_that_answer_first_too() {
+    let called = Reads::default();
+    let seen = called.clone();
+    let server = Server::with(ConnectionPolicy::default(), other(), |api, socket| {
+        api.operation_socket(
+            Endpoint::new(HttpMethod::Get, "/socket", Access::Public, 101),
+            socket
+                .sign_in(SignIn::new("open", |open: Open| open.token).or_headers())
+                .session(
+                    |_| (),
+                    move |(), name, _| {
+                        if name == "open" {
+                            seen.fetch_add(1, Ordering::SeqCst);
+                        }
+                        Ok(())
+                    },
+                ),
+        )
+    })
+    .await;
+    let mut client = server.connect_with_token().await;
+    let desk = server.desks.get(0).await;
+    // Nothing waits for a call that may never come.
+    desk.push(Outgoing::message("{\"event\":0}"));
+    assert_eq!(client.next().await, json!({"event": 0}));
+    for round in 1..=2 {
+        client.call(1, "open", json!({"token": "t"})).await;
+        until("it runs", || called.load(Ordering::SeqCst) == round).await;
+        desk.push(Outgoing::message("{\"event\":1}"));
+        for part in ["more", "more", "last"] {
+            let text = client.text().await;
+            let header: Value = serde_json::from_str(text.lines().next().unwrap()).unwrap();
+            assert_eq!(header, json!({"id": 1, "part": part}));
+        }
+        assert_eq!(client.next().await, json!({"event": 1}));
+    }
+    // It ends with an error as well, and with a cancellation.
+    for cancelled in [false, true] {
+        let token = if cancelled { json!("t") } else { json!(1) };
+        // In one write, or the second would wait for the first to be confirmed.
+        let mut messages = vec![json!({"id": 1, "op": "open", "input": {"token": token}})];
+        messages.extend(cancelled.then(|| json!({"id": 1, "cancel": true})));
+        for message in messages {
+            let message = Message::Text(message.to_string().into());
+            client.0.feed(message).await.unwrap();
+        }
+        within(client.0.flush()).await.unwrap();
+        let reply = whole(&mut client.0).await;
+        assert!(reply["error"].is_object(), "{cancelled}: error expected");
+        desk.push(Outgoing::message("{\"event\":2}"));
+        assert_eq!(client.next().await, json!({"event": 2}));
+    }
+    drop(client);
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn being_asked_again_means_that_the_last_message_has_left() {
+    let policy = ConnectionPolicy {
+        max_message_bytes: 16 * KIB * KIB,
+        max_buffered_bytes: 64 * KIB * KIB,
+        max_connections: 1,
+        send_timeout: ms(10_000),
+        heartbeat_timeout: ms(10_000),
+        ..ConnectionPolicy::default()
+    };
+    let server = Server::new(policy, other()).await;
+    let mut client = server.connect().await;
+    let desk = server.desks.get(0).await;
+    until("it is asked", || desk.lock().waker.is_some()).await;
+    let before = desk.lock().asked;
+    // More than the system takes from a server whose client does not read.
+    desk.push(Outgoing::message("x".repeat(15 * KIB * KIB)));
+    until("it is taken", || desk.lock().queue.is_empty()).await;
+    sleep(ms(300)).await;
+    assert_eq!(desk.lock().asked, before + 1, "it is still on its way");
+    assert_eq!(client.text().await.len(), 15 * KIB * KIB);
+    until("it is asked again", || desk.lock().asked > before + 1).await;
+    drop(client);
+    server.stop().await;
+}
+
+fn close_of(code: u16, text: &'static str) -> CloseReason {
+    CloseReason::new(code, text).unwrap()
+}
+
+#[tokio::test]
+async fn the_application_hears_once_how_each_connection_ended() {
+    struct Kept(Arc<AtomicUsize>);
+    impl Drop for Kept {
+        fn drop(&mut self) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+    type Ends = Arc<Mutex<Vec<(EndedBy, bool, Option<usize>)>>>;
+    let (ends, dropped) = (Ends::default(), Arc::<AtomicUsize>::default());
+    let (heard, kept) = (ends.clone(), dropped.clone());
+    let policy = ConnectionPolicy {
+        heartbeat_interval: ms(100),
+        heartbeat_timeout: ms(300),
+        ..ConnectionPolicy::default()
+    };
+    let server = Server::with(policy, other(), |api, socket| {
+        api.operation_socket(
+            Endpoint::new(HttpMethod::Get, "/socket", Access::Public, 101),
+            socket
+                .sign_in(SignIn::new("open", |open: Open| open.token).within(ms(200)))
+                .session(move |_| Kept(kept.clone()), |_, _, _| Ok(()))
+                .on_end(move |end| {
+                    let session = end.session::<Kept>();
+                    let entry = (
+                        end.by().clone(),
+                        end.connection().principal().is_some(),
+                        session.map(|kept| kept.0.load(Ordering::SeqCst)),
+                    );
+                    heard.lock().unwrap().push(entry);
+                    panic!("a broken listener");
+                }),
+        )
+    })
+    .await;
+    let mut expected = Vec::new();
+    for case in 0..9_usize {
+        let mut client = server.connect().await;
+        // Whoever has a session gets it, and it is still there.
+        let sessions = expected
+            .iter()
+            .filter(|it: &&(EndedBy, bool, Option<usize>)| it.1)
+            .count();
+        let known = case < 6;
+        if known {
+            client.call(1, "open", json!({"token": "t"})).await;
+            for _ in 0..3 {
+                client.text().await;
+            }
+        }
+        let desk = || async { server.desks.get(sessions).await };
+        let mut client = Some(client);
+        let open = client.as_mut().unwrap();
+        let close = |code: u16, text: &str| {
+            Some(CloseFrame {
+                code: code.into(),
+                reason: text.to_owned().into(),
+            })
+        };
+        let by = match case {
+            0 => {
+                open.0.close(close(4321, "bye")).await.unwrap();
+                EndedBy::Client(Some(close_of(4321, "bye")))
+            }
+            1 => {
+                open.0.close(None).await.unwrap();
+                EndedBy::Client(None)
+            }
+            2 => {
+                client = None;
+                EndedBy::Lost
+            }
+            3 => {
+                desk()
+                    .await
+                    .push(Outgoing::close(close_of(1012, "restart")));
+                assert_eq!(
+                    open.closed().await,
+                    Some((CloseCode::Restart, "restart".into()))
+                );
+                EndedBy::Relay(close_of(1012, "restart"))
+            }
+            4 => {
+                server.connections.end_where("gone", "", |_| true);
+                EndedBy::Server(ConnectionError::Revoked {
+                    code: "gone",
+                    detail: "",
+                })
+            }
+            // It reads nothing, and so answers no ping.
+            5 => EndedBy::Server(ConnectionError::HeartbeatTimeout),
+            6 => {
+                open.call(1, "echo", json!(1)).await;
+                EndedBy::Server(ConnectionError::Unauthorized)
+            }
+            7 => EndedBy::Server(ConnectionError::SignInTimeout),
+            _ => {
+                open.0.close(close(1001, "")).await.unwrap();
+                EndedBy::Client(Some(close_of(1001, "")))
+            }
+        };
+        expected.push((by, known, known.then_some(sessions)));
+        until("it is heard of", || ends.lock().unwrap().len() > case).await;
+        assert_eq!(*ends.lock().unwrap(), expected);
+        until("the session is gone", || {
+            dropped.load(Ordering::SeqCst) == sessions + usize::from(known)
+        })
+        .await;
+        drop(client);
+    }
+    server.stop().await;
+    assert_eq!(ends.lock().unwrap().len(), 9, "once each");
+}
+
+#[tokio::test]
+async fn a_relay_that_is_not_ready_does_not_excuse_a_client_that_confirms_nothing() {
+    let policy = ConnectionPolicy {
+        queue_capacity: 8,
+        send_timeout: ms(400),
+        heartbeat_timeout: ms(800),
+        min_bytes_per_second: 64 * KIB as u64,
+        ..ConnectionPolicy::default()
+    };
+    let (server, _) = held_up(policy, other().timeout(ms(200)), |it| {
+        it.max_in_flight(16 * KIB)
+    })
+    .await;
+    let mut client = server.connect().await;
+    let desk = server.desks.get(0).await;
+    desk.allow(Some(0));
+    for _ in 0..20 {
+        desk.push(Outgoing::message("x".repeat(4000)));
+    }
+    until("the window is full", || desk.lock().queue.len() <= 16).await;
+    // It reads nothing. Its calls stop the reading again and again, and are over
+    // before that takes too long.
+    let started = Instant::now();
+    let talking = tokio::spawn(async move {
+        for id in 0.. {
+            for input in [0, 20 * KIB] {
+                let call = json!({"id": id + input, "op": "wait", "input": "y".repeat(input)});
+                let message = Message::Text(call.to_string().into());
+                if client.0.send(message).await.is_err() {
+                    return;
+                }
+            }
+            sleep(ms(700)).await;
+        }
+    });
+    until("it is let go", || server.desks.ended() == 1).await;
+    assert!(started.elapsed() < ms(8000), "{:?}", started.elapsed());
+    within(talking).await.unwrap();
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn a_client_that_confirmed_something_has_its_time_again() {
+    let policy = ConnectionPolicy {
+        send_timeout: ms(1500),
+        ..ConnectionPolicy::default()
+    };
+    let (server, reads) = held_up(policy, other(), |it| it.max_in_flight(16 * KIB)).await;
+    let mut client = server.connect().await;
+    let desk = server.desks.get(0).await;
+    desk.allow(Some(0));
+    for _ in 0..40 {
+        desk.push(Outgoing::message("x".repeat(4000)));
+    }
+    until("the window is full", || desk.lock().queue.len() <= 36).await;
+    let large = || json!("y".repeat(20 * KIB));
+    for id in 1..=2 {
+        client.call(id, "echo", large()).await;
+    }
+    until("both are read", || reads.load(Ordering::SeqCst) == 2).await;
+    sleep(ms(1000)).await;
+    // It confirms these, and more calls that the relay is not ready for follow.
+    for _ in 0..4 {
+        assert_eq!(client.text().await.len(), 4000);
+    }
+    for id in 3..=5 {
+        client.call(id, "wait", large()).await;
+    }
+    sleep(ms(100)).await;
+    let confirmed = Instant::now();
+    desk.allow(Some(2));
+    let refused = within(async {
+        loop {
+            let text = client.text().await;
+            if text.contains("\"error\"") {
+                return serde_json::from_str::<Value>(&text).unwrap();
+            }
+        }
+    })
+    .await;
+    assert_eq!(refused["id"], 5);
+    assert_eq!(refused["error"]["code"], "connection_capacity_exceeded");
+    let took = confirmed.elapsed();
+    assert!(took > ms(1300), "{took:?}");
+    drop(client);
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn a_close_behind_calls_nobody_read_is_heard_all_the_same() {
+    type Ends = Arc<Mutex<Vec<EndedBy>>>;
+    let ends = Ends::default();
+    let heard = ends.clone();
+    let (server, reads) = held_up(ConnectionPolicy::default(), other(), |it| {
+        it.on_end(move |end| heard.lock().unwrap().push(end.by().clone()))
+    })
+    .await;
+    for (index, says) in [true, false].into_iter().enumerate() {
+        let mut client = server.connect().await;
+        let desk = server.desks.get(index).await;
+        desk.allow(Some(0));
+        reads.store(0, Ordering::SeqCst);
+        for id in 1..=2 {
+            client.call(id, "wait", json!("y".repeat(20 * KIB))).await;
+        }
+        until("both are read", || reads.load(Ordering::SeqCst) == 2).await;
+        if says {
+            // Answering this one fails, and must not hide what is behind it.
+            client.0.send(Message::Ping("p".into())).await.unwrap();
+            let close = CloseFrame {
+                code: 1001.into(),
+                reason: "".into(),
+            };
+            client.0.close(Some(close)).await.unwrap();
+        }
+        drop(client);
+        // The first may still leave, and tells that nobody is there.
+        within(async {
+            while ends.lock().unwrap().len() == index {
+                desk.push(Outgoing::message("{\"event\":1}"));
+                sleep(ms(20)).await;
+            }
+        })
+        .await;
+    }
+    let expected = [EndedBy::Client(Some(close_of(1001, ""))), EndedBy::Lost];
+    assert_eq!(*ends.lock().unwrap(), expected);
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn the_end_names_the_caller_when_its_session_could_not_be_opened() {
+    type Ends = Arc<Mutex<Vec<(EndedBy, bool, bool)>>>;
+    let ends = Ends::default();
+    let heard = ends.clone();
+    let server = Server::with(ConnectionPolicy::default(), other(), |api, socket| {
+        api.operation_socket(
+            Endpoint::new(HttpMethod::Get, "/socket", Access::Public, 101),
+            socket
+                .sign_in(SignIn::new("open", |open: Open| open.token))
+                .session(|_| -> usize { panic!("a broken opener") }, |_, _, _| Ok(()))
+                .on_end(move |end| {
+                    let known = end.connection().principal().is_some();
+                    let session = end.session::<usize>().is_some();
+                    let entry = (end.by().clone(), known, session);
+                    heard.lock().unwrap().push(entry);
+                }),
+        )
+    })
+    .await;
+    let mut client = server.connect().await;
+    client.call(1, "open", json!({"token": "t"})).await;
+    until("it is heard of", || !ends.lock().unwrap().is_empty()).await;
+    let by = EndedBy::Server(ConnectionError::Application);
+    assert_eq!(*ends.lock().unwrap(), [(by, true, false)]);
+    drop(client);
+    server.stop().await;
 }

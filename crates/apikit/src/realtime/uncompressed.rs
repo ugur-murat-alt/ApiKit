@@ -40,6 +40,15 @@ pub(crate) mod deflate {
             match self.0 {}
         }
 
+        #[cfg(feature = "operations")]
+        pub(crate) fn pause(&mut self) {
+            match self.0 {}
+        }
+
+        pub(crate) fn resume(&mut self, _: Duration) {
+            match self.0 {}
+        }
+
         pub(crate) fn arrived(&self) -> usize {
             match self.0 {}
         }

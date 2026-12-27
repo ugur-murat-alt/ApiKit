@@ -30,6 +30,7 @@ const DEFAULT_WITHIN: Duration = Duration::from_secs(5);
 const MAX_WITHIN: Duration = Duration::from_secs(60);
 
 type Credential = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+type Silent = Arc<dyn Fn(ConnectionError) -> bool + Send + Sync>;
 
 /// The call that says who is calling, for clients that cannot send headers with
 /// the handshake, such as a browser's `WebSocket`.
@@ -89,6 +90,7 @@ pub struct SignIn {
     waiting: Option<usize>,
     places: Arc<Semaphore>,
     pub(crate) or_headers: bool,
+    silent: Option<Silent>,
 }
 
 impl SignIn {
@@ -107,6 +109,7 @@ impl SignIn {
             waiting: None,
             places: Arc::new(Semaphore::new(0)),
             or_headers: false,
+            silent: None,
         }
     }
 
@@ -118,9 +121,49 @@ impl SignIn {
     /// second chance. Such a caller is known at once and may call anything. The
     /// operation then is an ordinary one that may be called or not: the
     /// credential in its input is not looked at, `Call::principal` is the caller.
+    /// Until it is answered a [`Relay`](super::Relay) sends nothing new, as after
+    /// a first message; a long answer that has begun goes on.
     pub fn or_headers(mut self) -> Self {
         self.or_headers = true;
         self
+    }
+
+    /// Close without an error message when `silent` says so; the close code then
+    /// tells everything. For clients that take every error at sign-in for a wrong
+    /// credential and would ask their user for another one, although this server
+    /// was only busy:
+    ///
+    /// ```
+    /// # use apikit_rs::{operations::SignIn, realtime::ConnectionError};
+    /// # fn quiet(sign_in: SignIn) -> SignIn {
+    /// sign_in.silent_when(|error| {
+    ///     matches!(
+    ///         error,
+    ///         ConnectionError::Capacity | ConnectionError::Refused { retry_after: Some(_), .. }
+    ///     )
+    /// })
+    /// # }
+    /// ```
+    ///
+    /// It gets what a `close_rule` gets, also when the operation itself failed:
+    /// `Capacity` for a status of 429, 503 or 504, `Application` for any other
+    /// server error and `Unauthorized` for the rest. `Operations::observe` sees
+    /// the attempt either way.
+    pub fn silent_when(
+        mut self,
+        silent: impl Fn(ConnectionError) -> bool + Send + Sync + 'static,
+    ) -> Self {
+        self.silent = Some(Arc::new(silent));
+        self
+    }
+
+    pub(super) fn is_silent(&self, error: ConnectionError) -> bool {
+        self.silent.as_ref().is_some_and(|silent| {
+            catch_unwind(AssertUnwindSafe(|| silent(error))).unwrap_or_else(|_| {
+                tracing::error!("operation_sign_in_silent_panicked");
+                false
+            })
+        })
     }
 
     /// How long a new connection may take until its credential is verified, 5
@@ -191,21 +234,11 @@ impl SignIn {
                 Ok(admission) => return Ok((admission, first)),
                 Err((close, error)) => (close, Refusal::new(&first.text, shared, error)),
             },
-            Err(refusal) => {
-                let close = match (refusal.error.refusal(), refusal.error.status()) {
-                    (Some(reason), _) => reason.into(),
-                    // The credential may be good: the client should try again later.
-                    (_, StatusCode::SERVICE_UNAVAILABLE | StatusCode::GATEWAY_TIMEOUT) => {
-                        ConnectionError::Capacity
-                    }
-                    (_, status) if status.is_server_error() => ConnectionError::Application,
-                    _ => ConnectionError::Unauthorized,
-                };
-                (close, refusal)
-            }
+            Err(refusal) => (reason_of(&refusal.error), refusal),
         };
         drop(ticket);
-        if let Some(written) = refusal.write(shared, &self.operation) {
+        let written = refusal.write(shared, &self.operation);
+        if let Some(written) = written.filter(|_| !self.is_silent(close)) {
             if let Some(metrics) = &admission.metrics {
                 metrics.sent.start().finish(OperationOutcome::Success);
             }
@@ -263,6 +296,21 @@ impl SignIn {
             Ok(principal)
         });
         work.await.map_err(refused)
+    }
+}
+
+/// Why a connection ends whose sign-in failed with this.
+pub(super) fn reason_of(error: &ApiError) -> ConnectionError {
+    if let Some(reason) = error.refusal() {
+        return reason.into();
+    }
+    match error.status() {
+        // The credential may be good: the client should try again later.
+        StatusCode::TOO_MANY_REQUESTS
+        | StatusCode::SERVICE_UNAVAILABLE
+        | StatusCode::GATEWAY_TIMEOUT => ConnectionError::Capacity,
+        status if status.is_server_error() => ConnectionError::Application,
+        _ => ConnectionError::Unauthorized,
     }
 }
 

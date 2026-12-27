@@ -21,6 +21,7 @@ use std::{
     task::{ready, Context, Poll},
     time::Duration,
 };
+use tokio::time::Sleep;
 
 const NAME: &str = "permessage-deflate";
 /// A server may ask for both whether or not they were offered.
@@ -91,6 +92,14 @@ const STEP_BYTES: usize = 4 * 1024;
 
 type Wait = Pin<Box<dyn Future<Output = Result<Charge, ConnectionError>> + Send>>;
 
+fn wait_for(length: usize, memory: &Arc<Memory>) -> Wait {
+    let mut charge = memory.receive();
+    Box::pin(async move {
+        charge.wait_shared(length).await?;
+        Ok(charge)
+    })
+}
+
 /// A compressed message that has arrived and is being read.
 ///
 /// A longer one is read twice. The first time only its length is found out, so
@@ -117,7 +126,8 @@ pub(crate) struct Inflating {
 
 enum Stage {
     Measuring,
-    Waiting(Wait),
+    /// For memory of so many bytes, until the time is over.
+    Waiting(usize, Wait, Pin<Box<Sleep>>),
     Keeping(Option<Charge>),
 }
 
@@ -147,7 +157,25 @@ impl Inflating {
     }
 
     pub(crate) fn is_waiting(&self) -> bool {
-        matches!(self.stage, Stage::Waiting(_))
+        matches!(self.stage, Stage::Waiting(..))
+    }
+
+    /// It is not asked for until [`Inflating::resume`]. Its place in the queue for
+    /// memory goes to others, who would wait for it as long.
+    #[cfg(feature = "operations")]
+    pub(crate) fn pause(&mut self) {
+        if let Stage::Waiting(_, waiting, _) = &mut self.stage {
+            *waiting = Box::pin(std::future::pending());
+        }
+    }
+
+    /// After so long, which does not count.
+    pub(crate) fn resume(&mut self, pause: Duration) {
+        if let Stage::Waiting(length, waiting, until) = &mut self.stage {
+            *waiting = wait_for(*length, &self.memory);
+            let deadline = until.deadline() + pause;
+            until.as_mut().reset(deadline);
+        }
     }
 
     /// How many bytes arrived for it.
@@ -161,8 +189,12 @@ impl Inflating {
         turn: &mut Turn,
     ) -> Poll<Result<Received, ConnectionError>> {
         loop {
-            if let Stage::Waiting(waiting) = &mut self.stage {
-                let charge = ready!(waiting.as_mut().poll(cx))?;
+            if let Stage::Waiting(_, waiting, until) = &mut self.stage {
+                let Poll::Ready(charge) = waiting.as_mut().poll(cx) else {
+                    ready!(until.as_mut().poll(cx));
+                    return Poll::Ready(Err(ConnectionError::Capacity));
+                };
+                let charge = charge?;
                 if let Some(received) = self.keep(Some(charge)) {
                     return Poll::Ready(received);
                 }
@@ -203,13 +235,8 @@ impl Inflating {
         if charge.take_shared(length).is_ok() {
             return self.keep(Some(charge));
         }
-        let patience = self.patience;
-        self.stage = Stage::Waiting(Box::pin(async move {
-            tokio::time::timeout(patience, charge.wait_shared(length))
-                .await
-                .map_err(|_| ConnectionError::Capacity)??;
-            Ok(charge)
-        }));
+        let until = Box::pin(tokio::time::sleep(self.patience));
+        self.stage = Stage::Waiting(length, wait_for(length, &self.memory), until);
         None
     }
 

@@ -1,6 +1,6 @@
 //! What members of a chat may expect, over real WebSockets.
 use apikit::{core::CancellationToken, TrustedProxies};
-use apikit_chat::{application, MAX_WRONG_KEYS, MEMBERS};
+use apikit_chat::{application, MAX_STORING, MAX_WRONG_KEYS, MEMBERS};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use std::{net::SocketAddr, time::Duration};
@@ -470,5 +470,62 @@ async fn long_words_are_compressed_for_the_members_who_can_read_them() {
         assert!(bytes.is_none_or(|bytes| bytes * 10 < long.len()));
     }
     drop((ada, bob));
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn a_member_who_sends_documents_too_fast_has_to_wait() {
+    let server = Server::start().await;
+    let (mut ada, mut bob) = (server.member("ada").await, server.member("bob").await);
+    for member in [&mut ada, &mut bob] {
+        member.ask("garden/join", json!(null)).await;
+    }
+    let text = "x".repeat(40_000);
+    let started = std::time::Instant::now();
+    for id in 1..=8 {
+        ada.call(id, "garden/store", json!({"text": text})).await;
+    }
+    // Others are not held up by it.
+    assert_eq!(bob.ask("rooms.list", json!(null)).await, json!(["garden"]));
+    let mut numbers = Vec::new();
+    for _ in 1..=8 {
+        numbers.push(ada.next().await["result"]["number"].as_u64().unwrap());
+    }
+    numbers.sort_unstable();
+    assert_eq!(numbers, (1..=8).collect::<Vec<_>>());
+    // At most so many at once, 50 ms each.
+    let rounds = (8 / MAX_STORING) as u32;
+    assert!(started.elapsed() >= Duration::from_millis(50) * rounds);
+    // The page may name its calls as it likes, within reason.
+    let id = "garden/".repeat(30);
+    let call = json!({"id": id, "op": "garden/join"}).to_string();
+    within(ada.0.send(Message::Text(call.into())))
+        .await
+        .unwrap();
+    assert_eq!(ada.next().await["id"], id);
+    drop((ada, bob));
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn a_room_hears_whether_a_member_left_or_was_cut_off() {
+    let server = Server::start().await;
+    let mut ada = server.member("ada").await;
+    ada.ask("garden/join", json!(null)).await;
+    for cut_off in [true, false] {
+        let mut bob = server.member("bob").await;
+        bob.ask("garden/join", json!(null)).await;
+        if !cut_off {
+            within(bob.0.close(None)).await.unwrap();
+        }
+        drop(bob);
+        assert_eq!(
+            ada.next().await,
+            json!({"room": "garden", "gone": "bob", "back_soon": cut_off})
+        );
+    }
+    // A restart has a code of its own, so that pages come back at once.
+    server.stop.cancel();
+    assert_eq!(ada.closed().await, (1012, "restarting".into()));
     server.stop().await;
 }

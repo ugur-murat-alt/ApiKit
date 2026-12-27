@@ -147,6 +147,7 @@ cancels the producer. Cooperative workers finish before managed resources stop.
 | heartbeat_interval | 15 seconds | Native WS ping / SSE comment |
 | heartbeat_timeout | 10 seconds | Outstanding WS ping acknowledgement |
 | send_timeout | 5 seconds | Queue/native-write/slow-consumer wait; wait for shared memory |
+| min_bytes_per_second | 16,384 | The slowest average pace of a WebSocket peer that is kept, at least 1,024 |
 | queue_capacity | 32 | Messages per bounded queue |
 | max_message_bytes | 65,536 | Encoded/native message limit |
 | max_buffered_bytes | 4 MiB | Both directions' queued bytes and retained binary payloads, without the message being received |
@@ -160,8 +161,8 @@ per tenant, `OriginRule::new(|origin, headers| ..)` decides. Compare whole
 origins, never a beginning or an end.
 
 `CloseRule::new(|error| ..)` gets the `ConnectionError` that ended the connection
-and may answer `CloseReason::new(code, text)` with 1000 or a code from 3000 to
-4999. `None` keeps the usual one: 1001 when the server shuts down, 1008 for a
+and may answer `CloseReason::new(code, text)` with a standard code a server may send
+(1000 to 1003, 1007 to 1009, 1011 to 1013) or one from 3000 to 4999. `None` keeps the usual one: 1001 when the server shuts down, 1008 for a
 caller or a limit in time, 1013 for a peer that is too slow or a full server,
 1007, 1009 and 1011 for bad messages, large ones and failures. Useful errors to
 rename are `Unauthorized`, `Refused { code, retry_after }`, `SignInTimeout`,
@@ -172,13 +173,23 @@ client is sending and behind everything it is still to receive, so:
 
 - Every message that arrives proves the client alive and gives the answer another
   `heartbeat_timeout`.
-- An answer behind unconfirmed messages also has the time those need at 16 KiB per
-  second, for at most 512 KiB (32 seconds).
+- An answer behind unconfirmed messages also has the time those need at
+  `min_bytes_per_second`, for at most 512 KiB (32 seconds at 16 KiB per second), or
+  what `OperationSocket::max_in_flight` allows.
 - While the server itself does not read, no time is counted.
 
 A client that is gone sends nothing. It is closed after `heartbeat_timeout` and
 that extra time, or after `send_timeout` once nothing more can be written to it,
-whichever is first.
+whichever is first. One write holds up to 33 KiB on an operation socket and 17 KiB
+on others. At a pace at which that takes longer than `send_timeout`, it is that time
+instead: 33 seconds at 1 KiB per second.
+
+For clients on very slow lines lower `min_bytes_per_second`; for those that answer
+late, such as a page in the background, raise `heartbeat_timeout`. Both are paid for
+with the time a lost client is kept: `heartbeat_timeout` and what is on its way
+divided by the pace. With a window of 64 KiB, 30 seconds and 4 KiB per second that is
+46 seconds. It is one pace for both directions, so raising it to find lost clients
+sooner also ends slow uploads.
 
 Zero/excessive bounds and malformed allowlists fail before resource startup.
 The queue capacity and the largest message are independent: 64 calls and
@@ -212,7 +223,7 @@ two limits:
   meanwhile. A message in fragments is charged for the buffer that joins it.
 - A message that finds the shared memory in use waits up to `send_timeout`. Then
   the connection ends with status 1013 (try again later).
-- A large message has to arrive, and has to be taken, at 16 KiB per second on
+- A large message has to arrive, and has to be taken, at `min_bytes_per_second` on
   average after a grace of `send_timeout`. Otherwise a client could hold memory
   for a message it never finishes.
 - Small messages need nothing from the shared memory and go on while it is full.

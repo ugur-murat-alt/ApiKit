@@ -59,6 +59,37 @@ connection only.
 Long answers leave in parts, so replies of registered operations pass between
 them; the relay's next message waits for the last part.
 
+## Decision: a relay may not be ready
+
+Added 2026-12-27. `call` cannot say "not now". A gateway in front of a slower server
+had to keep every call it was given, outside of all limits. `Relay::poll_ready` is
+asked before each call; until it is `Ready` the call waits with the connection.
+
+- *The next call is held, not the reading.* Stopping to read at once would also stop
+  pongs, and the cancellation of the very call the relay is busy with. So small
+  messages are read on until 16 KiB wait behind the first call. With large ones that
+  is one more message. After it nothing is read, and TCP slows the client down.
+- What waits has passed every check, holds its place in the limits, is charged like
+  any received message and has its deadline from its arrival. Cancelled, late or
+  overtaken by the end of the connection, it is answered here and the relay never
+  hears of it.
+- `Ready` is followed by the call at once. A relay may therefore reserve a place in a
+  channel in `poll_ready`.
+- *The window can be full while nothing is read.* The confirmation may then be behind
+  the unread call, and the relay may wait for its own messages to leave. After
+  `send_timeout` reading goes on and new calls of the relay are refused with
+  `connection_capacity_exceeded` until the confirmation is found. Those
+  `send_timeout` are given once until the client confirms more. Otherwise calls that
+  run into their deadline just before would keep a client that confirms nothing.
+- While nobody reads, no time is counted against the client, neither for a pong nor
+  for a message that has half arrived or waits for memory. Such a message leaves the
+  queue for memory until reading goes on: in it, it would hold up other connections
+  for as long as the relay is busy.
+
+Holding back large frames in the native reader was considered and rejected: one TCP
+read can bring a small call and the header of a large one, so the large one is let in
+before the first is known.
+
 ## Decision: a window confirmed by pings
 
 `TCP_NOTSENT_LOWAT` bounds what this machine holds. A proxy, a tunnel or a mobile
@@ -70,8 +101,9 @@ feeds or the relay, and each does what it does for a slow client.
 - Every WebSocket client answers pings by itself; no message format changes.
 - Errors of refused calls pass, because reading stops at 16 of them and the
   confirmations could not be read.
-- With data on its way, a pong may take as long as that data needs at 16 KiB per
-  second. Otherwise a slow client would fail the heartbeat for being slow.
+- With data on its way, a pong may take as long as that data needs at
+  `ConnectionPolicy::min_bytes_per_second`, 16 KiB unless set. Otherwise a slow
+  client would fail the heartbeat for being slow.
 - A message that is arriving and waits for memory passes a full window as well:
   finished replies may hold that memory, and the confirmations are behind it.
 - It is off unless asked for: one client gets at most a window per round trip.
@@ -90,12 +122,17 @@ them. A proxy that answers pings itself makes the window useless.
   a registered operation leaves it: its replies can overtake the relay's events.
   Move names whose replies must follow events last.
 - Refusals, deadline errors and errors for lost answers are not part of the order.
-- The application's queue is not part of `RealtimeCapacity`.
+- The application's queue is not part of `RealtimeCapacity`. `poll_next` being asked
+  again says that the last message was handed to the socket completely or discarded,
+  so a relay can count for itself. Bytes in the system's buffers are not known; a
+  window bounds them.
+- A long answer that has begun goes on while a known caller signs in again. Everything
+  else of the relay waits for that reply.
 - During a shutdown `Pending` from a relay means that nothing is left. One that
   answers `Pending` and wakes itself with messages still queued loses them. The
   channels of Tokio do this to share a thread fairly; they are exempted here.
-- What a client sends while its pong is behind it earns the time it takes at 16 KiB
-  per second, and never more than has passed. One that sends less than that and
+- What a client sends while its pong is behind it earns the time it takes at the
+  slowest accepted pace, and never more than has passed. One that sends less than that and
   confirms nothing is closed.
 - Relayed names appear neither in the contract nor in generated clients.
 - `Call::finish` works for a relayed call until it is answered. A job that has to

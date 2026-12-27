@@ -287,6 +287,23 @@ async fn a_message_waits_once_for_all_the_memory_it_becomes() {
     assert_eq!(server.used(), 0);
 }
 
+#[cfg(feature = "operations")]
+#[tokio::test(start_paused = true)]
+async fn a_compressed_message_does_not_wait_while_nobody_reads() {
+    let server = server(600_000);
+    let (mut wire, peer) = server.wire_with(400_000, packer());
+    let content = "x".repeat(300_000);
+    let writing = sending(peer, vec![compressed(&content)]);
+    let others = server
+        .memory
+        .try_reserve(super::super::super::Own::Ordinary, 590_000)
+        .ok()
+        .unwrap();
+    pauses_while_it_waits(&server, &mut wire, others, &content).await;
+    drop((wire, writing.await));
+    assert_eq!(server.used(), 0);
+}
+
 #[tokio::test]
 async fn nothing_is_read_from_messages_nobody_wants() {
     let server = server(600_000);

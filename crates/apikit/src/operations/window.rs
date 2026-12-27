@@ -5,12 +5,13 @@
 //! The only word that comes back from the other end of all that is the answer to
 //! a WebSocket ping. So pings are sent between the messages, and the answer to
 //! one confirms all that was sent before it.
-use crate::realtime::wire::pace_deadline;
+use crate::realtime::wire::Pace;
 use std::{collections::VecDeque, time::Duration};
 use tokio::time::Instant;
 
 pub(super) struct Window {
     limit: u64,
+    pace: Pace,
     sent: u64,
     confirmed: u64,
     /// The numbers of the pings on their way, each with what was sent before it.
@@ -20,9 +21,10 @@ pub(super) struct Window {
 }
 
 impl Window {
-    pub(super) fn new(limit: usize) -> Self {
+    pub(super) fn new(limit: usize, pace: Pace) -> Self {
         Self {
             limit: limit as u64,
+            pace,
             sent: 0,
             confirmed: 0,
             marks: VecDeque::new(),
@@ -43,6 +45,10 @@ impl Window {
     /// What the client has not confirmed.
     pub(super) fn ahead(&self) -> u64 {
         self.sent - self.confirmed
+    }
+
+    pub(super) fn confirmed(&self) -> u64 {
+        self.confirmed
     }
 
     pub(super) fn is_full(&self) -> bool {
@@ -81,7 +87,8 @@ impl Window {
     /// time that takes at the slowest accepted pace and no more, or a client that
     /// always has a word to say need never confirm anything.
     pub(super) fn received(&mut self, bytes: usize, now: Instant) {
-        self.moved = pace_deadline(self.moved, bytes as u64, Duration::ZERO).min(now);
+        let earned = self.pace.deadline(self.moved, bytes as u64, Duration::ZERO);
+        self.moved = earned.min(now);
     }
 
     /// When the next confirmation has to be here, for a client that takes data
@@ -90,7 +97,7 @@ impl Window {
     pub(super) fn deadline(&self, patience: Duration) -> Option<Instant> {
         let (_, sent) = self.marks.front()?;
         let ahead = sent - self.confirmed;
-        (ahead > 0).then(|| pace_deadline(self.moved, ahead, patience))
+        (ahead > 0).then(|| self.pace.deadline(self.moved, ahead, patience))
     }
 }
 
@@ -98,9 +105,11 @@ impl Window {
 mod tests {
     use super::*;
 
+    const PACE: Pace = Pace(16 * 1024);
+
     #[tokio::test(start_paused = true)]
     async fn one_answer_confirms_all_before_it() {
-        let mut window = Window::new(400);
+        let mut window = Window::new(400, PACE);
         assert!(!window.wants_ping() && window.deadline(Duration::ZERO).is_none());
         window.sent(99);
         assert!(!window.wants_ping());
@@ -128,7 +137,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn what_a_client_sends_earns_its_time_and_no_credit() {
-        let mut window = Window::new(64 * 1024);
+        let mut window = Window::new(64 * 1024, PACE);
         window.sent(16 * 1024);
         window.pinged(1);
         let patience = Duration::from_secs(10);
@@ -146,7 +155,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_larger_step_has_more_time() {
-        let mut window = Window::new(64 * 1024);
+        let mut window = Window::new(64 * 1024, PACE);
         let begin = Instant::now();
         window.sent(32 * 1024);
         window.pinged(1);
@@ -154,6 +163,12 @@ mod tests {
         assert_eq!(
             window.deadline(patience),
             Some(begin + Duration::from_secs(12))
+        );
+        // And at half the pace twice as much of it.
+        window.pace = Pace(8 * 1024);
+        assert_eq!(
+            window.deadline(patience),
+            Some(begin + Duration::from_secs(14))
         );
     }
 }

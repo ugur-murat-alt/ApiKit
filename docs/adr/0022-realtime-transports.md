@@ -117,7 +117,7 @@ order. The application's total stays exact.
   A message in fragments may hold a part and wait for more; the send timeout ends
   that. The whole length is not known before the last fragment, and reserving the
   largest possible one would bring the old problem back.
-- A minimum pace of 16 KiB per second bounds how long an unfinished message can
+- A minimum pace (`min_bytes_per_second`, 16 KiB unless set) bounds how long an unfinished message can
   hold memory.
 - The refusal names its limit in the log and in a metric, not to the client.
 

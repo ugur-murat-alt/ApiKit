@@ -15,8 +15,8 @@ use apikit::{
     axum::http::HeaderMap,
     core::{ClientAddress, OperationContext},
     operations::{
-        Call, EncodedText, Operation, OperationSocket, Operations, Outgoing, Relay, RelayStart,
-        RelayedCall, SignIn,
+        Call, EncodedText, EndedBy, Operation, OperationSocket, Operations, Outgoing, Relay,
+        RelayStart, RelayedCall, SignIn, SocketEnd,
     },
     prelude::*,
     realtime::{CloseReason, CloseRule, Compression, ConnectionError, ConnectionPolicy},
@@ -28,8 +28,11 @@ use futures_util::task::AtomicWaker;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
-    collections::{BTreeMap, HashMap, VecDeque},
-    sync::{Arc, Mutex, MutexGuard, Weak},
+    collections::{BTreeMap, BTreeSet, HashMap, VecDeque},
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc, Mutex, MutexGuard, Weak,
+    },
     task::{Context, Poll},
     time::{Duration, Instant},
 };
@@ -39,6 +42,8 @@ pub const MEMBERS: [(&str, &str); 2] = [("ada", "CHAT_KEY_ADA"), ("bob", "CHAT_K
 
 /// Spoken words that may wait for one member.
 const MAX_BEHIND: usize = 200;
+/// Documents of one member that are being stored at the same time.
+pub const MAX_STORING: usize = 2;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|error| error.into_inner())
@@ -47,6 +52,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 #[derive(Default)]
 struct Room {
     said: Vec<String>,
+    /// The lengths of the documents kept here.
+    documents: Vec<usize>,
     members: Vec<Weak<Seat>>,
 }
 
@@ -93,11 +100,14 @@ enum Waiting {
     Answer(Outgoing),
 }
 
-/// The queue of one connection.
+/// The queue of one connection. The session keeps it until the very end.
 #[derive(Default)]
 struct Seat {
     queue: Mutex<VecDeque<Waiting>>,
     waker: AtomicWaker,
+    rooms: Mutex<BTreeSet<String>>,
+    /// Documents of this member that are not stored yet.
+    storing: AtomicUsize,
 }
 
 impl Seat {
@@ -140,16 +150,17 @@ impl Member {
         Self {
             name: caller.map_or_else(String::new, |it| it.subject().as_str().to_owned()),
             rooms: rooms.clone(),
-            seat: Arc::default(),
+            seat: start.session::<Arc<Seat>>().cloned().unwrap_or_default(),
         }
     }
 
-    fn join(&self, room: &str) -> ApiResult<usize> {
+    fn join(&self, name: &str) -> ApiResult<usize> {
         let mut rooms = lock(&self.rooms.0);
-        let room = rooms.entry(room.to_owned()).or_default();
+        let room = rooms.entry(name.to_owned()).or_default();
         let seat = Arc::downgrade(&self.seat);
         if !room.members.iter().any(|known| known.ptr_eq(&seat)) {
             room.members.push(seat);
+            lock(&self.seat.rooms).insert(name.to_owned());
         }
         Ok(room.said.len())
     }
@@ -188,6 +199,72 @@ impl Member {
     }
 }
 
+/// One of the documents that are being stored.
+struct Storing(Arc<Seat>);
+
+impl Storing {
+    fn begin(seat: &Arc<Seat>) -> Self {
+        seat.storing.fetch_add(1, Ordering::AcqRel);
+        Self(seat.clone())
+    }
+}
+
+impl Drop for Storing {
+    fn drop(&mut self) {
+        self.0.storing.fetch_sub(1, Ordering::AcqRel);
+        self.0.waker.wake();
+    }
+}
+
+impl Member {
+    /// Keep a document for the room. The store is slow, so this ends later.
+    fn store(&self, name: &str, call: RelayedCall, input: &str) {
+        let words: Words = match serde_json::from_str(input) {
+            Ok(words) => words,
+            Err(_) => {
+                let error = ApiError::invalid("store what?");
+                return self.seat.answer(call.answer::<()>(Err(error)));
+            }
+        };
+        let (rooms, name) = (self.rooms.clone(), name.to_owned());
+        let storing = Storing::begin(&self.seat);
+        let tasks = call.call().state().tasks().clone();
+        let job = move |_stop| async move {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            let number = match lock(&rooms.0).get_mut(&name) {
+                Some(room) => {
+                    room.documents.push(words.text.len());
+                    Ok(Said {
+                        number: room.documents.len(),
+                    })
+                }
+                None => Err(unknown_room()),
+            };
+            storing.0.answer(call.answer(number));
+            Ok(())
+        };
+        let _ = tasks.spawn_admitted("chat.store", job);
+    }
+}
+
+/// Tell the rooms of a member that this connection is over. Whoever closed the
+/// page has left; whoever was cut off will probably be back in a moment.
+fn gone(rooms: &Rooms, end: &SocketEnd<'_>) {
+    let (Some(seat), Some(member)) = (end.session::<Arc<Seat>>(), end.connection().principal())
+    else {
+        return;
+    };
+    let member = member.subject().as_str();
+    let back_soon = *end.by() == EndedBy::Lost;
+    let mut rooms = lock(&rooms.0);
+    for name in lock(&seat.rooms).iter() {
+        if let Some(room) = rooms.get_mut(name) {
+            let message = json!({"room": name, "gone": member, "back_soon": back_soon});
+            Rooms::tell(room, &Item::Said(message.to_string().into()));
+        }
+    }
+}
+
 fn unknown_room() -> ApiError {
     ApiError::new(StatusCode::NOT_FOUND, "unknown_room", "no such room")
 }
@@ -200,6 +277,7 @@ impl Relay for Member {
             Some((room, "say")) => call.answer(self.say(room, input)),
             Some((room, "typing")) => call.answer(self.typing(room)),
             Some((room, "close")) => return self.close(room, call),
+            Some((room, "store")) => return self.store(room, call, input),
             _ => call.answer::<()>(Err(ApiError::new(
                 StatusCode::NOT_FOUND,
                 "unknown_action",
@@ -207,6 +285,17 @@ impl Relay for Member {
             ))),
         };
         self.seat.answer(answer);
+    }
+
+    /// Whoever sends documents faster than they are stored has to wait. Without
+    /// this they would all be in this program's memory.
+    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<()> {
+        self.seat.waker.register(cx.waker());
+        if self.seat.storing.load(Ordering::Acquire) < MAX_STORING {
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        }
     }
 
     fn poll_next(&mut self, cx: &mut Context<'_>) -> Poll<Outgoing> {
@@ -434,12 +523,15 @@ async fn disconnect(call: Call, which: Which) -> ApiResult<()> {
 /// `proxies` are those in front of this server, if any.
 pub fn application(proxies: TrustedProxies) -> Api {
     let rooms = Rooms::default();
-    let (known, hooked) = (rooms.clone(), rooms.clone());
+    let (known, hooked, left) = (rooms.clone(), rooms.clone(), rooms.clone());
     let policy = ConnectionPolicy {
         // The web page and the desktop application.
         allowed_origins: vec!["https://chat.example".into(), "app://chat".into()],
         // A conversation has no end of its own.
         max_lifetime: None,
+        // Members on the train, at the edge of a network.
+        min_bytes_per_second: 4 * 1024,
+        heartbeat_timeout: Duration::from_secs(30),
         close_rule: Some(CloseRule::new(|error| match error {
             ConnectionError::Unauthorized | ConnectionError::SignInTimeout => {
                 CloseReason::new(4001, "sign in again")
@@ -447,6 +539,8 @@ pub fn application(proxies: TrustedProxies) -> Api {
             // The key may be right: the application should wait, not ask for it.
             ConnectionError::Refused { .. } => CloseReason::new(4029, "too many attempts"),
             ConnectionError::Revoked { .. } => CloseReason::new(4003, "disconnected"),
+            // The standard code for it: come back in a moment.
+            ConnectionError::Cancelled => CloseReason::new(1012, "restarting"),
             _ => None,
         })),
         ..ConnectionPolicy::default()
@@ -493,7 +587,17 @@ pub fn application(proxies: TrustedProxies) -> Api {
             Endpoint::new(HttpMethod::Get, "/chat", Access::Public, 101),
             OperationSocket::new(policy)
                 // Programs send the key with the handshake, browsers right after.
-                .sign_in(SignIn::new("session.open", |input: Key| input.key).or_headers())
+                .sign_in(
+                    SignIn::new("session.open", |input: Key| input.key)
+                        .or_headers()
+                        // The page takes every error for a wrong key and forgets
+                        // it. A busy server only closes, and it tries again.
+                        .silent_when(|error| error == ConnectionError::Capacity),
+                )
+                .session(|_| Arc::<Seat>::default(), |_, _, _| Ok(()))
+                .on_end(move |end| gone(&left, end))
+                // The page names its calls after the room, which may be long.
+                .max_id_bytes(256)
                 // On a slow line a short answer waits for no more than this.
                 .max_in_flight(64 * 1024)
                 .compression(Compression::default())

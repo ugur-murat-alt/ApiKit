@@ -11,11 +11,13 @@ use apikit_rs::{
     },
     core::{metrics::OperationOutcome, CancellationToken, OperationContext},
     operations::{
-        Call, Envelope, Frame, FrameError, Incoming, JsonEnvelope, Operation, OperationInfo,
-        OperationSocket, Operations, RawJson, Reply, SignIn,
+        Call, EndedBy, Envelope, Frame, FrameError, Incoming, JsonEnvelope, Operation,
+        OperationInfo, OperationSocket, Operations, RawJson, Reply, SignIn,
     },
     prelude::*,
-    realtime::{CloseReason, CloseRule, ConnectionError, ConnectionPolicy, OriginRule},
+    realtime::{
+        CloseReason, CloseRule, ConnectionError, ConnectionPolicy, OriginRule, RealtimeCapacity,
+    },
     AppError, LifecycleConfig,
 };
 use futures_util::{SinkExt, StreamExt};
@@ -1169,6 +1171,9 @@ struct Open {
     takes: u64,
     #[serde(default)]
     fails: bool,
+    /// What it fails with.
+    #[serde(default)]
+    status: u16,
 }
 
 /// Counts verifications and takes its time.
@@ -1712,6 +1717,232 @@ async fn a_caller_learns_why_and_for_how_long_it_is_turned_away() {
         }
         running.shutdown().await.unwrap();
     }
+}
+
+/// Lets nobody in who comes at a bad time.
+struct Busy;
+
+#[async_trait::async_trait]
+impl Authenticator for Busy {
+    fn security_scheme(&self) -> SecurityScheme {
+        Header.security_scheme()
+    }
+    async fn authenticate(
+        &self,
+        headers: &HeaderMap,
+        context: &OperationContext,
+    ) -> Result<PrincipalContext, AuthenticationError> {
+        match headers["x-user"].to_str() {
+            Ok("outage") => Err(AuthenticationError::Unavailable),
+            _ => guard(headers),
+        }?;
+        Header.authenticate(headers, context).await
+    }
+}
+
+#[tokio::test]
+async fn a_busy_server_can_close_without_a_word() {
+    let later = Some((CloseCode::Again, "realtime_capacity"));
+    let hasty = ConnectionError::Refused {
+        code: "too_many_attempts",
+        retry_after: Some(ms(1500)),
+    };
+    for quiet in [false, true] {
+        let (ends, log) = (Arc::<Mutex<Vec<EndedBy>>>::default(), Arc::default());
+        let (heard, seen) = (ends.clone(), Arc::<Mutex<Vec<bool>>>::clone(&log));
+        let mut sign_in = SignIn::new("open", |open: Open| open.user);
+        if quiet {
+            sign_in = sign_in.silent_when(|error| {
+                assert!(error != ConnectionError::Application, "a broken rule");
+                matches!(
+                    error,
+                    ConnectionError::Capacity
+                        | ConnectionError::Refused {
+                            retry_after: Some(_),
+                            ..
+                        }
+                )
+            });
+        }
+        let api = Api::new("busy")
+            .authenticator(Busy)
+            .operations(
+                Operations::new()
+                    .add(
+                        Operation::new("open", Access::Authenticated).concurrency(1),
+                        |_: Call, open: Open| async move {
+                            sleep(ms(open.takes)).await;
+                            match StatusCode::from_u16(open.status) {
+                                Ok(status) => Err(ApiError::new(status, "own", "Own reason.")),
+                                Err(_) => Ok("in"),
+                            }
+                        },
+                    )
+                    .observe(move |event| seen.lock().unwrap().push(event.error().is_some())),
+            )
+            .operation_socket(
+                endpoint(Access::Public),
+                socket()
+                    .sign_in(sign_in)
+                    .on_end(move |end| heard.lock().unwrap().push(end.by().clone())),
+            );
+        let server = Server::start(api).await;
+        let cases = [
+            ("outage", 0, 503, later, ConnectionError::Capacity),
+            (
+                "hasty",
+                0,
+                429,
+                Some((CloseCode::Again, "too_many_attempts")),
+                hasty,
+            ),
+            // What the operation itself says counts as well.
+            ("ada", 503, 503, later, ConnectionError::Capacity),
+            ("ada", 429, 429, later, ConnectionError::Capacity),
+            (
+                "ada",
+                500,
+                500,
+                Some((CloseCode::Error, "realtime_application")),
+                ConnectionError::Application,
+            ),
+            (
+                "ada",
+                403,
+                403,
+                Some((CloseCode::Policy, "realtime_unauthorized")),
+                ConnectionError::Unauthorized,
+            ),
+            (
+                "stranger",
+                0,
+                401,
+                Some((CloseCode::Policy, "realtime_unauthorized")),
+                ConnectionError::Unauthorized,
+            ),
+        ];
+        for (index, (user, answers, status, close, reason)) in cases.into_iter().enumerate() {
+            let mut client = server.connect().await;
+            client
+                .call(1, "open", json!({"user": user, "status": answers}))
+                .await;
+            // Nothing sent behind it is answered either.
+            client.call(2, "open", json!({"user": user})).await;
+            let told = !quiet || !matches!(status, 429 | 503);
+            if told {
+                assert_eq!(client.next().await["error"]["status"], status, "{user}");
+            }
+            let close = close.map(|(code, text)| (code, text.to_owned()));
+            match within(client.socket.next()).await.unwrap().unwrap() {
+                Message::Close(frame) => {
+                    let frame = frame.map(|it| (it.code, it.reason.to_string()));
+                    assert_eq!(frame, close, "{user} {answers}");
+                }
+                other => panic!("{user} {answers}: {other:?}"),
+            }
+            within(async {
+                while ends.lock().unwrap().len() <= index {
+                    sleep(ms(2)).await;
+                }
+            })
+            .await;
+            assert_eq!(
+                ends.lock().unwrap().last(),
+                Some(&EndedBy::Server(reason)),
+                "{user} {answers}"
+            );
+        }
+        assert_eq!(*log.lock().unwrap(), [true; 7], "every attempt is seen");
+
+        // Refused before it ran: another one takes the only place.
+        let mut first = server.connect().await;
+        first
+            .call(1, "open", json!({"user": "ada", "takes": 300}))
+            .await;
+        sleep(ms(100)).await;
+        let mut second = server.connect().await;
+        second.call(1, "open", json!({"user": "bob"})).await;
+        if !quiet {
+            assert_eq!(second.next().await["error"]["status"], 503);
+        }
+        let end = within(second.socket.next()).await.unwrap().unwrap();
+        assert!(
+            matches!(&end, Message::Close(Some(it)) if it.code == CloseCode::Again),
+            "{end:?}"
+        );
+        assert_eq!(first.next().await["result"], "in");
+        drop(first);
+        server.stop().await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn an_existing_format_may_have_longer_ids() {
+    let id = |bytes: usize| "ş".repeat(bytes / 2 - 1);
+    let operations = || {
+        Operations::new()
+            .add(public("echo"), echo)
+            .add(public("text"), text)
+    };
+    // With its quotes, as the format writes it.
+    for (limit, longest) in [(None, 128), (Some(512), 512), (Some(1024), 1024)] {
+        let mut socket = socket();
+        if let Some(bytes) = limit {
+            socket = socket.max_id_bytes(bytes);
+        }
+        let server = Server::public(operations(), socket).await;
+        let mut client = server.connect().await;
+        client.call(id(longest), "echo", json!(1)).await;
+        assert_eq!(
+            client.next().await,
+            json!({"id": id(longest), "result": 1}),
+            "{limit:?}"
+        );
+        // Every part of a long reply names it.
+        client.call(id(longest), "text", json!(50_000)).await;
+        let reply = client.next().await;
+        assert_eq!(reply["result"].as_str().unwrap().len(), 100_000);
+        client.call(id(longest + 2), "echo", json!(1)).await;
+        let refused = client.next().await;
+        assert_eq!(refused["error"]["code"], "invalid_message");
+        assert!(refused.get("id").is_none(), "{refused}");
+        assert_eq!(client.ask("echo", json!(2)).await["result"], 2);
+        drop(client);
+        server.stop().await.unwrap();
+    }
+    for bytes in [127, 1025] {
+        let api = Api::new("ids").operations(operations()).operation_socket(
+            endpoint(Access::Public),
+            OperationSocket::new(ConnectionPolicy::default()).max_id_bytes(bytes),
+        );
+        let error = api.check().unwrap_err().to_string();
+        assert!(error.contains("max_id_bytes"), "{error}");
+    }
+    // Every call that may run pays for the difference before it is made.
+    let api = |bytes| {
+        Api::new("ids")
+            .operations(operations())
+            .realtime_capacity(RealtimeCapacity {
+                max_connections: 1,
+                max_connections_per_tenant: 1,
+                // The buffers, 1000 calls and 64 streams with usual ids.
+                max_buffered_bytes: (144 + 2000 + 2048) * 1024,
+                max_buffered_bytes_per_tenant: (144 + 2000 + 2048) * 1024,
+                ..RealtimeCapacity::default()
+            })
+            .operation_socket(
+                endpoint(Access::Public),
+                OperationSocket::new(ConnectionPolicy {
+                    queue_capacity: 1000,
+                    max_buffered_bytes: 2048 * 1024,
+                    ..ConnectionPolicy::default()
+                })
+                .max_id_bytes(bytes),
+            )
+    };
+    api(128).check().unwrap();
+    let error = api(129).check().unwrap_err().to_string();
+    assert!(error.contains("realtime capacity"), "{error}");
 }
 
 #[tokio::test]

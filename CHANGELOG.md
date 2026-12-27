@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- For servers that move existing clients to an operation socket:
+  - `Relay::poll_ready`: a relay that passes calls on can hold the client back instead
+    of collecting its messages.
+  - `ConnectionPolicy::min_bytes_per_second`: how slow a client may be, 16 KiB per
+    second as before. **Changed:** the new field has to be named where a policy is
+    written without `..ConnectionPolicy::default()`. **Changed:** a WebSocket client
+    that takes nothing has at least the time one write of up to 33 KiB needs at this
+    pace. That is 2.1 seconds unless set, and only matters with a shorter
+    `send_timeout`.
+  - `OperationSocket::on_end`: how each connection ended, with the client's close code.
+  - `OperationSocket::max_id_bytes`: ids of up to 1024 bytes.
+  - `SignIn::silent_when`: close without an error message. **Changed:** when the
+    operation that signs in fails with 429, 503 or 504, or is refused because it is
+    full, the close code is 1013 and no longer 1008; another server error gives 1011.
+  - `CloseReason::new` takes the standard codes a server may send.
+  - **Changed:** with `SignIn::or_headers` a relay begins nothing new until a call of
+    the operation that signs in is answered, also when the caller was known before.
+
+  [Guide](docs/OPERATIONS.md#answer-calls-yourself-in-one-order),
+  [ADR 0040](docs/adr/0040-ordered-relay.md), `examples/chat`.
 - Compressed WebSocket messages (feature `websocket-compression`), off by default:
   `OperationSocket::compression` agrees to the `permessage-deflate` that browsers
   offer, and `Operation::compressed`, `FeedBuilder::compressed`,

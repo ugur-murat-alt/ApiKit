@@ -13,7 +13,7 @@ use super::{
     capacity::{Charge, Memory, READ_BLOCK_BYTES, READ_BYTES, SMALL_BYTES},
     deflate::{self, Inflating},
     packed::{Packer, Packing},
-    ConnectionError,
+    CloseReason, ConnectionError,
 };
 use crate::ApiError;
 use axum::{
@@ -47,6 +47,7 @@ use tokio::{
 pub(crate) use tokio_tungstenite::tungstenite::{protocol::CloseFrame, Message, Utf8Bytes};
 use tokio_tungstenite::{
     tungstenite::{
+        error::ProtocolError,
         handshake::server::create_response_with_body,
         protocol::{
             frame::{
@@ -55,19 +56,36 @@ use tokio_tungstenite::{
             },
             Role, WebSocketConfig,
         },
+        Error,
     },
     WebSocketStream,
 };
 
-/// The longest frame sent; one piece of a long reply fits.
+/// The longest frame sent; one piece of a long reply fits, unless its call has an
+/// id far longer than usual.
 pub(crate) const FRAME_BYTES: usize = 17 * 1024;
-/// A large message that is slower than this on average is given up, or a client
-/// could hold the memory of a message it never finishes.
-pub(crate) const MIN_BYTES_PER_SECOND: u64 = 16 * 1024;
 
-/// When a transfer that began at `since` and moved `bytes` is too slow.
-pub(crate) fn pace_deadline(since: Instant, bytes: u64, grace: Duration) -> Instant {
-    since + grace + Duration::from_millis(bytes * 1000 / MIN_BYTES_PER_SECOND)
+/// `ConnectionPolicy::min_bytes_per_second`. A large message that is slower than
+/// this on average is given up, or a client could hold the memory of a message it
+/// never finishes.
+#[derive(Clone, Copy)]
+pub(crate) struct Pace(pub(crate) u64);
+
+impl Pace {
+    /// When a transfer that began at `since` and moved `bytes` is too slow.
+    pub(crate) fn deadline(self, since: Instant, bytes: u64, grace: Duration) -> Instant {
+        since + grace + self.time_for(bytes)
+    }
+
+    fn time_for(self, bytes: u64) -> Duration {
+        Duration::from_millis(bytes.saturating_mul(1000) / self.0)
+    }
+
+    /// How long a peer may seem to take nothing. It is seen to move only when all
+    /// the library holds has left, which may be so many `bytes`.
+    pub(crate) fn patience(self, send_timeout: Duration, bytes: usize) -> Duration {
+        send_timeout.max(self.time_for(bytes as u64))
+    }
 }
 
 /// What a connection without a window may have on its way that a ping waits
@@ -83,15 +101,17 @@ pub(crate) struct PongDeadline {
     /// Sent before the ping that is not answered yet, and its deadline.
     pending: Option<(u64, Instant)>,
     timeout: Duration,
+    pace: Pace,
 }
 
 impl PongDeadline {
-    pub(crate) fn new(timeout: Duration) -> Self {
+    pub(crate) fn new(timeout: Duration, pace: Pace) -> Self {
         Self {
             sent: 0,
             confirmed: 0,
             pending: None,
             timeout,
+            pace,
         }
     }
 
@@ -112,7 +132,7 @@ impl PongDeadline {
     }
 
     pub(crate) fn pinged(&mut self, now: Instant) {
-        let deadline = pace_deadline(now, self.ahead(), self.timeout);
+        let deadline = self.pace.deadline(now, self.ahead(), self.timeout);
         self.pending = Some((self.sent, deadline));
     }
 
@@ -248,6 +268,7 @@ pub(crate) struct WireLimits {
     pub write_buffer: usize,
     /// How long memory for a message is waited for.
     pub patience: Duration,
+    pub pace: Pace,
     /// Agree to compression when the client offers it.
     pub compression: Option<Arc<Packer>>,
 }
@@ -311,6 +332,7 @@ pub(crate) struct Wire<S = TokioIo<Upgraded>> {
     socket: Option<WebSocketStream<Gate<S>>>,
     config: WebSocketConfig,
     patience: Duration,
+    pace: Pace,
     interest: Arc<ReadInterest>,
     /// The library keeps the block of the largest message it has read.
     retained: Option<Arc<Charge>>,
@@ -318,7 +340,15 @@ pub(crate) struct Wire<S = TokioIo<Upgraded>> {
     drained: bool,
     unflushed: bool,
     closing: bool,
+    /// The peer's Close, with what it says.
+    #[cfg_attr(not(feature = "operations"), allow(dead_code))]
+    pub(crate) farewell: Option<Option<CloseReason>>,
+    /// The peer is gone without one.
+    #[cfg_attr(not(feature = "operations"), allow(dead_code))]
+    pub(crate) lost: bool,
     timer: Option<Pin<Box<Sleep>>>,
+    /// Since when nobody reads, although a large message is arriving.
+    paused: Option<Instant>,
     sending: Option<Sending>,
     /// Compresses what may be, when the client agreed to it.
     #[cfg_attr(not(feature = "operations"), allow(dead_code))]
@@ -363,12 +393,14 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Wire<S> {
             block: READ_BLOCK_BYTES,
             charge: None,
             waiting: None,
+            wanted: 0,
             transit: None,
             complete: VecDeque::new(),
             compression: limits.compression.is_some(),
             compressed: false,
             forms: VecDeque::new(),
             closing: false,
+            mute: false,
             skips: false,
             discarded: 0,
         };
@@ -376,12 +408,16 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Wire<S> {
             socket: Some(native(gate, config)),
             config,
             patience: limits.patience,
+            pace: limits.pace,
             interest: Arc::default(),
             retained: None,
             drained: false,
             unflushed: false,
             closing: false,
+            farewell: None,
+            lost: false,
             timer: None,
+            paused: None,
             sending: None,
             packer: limits.compression,
             saved: 0,
@@ -463,16 +499,51 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Wire<S> {
         ArcWake::wake_by_ref(&self.interest);
     }
 
+    /// The peer takes nothing any more, but may have said why. Read what has
+    /// arrived, for at most a second, without answering: an answer to a ping would
+    /// fail and end the reading before the Close behind it.
+    #[cfg(feature = "operations")]
+    pub(crate) async fn look_for_close(&mut self) {
+        self.ignore_messages();
+        self.gate().mute = true;
+        let read = async { while let Some(Ok(_)) = self.receive().await {} };
+        let _ = tokio::time::timeout(Duration::from_secs(1), read).await;
+        self.gate().mute = false;
+    }
+
     /// How much was thrown away since the last call.
     #[cfg(feature = "operations")]
     pub(crate) fn take_discarded(&mut self) -> usize {
         std::mem::take(&mut self.gate().discarded)
     }
 
+    /// Nothing is read until the next call of [`Wire::poll_message`]. The time
+    /// until then is not the client's, and memory it waits for is left to others.
+    #[cfg(feature = "operations")]
+    pub(crate) fn pause(&mut self) {
+        if self.paused.is_some() || !self.is_receiving() {
+            return;
+        }
+        self.paused = Some(Instant::now());
+        if let Some(message) = &mut self.inflating {
+            message.pause();
+        }
+        self.gate().pause();
+    }
+
     pub(crate) fn poll_message(
         &mut self,
         cx: &mut Context<'_>,
     ) -> Poll<Option<Result<Received, ConnectionError>>> {
+        if let Some(since) = self.paused.take() {
+            let pause = since.elapsed();
+            if let Some(message) = &mut self.inflating {
+                message.resume(pause);
+            }
+            self.gate().resume(pause);
+            // A wait for memory began anew, and nobody will wake it.
+            ArcWake::wake_by_ref(&self.interest);
+        }
         self.interest.parent.register(cx.waker());
         if self.interest.waiting.swap(true, Ordering::AcqRel) {
             return Poll::Pending;
@@ -512,8 +583,12 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Wire<S> {
                         None => continue,
                     }
                 }
-                Poll::Ready(Some(Err(_))) => {
+                Poll::Ready(Some(Err(error))) => {
                     self.closing = true;
+                    self.lost = matches!(
+                        error,
+                        Error::Io(_) | Error::Protocol(ProtocolError::ResetWithoutClosingHandshake)
+                    );
                     return Poll::Ready(Some(Err(ConnectionError::Protocol)));
                 }
                 Poll::Ready(None) => return Poll::Ready(None),
@@ -528,8 +603,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Wire<S> {
             if self.renew() {
                 continue;
             }
-            let patience = self.patience;
-            let Some((deadline, error)) = self.gate().deadline(patience) else {
+            let (patience, pace) = (self.patience, self.pace);
+            let Some((deadline, error)) = self.gate().deadline(patience, pace) else {
                 return Poll::Pending;
             };
             if deadline <= Instant::now() {
@@ -556,8 +631,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Wire<S> {
                 self.unflushed = true;
                 0
             }
-            Message::Close(_) => {
+            Message::Close(frame) => {
                 self.closing = true;
+                self.farewell = Some(frame.as_ref().map(|frame| {
+                    CloseReason::cut(frame.code.into(), frame.reason.to_string().into())
+                }));
                 0
             }
             _ => 0,
@@ -790,6 +868,8 @@ struct Gate<S> {
     block: usize,
     charge: Option<Charge>,
     waiting: Option<Wait>,
+    /// How much memory `waiting` is about.
+    wanted: usize,
     transit: Option<Transit>,
     /// The charges of complete messages, in their order.
     complete: VecDeque<Charge>,
@@ -801,6 +881,8 @@ struct Gate<S> {
     forms: VecDeque<bool>,
     /// Only control frames pass.
     closing: bool,
+    /// What is written is thrown away.
+    mute: bool,
     /// The current frame is thrown away.
     skips: bool,
     /// Bytes thrown away since somebody asked.
@@ -823,12 +905,12 @@ impl<S> Gate<S> {
         }
     }
 
-    fn deadline(&self, patience: Duration) -> Option<(Instant, ConnectionError)> {
+    fn deadline(&self, patience: Duration, pace: Pace) -> Option<(Instant, ConnectionError)> {
         let transit = self.transit.as_ref()?;
         Some(match transit.waits {
             Some(since) => (since + patience, ConnectionError::Capacity),
             None => (
-                pace_deadline(transit.since, transit.bytes, patience),
+                pace.deadline(transit.since, transit.bytes, patience),
                 ConnectionError::IdleTimeout,
             ),
         })
@@ -946,11 +1028,34 @@ impl<S> Gate<S> {
 
     fn wait_for(&mut self, more: usize) {
         self.transit.as_mut().expect("a transfer").waits = Some(Instant::now());
+        self.wanted = more;
         let mut charge = self.memory.receive();
         self.waiting = Some(Box::pin(async move {
             let result = charge.wait_shared(more).await;
             (charge, result)
         }));
+    }
+
+    /// Nobody asks for the memory until [`Gate::resume`]. A place kept in the
+    /// queue for it would hold up everybody behind.
+    #[cfg(feature = "operations")]
+    fn pause(&mut self) {
+        if self.waiting.is_some() {
+            self.waiting = Some(Box::pin(std::future::pending()));
+        }
+    }
+
+    /// After so long, which does not count.
+    fn resume(&mut self, pause: Duration) {
+        let Some(transit) = &mut self.transit else {
+            return;
+        };
+        transit.since += pause;
+        if let Some(since) = transit.waits {
+            self.wait_for(self.wanted);
+            let transit = self.transit.as_mut().expect("a transfer");
+            transit.waits = Some(since + pause);
+        }
     }
 
     fn frame_passed(&mut self) {
@@ -1133,10 +1238,16 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for Gate<S> {
         cx: &mut Context<'_>,
         bytes: &[u8],
     ) -> Poll<io::Result<usize>> {
+        if self.mute {
+            return Poll::Ready(Ok(bytes.len()));
+        }
         Pin::new(&mut self.get_mut().io).poll_write(cx, bytes)
     }
 
     fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        if self.mute {
+            return Poll::Ready(Ok(()));
+        }
         Pin::new(&mut self.get_mut().io).poll_flush(cx)
     }
 
@@ -1211,6 +1322,7 @@ mod tests {
                 incoming,
                 write_buffer: 0,
                 patience: PATIENCE,
+                pace: Pace(16 * 1024),
                 compression,
             };
             (Wire::new(io, limits, self.memory.clone()), peer)
@@ -1307,6 +1419,58 @@ mod tests {
         assert!((5..8).contains(&since.elapsed().as_secs()));
         drop(wire);
         slow.await.unwrap();
+        assert_eq!(server.used(), 0);
+    }
+
+    /// Nobody reads for a long time while the first message of `wire`, `content`,
+    /// waits for memory.
+    #[cfg(feature = "operations")]
+    async fn pauses_while_it_waits(
+        server: &Server,
+        wire: &mut Wire<DuplexStream>,
+        others: Charge,
+        content: &str,
+    ) {
+        for _ in 0..10 {
+            assert!(poll!(pin!(wire.receive())).is_pending());
+            tokio::task::yield_now().await;
+        }
+        assert!(wire.is_waiting());
+        wire.pause();
+        tokio::time::sleep(4 * PATIENCE).await;
+        // What is free is not kept for a message nobody reads.
+        let mut other = server.memory.receive();
+        tokio::time::timeout(PATIENCE, other.wait_shared(5000))
+            .await
+            .expect("no place is held in the queue")
+            .unwrap();
+        drop(other);
+        assert!(wire.is_waiting());
+        assert!(poll!(pin!(wire.receive())).is_pending());
+        let most = PATIENCE - Duration::from_secs(1);
+        assert!(tokio::time::timeout(most, wire.receive()).await.is_err());
+        drop(others);
+        assert!(text(wire).await.0 == content);
+    }
+
+    #[cfg(feature = "operations")]
+    #[tokio::test(start_paused = true)]
+    async fn a_wait_for_memory_stops_while_nobody_reads() {
+        let server = server(600_000);
+        let (mut wire, mut peer) = server.wire(400_000);
+        let content = "x".repeat(300_000);
+        let sent = frame(1, true, content.as_bytes());
+        let sending = tokio::spawn(async move {
+            peer.write_all(&sent).await.unwrap();
+            peer
+        });
+        let others = server
+            .memory
+            .try_reserve(super::super::Own::Ordinary, 590_000)
+            .ok()
+            .unwrap();
+        pauses_while_it_waits(&server, &mut wire, others, &content).await;
+        drop((wire, sending.await));
         assert_eq!(server.used(), 0);
     }
 

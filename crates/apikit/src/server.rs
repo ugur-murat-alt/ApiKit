@@ -581,8 +581,9 @@ mod tests {
             at_end: Duration::from_millis(100),
         };
         let mut endless = tokio::io::repeat(7);
-        let mut linger = Linger::new(CancellationToken::new(), limits);
+        // Before it is made, which is when its time begins.
         let began = Instant::now();
+        let mut linger = Linger::new(CancellationToken::new(), limits);
         // Counted here: a timeout around it would not get its turn either.
         let over = std::future::poll_fn(|cx| {
             assert!(began.elapsed() < limits.most * 10, "it goes on");

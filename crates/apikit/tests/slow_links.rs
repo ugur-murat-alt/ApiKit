@@ -16,7 +16,7 @@ use std::{
 };
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
-    net::{TcpListener, TcpStream},
+    net::{TcpListener, TcpSocket, TcpStream},
     time::{sleep, timeout, Instant},
 };
 use tokio_tungstenite::{client_async, tungstenite::Message, WebSocketStream};
@@ -357,4 +357,170 @@ async fn a_client_that_talks_but_confirms_nothing_is_let_go() {
     assert!(started.elapsed() < ms(4000), "{:?}", started.elapsed());
     talking.await.unwrap();
     server.stop().await;
+}
+
+/// What a phone gets at the edge of a network, half of what is asked for unless
+/// the application asks for less.
+const EDGE: usize = 8 * 1024;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_application_says_how_slow_a_client_may_be() {
+    let case = |path, window, up: bool, pace: Option<u64>, cut: bool| async move {
+        let mut policy = policy();
+        if let Some(bytes) = pace {
+            policy.min_bytes_per_second = bytes;
+        }
+        let server = Server::start(policy, window).await;
+        let (rates, bytes) = ((EDGE, FAST), 64 * 1024 - 100);
+        let (upwards, downwards) = if up { rates } else { (rates.1, rates.0) };
+        let (mut client, link) = server.connect(path, upwards, downwards).await;
+        let message = if up {
+            call(1, "echo", json!("x".repeat(bytes)))
+        } else {
+            call(1, "text", json!(bytes))
+        };
+        within(client.send(message)).await.unwrap();
+        let what = format!("{path} {window:?} up {up} pace {pace:?} cut {cut}");
+        let started = Instant::now();
+        let parts = if up || path == "/plain" { 1 } else { 4 };
+        if cut {
+            let reading = tokio::spawn(async move { while client.next().await.is_some() {} });
+            sleep(ms(1500)).await;
+            link.cancel();
+            let lost = Instant::now();
+            server.ended().await;
+            // Its patience, and 64 KiB at the slowest pace.
+            assert!(lost.elapsed() < ms(18_000), "{what}: {:?}", lost.elapsed());
+            reading.abort();
+        } else if pace.is_some() {
+            replies(&mut client, parts)
+                .await
+                .unwrap_or_else(|error| panic!("{what}: {error}"));
+            assert!(started.elapsed() > ms(7000), "{:?}", started.elapsed());
+            drop(client);
+        } else {
+            // What the system has taken already may still reach the client, so
+            // the server is asked.
+            let reading = tokio::spawn(async move { while client.next().await.is_some() {} });
+            let error = server.ended().await;
+            assert!(
+                matches!(
+                    error,
+                    ConnectionError::HeartbeatTimeout
+                        | ConnectionError::Backpressure
+                        | ConnectionError::IdleTimeout
+                ),
+                "{what}: {error}"
+            );
+            assert!(
+                started.elapsed() < ms(7000),
+                "{what}: {:?}",
+                started.elapsed()
+            );
+            reading.abort();
+        }
+        server.stop().await;
+    };
+    let mut cases = tokio::task::JoinSet::new();
+    for (path, window) in PATHS {
+        for up in [true, false] {
+            for (pace, cut) in [(None, false), (Some(4096), false), (Some(4096), true)] {
+                cases.spawn(case(path, window, up, pace, cut));
+            }
+        }
+    }
+    while let Some(result) = cases.join_next().await {
+        result.unwrap();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_client_that_answers_twenty_seconds_late_may_stay() {
+    let case = |patience, stays: bool| async move {
+        let policy = ConnectionPolicy {
+            heartbeat_timeout: patience,
+            ..policy()
+        };
+        let server = Server::start(policy, Some(16 * 1024)).await;
+        let (mut client, _link) = server.connect("/calls", FAST, FAST).await;
+        client.send(call(1, "text", json!(10_000))).await.unwrap();
+        // It answers pings only when it reads.
+        sleep(ms(20_000)).await;
+        assert_eq!(server.connections.count() == 1, stays);
+        if stays {
+            replies(&mut client, 1).await.unwrap();
+            client.send(call(2, "echo", json!(2))).await.unwrap();
+            replies(&mut client, 1).await.unwrap();
+        }
+        drop(client);
+        server.stop().await;
+    };
+    let secs = Duration::from_secs;
+    tokio::join!(case(secs(25), true), case(secs(10), false));
+}
+
+#[test]
+fn a_pace_has_a_lower_limit() {
+    for (pace, valid) in [(0, false), (1023, false), (1024, true), (u64::MAX, true)] {
+        let policy = ConnectionPolicy {
+            min_bytes_per_second: pace,
+            ..ConnectionPolicy::default()
+        };
+        assert_eq!(policy.check().is_ok(), valid, "{pace}");
+    }
+}
+
+/// All that one write holds takes many times the send timeout here, and nothing on
+/// the way takes more than a little of it in advance.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_low_pace_is_enough_for_every_write() {
+    // `short` replies fill the buffer before the pieces of a long one.
+    let case = |path, short: usize, stops: bool| async move {
+        let policy = ConnectionPolicy {
+            send_timeout: ms(500),
+            min_bytes_per_second: 4096,
+            heartbeat_timeout: ms(20_000),
+            max_message_bytes: 1024 * 1024,
+            max_buffered_bytes: 2 * 1024 * 1024,
+            ..policy()
+        };
+        let server = Server::start(policy, None).await;
+        let (link, stop) = (TcpSocket::new_v4().unwrap(), CancellationToken::new());
+        link.set_recv_buffer_size(4096).unwrap();
+        let link = link.connect(server.address).await.unwrap();
+        let (near, far) = tokio::io::duplex(1024);
+        let (mut far, mut link) = (tokio::io::split(far), link.into_split());
+        let cut = stop.clone();
+        tokio::spawn(async move { tokio::io::copy(&mut far.0, &mut link.1).await });
+        tokio::spawn(async move { pipe(&mut link.0, &mut far.1, 5 * 1024, cut).await });
+        let url = format!("ws://{}{path}", server.address);
+        let mut client = within(client_async(url, near)).await.unwrap().0;
+        for id in 0..short {
+            let call = call(id + 2, "text", json!(4000));
+            client.send(call).await.unwrap();
+        }
+        // Far more than the buffers of the system take.
+        let bytes = 1024 * 1000;
+        client.send(call(1, "text", json!(bytes))).await.unwrap();
+        let reading = tokio::spawn(async move { while let Some(Ok(_)) = client.next().await {} });
+        let what = format!("{path} {short}");
+        sleep(ms(20_000)).await;
+        assert_eq!(server.connections.count(), 1, "{what}: {:?}", server.ends);
+        if stops {
+            stop.cancel();
+            let since = Instant::now();
+            assert_eq!(server.ended().await, ConnectionError::Backpressure);
+            let took = since.elapsed();
+            assert!(took < ms(11_000), "{what}: {took:?}");
+        }
+        reading.abort();
+        server.stop().await;
+    };
+    tokio::join!(
+        case("/calls", 0, false),
+        case("/calls", 200, false),
+        case("/plain", 0, false),
+        case("/calls", 200, true),
+        case("/plain", 0, true),
+    );
 }
